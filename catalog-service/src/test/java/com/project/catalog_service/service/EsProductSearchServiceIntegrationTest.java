@@ -173,6 +173,23 @@ class EsProductSearchServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("🔴 createdAt 이 날짜만('2025-08-24')인 문서도 찾는다 — 실습 재색인 모양, 문서 전체를 받아 변환하면 실패해 LIKE 폴백이었다")
+    void searchIgnoresDocumentFieldsItDoesNotUse() {
+        // 🐛 2026-11-24 실습(상품 1,000만): 색인의 createdAt 이 시각 없이 날짜만이라 ProductDocument(LocalDateTime)로 바꾸다
+        //    'Unable to convert value 2025-09-22 to java.time.LocalDateTime' — 이름 검색이 모두 PostgreSQL LIKE 로 갔다.
+        //    productId 만 받으면 그 필드를 읽지 않는다. [JA] 日付だけの createdAt の文書も見つける(productId だけ受け取る)。
+        elasticsearchOperations.index(
+                new org.springframework.data.elasticsearch.core.query.IndexQueryBuilder()
+                        .withId("300")
+                        .withSource("{\"productId\":\"300\",\"name\":\"Velvet Sofa\",\"createdAt\":\"2025-08-24\"}")
+                        .build(),
+                IndexCoordinates.of(INDEX));
+        elasticsearchOperations.indexOps(IndexCoordinates.of(INDEX)).refresh();
+
+        assertThat(searchService.searchProductIds("Sofa", 10)).containsExactly(300L);
+    }
+
+    @Test
     @DisplayName("일치하는 상품이 없으면 빈 결과를 돌려준다 (예외가 아니라)")
     void searchReturnsEmptyWhenNothingMatches() {
         assertThat(searchService.searchProductIds("존재하지않는상품명xyz", 10)).isEmpty();
@@ -182,5 +199,39 @@ class EsProductSearchServiceIntegrationTest {
     @DisplayName("limit 을 넘는 결과를 돌려주지 않는다")
     void searchRespectsLimit() {
         assertThat(searchService.searchProductIds("Winter Summer", 1)).hasSizeLessThanOrEqualTo(1);
+    }
+
+    /**
+     * 🐛 2026-11-25 운영: 뜻 없는 검색어 'fっdっfcdsw' 에도 상품이 나왔다 — 낱말 사이 OR 라 분석기가 쪼갠 'f' · 'd' 한 조각이 설명에 있으면 맞았다.
+     * [JA] 意味のない検索語にも商品が出た — 語の間 OR で、分割された一文字の断片が説明にあればヒットしていた。
+     */
+    @Test
+    @DisplayName("🔴 뜻 없는 검색어(조각 하나만 맞는 것)는 0건 — 낱말이 모두 맞아야 한다")
+    void gibberishMatchesNothing() {
+        elasticsearchOperations.save(ProductDocument.builder().productId("400").name("Desk Lamp F")
+                .brand("Lumo").description("model f d series").build(), IndexCoordinates.of(INDEX));
+        elasticsearchOperations.indexOps(IndexCoordinates.of(INDEX)).refresh();
+
+        assertThat(searchService.searchProductIds("fっdっfcdsw", 10)).isEmpty();
+        assertThat(searchService.searchProductIds("Desk Lamp", 10)).containsExactly(400L);
+    }
+
+    @Test
+    @DisplayName("🔴 브랜드와 이름에 나뉜 낱말도 함께 찾는다 · 한쪽만 맞는 상품은 빠진다")
+    void termsMaySpanNameAndBrand() {
+        assertThat(searchService.searchProductIds("NorthPeak Jacket", 10)).containsExactly(200L);
+        assertThat(searchService.searchProductIds("CoolWear Jacket", 10)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("🔴 이름에 맞는 상품이 설명에만 맞는 상품보다 앞선다 — 설명에 낱말이 여러 번 있어도(무게 이름 3 · 설명 1)")
+    void nameOutranksDescription() {
+        elasticsearchOperations.save(List.of(
+                ProductDocument.builder().productId("501").name("Plain Mug").brand("Acme").description("kettle kettle kettle kettle kettle").build(),
+                ProductDocument.builder().productId("502").name("Steel Kettle With Long Handle And Lid").brand("Acme").description("boils water").build()),
+                IndexCoordinates.of(INDEX));
+        elasticsearchOperations.indexOps(IndexCoordinates.of(INDEX)).refresh();
+
+        assertThat(searchService.searchProductIds("kettle", 10)).containsExactly(502L, 501L);
     }
 }

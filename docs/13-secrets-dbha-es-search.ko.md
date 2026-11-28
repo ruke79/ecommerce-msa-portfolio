@@ -74,6 +74,8 @@ db-host=<DB 호스트>
 
 > 🕰️ 지금: `search.engine=es` 는 "ES 빈 · 색인이 있다" 만 정하고, 검색마다 어느 엔진으로 갈지는 기능 플래그 `catalog.search-engine`(ConfigMap `feature-flags` — `k8s/15-feature-flags.yaml` + `ops/28 --config-only`, 재기동 없이 비율로 · `SearchEngineSelector`, docs/74)가 정한다. 되돌리기도 그 비율을 0 으로.
 
+> 🕰️ **2026-11-25 — 뜻 없는 검색어에도 상품이 나오던 것**: `fっdっfcdsw` 로 찾아도 목욕 가운 · 책 등이 나왔다. multi_match 의 기본값은 낱말 사이 OR 라, 분석기가 쪼갠 한 글자 조각(`f` · `d`) 하나가 설명 어딘가에 있으면 맞았다. 이제 `cross_fields` + `operator AND`(낱말이 모두 맞아야 한다 — 브랜드와 이름에 나뉜 낱말은 함께 찾는다) · 무게 이름 3 · 브랜드 2 · 설명 1. 시험 `EsProductSearchServiceIntegrationTest` +3(컨테이너 — 실제 ES 8.15, 변이 셋: AND · cross_fields · 무게를 각각 빼면 실패). 한계: 시험 ES 에는 nori · kuromoji 가 없어 표준 분석기로만 봤다 — 한국어 · 일본어 검색어는 배포 뒤 실제 색인으로 몇 개 확인한다.
+
 ### ES 를 띄우는 절차 (실습 · 데모 — 운영에는 ES 가 없다)
 
 `k8s/90-dev-infra.yaml` 에 ES 넷(Namespace · PVC 5Gi · Deployment · Service 9200)이 있다. **통째로 apply 하지 않는다** — 다른 인프라까지 저장소의 원본으로 되돌린다(docs/22 §4). 라벨로 ES 만 고른다(가드 **B-120** 이 넷에 라벨이 있는지 지킨다):
@@ -121,7 +123,7 @@ GATEWAY=https://shop.lab ADMIN_TOKEN=<관리자 액세스 토큰> ES_URL=http://
   ./ops/03-enable-es-search.sh
 ```
 
-재색인은 202 로 바로 돌아오고 배치가 뒤에서 돈다 — 스크립트는 alias `product-alias` 가 생길 때까지 기다리며 **색인 중인 문서 수**를 함께 적는다(기본 30분). 실측: 실습 데모 **상품 1,000만** 이 초당 약 5.7만 건 · 약 3분(`data-node` 6 vCPU · ES 힙 3g). ⚠️ 2026-11-23 실습(같은 1,000만 · 재색인 배치 전체 — catalog 파드 하나가 약 1 코어)에서는 **1시간 51분 35초**였다: product 34분 13초(상품 초당 약 4,900) · SKU 1,700만 28분 45초(초당 약 9,900) · size 2,951만 48분 35초(초당 약 10,100) · 나머지(category · color · details · QA · subcategory · 별칭 교체) 합 2초. 별칭은 마지막 단계에서야 붙으므로 그때까지 이름 검색은 PostgreSQL LIKE 로 폴백한다 — 측정 전에 기본 30분 기다림으로는 모자라니 `TIMEOUT` 을 7200 이상으로 하거나, 시간이 다 된 뒤 `_cat/aliases` 를 따로 본다. 시간이 다 돼도 문서 수가 늘고 있었으면 "느린 것" 이라고 말해 준다 — 그때 `sync` 를 다시 부르면 409(중복 실행 방지)이니 `TIMEOUT` 을 늘려 기다린다. 관리자 계정이 없으면 `./ops/30-admin-account.sh promote <이메일>`.
+재색인은 202 로 바로 돌아오고 배치가 뒤에서 돈다 — 스크립트는 alias `product-alias` 가 생길 때까지 기다리며 **색인 중인 문서 수**를 함께 적는다(기본 2시간 — 2026-11-25 에 30분에서 올렸다). 실측: 실습 데모 **상품 1,000만** 이 초당 약 5.7만 건 · 약 3분(`data-node` 6 vCPU · ES 힙 3g). ⚠️ 2026-11-23 실습(같은 1,000만 · 재색인 배치 전체 — catalog 파드 하나가 약 1 코어)에서는 **1시간 51분 35초**였다: product 34분 13초(상품 초당 약 4,900) · SKU 1,700만 28분 45초(초당 약 9,900) · size 2,951만 48분 35초(초당 약 10,100) · 나머지(category · color · details · QA · subcategory · 별칭 교체) 합 2초. 별칭은 마지막 단계에서야 붙으므로 그때까지 이름 검색은 PostgreSQL LIKE 로 폴백한다 — 그래서 기본 기다림을 2시간(`TIMEOUT=7200`)으로 했다 — 더 큰 데이터면 `TIMEOUT` 을 늘리거나, 시간이 다 된 뒤 `_cat/aliases` 를 따로 본다. 시간이 다 돼도 문서 수가 늘고 있었으면 "느린 것" 이라고 말해 준다 — 그때 `sync` 를 다시 부르면 409(중복 실행 방지)이니 `TIMEOUT` 을 늘려 기다린다. 관리자 계정이 없으면 `./ops/30-admin-account.sh promote <이메일>`.
 
 전환은 **두 단계**이고 둘 다 저장소를 고쳐 `ops/28 --config-only` 로 올린다(`kubectl patch` 금지):
 

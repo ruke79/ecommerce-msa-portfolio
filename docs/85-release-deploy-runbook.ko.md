@@ -31,6 +31,7 @@
 | 후속(2026-11-21 07:22 UTC) | `e6fc32f07520` — gateway 로그인 해제 로그 · 지표 등. **이 줄은 2026-11-23 에 뒤늦게 적었다** |
 | 대기 묶음 2(2026-11-21 15:22 UTC) | **`df51456d317e`**(태그 `prod/20261121-1522-df51456d317e`) — §10-1 의 묶음 전부(신뢰성 1 ~ 3단계 · delivery V5 · 5단계 12 ~ 15 · Feign 브레이커 · 메일 아웃박스 · 필터 메뉴 · 7단계 · chat 출처 · 데모 계정 꺼짐). 배포 전 `ops/02` 를 빠뜨려 `delivery-resync.DLT` 가 없었다(2026-11-23 만듦). 원격 노드 NotReady 라 frontend 둘 다 Ampere. **관측 스택을 recreate 하지 않았다**(2026-11-23 에 함) |
 | 문서 · ops 배포(2026-11-23 05:46 UTC) | **`f5c04e958cb7`**(태그 `prod/20261123-0546-f5c04e958cb7`) — 이미지 코드는 `df51456d317e` 와 같다. 확인: 이미지 14 · 재시작 0 · delivery 5 · user 21 · cart 8 · coupon 9 · order 30 · DLT 셋 0 · 지표 11 · 아웃박스 지연 다섯 · 원격 파드 → API 401 · 200 × 20. 뒤처리: `--force-recreate prometheus loki`(`HighP99Latency` 새 식 확인) · frontend 하나 지워 Ampere · 집으로 · 고아 `ops/28` 둘 끝냄 |
+| catalog · cart 배포(2026-11-25 01:59 UTC) | **`60062dd5c688`**(태그 `prod/20261125-0159-60062dd5c688`) — catalog: 앞단 캐시 표시는 JSON 응답에만(`*/*` 에 고른 CBOR 는 no-store — `b07e60e79`) · ES 이름 검색을 관련도 순서로 · 안 쓰는 ES 조회 삭제, cart: 한 번의 구매에서 catalog 호출 7 → 5(`90e4d6d5e`) · 장바구니가 catalog 를 부르는 동안 DB 커넥션을 쥐지 않음(`a50b0ee2d`). **마이그레이션 없음.** ⚠️ 배포 전 백업을 빠뜨려 배포 뒤에 떴다(마이그레이션이 없어 되돌리기는 이미지만 — 전날 03:00 UTC 자동 백업도 있었다). 확인: 바깥에서 `Accept: */*` → `application/cbor` · `no-store`, 브라우저 Accept → JSON · `public, s-maxage=30`. 이어서 Cloudflare 캐시 규칙 켬(§9-4 — 식의 경로 앞 공백 사고, docs/91 §2-9) → MISS → HIT · `*/*` 도 캐시에서 JSON · 탐침 · 재고 BYPASS |
 
 ## 1. 무엇이 바뀌나
 

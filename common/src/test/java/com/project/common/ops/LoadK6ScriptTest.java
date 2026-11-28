@@ -43,6 +43,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -138,8 +140,10 @@ class LoadK6ScriptTest {
     @DisplayName("🔴 로그인하는 시나리오의 setup 상한은 계정마다 간격 1.1초 + 로그인 응답 — 예전 USERS × 1.2 + 60 은 100명에서 180초로 order 천장이 첫 계단 전에 멈췄다(2026-11-23)")
     void loginSetupTimeoutCoversLoginLatency() throws IOException {
         String lib = read(repoRoot().resolve("ops/k6/lib.js"));
-        Matcher pace = Pattern.compile("if \\(i >= 9\\) \\{\\s*sleep\\(([0-9.]+)\\)").matcher(lib);
-        assertThat(pace.find()).as("loginSessions 의 간격").isTrue();
+        // 간격은 clients.js loginPlan — 가장 느린 경우(LOGIN_IPS=0, 한 IP)의 값을 덮어야 한다(2026-11-25 로그인 IP 나눔)
+        // [JA] 間隔は clients.js の loginPlan — 最も遅い場合(LOGIN_IPS=0、IP 一つ)の値を覆う必要がある(2026-11-25 ログイン IP の分散)
+        Matcher pace = Pattern.compile("waitSeconds: i >= per \\? ([0-9.]+) : 0").matcher(read(repoRoot().resolve("ops/k6/clients.js")));
+        assertThat(pace.find()).as("loginPlan 의 한 IP 간격").isTrue();
         Matcher per = Pattern.compile("export const LOGIN_SECONDS_PER_USER = ([0-9.]+);").matcher(lib);
         assertThat(per.find()).as("계정마다의 상한").isTrue();
         // 간격 + 로그인 응답(실습 실측 약 0.7초 이상) — 간격만큼만 주면 응답 시간이 그대로 넘친다
@@ -488,6 +492,32 @@ class LoadK6ScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 로그인만 계정마다 다른 손님 IP(LOGIN_IPS, 기본 = USERS) — IP 마다 버스트 9번까지는 쉬지 않는다 · 0 이면 예전처럼 한 IP · 9개 뒤 1.1초")
+    void loginSpreadsAcrossIps() throws Exception {
+        // 🐛 2026-11-25 실습: setup() 은 VU 0 이라 계정 200개가 한 IP 로 로그인해 로그인 경로 제한(초당 1 · 버스트 10)에 걸렸다 —
+        //    order 천장의 계단마다 약 4분, 넷이면 약 17분이 로그인이었다. [JA] 200 アカウントが一つの IP でログインし段ごとに約 4 分。
+        String lib = read(repoRoot().resolve("ops/k6/lib.js"));
+        assertThat(lib).contains("const plan = loginPlan(i, loginIps);").contains("login(demoEmail(offset + i), password, plan.ip)")
+                .doesNotContain("if (i >= 9) {");
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run r = run(Map.of("GATEWAY", "https://shop.lab", "RATE", "10", "USERS", "200"), "order");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(read(tmp.resolve("k6.args"))).as("기본은 계정 수만큼").contains("LOGIN_IPS=200");
+        Run off = run(Map.of("GATEWAY", "https://shop.lab", "RATE", "10", "USERS", "200", "LOGIN_IPS", "0"), "order");
+        assertThat(off.code()).as(off.out()).isZero();
+        assertThat(read(tmp.resolve("k6.args"))).contains("LOGIN_IPS=0");
+        assertThat(run(Map.of("GATEWAY", "https://shop.lab", "LOGIN_IPS", "x"), "order").out()).contains("LOGIN_IPS 는 0 ~ 32768");
+        if (hasNode()) {
+            assertThat(node("clients", """
+                    const p = (i, l) => { const x = s.loginPlan(i, l); return (x.ip || '-') + '/' + x.waitSeconds; };
+                    console.log([p(0, 200), p(199, 200), p(1799, 200), p(1800, 200), p(0, 2), p(17, 2), p(18, 2),
+                      p(0, 0), p(8, 0), p(9, 0)].join(','));
+                    """)).isEqualTo("198.18.128.0/0,198.18.128.199/0,198.18.128.199/0,198.18.128.0/0.006,198.18.128.0/0,"
+                    + "198.18.128.1/0,198.18.128.0/0.55,-/0,-/0,-/1.1");
+        }
+    }
+
+    @Test
     @DisplayName("🔴 SPLIT=i/n — VM 마다 RATE/n · 계정과 손님 IP 를 겹치지 않게 · START_AT 까지 기다렸다 시작 · 잘못된 값은 k6 전에 거절")
     void splitAcrossLoadVms() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
@@ -608,10 +638,10 @@ class LoadK6ScriptTest {
                 for a in "$@"; do [ "$prev" = "--summary-export" ] && out="$a"; case "$a" in RATE=*) rate="${a#RATE=}" ;; esac; prev="$a"; done
                 if [ -n "${FAKE_SUMMARY:-}" ] && [ -n "$out" ]; then
                   p99=$(( rate * ${FAKE_MS_PER_RATE:-1} )); e5=0; drop=0
-                  [ "$rate" -ge "${FAKE_5XX_FROM:-999999}" ] && e5=50
+                  [ "$rate" -ge "${FAKE_5XX_FROM:-999999}" ] && e5="${FAKE_5XX_COUNT:-50}"
                   [ "$rate" -ge "${FAKE_DROP_FROM:-999999}" ] && drop=500
-                  printf '{"metrics":{"http_reqs":{"count":10000,"rate":%d},"http_req_duration":{"p(95)":%d,"p(99)":%d},"http_req_duration{name:order_create}":{"p(99)":%d},"errors_5xx{name:product}":{"count":%d},"errors_4xx{name:product}":{"count":7},"iterations":{"count":5000},"dropped_iterations":{"count":%d}}}' \
-                    "$(( rate * 5 ))" "$p99" "$p99" "$(( p99 * 3 ))" "$e5" "$drop" > "$out"
+                  printf '{"metrics":{"http_reqs":{"count":%d,"rate":%d},"http_req_duration":{"p(95)":%d,"p(99)":%d},"http_req_duration{name:order_create}":{"p(99)":%d},"errors_5xx{name:product}":{"count":%d},"errors_4xx{name:product}":{"count":7},"iterations":{"count":5000},"dropped_iterations":{"count":%d}}}' \
+                    "${FAKE_COUNT:-$(( rate * 5 * 220 ))}" "$(( rate * 5 / 2 ))" "$p99" "$p99" "$(( p99 * 3 ))" "$e5" "$drop" > "$out"
                 fi
                 echo "k6 fake run"
                 exit "${K6_EXIT:-0}"
@@ -690,6 +720,11 @@ class LoadK6ScriptTest {
         pb.environment().put("CA_FILE", ca.toString());
         pb.environment().put("OUT", tmp.resolve("results").toString());
         pb.environment().put("FAKE_CLUSTER", cluster(3000));
+        // ceiling 은 PROM 이 없으면 시작하지 않는다(2026-11-25) — 서버 쪽 숫자를 보지 않는 시험은 k6 쪽만으로 돈다. 그 검사 자체는 아래 시험이
+        // 빈 값으로 덮어 본다. [JA] PROM なしの ceiling は始まらない — サーバー側を見ない試験は k6 側だけで回す。
+        if (!env.containsKey("PROM")) {
+            pb.environment().put("CEILING_NO_PROM", "1");
+        }
         pb.environment().putAll(env);
         Process p = pb.start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -1440,6 +1475,12 @@ class LoadK6ScriptTest {
                 .as("처리량 목표(browse 기본 1,000)와 견준다").contains("처리량 목표 1,000 요청/초(docs/91 §2-5): 천장 500.0 — 못 미친다(목표의 50%)");
         assertThat(Files.readString(tmp.resolve("curl.log"))).contains("time=", "kafka_consumer_fetch_manager_records_lag_max",
                 "hikaricp_connections_pending");
+        // 🐛 2026-11-24 실습: 서버 쪽 창은 k6 실행 전체(t0 ~ t1)였다 — order 는 계정 로그인 setup(부하 0, 200 계정 ≈ 4분)이 섞여
+        //    CPU · 요청/초가 절반 아래로 희석됐다. 이제 유지 구간(hold 3m = 180초)만, 요청/초도 부하 구간(220초)으로 나눈다 — 가짜 k6 의
+        //    rate 는 setup 을 흉내 내 절반이라 k6 rate 를 쓰면 위 '| 100 | 500.0 |' 이 깨진다. [JA] サーバー側の窓は維持区間だけ。
+        assertThat(Files.readString(tmp.resolve("curl.log"))).as("유지 구간 3m = 180초 — 실행 전체(가짜는 빨라 최소 60초)가 아니다")
+                .contains("[180s]").doesNotContain("[60s]");
+        assertThat(ceilingMd()).contains("그 계단의 유지 구간 동안");
     }
 
     @Test
@@ -1458,6 +1499,46 @@ class LoadK6ScriptTest {
     private static final String PROM_GC_KINDS = "{\"status\":\"success\",\"data\":{\"result\":["
             + "{\"metric\":{\"service\":\"catalog-service\",\"gc\":\"Copy\"},\"value\":[1,\"40\"]},"
             + "{\"metric\":{\"service\":\"catalog-service\",\"gc\":\"MarkSweepCompact\"},\"value\":[1,\"2\"]}]}}";
+
+    @Test
+    @DisplayName("🔴 ceiling 은 PROM 이 없으면 k6 를 부르기 전에 멈춘다 — CEILING_NO_PROM=1 일 때만 k6 쪽만으로")
+    void ceilingRefusesWithoutProm() throws Exception {
+        // 🐛 2026-11-25 실습: 명령 앞의 오타(`epdnPROM=…`)로 PROM 이 빠져 30분 측정이 서버 쪽 숫자 없이 끝났다(경고 한 줄뿐).
+        // [JA] 2026-11-25 実習: コマンド前のタイプミスで PROM が抜け、30 分の測定がサーバー側の数字なしで終わった(警告一行だけ)。
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run r = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "10,50", "CEILING_NO_PROM", ""), "ceiling", "order");
+        assertThat(r.code()).as(r.out()).isNotZero();
+        assertThat(r.out()).contains("PROM 이 없다", "CEILING_NO_PROM=1");
+        assertThat(tmp.resolve("k6.calls")).as("k6 를 부르지 않았다").doesNotExist();
+        Run ok = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "10,50", "CEILING_NO_PROM", "1"), "ceiling", "order");
+        assertThat(ok.code()).as(ok.out()).isZero();
+    }
+
+    @Test
+    @DisplayName("🔴 ceiling rejudge — 끝난 회차의 서버 쪽 숫자를 계단의 유지 구간으로 다시 묻는다 · 원래 표는 .orig · 판정은 같다")
+    void ceilingRejudgeFillsServerSide() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run first = run(Map.of("FAKE_SUMMARY", "1", "FAKE_MS_PER_RATE", "2", "CEILING_RATES", "10,50,100,200"), "ceiling", "browse");
+        assertThat(first.code()).as(first.out()).isZero();
+        assertThat(ceilingMd()).contains("천장: 계단 100 통과 · 200 에서 SLO 깨짐").doesNotContain("catalog-service CPU 90%");
+        Path dir;
+        try (Stream<Path> st = Files.list(tmp.resolve("results"))) {
+            dir = st.filter(x -> x.getFileName().toString().startsWith("ceiling-")).findFirst().orElseThrow();
+        }
+        Files.deleteIfExists(tmp.resolve("k6.calls"));
+
+        Run again = run(Map.of("PROM", "http://prom.lab:9090", "FAKE_PROM_UP", PROM_ONE.formatted("0.9"), "FAKE_PROM_MAX", PROM_ONE.formatted("3")),
+                "ceiling", "rejudge", dir.toString());
+        assertThat(again.code()).as(again.out()).isZero();
+        assertThat(tmp.resolve("k6.calls")).as("부하를 다시 걸지 않는다").doesNotExist();
+        assertThat(ceilingMd()).contains("천장: 계단 100 통과 · 200 에서 SLO 깨짐", "catalog-service CPU 90%", "catalog-service 커넥션 대기 3");
+        assertThat(Files.readString(tmp.resolve("curl.log"))).as("유지 구간 3m").contains("[180s]");
+        assertThat(dir.resolve("ceiling.md.orig")).exists();
+        assertThat(Files.readString(dir.resolve("ceiling.meta"))).contains("prom=http://prom.lab:9090", "rejudged=");
+
+        assertThat(run(Map.of(), "ceiling", "rejudge", dir.toString()).out()).as("PROM 없이는 다시 묻지 않는다").contains("PROM 이 필요하다");
+        assertThat(run(Map.of("PROM", "http://prom.lab:9090"), "ceiling", "rejudge", tmp.toString()).out()).contains("ceiling rejudge <결과 폴더>");
+    }
 
     private Map<String, String> gcProm(String overhead) {
         return Map.ofEntries(Map.entry("FAKE_SUMMARY", "1"), Map.entry("FAKE_MS_PER_RATE", "2"), Map.entry("CEILING_RATES", "10,50,100,200"),
@@ -1508,8 +1589,10 @@ class LoadK6ScriptTest {
                 .as("order 는 처리량 목표 기본값이 없다").doesNotContain("처리량 목표");
 
         Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);
-        Run e5 = run(Map.of("FAKE_SUMMARY", "1", "FAKE_5XX_FROM", "50", "CEILING_RATES", "10,50,100", "CEILING_TARGET_RPS", "40"), "ceiling", "browse");
-        assertThat(e5.out()).as("50 / 10000 = 0.5% > 0.1%").contains("5xx 0.500% > 0.100%");
+        // 계단 50 의 요청 = 250/초 × 부하 구간 220초 = 55,000 — 5xx 550 이면 1.0%
+        // [JA] 階段 50 の要求 = 250/秒 × 負荷区間 220 秒 = 55,000 — 5xx 550 なら 1.0%
+        Run e5 = run(Map.of("FAKE_SUMMARY", "1", "FAKE_5XX_FROM", "50", "FAKE_5XX_COUNT", "550", "CEILING_RATES", "10,50,100", "CEILING_TARGET_RPS", "40"), "ceiling", "browse");
+        assertThat(e5.out()).as("550 / 55,000 = 1.0% > 0.1%").contains("5xx 1.000% > 0.100%");
         assertThat(ceilingMd()).contains("천장: 계단 10 통과 · 50 에서 SLO 깨짐", "처리량 목표 40 요청/초(docs/91 §2-5): 천장 50.0 — 넘는다");
 
         Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);

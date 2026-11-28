@@ -87,6 +87,8 @@
 #   GATEWAY=https://shop.lab        # 데모 클러스터 입구. 운영 주소(ysyproject.com)는 거절한다
 #   CA_FILE=~/.ecommerce-msa/demo/certs/ca.crt   # 데모 CA — 검증을 끄지 않고 이 CA 를 믿는다(SSL_CERT_FILE)
 #   USERS=100  ID_OFFSET=0          # order 가 쓰는 데모 계정 demo<번호>@demo.invalid 범위(ops/48 과 같은 번호)
+#   LOGIN_IPS=<USERS>               # setup 의 로그인만 계정마다 다른 손님 IP(198.18.128.0 ~) — 로그인 경로 제한(초당 1 · IP)을 IP 마다 나눠
+#                                   #   계단마다 ~4분이던 로그인이 사라진다. 0 이면 예전처럼 한 IP · 초당 1(2026-11-25)
 #   PASSWORD_FILE=~/.ecommerce-msa/demo-users.password   # 데모 비밀번호(ops/48). 화면 · 명령줄에 나오지 않는다
 #   RATE · STAGES · DURATION        # 부하 모양(시나리오 기본값은 ops/k6/<시나리오>.js 맨 위)
 #   ALLOW_RATE_LIMIT=1              # 유입 제한을 올리지 않은 채 돌린다(제한 자체를 잴 때) — 없으면 시작 전 확인이 429 에서 멈춘다
@@ -105,6 +107,9 @@
 #   PROD_READONLY=1  PROD_MAX_RATE=200  ALERTMANAGER=http://localhost:9093  SILENCED=1   # 운영 읽기 천장(위) — SILENCED=1 은 묵음을 손으로 걸었을 때만
 #   PROM_MATCH='environment="demo"'   # 서버 지표 선택자(기본은 PROM_ENV 로, 운영 읽기에서는 job="spring-actuator" — 운영 지표에는 environment 라벨이 없다)
 #   CEILING_RATES=10,20,50,100,200,400  CEILING_HOLD=3m  CEILING_RAMP=30s   # ceiling 의 계단(초당 반복) · 계단마다 유지 · 올리는 시간
+#   ceiling 은 PROM 이 없으면 시작하지 않는다(서버 쪽 숫자 없이 k6 쪽만 남기려면 CEILING_NO_PROM=1)
+#   PROM=… ./ops/53-load-k6.sh ceiling rejudge <결과 폴더>   # 끝난 ceiling 의 서버 쪽 숫자를 그 계단들의 유지 구간으로 Prometheus 에 다시 묻는다
+#                                                            # (PROM 을 빠뜨린 회차 — 원래 ceiling.md · ceiling.jsonl 은 .orig 로 남긴다)
 #   CEILING_P99_MS  CEILING_MAX_5XX=0.001   # ceiling 의 SLO(docs/91 §2) — p99 기본은 browse · mixed 300(catalog-browse 경계 — 목록 · 검색도
 #                                  # 이 기준이라 보수적) · order 1000(order-create — order_create 요청만). 5xx 비율은 목표 가용성 99.9% 의 예산
 #   CEILING_TARGET_RPS             # 처리량 목표(요청/초, docs/91 §2-5) — browse · mixed 기본 1000(평시 피크), order 는 없음. 천장과 견준다
@@ -155,6 +160,7 @@ esac
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
+# [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # 실습 클러스터인가 — 측정용 예외(kubectl set env)를 운영에 걸지 않는다. 이 클러스터의 APP_PUBLIC_URL 이 운영 주소거나 비어 있으면 멈춘다.
 lab_cluster_or_die() {   # lab_cluster_or_die <무엇을 바꾸려는지> ／ [JA] lab_cluster_or_die <何を変えようとしているか>
     command -v kubectl >/dev/null 2>&1 || die "kubectl 이 필요하다"
@@ -179,6 +185,7 @@ lab_cluster_or_die() {   # lab_cluster_or_die <무엇을 바꾸려는지> ／ [J
 #      書き込みシナリオ(order・mixed・contention)は本番データ(注文・在庫・クーポン)を残すので拒否する。Cloudflare を経由すると
 #      エッジが CF-Connecting-IP を上書きし、一つの IP の流入制限(毎秒 20)しか測れない — クラスター内からゲートウェイへ直接送り、
 #      客の IP の模倣(CLIENT_IPS)でバケットを分ける(本番の制限設定は変えない)。
+# [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
@@ -267,6 +274,7 @@ prod_confirm() {   # 운영이다 — YES=1 이 아니면 묻는다 ／ [JA] 運
 #      そこでゲートウェイ Pod を変えるコマンド(limits load・default、replicas のゲートウェイ)は変える前に Pod ごとにログ全体を残す —
 #      `logs` でいつでも。フォールバックログ(FallbackController: "Fallback triggered. Exception: <クラス>: …")を例外別に数えた要約も一緒に。
 #      ログにトークン・メールはないが(セキュリティ経路のログ規則)、運用者の機械の 0700 フォルダーにだけ置く。
+# [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
@@ -391,6 +399,7 @@ fi
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
+# [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 cmd_reviews() {
     lab_cluster_or_die "리뷰 자격"
     case "${2:-status}" in
@@ -427,6 +436,7 @@ fi
 #      競合ではない)。その商品の SKU 一つ・全サイズの数量を <数> に合わせ、元の値を運用者の機械(0700)に残す — stock restore が戻す。
 #      本番クラスタでは拒否する。残数 = 数量 − 生きている予約(docs/59) — 前の回が途中で切れて入金待ちが残っていればその分少ない
 #      (RELEASE_HELD=1 で解く)。
+# [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
@@ -532,6 +542,7 @@ fi
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
+# [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 OUTBOX_DEFAULT_DELAY_MS=10000   # user-service application-local.yml 의 APP_OUTBOX_FIXED_DELAY_MS 기본값(가드 LoadK6ScriptTest) ／ [JA] user-service application-local.yml の APP_OUTBOX_FIXED_DELAY_MS の既定値(ガード LoadK6ScriptTest)
 OUTBOX_DEFAULT_BATCH=100        # 같은 파일의 APP_OUTBOX_BATCH_SIZE 기본값 ／ [JA] 同じファイルの APP_OUTBOX_BATCH_SIZE の既定値
 outbox_env() {   # outbox_env <이름> → user-service Deployment 에 적힌 값(없으면 빈 값) ／ [JA] outbox_env <名前> → user-service Deployment に書かれた値(なければ空)
@@ -606,6 +617,7 @@ fi
 #      ConfigMap には触れない(ops/28 --config-only の規則)。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値(k8s/41)で書き直す —
 #      マニフェストに直接書かれた値なので、消すとフラグが永遠に切れる。ES は検索語のある検索(name_search)にだけ使われる — カテゴリ一覧・
 #      フィルターは常に PostgreSQL である。本番クラスタでは拒否する。
+# [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
@@ -731,6 +743,7 @@ fi
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 POOL_DEFAULT=5
 pool_now() {   # pool_now <deploy> → 지금 크기(설정 없으면 기본값) ／ [JA] pool_now <deploy> → 今のサイズ(設定がなければ既定値)
     local v
@@ -831,6 +844,7 @@ fi
 #      (docs/83 §5)。HPA は増やしはするが(requests 250m の 70%)、新しい Pod の起動・ウォームアップが 100 の段(2 分)より遅い — そこで先に
 #      増やして同じ条件で測る。HPA があれば最小値も一緒に上げる(そのままだと負荷のない間に HPA がまた減らす)。増やす前にスケジュール可能な
 #      ノード(NoSchedule テイント・cordon を除く)の requests の余裕を数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
@@ -995,6 +1009,7 @@ fi
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
+# [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 JVM_ANNOTATION="ecommerce.io/jvm-measure"
 JVM_GC_LOG="-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"
 jvm_state() {   # jvm_state <deploy> → 다섯 줄: JAVA_OPTS(base64 · 없으면 -) · 힙 비율 · CPU 한도 · 가상 스레드 · 주석 ／ [JA] jvm_state <deploy> → 5 行: JAVA_OPTS(base64 · なければ -) · ヒープ比率 · CPU 上限 · 仮想スレッド · アノテーション
@@ -1128,6 +1143,7 @@ fi
 # [JA] ── 結果をまとめて見る ── 回ごとの summary.txt(k6 の画面そのまま — 進行バーまで長い)・meta.txt を別々に開かなくてよいように、
 #      summary.json・meta.txt から記録に使う値だけを抜き出す(docs/83 §5)。エンドポイント別の応答時間は、閾値をかけた名前だけが
 #      summary.json にある(k6 --summary-export)。
+# [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
@@ -1376,6 +1392,10 @@ fi
 cmd_ceiling() {
     shift
     local scenario="${1:-}"
+    if [ "$scenario" = "rejudge" ]; then
+        cmd_ceiling_rejudge "${2:-}"
+        return
+    fi
     case "$scenario" in
         browse|mixed) : "${CEILING_P99_MS:=300}"; CEILING_METRIC="http_req_duration"; : "${CEILING_TARGET_RPS:=1000}" ;;
         order)        : "${CEILING_P99_MS:=1000}"; CEILING_METRIC="http_req_duration{name:order_create}" ;;
@@ -1390,6 +1410,11 @@ cmd_ceiling() {
     esac
     local rates="${CEILING_RATES:-10,20,50,100,200,400}" hold="${CEILING_HOLD:-3m}" ramp="${CEILING_RAMP:-30s}"
     local max5xx="${CEILING_MAX_5XX:-0.001}"
+    # 🐛 2026-11-25 실습: 명령 앞의 오타(`epdnPROM=…`)로 PROM 이 빠져 order 천장 회차가 경고 한 줄과 함께 서버 쪽 숫자 없이 끝났다
+    #    (30분 측정 — 나중에 손으로 다시 물었다). 이제 없으면 시작하지 않는다 — 되살리기는 `ceiling rejudge`.
+    # [JA] PROM がなければ始めない — 打ち間違いで PROM が抜け、30 分の測定がサーバー側の数字なしで終わった。復元は ceiling rejudge。
+    [ -n "${PROM:-${PROM_RW:-}}" ] || [ "${CEILING_NO_PROM:-}" = "1" ] \
+        || die "PROM 이 없다 — 서버 쪽 숫자(CPU · 커넥션 대기 · GC)가 천장의 '막힌 곳' 이다. PROM=http://<obs-vm>:9090 을 주거나, k6 쪽만이면 CEILING_NO_PROM=1"
     [[ "$rates" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]] || die "CEILING_RATES 는 쉼표로 나눈 양의 정수(예 10,20,50)"
     # 운영 묵음을 걸기 전에 — 여기서 멈추면 걸어 둔 묵음이 남는다
     # [JA] 本番のサイレンスをかける前に — ここで止まるとかけたサイレンスが残る
@@ -1445,18 +1470,39 @@ cmd_ceiling() {
         if [ "$(python3 -I -c 'import json,sys; print(int((json.load(open(sys.argv[1])).get("metrics",{}).get("iterations") or {}).get("count") or 0))' "$step/summary.json" 2>/dev/null || echo 0)" = "0" ]; then
             die "계단 $r — 반복이 0 이다(부하가 돌지 않았다, 측정 무효) — $dir/steps/$r.log"
         fi
-        if ! ceiling_judge "$dir" "$r" "$step" "$t0" "$t1" "$prom" "$max5xx"; then
+        if ! ceiling_judge "$dir" "$r" "$step" "$t0" "$t1" "$prom" "$max5xx" "$(duration_seconds "$hold")" \
+                "$(( $(duration_seconds "$ramp") + $(duration_seconds "$hold") + 10 ))"; then
             break
         fi
     done
     ceiling_table "$dir"
 }
 
+# duration_seconds <k6 기간> — 30s · 3m · 1m30s · 2h → 초(모르는 꼴이면 0)
+# [JA] duration_seconds <k6 の期間> — 30s · 3m · 1m30s · 2h → 秒(知らない形なら 0)
+duration_seconds() {
+    local d="$1" total=0 n u
+    [[ "$d" =~ ^([0-9]+[hms])+$ ]] || { echo 0; return; }
+    while [[ "$d" =~ ^([0-9]+)([hms])(.*)$ ]]; do
+        n="${BASH_REMATCH[1]}"; u="${BASH_REMATCH[2]}"; d="${BASH_REMATCH[3]}"
+        case "$u" in h) total=$(( total + n * 3600 )) ;; m) total=$(( total + n * 60 )) ;; s) total=$(( total + n )) ;; esac
+    done
+    echo "$total"
+}
+
 # ceiling_judge <폴더> <계단> <회차 폴더> <시작> <끝> <PROM> <5xx 상한> — 한 줄을 ceiling.tsv 에. SLO 가 깨졌거나 부하기가 모자라면 1
 # [JA] ceiling_judge <フォルダ> <段> <回のフォルダ> <開始> <終了> <PROM> <5xx 上限> — 1 行を ceiling.tsv に。SLO が破れたか負荷生成側が足りなければ 1
 ceiling_judge() {
-    local dir="$1" r="$2" step="$3" t0="$4" t1="$5" prom="$6" max5xx="$7" w q
-    w=$(( t1 - t0 )); [ "$w" -ge 60 ] || w=60
+    local dir="$1" r="$2" step="$3" t0="$4" t1="$5" prom="$6" max5xx="$7" hold_s="${8:-0}" load_s="${9:-0}" w q te
+    # 서버 쪽 숫자는 계단의 **유지 구간**만 — k6 가 끝난 시각에서 내림(10s)을 뺀 순간까지 hold 길이.
+    # 🐛 2026-11-24 실습: 예전에는 k6 실행 전체(t0 ~ t1)였다 — order 는 계단마다 계정 로그인 setup(200 계정 ≈ 4분, 부하 0)이
+    #    섞여 CPU · 요청/초가 절반 아래로 희석됐다(계단 50: 표 catalog CPU 38% · 308/초, 실제 유지 구간 88 ~ 91% · ~680/초).
+    #    [JA] サーバー側の数字は段の維持区間だけ — 以前は k6 実行全体で、order はログイン setup(負荷 0)が混ざって半分以下に薄まった。
+    if [ "$hold_s" -ge 60 ] 2>/dev/null; then
+        w="$hold_s"; te=$(( t1 - 10 ))
+    else
+        w=$(( t1 - t0 )); [ "$w" -ge 60 ] || w=60; te="$t1"
+    fi
     : > "$dir/prom-$r.txt"
     if [ -n "$prom" ]; then
         prom_match
@@ -1472,20 +1518,24 @@ ceiling_judge() {
                  "oldgen|max by (service) (max_over_time(jvm_memory_usage_after_gc{$sel,area=\"heap\",pool=\"long-lived\"}[${w}s]))" \
                  "gctype|count by (service, gc) (jvm_gc_pause_seconds_count{$sel})"; do
             printf '%s\t' "${q%%|*}" >> "$dir/prom-$r.txt"
-            curl -fsS --max-time 10 -G "$prom/api/v1/query" --data-urlencode "query=${q#*|}" --data-urlencode "time=$t1" 2>/dev/null \
+            curl -fsS --max-time 10 -G "$prom/api/v1/query" --data-urlencode "query=${q#*|}" --data-urlencode "time=$te" 2>/dev/null \
                 | tr -d '\n' >> "$dir/prom-$r.txt" || true
             echo >> "$dir/prom-$r.txt"
         done
     fi
-    python3 -I - "$dir" "$r" "$step" "$max5xx" "$CEILING_P99_MS" "$CEILING_METRIC" "${CEILING_GC_OVERHEAD:-0.10}" <<'PY'
+    python3 -I - "$dir" "$r" "$step" "$max5xx" "$CEILING_P99_MS" "$CEILING_METRIC" "${CEILING_GC_OVERHEAD:-0.10}" "$load_s" <<'PY'
 import json, re, sys
-d, r, step, max5xx, p99max, metric, gcmax = sys.argv[1:8]
+d, r, step, max5xx, p99max, metric, gcmax, load_s = sys.argv[1:9]
 # GC 종류 — jvm_gc_pause 의 gc 라벨에서(1 코어 파드는 JVM 이 SerialGC 를 고른다, docs/91 §4-3)
 # [JA] GC の種類 — jvm_gc_pause の gc ラベルから(1 コアの Pod では JVM が SerialGC を選ぶ、docs/91 §4-3)
 GC_KIND = (("G1 ", "G1"), ("Copy", "Serial"), ("MarkSweepCompact", "Serial"), ("PS ", "Parallel"), ("ZGC", "ZGC"), ("Shenandoah", "Shenandoah"))
 s = json.load(open(f"{step}/summary.json", encoding="utf-8")).get("metrics", {})
 reqs = (s.get("http_reqs") or {}).get("count") or 0
 rps = (s.get("http_reqs") or {}).get("rate") or 0
+# 요청/초는 부하 구간(올림 + 유지 + 내림)으로 나눈다 — k6 의 rate 는 setup(로그인)까지 포함한 전체 시간으로 나눠 order 에서 희석됐다
+# [JA] 要求/秒は負荷区間(上げ + 維持 + 下げ)で割る — k6 の rate は setup(ログイン)まで含む全時間で割るため order で薄まっていた
+if int(load_s or 0) > 0 and reqs:
+    rps = reqs / int(load_s)
 e5 = sum((v or {}).get("count") or 0 for k, v in s.items() if re.match(r"errors_5xx\{name:.+\}$", k))
 ratio5 = e5 / reqs if reqs else 0
 p99 = (s.get(metric) or {}).get("p(99)")
@@ -1548,6 +1598,41 @@ sys.exit(0 if not why else 1)
 PY
 }
 
+# ceiling rejudge <폴더> — 끝난 ceiling 의 서버 쪽 숫자를 steps.txt 의 계단 시각(유지 구간)으로 Prometheus 에 다시 묻고 ceiling.md 를 새로 만든다.
+# k6 쪽(p99 · 5xx · 요청/초)은 계단마다의 summary.json 그대로 — 판정은 같고 '막힌 곳 후보' · 서비스별 표가 채워진다. 원래 ceiling.md ·
+# ceiling.jsonl 은 처음 한 번 .orig 로 남긴다. Prometheus 보존 기간(실습 15일) 안이어야 한다.
+# [JA] 終わった ceiling のサーバー側の数字を段の時刻(維持区間)で Prometheus に問い直し、ceiling.md を作り直す。元は .orig に残す。
+cmd_ceiling_rejudge() {
+    local dir="${1%/}"
+    [ -n "$dir" ] && [ -f "$dir/steps.txt" ] && [ -f "$dir/ceiling.meta" ] \
+        || die "ceiling rejudge <결과 폴더> — steps.txt · ceiling.meta 가 있는 ceiling 결과 폴더(예 ./load-results/ceiling-order-…)"
+    local prom="${PROM:-${PROM_RW:-}}"; prom="${prom%/api/v1/write}"
+    [ -n "$prom" ] || die "PROM 이 필요하다 — 그 시각의 지표가 남아 있는 Prometheus(PROM=http://<obs-vm>:9090)"
+    command -v python3 >/dev/null 2>&1 || die "python3 가 필요하다"
+    local meta="$dir/ceiling.meta" hold ramp max5xx r t0 t1 rc step st
+    hold="$(sed -n 's/.* hold=\([^ ]*\).*/\1/p' "$meta" | head -1)"; ramp="$(sed -n 's/.* ramp=\([^ ]*\).*/\1/p' "$meta" | head -1)"
+    CEILING_P99_MS="$(sed -n 's/^slo_p99_ms=\([0-9]*\).*/\1/p' "$meta")"
+    CEILING_METRIC="$(sed -n 's/.* slo_metric=\([^ ]*\).*/\1/p' "$meta")"
+    max5xx="$(sed -n 's/.* slo_max_5xx=\([^ ]*\).*/\1/p' "$meta")"
+    : "${PROM_ENV:=$(sed -n 's/.* prom_env=\([^ ]*\).*/\1/p' "$meta")}"
+    [[ "$hold" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$ramp" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$CEILING_P99_MS" =~ ^[1-9][0-9]*$ ]] && [ -n "$CEILING_METRIC" ] \
+        && [[ "$max5xx" =~ ^0(\.[0-9]+)?$ ]] || die "$meta 를 읽지 못했다(hold · ramp · slo_p99_ms · slo_metric · slo_max_5xx)"
+    local f; for f in ceiling.md ceiling.jsonl; do
+        [ -f "$dir/$f" ] && [ ! -f "$dir/$f.orig" ] && cp "$dir/$f" "$dir/$f.orig"
+    done
+    : > "$dir/ceiling.jsonl"
+    sed -i -E "s#^(git=[^ ]*) prom=.*#\1 prom=$prom prom_env=${PROM_ENV:-demo} rejudged=$(date -u +%Y%m%dT%H%M%SZ)#" "$meta"
+    info "다시 묻기 — $dir (유지 $hold · Prometheus $prom)"
+    while read -r r t0 t1 rc step; do
+        [ -n "$r" ] || continue
+        st="$dir/steps/$r/$(basename "$step")"   # steps.txt 의 경로는 그때의 작업 폴더 기준 — 폴더 안에서 다시 찾는다 [JA] steps.txt のパスはその時の作業フォルダ基準 — フォルダの中で探し直す
+        [ -f "$st/summary.json" ] || die "계단 $r 의 요약이 없다 — $st/summary.json"
+        ceiling_judge "$dir" "$r" "$st" "$t0" "$t1" "$prom" "$max5xx" "$(duration_seconds "$hold")" \
+            "$(( $(duration_seconds "$ramp") + $(duration_seconds "$hold") + 10 ))" || true
+    done < "$dir/steps.txt"
+    ceiling_table "$dir"
+}
+
 # ceiling_table <폴더> — ceiling.md(계단마다 한 줄 + 서비스별 파드당 요청/초 · CPU · 대기 · 지연)
 # [JA] ceiling_table <フォルダ> — ceiling.md(段ごとに 1 行 + サービス別の Pod あたりリクエスト/秒 · CPU · 待ち · レイテンシ)
 ceiling_table() {
@@ -1588,7 +1673,7 @@ for x in rows:
                + ("통과" if x["ok"] else "❌ " + " · ".join(x["why"])) + f" | {', '.join(x['hints']) or '-'} |")
 svc = sorted({s for x in rows for s in x["srv"]})
 if svc:
-    out += ["", "## 서비스별(계단마다 — 그 계단 동안 평균 · 최대)", "",
+    out += ["", "## 서비스별(계단마다 — 그 계단의 유지 구간 동안 평균 · 최대, setup · 올림 · 내림 제외)", "",
             "| 계단 | 서비스 | 파드 | 요청/초 | 파드당 요청/초 | CPU(평균) | 커넥션 대기(최대) | Kafka 지연(최대) "
             "| GC | GC 부담(최대) | GC 정지(최대 ms) | 파드당 할당 MB/s | GC 뒤 힙(최대) |",
             "|---:|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|"]
@@ -1764,6 +1849,10 @@ args=(run --summary-export "$dir/summary.json"
 [ -n "${DURATION:-}" ] && args+=(-e DURATION="$DURATION")
 [ "${ALLOW_RATE_LIMIT:-}" = "1" ] && args+=(-e ALLOW_RATE_LIMIT=1)
 [ "$CLIENT_IPS" -gt 0 ] && args+=(-e CLIENT_IPS="$CLIENT_IPS" -e CLIENT_IP_OFFSET="$CLIENT_IP_OFFSET")
+# 로그인만 계정마다 다른 손님 IP — 로그인 뒤 요청은 사용자 키라 측정 조건은 같다(clients.js loginPlan). [JA] ログインだけアカウントごとの IP。
+LOGIN_IPS="${LOGIN_IPS:-$USERS}"
+[[ "$LOGIN_IPS" =~ ^[0-9]+$ ]] && [ "$LOGIN_IPS" -le 32768 ] || die "LOGIN_IPS 는 0 ~ 32768"
+args+=(-e LOGIN_IPS="$LOGIN_IPS")
 [ "$SPLIT_OF" -gt 1 ] && args+=(-e SPLIT="$SPLIT_PART/$SPLIT_OF")
 for v in PRODUCTS PRODUCT_ID_OFFSET DEEP_PAGES NAME_SEARCH SPREAD NAME_PAGES FILTER_SEARCH REVIEW_RATE \
          CONTENTION_PRODUCT STOCK ROUNDS HOLD_SECONDS ROUND_GAP_SECONDS; do

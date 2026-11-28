@@ -97,6 +97,11 @@ public class CartService {
     // [JA] catalog(色 · SKU)を呼ぶ — トランザクションの外で(B-87)。カートは行と一緒に短く読む(findByUserId の @EntityGraph)。
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public CartDto getCart(Long userId) {
+        return getCart(userId, Map.of());
+    }
+
+    /** @param known 이 요청에서 이미 받은 상품 정보(id → 상품) — 캐시를 다시 만들 때 색상 · SKU 코드를 여기서 먼저 찾는다 [JA] @param known この要求で既に受けた商品情報(id → 商品) — キャッシュを作り直すとき色 · SKU コードをまずここで探す */
+    private CartDto getCart(Long userId, Map<String, ProductDto> known) {
         String cacheKey = cacheKey(userId);
         CartDto cachedCart = (CartDto) redisTemplate.opsForValue().get(cacheKey);
 
@@ -119,7 +124,7 @@ public class CartService {
 
         // DTO로 변환하여 캐시에 저장
         // [JA] DTO に変換してキャッシュに保存
-        CartDto cartDto = convertCartToDto(cart);
+        CartDto cartDto = convertCartToDto(cart, known);
         redisTemplate.opsForValue().set(cacheKey, cartDto, CACHE_TTL);
         log.debug("Cart data saved to cache for {}", cacheKey);
 
@@ -156,6 +161,9 @@ public class CartService {
      *
      * <p>[JA] チェックアウト — 選んだ行の価格 · 送料を catalog の現在値に合わせて返す。以前は入れた時の価格のままで、セール終了後も
      * セール価格で決済された。
+     *
+     * <p>[JA] チェックアウト — 選んだ行の価格 · 送料を catalog の現在値に合わせて返す。以前は入れた時の価格のままで、セール終了後も
+     * セール価格で決済された。
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public CartDto getCartForCheckout(Long userId) {
@@ -163,7 +171,8 @@ public class CartService {
         if (cart == null) {
             return null;
         }
-        Map<String, BigDecimal[]> fresh = currentPrices(cart);
+        Map<String, ProductDto> catalog = selectedProducts(cart);
+        Map<String, BigDecimal[]> fresh = changedPrices(cart, catalog);
         if (!fresh.isEmpty()) {
             if (transactions == null) {
                 applyPrices(userId, fresh);
@@ -171,28 +180,38 @@ public class CartService {
                 transactions.executeWithoutResult(status -> applyPrices(userId, fresh));
             }
         }
-        return getCart(userId);
+        // 가격 확인에 받은 상품 정보를 응답(캐시 DTO)에도 쓴다 — 색상 · SKU 코드가 그 안에 있다. 🐛 2026-11-24 실습(주문 천장):
+        // 예전에는 체크아웃 저장(savecart)이 캐시를 지운 뒤라 여기서 색상을 catalog 에 한 번 더 물었다(/api/colors/info).
+        // [JA] 価格確認で受けた商品情報を応答にも使う — 色 · SKU コードはその中にある。以前は色を catalog にもう一度問い合わせていた。
+        return getCart(userId, catalog);
     }
 
     private static String lineKey(Long productId, Long colorId, String size) {
         return productId + "|" + colorId + "|" + normalize(size);
     }
 
-    /** 고른 줄 중 catalog 의 지금 가격 · 배송비가 저장된 것과 다른 줄 → [가격, 배송비]. catalog 에 닿지 못하면 빈 맵. */
-    // [JA] 選んだ行のうち catalog の今の価格 · 送料が保存値と違う行 → [価格, 送料]。catalog に届かなければ空のマップ。
-    private Map<String, BigDecimal[]> currentPrices(Cart cart) {
-        List<CartProduct> selected = cart.getCartProducts().stream()
+    private static List<CartProduct> selectedLines(Cart cart) {
+        return cart.getCartProducts().stream()
                 .filter(CartProduct::isSelected).filter(l -> l.getProductId() != null).collect(Collectors.toList());
+    }
+
+    /** 고른 줄의 상품 정보(catalog 의 지금 값). 고른 줄이 없거나 catalog 에 닿지 못하면 빈 맵. [JA] 選んだ行の商品情報(catalog の今の値)。選んだ行がないか catalog に届かなければ空のマップ。 */
+    private Map<String, ProductDto> selectedProducts(Cart cart) {
+        List<CartProduct> selected = selectedLines(cart);
         if (selected.isEmpty()) {
             return Map.of();
         }
-        Map<String, ProductDto> catalog;
         try {
-            catalog = fetchProducts(selected.stream().map(l -> Long.toString(l.getProductId())).collect(Collectors.toList()));
+            return fetchProducts(selected.stream().map(l -> Long.toString(l.getProductId())).collect(Collectors.toList()));
         } catch (RuntimeException e) {
             log.warn("체크아웃 가격 재확인 실패 — 저장된 가격을 쓴다. userId={} ({})", cart.getUserId(), e.getClass().getSimpleName());
             return Map.of();
         }
+    }
+
+    /** 고른 줄 중 catalog 의 지금 가격 · 배송비가 저장된 것과 다른 줄 → [가격, 배송비]. [JA] 選んだ行のうち catalog の今の価格 · 送料が保存値と違う行 → [価格, 送料]。 */
+    private Map<String, BigDecimal[]> changedPrices(Cart cart, Map<String, ProductDto> catalog) {
+        List<CartProduct> selected = selectedLines(cart);
         Map<String, BigDecimal[]> changed = new java.util.HashMap<>();
         for (CartProduct line : selected) {
             ProductDto product = catalog.get(Long.toString(line.getProductId()));
@@ -316,6 +335,11 @@ public class CartService {
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 를 부른다 — 장바구니는 줄과 함께 짧게 읽는다 ／ [JA] catalog を呼ぶ — カートは行と一緒に短く読む
     public List<ProductInfoDto> loadCart(Long userId) {
+        return loadCart(userId, Map.of());
+    }
+
+    /** @param known 이 요청에서 이미 받은 상품 정보(id → 상품) — 그 밖의 상품만 catalog 에 묻는다 [JA] @param known この要求で既に受けた商品情報(id → 商品) — それ以外の商品だけ catalog に問い合わせる */
+    private List<ProductInfoDto> loadCart(Long userId, Map<String, ProductDto> known) {
         log.debug("Loading cart for user ID: {}", userId);
 
         Optional<Cart> optionalCart = cartRepository.findByUserId(userId);
@@ -330,7 +354,7 @@ public class CartService {
         }
 
         Cart cart = optionalCart.get();
-        Map<String, ProductDto> products = fetchProducts(
+        Map<String, ProductDto> products = withKnown(known,
                 cart.getCartProducts().stream().map(CartProduct::getProductId).filter(java.util.Objects::nonNull)
                         .map(String::valueOf).collect(Collectors.toList()));
 
@@ -523,7 +547,9 @@ public class CartService {
             line.setSelected(true);
             return saveRecomputed(cart);
         });
-        return loadCart(userId);
+        // 담은 상품은 방금 받았다 — 응답은 그 밖의 줄만 catalog 에 묻는다. 🐛 2026-11-24 실습(주문 천장): 예전에는 같은 상품을
+        // 한 요청 안에서 두 번 물었다(/api/products/info). [JA] 入れた商品は今受けた — 応答はそれ以外の行だけ catalog に問う。
+        return loadCart(userId, catalog);
     }
 
     /** 수량을 바꾼다 — 0 이하면 뺀다. 없는 줄이면 그대로(여러 번 불러도 같다). */
@@ -860,6 +886,7 @@ public class CartService {
      * は一度も適用されていなかった: NOT_SUPPORTED の経路(getCart · getCartForCheckout)ではリポジトリ呼び出し一つが自分のトランザクションで動き、
      * 行 · 関連は {@code findByUserId} が一緒に読む。
      * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
+     * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
      */
     private Cart getCartByUserId(long userId) {
         return cartRepository.findByUserId(userId).orElse(null);
@@ -957,7 +984,7 @@ public class CartService {
      * <p>[JA] SKU コードのない選択行(コードができる前に入れたもの)を catalog から埋める — 注文品目が空の SKU で残らないように。
      *      すべてあれば catalog を呼ばない。照会が失敗してもカートはそのまま返す(コードは記録にすぎず注文を止める理由ではない)。
      */
-    private void fillMissingSkuCodes(List<CartProduct> lines, List<CartProductDto> dtos) {
+    private void fillMissingSkuCodes(List<CartProduct> lines, List<CartProductDto> dtos, Map<String, ProductDto> known) {
         List<String> missing = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             if (dtos.get(i).getSkuCode() == null && lines.get(i).getProductId() != null) {
@@ -969,7 +996,7 @@ public class CartService {
         }
         Map<String, ProductDto> products;
         try {
-            products = fetchProducts(missing);
+            products = withKnown(known, missing);
         } catch (RuntimeException e) {
             log.warn("SKU 코드 보충 실패 — 빈 채로 둔다: lines={}, cause={}", missing.size(), e.getMessage());
             return;
@@ -1015,6 +1042,46 @@ public class CartService {
             return Map.of();
         }
         return found.stream().collect(Collectors.toMap(ProductDto::getId, Function.identity(), (a, b) -> a));
+    }
+
+    /**
+     * 이 상품들의 정보 — 이미 받은 것({@code known})은 그대로 쓰고 나머지만 catalog 에 묻는다(다 있으면 부르지 않는다).
+     * [JA] 既に受けた商品情報はそのまま使い、残りだけ catalog に問う。
+     */
+    private Map<String, ProductDto> withKnown(Map<String, ProductDto> known, Collection<String> productIds) {
+        List<String> missing = productIds.stream().filter(id -> !known.containsKey(id)).collect(Collectors.toList());
+        if (missing.isEmpty()) {
+            return known;
+        }
+        if (known.isEmpty()) {
+            return fetchProducts(missing);
+        }
+        Map<String, ProductDto> merged = new java.util.HashMap<>(fetchProducts(missing));
+        known.forEach(merged::putIfAbsent);
+        return merged;
+    }
+
+    /**
+     * 줄들의 색상 — 이미 받은 상품 정보의 SKU 색상(catalog 가 같은 색상 행을 같은 세 필드로 싣는다)에서 먼저 찾고, 없는 것만 한 번에 묻는다.
+     * 못 찾은 색상은 맵에 없다. [JA] 色は既に受けた商品の SKU の色から先に探し、無いものだけまとめて問う。
+     */
+    private Map<String, ProductColorDto> colorsOf(Collection<CartProduct> items, Map<String, ProductDto> known) {
+        Map<String, ProductColorDto> colors = new java.util.HashMap<>();
+        for (ProductDto product : known.values()) {
+            if (product.getSkus() == null) {
+                continue;
+            }
+            for (ProductSkuDto sku : product.getSkus()) {
+                if (sku.getColor() != null && sku.getColor().getId() != null) {
+                    colors.putIfAbsent(sku.getColor().getId(), sku.getColor());
+                }
+            }
+        }
+        List<CartProduct> rest = items.stream()
+                .filter(i -> i.getColorId() != null && !colors.containsKey(Long.toString(i.getColorId())))
+                .collect(Collectors.toList());
+        colors.putAll(fetchColors(rest));
+        return colors;
     }
 
     /** 장바구니 항목들의 색상을 한 번에. 못 찾은 색상은 맵에 없다. */
@@ -1228,20 +1295,19 @@ public class CartService {
      *
      * <p>[JA] Cart エンティティを CartDto に変換するヘルパーメソッド(キャッシュ用)
      */
-    private CartDto convertCartToDto(Cart cart) {
-        // 색상은 장바구니 단위로 한 번 — 항목마다 getColorInfo 를 부르던 것의 대체(docs/38 §1.13).
-        // [JA] 色はカート単位で 1 回 — 項目ごとに getColorInfo を呼んでいたものの代替(docs/38 §1.13)。
-        Map<String, ProductColorDto> colors = fetchColors(cart.getCartProducts());
+    private CartDto convertCartToDto(Cart cart, Map<String, ProductDto> known) {
         // 주문의 근거(/checkout — order·coupon 이 읽는다)는 고른 줄만. 고르지 않은 줄은 장바구니에 남아 있을 뿐이다.
-        // [JA] 注文の根拠(/checkout — order・coupon が読む)は選んだ行だけ。選ばなかった行はカートに残っているだけである。
-        List<CartProduct> selected = cart.getCartProducts().stream()
-                .filter(CartProduct::isSelected)
-                .filter(item -> item.getProductId() != null)   // 주문할 수 없는 옛 줄(dropLinesWithoutProduct) ／ [JA] 注文できない旧行(dropLinesWithoutProduct)
-                .collect(Collectors.toList());
+        // (상품 id 없는 옛 줄은 주문할 수 없다 — dropLinesWithoutProduct)
+        // [JA] 注文の根拠(/checkout — order · coupon が読む)は選んだ行だけ。選ばない行はカートに残るだけ(商品 id のない古い行は注文できない)。
+        List<CartProduct> selected = selectedLines(cart);
+        // 색상은 장바구니 단위로 한 번 — 항목마다 getColorInfo 를 부르던 것의 대체(docs/38 §1.13). 쓰는 것은 고른 줄의 색상뿐이고,
+        // 이미 받은 상품 정보에 있으면 묻지 않는다.
+        // [JA] 色はカート単位で一回 — 項目ごとの getColorInfo の代わり(docs/38 §1.13)。使うのは選んだ行の色だけで、既に受けた商品情報にあれば問い合わせない。
+        Map<String, ProductColorDto> colors = colorsOf(selected, known);
         List<CartProductDto> products = selected.stream()
                 .map(item -> mapToCartProductDto(item, colors))
                 .collect(Collectors.toList());
-        fillMissingSkuCodes(selected, products);
+        fillMissingSkuCodes(selected, products, known);
 
         return CartDto.builder()
                 .userId(Long.toString(cart.getUserId()))

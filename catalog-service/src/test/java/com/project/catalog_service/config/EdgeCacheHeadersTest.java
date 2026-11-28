@@ -136,6 +136,32 @@ class EdgeCacheHeadersTest {
     }
 
     @Test
+    @DisplayName("🔴 JSON 이 아닌 응답(Accept 없음 · '*/*' 에 고른 CBOR)은 no-store — 앞단 캐시 키는 URL 뿐이라 브라우저가 CBOR 를 받는다")
+    void nonJsonIsNotEdgeCacheable() throws Exception {
+        // 🐛 2026-11-25 운영: Accept 가 없거나 '*/*' 면 catalog 가 application/cbor 로 답했다(aws-sdk 를 따라 온 CBOR 변환기)
+        // [JA] 2026-11-25 本番: Accept がないか '*/*' なら catalog が application/cbor で答えた(aws-sdk に付いてきた CBOR 変換器)
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new Fake())
+                .setMessageConverters(cbor(), new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter())
+                .addInterceptors(on()).setControllerAdvice(on()).build();
+
+        MvcResult cbor = mvc.perform(get("/api/content/home").accept("application/cbor")).andReturn();
+        assertThat(cbor.getResponse().getContentType()).startsWith("application/cbor");
+        assertThat(cacheControl(cbor)).containsExactly("no-store");
+
+        MvcResult any = mvc.perform(get("/api/content/home").accept("*/*")).andReturn();
+        assertThat(any.getResponse().getContentType()).as("'*/*' 에 CBOR 변환기가 먼저 — 운영과 같은 모양").startsWith("application/cbor");
+        assertThat(cacheControl(any)).containsExactly("no-store");
+
+        MvcResult json = mvc.perform(get("/api/content/home").accept("application/json, text/plain, */*")).andReturn();
+        assertThat(json.getResponse().getContentType()).startsWith("application/json");
+        assertThat(cacheControl(json)).containsExactly(PUBLIC);
+    }
+
+    private static org.springframework.http.converter.HttpMessageConverter<?> cbor() {
+        return new org.springframework.http.converter.cbor.MappingJackson2CborHttpMessageConverter();
+    }
+
+    @Test
     @DisplayName("🔴 끄면(catalog.edge-cache.enabled=false) 목록의 GET 도 no-store")
     void disabledMeansNoStore() throws Exception {
         MockMvc mvc = mvc(new EdgeCacheHeaders(false, Duration.ofSeconds(30), Duration.ofSeconds(30)));

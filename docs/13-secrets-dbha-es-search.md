@@ -74,6 +74,8 @@ db-host=<DB 호스트>
 
 > 🕰️ 今: `search.engine=es` は「ES の Bean · 索引がある」ことだけを決め、検索ごとにどのエンジンへ行くかは機能フラグ `catalog.search-engine`（ConfigMap `feature-flags` — `k8s/15-feature-flags.yaml` ＋ `ops/28 --config-only`、再起動なしで比率で · `SearchEngineSelector`、docs/74）が決める。戻すのもその比率を 0 に。
 
+> 🕰️ **2026-11-25 — 意味のない検索語にも商品が出ていた件**: `fっdっfcdsw` で検索してもバスローブ · 本などが出た。multi_match の既定は語の間 OR で、アナライザーが分割した一文字の断片（`f` · `d`）が説明のどこかにあればヒットしていた。今は `cross_fields` + `operator AND`（語がすべて合う必要がある — ブランドと名前に分かれた語は一緒に見つける）· 重み 名前 3 · ブランド 2 · 説明 1。テスト `EsProductSearchServiceIntegrationTest` +3（コンテナ — 実際の ES 8.15、変異三つ: AND · cross_fields · 重みをそれぞれ外すと失敗）。限界: テスト用 ES には nori · kuromoji がなく標準アナライザーでだけ見た — 韓国語 · 日本語の検索語はデプロイ後に実際の索引で幾つか確認する。
+
 ### ES を立てる手順（実習 · デモ — 本番に ES はない）
 
 `k8s/90-dev-infra.yaml` に ES の四つ（Namespace · PVC 5Gi · Deployment · Service 9200）がある。**まるごと apply しない** — 他のインフラまでリポジトリの原本に巻き戻す（docs/22 §4）。ラベルで ES だけを選ぶ（ガード **B-120** が四つにラベルがあるかを守る）:
@@ -121,7 +123,7 @@ GATEWAY=https://shop.lab ADMIN_TOKEN=<管理者のアクセストークン> ES_U
   ./ops/03-enable-es-search.sh
 ```
 
-再索引は 202 ですぐ返り、バッチは後ろで回る — スクリプトは alias `product-alias` ができるまで待ち、**索引中の件数**も出す（既定 30 分）。実測: 実習デモの**商品 1,000 万**が毎秒約 5.7 万件 · 約 3 分（`data-node` 6 vCPU · ES ヒープ 3g）。⚠️ 2026-11-23 の 実習（同じ 1,000 万 · 再索引バッチ全体 — catalog の Pod 一つが約 1 コア）では **1 時間 51 分 35 秒**だった: product 34 分 13 秒（商品 毎秒約 4,900）· SKU 1,700 万 28 分 45 秒（毎秒約 9,900）· size 2,951 万 48 分 35 秒（毎秒約 10,100）· 残り（category · color · details · QA · subcategory · エイリアス切り替え）合計 2 秒。エイリアスは最後のステップでやっと付くので、それまで名前検索は PostgreSQL LIKE にフォールバックする — 計測前の既定 30 分の待ちでは足りないので `TIMEOUT` を 7200 以上にするか、時間切れの後に `_cat/aliases` を別に見る。時間切れでも件数が増えていれば「遅いだけ」と言う — そのとき `sync` を再度呼ぶと 409（重複実行の防止）なので `TIMEOUT` を伸ばして待つ。管理者アカウントがなければ `./ops/30-admin-account.sh promote <メール>`。
+再索引は 202 ですぐ返り、バッチは後ろで回る — スクリプトは alias `product-alias` ができるまで待ち、**索引中の件数**も出す（既定 2 時間 — 2026-11-25 に 30 分から上げた）。実測: 実習デモの**商品 1,000 万**が毎秒約 5.7 万件 · 約 3 分（`data-node` 6 vCPU · ES ヒープ 3g）。⚠️ 2026-11-23 の 実習（同じ 1,000 万 · 再索引バッチ全体 — catalog の Pod 一つが約 1 コア）では **1 時間 51 分 35 秒**だった: product 34 分 13 秒（商品 毎秒約 4,900）· SKU 1,700 万 28 分 45 秒（毎秒約 9,900）· size 2,951 万 48 分 35 秒（毎秒約 10,100）· 残り（category · color · details · QA · subcategory · エイリアス切り替え）合計 2 秒。エイリアスは最後のステップでやっと付くので、それまで名前検索は PostgreSQL LIKE にフォールバックする — そのため既定の待ちを 2 時間（`TIMEOUT=7200`）にした — さらに大きなデータなら `TIMEOUT` を伸ばすか、時間切れの後に `_cat/aliases` を別に見る。時間切れでも件数が増えていれば「遅いだけ」と言う — そのとき `sync` を再度呼ぶと 409（重複実行の防止）なので `TIMEOUT` を伸ばして待つ。管理者アカウントがなければ `./ops/30-admin-account.sh promote <メール>`。
 
 切り替えは**二段階**で、どちらもリポジトリを直して `ops/28 --config-only` で上げる（`kubectl patch` は禁止）:
 

@@ -128,6 +128,11 @@ SLO 마다, 창 넷(5m · 30m · 1h · 6h)마다:
 
 ### 2-9. 앞단 캐시(CDN) — 서버가 표시하고 Cloudflare 는 따르기만(2026-11-15)
 
+> ✅ **적용(2026-11-25, 운영 `60062dd5c688`)** — Cloudflare 캐시 규칙(호스트 `www.ysyproject.com` · 경로 `/catalog-service/api/` 로 시작 · Edge TTL 은 원본의 Cache-Control) 을 켰다. 확인: 브라우저 Accept 의 홈이 MISS → HIT(age 2 · 4초), 탐침(`?probe=`) · 재고는 BYPASS, 장바구니(로그인)는 규칙 밖. 켜면서 드러난 둘:
+> - **규칙 식의 경로 앞 공백** — `starts_with(http.request.uri.path, " /catalog-service/api/")` 라 Active 인데 아무 요청에도 걸리지 않았다(`cf-cache-status: DYNAMIC`). 공백을 지우자 바로 HIT.
+> - **CBOR** — catalog 는 Accept 가 없거나 `*/*` 면 `application/cbor` 로 답한다(aws-java-sdk 를 따라 온 `jackson-dataformat-cbor` → Spring 의 CBOR 변환기가 JSON 앞). 앞단 캐시 키는 URL 뿐이라, 봇 · 탐침의 CBOR 가 먼저 캐시되면 30초 동안 손님 브라우저도 CBOR 를 받아 화면이 깨질 수 있었다 → `EdgeCacheHeaders` 가 JSON 응답에만 public(`b07e60e79` — 이 배포에 포함). 이제 `*/*` 요청도 캐시에서 JSON 을 받는다. `*/*` 에 CBOR 로 답하는 동작 자체는 남았다(캐시 · 손님 영향 없음 — 정리는 선택).
+> - 하루 뒤 볼 것(docs/85 §9-4 의 3): catalog `http_server_requests` 감소 · `probe_success` 1 · SLO 대시보드의 catalog 요청이 하한(초당 0.03) 아래로 가지 않는지.
+
 - **왜 여기서**: 처리량 목표(§2-5)의 단계 3(초당 5,000)은 읽기의 대부분을 앞단이 받는다는 전제다(docs/89 §4). 사이트는 이미 Cloudflare 뒤라 CDN 을 따로 붙일 필요는 없다 — 막고 있던 것은 **원본이 아무 표시도 하지 않는다**는 것이었다(정적 파일 `/static/` 만 1년 `immutable`).
 - **표시**(catalog `EdgeCacheHeaders`): catalog 의 모든 API 응답은 기본 `Cache-Control: no-store`, 아래 공개 GET 이 **200** 으로 답할 때만 `public, max-age=0, s-maxage=30, stale-while-revalidate=30`.
   - 대상 열넷(게이트웨이 재작성 뒤 경로): `/api/content/{home, banners, notices, notices/{id}, events, events/{slug}}` · `/api/category/{categories, product/allsubcategories, product/subcategories}` · `/api/product/{frontpage, products, {slug}}` · `/api/search` · `/api/search/category`. 모두 `User-Id` · 쿠키 · 언어를 보지 않는다(가드가 컨트롤러 시그니처로 본다).
@@ -166,7 +171,7 @@ PROM=http://<obs-vm>:9090 CEILING_RATES=5,10,20,40 ./ops/53-load-k6.sh ceiling o
 - **판정**(k6 요약): p99 ≤ `CEILING_P99_MS` · 5xx 비율 ≤ `CEILING_MAX_5XX`(0.1% — 목표 가용성 99.9% 의 예산; 천장은 단계 2 · 3 의 크기를 정하므로 목표 값으로 잰다). browse 는 목록 · 검색 요청도 300ms 로 보므로 `catalog-search`(95% 가 1초)보다 엄격합니다 — 보수적인 천장입니다. 깨진 계단에서 멈추고 **그 앞 계단이 천장**입니다. 버린 반복(`dropped_iterations`)이 1% 를 넘으면 부하기가 먼저 모자란 것이라 멈추고 "서버 천장은 아직 모른다" 고 적습니다 — 부하 VM 을 늘립니다(ceiling 은 `SPLIT` 과 함께 쓰지 않습니다).
 - **사전 점검 — ES 색인**(browse · mixed, 2026-11-23): 이름 검색이 ES 로 가는 구성(`SEARCH_ENGINE=es` 이고 플래그 `catalog.search-engine` 의 es 비율 > 0, 또는 `ops/53 search es` 로 플래그 파일을 비운 배포)인데 별칭 `product-alias` 가 비었으면 k6 를 부르기 전에 멈춥니다. 색인이 없으면 catalog 는 경고 한 줄과 함께 PostgreSQL `LIKE` 로 폴백하고, 그 지연이 천장이 됩니다 — 실습(상품 1,000만)에서 재색인을 빠뜨린 채 재니 catalog CPU 20% 인 첫 계단(10)이 이름 검색 p99 2.4초 때문에 p99 490ms 로 깨졌습니다(다른 요청은 모두 p99 60ms 아래). 이름 검색 비율은 browse.js 와 같이 `NAME_SEARCH`, 없으면 데이터 규모 모드(`PRODUCTS`)에서 0.2. 색인 문서가 `PRODUCTS` 보다 적으면 경고만. 재색인은 `ops/03-enable-es-search.sh`(docs/13 §3), 이름 검색 없이 재려면 `NAME_SEARCH=0`, 건너뛰려면 `CEILING_ES_CHECK=0`. 플래그를 읽지 못하면 확인하는 쪽으로 갑니다. 시험 `LoadK6ScriptTest` +1(빈 색인이면 k6 전 거절 · mixed 도 · 배포 env 가 ConfigMap 보다 앞섬 · 플래그 파일을 비우면 ES · 색인이 있으면 통과 · 상품 수보다 적으면 경고 · `NAME_SEARCH=0` · postgres · es 0% · 건너뛰기 · 규모 모드가 아니면 확인 없음 · 플래그를 못 읽으면 확인) — 변이 7가지(호출 제거 · mixed 빼기 · 플래그 파일 분기 · 배포 env 무시 · 못 읽으면 건너뜀 · 규모 모드 기본값 · 엔진 확인 제거) 모두 실패.
 - **처리량 목표**: `CEILING_TARGET_RPS`(browse · mixed 기본 1,000 — §2-5) — ceiling.md 머리에 "넘는다 · 못 미친다(목표의 몇 %) · 아직 모른다" 를 적습니다.
-- **서버 쪽**(`PROM` 이 있으면 계단 동안): 서비스별 요청/초 · 파드 수(→ **파드당 요청/초**) · CPU 평균 · DB 커넥션 대기 최대 · Kafka 지연 최대. "막힌 곳 후보" 는 CPU 80% 이상 · 대기 > 0 · 지연 > 1,000.
+- **서버 쪽**(`PROM` 이 있으면 계단의 **유지 구간** — setup · 올림 · 내림 제외, 2026-11-24): 서비스별 요청/초 · 파드 수(→ **파드당 요청/초**) · CPU 평균 · DB 커넥션 대기 최대 · Kafka 지연 최대. "막힌 곳 후보" 는 CPU 80% 이상 · 대기 > 0 · 지연 > 1,000.
 - 결과: `load-results/ceiling-<시나리오>-<시각>/ceiling.md`(계단 표 + 서비스별 표), 계단마다의 회차 폴더는 `steps/<계단>/`.
 - 시험 `LoadK6ScriptTest`(가짜 k6 · 가짜 Prometheus): 200 에서 멈추고 400 은 돌리지 않는다 · 처리량 목표와 견줌(못 미침 · 넘음 · order 는 없음) · order 는 order_create p99 · 5xx · 부하기 모자람 · 운영 주소 · STAGES · SPLIT · 줄어드는 계단 거절. 변이 확인: 멈추지 않기 · 부하기 판정 제거 → 실패.
 
@@ -176,10 +181,65 @@ PROM=http://<obs-vm>:9090 CEILING_RATES=5,10,20,40 ./ops/53-load-k6.sh ceiling o
 |---|---|---|---|---|
 | catalog-service | **174.6**(파드 1, 계단 40 — CPU 35% · p99 16ms) | 아니다 — 계단 80(369 요청/초)에서도 CPU 67% · DB 풀 대기 0 · 오류 0 | browse · 5,10,20,40,80 | 2026-11-23 06:31 UTC · `f5c04e958cb7` · 운영(OCI Ampere 1 노드 + 원격 1 — frontend 만) |
 | gateway-server | **174.6**(파드 1, 계단 40 — CPU 32%) | **catalog 격벽**(`catalogServiceCircuitBreaker` 동시 25 · 대기 0) — 계단 80 에서 가득 참 460건 → 5xx 0.813%. GC 아님(docs/95 §5-2) | browse · 5,10,20,40,80 | 2026-11-23 06:31 UTC · `f5c04e958cb7` · 운영(OCI Ampere) |
-| order-service | — | — | order | — |
-| cart-service | — | — | order | — |
+| order-service | **≈ 53**(파드 3, 계단 40 — 유지 구간 CPU 61% · order_create p99 463ms) | **catalog CPU**(계단 50 — 파드 셋 중 가장 바쁜 것 85 ~ 91% · catalog 커넥션 대기 107 → order_create p99 1,227ms · 5xx 1.86%) | order · 40,50 · 데모 계정 200 | 2026-11-24 16:26 UTC · `a50b0ee2d031` · 실습(§4-1-1) |
+| cart-service | **≈ 67**(파드 3, 계단 40 — CPU 52% · 커넥션 대기 0) | 아니다 — cart 의 커넥션 쥐기(§4-1-1 ⑤)를 고친 뒤 대기 0 | order · 40,50 | 2026-11-24 16:26 UTC · `a50b0ee2d031` · 실습 |
 
 참고로 지금까지의 실습 회차에서 catalog 파드 하나는 ~350 요청/초, 병목은 CPU(JSON 직렬화)였습니다(docs/83 · docs/89 §0 #9) — 그때는 SLO 없이 "임계값 통과" 로 판정했습니다. 실습 클러스터의 절대값은 코어를 나눠 쓴 값이라 크기 산정에는 비율 · 병목의 순서만 씁니다(docs/83).
+
+### 4-1-1. 실습 천장(2026-11-23 ~ 24)
+
+조건: 실습 호스트(메모리 DDR4 128GB = 32GB 2R × 4 를 **3200** — 공식 2666 초과, 측정 뒤 2666 으로 내린다) · 실습 클러스터(VM)(에이전트 3 · 데이터 노드 1) · 상품 **1,000만**(id 1,000,001 ~ 11,000,000) · ES 재색인(docs/13) · 레플리카 **고정**(`replicas load 3` — HPA 최소 = 최대, 게이트웨이 3) · 유입 제한 올림 · 1 코어 파드라 GC 는 모두 Serial. 절대값은 코어를 나눠 쓴 값이다(docs/83) — 비율 · 막힌 곳의 순서로 읽는다.
+
+**browse**(`PRODUCTS=10000000 SPREAD=1`, 계단 100,150,200,250,300 · 30s 올림 + 3m 유지)
+
+| catalog 파드 | 이름 검색 | 천장(통과 계단 · 요청/초 · p99) | 처음 깨진 계단 | 막힌 곳 | 회차 |
+|---:|---|---|---|---|---|
+| 3 | 0 | **150 · 686.9 · 29ms** | 200 · 914.7 · 5xx 0.218% | catalog CPU 88% · 커넥션 대기 19 | `20261124T000730Z` · `25b626c67e2c` |
+| 4 | 0 | **200 · 914.0 · 57ms** | 250 · 1,134.1 · 5xx 5.37% | catalog CPU 87% · 대기 42 | `20261123T224808Z` · `25b626c67e2c` |
+| 5 | 0 | **200 · 913.7 · 65ms** | 250 · 1,142.6 · 5xx 0.291% | 게이트웨이 catalog 격벽 순간 넘침(catalog CPU 80% · 게이트웨이 CPU 72% · 403/초/파드) | `20261123T233830Z` · `25b626c67e2c`(앞부분 HPA 3 → 5 — 계단 200 · 250 만) |
+| 3 | 0.2 · 고치기 전 | **없음** — 계단 100 에서 5xx 1.1 ~ 16.7% | 100 | ES 이름 검색이 늘 실패해 PostgreSQL `LIKE` 폴백(아래 ③) | `20261124T002028Z` 외 |
+| 3 | **0.2 · 고친 뒤** | **150 · 714.3 · 36ms** | 200 · 948.6 · 5xx 15.5% | catalog CPU 89% · 대기 54 — 이름 검색 0 과 같은 계단 | `20261124T144651Z` · `c5515a063f18` |
+
+- **천장을 정하는 것은 catalog CPU** — 1 코어 파드 하나가 ~280 ~ 320 요청/초에서 찬다. catalog 3 → 4 에 한 계단, 4 → 5 는 같은 계단(게이트웨이 격벽 · CPU 가 다음 한계). 목표 1,000 요청/초는 계단 200(~914)과 250(~1,140) 사이.
+- **5xx 는 모두 게이트웨이 격벽**(`BulkheadFullException`, 파드당 동시 25 · 대기 0) — catalog 자체 5xx 0. catalog 가 막히면 게이트웨이가 바로 끊는다(설계대로). 계단 200 의 순간 넘침은 Serial **전체 GC 정지**(catalog 최대 387ms · order 343ms, 파드마다 30 ~ 60분에 한 번)와 맞물린다 — 다음 실험은 §4-3 GC 비교.
+
+**order**(`USERS=200`, 데모 계정마다 로그인 — 계단마다 setup ≈ 4분, 숫자는 유지 구간)
+
+| 계단 | 요청/초(게이트웨이) | order_create p99 · 5xx | catalog CPU · 대기 | cart 대기 | 판정 |
+|---:|---:|---|---|---|---|
+| 40(고치기 전, 계정 100) | 440 | 150ms · 0 | 52% · 0 | 0 | 통과 |
+| 60(고치기 전) | 554 | 908ms · 6.08%(장바구니 경로만) | 87% · 17 | **40** | ❌ cart |
+| 40(고친 뒤 `a50b0ee2d031`) | 441 | 463ms · 0 | 72% · 13 | 0 | 통과 |
+| 50(고친 뒤) | 517 | 1,227ms · 1.86% | **85 ~ 91% · 107** | 0 | ❌ catalog CPU |
+
+**order — cart → catalog 호출 줄이기 전 · 뒤(2026-11-25, 메모리 2666)** — 같은 사다리 40,50,60,70 · 데모 계정 200 · 파드 3 고정 · 같은 k6 스크립트(`b07e60e79`). 이 날부터 메모리를 공식 **2666** 으로 내렸다(위의 표는 3200). cart 가 주문 한 번에 catalog 를 부르는 수(코드 기준) 7 → 5(`90e4d6d5e` — 담기 응답 · 체크아웃 색상).
+
+| 회차 | BIOS · 이미지 | 계단 | catalog 요청/초(주문 1회당) | catalog CPU · 대기 | cart CPU | order_create p99 · 5xx | 판정 |
+|---|---|---:|---:|---|---:|---|---|
+| ② 수정 전 | 언더볼트 Auto · `a50b0ee2d031` | 40 | 575.8(14.4) | 65% · 10 | 47% | 474ms · 0 | 통과 |
+| | | 50 | 693.3(13.9) | 79% · 80 | 49% | 1,051ms · 1.04% | ❌ catalog |
+| ①' 수정 뒤 | 언더볼트 Auto · `b07e60e792bd` | 40 | **531.1(13.3)** | **58%** · 5 | 40% | **336ms** · 0 | 통과 |
+| | | 50 | 642.0(12.8) | 79% · 105 | 45% | 1,395ms · 1.01% | ❌ catalog |
+| (① 수정 뒤, 참고) | 언더볼트 · `b07e60e792bd` | 40 · 50 | — | 59% · 13 / 77% · 92 | 40 · 45% | 426ms · 0 / 1,146ms · 0.47% | 통과 / ❌ |
+
+회차: ② `ceiling-order-20261125T010613Z` · ①' `ceiling-order-20261125T001054Z`(PROM 을 빠뜨려 서버 쪽은 같은 유지 구간으로 나중에 다시 물었다 — 그래서 생긴 `ceiling rejudge`) · ① `ceiling-order-20261124T230730Z`.
+
+- **cart 수정은 catalog 부하를 줄였다** — 같은 조건에서 catalog 요청이 약 8% ↓(주문 1회당 14.4 → 13.3 — 코드에서 센 7 → 5 는 장바구니 캐시가 빈 경로라, 실제 흐름에서는 일부가 원래 캐시로 빠졌던 것으로 본다), 계단 40 의 catalog CPU 65% → 58%(약 11% ↓) · p99 474 → 336ms · cart CPU 47 → 40%.
+- **천장은 그대로 계단 40** — 계단 50 은 둘 다 catalog CPU 79% · 커넥션 대기 80 ~ 105 로 SLO(p99 1초 · 5xx 0.1%)를 넘었다. 실패 계단끼리의 p99 차이(1,051 vs 1,395)는 흔들림 안. 다음 천장은 catalog 의 요청당 일(상품 연관 N+1 · `/api/products/info` 의 무거운 상품 DTO) · GC 정지(Serial 전체 GC 350ms 안팎 — [docs/92 §4-2-1](92-jvm-measurement-scenarios.ko.md)) · catalog 파드 수.
+- "부하기가 먼저 모자랐다"(①)는 부하 VM 의 CPU 가 아니라 **VU 상한(= 계정 200)** — 응답이 느려져 반복 하나가 평균 3.2초 · p95 5.1초가 되자 VU 200 으로 초당 50 을 못 맞췄다(서버가 느려진 결과라 판정은 같다).
+- 3200 · 언더볼트(위의 표)의 수정 전 계단 40 catalog CPU 72% vs 2666 · Auto 65% — 메모리 속도보다 언더볼트의 클럭 차이로 보이지만 이것만으로는 가르지 못한다.
+- ⚠️ ① 측정 1분 뒤(2026-11-24 23:23:39 UTC) 호스트가 하드웨어 오류로 리셋됐다 — `Previous system reset reason [0x08000800]: an uncorrected error caused a data fabric sync flood event` · MCE Bank 5(CPU 실행 유닛). 메모리 2666 에서도 났으므로 CPU 쪽으로 보고 BIOS 언더볼트를 Auto 로 되돌렸다 — 그 뒤 ①' · ② 두 회차(각 30분 남짓)는 리셋 없이 끝났다.
+
+**측정에서 고친 것**(2026-11-23 ~ 24 — 무효 회차를 만든 원인과 함께):
+
+1. **레플리카가 측정 중 바뀐다** — 배포가 데모 값(HPA 2 ~ 3)으로 되돌린다; `replicas load` 는 줄일 때 큰 최대를 남겼다(→ `175304f81` 최소 = 최대 = 수). `replicas status [서비스…]`(`c3184b0d0`).
+2. **새 파드 · 배포 직후는 데움 전** — catalog 는 기동 6분(FacetWarmer 첫 회차) 뒤, 재부팅 · 배포 직후에는 이름 검색 경로도 한 번 데운 뒤(재부팅 직후 첫 회차는 같은 이미지로 계단 100 에서 5xx 8.8%, 데운 뒤 0). `replicas load` 가 잴 수 있는 시각을 알린다(`541c6106c`).
+3. **이름 검색 — ES 가 늘 실패해 `LIKE` 로 폴백** — 색인의 `createdAt` 이 날짜만(데모 생성기가 자정 · Spring Data ES 가 `date_optional_time` 으로 시각을 생략)이라 결과를 `ProductDocument`(LocalDateTime)로 바꾸다 실패. 첫 고침 `FetchSourceFilter(true, {productId}, null)`(`25b626c67`)은 Spring Data ES 5.5 가 `fetchSource` 가 있으면 includes 를 버려 효과 없음 → `c5515a063` 받는 타입을 productId 하나로(컨테이너 시험). ES 호출은 검색 격벽 · 트랜잭션 밖에서(`95e920a7d`), 시간 지표 `catalog_search_es_seconds`(부하 중 평균 92ms). ⚠️ 문서 전체를 `ProductDocument` 로 읽는 다른 코드는 자정 상품이 있으면 같은 이유로 실패한다.
+4. **캐시 비우기** — 전체 `flush-cache` 는 필터 메뉴까지 지워 첫 쪽 검색마다 1.5초(p99 1,518ms) → `KEEP_FACETS=1`(`cfa06b607`). 그리고 검색 결과 키에 공백이 있어 `xargs` 가 잘라 **지우지 못했다**(표시는 찾은 수) → `38289af7c`. 그래서 11-23 · 24 의 "비우고 시작" browse 회차(위 표의 이름 검색 0 세 줄)는 실제로 앞 회차의 검색 결과 캐시를 물려받았다 — 캐시가 정말 빈 이름 검색 0.2 회차(`144651Z`)도 같은 천장이라 결론은 같다.
+5. **cart 가 catalog 를 부르는 동안 DB 커넥션을 쥐었다** — `findByUserId`(선언한 조회 메서드)는 트랜잭션이 없어 `NOT_SUPPORTED` 구간에서도 EntityManager 가 메서드 끝까지 묶이고 Hibernate 가 커넥션을 놓지 않았다(HOLD) → 풀 5 가 원격 대기로 차 장바구니 경로 전체 5xx(스레드 덤프 — 커넥션 대기 1,104 · SQL 실행 18). `a50b0ee2d` 읽기 트랜잭션으로(컨테이너 시험 `CartConnectionHoldTest` — 고치기 전 [1, 1, 1], 뒤 0).
+6. **ceiling 의 서버 쪽 숫자는 유지 구간만**(`b41e02408`) — 예전에는 k6 실행 전체라 order 의 로그인 setup 에 희석됐다(계단 50 표 38% · 308/초 → 실제 85 ~ 91% · ~680/초).
+
+다음 개선 후보: cart → catalog 호출 수(주문 한 번에 catalog ~14번, 그중 `/api/products/info` 가 가장 많다 — 2026-11-25 cart 몫 7 → 5: 담기 응답이 방금 받은 상품을 다시 묻던 것 · 체크아웃이 상품 정보의 SKU 색상을 두고 색상을 따로 묻던 것, 시험 `CartCatalogCallCountTest` · 다시 재기는 다음 배포 뒤) · GC 비교(§4-3) · 게이트웨이 격벽 크기 · catalog 의 상품 연관 N+1 — 2026-11-25 고침: 컬렉션은 이미 배치였고 남은 것은 SKU → 색상(LAZY ManyToOne)이 SKU 마다 SELECT 하나(`/api/products/info` 상품 20 · SKU 40 에 SQL 48 → 9, `/api/cart/info` 26 → 7 — `ProductColor` 에 `@BatchSize`, 시험 `ProductQueryCountTest` 의 상품을 심은 가드 — 예전 가드는 시험 DB 에 상품이 0건이라 빈 채로 통과했다; 장바구니 한두 줄이면 요청당 SQL 1 ~ 2개 줄 뿐이라 천장 효과는 작을 것 — 다시 재기는 다음 배포 뒤).
 
 ### 4-2. 운영 읽기 천장(2026-11-15 — 준비 끝, 실행은 운영 노드에서)
 
@@ -258,7 +318,7 @@ CEILING_RATES=5,10,20,40,80,160 CEILING_HOLD=2m \
 
 ## 6. 남은 것
 
-1. **천장 측정** — 실습 클러스터에서 `ceiling browse` · `ceiling order` 를 돌려 §4-1 을 채운다. 운영의 읽기 천장은 §4-2(준비 끝 — 운영 노드에서 실행). 그 표가 docs/89 단계 2 · 3 · 4 의 크기를 정한다.
+1. **천장 측정** — 실습 클러스터에서 `ceiling browse` · `ceiling order` — 2026-11-24 첫 결과(§4-1-1). 남은 것: 메모리 2666 으로 기준 회차 하나 다시 · order 는 catalog CPU 다음 계단(cart → catalog 호출 줄이기 뒤). 운영의 읽기 천장은 §4-2(준비 끝 — 운영 노드에서 실행). 그 표가 docs/89 단계 2 · 3 · 4 의 크기를 정한다.
 2. **노드 밖 감시** — 노드가 통째로 죽으면 지금의 경보는 아무것도 울리지 않는다(§2-6). Cloudflare Health Checks 나 외부 가동 감시 서비스 하나를 두는 것은 계정 · 비용 판단이라 아직 하지 않았다.
 3. **예산 창 30일** — 보존을 31일로 올릴지(디스크 확인 뒤, §2-4).
 4. **목표 값으로 올리기** — docs/89 단계 1 · 2 를 마치면 `slo:objective:availability` 를 주석의 목표로.

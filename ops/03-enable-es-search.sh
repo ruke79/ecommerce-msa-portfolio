@@ -34,7 +34,7 @@ GATEWAY="${GATEWAY:-}"
 SYNC_URL="${SYNC_URL:-${GATEWAY:+$GATEWAY/catalog-service/api/products/sync}}"
 ES_URL="${ES_URL:-https://localhost:9200}"
 ALIAS="${ALIAS:-product-alias}"
-TIMEOUT="${TIMEOUT:-1800}"   # 1,000만 상품이 약 3분 — 여유를 둔다 ／ [JA] 1,000 万商品で約 3 分 — 余裕を持たせる
+TIMEOUT="${TIMEOUT:-7200}"   # 1,000만 상품 · 배치 전체 1시간 51분(2026-11-23 실습, docs/13) — 별칭은 마지막에 붙는다 [JA] 1,000 万商品 · バッチ全体 1 時間 51 分(2026-11-23 実習、docs/13) — エイリアスは最後に付く
 DRY_RUN="${DRY_RUN:-0}"
 
 die() { echo "🔴 $*" >&2; exit 2; }
@@ -63,6 +63,10 @@ if [ "$DRY_RUN" != "1" ]; then
     #    구분할 수 없다**(그때 색인은 초당 5.7만 건으로 멀쩡히 돌고 있었다). 이제 진행 중인 인덱스의
     #    문서 수를 적고, 시간이 다 돼도 그 수가 늘고 있었으면 "느린 것" 이라고 말해 준다.
     #    기본 대기도 30분으로 — 1,000만 건이 약 3분, 여유를 둔다.
+    # 🐛 2026-11-25: '약 3분' 은 상품 문서만 잰 값이었다 — 배치는 SKU 1,700만 · 사이즈 2,951만까지 돌아 1,000만 상품에서 1시간 51분
+    #    (2026-11-23 실습). 30분 상한으로는 색인이 멀쩡히 도는데 스크립트가 '시간 초과' 로 끝났다 → 기본 2시간(7200).
+    #    상한이 길어도 잃는 것은 없다 — 별칭이 생기면 바로 끝나고, 기다리는 동안 30초마다 문서 수를 적는다.
+    # [JA] 「約 3 分」は商品文書だけの値だった。バッチ全体は 1,000 万商品で 1 時間 51 分 — 既定を 2 時間に。
     # [JA] 以前は点だけだった — 遅いのか死んだのか区別できない。索引中の件数を出し、増えていれば遅いだけと言う。
     docs_now() {   # 색인 중인 products-*-products 의 문서 수(없으면 빈 값) ／ [JA] 索引中の products-*-products の文書数(なければ空)
         "${CURL[@]}" "${ES_AUTH[@]}" "$ES_URL/_cat/indices/products-*-products?h=docs.count" 2>/dev/null \
@@ -76,7 +80,7 @@ if [ "$DRY_RUN" != "1" ]; then
             last_docs="$(docs_now)"
             if [ -n "$last_docs" ] && [ "$last_docs" != "$first_docs" ]; then
                 echo "ERROR: alias 가 아직 없지만 색인은 **돌고 있다**(문서 ${first_docs} → ${last_docs})."
-                echo "       느린 것이다 — TIMEOUT 을 늘려(예: TIMEOUT=3600) 다시 기다리거나,"
+                echo "       느린 것이다 — TIMEOUT 을 늘려(예: TIMEOUT=10800) 다시 기다리거나,"
                 echo "       alias 가 생길 때까지 두고 보세요. 지금 sync 를 다시 부르면 409(중복 실행 방지)입니다."
             else
                 echo "ERROR: alias 미생성 · 문서 수도 늘지 않습니다(${last_docs:-없음}) — 배치 잡이 죽었습니다."

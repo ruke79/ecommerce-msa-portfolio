@@ -130,6 +130,37 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 別の窓 �
 | X-4 | OC 8-2、JP S7-2 | catalog（1Gi）· 768Mi のサービス一つ | ヒープ比率 50 · 60 · 70% | `jvm load catalog-service heap=60` · `heap=70`（65 以上ならスクリプトが警告）— メモリ上限はそのまま | GC 負担 · GC 後ヒープが下がり `OOMKilled`（`kubectl get pods` の lastState）が 0 なら上げる根拠。イメージのコメントは「65% 以上なら 768Mi のサービスはコンテナー上限に先に届く」— 測定はない、これで確かめる。データは 100 万（2026-10-19 に 25% で catalog がヒープ不足を繰り返した条件、docs/83 §5）。ヒープの OOM はそのスレッドだけを終わらせ JVM は生きる（JP S7-2）— 今は `ExitOnOutOfMemoryError` がなく、liveness が殺した |
 | X-5 | JP S5-3、OC 10-3 · 5-3 | gateway（GC 負担が跳ねた Pod、docs/83） | GC ログを有効に | `jvm load gateway-server gclog=1` — `-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:…`（一つのファイル、3 個 × 10MB でローテーション）→ `kubectl -n ecommerce cp <Pod>:/var/log/jvm/gc.log ./gc.log`（emptyDir — Pod を消す前に） | 指標（5 分窓 · 最大）とログの停止イベントを同じ時刻に並べ、窓が隠した偏り（毎分 1 件 vs 最後の 0.1 秒に 60 件）があるか。セーフポイントへの到達時間が GC 停止より長ければ GC ではなく止まるのが遅いスレッド |
 
+### 4-2-1. X-2 · X-3 の最初の実行計画 — order 天井の GC 停止（2026-11-25 決定）
+
+**出発点**（[docs/91 §4-1-1](91-slo-and-capacity.md) order、`b07e60e792bd` · メモリ 2666）: 段 50（❌ p99 1,146ms）で catalog の GC 負担は **0.8%**（閾値 10%）なのに停止最大が **373ms**（Serial の全体 GC — order 369 · cart 299ms）、詰まった場所は CPU 77% · 接続待ち 92。仮説: GC を変えても**スループット（天井）はほぼ同じ**（GC が CPU をほとんど食わない）、**p99 は下がり得る**（数百 ms の停止がそのまま裾に加わる — 段 50 は SLO 1 秒を少し超えた）。
+
+| 項目 | 値 |
+|---|---|
+| 負荷 | order **毎秒 45 固定**（通過 40 · 失敗 50 の間）· デモアカウント 200 — `USERS=200 RATE=45 STAGES=30s:45,5m:45,10s:0 ./ops/53-load-k6.sh order` |
+| 維持 | **5 分** — `jvm_gc_overhead` が 5 分窓なので 3 分だと前の区間が混ざる（docs/91 §4-3） |
+| 変えるもの | **catalog だけ**（詰まった場所）— order · cart はそのまま |
+| 条件 | イメージ `b07e60e792bd` · Pod 3 固定 · メモリ 2666 · アンダーボルト Auto · 回ごとに `KEEP_FACETS=1 ops/44 flush-cache` → catalog の温め 6 分 → 温め負荷 |
+| 変更 · 戻し | `./ops/53-load-k6.sh jvm load catalog-service gc=… gclog=1` → 測定 → `jvm default catalog-service`（Deployment の注釈で元の値に） |
+
+回 — A-B-A で揺れを見る:
+
+| 順 | catalog | 問い |
+|---:|---|---|
+| 1 | Serial（今 · 基準）— `gclog=1` だけ | 基準値 |
+| 2 | `gc=parallel`（1 コア） | 1 コアでは Serial とほぼ同じはず — 確認 |
+| 3 | `gc=g1`（1 コア） | バックグラウンドスレッドが CPU を奪いスループットが下がり停止が短くなるか |
+| 4 | `cpu=2`（JVM が自ら G1、Pod 3）— X-3 | コアを足すと p99 · CPU 待ちがどれだけ — ノードのコアの余裕は `kubectl top nodes` |
+| 5 | Serial もう一度 | 1 と同じならその間の差を信じる |
+
+見るもの: order_create p99 · p99.9 · 5xx · リクエスト/秒、catalog の CPU · 接続待ち · GC 負担 · 停止最大 · 割り当て MB/s · GC 後ヒープ、GC ログ（`kubectl -n ecommerce cp <Pod>:/var/log/jvm/gc.log` — Pod を消す前に）の維持 5 分の全体 GC 回数 · 停止分布（指標の最大一つが隠す集中、X-5）。
+
+判定:
+- G1（1 コア）の p99 が Serial より揺れ（1 vs 5）以上に低くスループット損失 ≤ 5% → 1 コア Pod に `-XX:+UseG1GC` の明示を検討（マニフェスト · `k8s-overlays/oci` の `-XX:+UseSerialGC` も）。
+- 差が揺れより小さい → GC は原因ではない — catalog のリクエストあたりの仕事（商品関連の N+1 · JSON 直列化）を減らす方が次。
+- `cpu=2` の利得が大きい → Pod あたりコアのサイズ見積もりの問題として [docs/89](89-scale-out-migration-plan.md) 段階 2 に回す。
+
+時間: 回ごとに約 20 分（設定変更 · Pod 再起動 ~3 分 + catalog の温め 6 分 + 温め負荷 + 測定 5 分）× 5 = 約 1 時間 40 分。先にすること: order 天井の二回（docs/91 §4-1-1 の ①' · ②）を終え、その間ハードウェアのリセット（MCE）が再び起きないかを見る。結果は §5-3 の X-2 · X-3 の行と docs/91 §4-3。
+
 ### 4-3. 新ツールが必要なもの
 
 | 行 | 書籍シナリオ | 対象 | 替える変数 | 今ないもの | 判定（方向 · 比率） |

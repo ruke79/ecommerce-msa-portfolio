@@ -130,6 +130,37 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 다른 창 �
 | X-4 | OC 8-2, JP S7-2 | catalog(1Gi) · 768Mi 서비스 하나 | 힙 비율 50 · 60 · 70% | `jvm load catalog-service heap=60` · `heap=70`(65 이상이면 스크립트가 경고) — 메모리 한도는 그대로 | GC 부담 · GC 뒤 힙이 줄고 `OOMKilled`(`kubectl get pods` 의 lastState)가 0 이면 올릴 근거. 이미지 주석은 "65% 이상이면 768Mi 서비스는 컨테이너 한도에 먼저 닿는다" — 측정은 없다, 이것으로 확인. 데이터는 100만(2026-10-19 에 25% 로 catalog 가 힙 부족을 되풀이한 조건, docs/83 §5). 힙 OOM 은 그 스레드만 끝내고 JVM 은 산다(JP S7-2) — 지금은 `ExitOnOutOfMemoryError` 가 없어 liveness 가 죽였다 |
 | X-5 | JP S5-3, OC 10-3 · 5-3 | gateway(GC 부담이 튀던 파드, docs/83) | GC 로그 켜기 | `jvm load gateway-server gclog=1` — `-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:…`(한 파일, 3개 × 10MB 회전) → `kubectl -n ecommerce cp <파드>:/var/log/jvm/gc.log ./gc.log`(emptyDir — 파드를 지우기 전에) | 지표(5분 창 · 최대)와 로그의 정지 사건을 같은 시각에 놓아, 창이 숨긴 몰림(분당 1건 vs 마지막 0.1초에 60건)이 있는지. 세이프포인트 도착 시간이 GC 정지보다 길면 GC 가 아니라 늦게 멈추는 스레드 |
 
+### 4-2-1. X-2 · X-3 의 첫 실행 계획 — order 천장의 GC 정지(2026-11-25 정함)
+
+**출발점**([docs/91 §4-1-1](91-slo-and-capacity.ko.md) order, `b07e60e792bd` · 메모리 2666): 계단 50(❌ p99 1,146ms)에서 catalog 의 GC 부담은 **0.8%**(문턱 10%)인데 정지 최대가 **373ms**(Serial 전체 GC — order 369 · cart 299ms), 막힌 곳은 CPU 77% · 커넥션 대기 92. 가설: GC 를 바꿔도 **처리량(천장)은 거의 그대로**(GC 가 CPU 를 거의 먹지 않는다), **p99 는 줄 수 있다**(수백 ms 정지가 꼬리에 그대로 더해진다 — 계단 50 은 SLO 1초를 조금 넘었다).
+
+| 항목 | 값 |
+|---|---|
+| 부하 | order **초당 45 고정**(통과 40 · 실패 50 사이) · 데모 계정 200 — `USERS=200 RATE=45 STAGES=30s:45,5m:45,10s:0 ./ops/53-load-k6.sh order` |
+| 유지 | **5분** — `jvm_gc_overhead` 가 5분 창이라 3분이면 앞 구간이 섞인다(docs/91 §4-3) |
+| 바꾸는 것 | **catalog 만**(막힌 곳) — order · cart 는 그대로 |
+| 조건 | 이미지 `b07e60e792bd` · 파드 3 고정 · 메모리 2666 · 언더볼트 Auto · 회차마다 `KEEP_FACETS=1 ops/44 flush-cache` → catalog 데움 6분 → 데움 부하 |
+| 바꾸기 · 되돌리기 | `./ops/53-load-k6.sh jvm load catalog-service gc=… gclog=1` → 측정 → `jvm default catalog-service`(Deployment 주석으로 원래 값) |
+
+회차 — A-B-A 로 흔들림을 본다:
+
+| 순서 | catalog | 질문 |
+|---:|---|---|
+| 1 | Serial(지금 · 기준) — `gclog=1` 만 | 기준값 |
+| 2 | `gc=parallel`(1 코어) | 1 코어에서는 Serial 과 거의 같을 것 — 확인 |
+| 3 | `gc=g1`(1 코어) | 백그라운드 스레드가 CPU 를 빼앗아 처리량이 줄고 정지가 짧아지나 |
+| 4 | `cpu=2`(JVM 이 스스로 G1, 파드 3) — X-3 | 코어를 더 주면 p99 · CPU 대기가 얼마나 — 노드 코어 여유는 `kubectl top nodes` |
+| 5 | Serial 다시 | 1 과 같으면 그 사이의 차이를 믿는다 |
+
+보는 것: order_create p99 · p99.9 · 5xx · 요청/초, catalog 의 CPU · 커넥션 대기 · GC 부담 · 정지 최대 · 할당 MB/s · GC 뒤 힙, GC 로그(`kubectl -n ecommerce cp <파드>:/var/log/jvm/gc.log` — 파드를 지우기 전에)의 유지 5분 동안 전체 GC 횟수 · 정지 분포(지표의 최대 하나가 숨기는 몰림, X-5).
+
+판정:
+- G1(1 코어)의 p99 가 Serial 보다 흔들림(1 vs 5) 이상으로 낮고 처리량 손실 ≤ 5% → 1 코어 파드에 `-XX:+UseG1GC` 명시를 검토(매니페스트 · `k8s-overlays/oci` 의 `-XX:+UseSerialGC` 도).
+- 차이가 흔들림보다 작다 → GC 는 원인이 아니다 — catalog 의 요청당 일(상품 연관 N+1 · JSON 직렬화)을 줄이는 쪽이 다음.
+- `cpu=2` 의 이득이 크다 → 파드당 코어의 크기 산정 문제로 [docs/89](89-scale-out-migration-plan.ko.md) 단계 2 에 넘긴다.
+
+시간: 회차마다 약 20분(설정 바꾸기 · 파드 재시작 ~3분 + catalog 데움 6분 + 데움 부하 + 측정 5분) × 5 = 약 1시간 40분. 먼저 할 것: order 천장 두 회차(docs/91 §4-1-1 의 ①' · ②)를 마치고 그 사이 하드웨어 리셋(MCE)이 다시 나지 않는지 본다. 결과는 §5-3 의 X-2 · X-3 행과 docs/91 §4-3.
+
 ### 4-3. 새 도구가 필요한 것
 
 | 행 | 책 시나리오 | 대상 | 바꿀 변수 | 지금 없는 것 | 판정(방향 · 비율) |

@@ -133,6 +133,9 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -306,6 +309,9 @@ public class SearchService {
      *   <li>ブランド · スタイル · 素材 · 性別は LIKE {@code '%^Nike|^Adidas%'} になった — {@code ^} · {@code |} を文字として探すので
      *       <b>画面で選んだフィルターが一度も合わなかった</b>(常に 0 件)</li>
      * </ul>
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
@@ -503,7 +509,10 @@ public class SearchService {
         if (joinDetails) {
             listQuery.distinct().leftJoin(product.details, productDetails);
         }
-        List<Product> products = emptyResult ? List.of() : listQuery
+        boolean relevance = hasSearchTerm(params) && esIds != null && !esIds.isEmpty();
+        List<Product> products = emptyResult ? List.of()
+                : relevance ? pageInRelevanceOrder(builder, joinDetails, esIds, pageRequest)
+                : listQuery
                 .where(builder)
                 // 🔒 순서를 고정한다 — 🐛 예전에는 ORDER BY 없이 OFFSET/LIMIT 이라, 무한 스크롤의 2페이지가 1페이지와 겹치거나
                 //    상품을 건너뛸 수 있었다(PostgreSQL 은 순서 없는 결과의 순서를 보장하지 않는다 — 계획 · 갱신에 따라 바뀐다).
@@ -576,6 +585,36 @@ public class SearchService {
         // 4. 결과 DTO 구성 및 반환
         // [JA] 4. 結果 DTO の構成と返却
         return result.build();
+    }
+
+    /**
+     * ES 이름 검색의 한 쪽 — **ES 가 준 관련도 순서** 그대로(한 쪽 + 다음 쪽 확인 1).
+     *
+     * <p>🐛 2026-11-25: 예전에는 ES 후보(관련도 순, 최대 {@code ES_CANDIDATE_LIMIT})로 {@code IN} 을 건 뒤 목록을 {@code ORDER BY
+     * product_id DESC} 로 다시 정렬했다 — 관련도가 사라져 첫 쪽에 '가장 맞는 상품' 이 아니라 '후보 중 최근 등록' 이 나왔다.
+     * 이제 다른 조건(카테고리 · 필터 · 상태)에 맞는 후보의 id 만 먼저 읽고(많아야 후보 수), ES 순서로 쪽을 잘라 그 상품만 읽는다.
+     * 순서는 ES 가 정하므로 쪽이 바뀌어도 같은 검색이면 겹치거나 빠지지 않는다.
+     *
+     * <p>[JA] ES 名前検索の一ページ — ES の関連度順のまま。以前は候補で IN を掛けた後 product_id DESC で並べ直し、関連度が消えて
+     *      いた。条件に合う候補の id だけ先に読み、ES の順でページを切ってその商品だけ読む。
+     */
+    private List<Product> pageInRelevanceOrder(BooleanBuilder builder, boolean joinDetails, List<Long> esIds, Pageable pageRequest) {
+        QProduct product = QProduct.product;
+        com.querydsl.jpa.impl.JPAQuery<Long> idQuery = queryFactory.select(product.productId).from(product);
+        if (joinDetails) {
+            idQuery.distinct().leftJoin(product.details, QProductDetails.productDetails);
+        }
+        java.util.Set<Long> matching = new java.util.HashSet<>(idQuery.where(builder).fetch());
+        List<Long> ordered = esIds.stream().distinct().filter(matching::contains).collect(Collectors.toList());
+        int from = (int) Math.min(pageRequest.getOffset(), ordered.size());
+        int to = Math.min(ordered.size(), from + pageRequest.getPageSize() + 1);
+        List<Long> pageIds = ordered.subList(from, to);
+        if (pageIds.isEmpty()) {
+            return List.of();
+        }
+        java.util.Map<Long, Product> byId = queryFactory.selectFrom(product).where(product.productId.in(pageIds)).fetch().stream()
+                .collect(Collectors.toMap(Product::getProductId, java.util.function.Function.identity(), (a, b) -> a));
+        return pageIds.stream().map(byId::get).filter(java.util.Objects::nonNull).collect(Collectors.toList());
     }
 
     private BooleanBuilder buildSearchPredicate(SearchParamsRequest params, Long categoryId, com.querydsl.core.types.Predicate skuFilter,

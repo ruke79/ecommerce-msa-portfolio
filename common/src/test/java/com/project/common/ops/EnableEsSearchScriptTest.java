@@ -214,8 +214,11 @@ class EnableEsSearchScriptTest {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("TIMEOUT=\"?\\$\\{TIMEOUT:-(\\d+)\\}").matcher(script);
         assertThat(m.find()).as("TIMEOUT 기본값을 찾지 못했다").isTrue();
         assertThat(Integer.parseInt(m.group(1)))
-                .as("1,000만 상품이 약 3분 — 병합 · 느린 디스크를 보면 300초는 모자란다")
-                .isGreaterThanOrEqualTo(900);
+                // 🐛 2026-11-25: 예전 기대(1,000만이 약 3분 → 900초 이상)는 상품 문서만 잰 값이었다 — 배치 전체(SKU · 사이즈까지)는
+                //    실습에서 1시간 51분 35초(docs/13), 30분 상한으로는 색인이 도는 중에 스크립트가 끝났다
+                // [JA] 2026-11-25: 以前の期待(1,000 万が約 3 分)は商品文書だけの値だった — バッチ全体(SKU · サイズまで)は実習で 1 時間 51 分 35 秒、30 分の上限では索引中にスクリプトが終わった
+                .as("1,000만 상품의 재색인 배치 전체가 1시간 51분 — 그보다 길어야 한다")
+                .isGreaterThanOrEqualTo(7200);
     }
 
     @Test

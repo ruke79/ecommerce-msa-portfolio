@@ -299,4 +299,74 @@ class ProductQueryCountTest {
         //      異なるサブカテゴリ・カテゴリごとに SELECT が出る。上限は商品数(N+1 の定義)。
         assertThat(queries).as("상품 %d건에 SQL %d회", PRODUCTS, queries).isLessThan(PRODUCTS);
     }
+
+    /**
+     * SKU 둘 · 사이즈 · 색상 · 상세 · 문답 · 하위 카테고리를 갖춘 상품 {@link #PRODUCTS} 건(id 98001 ~). 다른 시험이 지우고 심는 범위와 겹치지 않게
+     * 따로 두고, 시험마다 지우고 다시 심는다.
+     *
+     * <p>🐛 2026-11-25: 위의 {@code listingDoesNotIssueOneQueryPerProduct} 는 이 시험 DB 에 상품이 0건이라 아무것도 읽지 않고 통과했다 —
+     * 그 사이 SKU → 색상(LAZY ManyToOne) 은 SKU 마다 SELECT 하나였다(상품 20 · SKU 40 에 SQL 48).
+     * [JA] SKU 二つ · サイズ · 色 · 詳細 · Q&A · 下位カテゴリーを持つ商品(id 98001 〜)。他の試験の範囲と重ならないよう別に置き、試験ごとに消して入れ直す。2026-11-25: 上の試験は DB に商品が 0 件で何も読まずに通っていた — その間 SKU → 色は SKU ごとに SELECT 一つだった。
+     */
+    private List<Long> seedFullProducts() {
+        String[] sql = {
+            "delete from product.product_size where skuproduct_id between 98301 and 98399",
+            "delete from product.product_sku where product_id between 98001 and 98099",
+            "delete from product.product_color where color_id between 98201 and 98299",
+            "delete from product.product_details where product_id between 98001 and 98099",
+            "delete from product.product_qa where product_id between 98001 and 98099",
+            "delete from product.product_subcategory where product_id between 98001 and 98099",
+            "delete from product.product where product_id between 98001 and 98099",
+            "delete from product.subcategory where subcategory_id = 9812",
+            "delete from product.category where category_id = 9811",
+            "insert into product.category (category_id, category_name, slug) values (9811, 'nq', 'nq')",
+            "insert into product.subcategory (subcategory_id, category_id, subcategory_name, slug) values (9812, 9811, 'nq-sub', 'nq-sub')",
+            "insert into product.product (product_id, category_id, name, slug, brand, status, rating, version) "
+                    + "select 98000 + g, 9811, 'nq ' || g, 'nq-' || g, 'b', 'ACTIVE', 0, 0 from generate_series(1, " + PRODUCTS + ") g",
+            "insert into product.product_subcategory (product_id, subcategory_id, version) "
+                    + "select 98000 + g, 9812, 0 from generate_series(1, " + PRODUCTS + ") g",
+            // 상품마다 SKU 둘 · 색상은 SKU 마다 다르게 — 같은 색상이면 영속성 컨텍스트가 한 번만 읽어 N+1 이 가려진다
+            // [JA] 商品ごとに SKU 二つ · 色は SKU ごとに変える — 同じ色だと永続性コンテキストが一回しか読まず N+1 が隠れる
+            "insert into product.product_color (color_id, color, version) select 98200 + g, 'c' || g, 0 from generate_series(1, " + 2 * PRODUCTS + ") g",
+            "insert into product.product_sku (skuproduct_id, product_id, color_id, discount, sold, version) "
+                    + "select 98300 + g, 98000 + (g + 1) / 2, 98200 + g, 0, 0, 0 from generate_series(1, " + 2 * PRODUCTS + ") g",
+            "insert into product.product_size (skuproduct_id, size, price, quantity, version) "
+                    + "select 98300 + g, s, 10, 5, 0 from generate_series(1, " + 2 * PRODUCTS + ") g, (values ('M'), ('L')) v(s)",
+            "insert into product.product_details (pdetail_id, product_id, name, value) "
+                    + "select 98400 + g, 98000 + (g + 1) / 2, 'n', 'v' from generate_series(1, " + 2 * PRODUCTS + ") g",
+            "insert into product.product_qa (qa_id, product_id, question, answer) "
+                    + "select 98500 + g, 98000 + g, 'q', 'a' from generate_series(1, " + PRODUCTS + ") g",
+        };
+        for (String q : sql) {
+            jdbc.update(q);
+        }
+        return java.util.stream.LongStream.rangeClosed(98001, 98000 + PRODUCTS).boxed().toList();
+    }
+
+    private long statementsFor(Runnable call) {
+        stats().clear();
+        call.run();
+        return stats().getPrepareStatementCount();
+    }
+
+    @Test
+    @DisplayName("🔴 /api/products/info · /api/cart/info — 상품 1건이든 20건이든 SQL 수가 같다(SKU → 색상 연관도 배치로)")
+    void batchLookupsUsedByCartAndOrderAreConstant() {
+        List<Long> ids = seedFullProducts();
+
+        long one = statementsFor(() -> assertThat(productService.getProductsByIds(ids.subList(0, 1))).hasSize(1));
+        long all = statementsFor(() -> assertThat(productService.getProductsByIds(ids)).hasSize(PRODUCTS));
+        // 실측(2026-11-25): 고치기 전 1건 10 · 20건 48(= 8 + SKU 수) — ProductColor 에 @BatchSize 를 붙여 둘 다 9
+        // [JA] 実測(2026-11-25): 直す前 1 件 10 · 20 件 48(= 8 + SKU 数) — ProductColor に @BatchSize を付けてどちらも 9
+        assertThat(all).as("getProductsByIds 상품 1건 SQL %d · %d건 SQL %d — 늘었다면 상품 · SKU 마다 연관을 따로 읽는다"
+                + "(ProductColor · Subcategory 의 @BatchSize)", one, PRODUCTS, all).isEqualTo(one);
+
+        java.util.function.Function<List<Long>, List<com.project.common.dto.catalog.request.CartProductInfoRequest.Item>> items =
+                l -> l.stream().map(id -> com.project.common.dto.catalog.request.CartProductInfoRequest.Item.parse(id + ":1:0")).toList();
+        long cartOne = statementsFor(() -> assertThat(productService.getCartProductsInfo(items.apply(ids.subList(0, 1)))).hasSize(1));
+        long cartAll = statementsFor(() -> assertThat(productService.getCartProductsInfo(items.apply(ids))).hasSize(PRODUCTS));
+        // 실측(2026-11-25): 고치기 전 1건 7 · 20건 26(= 6 + 상품 수) — 고친 뒤 둘 다 7
+        // [JA] 実測(2026-11-25): 直す前 1 件 7 · 20 件 26(= 6 + 商品数) — 直した後どちらも 7
+        assertThat(cartAll).as("getCartProductsInfo 항목 1건 SQL %d · %d건 SQL %d", cartOne, PRODUCTS, cartAll).isEqualTo(cartOne);
+    }
 }

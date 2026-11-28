@@ -7,7 +7,7 @@ import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import exec from 'k6/execution';
 import { Counter } from 'k6/metrics';
-import { clientIp } from './clients.js';
+import { clientIp, loginPlan } from './clients.js';
 
 export const GATEWAY = (__ENV.GATEWAY || 'https://shop.lab').replace(/\/+$/, '');
 
@@ -19,6 +19,7 @@ export const notJson = new Counter('not_json');
 // 5xx 인지(서버) 4xx 인지(데이터 · 요청) 시간 초과인지 알 수 없었다. 엔드포인트별 값은 errorThresholds 가 요약에 남긴다.
 // [JA] 429 以外の失敗を種類別に数える — 🐛 2026-10-18: 要約に http_req_failed の比率だけが残り、cart_add の失敗 464 件・browse の 1.06% が
 //      5xx(サーバー)か 4xx(データ・要求)かタイムアウトか分からなかった。エンドポイント別の値は errorThresholds が要約に残す。
+// [JA] 429 以外の失敗を種類別に数える(5xx · 4xx · 応答なし)。
 // [JA] 429 以外の失敗を種類別に数える(5xx · 4xx · 応答なし)。
 // [JA] 429 以外の失敗を種類別に数える(5xx · 4xx · 応答なし)。
 export const errors5xx = new Counter('errors_5xx');
@@ -112,6 +113,7 @@ export function homeOrFail(res) {
  *      制限そのものを測るには ALLOW_RATE_LIMIT=1。
  * [JA] 開始前に流入制限が上がっているかを確かめる。既定値のまま計測して 429 だけを測った(2026-10-18)。
  * [JA] 開始前に流入制限が上がっているかを確かめる。既定値のまま計測して 429 だけを測った(2026-10-18)。
+ * [JA] 開始前に流入制限が上がっているかを確かめる。既定値のまま計測して 429 だけを測った(2026-10-18)。
  */
 export function limitsRaisedOrFail() {
   // 손님 IP 를 흉내 내면 제한은 손님마다다 — 기본 제한 그대로 재는 것이 목적이라 확인하지 않는다(docs/83 §2.6)
@@ -184,9 +186,12 @@ function cookieValue(res, name) {
  * <p>[JA] ログイン — アクセストークンは応答ヘッダー ACCESS、リフレッシュは REFRESH クッキー(AuthLoginFilter)。2FA · リスク確認の応答は失敗とみなす。
  * クッキージャーは使わない — setup() で受け取ったトークンを VU ごとに分けて持ち、更新はその VU が自分のクッキーで行う。
  */
-export function login(email, password) {
+export function login(email, password, ip = null) {
+  // ip — 로그인만 다른 손님 IP 로(loginPlan). 없으면 이 VU 의 머리 그대로
+  // [JA] ip — ログインだけ別の客 IP で(loginPlan)。なければこの VU のヘッダーのまま
+  const headers = ip ? Object.assign({}, baseHeaders(), { 'CF-Connecting-IP': ip }) : baseHeaders();
   const res = http.post(`${GATEWAY}/user-service/api/auth/public/signin`, JSON.stringify({ email, password }),
-    { headers: baseHeaders(), jar: new http.CookieJar(), tags: { name: 'signin' } });
+    { headers, jar: new http.CookieJar(), tags: { name: 'signin' } });
   ok(res, 'signin');
   const access = res.headers['Access'] || res.headers['ACCESS'] || res.headers['access'];
   const body = json(res) || {};
@@ -216,16 +221,18 @@ export function loginSetupTimeout(users) {
  */
 export function loginSessions(password, users, offset) {
   const sessions = [];
+  // LOGIN_IPS — 로그인만 계정마다 다른 손님 IP 로(ops/53 이 기본 = USERS). 0 이면 예전처럼 한 IP · 9개 뒤 1.1초씩(clients.js loginPlan)
+  // [JA] LOGIN_IPS — ログインだけアカウントごとに別の客 IP で(ops/53 の既定 = USERS)。0 なら以前どおり IP 一つ · 9 回の後 1.1 秒ずつ
+  const loginIps = Number(__ENV.LOGIN_IPS || 0);
   for (let i = 0; i < users; i++) {
-    // 버스트 10 을 다 쓴 뒤로는 초당 1 보다 조금 느리게
-    // [JA] バースト 10 を使い切った後は毎秒 1 より少し遅く
-    if (i >= 9) {
-      sleep(1.1);
+    const plan = loginPlan(i, loginIps);
+    if (plan.waitSeconds > 0) {
+      sleep(plan.waitSeconds);
     }
-    let s = login(demoEmail(offset + i), password);
+    let s = login(demoEmail(offset + i), password, plan.ip);
     for (let tries = 0; s.error && s.error.startsWith('429') && tries < 5; tries++) {
       sleep(2);
-      s = login(demoEmail(offset + i), password);
+      s = login(demoEmail(offset + i), password, plan.ip);
     }
     if (s.error) {
       fail(`로그인 실패 ${demoEmail(offset + i)}: ${s.error} — 계정이 있는지(ops/48 status) · 비밀번호 파일`);

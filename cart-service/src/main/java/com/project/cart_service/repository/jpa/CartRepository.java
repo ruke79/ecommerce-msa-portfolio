@@ -23,6 +23,13 @@ public interface CartRepository extends JpaRepository<Cart, Long> {
     //      このメソッドを呼ぶとデータベースで "SELECT ... FOR UPDATE" クエリが実行される。
     //      行を一緒に読む — 照会 · チェックアウトはトランザクションの外で行を使う(open-in-view を切って以降、遅延ロードはそこで失敗する、B-87)。
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"cartProducts"})
+    // 🐛 2026-11-24 실습(주문 천장): 선언한 조회 메서드는 Spring Data 가 트랜잭션을 붙이지 않는다 — NOT_SUPPORTED 구간(loadCart ·
+    //    getCartForCheckout)에서 부르면 Spring 이 EntityManager 를 그 메서드 끝까지 묶고 Hibernate 는 커넥션을 놓지 않아(HOLD), 이어지는
+    //    catalog 호출 내내 커넥션을 쥐었다 — 풀 5 가 원격 대기로 차 장바구니 경로가 모두 5xx(B-87 의 의도가 깨져 있었다).
+    //    자기 읽기 트랜잭션 안에서 돌면 끝날 때 커넥션을 돌려준다(줄은 EntityGraph 로 함께 읽었다). 시험 CartConnectionHoldTest.
+    // [JA] 宣言した照会メソッドにはトランザクションが付かない — NOT_SUPPORTED 区間では接続がメソッドの終わりまで握られ、catalog 呼び出しの
+    //      間も持たれていた。自分の読み取りトランザクションで回せば終わりで接続を返す。
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     Optional<Cart> findByUserId(Long userId);
     
     // 낙관적 잠금: @Version 필드를 사용하여 동시성 충돌을 감지하고, 별도의 DB 락은 걸지 않습니다.
@@ -44,6 +51,8 @@ public interface CartRepository extends JpaRepository<Cart, Long> {
      * PostgreSQL はそのトランザクションを丸ごと無効にするので続けて読むこともできない。{@code ON CONFLICT DO NOTHING} は先の方の
      * コミットを待ってから静かに通り過ぎるので、続く {@code findByUserId} がそのカートを読む(READ COMMITTED)。
      * 戻り値: 作れば 1、既にあれば 0。
+     *
+     * [JA] 無ければ作る。同時の初回追加でも片方は何もせず、続く findByUserId が先に作られたカートを読む。
      *
      * @return 만들었으면 1, 이미 있었으면 0
      */

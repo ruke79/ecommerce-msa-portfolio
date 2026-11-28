@@ -53,11 +53,31 @@ class BulkCatalogFlushCacheTest {
         Path log = tmp.resolve("kubectl.log");
         Files.deleteIfExists(log);
         Path kubectl = bin.resolve("kubectl");
-        Files.writeString(kubectl, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"" + log + "\"\necho '  지운 캐시 키: 0'\n");
+        // 가짜 kubectl — 인자를 남기고, 파드 안에서 돌 스크립트(sh -c 의 마지막 인자)를 가짜 redis-cli 로 실제로 돌린다
+        // [JA] 偽の kubectl — 引数を残し、Pod 内で回るスクリプト(sh -c の最後の引数)を偽の redis-cli で実際に回す
+        Files.writeString(kubectl, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"" + log + "\"\n"
+                + "REDIS_PASSWORD=x exec sh -c \"${@: -1}\"\n");
         Files.setPosixFilePermissions(kubectl, PosixFilePermissions.fromString("rwxr-xr-x"));
+        // 가짜 redis-cli — 키 목록(줄마다 하나, 공백 포함)을 파일에 두고 --scan --pattern '<접두사>*' 와 del 을 흉내 낸다
+        // [JA] 偽の redis-cli — キー一覧(一行に一つ、空白を含む)をファイルに置き、--scan --pattern '<接頭辞>*' と del を真似る
+        Path redis = bin.resolve("redis-cli");
+        Files.writeString(redis, """
+                #!/bin/bash
+                db="$FAKE_REDIS_DB"
+                if [ "$1" = "--scan" ]; then prefix="${3%\\*}"; grep -F -- "$prefix" "$db" | while IFS= read -r k; do
+                  case "$k" in "$prefix"*) printf '%s\\n' "$k" ;; esac; done; exit 0; fi
+                if [ "$1" = "del" ]; then shift; n=0; for k in "$@"; do
+                  if grep -Fxq -- "$k" "$db"; then grep -Fxv -- "$k" "$db" > "$db.tmp"; mv "$db.tmp" "$db"; n=$((n+1)); fi; done
+                  echo "$n"; exit 0; fi
+                """);
+        Files.setPosixFilePermissions(redis, PosixFilePermissions.fromString("rwxr-xr-x"));
+        if (!Files.exists(redisDb())) {
+            Files.writeString(redisDb(), "");
+        }
         ProcessBuilder pb = new ProcessBuilder("bash", "ops/44-bulk-catalog.sh", "flush-cache")
                 .directory(repoRoot().toFile()).redirectErrorStream(true);
         pb.environment().put("PATH", bin + ":" + System.getenv("PATH"));
+        pb.environment().put("FAKE_REDIS_DB", redisDb().toString());
         if (keepFacets) {
             pb.environment().put("KEEP_FACETS", "1");
         }
@@ -65,6 +85,10 @@ class BulkCatalogFlushCacheTest {
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(p.waitFor(60, TimeUnit.SECONDS)).isTrue();
         return new Run(p.exitValue(), out, Files.exists(log) ? Files.readString(log) : "");
+    }
+
+    private Path redisDb() {
+        return tmp.resolve("redis-keys.txt");
     }
 
     /** 파드 안 스크립트의 {@code for c in …; do} 목록. */
@@ -90,6 +114,27 @@ class BulkCatalogFlushCacheTest {
         assertThat(keep.code()).as(keep.out()).isZero();
         assertThat(flushed(keep.kubectl())).containsExactlyInAnyOrder("products", "product", "products_by_category", "search_cache");
         assertThat(keep.out()).contains("필터 메뉴 캐시는 남긴다");
+    }
+
+    @Test
+    @DisplayName("🔴 공백이 든 키(검색 결과 SimpleKey)도 실제로 지운다 · 지운 수는 DEL 이 돌려준 수 · 메뉴 캐시는 남는다")
+    void deletesKeysWithSpaces() throws Exception {
+        // 🐛 2026-11-24 실습: `xargs -n 500 redis-cli del` 이 공백에서 키를 잘라 검색 결과 캐시를 지우지 못했고, "지운 캐시 키" 는
+        //    찾은 수였다 — 천장 회차 사이에 검색 결과 캐시가 그대로 남았다. [JA] 空白入りのキーも実際に消す。
+        assumeTrue(posix(), "bash 가 없다");
+        Files.writeString(redisDb(), String.join("\n",
+                "search_cache::SimpleKey [SearchParamsRequest(search=Sofa, category=null, page=5), ES]",
+                "search_cache::SimpleKey [SearchParamsRequest(search=Desk, category=null, page=33), ES]",
+                "product::42",
+                "brands_cache::id:1",
+                "rt:user:7") + "\n");
+
+        Run keep = flush(true);
+        assertThat(keep.code()).as(keep.out()).isZero();
+        assertThat(keep.out()).contains("지운 캐시 키: 3 · 남은 키: 0");
+        assertThat(Files.readString(redisDb())).as("메뉴 · 다른 키는 남는다")
+                .doesNotContain("search_cache::").doesNotContain("product::42")
+                .contains("brands_cache::id:1").contains("rt:user:7");
     }
 
     @Test

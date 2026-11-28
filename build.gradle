@@ -205,6 +205,7 @@ tasks.matching { it.name == 'test' && it.project.name == 'common' }.configureEac
 // 않으면 생성기를 고쳐도 테스트가 UP-TO-DATE 로 건너뛰어진다(실측: 변이 확인이 모두 "통과"했다).
 // [JA] DemoUserGeneratorIntegrationTest(docs/79)はモジュール外の ops/tools/generate-demo-users.py を実行する — 入力として宣言しないと、
 //      生成器を直してもテストが UP-TO-DATE としてスキップされる(実測: 変異確認がすべて「通過」した)。
+// [JA] モジュール外の生成器を実行するので入力として宣言する。
 tasks.matching { it.name == 'test' && it.project.name == 'user-service' }.configureEach {
     inputs.file(file("${rootDir}/ops/tools/generate-demo-users.py"))
         .withPropertyName('demoUserGenerator').withPathSensitivity(PathSensitivity.RELATIVE)
@@ -212,6 +213,31 @@ tasks.matching { it.name == 'test' && it.project.name == 'user-service' }.config
 // 주문 이력 · 상품 생성기도 같다 — DemoOrderGeneratorIntegrationTest(docs/83 §2.4) · DemoCatalogSeedIntegrationTest 등이 모듈 밖의
 // 생성기를 돌린다(2026-10-20 실측: 주문 생성기의 변이 확인 둘이 모두 "통과" — 테스트가 다시 돌지 않았다).
 // [JA] 注文履歴 · 商品の生成器も同じ — 入力として宣言しないと変異確認が UP-TO-DATE で「通過」した。
+// ── 빌드 캐시(gradle.properties 의 org.gradle.caching, 2026-11-25) — 시험이 읽는 저장소 파일은 입력이어야 한다 ──
+// 캐시는 입력이 같으면 시험을 돌리지 않고 지난 결과를 쓴다. 시험이 Files.readString 으로 읽는 매니페스트 · 스크립트 · 화면 소스는
+// Gradle 이 모르는 입력이라, 선언하지 않으면 그 파일만 바뀐 커밋에서 시험이 캐시 결과로 '통과' 한다(가드가 조용히 꺼진다).
+//   · common(가드 — 저장소 전체를 훑는다) · e2e-tests(발행된 이미지 · 다른 모듈 jar 를 띄운다)는 캐시하지 않는다
+//   · 나머지 모듈은 아래 경로 전체 + 자기 src/main(소스 글자를 읽는 시험이 있다)을 입력으로 — 목록은 BuildCacheInputsGuardTest 가
+//     시험 소스의 경로 글자와 맞춰 본다(새 경로를 읽는 시험이 생기면 거기서 드러난다)
+// [JA] ビルドキャッシュ — テストが読むリポジトリのファイルは入力として宣言する。宣言しないとそのファイルだけ変わったコミットで
+//      テストがキャッシュ結果で「通過」する。common · e2e-tests はキャッシュしない。
+def repoPathsReadByTests = ['k8s', 'k8s-overlays', 'ops/tools', 'frontend/src', 'common/src/main/resources']
+// ⚠️ 이 자리는 이미 subprojects { } 안이다 — 여기서 subprojects { } 를 또 쓰면 '하위 모듈의 하위'(없음)에만 걸려 아무 일도 하지 않는다
+//    (2026-11-25 첫 판이 그랬다: k8s/10-configmap.yaml 을 바꿔도 config-server 시험이 FROM-CACHE). 지금 모듈(sub)에 바로 건다.
+// [JA] ここはすでに subprojects { } の中 — ここでまた subprojects { } を書くと「下位モジュールの下位」(ない)にだけ掛かり何もしない(2026-11-25 の初版がそうだった)。今のモジュール(sub)に直接掛ける。
+def sub = project
+tasks.withType(Test).configureEach { t ->
+	if (sub.name in ['common', 'e2e-tests']) {
+		t.outputs.cacheIf('저장소 전체 · 발행된 이미지를 읽는다 — 입력을 다 선언할 수 없다') { false }
+	} else {
+		t.inputs.files(rootProject.fileTree(rootDir) {
+			repoPathsReadByTests.each { include "${it}/**" }
+			exclude '**/node_modules/**', '**/build/**', '**/__pycache__/**'
+		}).withPropertyName('repoFilesReadByTests').withPathSensitivity(PathSensitivity.RELATIVE)
+		t.inputs.files(sub.fileTree('src/main')).withPropertyName('ownMainSources').withPathSensitivity(PathSensitivity.RELATIVE)
+	}
+}
+
 tasks.matching { it.name == 'test' && it.project.name == 'order-service' }.configureEach {
     inputs.file(file("${rootDir}/ops/tools/generate-demo-orders.py"))
         .withPropertyName('demoOrderGenerator').withPathSensitivity(PathSensitivity.RELATIVE)
@@ -226,14 +252,29 @@ tasks.named('test') {
 		// 분리한다. 기본 실행에서는 제외되고, `-PwithContainers` 를 줄 때만 포함된다.
 		//   ./gradlew test                    → 단위 테스트만 (Docker 불필요)
 		//   ./gradlew test -PwithContainers   → Testcontainers 통합 테스트까지
-		// [JA] Docker がない環境でも単体テストは回るべきなので、統合テストは 'containers' タグで
-		//      分離する。既定の実行では除外され、`-PwithContainers` を与えたときだけ含まれる。
-		//        ./gradlew test                    → 単体テストのみ(Docker 不要)
-		//        ./gradlew test -PwithContainers   → Testcontainers 統合テストまで
+		//   ./gradlew test -PcontainersOnly  → Testcontainers 시험만 — CI 통합 단계(단위는 커밋 스테이지가 이미 돌렸다, 2026-11-25)
+		// [JA] Docker がない環境でも単体テストは回るよう、統合テストは 'containers' タグで分ける。-PwithContainers で含め、-PcontainersOnly ならコンテナ試験だけ(CI の統合段階、2026-11-25)。
 		useJUnitPlatform {
-			if (!project.hasProperty('withContainers')) {
+			if (project.hasProperty('containersOnly')) {
+				includeTags 'containers'
+			} else if (!project.hasProperty('withContainers')) {
 				excludeTags 'containers'
 			}
+		}
+
+		// 통합 단계(containersOnly)의 common 은 컨테이너 시험 클래스를 한 JVM 안에서 동시에 — 2026-11-25 CI 리포트: 다른 모듈은 빌드
+		// 캐시에서 나오고(1초) 늘 도는 common(가드라 캐시 안 함)의 컨테이너 시험이 통합 단계 8분 22초 중 약 7분 30초였다 — 마이그레이션
+		// 리허설 208초 · promtool 150초 · DLT 34초 · 꼬리 샘플링 29초 · Loki 19초가 차례로.
+		// 🐛 첫 판(maxParallelForks = 3)은 거의 줄지 않았다(7분 34초 → 6분 43초) — Gradle 은 클래스를 JVM 에 차례로 돌려 나눠 주어 무거운
+		//    둘이 같은 JVM 에 들어갔다. JUnit 의 클래스 병렬은 무거운 클래스가 각자 다른 스레드에서 바로 시작한다. 클래스마다 자기 컨테이너 ·
+		//    임시 디렉터리라 부딪히지 않는다(메서드는 클래스 안에서 차례로). 수는 -PcommonContainerThreads(기본 4).
+		// [JA] 統合ステージの common はコンテナテストのクラスを一つの JVM の中で同時に — フォーク分割は重い二つが同じ JVM に入り効かなかった。
+		if (project.name == 'common' && project.hasProperty('containersOnly')) {
+			systemProperty 'junit.jupiter.execution.parallel.enabled', 'true'
+			systemProperty 'junit.jupiter.execution.parallel.mode.default', 'same_thread'
+			systemProperty 'junit.jupiter.execution.parallel.mode.classes.default', 'concurrent'
+			systemProperty 'junit.jupiter.execution.parallel.config.strategy', 'fixed'
+			systemProperty 'junit.jupiter.execution.parallel.config.fixed.parallelism', (project.findProperty('commonContainerThreads') ?: '4') as String
 		}
 
 		// 스키마 베이스라인 재생성용(docs/20 §3). `-PexportSchema` 를 주면 Hibernate 가

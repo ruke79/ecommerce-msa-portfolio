@@ -190,17 +190,25 @@ flush_cache() {
     fi
     info "카탈로그 캐시 비우기 ($caches)"
     # 비밀번호는 파드 안의 환경 변수(REDIS_PASSWORD)를 그대로 쓴다 — 밖으로 꺼내지 않는다.
-    # [JA] パスワードは Pod 内の環境変数(REDIS_PASSWORD)をそのまま使う — 外に出さない。
+    # 🐛 2026-11-24 실습: 검색 결과 키에는 공백이 있다("search_cache::SimpleKey [SearchParamsRequest(search=…, …)]").
+    #    예전에는 `xargs -n 500 redis-cli del` 이 공백에서 키를 잘라 지우지 못했고, "지운 캐시 키" 는 찾은 수였다 — 천장 회차 사이에
+    #    검색 결과 캐시가 그대로 남았다. 이제 줄 단위(NUL)로 넘기고, DEL 이 돌려준 수를 세고, 남은 키가 있으면 실패로 끝낸다.
+    #    [JA] 検索結果のキーには空白がある — 以前は xargs が空白で切って消せず、表示は見つけた数だった。行単位で渡し、
+    #    DEL の戻り値を数え、残れば失敗。
     kubectl -n "$REDIS_NS" exec "deploy/$REDIS_DEPLOY" -- sh -c '
         export REDISCLI_AUTH="$REDIS_PASSWORD"
-        total=0
+        deleted=0; left=0
         for c in '"$caches"'; do
-            n=$(redis-cli --scan --pattern "$c::*" | tee /tmp/keys.$$ | wc -l)
-            [ "$n" -gt 0 ] && xargs -n 500 redis-cli del < /tmp/keys.$$ >/dev/null
-            total=$((total + n))
+            redis-cli --scan --pattern "$c::*" > /tmp/keys.$$
+            if [ -s /tmp/keys.$$ ]; then
+                d=$(tr "\n" "\0" < /tmp/keys.$$ | xargs -0 -n 200 redis-cli del | awk "{s += \$1} END {print s + 0}")
+                deleted=$((deleted + d))
+            fi
+            left=$((left + $(redis-cli --scan --pattern "$c::*" | wc -l)))
         done
         rm -f /tmp/keys.$$
-        echo "  지운 캐시 키: $total"'
+        echo "  지운 캐시 키: $deleted · 남은 키: $left"
+        [ "$left" -eq 0 ] || { echo "  남은 캐시 키가 있다 — 그 사이 요청이 다시 채웠거나 지우지 못했다" >&2; exit 3; }'
 }
 
 status() {

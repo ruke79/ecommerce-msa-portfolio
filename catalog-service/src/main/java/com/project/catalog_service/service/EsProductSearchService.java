@@ -14,7 +14,6 @@ import org.springframework.data.elasticsearch.core.mapping.IndexCoordinates;
 import org.springframework.data.elasticsearch.core.query.FetchSourceFilter;
 import org.springframework.stereotype.Service;
 
-import com.project.catalog_service.document.ProductDocument;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -81,30 +80,64 @@ public class EsProductSearchService {
         }
     }
 
+    /** 검색하는 필드와 무게 — 이름 3 · 브랜드 2 · 설명 1. [JA] 検索するフィールドと重み。 */
+    static final List<String> SEARCH_FIELDS = List.of(
+            "name^3", "name.english^3", "name.japanese^3",
+            "brand^2", "brand.english^2", "brand.japanese^2",
+            "description", "description.english", "description.japanese");
+
     private List<Long> query(String term, int limit) {
         NativeQuery query = NativeQuery.builder()
+                // 🐛 2026-11-25 운영: 뜻 없는 검색어 'fっdっfcdsw' 에도 상품이 나왔다 — multi_match 기본값은 낱말 사이 OR 라, 분석기가
+                //    쪼갠 한 글자 조각('f' · 'd') 하나가 설명 어딘가에 있으면 결과에 들어갔다. 이제 낱말이 **모두** 맞아야 하고(AND),
+                //    이름 · 브랜드 · 설명을 한 덩어리로 본다(cross_fields — 'NorthPeak Jacket' 처럼 브랜드와 이름에 나뉜 낱말도 찾는다).
+                //    무게는 이름 3 · 브랜드 2 · 설명 1 — 설명에만 있는 낱말이 이름에 있는 것보다 앞서지 않게.
+                // [JA] 本番で意味のない検索語にも商品が出た — multi_match の既定は語の間 OR で、一文字の断片一つが説明のどこかにあれば
+                //      ヒットしていた。今は語がすべて合う必要があり(AND)、名前 · ブランド · 説明を一まとまりで見る(cross_fields)。
                 .withQuery(q -> q.multiMatch(m -> m
                         .query(term)
-                        .fields("name", "name.english", "name.japanese",
-                                "brand", "brand.english", "brand.japanese",
-                                "description", "description.english", "description.japanese")))
+                        .type(co.elastic.clients.elasticsearch._types.query_dsl.TextQueryType.CrossFields)
+                        .operator(co.elastic.clients.elasticsearch._types.query_dsl.Operator.And)
+                        .fields(SEARCH_FIELDS)))
                 .withPageable(PageRequest.of(0, limit))
-                // 🐛 2026-11-23 실습(상품 1,000만): 쓰는 것은 productId 하나인데 문서 전체(SKU · 사이즈 · 하위 분류 중첩까지)를
-                //    받아 1,000개를 ProductDocument 로 바꿨다 — ES 는 33ms(750KB)인데 캐시에 없는 이름 검색이 부하 없이 0.5초,
-                //    browse 천장이 첫 계단(p99 422ms)에서 멈췄다. productId 만 받고(113KB), 전체 건수도 세지 않는다(쓰지 않는다).
-                // [JA] 使うのは productId だけなのに文書全体(ネスト含む)を 1,000 件受け取り変換していた — ES は 33ms でも
-                //      キャッシュにない名前検索が無負荷で 0.5 秒。productId だけを受け取り、総件数も数えない。
-                .withSourceFilter(new FetchSourceFilter(true, new String[] { "productId" }, null))
+                // 쓰는 것은 productId 하나 — 그것만 받고(문서 전체는 SKU · 사이즈 · 하위 분류 중첩까지 1,000건에 750KB), 전체 건수도 세지 않는다.
+                // 🐛 2026-11-23 · 24 실습(상품 1,000만): 실습 색인의 createdAt 이 날짜만('2025-08-24')이라 문서 전체를 ProductDocument
+                //    (LocalDateTime)로 바꾸다 'Unable to convert value' — **모든 ES 이름 검색이 실패해 PostgreSQL LIKE 로 폴백**했다(부하 없이
+                //    0.5초, 이름 검색 비율 0.2 에서 browse 천장이 첫 계단에서 멈춤). 11-23 의 첫 고침 FetchSourceFilter(true, {productId}, null) 은
+                //    효과가 없었다 — Spring Data ES 5.5 는 fetchSource 가 있으면 그것만 보내고 includes 를 버린다(RequestConverter.getSourceConfig).
+                //    fetchSource 는 비우고, 받는 타입도 productId 하나뿐인 ProductIdHit(ProductDocument 는 productId 만으로 만들 수 없다).
+                // [JA] 実習の索引は createdAt が日付だけで、文書全体の変換が失敗し ES 名前検索がすべて LIKE にフォールバックしていた。
+                //      fetchSource を渡すと includes が捨てられる — fetchSource は空に、受け取る型も productId だけの ProductIdHit に。
+                .withSourceFilter(new FetchSourceFilter(null, new String[] { "productId" }, null))
                 .withTrackTotalHits(false)
                 .build();
 
-        SearchHits<ProductDocument> hits = elasticsearchOperations.search(
-                query, ProductDocument.class, IndexCoordinates.of(productAliasName));
+        // ProductDocument 로 받지 않는다 — productId 만 온 문서로는 만들 수 없다(rating · shipping 이 기본형 float, 생성자에 null).
+        // [JA] ProductDocument では受けない — productId だけの文書からは作れない(float のプリミティブに null)。
+        SearchHits<ProductIdHit> hits = elasticsearchOperations.search(
+                query, ProductIdHit.class, IndexCoordinates.of(productAliasName));
 
         return hits.getSearchHits().stream()
                 .map(hit -> hit.getContent().getProductId())
                 .filter(Objects::nonNull)
                 .map(Long::valueOf)
                 .collect(Collectors.toList());
+    }
+
+    /** 이름 검색이 받는 유일한 필드 — 색인의 다른 필드(날짜 형식 · 중첩)를 읽지 않는다. [JA] 名前検索が受け取る唯一のフィールド — 索引の他のフィールド(日付形式 · ネスト)は読まない。 */
+    static final class ProductIdHit {
+        @org.springframework.data.annotation.Id
+        private String productId;
+
+        ProductIdHit() {
+        }
+
+        ProductIdHit(String productId) {
+            this.productId = productId;
+        }
+
+        String getProductId() {
+            return productId;
+        }
     }
 }
