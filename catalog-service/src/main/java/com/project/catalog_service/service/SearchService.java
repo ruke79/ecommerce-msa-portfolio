@@ -142,6 +142,15 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -327,6 +336,15 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
     static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -348,9 +366,8 @@ public class SearchService {
         return List.copyOf(values);
     }
 
-    /** LIKE 의 {@code %} · {@code _} · 이스케이프 문자를 글자로 — 값 안의 {@code _} 가 "아무 한 글자" 가 되지 않게. */
-    // [JA] LIKE の {@code %}・{@code _}・エスケープ文字を文字として扱う — 値の中の {@code _} が「任意の一文字」にならないように。
-    static String likeLiteral(String value) {
+    /** LIKE 의 {@code %} · {@code _} · 이스케이프 문자를 글자로 — 값 안의 {@code _} 가 "아무 한 글자" 가 되지 않게. [JA] LIKE の {@code %} · {@code _} · エスケープ文字を文字として — 値の中の {@code _} が「任意の一文字」にならないように。 */
+    public static String likeLiteral(String value) {
         return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 

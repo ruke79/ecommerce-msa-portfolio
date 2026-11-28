@@ -37,6 +37,12 @@ import org.springframework.web.server.ServerWebExchange;
  * 🐛 以前: {@code user-service-public} の Path を複数行に {@code , \} でつないで書き、YAML が {@code \} を文字のまま残した —
  * {@code "\ /user-service/registrationConfirm"} · {@code "\ /user-service/oauth2/**"} が何にも一致せず、登録確認メールのリンクとソーシャル
  * ログインの開始がゲートウェイで 404 だった(2026-09-28 から)。また Webhook · 公開認証ルートは広いルートに覆われるのに、宣言順だけに頼っていた。
+ *
+ * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
+ *
+ * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
+ *
+ * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  */
 @DisplayName("게이트웨이 라우트 — 패턴 · 순서 · 실제 매칭")
 class RouteMatchingTest {
@@ -142,5 +148,9 @@ class RouteMatchingTest {
         want.forEach((path, id) -> assertThat(resolve(all, HttpMethod.GET, path)).as(path).isEqualTo(id));
         assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/product")).isEqualTo("catalog-service-write");
         assertThat(resolve(all, HttpMethod.GET, "/catalog-service/api/product")).isEqualTo("catalog-service");
+        // 검색 비컨은 로그인 없이 — JWT 가 걸린 write 라우트로 가면 손님 비컨이 모두 401 이다(docs/103 §3).
+        // [JA] 検索ビーコンはログイン不要 — JWT の掛かった write ルートに行くと客のビーコンがすべて 401 になる(docs/103 §3)。
+        assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/search-log")).isEqualTo("catalog-service-search-log");
+        assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/search-log/x")).isEqualTo("catalog-service-write");
     }
 }

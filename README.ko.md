@@ -17,11 +17,11 @@ Spring Cloud 기반 마이크로서비스 이커머스입니다. **실제로 운
 | 운영 | k3s 세 노드 — OCI Ampere(arm64 · 서버 · 상태 전부) · 같은 VCN 의 데이터 노드(PostgreSQL 스탠바이) · 집 원격 노드(frontend 만, k3s 내장 WireGuard) · **인바운드 포트 0개**(Cloudflare Tunnel) · 서비스 간 **mTLS**(서비스별 인증서, cert-manager 자동 갱신) |
 | 보안 | 서비스 간 mTLS · 신원 헤더 enforce · **액세스 토큰 즉시 폐기**(로그아웃 · 비밀번호 변경 뒤 바로 401) · 2단계 인증(TOTP · SMS)과 복구 코드 · actuator 는 **관리 포트로 분리** · 나가는 연결 NetworkPolicy · 운영 Secret 은 **SOPS 암호문**으로 저장소에 |
 | 관측 | **SLO 다섯**(가용성 · 지연)과 14일 오류 예산 경보 · 사이트 바깥 탐침 · 추적에서 뽑은 RED 대시보드 · GC · 컨슈머 지연 지표 |
-| 테스트 | 백엔드 **2,935개** · 프론트엔드 **1,136개** · 설정 가드레일 **B-1 ~ B-73 · B-75 · B-76 · B-78 · B-80 ~ B-108 · B-110 ~ B-121**(되돌려서 실패하는지 확인한 회귀 가드) |
+| 테스트 | 백엔드 **2,955개** · 프론트엔드 **1,141개** · 설정 가드레일 **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-121**(되돌려서 실패하는지 확인한 회귀 가드) |
 | 배포 | GitHub Actions — 커밋 SHA 태그 이미지를 **한 번만** 빌드(amd64·arm64) → 통합·인수 테스트 → **승인** → 운영 노드 러너가 배포, 스모크 실패 시 **자동 롤백** |
 | 결제 | PayPal · Stripe · 포트원 V1/V2 · 무통장입금 · 가상계좌, 부분 환불 |
 | 다국어 | 한국어 · 일본어(화면 문구 1,091곳, 서버 응답 문구 약 290개) |
-| 문서 | 설계·장애 분석 **88편**([docs/](docs/README.ko.md)) · 운영 스크립트 **55개**([ops/](ops/README.ko.md)) |
+| 문서 | 설계·장애 분석 **91편**([docs/](docs/README.ko.md)) · 운영 스크립트 **55개**([ops/](ops/README.ko.md)) |
 
 ---
 
@@ -185,7 +185,7 @@ flowchart TB
 
 ## 기술 스택
 
-- **Back End** — Java 17(Temurin 17.0.21) · Spring Boot 3.5 · Spring Cloud 2025.0(Gateway · OpenFeign · Eureka · Config) ·
+- **Back End** — Java 21(Temurin 21.0.13 — 2026-11-28 17 에서, docs/75) · Spring Boot 3.5 · Spring Cloud 2025.0(Gateway · OpenFeign · Eureka · Config) ·
   Spring Security · Spring Batch · Kafka · Kafka Streams · PostgreSQL · Flyway · Elasticsearch(nori) ·
   MongoDB · Redis(Redisson) · Testcontainers
 - **Front End** — React 18 · React Query v5 · Redux Toolkit · Tailwind CSS · Material UI · Webpack 5 ·
@@ -198,11 +198,11 @@ flowchart TB
 
 ## 테스트와 품질 장치
 
-- **백엔드 2,935개** — 단위 테스트와 실제 JPA 테스트(H2)입니다. CI 통합 단계에서는 Testcontainers(PostgreSQL · Kafka · Redis 등)와 사가 E2E 가 더 돕니다.
-- **프론트엔드 1,136개** — 화면 동작 테스트 외에 코드 구조를 검사하는 가드가 있습니다.
+- **백엔드 2,955개** — 단위 테스트와 실제 JPA 테스트(H2)입니다. CI 통합 단계에서는 Testcontainers(PostgreSQL · Kafka · Redis 등)와 사가 E2E 가 더 돕니다.
+- **프론트엔드 1,141개** — 화면 동작 테스트 외에 코드 구조를 검사하는 가드가 있습니다.
   - 화면에 박힌 문구가 없는지(구문 트리로 찾습니다)
   - import 경로가 webpack 과 jest 에서 같게 풀리는지
-- **설정 가드레일(B-1 ~ B-73 · B-75 · B-76 · B-78 · B-80 ~ B-108 · B-110 ~ B-121)** — 설정 파일과 코드를 읽어 "실행해야 드러나는 결함"을 빌드에서 잡습니다. 예:
+- **설정 가드레일(B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-121)** — 설정 파일과 코드를 읽어 "실행해야 드러나는 결함"을 빌드에서 잡습니다. 예:
   - 되돌릴 수 없는 마이그레이션인데 `ROLLBACK-UNSAFE` 선언이 없는 것
   - Feign 이 부르는 내부 경로가 mTLS 허용 규칙에 없는 것
   - 인증서 갱신 뒤 서비스를 재시작하게 하는 주석이 빠진 것
@@ -270,7 +270,7 @@ flowchart TB
 ./ops/07-issue-certificates.sh
 set -a; source ./certs/certs.env; set +a
 
-# 1. 백엔드 (Java 17)
+# 1. 백엔드 (Java 21)
 ./gradlew test                    # 단위 테스트
 ./gradlew test -PwithContainers   # Testcontainers 통합 테스트 포함 (Docker 필요)
 

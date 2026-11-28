@@ -40,6 +40,9 @@
 #      ALLOW_PROD=0・KUBECTL=kubectl(テストが差し替える)。
 #      本番クラスタ(APP_PUBLIC_URL が本番アドレス)は ALLOW_PROD=1 のときだけ — 二つ目の JVM は `-version` だけで終わるが(ヒープは予約だけ、
 #      実際に使うメモリは数十 MB)、768Mi 上限の Pod の中で一瞬いっしょに動く。サービス一つずつ、暇な時間に。
+# [JA] 本番は ALLOW_PROD=1 のときだけ — 二つ目の JVM は -version だけで終わるが、768Mi 上限の Pod の中で一瞬いっしょに動く。
+# [JA] 本番は ALLOW_PROD=1 のときだけ — 二つ目の JVM は -version だけで終わるが、768Mi 上限の Pod の中で一瞬いっしょに動く。
+# [JA] 本番は ALLOW_PROD=1 のときだけ — 二つ目の JVM は -version だけで終わるが、768Mi 上限の Pod の中で一瞬いっしょに動く。
 set -uo pipefail
 
 KUBECTL="${KUBECTL:-kubectl}"
@@ -76,10 +79,16 @@ pick() {   # 가장 오래된 Running 파드(HPA 가 늘려도 남는다 — ops
 limit() { k get pod "$1" -o jsonpath="{.spec.containers[0].resources.limits.$2}" 2>/dev/null; }
 
 # 파드 안에서 — 엔트리포인트와 같은 입력, 파일에 쓰거나 붙는 옵션만 뺀다(작은따옴표: 변수는 파드 안에서 풀린다)
-# [JA] Pod 内で — エントリポイントと同じ入力、ファイルに書く・アタッチするオプションだけ除く(シングルクォート: 変数は Pod 内で展開される)
+# 힙 비율 옵션은 **파드의 엔트리포인트(PID 1 = sh -c "java …" 의 명령줄)** 에서 그대로 읽는다 — 이미지마다 다르다(2026-11-28 부터
+# -XX:InitialRAMPercentage 가 더해졌다). 🐛 그 전 탐침은 MaxRAMPercentage 만 손으로 넣어, 첫 힙 = 최대 힙 이미지에서도 '첫 힙 12M' 으로
+# 보였다(실제 JVM 은 384M — GC 로그의 Heap Initial Capacity). 명령줄에 없으면(옛 이미지 · 시험) 예전처럼 MaxRAMPercentage 만.
+# [JA] ヒープ割合のオプションは Pod のエントリポイント(PID 1 の命令行)からそのまま読む — 以前は MaxRAMPercentage だけを手で入れ、初期ヒープを誤って表示した。
 # shellcheck disable=SC2016
 PROBE='opts=""; for o in ${JAVA_OPTS:-}; do case "$o" in -Xlog*|-XX:StartFlightRecording*|-XX:FlightRecorderOptions*|-javaagent*|-agentlib*|-agentpath*|-XX:ErrorFile*|-XX:HeapDumpPath*|-XX:+HeapDumpOnOutOfMemoryError|-Xloggc*) ;; *) opts="$opts $o" ;; esac; done
-exec java -XX:MaxRAMPercentage=${JVM_MAX_RAM_PERCENTAGE:-25} $opts -XX:-CreateCoredumpOnCrash -XX:+PrintFlagsFinal -XshowSettings:system -version 2>&1'
+heap=""; for o in $(tr "\000" " " < "${JVM_FACTS_ENTRYPOINT:-/proc/1/cmdline}" 2>/dev/null); do case "$o" in -XX:MaxRAMPercentage=*|-XX:InitialRAMPercentage=*|-XX:MinRAMPercentage=*) heap="$heap $o" ;; esac; done
+[ -n "$heap" ] || heap="-XX:MaxRAMPercentage=\${JVM_MAX_RAM_PERCENTAGE:-25}"
+eval "set -- $heap"
+exec java "$@" $opts -XX:-CreateCoredumpOnCrash -XX:+PrintFlagsFinal -XshowSettings:system -version 2>&1'
 
 flag() { awk -v n="$2" '$2 == n && $3 == "=" { print $4; exit }' "$1"; }
 mib() { [[ "${1:-}" =~ ^[0-9]+$ ]] && echo "$(( $1 / 1048576 ))M" || echo "?"; }

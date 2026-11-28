@@ -110,6 +110,12 @@ public class AdminWriteInterceptor implements HandlerInterceptor {
             return true;
         }
 
+        // 검색 비컨(docs/103 §3) — 로그인 없이 받는 쓰기는 이 경로 하나. 게이트웨이의 전용 라우트가 유입 제한을 걸고,
+        // 받은 값은 SearchLogIngest 가 거른다(출처는 서버가 정한다). [JA] 検索ビーコン — ログイン不要の書き込みはこの経路一つだけ。
+        if ("POST".equals(method) && com.project.catalog_service.searchlog.SearchLogController.PATH.equals(path)) {
+            return true;
+        }
+
         String userId = request.getHeader(USER_HEADER);
         String role = request.getHeader(ROLE_HEADER);
 

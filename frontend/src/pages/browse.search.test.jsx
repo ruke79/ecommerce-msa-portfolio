@@ -36,6 +36,8 @@ jest.mock("pages/header/Header", () => {
 jest.mock("components/home/ProductCard", () => ({ product }) => <div data-testid="card">{product.name}</div>);
 jest.mock("hook/hooks", () => ({ useInfiniteScroll: () => ({ current: null }) }));
 jest.mock("util/api", () => ({ getRequest: jest.fn(), isAbortedRequest: () => false }));
+jest.mock("util/searchLog", () => ({ recordSearch: jest.fn() }));
+const { recordSearch } = require("util/searchLog");
 const { getRequest } = require("util/api");
 
 const CATEGORIES = [
@@ -236,5 +238,34 @@ describe("짧은 이름 검색어의 시간 초과", () => {
         renderAt("/browse?search=%E8%B2%A1%E5%B8%83");
         expect(await screen.findByText(/3 文字以上|세 글자 이상/)).toBeInTheDocument();
         expect(screen.queryByText(/条件に合う商品はありません|조건에 맞는 상품이 없습니다/)).toBeNull();
+    });
+});
+
+/**
+ * 검색 기록 비컨(docs/103 §3) — 이름 검색의 첫 쪽을 받으면 검색어 · 결과 수를 한 번 넘긴다. 검색어 없는 목록은 세지 않는다.
+ * [JA] 検索ログのビーコン — 名前検索の最初のページを受けたら語 · 件数を一回渡す。検索語のない一覧は数えない。
+ */
+describe("검색 기록", () => {
+    it("🔴 검색 결과(0건 포함)를 받으면 한 번 — 같은 주소로 다시 그려도 다시 세지 않는다", async () => {
+        const router = renderAt("/browse");
+        await waitFor(() => expect(cards()).toHaveLength(ALL.length));
+        expect(recordSearch).not.toHaveBeenCalled();
+
+        type("desktop", "dgwxv");
+        submit("desktop");
+        await settle();
+        expect(recordSearch).toHaveBeenLastCalledWith("dgwxv", 0);
+
+        type("desktop", "푸드");
+        submit("desktop");
+        await settle();
+        await settle();
+        expect(recordSearch).toHaveBeenLastCalledWith("푸드", 2);
+        // 같은 주소로 다시 이동(새로고침 · 같은 링크) — 다시 세지 않는다
+        // [JA] 同じアドレスへもう一度移動(再読み込み · 同じリンク) — 数え直さない
+        await act(() => router.navigate(router.state.location.pathname + router.state.location.search));
+        await settle();
+        await settle();
+        expect(recordSearch.mock.calls.filter((c) => c[0] === "푸드")).toHaveLength(1);
     });
 });

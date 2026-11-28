@@ -46,6 +46,19 @@ class AdminWriteInterceptorTest {
     }
 
     @Test
+    @DisplayName("검색 비컨(POST /api/search-log)만 로그인 없이 — 그 아래 · 다른 메서드 · 관리자 조회는 그대로 막힌다")
+    void searchBeaconIsTheOnlyAnonymousWrite() throws Exception {
+        assertTrue(interceptor.preHandle(req("POST", "/api/search-log", null, null), new MockHttpServletResponse(), null));
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(req("POST", "/api/search-log/x", null, null), res, null));
+        assertEquals(401, res.getStatus());
+        assertFalse(interceptor.preHandle(req("DELETE", "/api/search-log", null, null), new MockHttpServletResponse(), null));
+        MockHttpServletResponse admin = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(req("GET", "/api/content/admin/search-log/summary", "42", "ROLE_USER"), admin, null));
+        assertEquals(403, admin.getStatus());
+    }
+
+    @Test
     @DisplayName("일반 사용자의 쓰기는 403 — 로그인만으로는 상품을 만들 수 없다")
     void userRoleWriteIs403() throws Exception {
         MockHttpServletResponse res = new MockHttpServletResponse();

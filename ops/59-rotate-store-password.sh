@@ -39,6 +39,15 @@
 #      戻し用の写しを消す — その中に古いパスワードがある。
 #      🔒 パスワードは引数・ログ・画面に出ない — keytool には 0600 のファイル(-storepass:file)で渡し、長さだけを出力する。作業ファイルは
 #      0700 の一時ディレクトリで作り、終わったら消す。戻し用の写しは元と同じネームスペースの Secret である(アクセス範囲が同じ)。
+# [JA] キーストア・トラストストアのパスワード交換。鍵と証明書はそのまま、ストアのパスワードだけ keytool -storepasswd で替える。
+#      クラスタの Secret 内の .p12・.jks 全部、ecommerce-secrets の同じ値のキー、この機械の certs/・20-secret.yaml、読む Deployment
+#      の再起動まで。パスワードは引数・ログ・画面に出さない。戻し用の写しはクラスタ内の <Secret>-prerotate。
+# [JA] キーストア・トラストストアのパスワード交換。鍵と証明書はそのまま、ストアのパスワードだけ keytool -storepasswd で替える。
+#      クラスタの Secret 内の .p12・.jks 全部、ecommerce-secrets の同じ値のキー、この機械の certs/・20-secret.yaml、読む Deployment
+#      の再起動まで。パスワードは引数・ログ・画面に出さない。戻し用の写しはクラスタ内の <Secret>-prerotate。
+# [JA] キーストア・トラストストアのパスワード交換。鍵と証明書はそのまま、ストアのパスワードだけ keytool -storepasswd で替える。
+#      クラスタの Secret 内の .p12・.jks 全部、ecommerce-secrets の同じ値のキー、この機械の certs/・20-secret.yaml、読む Deployment
+#      の再起動まで。パスワードは引数・ログ・画面に出さない。戻し用の写しはクラスタ内の <Secret>-prerotate。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
@@ -185,7 +194,7 @@ kt() {
     elif command -v docker >/dev/null 2>&1; then
         docker run --rm --network none --user "$(id -u):$(id -g)" -v "$WORK:/w" -w /w "$JRE_IMAGE" keytool "$@"
     else
-        die "keytool 도 docker 도 없습니다 — sudo apt-get install -y openjdk-17-jre-headless"
+        die "keytool 도 docker 도 없습니다 — sudo apt-get install -y openjdk-21-jre-headless"
     fi
 }
 store_type() { case "$1" in *.jks) echo JKS ;; *) echo PKCS12 ;; esac; }

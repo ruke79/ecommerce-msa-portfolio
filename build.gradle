@@ -48,7 +48,14 @@ subprojects {
 		reproducibleFileOrder = true
 	}
 
- 	sourceCompatibility = '17'
+	// JDK 21(docs/75, 2026-11-28 improve 로 — jdk21-build 는 동결). 툴체인으로 고정한다 — 예전 sourceCompatibility 는 "빌드를 돌린 JDK" 로
+	// 컴파일해 CI · 로컬 · 이미지의 JDK 가 서로 달라도 아무도 몰랐다. 가드 B-77 이 이 값 = CI java-version = JRE 이미지 태그를 맞춘다.
+	// [JA] JDK 21(docs/75)。ツールチェーンで固定する。ガード B-77 がこの値 = CI の java-version = JRE イメージのタグを揃える。
+	java {
+		toolchain {
+			languageVersion = JavaLanguageVersion.of(21)
+		}
+	}
 
 
     configurations {
@@ -205,6 +212,9 @@ tasks.matching { it.name == 'test' && it.project.name == 'common' }.configureEac
 // 않으면 생성기를 고쳐도 테스트가 UP-TO-DATE 로 건너뛰어진다(실측: 변이 확인이 모두 "통과"했다).
 // [JA] DemoUserGeneratorIntegrationTest(docs/79)はモジュール外の ops/tools/generate-demo-users.py を実行する — 入力として宣言しないと、
 //      生成器を直してもテストが UP-TO-DATE としてスキップされる(実測: 変異確認がすべて「通過」した)。
+// [JA] モジュール外の生成器を実行するので入力として宣言する。
+// [JA] モジュール外の生成器を実行するので入力として宣言する。
+// [JA] モジュール外の生成器を実行するので入力として宣言する。
 // [JA] モジュール外の生成器を実行するので入力として宣言する。
 tasks.matching { it.name == 'test' && it.project.name == 'user-service' }.configureEach {
     inputs.file(file("${rootDir}/ops/tools/generate-demo-users.py"))

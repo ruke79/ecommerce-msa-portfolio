@@ -32,6 +32,12 @@ import org.springframework.core.io.ClassPathResource;
  * <p>[JA] 以前: default-filters に一つ + ログインルートに一つ。RedisRateLimiter は設定をルート id で保存し Redis キーもルート id なので、
  * 一つのルートの二つのフィルターが同じバケットからリクエストごとにトークンを二つ使った — 同じルートのレビュー閲覧 · トークン更新がバケットを空にして更新が 429 →
  * 画面がログアウトさせた。Redis コマンドのタイムアウトもなく(既定 60 秒)、Redis が一瞬切れるとすべてのリクエストが止まった。
+ *
+ * <p>[JA] 流入制限はルートごとにちょうど一つ、JWT フィルターの後 — Redis が切れてもゲートウェイは止まらない。
+ *
+ * <p>[JA] 流入制限はルートごとにちょうど一つ、JWT フィルターの後 — Redis が切れてもゲートウェイは止まらない。
+ *
+ * <p>[JA] 流入制限はルートごとにちょうど一つ、JWT フィルターの後 — Redis が切れてもゲートウェイは止まらない。
  */
 @DisplayName("B-84: 게이트웨이 유입 제한 — 라우트마다 하나 · JWT 뒤 · Redis 타임아웃")
 class RateLimiterPlacementTest {
@@ -94,6 +100,9 @@ class RateLimiterPlacementTest {
         // [JA] ルートフィルターの order はリスト位置 + 1 で、default-filters には Dedupe 一つだけなので、リストの順序がそのまま実行順序である。
         //      以前: 7 ルートが Cookie を先に消していた。今の spring-web は変形したリクエストの getCookies() を元のリクエストに任せていて偶然読めていた —
         //      その内部動作が変わる日、ブラウザ(ACCESS Cookie)の経路はログインしても 401 になる。
+        // [JA] 以前は 7 ルートが Cookie を先に消していた。今の spring-web が偶然読ませていただけ。
+        // [JA] 以前は 7 ルートが Cookie を先に消していた。今の spring-web が偶然読ませていただけ。
+        // [JA] 以前は 7 ルートが Cookie を先に消していた。今の spring-web が偶然読ませていただけ。
         for (RouteDefinition r : gateway().getRoutes()) {
             List<String> args = r.getFilters().stream().map(f -> f.getName() + "=" + String.join(",", f.getArgs().values())).toList();
             int jwt = r.getFilters().stream().map(FilterDefinition::getName).toList().indexOf("JwtAuthorization");
@@ -130,7 +139,7 @@ class RateLimiterPlacementTest {
         GatewayProperties def = gateway();
         GatewayProperties load = gateway(Map.of("GATEWAY_RATE_LIMIT_REPLENISH", "500", "GATEWAY_RATE_LIMIT_BURST", "1000"));
         for (RouteDefinition r : def.getRoutes()) {
-            if (r.getId().equals("user-service-public")) {
+            if (r.getId().equals("user-service-public") || r.getId().equals("catalog-service-search-log")) {
                 continue;
             }
             assertThat(limiterArg(r, "redis-rate-limiter.replenishRate")).as("기본 " + r.getId()).isEqualTo("20");
@@ -142,6 +151,11 @@ class RateLimiterPlacementTest {
         RouteDefinition login = route(load, "user-service-public");
         assertThat(limiterArg(login, "redis-rate-limiter.replenishRate")).as("로그인은 변수와 상관없이").isEqualTo("1");
         assertThat(limiterArg(login, "redis-rate-limiter.burstCapacity")).isEqualTo("10");
+        // 검색 비컨(docs/103 §3)도 고정 — 손님 IP 마다 초당 1 · 버스트 5, 측정 변수로 풀리지 않는다(위조 검색을 많이 보내지 못하게)
+        // [JA] 検索ビーコン(docs/103 §3)も固定 — 客の IP ごとに毎秒 1 · バースト 5、測定用の変数でも緩まない(偽の検索を多く送れないように)
+        RouteDefinition beacon = route(load, "catalog-service-search-log");
+        assertThat(limiterArg(beacon, "redis-rate-limiter.replenishRate")).as("검색 비컨은 변수와 상관없이").isEqualTo("1");
+        assertThat(limiterArg(beacon, "redis-rate-limiter.burstCapacity")).isEqualTo("5");
         // 운영 · 데모 매니페스트는 이 변수를 두지 않는다 — 측정할 때만 손으로(docs/83 §3)
         // [JA] 本番 · デモのマニフェストはこの変数を置かない — 測定するときだけ手で(docs/83 §3)
         for (String f : List.of("k8s/10-configmap.yaml", "k8s/31-gateway-server.yaml",

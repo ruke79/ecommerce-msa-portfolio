@@ -25,6 +25,7 @@ import { getRequest, isAbortedRequest } from "util/api";
 import { useInfiniteScroll } from "hook/hooks";
 import { timeOf } from "util/datetime";
 import { skuPriceRange } from "util/pricing";
+import { recordSearch } from "util/searchLog";
 
 /** 한 번에 불러오는 상품 수. 예전 페이지네이션의 페이지 크기와 같다. */
 // [JA] 一度に読み込む商品数。以前のページネーションのページサイズと同じ。
@@ -260,6 +261,17 @@ const Browse = ({ }) => {
     // 짧은 이름 검색어(1 ~ 2 글자)가 서버의 시간 상한을 넘겨 다 찾지 못했다 — '없음' 대신 '더 길게' (2026-11-28, 예전에는 503 오류).
     // [JA] 短い名前検索語がサーバーの時間上限を超えて探し切れなかった — 「なし」ではなく「もっと長く」。
     const searchTimedOut = firstPage.searchTimedOut === true;
+
+    // 검색 기록(docs/103 §3) — 이름 검색의 첫 쪽을 받으면 한 번(주소 · 결과 수가 바뀔 때만 다시). 같은 검색의 되풀이는
+    // 서버가 세션당 10분에 한 표로 거른다. 시간 초과(searchTimedOut)는 '없음' 이 아니라 '모름' 이라 보내지 않는다.
+    // [JA] 検索ログ — 名前検索の最初のページを受けたら一回。同じ検索の繰り返しはサーバーが 10 分に一票で除く。時間切れは送らない。
+    const searchTermForLog = searchParams.get("search");
+    const searchKeyForLog = searchParams.toString();
+    const hasFirstPage = pages.length > 0;
+    useEffect(() => {
+        if (!searchTermForLog || !hasFirstPage || searchTimedOut) return;
+        recordSearch(searchTermForLog, totalProducts);
+    }, [searchKeyForLog, searchTermForLog, hasFirstPage, searchTimedOut, totalProducts]);
 
     let stylesDb = filterArray(details, "Style");
     let materialsDb = filterArray(details, "Material");
@@ -708,9 +720,6 @@ export default Browse;
  * <p>[JA] 検索リクエスト / 並べ替え。以前はこのすべてが下の `loader` の中にあった。無限スクロールは 2 ページ目以降を**コンポーネントから**呼ばなければならないので、
  * loader と useInfiniteQuery が同じ関数を使うようにモジュールスコープへ引き上げた。パラメータを作る規則が二か所に分かれると、1 ページ目と
  * 2 ページ目が別の条件で検索される、目では気づきにくいバグになる。
- * ────────────────────────────────────────────────────────────────────────── */
- * ────────────────────────────────────────────────────────────────────────── */
- * ────────────────────────────────────────────────────────────────────────── */
  * ────────────────────────────────────────────────────────────────────────── */
 
 /**

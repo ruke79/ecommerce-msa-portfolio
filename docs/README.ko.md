@@ -4,7 +4,7 @@
 
 설계 판단과 장애 대응의 기록입니다. **무엇을 만들었나** 보다 **왜 그렇게 정했고, 어떻게 깨졌고, 어떻게 고쳤나** 를 남깁니다.
 
-- 문서 번호는 바뀌지 않습니다. 코드 주석이 `docs/51 §4h` 처럼 번호로 가리키기 때문입니다. 52 · 64 · 67 · 75 · 78 · 97 번은 결번입니다.
+- 문서 번호는 바뀌지 않습니다. 코드 주석이 `docs/51 §4h` 처럼 번호로 가리키기 때문입니다. 52 · 64 번은 결번이고, 67(게임데이) · 78(CDC) · 97 번은 갈래 브랜치(`game-day` · `cdc-standby`)에만 있습니다(75 JDK 21 은 2026-11-28 부터 기본 브랜치에도).
 - **상태** 칸은 이렇게 읽습니다.
   - ✅ **현행** — 지금 코드와 맞습니다.
   - 🟡 **일부 낡음** — 뼈대는 맞지만 뒤에 바뀐 곳이 있습니다. 무엇이 바뀌었는지 문서 맨 위 상태 표시에 적어 두었습니다.
@@ -91,6 +91,7 @@
 | 72 | [모델 리팩토링 2차 배포 런북](72-model-refactor-deploy-runbook.ko.md) | 자동 복귀가 꺼지는 배포(ROLLBACK-UNSAFE) — 사전 점검 쿼리 · 백업 · 배포 중 공지 편집 금지 · 배포 후 확인 · 실패 시 앞으로 고치기 · 다음 릴리스의 contract | ✅ |
 | 73 | [주문 ↔ 배송지 expand → contract](73-order-address-expand-contract.ko.md) | 이중 외래 키를 두 릴리스로 — V25(한 방향 · 주문 쪽 유니크) → V26(열 삭제, ROLLBACK-UNSAFE), 롤링 중 옛 · 새 파드, 스스로 멈추는 시간 · 데이터 가드, 실제 PostgreSQL 마이그레이션 테스트 | ✅ |
 | 74 | [기능 플래그 — 1단계](74-feature-flags.ko.md) | OpenFeature + 파일 공급자(flagd 형식, 재시작 없이 반영), search.engine 을 검색어 비율로 전환, 평가 결과를 스팬 · span_metrics 로, 캐시 키에 엔진, B-76 | ✅ |
+| 75 | [JDK 21 빌드](75-jdk21.ko.md) | 툴체인 · CI · JRE 이미지를 17 → 21, sourceCompatibility 에서 툴체인으로, B-77(어디서나 같은 메이저) — 2026-11-28 기본 브랜치에 1단계(가상 스레드는 2단계, jdk21-build 는 동결) | 🟡 |
 | 76 | [주문 상태 이벤트와 진행 타임라인](76-order-status-read-model.ko.md) | CQRS 를 주문 진행 조회로 — OrderStatusChanger(한 곳 + 같은 트랜잭션의 아웃박스), order-status → saga-projection 의 OrderTimeline(eventId 중복 제거 · 발생 순 · 상한), 게이트웨이 조회는 남의 주문 404, 화면 "진행 기록", B-78 | ✅ |
 | 77 | [이벤트 소싱 — 적용하지 않은 이유와 설계](77-event-sourcing-decision.ko.md) | 결정 기록 — 지금은 "DB 가 진실, 이벤트는 알림"(CDC 쪽). Kleppmann · Richardson · Vernon · Young · Fowler 를 근거로 약속과 대가, Order 37 필드 · 23 클래스의 숫자, 한다면 Order 집합체부터 PostgreSQL 이벤트 표 + 동기 프로젝션으로 네 릴리스, 다시 볼 신호 | ✅ |
 | 79 | [운영 데모용 사용자 대량 생성](79-demo-users.ko.md) | 실제로 로그인되는 데모 계정 수십만 명 — `ops/48`(예약 id 범위 · `@demo.invalid` · 같은 BCrypt 해시 · `ROLE_USER`), 같은 트랜잭션의 user-created(쿠폰 · 채팅 복제본), 가입일 8일~2년 전(재조정기 회피), 1KB/명 · 10만 명 17초, 이벤트 흘리는 시간, 로그인 부하 주의(인증 경로 제한 · 다중 로그인 · 실패 집계), purge 는 범위 그리고 도메인만 | ✅ |
@@ -122,6 +123,8 @@
 | 100 | [공개 데모 계정 — 가입 없이 둘러보기](100-demo-accounts.ko.md) | 로그인 화면 버튼 · 계정 묶음(Redis 로 차례) · 게이트웨이가 데모 토큰의 계정 · 자격 · 리뷰 · 인증 SMS 쓰기를 403, 스키마 변경 없음(`sign_up_method = 'demo'`), 매일 초기화 · 주문 상한은 다음 단계 | 🟡 |
 | 101 | [서비스 간 Feign 호출 — 서킷 브레이커 정책](101-feign-circuit-breakers.ko.md) | Feign 34개의 정책 표, 같은 스레드 · 원래 예외 그대로의 브레이커(Spring Cloud 방식을 쓰지 않는 이유 셋), 1차 cart→catalog · order→catalog · order→coupon, 조사에서 드러난 500 · NPE · 안 쓰는 메서드 | 🟡 |
 | 103 | [AI 검색 도입 계획](103-ai-search-plan.ko.md) | 측정(검색 로그 · 골든 질의 셋 · 0건률)부터 → LLM 질의 이해(검색어 → 필터, structured outputs · 허용 목록 검증 · 1.5초 · 서킷 브레이커 · 결과 캐시) → 하이브리드(pgvector · RRF) → 재정렬 → 대화형; 단계마다 플래그로 끄면 지금 검색 그대로, 정할 것 다섯 | ✅ |
+| 104 | [Spring Boot 4 판 올림 계획](104-spring-boot-4-upgrade-plan.ko.md) | 3.5 무료 지원 종료(원문 확인 필요) → 판 올림을 GC 튜닝 앞에: 전제 확인표 · 깨질 곳(Framework 7 · Jackson 3 76 파일 · Spring Cloud · Hibernate · 시험 도구 · Gradle 9) · 순서(브랜치 → 컨테이너 → 실습 통째로 → 운영) · 되돌리기(캐시 · 메시지 직렬화) · 정할 것 넷 | 🟡 |
+| 105 | [검색어 자동완성 — ecommerce-msa 에 얹는 경로](105-autocomplete.ko.md) | AI 검색(103)보다 먼저 — 0건률을 구조적으로 없애고 검색 로그를 쌓아 준다; 새 서비스 하나 + 집계 CronJob, 콜드 스타트 사전 → `search-performed` 로그, ⚠️ Redis 축출 정책(세션을 밀어낼 수 있다) · 일본어 읽기(IME) · 앞단 캐시가 최대 레버; **§13 ES 기반**(completion suggester · `kuromoji_readingform` · 데이터 노드 2 OCPU·12GB) — ES 를 기본 엔진으로 쓰면 Trie · Redis 세대가 사라진다 | 🟡 |
 | 16 | [사가 E2E · 관측성 실증](16-saga-e2e-and-observability-verification.ko.md) | 실제 인프라로 검증 — 채팅 저장과 ES 검색은 한 번도 동작한 적 없었다 | 🕰️ |
 | 19 | [로컬 성능 튜닝](19-local-performance-tuning.ko.md) | N+1 · 커넥션 풀 총합 초과 실측, 구조적 사실은 빌드로 고정 | 🟡 |
 

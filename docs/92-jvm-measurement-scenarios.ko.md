@@ -167,6 +167,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 다른 창 �
 어디서 무엇을 돌리나: **격벽 · 설정 바꾸기(`ops/53 bulkhead` · `jvm` · `pool` · `replicas`)는 실습 호스트의 저장소**(`~/Documents/ecommerce-msa`) — 호스트의 기본 kubectl 이 실습 서버(`10.30.164.112:6443`)를 가리킨다(`loadgen` 에는 kubectl 이 없다). **천장(`ceiling`)은 `loadgen`**. 스크립트는 운영 클러스터면 거절한다(`APP_PUBLIC_URL` 판정).
 
 ```bash
+# 0-0) 실습 호스트 — CI 러너 VM 을 끈다(실습 VM 과 같은 호스트 CPU — 2026-11-28 gateway H0 · H2 의 계단 200 이 CI 실행과 겹쳐 부풀었다).
 # 0) 운영 원격 노드를 내린다(docs/95 §7-1) — 운영 서버 노드에서 drain, 원격 노드에서 정지
 kubectl drain webdev-system --ignore-daemonsets --delete-emptydir-data      # 운영 노드
 sudo systemctl stop k3s-agent                                               # 실습 호스트
@@ -204,6 +205,7 @@ PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
 §4-2-1 의 order 판보다 먼저 browse 천장으로 방향을 봤다. 어디서 무엇을 돌리나는 §4-2-2 와 같다(설정은 실습 호스트 · 천장은 `loadgen` · 운영 원격 노드는 내린 채). 결과는 §5-3-1.
 
 ```bash
+# 0-0) 실습 호스트 — CI 러너 VM 을 끈다(실습 VM 과 같은 호스트 CPU — 2026-11-28 gateway H0 · H2 의 계단 200 이 CI 실행과 겹쳐 부풀었다).
 # 회차 하나 — G0 Serial(gclog=1 만) · G1 gc=parallel · G2 gc=g1 · G3 Serial 다시(A-B-A)
 ./ops/53-load-k6.sh jvm load catalog-service gc=<parallel|g1> gclog=1     # Serial 은 gc= 없이 gclog=1 만(1 코어라 JVM 이 Serial)
 kubectl -n ecommerce get pods -l app=catalog-service -o wide              # 해시가 바뀌었나 · 어느 노드
@@ -233,7 +235,7 @@ grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<회차>/*.log                         #
 | X-11 | OC 2-3 | browse · order | 응답 범주별 지연 | k6 요약을 상태 코드별로 — 지금은 엔드포인트(`name`)별뿐이라 격벽의 빠른 503 이 전체 p99 를 끌어내린다 | 2xx 만의 p99 와 전체 p99 를 나란히. 천장 판정은 5xx ≤ 0.1% 로 끊으니 천장 계단에서는 차이가 작아야 한다 |
 | X-12 | JP S10-3 | user-service · coupon | `ObjectMapper` 를 요청마다 만들기 vs 하나 | 로그인 · 토큰 갱신 k6 시나리오(로그인은 IP 당 초당 1 — `CLIENT_IPS` 로 나눈다) | 코드 사실(grep): `AuthLoginFilter`(로그인 성공 · 실패 응답마다) · `RefreshTokenController` · `JwtAuthEntryPoint`(401 마다) · `RedisOAuth2AuthorizationRequestRepository` · `CouponService`(이메일로 발급) 가 호출마다 `new ObjectMapper()`. 바꿀지는 이 측정 뒤 — `ops/58` 에서 그 경로의 Jackson 초기화 몫이 보이면 |
 | X-13 | JP S11-1 | catalog | JDBC 배치(`hibernate.jdbc.batch_size` — 설정 없음, grep) | 앱 경로의 일괄 쓰기 측정(상품 일괄 등록 `ProductImportService`) — `ops/44` 는 생성기로 넣어 앱 경로가 아니다 | 같은 건수에서 배치 유무 · 커밋 경계를 나눠 시간 비. 책: 이득의 대부분은 호출 수를 줄인 것, 커밋 수의 차이는 잡음 |
-| X-14 | OC 13-1 · 3-2, JP S6-3(세대형 ZGC) — docs/91 로드맵 ④ | 전체(가상 스레드는 order 경로 — catalog · order · cart) | JDK 21 · 가상 스레드 | jdk21-build 브랜치 이미지를 손으로(`ops/19`, CI 는 기본 브랜치만 발행) — 2026-11-19 그 브랜치에서 가상 스레드를 켰다(`VIRTUAL_THREADS_ENABLED`, pinning 넷 수정, 그 브랜치 docs/75 §5). 비교는 세 갈래: 이 브랜치 이미지(JDK 17) / JDK 21 `jvm load … vt=0` / `vt=1 pinning=1` | A ↔ B 는 JDK 판, B ↔ C 는 가상 스레드. 볼 것: 천장 · p99 · CPU 당 처리량 · Hikari 대기(Tomcat 200 상한이 사라지면 늘 수 있다) · GC 뒤 힙 · 로그의 `monitors:`(pinning). 세대형 ZGC(2 코어 이상), `ops/58` 의 동적 부착 경고(JEP 451) |
+| X-14 | OC 13-1 · 3-2, JP S6-3(세대형 ZGC) — docs/91 로드맵 ④ | 전체(가상 스레드는 order 경로 — catalog · order · cart) | JDK 21 · 가상 스레드 | 🔄 **2026-11-28: jdk21-build 는 동결** — improve 에 JDK 21 을 새로 넣은 뒤 **같은 코드로** JDK 17 대 21(그 브랜치 이미지와 견주면 JDK 차이와 브랜치 간 코드 차이가 섞인다). 예전 계획: jdk21-build 브랜치 이미지를 손으로(`ops/19`, CI 는 기본 브랜치만 발행) — 2026-11-19 그 브랜치에서 가상 스레드를 켰다(`VIRTUAL_THREADS_ENABLED`, pinning 넷 수정, 그 브랜치 docs/75 §5). 비교는 세 갈래: 이 브랜치 이미지(JDK 17) / JDK 21 `jvm load … vt=0` / `vt=1 pinning=1` | A ↔ B 는 JDK 판, B ↔ C 는 가상 스레드. 볼 것: 천장 · p99 · CPU 당 처리량 · Hikari 대기(Tomcat 200 상한이 사라지면 늘 수 있다) · GC 뒤 힙 · 로그의 `monitors:`(pinning). 세대형 ZGC(2 코어 이상), `ops/58` 의 동적 부착 경고(JEP 451) |
 
 ### 4-4. 해당 없음 — 이유
 
@@ -325,7 +327,7 @@ grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<회차>/*.log                         #
 | X-8 | — | 풀 5 → 10 | — | — | — | — | — | — |
 | X-10 | — | 기본 → SKEW/LONG_NAMES | — | — | — | — | — | — |
 | X-2 | 2026-11-28 · 도구 `a0e2015fb7d` · 실습(catalog 3 만 바꿈 · gateway 3 Serial 그대로, 지연 없음) — browse 판 §4-2-3 · 상세 §5-3-1 | Serial(G0 · G3) → Parallel(G1) · G1(G2) | 2 / 1 · 1 | 계단 200: Serial 48 · 55ms → Parallel **158ms** · G1 58ms | 같음 — 천장 계단 200 · 916.2 요청/초(Parallel 만 100), 계단 200 catalog CPU 74 · 74 / 84 / 74% | 계단 200(로그 · 3 파드 · 3분): Serial 정지 합 5.0 · 6.4초 · 최대 22 · 268ms(Full 0 · 3) → G1 합 3.3초 · 최대 48ms(Full 0) | — | **G1 은 정지를 없애고 처리량은 같다, 그러나 계단 200 의 p99 · 5xx 는 그대로** — 그 5xx 는 catalog 가 아니라 gateway 파드의 Serial Full GC(159 ~ 239ms)와 같은 칸이다(네 회차 모두). Parallel 은 같은 몰림을 받아내지 못해 5xx 약 50배(대기 5분이라 확정 아님). → 매니페스트는 그대로, 다음은 gateway 의 GC · order 고정 부하(§4-2-1) |
-| X-2(gateway) | 2026-11-28 오후 · 도구 `a0e2015fb7d` · 같은 실습 — gateway 를 **새로 띄운** 회차만, 상세 §5-3-2 | Serial(H0 · H2) → G1(H1) · Serial + 첫 힙 = 최대(H3) · G1 + catalog G1(H4) | 2 / 1 · 1 · 1 | 계단 200: Serial 2,268 · 244ms → G1 114 · xms 115 · 둘 다 G1 114ms | 같음(916 요청/초 근처) — gateway CPU Serial 87 · 87 → G1 77 · xms **72** · H4 74% | gateway: Serial Full 11 · 7(최대 344 · 366ms) → G1 · xms Full 0(최대 81 · 61ms) | — | **새 gateway 파드의 Serial 은 계단 200 에서 힙을 늘리며 Full GC 를 몇 초마다**(첫 힙 12M → 181M) — G1 · 첫 힙 = 최대 둘 다 없앤다. 그 뒤 catalog Full GC(H1 · H3) → catalog G1(H4)로 빠지면 남는 503 은 GC 가 아니라 **격벽 25 의 순간 가득 참**. 운영 제안(판단 대기)은 §5-3-2 |
+| X-2(gateway) | 2026-11-28 오후 · 도구 `a0e2015fb7d` · 같은 실습 — gateway 를 **새로 띄운** 회차만, 상세 §5-3-2 | Serial(H0 · H2) → G1(H1) · Serial + 첫 힙 = 최대(H3) · G1 + catalog G1(H4) | 2 / 1 · 1 · 1 | 계단 200: Serial 2,268 · 244ms → G1 114 · xms 115 · 둘 다 G1 114ms | 같음(916 요청/초 근처) — gateway CPU Serial 87 · 87 → G1 77 · xms **72** · H4 74% | gateway: Serial Full 11 · 7(최대 344 · 366ms) → G1 · xms Full 0(최대 81 · 61ms) | — | **새 gateway 파드의 Serial 은 계단 200 에서 힙을 늘리며 Full GC 를 몇 초마다**(첫 힙 12M → 181M) — G1 · 첫 힙 = 최대 둘 다 없앤다. 그 뒤 catalog Full GC(H1 · H3) → catalog G1(H4)로 빠지면 남는 503 은 GC 가 아니라 **격벽 25 의 순간 가득 참**. 운영 제안(판단 대기)은 §5-3-2. ⚠️ H0 · H2 의 계단 200 은 CI 와 겹쳤다 — 원인은 그대로, 크기는 부풀려짐 → CI 를 끄고 다시(H5 · H6): Serial 새 파드도 5xx 0.19 · 0.29% · p99 110 · 125ms(G1 · xms 와 같은 범위), Full GC 6 · 6 은 그대로(§5-3-2) |
 | X-3 | — | 1 코어 둘 → 2 코어 하나(G1 · Z · Shenandoah) | — | — | — | — | — | — |
 | X-4 | — | 힙 50 → 60 · 70% | — | — | — | — | — | — |
 | X-5 | — | GC 로그(지표 창 vs 사건) | — | — | — | — | — | — |
@@ -360,11 +362,27 @@ GC 로그 원본은 실습 호스트 의 `~/Documents/ecommerce-msa/gc-x2/G0 ~ G
 
 | 회차 | gateway | catalog | 시작(UTC) | 계단 200 p99 · 5xx(k6) | 503(gateway `/fallback`) | gateway CPU | gateway GC(로그 · 3 파드 · 유지 3분) | catalog 정지 최대 | 남은 503 의 원인 |
 |---|---|---|---|---|---|---|---|---|---|
-| H0 | Serial | Serial | 01:06 | **2,268ms · 7.17%** | 14,460 | 87% | Full 11 · 100ms 이상 32 · 합 13.9초 · 최대 344ms | 455ms | gateway Full GC(세 파드 · 2분 넘게) |
+| H0 ⚠️ CI | Serial | Serial | 01:06 | **2,268ms · 7.17%** | 14,460 | 87% | Full 11 · 100ms 이상 32 · 합 13.9초 · 최대 344ms | 455ms | gateway Full GC(세 파드 · 2분 넘게) |
 | H1 | G1 | Serial | 01:49 | 114ms · 0.158% | 160 | 77% | Full 0 · 합 5.6초 · 최대 81ms | 373ms | catalog Full GC 근처 |
-| H2 | Serial | Serial | 02:43 | 244ms · 1.98% | 3,777 | 87% | Full 7 · 합 9.0초 · 최대 366ms | 373ms | gateway Full GC |
+| H2 ⚠️ CI | Serial | Serial | 02:43 | 244ms · 1.98% | 3,777 | 87% | Full 7 · 합 9.0초 · 최대 366ms | 373ms | gateway Full GC |
 | H3 | Serial + `xms=1` | Serial | 03:26 | 115ms · 0.315% | **90** | **72%** | Full 0 · 합 **2.6초** · 최대 61ms(힙 371M 로 시작) | 359ms | catalog Full GC 근처 |
 | H4 | G1 | **G1** | 04:04 | 114ms · 0.158% | 236 | 74% | Full 0 · 최대 75ms | **54ms** | GC 아님 — 격벽 순간 가득 참 |
+
+⚠️ **H0 · H2 의 계단 200 은 CI 실행과 겹쳤다**(2026-11-28 확인 — GitHub Actions 기록: H0 판정 구간 01:21:55 ~ 01:24:55 에 improve · game-day 두 개(01:21 ~ 01:30), H2 02:58:52 ~ 03:01:52 에 improve(02:47 ~ 03:02) · game-day(02:50 ~ 02:58)). CI 러너는 같은 실습 호스트 의 VM 이라 호스트 CPU 를 나눠 쓴다 — 조건 표(§4-2-1)의 'CI 러너 끔' 을 이날은 지키지 않았다. 다른 세 회차(H1 · H3 · H4)와 catalog 판(G0 ~ G3)의 판정 구간은 겹치지 않았다. 그래서 **원인(첫 힙 12M 에서 늘리기 → Full GC 연발)은 그대로**(Full GC 는 할당이 만든다 — H0 은 CI 가 없던 계단 100 에서 이미 Full GC 145 ~ 166ms, CI 가 없던 H3 은 Full GC 0)이지만, **H0 · H2 의 p99 · 5xx 크기는 CPU 경합으로 부풀려졌다** — Serial 과 G1 · xms 의 차이를 숫자로 말하려면 CI 를 끈 채 Serial 새 파드를 다시(H5).
+
+**다시 잰 결과 — H5 · H6(2026-11-28 저녁, CI 러너 끔 · 같은 이미지 · 같은 k6(`a0e2015fb7d`) · gateway Serial + `gclog=1` 새 파드 · 롤아웃 뒤 13 ~ 14분)**:
+
+| 회차 | 시작(UTC) | 계단 200 p99 · 5xx(k6) | 503(gateway) | gateway CPU | gateway GC(로그 · 3 파드 · 3분) | 힙 크기 |
+|---|---|---|---:|---:|---|---|
+| H5 | 05:57 | 110ms · 0.185% | 161 | 72% | Full 6(135 ~ 315ms) · 합 6.5초 · 100ms 이상 6 | 144 ~ 150M |
+| H6 | 06:40 | 125ms · 0.285% | 194 | 69% | Full 6(135 ~ 206ms) · 합 6.0초 · 100ms 이상 6 | 144 ~ 158M |
+| (H0 · H2 — CI 와 겹침) | | 2,268 · 244ms · 7.17 · 1.98% | 14,460 · 3,777 | 87 · 87% | Full 11 · 7 · 합 13.9 · 9.0초 | 151 ~ 191M |
+
+- **원인은 깨끗한 조건에서도 맞다**: 새 Serial 파드는 계단 200 에서 힙이 최대(384M)의 절반도 안 된 채 파드마다 Full GC 두 번. 503 이 몰린 30초 칸이 그 Full GC 와 겹친다 — H5 06:12:29 ~ 37 세 파드 모두 Full GC → 06:12:42 칸 503 90건, 06:14:03 ~ 25 → 06:14:42 칸 93건 · H6 06:56:50 ~ 06:57:27 → 06:57:45 칸 204건. 세 파드가 같은 시각에 떠 같은 부하를 받아 **Full GC 도 거의 같은 순간**에 난다 — 그래서 몰린다.
+- **크기는 작다**: 5xx 0.19 ~ 0.29% · p99 110 ~ 125ms — G1(H1) · 첫 힙 = 최대(H3)와 같은 범위. 오전의 '503 2분 · 5xx 7%'(H0)는 CI 경합이 Full GC 정지를 늘리고 겹치게 해 수십 배로 커진 것이다(호스트 CPU 가 바쁘면 같은 일이 커진다는 증거이기도 하다).
+- **첫 힙 = 최대(H3)가 여전히 가장 좋다** — Full GC 0 · 정지 합 2.6초(Serial 의 약 40%) · gateway 503 75(약 절반). k6 의 5xx 로는 차이가 흔들림 안이다(traefik 쪽 5xx 가 섞인다).
+- **결론 고침**: '새 파드 Serial 이면 503 이 크게 몰린다' 가 아니라 '**새 파드 Serial 은 행사 부하의 첫 몇 분에 세 파드가 거의 함께 Full GC(135 ~ 315ms)를 해 503 이 조금 몰린다 — 첫 힙 = 최대 · G1 이면 그 Full GC 가 사라진다**'. 이미지의 첫 힙 = 최대(2026-11-28)는 그대로 둔다(손해 없음 · 정지 최대 300ms 대 → 60ms 대).
+- GC 로그: `gc-gw/H5` · `gc-gw/H6`(저장소 밖).
 
 읽은 것:
 1. **새 gateway 파드 + Serial = 계단 200 에서 Full GC 연발** — 첫 힙 12M 에서 Serial 이 힙을 늘리는 동안(H0 `…-4rjzc`: 98 → 127 → 163 → 181M, 최대 384M 의 절반도 안 됨) Full GC 가 계속 났다. 힙이 덜 커진 old 영역은 young 에서 넘어오는 것으로 곧 차서, 20초에 Full GC 5번(141 → 59M — 살아 있는 것은 60 ~ 75M 뿐)도 있었다. 낮은 계단(10 ~ 100, 14분)은 할당이 적어 힙이 거의 늘지 않았다 — **데우는 시간으로는 막지 못한다.** 운영의 롤링 배포 · HPA 로 파드가 늘어난 직후 행사 부하가 오면 같은 일이 난다(오래 떠 있는 파드에서는 보이지 않는다 — 그래서 §5-3-1 의 21시간 파드는 Full GC 가 드물었다).
@@ -379,16 +397,19 @@ GC 로그 원본은 실습 호스트 의 `~/Documents/ecommerce-msa/gc-x2/G0 ~ G
 
 ---
 
-## 6. 남은 것
+## 6. 남은 것(2026-11-28 다시 정리)
 
-1. **실습 클러스터 깨우기**(§1) — agent1 의 `K3S_URL` 확인부터. 관측 스택(`PROM`)이 어디 있는지, k6 를 어디서 돌릴지 정한다. 없으면 ② 의 서버 쪽 열이 빈다.
-2. **① → ② 실행** — `ops/60` 으로 §5-1, `ceiling browse` · `ceiling order` · `ops/58` 로 §5-2 와 docs/91 §4-1. `EVENT=alloc` · `lock` 은 처음 한 번 표가 나오는지부터(L-4 · L-5).
-3. **새 도구**(③ 의 6행이 기다린다):
-   1. ~~`ops/53` 의 JVM 측정 모드~~ → ✅ 2026-11-17 `ops/53 jvm load|default|status`(운영 거절 · 원래 값은 주석 · 한 번의 롤아웃 · `ops/28` 경고 · 시험 `LoadK6ScriptTest` +3 · `DeployLoadOverrideScriptTest` +1, 변이 확인 5가지). X-2 ~ X-5 가 §4-2 로 옮겨졌다. L-11 의 cooperative 비교(`KAFKA_REBALANCE_PROTOCOL`)는 이 모드 밖이라 남는다.
-   2. 회차 묶음 비교(Welch) — X-1.
-   3. k6: 상태 코드별 지연(X-11), 로그인 · 토큰 갱신 시나리오(X-12).
-   4. 일괄 쓰기 측정(X-13), 이미지 비교(X-9 · X-14).
-4. **판단 항목**(측정 뒤): `ExitOnOutOfMemoryError` 를 둘지(X-4), 요청마다 만드는 `ObjectMapper`(X-12), readiness 전 데우기(X-6), 1 코어 둘 vs 2 코어 하나(X-3).
-5. 운영의 GC 종류 · 평시 GC 부담 기록(F-6)은 docs/91 §4-3 에.
-6. ~~**gateway 의 GC 비교**~~ → ✅ 2026-11-28 §5-3-2(새 파드 Serial 의 힙 늘리기 — G1 · `xms=1` 둘 다 고친다). 남은 것: ① 운영에 첫 힙 = 최대 힙을 넣을지 판단 ② GC 를 고친 위에서 X-15 다시 ③ 실습 traefik 의 5xx 를 보이게(k6 5xx 의 절반 안팎이 gateway 에 없다).
-7. (옛 6) **gateway 의 GC 비교**(§5-3-1 — 실습 계단 200 의 5xx 는 gateway 파드의 Serial Full GC): `jvm load gateway-server gc=g1 gclog=1` → `ceiling browse` → `jvm default gateway-server`, 503 몰림과 major GC 를 §4-2-3 ④ 의 두 질의로. 그 뒤 X-15 를 다시, catalog 는 order 고정 부하(§4-2-1).
+**측정은 Spring Boot 4 로 올린 뒤에 한 번** — 지금 판(3.5)에서 재면 판 올림 뒤 다시 재야 한다(Jackson 3 · Framework 7 · Tomcat · Netty 가 할당 · GC 모양을 바꾼다, [docs/104](104-spring-boot-4-upgrade-plan.ko.md) · [docs/93 §0-3](93-remaining-work.ko.md) 의 6). 아래 '높음' · '중간' 은 상용 전 점검표의 'Boot 4 위에서 잴 것' 칸으로 옮긴다.
+
+| 중요도 | 항목 | 왜 |
+|---|---|---|
+| **높음 — 크기 산정** | X-4 gateway 힙 비율 · 메모리 한도 | 계단 400 에서 두 JDK 모두 gateway old 영역이 찼다(GC 뒤 80 ~ 93% · 3분에 Full GC 17 ~ 21 — [docs/75 §6](75-jdk21.ko.md)) — 다음 한계 |
+| **높음 — 크기 산정** | X-15 격벽 25 대 50(GC 를 고친 위에서) | 계단 200 의 남은 503 은 격벽 25 의 순간 가득 참(§5-3-2 H4) |
+| **높음 — 크기 산정** | X-3 1 코어 둘 대 2 코어 하나(G1 · Z · Shenandoah) | 데이터센터의 파드 크기 |
+| **높음 — 정확도** | 실습 traefik 앞에서 생기는 5xx 를 보이게(접근 로그 · 지표) | k6 5xx 의 절반 안팎이 gateway 밖에서 — 회차 비교를 흐린다(§5-3-2) |
+| 중간 | X-14 JDK 21 대 25 · 가상 스레드(docs/75 §5 를 옮긴 뒤) | Boot 4 위에서 — docs/104 §5 의 '정할 것' 2 |
+| 중간 | X-6 새 파드 데우기(readiness 전) · `ExitOnOutOfMemoryError` 를 둘지(X-4 판단) | 롤링 배포 · HPA 직후의 꼬리, OOM 때 동작 — 판단 항목이라 측정 없이 정할 수도 있다 |
+| 중간 — **지금 판에서 한다** | F-6 운영 평시 GC 기준값 — 운영 노드에서 `PROM=http://localhost:9090 ./ops/61-gc-baseline.sh`(Prometheus 읽기만) | JDK 21 배포(2026-11-28 `82c1c75e228b`) 일주일 뒤(2026-12-05 무렵) 한 번 — Boot 4 전후 비교의 기준, 결과는 docs/91 §4-3 |
+| 낮음(선택) | X-1 회차 묶음 비교(Welch) · X-7 레플리카(한 호스트라 의미가 작다) · X-8 풀 · X-9 이미지 · X-10 데이터 치우침 · X-11 ~ X-13 새 k6 도구 | 결론을 바꿀 가능성이 낮다 — 필요할 때만 |
+
+**끝난 것**: 실습 클러스터 깨우기 · ① 사실 표 → ② 부하 중(§5-1 · §5-2) · `ops/53` JVM 측정 모드 · X-2 catalog · gateway GC 비교(§5-3-1 · §5-3-2) · X-5 GC 로그(같은 날 사실상) · 첫 힙 = 최대 힙(이미지 — 2026-11-28 운영 `82c1c75e228b`) · JDK 17 대 21 퇴행 점검(docs/75 §6) · `ops/60` 첫 힙 표시.

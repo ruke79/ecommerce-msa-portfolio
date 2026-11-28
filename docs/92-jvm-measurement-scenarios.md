@@ -167,6 +167,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 別の窓 �
 どこで何を回すか: **バルクヘッド · 設定の変更(`ops/53 bulkhead` · `jvm` · `pool` · `replicas`)は 実習ホストのリポジトリ**(`~/Documents/ecommerce-msa`)— ホストの既定の kubectl が実習サーバー(`10.30.164.112:6443`)を指す(`loadgen` には kubectl がない)。**天井(`ceiling`)は `loadgen`**。スクリプトは本番クラスターなら拒否する(`APP_PUBLIC_URL` の判定)。
 
 ```bash
+# 0-0) 実習ホスト — CI ランナーの VM を止める(実習 VM と同じホスト CPU — 2026-11-28 gateway の H0 · H2 の階段 200 が CI の実行と重なり膨らんだ)。
 # 0) 本番のリモートノードを下ろす(docs/95 §7-1)— 本番サーバーノードで drain、リモートノードで停止
 kubectl drain webdev-system --ignore-daemonsets --delete-emptydir-data      # 本番ノード
 sudo systemctl stop k3s-agent                                               # 実習ホスト
@@ -204,6 +205,7 @@ PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
 §4-2-1 の order 版より先に browse の天井で方向を見た。どこで何を動かすかは §4-2-2 と同じ(設定は 実習ホスト · 天井は `loadgen` · 本番リモートノードは下ろしたまま)。結果は §5-3-1。
 
 ```bash
+# 0-0) 実習ホスト — CI ランナーの VM を止める(実習 VM と同じホスト CPU — 2026-11-28 gateway の H0 · H2 の階段 200 が CI の実行と重なり膨らんだ)。
 # 一回 — G0 Serial(gclog=1 だけ) · G1 gc=parallel · G2 gc=g1 · G3 Serial もう一度(A-B-A)
 ./ops/53-load-k6.sh jvm load catalog-service gc=<parallel|g1> gclog=1     # Serial は gc= なしで gclog=1 だけ(1 コアなので JVM が Serial)
 kubectl -n ecommerce get pods -l app=catalog-service -o wide              # ハッシュが変わったか · どのノード
@@ -233,7 +235,7 @@ grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<回>/*.log                           # 
 | X-11 | OC 2-3 | browse · order | 応答の種類別の遅延 | k6 の要約をステータスコード別に — 今はエンドポイント（`name`）別だけなので、隔壁の速い 503 が全体の p99 を押し下げる | 2xx だけの p99 と全体の p99 を並べる。天井の判定は 5xx ≤ 0.1% で切るので、天井の階段では差が小さいはず |
 | X-12 | JP S10-3 | user-service · coupon | `ObjectMapper` を呼び出しごとに作る vs 一つ | ログイン · トークン更新の k6 シナリオ（ログインは IP あたり毎秒 1 — `CLIENT_IPS` で分ける） | コードの事実（grep）: `AuthLoginFilter`（ログイン成功 · 失敗の応答ごと）· `RefreshTokenController` · `JwtAuthEntryPoint`（401 ごと）· `RedisOAuth2AuthorizationRequestRepository` · `CouponService`（メールアドレスで発行）が呼び出しごとに `new ObjectMapper()`。変えるかはこの測定の後 — `ops/58` でその経路の Jackson 初期化の分が見えたら |
 | X-13 | JP S11-1 | catalog | JDBC バッチ（`hibernate.jdbc.batch_size` — 設定なし、grep） | アプリ経路の一括書き込みの測定（商品一括登録 `ProductImportService`）— `ops/44` は生成器で入れるのでアプリ経路ではない | 同じ件数でバッチの有無 · コミットの境界を分けて時間の比。書籍: 利得の大半は呼び出し回数を減らしたこと、コミット回数の差は雑音 |
-| X-14 | OC 13-1 · 3-2、JP S6-3（世代別 ZGC）— docs/91 ロードマップ ④ | 全体（仮想スレッドは order の経路 — catalog · order · cart） | JDK 21 · 仮想スレッド | jdk21-build ブランチのイメージを手で（`ops/19`、CI はデフォルトブランチだけ発行）— 2026-11-19 そのブランチで仮想スレッドを有効にした（`VIRTUAL_THREADS_ENABLED`、pinning 四か所を修正、そのブランチの docs/75 §5）。比較は三本: このブランチのイメージ（JDK 17）/ JDK 21 `jvm load … vt=0` / `vt=1 pinning=1` | A ↔ B は JDK の版、B ↔ C は仮想スレッド。見るもの: 天井 · p99 · CPU あたりの処理量 · Hikari の待ち（Tomcat の 200 の上限がなくなると増えうる）· GC 後ヒープ · ログの `monitors:`（pinning）。世代別 ZGC（2 コア以上）、`ops/58` の動的アタッチの警告（JEP 451） |
+| X-14 | OC 13-1 · 3-2、JP S6-3（世代別 ZGC）— docs/91 ロードマップ ④ | 全体（仮想スレッドは order の経路 — catalog · order · cart） | JDK 21 · 仮想スレッド | 🔄 **2026-11-28: jdk21-build は凍結** — improve に JDK 21 を新たに入れた後 **同じコードで** JDK 17 対 21(そのブランチのイメージと比べると JDK の違いとブランチ間のコードの違いが混ざる)。以前の計画: jdk21-build ブランチのイメージを手で（`ops/19`、CI はデフォルトブランチだけ発行）— 2026-11-19 そのブランチで仮想スレッドを有効にした（`VIRTUAL_THREADS_ENABLED`、pinning 四か所を修正、そのブランチの docs/75 §5）。比較は三本: このブランチのイメージ（JDK 17）/ JDK 21 `jvm load … vt=0` / `vt=1 pinning=1` | A ↔ B は JDK の版、B ↔ C は仮想スレッド。見るもの: 天井 · p99 · CPU あたりの処理量 · Hikari の待ち（Tomcat の 200 の上限がなくなると増えうる）· GC 後ヒープ · ログの `monitors:`（pinning）。世代別 ZGC（2 コア以上）、`ops/58` の動的アタッチの警告（JEP 451） |
 
 ### 4-4. 該当なし — 理由
 
@@ -325,7 +327,7 @@ grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<回>/*.log                           # 
 | X-8 | — | プール 5 → 10 | — | — | — | — | — | — |
 | X-10 | — | 既定 → SKEW/LONG_NAMES | — | — | — | — | — | — |
 | X-2 | 2026-11-28 · 道具 `a0e2015fb7d` · 実習(catalog 3 だけ変更 · gateway 3 は Serial のまま、遅延なし)— browse 版 §4-2-3 · 詳細 §5-3-1 | Serial(G0 · G3) → Parallel(G1) · G1(G2) | 2 / 1 · 1 | 階段 200: Serial 48 · 55ms → Parallel **158ms** · G1 58ms | 同じ — 天井は階段 200 · 916.2 要求/秒(Parallel だけ 100)、階段 200 の catalog CPU 74 · 74 / 84 / 74% | 階段 200(ログ · 3 Pod · 3 分): Serial 停止合計 5.0 · 6.4 秒 · 最大 22 · 268ms(Full 0 · 3)→ G1 合計 3.3 秒 · 最大 48ms(Full 0) | — | **G1 は停止をなくしスループットは同じ、しかし階段 200 の p99 · 5xx はそのまま** — その 5xx は catalog ではなく gateway Pod の Serial Full GC(159 〜 239ms)と同じ枠(四回すべて)。Parallel は同じ集中を受け止められず 5xx 約 50 倍(待ち 5 分なので確定ではない)。→ マニフェストはそのまま、次は gateway の GC · order の固定負荷(§4-2-1) |
-| X-2(gateway) | 2026-11-28 午後 · 道具 `a0e2015fb7d` · 同じ実習 — gateway を **新しく立ち上げた**回だけ、詳細 §5-3-2 | Serial(H0 · H2)→ G1(H1)· Serial + 初期ヒープ = 最大(H3)· G1 + catalog G1(H4) | 2 / 1 · 1 · 1 | 階段 200: Serial 2,268 · 244ms → G1 114 · xms 115 · 両方 G1 114ms | 同じ(916 要求/秒付近)— gateway CPU Serial 87 · 87 → G1 77 · xms **72** · H4 74% | gateway: Serial Full 11 · 7(最大 344 · 366ms)→ G1 · xms Full 0(最大 81 · 61ms) | — | **新しい gateway Pod の Serial は階段 200 でヒープを広げながら数秒ごとに Full GC**(初期ヒープ 12M → 181M)— G1 · 初期ヒープ = 最大のどちらでも消える。その後 catalog の Full GC(H1 · H3)→ catalog G1(H4)で消えると、残る 503 は GC ではなく **バルクヘッド 25 の瞬間的な満杯**。本番への提案(判断待ち)は §5-3-2 |
+| X-2(gateway) | 2026-11-28 午後 · 道具 `a0e2015fb7d` · 同じ実習 — gateway を **新しく立ち上げた**回だけ、詳細 §5-3-2 | Serial(H0 · H2)→ G1(H1)· Serial + 初期ヒープ = 最大(H3)· G1 + catalog G1(H4) | 2 / 1 · 1 · 1 | 階段 200: Serial 2,268 · 244ms → G1 114 · xms 115 · 両方 G1 114ms | 同じ(916 要求/秒付近)— gateway CPU Serial 87 · 87 → G1 77 · xms **72** · H4 74% | gateway: Serial Full 11 · 7(最大 344 · 366ms)→ G1 · xms Full 0(最大 81 · 61ms) | — | **新しい gateway Pod の Serial は階段 200 でヒープを広げながら数秒ごとに Full GC**(初期ヒープ 12M → 181M)— G1 · 初期ヒープ = 最大のどちらでも消える。その後 catalog の Full GC(H1 · H3)→ catalog G1(H4)で消えると、残る 503 は GC ではなく **バルクヘッド 25 の瞬間的な満杯**。本番への提案(判断待ち)は §5-3-2。⚠️ H0 · H2 の階段 200 は CI と重なった — 原因はそのまま、大きさは膨らんだ → CI を止めて測り直し(H5 · H6): Serial の新しい Pod も 5xx 0.19 · 0.29% · p99 110 · 125ms(G1 · xms と同じ範囲)、Full GC 6 · 6 はそのまま(§5-3-2) |
 | X-3 | — | 1 コア二つ → 2 コア一つ（G1 · Z · Shenandoah） | — | — | — | — | — | — |
 | X-4 | — | ヒープ 50 → 60 · 70% | — | — | — | — | — | — |
 | X-5 | — | GC ログ（指標の窓 vs イベント） | — | — | — | — | — | — |
@@ -360,11 +362,27 @@ GC ログの原本は 実習ホスト の `~/Documents/ecommerce-msa/gc-x2/G0 �
 
 | 回 | gateway | catalog | 開始(UTC) | 階段 200 p99 · 5xx(k6) | 503(gateway `/fallback`) | gateway CPU | gateway GC(ログ · 3 Pod · 維持 3 分) | catalog 停止最大 | 残る 503 の原因 |
 |---|---|---|---|---|---|---|---|---|---|
-| H0 | Serial | Serial | 01:06 | **2,268ms · 7.17%** | 14,460 | 87% | Full 11 · 100ms 以上 32 · 合計 13.9 秒 · 最大 344ms | 455ms | gateway の Full GC(三 Pod · 2 分以上) |
+| H0 ⚠️ CI | Serial | Serial | 01:06 | **2,268ms · 7.17%** | 14,460 | 87% | Full 11 · 100ms 以上 32 · 合計 13.9 秒 · 最大 344ms | 455ms | gateway の Full GC(三 Pod · 2 分以上) |
 | H1 | G1 | Serial | 01:49 | 114ms · 0.158% | 160 | 77% | Full 0 · 合計 5.6 秒 · 最大 81ms | 373ms | catalog の Full GC 付近 |
-| H2 | Serial | Serial | 02:43 | 244ms · 1.98% | 3,777 | 87% | Full 7 · 合計 9.0 秒 · 最大 366ms | 373ms | gateway の Full GC |
+| H2 ⚠️ CI | Serial | Serial | 02:43 | 244ms · 1.98% | 3,777 | 87% | Full 7 · 合計 9.0 秒 · 最大 366ms | 373ms | gateway の Full GC |
 | H3 | Serial + `xms=1` | Serial | 03:26 | 115ms · 0.315% | **90** | **72%** | Full 0 · 合計 **2.6 秒** · 最大 61ms(ヒープ 371M で開始) | 359ms | catalog の Full GC 付近 |
 | H4 | G1 | **G1** | 04:04 | 114ms · 0.158% | 236 | 74% | Full 0 · 最大 75ms | **54ms** | GC ではない — バルクヘッドの瞬間的な満杯 |
+
+⚠️ **H0 · H2 の階段 200 は CI の実行と重なった**(2026-11-28 確認 — GitHub Actions の記録: H0 の判定区間 01:21:55 〜 01:24:55 に improve · game-day の二つ(01:21 〜 01:30)、H2 の 02:58:52 〜 03:01:52 に improve(02:47 〜 03:02)· game-day(02:50 〜 02:58))。CI ランナーは同じ 実習ホスト の VM でホスト CPU を分け合う — 条件表(§4-2-1)の「CI ランナー停止」をこの日は守らなかった。ほかの三回(H1 · H3 · H4)と catalog 版(G0 〜 G3)の判定区間は重ならなかった。なので **原因(初期ヒープ 12M からの拡張 → Full GC の連発)はそのまま**(Full GC は割り当てが作る — H0 は CI がなかった階段 100 ですでに Full GC 145 〜 166ms、CI がなかった H3 は Full GC 0)だが、**H0 · H2 の p99 · 5xx の大きさは CPU の競合で膨らんだ** — Serial と G1 · xms の差を数字で言うには CI を止めて Serial の新しい Pod をもう一度(H5)。
+
+**測り直した結果 — H5 · H6(2026-11-28 夕方、CI ランナー停止 · 同じイメージ · 同じ k6(`a0e2015fb7d`)· gateway Serial + `gclog=1` の新しい Pod · ロールアウト後 13 〜 14 分)**:
+
+| 回 | 開始(UTC) | 階段 200 p99 · 5xx(k6) | 503(gateway) | gateway CPU | gateway GC(ログ · 3 Pod · 3 分) | ヒープの大きさ |
+|---|---|---|---:|---:|---|---|
+| H5 | 05:57 | 110ms · 0.185% | 161 | 72% | Full 6(135 〜 315ms)· 合計 6.5 秒 · 100ms 以上 6 | 144 〜 150M |
+| H6 | 06:40 | 125ms · 0.285% | 194 | 69% | Full 6(135 〜 206ms)· 合計 6.0 秒 · 100ms 以上 6 | 144 〜 158M |
+| (H0 · H2 — CI と重なった) | | 2,268 · 244ms · 7.17 · 1.98% | 14,460 · 3,777 | 87 · 87% | Full 11 · 7 · 合計 13.9 · 9.0 秒 | 151 〜 191M |
+
+- **原因はきれいな条件でも正しい**: 新しい Serial Pod は階段 200 でヒープが最大(384M)の半分にも届かないまま Pod ごとに Full GC 二回。503 が集中した 30 秒の枠がその Full GC と重なる — H5 06:12:29 〜 37 に三 Pod すべて Full GC → 06:12:42 の枠で 503 90 件、06:14:03 〜 25 → 06:14:42 の枠で 93 件 · H6 06:56:50 〜 06:57:27 → 06:57:45 の枠で 204 件。三 Pod が同じ時刻に立ち上がり同じ負荷を受けるので **Full GC もほぼ同じ瞬間**に起きる — だから集中する。
+- **大きさは小さい**: 5xx 0.19 〜 0.29% · p99 110 〜 125ms — G1(H1)· 初期ヒープ = 最大(H3)と同じ範囲。午前の「503 2 分 · 5xx 7%」(H0)は CI の競合が Full GC の停止を延ばし重ねて数十倍に膨らませたもの(ホスト CPU が忙しいと同じことが大きくなる証拠でもある)。
+- **初期ヒープ = 最大(H3)が依然として最もよい** — Full GC 0 · 停止合計 2.6 秒(Serial の約 40%)· gateway の 503 75(約半分)。k6 の 5xx では差が揺れの範囲内(traefik 側の 5xx が混ざる)。
+- **結論の訂正**: 「新しい Pod の Serial だと 503 が大きく集中する」ではなく「**新しい Pod の Serial はセール負荷の最初の数分に三 Pod がほぼ一緒に Full GC(135 〜 315ms)して 503 が少し集中する — 初期ヒープ = 最大 · G1 ならその Full GC が消える**」。イメージの初期ヒープ = 最大(2026-11-28)はそのまま(損なし · 停止最大 300ms 台 → 60ms 台)。
+- GC ログ: `gc-gw/H5` · `gc-gw/H6`(リポジトリ外)。
 
 読んだこと:
 1. **新しい gateway Pod + Serial = 階段 200 で Full GC の連発** — 初期ヒープ 12M から Serial がヒープを広げる間(H0 `…-4rjzc`: 98 → 127 → 163 → 181M、最大 384M の半分にも届かない)Full GC が続いた。広がりきっていない old 領域は young から上がってくるものですぐに埋まり、20 秒に Full GC 5 回(141 → 59M — 生きているのは 60 〜 75M だけ)もあった。低い階段(10 〜 100、14 分)は割り当てが少なくヒープがほとんど広がらなかった — **温める時間では防げない。** 本番のローリングデプロイ · HPA で Pod が増えた直後にセールの負荷が来ると同じことが起きる(長く動いている Pod では見えない — だから §5-3-1 の 21 時間の Pod は Full GC がまれだった)。
@@ -379,16 +397,19 @@ GC ログの原本は 実習ホスト の `~/Documents/ecommerce-msa/gc-x2/G0 �
 
 ---
 
-## 6. 残り
+## 6. 残り(2026-11-28 整理し直し)
 
-1. **実習クラスターを起こす**（§1）— agent1 の `K3S_URL` の確認から。観測スタック（`PROM`）がどこにあるか、k6 をどこで動かすかを決める。なければ ② のサーバー側の列が空になる。
-2. **① → ② の実行** — `ops/60` で §5-1、`ceiling browse` · `ceiling order` · `ops/58` で §5-2 と docs/91 §4-1。`EVENT=alloc` · `lock` は、まず一度表が出るかから（L-4 · L-5）。
-3. **新ツール**（③ の 6 行が待っている）:
-   1. ~~`ops/53` の JVM 測定モード~~ → ✅ 2026-11-17 `ops/53 jvm load|default|status`（本番拒否 · 元の値は注釈 · 一回のロールアウト · `ops/28` の警告 · テスト `LoadK6ScriptTest` +3 · `DeployLoadOverrideScriptTest` +1、変異の確認 5 種）。X-2 〜 X-5 は §4-2 へ移った。L-11 の cooperative 比較（`KAFKA_REBALANCE_PROTOCOL`）はこのモードの外なので残る。
-   2. 回のまとまりの比較（Welch）— X-1。
-   3. k6: ステータスコード別の遅延（X-11）、ログイン · トークン更新のシナリオ（X-12）。
-   4. 一括書き込みの測定（X-13）、イメージの比較（X-9 · X-14）。
-4. **判断項目**（測定の後）: `ExitOnOutOfMemoryError` を置くか（X-4）、呼び出しごとに作る `ObjectMapper`（X-12）、readiness 前の暖機（X-6）、1 コア二つ vs 2 コア一つ（X-3）。
-5. 本番の GC の種類 · 平常時の GC 負担の記録（F-6）は docs/91 §4-3 に。
-6. ~~**gateway の GC 比較**~~ → ✅ 2026-11-28 §5-3-2(新しい Pod の Serial のヒープ拡張 — G1 · `xms=1` のどちらでも直る)。残り: ① 本番に初期ヒープ = 最大ヒープを入れるか判断 ② GC を直した上で X-15 をもう一度 ③ 実習の traefik の 5xx を見えるように(k6 の 5xx の半分前後が gateway にない)。
-7. (旧 6) **gateway の GC 比較**(§5-3-1 — 実習の階段 200 の 5xx は gateway Pod の Serial Full GC): `jvm load gateway-server gc=g1 gclog=1` → `ceiling browse` → `jvm default gateway-server`、503 の集中と major GC を §4-2-3 ④ の二つのクエリで。その後 X-15 をもう一度、catalog は order の固定負荷(§4-2-1)。
+**測定は Spring Boot 4 に上げた後で一度** — 今の版(3.5)で測るとバージョンアップ後に測り直しになる(Jackson 3 · Framework 7 · Tomcat · Netty が割り当て · GC の形を変える、[docs/104](104-spring-boot-4-upgrade-plan.md) · [docs/93 §0-3](93-remaining-work.md) の 6)。下の「高」·「中」は商用前のチェックリストの「Boot 4 の上で測るもの」欄へ移す。
+
+| 重要度 | 項目 | なぜ |
+|---|---|---|
+| **高 — 規模の見積もり** | X-4 gateway のヒープ割合 · メモリ上限 | 階段 400 で両 JDK とも gateway の old 領域が埋まった(GC 後 80 〜 93% · 3 分に Full GC 17 〜 21 — [docs/75 §6](75-jdk21.md))— 次の限界 |
+| **高 — 規模の見積もり** | X-15 バルクヘッド 25 対 50(GC を直した上で) | 階段 200 の残りの 503 はバルクヘッド 25 の瞬間的な満杯(§5-3-2 H4) |
+| **高 — 規模の見積もり** | X-3 1 コア二つ対 2 コア一つ(G1 · Z · Shenandoah) | データセンターの Pod の大きさ |
+| **高 — 正確さ** | 実習の traefik の手前で起きる 5xx を見えるように(アクセスログ · 指標) | k6 の 5xx の半分前後が gateway の外で — 回の比較をぼかす(§5-3-2) |
+| 中 | X-14 JDK 21 対 25 · 仮想スレッド(docs/75 §5 を移した後) | Boot 4 の上で — docs/104 §5 の「決めること」2 |
+| 中 | X-6 新しい Pod の温め(readiness の前)· `ExitOnOutOfMemoryError` を置くか(X-4 の判断) | ローリングデプロイ · HPA 直後の尻尾、OOM のときの動作 — 判断項目なので測定なしで決めることもできる |
+| 中 — **今の版でやる** | F-6 本番の平時 GC 基準値 — 本番ノードで `PROM=http://localhost:9090 ./ops/61-gc-baseline.sh`(Prometheus を読むだけ) | JDK 21 デプロイ(2026-11-28 `82c1c75e228b`)の一週間後(2026-12-05 ごろ)に一度 — Boot 4 前後の比較の基準、結果は docs/91 §4-3 |
+| 低(任意) | X-1 回のまとまりの比較(Welch)· X-7 レプリカ(ホスト一台なので意味が小さい)· X-8 プール · X-9 イメージ · X-10 データの偏り · X-11 〜 X-13 新しい k6 ツール | 結論を変える可能性が低い — 必要なときだけ |
+
+**終わったもの**: 実習クラスターの起動 · ① 事実表 → ② 負荷中(§5-1 · §5-2)· `ops/53` の JVM 測定モード · X-2 catalog · gateway の GC 比較(§5-3-1 · §5-3-2)· X-5 GC ログ(同じ日に事実上)· 初期ヒープ = 最大ヒープ(イメージ — 2026-11-28 本番 `82c1c75e228b`)· JDK 17 対 21 の退行点検(docs/75 §6)· `ops/60` の初期ヒープ表示。

@@ -58,6 +58,10 @@ public final class CountryCodes {
      */
     private static final String[][] ALIASES = {
         {"Korea, Republic of", "KR"},
+        // 🐛 JDK 21 의 CLDR 은 TR 의 영문 이름을 "Türkiye" 로 바꿨다 — 주소 폼은 "Turkey" 를 보낸다. JDK 17 에서는
+        //    JDK 자신이 풀어 주어 별칭이 필요 없었고, 21 로 올리자 배송 생성이 발송국으로 떨어질 뻔했다(docs/75).
+        //    [JA] JDK 21 の CLDR は TR の英語名を "Türkiye" に変えた — 住所フォームは "Turkey" を送る(docs/75)。
+        {"Turkey", "TR"},
         {"Korea, Democratic People's Republic of", "KP"},
         {"Viet Nam", "VN"},
         {"Russian Federation", "RU"},
@@ -138,8 +142,7 @@ public final class CountryCodes {
     private static Map<String, String> buildIndex() {
         Map<String, String> index = new HashMap<>();
         for (String code : Locale.getISOCountries()) {
-            @SuppressWarnings("deprecation")   // Locale.of 는 Java 19+ 다. 이 모듈은 17 을 쓴다. ／ [JA] Locale.of は Java 19+ である。このモジュールは 17 を使う。
-            Locale locale = new Locale("", code);
+            Locale locale = Locale.of("", code);   // Java 19+ (docs/75 — 이제 21) [JA] Java 19+(docs/75 — 今は 21)
             put(index, code, code);
             try {
                 put(index, locale.getISO3Country(), code);

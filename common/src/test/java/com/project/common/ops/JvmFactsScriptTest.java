@@ -34,6 +34,12 @@ import org.junit.jupiter.api.io.TempDir;
  * 守ること: ① 1 コアなら Serial · ForkJoin 並列度 1、4 コアなら G1 · 3 — 表が JVM の実際の選択を写す。② 最大ヒープ = 上限 × 50%(イメージの
  * JVM_MAX_RAM_PERCENTAGE)。③ JAVA_OPTS の {@code -Xlog:…:file=} は外して起動する — 動いている JVM の gc.log を上書きしない。
  * ④ 本番クラスターは ALLOW_PROD=1 なしには Pod に何もしない。⑤ Pod がないか JVM が起動できなくても、他のサービスは続ける。
+ *
+ * <p>[JA] 偽 kubectl の exec がこのテストの本物の JVM でプローブを回す — 表の値は本物のエルゴノミクス。
+ *
+ * <p>[JA] 偽 kubectl の exec がこのテストの本物の JVM でプローブを回す — 表の値は本物のエルゴノミクス。
+ *
+ * <p>[JA] 偽 kubectl の exec がこのテストの本物の JVM でプローブを回す — 表の値は本物のエルゴノミクス。
  */
 @DisplayName("ops/60 — JVM 사실 표 (docs/92 §2)")
 class JvmFactsScriptTest {
@@ -117,6 +123,27 @@ class JvmFactsScriptTest {
         assertThat(gcLog).as("-Xlog:…:file= 은 탐침에서 뺀다").doesNotExist();
         assertThat(tmp.resolve("out/jvm-facts.md")).content().contains("| catalog-service | catalog-service-pod-1 |");
         assertThat(tmp.resolve("out/raw/catalog-service.txt")).content().contains("MaxHeapSize");
+    }
+
+    @Test
+    @DisplayName("🔴 힙 비율 옵션은 파드의 엔트리포인트(PID 1 명령줄)에서 — 첫 힙 = 최대 힙 이미지면 첫 힙도 384M, 엔트리포인트에 없으면 예전처럼 최대만")
+    void heapFlagsComeFromThePodEntrypoint() throws Exception {
+        // 🐛 2026-11-28 실습: 이미지는 -XX:InitialRAMPercentage(첫 힙 = 최대)인데 탐침은 MaxRAMPercentage 만 넣어 '첫 힙 12M' 으로 보였다
+        //    (실제 JVM 은 GC 로그의 Heap Initial Capacity 384M).
+        // [JA] 2026-11-28 実習: イメージは -XX:InitialRAMPercentage(最初のヒープ = 最大)なのに探針が MaxRAMPercentage だけを入れ「最初のヒープ 12M」に見えた(実際の JVM は GC ログの Heap Initial Capacity 384M)。
+        Path ep = tmp.resolve("cmdline");
+        Files.write(ep, ("sh\0-c\0java -XX:MaxRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -XX:InitialRAMPercentage=${JVM_MAX_RAM_PERCENTAGE}"
+                + " -XX:ErrorFile=/var/log/jvm/hs_err_pid%p.log ${JAVA_OPTS} -jar /app/app.jar").getBytes(StandardCharsets.UTF_8));
+        String opts = "-XX:ActiveProcessorCount=1 -XX:MaxRAM=805306368";
+        Run withEntry = run(Map.of("JAVA_OPTS", opts, "JVM_FACTS_ENTRYPOINT", ep.toString()), "gateway-server");
+        assertThat(withEntry.code()).as(withEntry.out()).isZero();
+        assertThat(row(withEntry, "gateway-server")).as(withEntry.out()).contains("| 384M | 384M |");
+
+        Files.write(ep, "/sbin/init\0splash".getBytes(StandardCharsets.UTF_8));
+        Run without = run(Map.of("JAVA_OPTS", opts, "JVM_FACTS_ENTRYPOINT", ep.toString()), "gateway-server");
+        assertThat(without.code()).as(without.out()).isZero();
+        String row = row(without, "gateway-server");
+        assertThat(row).as("엔트리포인트에 힙 옵션이 없으면 최대만 — 첫 힙은 JVM 기본(작다)").contains("| 384M |").doesNotContain("| 384M | 384M |");
     }
 
     @Test

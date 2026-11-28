@@ -3,6 +3,7 @@
 [日本語](103-ai-search-plan.md) | **한국어**
 
 > 🗓️ 2026-11-27 작성 — **계획 문서다. 코드는 아직 없다.** 각 단계는 기능 플래그(docs/74)로 켜고 끄며, 끄면 지금 검색 그대로다.
+> 검색 개선은 두 문서로 나뉜다 — 이 문서(AI 검색)와 [105 자동완성](105-autocomplete.ko.md). 단계 0 의 검색 로그(`search-performed`)를 공유하고, 우선순위는 104 가 앞선다(0건률을 구조적으로 없애고 그 로그를 쌓아 준다).
 > 관련: docs/50 §7(시맨틱 검색을 붙이려면 — 막고 있는 것) · §10(검색창 결함) · docs/13 §3(ES 이름 검색) · docs/91(SLO) · docs/101(서킷 브레이커) · docs/57 §23 · §26(나가는 연결).
 
 ## 0. 한 줄 요약
@@ -29,7 +30,13 @@
 
 ### 단계 0 — 측정(먼저 · 코드만으로 할 수 있다)
 
-- **검색 이벤트**: `/api/search` 마다 검색어(정규화 · 앞 100자) · 필터 · 결과 수 · 지연 · 0건 여부를 아웃박스 → Kafka `search-performed` 로. 사용자 id 는 싣지 않는다 — 세션 단위 가명 id 만(로그 · 개인정보 원칙 — 보안 경로 로그에는 userId 만, 검색 로그에는 그것도 없이). 검색어에 이메일 · 전화번호 꼴이 있으면 가린다.
+- **검색 이벤트 — 구현(2026-11-28, catalog V25)**: 처음 계획(`/api/search` 마다 아웃박스)은 **앞단 캐시를 몰랐다** — 검색 1 · 2쪽은 Cloudflare 가 30초 동안 답해(docs/91 §2-9) 서버가 세면 자주 찾는 검색어일수록 적게 센다. 그래서:
+  - **화면이 보낸다** — 결과를 받은 이름 검색을 모아 10초마다(또는 탭을 떠날 때) `sendBeacon` 한 통(`frontend/src/util/searchLog.js` · `POST /catalog-service/api/search-log`, 캐시 밖 · 로그인 없음 · 게이트웨이 전용 버킷 손님 IP 마다 초당 1 · 버스트 5, 고정).
+  - **아웃박스 대신 비동기 Kafka** — 검색마다 DB 에 한 줄을 쓰면 읽기 경로에 쓰기 부하가 붙는다. 전용 프로듀서(막힘 1초 · acks=1), 브로커가 없으면 버리고 계수기 `catalog_search_log_events_total{result}` 만. 원시 이벤트는 토픽 `search-performed`(ops/02) 의 보존에만, 집계는 catalog 컨슈머(그룹 `search-log`)가 `product.search_term_daily` · `search_term_origin` 에 묶음 upsert(보존 90일 — `catalog.search-log.retention-days`, 매일 04:35 UTC DELETE; 하루 수천 줄 규모라 파티션 대신 PK 첫 열이 날짜 — 하루 수십만 줄이 되면 월 파티션으로).
+  - **개인정보** — 사용자 id 없음. 검색어는 NFKC · 소문자 · 앞 100자, 이메일 · 전화번호 · 숫자만 9자리 이상은 버린다(그래서 숫자만인 상품 코드도 안 센다). 세션 id 는 탭의 난수. 검색어 값은 로그에 찍지 않는다.
+  - **신뢰 경계** — 브라우저 값은 위조할 수 있고 결과물(자동완성 제안)은 모든 손님에게 보인다(autocomplete poisoning): ① **출처는 서버가** — 손님 IP(`CF-Connecting-IP`)를 주마다 바뀌는 소금(Redis, 모든 파드 공통 · 15일 뒤 사라짐)으로 HMAC, IP 원문은 어디에도 없다 ② **한 표** — (주, 검색어, 출처, 세션)마다 10분에 한 번(Redis SET NX) ③ 제안 후보(`GET /api/content/admin/search-log/candidates`, 관리자)는 **한 주 안에 서로 다른 출처 5개 이상**(`catalog.search-log.min-origins`) · **금칙어 밖**(search-autocomplete-system 의 `FilterService` · `BlocklistTerm` 을 PostgreSQL `product.search_blocklist` 로 — 포함 일치, 읽지 못하면 실패) · 글자 3개 이상 이어짐 · **서버가 다시 찾아 살아 있는 상품이 있음**(화면의 결과 수는 0건률 통계에만). 오염시키려면 실제로 상품이 걸리는 검색어여야 해 쓰레기 문자열은 저절로 떨어진다.
+  - ⚠️ **0건률은 'JS 를 돌리는 손님' 기준**이다 — 광고 차단기는 비컨을 막고 봇은 JS 를 돌리지 않는다. 전체 검색의 0건률로 읽지 않는다(조회 응답 `population: js-clients`). 짧은 이름 검색의 시간 초과(`searchTimedOut`)는 '없음' 이 아니라 '모름' 이라 보내지 않는다.
+  - 조회: `GET /api/content/admin/search-log/summary?days=7`(합계 · 0건률 · 상위 · 상위 0건). 금칙어 `GET · POST · DELETE …/blocklist`. 배포 전 `ops/02`(새 토픽 + DLT), 배포 뒤 `catalog_search_log_events_total`.
 - **결과 클릭 · 장바구니 담기**(docs/50 §7 ④의 `product-viewed` · `cart-added`)를 같이 시작한다 — 재정렬 · 추천의 원료.
 - **골든 질의 셋**: 한국어 · 일본어 검색어 200개 + 사람이 매긴 정답 상품. 오프라인 지표 nDCG@10 · recall@50 · 0건률을 지금 검색으로 먼저 잰다(기준값).
 - 대시보드: 0건률 · 상위 0건 검색어 · 검색 → 클릭 비율.

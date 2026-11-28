@@ -67,6 +67,33 @@ public class KafkaConsumerConfig {
         return factory;
     }
 
+    /**
+     * 검색 기록(search-performed, docs/103 §3) — 값은 JSON 문자열, 리스너가 직접 읽는다(새 DTO 역직렬화기를 두지 않는다).
+     * 묶음 하나 = 집계 트랜잭션 하나. 오프셋이 없으면 처음부터 — 집계는 다시 읽으면 두 번 세지만 그 일은 그룹이 처음 뜰 때 한 번뿐이다.
+     * [JA] 検索ログ — 値は JSON 文字列、リスナーが自分で読む。一束 = 集計トランザクション一つ。
+     */
+    @Bean
+    ConcurrentKafkaListenerContainerFactory<String, String> searchLogListenerContainerFactory(
+            org.springframework.kafka.listener.DefaultErrorHandler kafkaErrorHandler) {
+        Map<String, Object> props = ImmutableMap.<String, Object>builder()
+                .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
+                .put(ConsumerConfig.GROUP_ID_CONFIG, com.project.catalog_service.searchlog.SearchLogTopics.GROUP)
+                .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
+                .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
+                .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
+                .put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 500)
+                .putAll(securityProps())
+                .build();
+        ConcurrentKafkaListenerContainerFactory<String, String> factory = new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(new DefaultKafkaConsumerFactory<>(props, new StringDeserializer(),
+                new org.springframework.kafka.support.serializer.ErrorHandlingDeserializer<>(new StringDeserializer())));
+        factory.getContainerProperties().setConsumerRebalanceListener(new LoggingRebalanceListener());
+        factory.setBatchListener(true);
+        factory.setCommonErrorHandler(kafkaErrorHandler);
+        factory.getContainerProperties().setObservationEnabled(true);
+        return factory;
+    }
+
     @Bean
     public ConsumerFactory<String, ProductUpdateRequest> productUpdateonsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 ProductUpdateRequest 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).

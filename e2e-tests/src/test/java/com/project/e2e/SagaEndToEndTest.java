@@ -122,7 +122,7 @@ class SagaEndToEndTest {
      * Dockerfile 内の FROM はデーモンが直接取得するので、Testcontainers のイメージ置換が適用されない。
      */
     private static final String BASE_IMAGE = System.getenv().getOrDefault(
-            "E2E_JRE_IMAGE", "eclipse-temurin:17.0.21_9-jre-jammy@sha256:aa6381384f8db99762fa7d0d3c2b5de58874e5f12c96df4c13a1455376ae0ed1");
+            "E2E_JRE_IMAGE", "eclipse-temurin:21.0.13_9-jre-jammy@sha256:dff6eb46527bd293a3c06bbbe9e64e8c9f91f01905b5abbdad31761c03059d2c");
 
     /**
      * 파이프라인이 이미 만들어 레지스트리에 올린 이미지를 쓸 때의 접두사.
