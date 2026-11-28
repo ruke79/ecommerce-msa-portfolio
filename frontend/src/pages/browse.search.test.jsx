@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 
 import Browse, { loader } from "pages/browse";
-import Search from "pages/header/Search";
+import Search, { resetSearchCategoriesForTest } from "pages/header/Search";
 import { withI18n } from "i18n/testing";
 
 // jsdom 에는 fetch 의 Request 가 없다 — 데이터 라우터가 loader 에 넘길 만큼만 채운다(browse.navigation.test 와 같다).
@@ -56,7 +56,12 @@ const ALL = [
  * [JA] 偽の catalog 検索 — 検索語(名前の部分一致) · カテゴリで絞る。
  */
 function serve() {
-    getRequest.mockImplementation((_url, { params }) => {
+    getRequest.mockImplementation((url, options) => {
+        // 헤더 검색창의 카테고리 목록(Search 의 loadSearchCategories) [JA] ヘッダー検索欄のカテゴリー一覧
+        if (url.endsWith("/api/category/categories")) {
+            return Promise.resolve({ status: 200, data: CATEGORIES.map((c) => ({ id: Number(c.id), name: c.name })) });
+        }
+        const { params } = options;
         const search = typeof params.search === "string" ? params.search : "";
         const category = typeof params.category === "string" ? params.category : "";
         const hits = ALL.filter((p) => (!search || p.name.includes(search)) && (!category || p.category === category));
@@ -89,7 +94,7 @@ function renderAt(url) {
 
 const cards = () => screen.queryAllByTestId("card").map((c) => c.textContent).sort();
 const box = (where) => screen.getByTestId(where).querySelector("input");
-const lastParams = () => getRequest.mock.calls.at(-1)[1].params;
+const lastParams = () => getRequest.mock.calls.filter((c) => c[1]?.params).at(-1)[1].params;
 const settle = () => act(() => new Promise((r) => setTimeout(r, 80)));
 const menu = (name) => screen.getAllByText(name).at(-1);
 const type = (where, value) => fireEvent.change(box(where), { target: { value } });
@@ -98,6 +103,7 @@ const names = (...xs) => xs.sort();
 
 beforeEach(() => {
     jest.clearAllMocks();
+    resetSearchCategoriesForTest();
     serve();
 });
 
@@ -225,7 +231,12 @@ describe("검색 흐름 — 두 검색창이 함께 있을 때", () => {
  */
 describe("짧은 이름 검색어의 시간 초과", () => {
     it("🔴 searchTimedOut 이면 '더 길게' 안내 — 보통의 0건은 '없음'", async () => {
-        getRequest.mockImplementation((_url, { params }) => {
+        getRequest.mockImplementation((url, options) => {
+        // 헤더 검색창의 카테고리 목록(Search 의 loadSearchCategories) [JA] ヘッダー検索欄のカテゴリー一覧
+        if (url.endsWith("/api/category/categories")) {
+            return Promise.resolve({ status: 200, data: CATEGORIES.map((c) => ({ id: Number(c.id), name: c.name })) });
+        }
+        const { params } = options;
             const search = typeof params.search === "string" ? params.search : "";
             return Promise.resolve({
                 status: 200,

@@ -2,6 +2,7 @@ import { MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
 import { useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "i18n/I18nProvider";
+import { getRequest } from "util/api";
 
 /**
  * 헤더 검색창.
@@ -23,6 +24,32 @@ import { useTranslation } from "i18n/I18nProvider";
  *      ③ 入力が defaultValue でアドレスが変わっても古い文字が残った。今は消した時点で search を外し、ハンドラがなければ
  *      アドレスを直接直し、入力はアドレスに合わせる。送信後はフォーカスを外してキーボードを閉じる。
  */
+/**
+ * 검색창 앞의 카테고리 목록 — 옆 메뉴(MenuSidebar)와 같은 API. 🐛 2026-11-28 까지는 고정 샘플 넷(Computers · Arts & Crafts ·
+ * Baby · Book)이었고 고른 값을 어디에도 쓰지 않았다. 처음 쓰려 할 때(마우스를 올림 · 포커스) 한 번 받고 페이지가 살아 있는 동안
+ * 재사용한다 — 첫 화면 로딩에 요청을 얹지 않는다. 못 받으면 '전체' 만 남는다(검색은 그대로 된다).
+ * [JA] 検索欄の前のカテゴリー一覧 — 横メニューと同じ API。以前は固定サンプル四つで、選んだ値をどこにも使っていなかった。
+ *      最初に使おうとしたとき(ホバー · フォーカス)に一回だけ受け、ページの間は使い回す。受けられなければ「すべて」だけ。
+ */
+let categoriesPromise = null;
+export function loadSearchCategories() {
+    if (!categoriesPromise) {
+        categoriesPromise = Promise.resolve()
+            .then(() => getRequest("/catalog-service/api/category/categories"))
+            .then((res) => (Array.isArray(res?.data) ? res.data.filter((c) => c && c.id != null && c.name) : []))
+            .catch(() => {
+                categoriesPromise = null; // 다음에 다시 시도 [JA] 次にまた試す
+                return [];
+            });
+    }
+    return categoriesPromise;
+}
+
+/** 시험용 [JA] 試験用 */
+export function resetSearchCategoriesForTest() {
+    categoriesPromise = null;
+}
+
 const Search = ({ searchHandler }) => {
     const { t } = useTranslation();
 
@@ -39,6 +66,47 @@ const Search = ({ searchHandler }) => {
     }, [urlSearch]);
 
     const onBrowse = pathname === "/browse";
+    const [categories, setCategories] = useState([]);
+    // /browse 밖에서 고른 카테고리 — 검색하면 주소에 싣는다. /browse 에서는 주소의 category 가 곧 선택이다.
+    // [JA] /browse の外で選んだカテゴリー — 検索するとアドレスに載せる。/browse ではアドレスの category が選択そのもの
+    const [pickedCategory, setPickedCategory] = useState("");
+    const urlCategory = searchParams.get("category") || "";
+    const selectedCategory = onBrowse ? urlCategory : pickedCategory;
+
+    const wantCategories = () => {
+        if (categories.length > 0) return;
+        loadSearchCategories().then((list) => setCategories(list));
+    };
+
+    // 주소의 카테고리가 목록에 없으면(목록을 아직 안 받음 등) 그 값 하나만이라도 보이게 받아 둔다
+    // [JA] アドレスのカテゴリーが一覧になければ(まだ受けていない等)受けておく
+    useEffect(() => {
+        if (onBrowse && urlCategory && categories.length === 0) {
+            let alive = true;
+            loadSearchCategories().then((list) => alive && setCategories(list));
+            return () => { alive = false; };
+        }
+        return undefined;
+    }, [onBrowse, urlCategory, categories.length]);
+
+    /** 카테고리를 바꾼다 — /browse 면 그 자리에서(하위 카테고리 · 쪽은 뺀다, 검색어는 그대로), 밖이면 다음 검색에 싣는다. */
+    // [JA] カテゴリーを変える — /browse ならその場で(下位カテゴリー · ページは外す、検索語はそのまま)、外なら次の検索に載せる
+    const handleCategory = (e) => {
+        const value = e.target.value;
+        if (!onBrowse) {
+            setPickedCategory(value);
+            return;
+        }
+        const next = new URLSearchParams(searchParams);
+        if (value) {
+            next.set("category", value);
+        } else {
+            next.delete("category");
+        }
+        next.delete("subCategory");
+        next.delete("page");
+        setSearchParams(next);
+    };
 
     /** /browse 의 검색어를 바꾼다 — 받은 핸들러가 있으면 그것으로(다른 필터 규칙과 같게), 없으면 주소를 직접. */
     // [JA] /browse の検索語を変える — ハンドラがあればそれで、なければアドレスを直接
@@ -76,8 +144,11 @@ const Search = ({ searchHandler }) => {
         const value = query.trim();
         if (onBrowse) {
             applySearch(value);
-        } else if (value.length >= 1) {
-            navigate(`/browse?search=${encodeURIComponent(value)}`);
+        } else if (value.length >= 1 || pickedCategory) {
+            const next = new URLSearchParams();
+            if (value) next.set("search", value);
+            if (pickedCategory) next.set("category", pickedCategory);
+            navigate(`/browse?${next.toString()}`);
         }
     };
 
@@ -89,18 +160,21 @@ const Search = ({ searchHandler }) => {
             className="bg-amazon-orange flex flex-grow items-center rounded-md max-md:mx-4 max-md:mb-2"
         >
             <select
-                defaultValue="All"
-                className="hidden md:inline h-11 w-16 rounded-l text-gray-700 px-2 text-sm bg-gray-100 border-r border-gray-300 cursor-pointer outline-none"
+                aria-label={t("header.search.category")}
+                value={selectedCategory}
+                onChange={handleCategory}
+                onFocus={wantCategories}
+                onPointerEnter={wantCategories}
+                className="hidden md:inline h-11 w-24 rounded-l text-gray-700 px-2 text-sm bg-gray-100 border-r border-gray-300 cursor-pointer outline-none"
             >
-                {/* value 는 코드 값이라 그대로 두고, 보이는 이름만 번역한다. */}
-                {/* [JA] value はコード値なのでそのままにし、表示名だけを翻訳する。 */}
-                <option disabled value="All">
-                    {t("header.search.all")}
-                </option>
-                <option value="Computers">{t("header.search.computers")}</option>
-                <option value="Arts & Crafts">{t("header.search.arts_crafts")}</option>
-                <option value="Baby">{t("header.search.baby")}</option>
-                <option value="Book">{t("header.search.book")}</option>
+                {/* value 는 카테고리 id — 화면의 다른 카테고리 링크(/browse?category=<id>)와 같다. 이름은 서버의 이름 그대로. [JA] value はカテゴリー id — 画面の他のカテゴリーリンク(/browse?category=<id>)と同じ。名前はサーバーの名前そのまま。 */}
+                <option value="">{t("header.search.all")}</option>
+                {categories.map((c) => (
+                    <option key={c.id} value={String(c.id)}>{c.name}</option>
+                ))}
+                {selectedCategory && !categories.some((c) => String(c.id) === selectedCategory) && (
+                    <option value={selectedCategory}>{t("header.search.category")}</option>
+                )}
             </select>
             <input
                 type="search"
