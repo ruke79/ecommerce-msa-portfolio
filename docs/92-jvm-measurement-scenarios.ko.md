@@ -199,6 +199,31 @@ PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
 - **판정의 함정** — ceiling 의 '격벽 남은 자리' 후보는 Prometheus 15초 긁기의 최솟값이라 2초 안팎의 순간 가득 참을 놓친다(B25: 최솟값 8/25 인데 게이트웨이 로그에는 `Bulkhead 'catalogServiceCircuitBreaker' is full` 239건). 5xx 의 원인은 `kubectl -n ecommerce logs -l app=gateway-server --since=20m --tail=-1 | grep 'Fallback triggered' | sed -E 's/.*Exception: ([A-Za-z.]+).*/\1/' | sort | uniq -c`.
 - 이 행은 §4-1 의 '고정 부하 · 5회 번갈아' 가 아니라 **천장 비교**다 — 회차가 적어 결론이 아니라 방향만. 방향이 나오면 고정 부하(B25 천장의 80%)로 번갈아 다시.
 
+### 4-2-3. X-2 실행 순서 — browse 판, catalog 만(2026-11-28)
+
+§4-2-1 의 order 판보다 먼저 browse 천장으로 방향을 봤다. 어디서 무엇을 돌리나는 §4-2-2 와 같다(설정은 실습 호스트 · 천장은 `loadgen` · 운영 원격 노드는 내린 채). 결과는 §5-3-1.
+
+```bash
+# 회차 하나 — G0 Serial(gclog=1 만) · G1 gc=parallel · G2 gc=g1 · G3 Serial 다시(A-B-A)
+./ops/53-load-k6.sh jvm load catalog-service gc=<parallel|g1> gclog=1     # Serial 은 gc= 없이 gclog=1 만(1 코어라 JVM 이 Serial)
+kubectl -n ecommerce get pods -l app=catalog-service -o wide              # 해시가 바뀌었나 · 어느 노드
+./ops/60-jvm-facts.sh catalog-service                                      # GC 열
+#    jvm load 뒤 10분 기다린다(기동 5분 뒤 필터 메뉴 미리 채우기 · JIT) — 회차마다 같게
+curl -sk -o /dev/null -w '%{http_code} %{time_total}s\n' -m 30 https://shop.lab/catalog-service/api/content/home   # loadgen
+PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse                                                       # loadgen
+#    끝나면 곧바로 — 다음 jvm load 전에 GC 로그를 받는다(파드가 바뀌면 사라진다)
+mkdir -p gc-x2/<회차> && for p in $(kubectl -n ecommerce get pods -l app=catalog-service -o name); do
+  kubectl -n ecommerce cp ${p#pod/}:/var/log/jvm/gc.log gc-x2/<회차>/${p#pod/}.log; done
+grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<회차>/*.log                         # 그 회차의 GC 인지
+# 마지막에 반드시
+./ops/53-load-k6.sh jvm default catalog-service
+```
+
+- **함정 넷(2026-11-28 에 실제로 밟았다)**: ① `jvm load` 를 빠뜨리고 `rollout status` 만 보면 바로 "successfully rolled out" 이다 — 파드 해시가 그대로인지로 안다. ② GC 로그를 다음 `jvm load` 뒤에 받으면 이미 새 파드의 로그다(Parallel 회차의 로그를 그렇게 잃었다 — 받은 파일의 `Using G1` 로 드러남). ③ 대기를 회차마다 같게(G1 만 5분이었다). ④ 게이트웨이 컨테이너 로그는 계단 400 의 폴백 줄 수만 건에 회전되어, 다음 회차가 끝나면 앞 회차의 줄이 없다 — 5xx 의 원인은 Prometheus 로: 게이트웨이 `increase(spring_cloud_gateway_requests_seconds_count{routeId=~"catalog.*",status="SERVICE_UNAVAILABLE"}[30s])` 와 서비스 · 파드별 `increase(jvm_gc_pause_seconds_count{action=~".*major.*"}[30s])` 를 15초 간격으로 나란히 놓는다.
+- 계단별 시각은 `loadgen` 의 `load-results/ceiling-*/steps.txt`(계단 · 시작 · 끝 epoch) — 유지 구간은 시작 + 30초부터 3분.
+- **gateway 판**(§5-3-2): 같은 순서에서 `catalog-service` 를 `gateway-server` 로 — 기준(Serial)도 **새로 띄운 파드**로 다시 잰다(오래 뜬 파드는 힙이 이미 커져 있다), `xms=1`(첫 힙 = 최대) · 둘 다 바꿀 때는 `jvm load gateway-server catalog-service gc=g1 gclog=1`. 503 원인은 `kubectl -n ecommerce logs <gateway 파드> --since=40m | grep 'Fallback triggered'` 의 초 단위(계단 400 까지 가지 않은 회차는 로그가 남아 있다).
+- 이 행도 X-15 처럼 **천장 비교**다(회차 4) — 판정은 계단 200 의 p99 · 5xx · 정지 분포로 하고, 천장 계단은 5xx 경계(0.1%) 근처에서 뒤집히므로 쓰지 않는다(2026-11-27 B25 는 0.119% 로 100, 같은 이미지의 G0 은 0.030% 로 200).
+
 ### 4-3. 새 도구가 필요한 것
 
 | 행 | 책 시나리오 | 대상 | 바꿀 변수 | 지금 없는 것 | 판정(방향 · 비율) |
@@ -299,12 +324,58 @@ PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
 | X-7 | — | N₀ → N | — | — | — | — | — | — |
 | X-8 | — | 풀 5 → 10 | — | — | — | — | — | — |
 | X-10 | — | 기본 → SKEW/LONG_NAMES | — | — | — | — | — | — |
-| X-2 | — | Serial → Parallel · G1 | — | — | — | — | — | — |
+| X-2 | 2026-11-28 · 도구 `a0e2015fb7d` · 실습(catalog 3 만 바꿈 · gateway 3 Serial 그대로, 지연 없음) — browse 판 §4-2-3 · 상세 §5-3-1 | Serial(G0 · G3) → Parallel(G1) · G1(G2) | 2 / 1 · 1 | 계단 200: Serial 48 · 55ms → Parallel **158ms** · G1 58ms | 같음 — 천장 계단 200 · 916.2 요청/초(Parallel 만 100), 계단 200 catalog CPU 74 · 74 / 84 / 74% | 계단 200(로그 · 3 파드 · 3분): Serial 정지 합 5.0 · 6.4초 · 최대 22 · 268ms(Full 0 · 3) → G1 합 3.3초 · 최대 48ms(Full 0) | — | **G1 은 정지를 없애고 처리량은 같다, 그러나 계단 200 의 p99 · 5xx 는 그대로** — 그 5xx 는 catalog 가 아니라 gateway 파드의 Serial Full GC(159 ~ 239ms)와 같은 칸이다(네 회차 모두). Parallel 은 같은 몰림을 받아내지 못해 5xx 약 50배(대기 5분이라 확정 아님). → 매니페스트는 그대로, 다음은 gateway 의 GC · order 고정 부하(§4-2-1) |
+| X-2(gateway) | 2026-11-28 오후 · 도구 `a0e2015fb7d` · 같은 실습 — gateway 를 **새로 띄운** 회차만, 상세 §5-3-2 | Serial(H0 · H2) → G1(H1) · Serial + 첫 힙 = 최대(H3) · G1 + catalog G1(H4) | 2 / 1 · 1 · 1 | 계단 200: Serial 2,268 · 244ms → G1 114 · xms 115 · 둘 다 G1 114ms | 같음(916 요청/초 근처) — gateway CPU Serial 87 · 87 → G1 77 · xms **72** · H4 74% | gateway: Serial Full 11 · 7(최대 344 · 366ms) → G1 · xms Full 0(최대 81 · 61ms) | — | **새 gateway 파드의 Serial 은 계단 200 에서 힙을 늘리며 Full GC 를 몇 초마다**(첫 힙 12M → 181M) — G1 · 첫 힙 = 최대 둘 다 없앤다. 그 뒤 catalog Full GC(H1 · H3) → catalog G1(H4)로 빠지면 남는 503 은 GC 가 아니라 **격벽 25 의 순간 가득 참**. 운영 제안(판단 대기)은 §5-3-2 |
 | X-3 | — | 1 코어 둘 → 2 코어 하나(G1 · Z · Shenandoah) | — | — | — | — | — | — |
 | X-4 | — | 힙 50 → 60 · 70% | — | — | — | — | — | — |
 | X-5 | — | GC 로그(지표 창 vs 사건) | — | — | — | — | — | — |
-| X-15 | 2026-11-27 · 도구 `a0e2015fb7d` · 실습(catalog · gateway 3, 지연 없음) | 격벽 25 → 50 | 1 / 1(+ 아침 L-A 25) | 계단 200: B25 45ms → B50 **154ms** | 같음(둘 다 천장 계단 100 · 458.2 요청/초) | 계단 200: catalog CPU 64 → 63% · gateway 62 → 56% · 커넥션 대기 0 · 0, catalog GC 정지 최대 270 → 303ms(Serial) | — | **50 으로도 천장은 그대로** — 계단 200 의 5xx 0.119 → 0.129%, 둘 다 격벽 가득 참(게이트웨이 로그 239 · 260건). B50 의 가득 참은 두 번 몰렸고(11:11 · 11:13 JST) catalog 의 Serial 정지 238 · 265 · 303ms 와 같은 15초 칸 — 정지 동안 파드당 초당 333 요청이 쌓여 50 도 넘는다. 자리를 늘리면 거절 대신 기다림이 돼 p99 만 는다. → 격벽 값은 그대로 두고, 실습의 첫 원인은 catalog 의 긴 GC 정지(X-2 · X-3 로). 운영 A-1(docs/95 §5-2)은 503 동안 정지가 9 ~ 28ms 라 원인이 달랐다 |
+| X-15 | 2026-11-27 · 도구 `a0e2015fb7d` · 실습(catalog · gateway 3, 지연 없음) | 격벽 25 → 50 | 1 / 1(+ 아침 L-A 25) | 계단 200: B25 45ms → B50 **154ms** | 같음(둘 다 천장 계단 100 · 458.2 요청/초) | 계단 200: catalog CPU 64 → 63% · gateway 62 → 56% · 커넥션 대기 0 · 0, catalog GC 정지 최대 270 → 303ms(Serial) | — | **50 으로도 천장은 그대로** — 계단 200 의 5xx 0.119 → 0.129%, 둘 다 격벽 가득 참(게이트웨이 로그 239 · 260건). B50 의 가득 참은 두 번 몰렸고(11:11 · 11:13 JST) catalog 의 Serial 정지 238 · 265 · 303ms 와 같은 15초 칸 — 정지 동안 파드당 초당 333 요청이 쌓여 50 도 넘는다. 자리를 늘리면 거절 대신 기다림이 돼 p99 만 는다. → 격벽 값은 그대로 두고, 실습의 첫 원인은 catalog 의 긴 GC 정지(X-2 · X-3 로). 운영 A-1(docs/95 §5-2)은 503 동안 정지가 9 ~ 28ms 라 원인이 달랐다 ⚠️ **2026-11-28 고침(§5-3-1 — X-2)**: 그 몰림(02:11 ~ 02:14 UTC)의 같은 칸에 gateway 세 파드의 major GC 도 있었다(02:11:45 ~ 02:14:15). catalog 의 Full GC 가 없는 회차(X-2 G0)에도 같은 몰림이 gateway Full GC 와 함께 났다 → 첫 원인은 catalog 가 아니라 **gateway 의 Serial Full GC** 로 고친다 |
 | X-9 · X-11 ~ X-14 | — | (새 도구 뒤) | — | — | — | — | — | — |
+
+
+### 5-3-1. X-2 browse 판 상세(2026-11-28)
+
+조건: 이미지 `a0e2015fb7d` · catalog 3(1 코어 · 1Gi · 최대 힙 512M) · gateway 3(Serial · 최대 힙 384M, old 영역 최대 256MB — 21시간 같은 파드, agent1 · agent3 · server-node) · 격벽 25 · 지연 없음 · 캐시 지우지 않음 · 운영 원격 노드 내림. 바꾼 것은 catalog 의 GC 하나(`gclog=1` 은 모든 회차). G3 의 catalog 파드는 agent2 · agent3 · server-node.
+
+| 회차 | catalog GC | 시작(UTC) · `jvm load` 뒤 | 천장 | 계단 200 p99 · 5xx | 계단 200 catalog CPU · 커넥션 대기 최대 | 계단 200 GC(로그 · 3 파드 · 유지 3분) |
+|---|---|---|---|---|---|---|
+| G0 | Serial(11-27 02:25 부터 뜬 파드) | 11-27 22:04 · — | 200 · 916.2 | 48ms · 0.030% | 74% · 0 | 757번 · 합 5.0초 · p99 17ms · 최대 22ms · Full 0 |
+| G1 | Parallel | 22:38 · 5분 | **100 · 458.2** | **158ms · 1.477%** | 84% · 17 | 로그 잃음(§4-2-3 ②) — 지표로: minor 310번 · 합 3.45초 + **major 1번(Ergonomics) 0.48초** · 최대 439ms |
+| G2 | G1 | 23:10 · 10분 | 200 · 916.2 | 58ms · 0.026% | 74% · 2 | 362번 · 합 3.3초 · p99 23ms · 최대 48ms · Full 0 |
+| G3 | Serial(새 파드) | 23:52 · 10분 | 200 · 916.2 | 55ms · 0.015% | 74% · 1 | 868번 · 합 6.4초 · p99 22ms · 최대 268ms · Full 3(248 ~ 268ms) |
+
+읽은 것:
+1. **G1 은 긴 정지를 없애고 처리량은 같다** — 계단 10 ~ 400 내내 catalog 정지 최대 26 ~ 65ms(Serial 은 Full GC 가 섞이면 200 ~ 345ms), 계단 200 의 정지 합 · 횟수도 Serial 의 절반쯤(young 영역을 크게 잡는다). CPU · 요청/초는 Serial 과 같다 — 1 코어에서 G1 백그라운드 스레드의 몫은 이 부하에서 보이지 않았다(책의 예상과 다르다). 계단 400 의 catalog 처리량은 1,003 대 Serial 1,074 · 1,151 이지만 그 계단은 gateway CPU 99 ~ 100% 가 먼저라 근거로 약하다.
+2. **계단 200 의 p99 · 5xx 는 catalog 의 GC 와 상관이 없다** — G0 은 그 계단에 Full GC 0 번(최대 22ms)인데 5xx 0.030%, G3 은 Full 3 번인데 0.015%, G2 는 긴 정지가 없는데 0.026% — 셋 다 흔들림 안. 300ms 정지가 3분에 서너 번이면 1% 꼬리에 거의 잡히지 않는다.
+3. **계단 200 의 5xx 는 gateway 파드의 Full GC 다** — 네 회차 모두 503 이 30초 한 칸에 몰렸고(G0 22:22:35 114건 · G1 22:55:19 5,190건 · G2 23:27:13 78건 · G3 00:09:17 60건 — 게이트웨이 `SERVICE_UNAVAILABLE`, catalog 앱의 5xx 0), 그 칸마다 **gateway `…-8652s`(agent3)의 major GC 두 번**(정지 159 ~ 239ms)이 있었다. 같은 칸의 catalog 는 최대 지연 0.06 ~ 0.18초 · 커넥션 대기 0 ~ 2 — catalog 는 무죄. 게이트웨이 한 파드가 멈춘 동안 쌓인 요청이 풀리며 한꺼번에 catalog 로 나가 그 파드의 격벽 25 를 넘는다(그 칸 그 파드의 남은 자리 최소 2/25). 세 파드 중 그 파드만 계단 200 에서 Full GC 가 났다(나머지는 계단 400 에서) — 계단 200 의 gateway GC 뒤 힙 59%.
+4. **Parallel 이 나빴던 것** — 같은 gateway Full GC(22:55)에 503 이 다른 회차의 약 50배. catalog 가 CPU 84% · 커넥션 대기 17 로 여유가 없어 몰림을 받아내지 못했다(Parallel 정지 최대 439ms). 대기 5분이라 확정은 아니지만 고를 후보(Serial · G1)가 아니라 다시 재지 않는다.
+
+판정: catalog 를 G1 으로 바꿀 근거는 '정지 최대 300 → 50ms 아래 · 처리량 같음' 뿐이고 browse 의 SLO 를 가르는 것은 아니다 — **매니페스트는 그대로**. catalog 는 order 경로(§4-2-1 — 계단 50 의 정지 373ms)의 고정 부하로 다시 본다. 다음 실험은 **gateway 의 GC**: `./ops/53-load-k6.sh jvm load gateway-server gc=g1 gclog=1` 로 같은 browse 천장 — 계단 200 의 503 몰림이 사라지면 실습의 첫 한계는 gateway 의 Serial Full GC. 그다음 X-15(격벽 50)를 그 위에서 다시. → 했다(§5-3-2): 원인은 Serial 그 자체가 아니라 **새 파드의 작은 첫 힙에서 힙을 늘리는 것**이었다.
+
+GC 로그 원본은 실습 호스트 의 `~/Documents/ecommerce-msa/gc-x2/G0 ~ G3`(저장소 밖 — 커밋하지 않는다; `G1/` 은 이름과 달리 G2 파드의 첫 4분).
+
+### 5-3-2. X-2 gateway 판 — 새 파드 · Serial 의 힙 늘리기(2026-11-28 오후)
+
+조건: §5-3-1 과 같은 이미지 · 데이터 · 격벽 25 · 지연 없음 · 캐시 지우지 않음. 바꾼 것은 gateway 의 JVM(H4 만 catalog 도 G1). 모든 회차가 `jvm load` 로 **gateway 파드를 새로 띄운 뒤** 13 ~ 14분(H0 만 11분)에 시작 — §5-3-1 의 gateway 는 21시간 된 파드라 힙이 이미 다 늘어 있었다(그래서 기준도 새 파드로 다시 쟀다). gateway: 1 코어 · 768Mi · 최대 힙 384M(이미지 기본 50%) · **첫 힙 12M**. `xms=1` 은 `ops/53 jvm load … xms=1`(이날 더함 — `-XX:InitialRAMPercentage` = 최대 비율, 시험 `LoadK6ScriptTest`).
+
+| 회차 | gateway | catalog | 시작(UTC) | 계단 200 p99 · 5xx(k6) | 503(gateway `/fallback`) | gateway CPU | gateway GC(로그 · 3 파드 · 유지 3분) | catalog 정지 최대 | 남은 503 의 원인 |
+|---|---|---|---|---|---|---|---|---|---|
+| H0 | Serial | Serial | 01:06 | **2,268ms · 7.17%** | 14,460 | 87% | Full 11 · 100ms 이상 32 · 합 13.9초 · 최대 344ms | 455ms | gateway Full GC(세 파드 · 2분 넘게) |
+| H1 | G1 | Serial | 01:49 | 114ms · 0.158% | 160 | 77% | Full 0 · 합 5.6초 · 최대 81ms | 373ms | catalog Full GC 근처 |
+| H2 | Serial | Serial | 02:43 | 244ms · 1.98% | 3,777 | 87% | Full 7 · 합 9.0초 · 최대 366ms | 373ms | gateway Full GC |
+| H3 | Serial + `xms=1` | Serial | 03:26 | 115ms · 0.315% | **90** | **72%** | Full 0 · 합 **2.6초** · 최대 61ms(힙 371M 로 시작) | 359ms | catalog Full GC 근처 |
+| H4 | G1 | **G1** | 04:04 | 114ms · 0.158% | 236 | 74% | Full 0 · 최대 75ms | **54ms** | GC 아님 — 격벽 순간 가득 참 |
+
+읽은 것:
+1. **새 gateway 파드 + Serial = 계단 200 에서 Full GC 연발** — 첫 힙 12M 에서 Serial 이 힙을 늘리는 동안(H0 `…-4rjzc`: 98 → 127 → 163 → 181M, 최대 384M 의 절반도 안 됨) Full GC 가 계속 났다. 힙이 덜 커진 old 영역은 young 에서 넘어오는 것으로 곧 차서, 20초에 Full GC 5번(141 → 59M — 살아 있는 것은 60 ~ 75M 뿐)도 있었다. 낮은 계단(10 ~ 100, 14분)은 할당이 적어 힙이 거의 늘지 않았다 — **데우는 시간으로는 막지 못한다.** 운영의 롤링 배포 · HPA 로 파드가 늘어난 직후 행사 부하가 오면 같은 일이 난다(오래 떠 있는 파드에서는 보이지 않는다 — 그래서 §5-3-1 의 21시간 파드는 Full GC 가 드물었다).
+2. **G1(H1) · 첫 힙 = 최대(H3) 둘 다 없앤다** — 원인은 Serial 그 자체가 아니라 '작은 첫 힙에서 늘리기'. gateway 쪽 숫자는 H3 가 가장 좋다(CPU 72% · 정지 합 2.6초 · 횟수 267 — young 이 처음부터 커서 GC 가 절반). H0 · H2 의 Serial 끼리 흔들림은 크지만(5xx 7.17 · 1.98%) 둘 다 G1 · xms 와 뚜렷이 갈린다.
+3. **그 뒤 남는 것** — H1 · H3 의 503 은 catalog 의 Serial Full GC(정지 359 ~ 373ms) 근처에 모였고, catalog 도 G1(H4)이면 여섯 JVM 의 정지가 모두 75ms 아래. H4 의 503 은 두 번 몰렸다(04:19:22 ~ 24 — gateway 둘, 04:19:57 ~ 59 — **세 파드가 같은 초**, 모두 `BulkheadFullException`): 그 초의 GC 로그는 정지 8 ~ 23ms · safepoint 늦은 도착 없음, catalog 최대 지연 0.2초 안 · 커넥션 대기 0 → **공통 하류 · 호스트의 짧은 흔들림**으로 본다(미확인). 계단 200 의 gateway 파드당 333 요청/초에서 격벽 25 는 catalog 왕복 평균 75ms 안이어야 한다 — 여유가 얇아 100 ~ 200ms 흔들림 한 번에 찬다.
+4. **k6 의 5xx 와 gateway 의 503 이 다르다** — H1 318 / 160 · H3 634 / 90 · H4 319 / 236. 나머지는 gateway 앞(실습의 traefik Ingress — 지표 · 접근 로그 없음, 원인 미확인)이고, 운영 경로(cloudflared → gateway)에는 없는 홉이다. 그래서 k6 의 5xx% 만으로 회차를 줄 세우지 않는다(H3 은 k6 로는 H1 보다 나쁘지만 gateway 는 더 적게 거절했다).
+
+판정:
+- ✅ **정함 · 이미지에 넣음(2026-11-28 — `ops/Dockerfile.runtime` 엔트리포인트, 시험 `RuntimeImageHeapTest`)** — 처음 제안: gateway(와 1 코어 · Serial 인 서비스)에 **첫 힙 = 최대 힙**(`-XX:InitialRAMPercentage` 를 `JVM_MAX_RAM_PERCENTAGE` 와 같게 — `ops/Dockerfile.runtime` 엔트리포인트 한 줄). GC 종류 · 최대 힙 · 메모리 한도는 그대로라 OOM 위험은 같고, 다른 것은 기동 직후부터 RSS 가 크게 보인다는 것뿐. 또는 G1 명시(`-XX:+UseG1GC` — 1 코어에서도 처리량 손해가 보이지 않았다, §5-3-1). 둘 중 작은 변경은 첫 힙.
+- **실습의 다음 한계는 격벽 여유** — GC 를 고친 위에서 X-15(격벽 25 vs 50)를 다시(어제 50 이 p99 만 늘린 것은 Serial 정지가 섞인 탓일 수 있다), 파드 수(X-7). traefik 의 5xx 를 보이게(접근 로그) 한 뒤 비교한다.
+- GC 로그 원본: 실습 호스트 `~/Documents/ecommerce-msa/gc-gw/H0 ~ H4`(H4 는 `gateway/` · `catalog/`, 저장소 밖).
 
 ---
 
@@ -319,3 +390,5 @@ PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
    4. 일괄 쓰기 측정(X-13), 이미지 비교(X-9 · X-14).
 4. **판단 항목**(측정 뒤): `ExitOnOutOfMemoryError` 를 둘지(X-4), 요청마다 만드는 `ObjectMapper`(X-12), readiness 전 데우기(X-6), 1 코어 둘 vs 2 코어 하나(X-3).
 5. 운영의 GC 종류 · 평시 GC 부담 기록(F-6)은 docs/91 §4-3 에.
+6. ~~**gateway 의 GC 비교**~~ → ✅ 2026-11-28 §5-3-2(새 파드 Serial 의 힙 늘리기 — G1 · `xms=1` 둘 다 고친다). 남은 것: ① 운영에 첫 힙 = 최대 힙을 넣을지 판단 ② GC 를 고친 위에서 X-15 다시 ③ 실습 traefik 의 5xx 를 보이게(k6 5xx 의 절반 안팎이 gateway 에 없다).
+7. (옛 6) **gateway 의 GC 비교**(§5-3-1 — 실습 계단 200 의 5xx 는 gateway 파드의 Serial Full GC): `jvm load gateway-server gc=g1 gclog=1` → `ceiling browse` → `jvm default gateway-server`, 503 몰림과 major GC 를 §4-2-3 ④ 의 두 질의로. 그 뒤 X-15 를 다시, catalog 는 order 고정 부하(§4-2-1).

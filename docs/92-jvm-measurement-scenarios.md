@@ -199,6 +199,31 @@ PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
 - **判定の落とし穴** — ceiling の「バルクヘッドの残り」の候補は Prometheus の 15 秒ごとの取得の最小値なので、2 秒前後の瞬間的な満杯を見逃す(B25: 最小値 8/25 だがゲートウェイのログには `Bulkhead 'catalogServiceCircuitBreaker' is full` 239 件)。5xx の原因は `kubectl -n ecommerce logs -l app=gateway-server --since=20m --tail=-1 | grep 'Fallback triggered' | sed -E 's/.*Exception: ([A-Za-z.]+).*/\1/' | sort | uniq -c`。
 - この行は §4-1 の「固定負荷 · 5 回交互」ではなく**天井の比較** — 回数が少ないので結論ではなく方向だけ。方向が出たら固定負荷(B25 の天井の 80%)で交互にもう一度。
 
+### 4-2-3. X-2 の実行順序 — browse 版、catalog だけ(2026-11-28)
+
+§4-2-1 の order 版より先に browse の天井で方向を見た。どこで何を動かすかは §4-2-2 と同じ(設定は 実習ホスト · 天井は `loadgen` · 本番リモートノードは下ろしたまま)。結果は §5-3-1。
+
+```bash
+# 一回 — G0 Serial(gclog=1 だけ) · G1 gc=parallel · G2 gc=g1 · G3 Serial もう一度(A-B-A)
+./ops/53-load-k6.sh jvm load catalog-service gc=<parallel|g1> gclog=1     # Serial は gc= なしで gclog=1 だけ(1 コアなので JVM が Serial)
+kubectl -n ecommerce get pods -l app=catalog-service -o wide              # ハッシュが変わったか · どのノード
+./ops/60-jvm-facts.sh catalog-service                                      # GC 列
+#    jvm load の後 10 分待つ(起動 5 分後のフィルターメニュー事前計算 · JIT)— 回ごとに同じに
+curl -sk -o /dev/null -w '%{http_code} %{time_total}s\n' -m 30 https://shop.lab/catalog-service/api/content/home   # loadgen
+PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse                                                       # loadgen
+#    終わったらすぐ — 次の jvm load の前に GC ログを取る(Pod が替わると消える)
+mkdir -p gc-x2/<回> && for p in $(kubectl -n ecommerce get pods -l app=catalog-service -o name); do
+  kubectl -n ecommerce cp ${p#pod/}:/var/log/jvm/gc.log gc-x2/<回>/${p#pod/}.log; done
+grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<回>/*.log                           # その回の GC か
+# 最後に必ず
+./ops/53-load-k6.sh jvm default catalog-service
+```
+
+- **落とし穴四つ(2026-11-28 に実際に踏んだ)**: ① `jvm load` を抜かして `rollout status` だけ見るとすぐ "successfully rolled out" — Pod のハッシュがそのままかで分かる。② GC ログを次の `jvm load` の後に取るともう新しい Pod のログ(Parallel の回のログをそうして失った — 取ったファイルの `Using G1` で判明)。③ 待ち時間を回ごとに同じに(G1 だけ 5 分だった)。④ ゲートウェイのコンテナログは階段 400 のフォールバック数万行でローテートされ、次の回が終わると前の回の行がない — 5xx の原因は Prometheus で: ゲートウェイの `increase(spring_cloud_gateway_requests_seconds_count{routeId=~"catalog.*",status="SERVICE_UNAVAILABLE"}[30s])` とサービス · Pod ごとの `increase(jvm_gc_pause_seconds_count{action=~".*major.*"}[30s])` を 15 秒間隔で並べる。
+- 階段ごとの時刻は `loadgen` の `load-results/ceiling-*/steps.txt`(階段 · 開始 · 終了 epoch)— 維持区間は開始 + 30 秒から 3 分。
+- **gateway 版**(§5-3-2): 同じ順序で `catalog-service` を `gateway-server` に — 基準(Serial)も **新しく立ち上げた Pod** で測り直す(長く動いた Pod はヒープがすでに広がっている)、`xms=1`(初期ヒープ = 最大)· 両方変えるときは `jvm load gateway-server catalog-service gc=g1 gclog=1`。503 の原因は `kubectl -n ecommerce logs <gateway Pod> --since=40m | grep 'Fallback triggered'` を秒単位で(階段 400 まで行かなかった回はログが残っている)。
+- この行も X-15 と同じく**天井の比較**(4 回)— 判定は階段 200 の p99 · 5xx · 停止の分布で行い、天井の階段は 5xx の境界(0.1%)付近で裏返るので使わない(2026-11-27 の B25 は 0.119% で 100、同じイメージの G0 は 0.030% で 200)。
+
 ### 4-3. 新ツールが必要なもの
 
 | 行 | 書籍シナリオ | 対象 | 替える変数 | 今ないもの | 判定（方向 · 比率） |
@@ -299,12 +324,58 @@ PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
 | X-7 | — | N₀ → N | — | — | — | — | — | — |
 | X-8 | — | プール 5 → 10 | — | — | — | — | — | — |
 | X-10 | — | 既定 → SKEW/LONG_NAMES | — | — | — | — | — | — |
-| X-2 | — | Serial → Parallel · G1 | — | — | — | — | — | — |
+| X-2 | 2026-11-28 · 道具 `a0e2015fb7d` · 実習(catalog 3 だけ変更 · gateway 3 は Serial のまま、遅延なし)— browse 版 §4-2-3 · 詳細 §5-3-1 | Serial(G0 · G3) → Parallel(G1) · G1(G2) | 2 / 1 · 1 | 階段 200: Serial 48 · 55ms → Parallel **158ms** · G1 58ms | 同じ — 天井は階段 200 · 916.2 要求/秒(Parallel だけ 100)、階段 200 の catalog CPU 74 · 74 / 84 / 74% | 階段 200(ログ · 3 Pod · 3 分): Serial 停止合計 5.0 · 6.4 秒 · 最大 22 · 268ms(Full 0 · 3)→ G1 合計 3.3 秒 · 最大 48ms(Full 0) | — | **G1 は停止をなくしスループットは同じ、しかし階段 200 の p99 · 5xx はそのまま** — その 5xx は catalog ではなく gateway Pod の Serial Full GC(159 〜 239ms)と同じ枠(四回すべて)。Parallel は同じ集中を受け止められず 5xx 約 50 倍(待ち 5 分なので確定ではない)。→ マニフェストはそのまま、次は gateway の GC · order の固定負荷(§4-2-1) |
+| X-2(gateway) | 2026-11-28 午後 · 道具 `a0e2015fb7d` · 同じ実習 — gateway を **新しく立ち上げた**回だけ、詳細 §5-3-2 | Serial(H0 · H2)→ G1(H1)· Serial + 初期ヒープ = 最大(H3)· G1 + catalog G1(H4) | 2 / 1 · 1 · 1 | 階段 200: Serial 2,268 · 244ms → G1 114 · xms 115 · 両方 G1 114ms | 同じ(916 要求/秒付近)— gateway CPU Serial 87 · 87 → G1 77 · xms **72** · H4 74% | gateway: Serial Full 11 · 7(最大 344 · 366ms)→ G1 · xms Full 0(最大 81 · 61ms) | — | **新しい gateway Pod の Serial は階段 200 でヒープを広げながら数秒ごとに Full GC**(初期ヒープ 12M → 181M)— G1 · 初期ヒープ = 最大のどちらでも消える。その後 catalog の Full GC(H1 · H3)→ catalog G1(H4)で消えると、残る 503 は GC ではなく **バルクヘッド 25 の瞬間的な満杯**。本番への提案(判断待ち)は §5-3-2 |
 | X-3 | — | 1 コア二つ → 2 コア一つ（G1 · Z · Shenandoah） | — | — | — | — | — | — |
 | X-4 | — | ヒープ 50 → 60 · 70% | — | — | — | — | — | — |
 | X-5 | — | GC ログ（指標の窓 vs イベント） | — | — | — | — | — | — |
-| X-15 | 2026-11-27 · 道具 `a0e2015fb7d` · 実習(catalog · gateway 3、遅延なし) | バルクヘッド 25 → 50 | 1 / 1(+ 朝の L-A 25) | 階段 200: B25 45ms → B50 **154ms** | 同じ(どちらも天井は階段 100 · 458.2 要求/秒) | 階段 200: catalog CPU 64 → 63% · gateway 62 → 56% · 接続待ち 0 · 0、catalog GC 停止最大 270 → 303ms(Serial) | — | **50 でも天井はそのまま** — 階段 200 の 5xx 0.119 → 0.129%、どちらもバルクヘッド満杯(ゲートウェイのログ 239 · 260 件)。B50 の満杯は二回に固まり(11:11 · 11:13 JST)catalog の Serial 停止 238 · 265 · 303ms と同じ 15 秒の枠 — 停止の間に Pod あたり毎秒 333 要求が溜まり 50 も超える。枠を増やすと拒否の代わりに待ちになり p99 だけが延びる。→ バルクヘッドの値はそのまま、実習の最初の原因は catalog の長い GC 停止(X-2 · X-3 へ)。本番の A-1(docs/95 §5-2)は 503 の間の停止が 9 〜 28ms で原因が違った |
+| X-15 | 2026-11-27 · 道具 `a0e2015fb7d` · 実習(catalog · gateway 3、遅延なし) | バルクヘッド 25 → 50 | 1 / 1(+ 朝の L-A 25) | 階段 200: B25 45ms → B50 **154ms** | 同じ(どちらも天井は階段 100 · 458.2 要求/秒) | 階段 200: catalog CPU 64 → 63% · gateway 62 → 56% · 接続待ち 0 · 0、catalog GC 停止最大 270 → 303ms(Serial) | — | **50 でも天井はそのまま** — 階段 200 の 5xx 0.119 → 0.129%、どちらもバルクヘッド満杯(ゲートウェイのログ 239 · 260 件)。B50 の満杯は二回に固まり(11:11 · 11:13 JST)catalog の Serial 停止 238 · 265 · 303ms と同じ 15 秒の枠 — 停止の間に Pod あたり毎秒 333 要求が溜まり 50 も超える。枠を増やすと拒否の代わりに待ちになり p99 だけが延びる。→ バルクヘッドの値はそのまま、実習の最初の原因は catalog の長い GC 停止(X-2 · X-3 へ)。本番の A-1(docs/95 §5-2)は 503 の間の停止が 9 〜 28ms で原因が違った ⚠️ **2026-11-28 訂正(§5-3-1 — X-2)**: その集中(02:11 〜 02:14 UTC)の同じ枠に gateway 三 Pod の major GC もあった(02:11:45 〜 02:14:15)。catalog の Full GC がない回(X-2 G0)でも同じ集中が gateway の Full GC と一緒に起きた → 最初の原因は catalog ではなく **gateway の Serial Full GC** に訂正する |
 | X-9 · X-11 〜 X-14 | — | （新ツールの後） | — | — | — | — | — | — |
+
+
+### 5-3-1. X-2 browse 版の詳細(2026-11-28)
+
+条件: イメージ `a0e2015fb7d` · catalog 3(1 コア · 1Gi · 最大ヒープ 512M)· gateway 3(Serial · 最大ヒープ 384M、old 領域の最大 256MB — 21 時間同じ Pod、agent1 · agent3 · server-node)· バルクヘッド 25 · 遅延なし· キャッシュは消さない · 本番リモートノードは下ろした。変えたのは catalog の GC 一つ(`gclog=1` は全回)。G3 の catalog Pod は agent2 · agent3 · server-node。
+
+| 回 | catalog GC | 開始(UTC)· `jvm load` 後 | 天井 | 階段 200 p99 · 5xx | 階段 200 catalog CPU · 接続待ち最大 | 階段 200 GC(ログ · 3 Pod · 維持 3 分) |
+|---|---|---|---|---|---|---|
+| G0 | Serial(11-27 02:25 から動く Pod) | 11-27 22:04 · — | 200 · 916.2 | 48ms · 0.030% | 74% · 0 | 757 回 · 合計 5.0 秒 · p99 17ms · 最大 22ms · Full 0 |
+| G1 | Parallel | 22:38 · 5 分 | **100 · 458.2** | **158ms · 1.477%** | 84% · 17 | ログ喪失(§4-2-3 ②)— 指標で: minor 310 回 · 合計 3.45 秒 + **major 1 回(Ergonomics)0.48 秒** · 最大 439ms |
+| G2 | G1 | 23:10 · 10 分 | 200 · 916.2 | 58ms · 0.026% | 74% · 2 | 362 回 · 合計 3.3 秒 · p99 23ms · 最大 48ms · Full 0 |
+| G3 | Serial(新しい Pod) | 23:52 · 10 分 | 200 · 916.2 | 55ms · 0.015% | 74% · 1 | 868 回 · 合計 6.4 秒 · p99 22ms · 最大 268ms · Full 3(248 〜 268ms) |
+
+読んだこと:
+1. **G1 は長い停止をなくしスループットは同じ** — 階段 10 〜 400 を通して catalog の停止最大 26 〜 65ms(Serial は Full GC が混ざると 200 〜 345ms)、階段 200 の停止合計 · 回数も Serial の半分ほど(young 領域を大きく取る)。CPU · 要求/秒は Serial と同じ — 1 コアでの G1 バックグラウンドスレッドの取り分はこの負荷では見えなかった(本の予想と違う)。階段 400 の catalog 処理量は 1,003 対 Serial 1,074 · 1,151 だが、その階段は gateway CPU 99 〜 100% が先なので根拠として弱い。
+2. **階段 200 の p99 · 5xx は catalog の GC と関係がない** — G0 はその階段で Full GC 0 回(最大 22ms)なのに 5xx 0.030%、G3 は Full 3 回で 0.015%、G2 は長い停止がないのに 0.026% — 三つとも揺れの範囲内。300ms の停止が 3 分に三、四回なら 1% の尻尾にはほとんど入らない。
+3. **階段 200 の 5xx は gateway Pod の Full GC** — 四回とも 503 が 30 秒の一枠に固まり(G0 22:22:35 114 件 · G1 22:55:19 5,190 件 · G2 23:27:13 78 件 · G3 00:09:17 60 件 — ゲートウェイの `SERVICE_UNAVAILABLE`、catalog アプリの 5xx 0)、その枠ごとに **gateway `…-8652s`(agent3)の major GC 二回**(停止 159 〜 239ms)があった。同じ枠の catalog は最大遅延 0.06 〜 0.18 秒 · 接続待ち 0 〜 2 — catalog は無実。ゲートウェイの一 Pod が止まっている間に溜まった要求が解けて一斉に catalog へ出て、その Pod のバルクヘッド 25 を超える(その枠その Pod の残り枠最小 2/25)。三 Pod のうちその Pod だけが階段 200 で Full GC を起こした(残りは階段 400 で)— 階段 200 の gateway の GC 後ヒープ 59%。
+4. **Parallel が悪かったこと** — 同じ gateway の Full GC(22:55)で 503 が他の回の約 50 倍。catalog が CPU 84% · 接続待ち 17 で余裕がなく集中を受け止められなかった(Parallel の停止最大 439ms)。待ち 5 分なので確定ではないが、選ぶ候補(Serial · G1)ではないので測り直さない。
+
+判定: catalog を G1 にする根拠は「停止最大 300 → 50ms 未満 · スループット同じ」だけで、browse の SLO を分けるものではない — **マニフェストはそのまま**。catalog は order 経路(§4-2-1 — 階段 50 の停止 373ms)の固定負荷でもう一度見る。次の実験は **gateway の GC**: `./ops/53-load-k6.sh jvm load gateway-server gc=g1 gclog=1` で同じ browse の天井 — 階段 200 の 503 の集中が消えれば、実習の最初の限界は gateway の Serial Full GC。その次に X-15(バルクヘッド 50)をその上でもう一度。→ 実施した(§5-3-2): 原因は Serial そのものではなく **新しい Pod の小さい初期ヒープからヒープを広げること**だった。
+
+GC ログの原本は 実習ホスト の `~/Documents/ecommerce-msa/gc-x2/G0 〜 G3`(リポジトリ外 — コミットしない; `G1/` は名前と違い G2 Pod の最初の 4 分)。
+
+### 5-3-2. X-2 gateway 版 — 新しい Pod · Serial のヒープ拡張(2026-11-28 午後)
+
+条件: §5-3-1 と同じイメージ · データ · バルクヘッド 25 · 遅延なし · キャッシュは消さない。変えたのは gateway の JVM(H4 だけ catalog も G1)。すべての回が `jvm load` で **gateway Pod を新しく立ち上げた後** 13 〜 14 分(H0 だけ 11 分)に開始 — §5-3-1 の gateway は 21 時間たった Pod でヒープがすでに広がりきっていた(なので基準も新しい Pod で測り直した)。gateway: 1 コア · 768Mi · 最大ヒープ 384M(イメージ既定 50%)· **初期ヒープ 12M**。`xms=1` は `ops/53 jvm load … xms=1`(この日に追加 — `-XX:InitialRAMPercentage` = 最大の割合、テスト `LoadK6ScriptTest`)。
+
+| 回 | gateway | catalog | 開始(UTC) | 階段 200 p99 · 5xx(k6) | 503(gateway `/fallback`) | gateway CPU | gateway GC(ログ · 3 Pod · 維持 3 分) | catalog 停止最大 | 残る 503 の原因 |
+|---|---|---|---|---|---|---|---|---|---|
+| H0 | Serial | Serial | 01:06 | **2,268ms · 7.17%** | 14,460 | 87% | Full 11 · 100ms 以上 32 · 合計 13.9 秒 · 最大 344ms | 455ms | gateway の Full GC(三 Pod · 2 分以上) |
+| H1 | G1 | Serial | 01:49 | 114ms · 0.158% | 160 | 77% | Full 0 · 合計 5.6 秒 · 最大 81ms | 373ms | catalog の Full GC 付近 |
+| H2 | Serial | Serial | 02:43 | 244ms · 1.98% | 3,777 | 87% | Full 7 · 合計 9.0 秒 · 最大 366ms | 373ms | gateway の Full GC |
+| H3 | Serial + `xms=1` | Serial | 03:26 | 115ms · 0.315% | **90** | **72%** | Full 0 · 合計 **2.6 秒** · 最大 61ms(ヒープ 371M で開始) | 359ms | catalog の Full GC 付近 |
+| H4 | G1 | **G1** | 04:04 | 114ms · 0.158% | 236 | 74% | Full 0 · 最大 75ms | **54ms** | GC ではない — バルクヘッドの瞬間的な満杯 |
+
+読んだこと:
+1. **新しい gateway Pod + Serial = 階段 200 で Full GC の連発** — 初期ヒープ 12M から Serial がヒープを広げる間(H0 `…-4rjzc`: 98 → 127 → 163 → 181M、最大 384M の半分にも届かない)Full GC が続いた。広がりきっていない old 領域は young から上がってくるものですぐに埋まり、20 秒に Full GC 5 回(141 → 59M — 生きているのは 60 〜 75M だけ)もあった。低い階段(10 〜 100、14 分)は割り当てが少なくヒープがほとんど広がらなかった — **温める時間では防げない。** 本番のローリングデプロイ · HPA で Pod が増えた直後にセールの負荷が来ると同じことが起きる(長く動いている Pod では見えない — だから §5-3-1 の 21 時間の Pod は Full GC がまれだった)。
+2. **G1(H1)· 初期ヒープ = 最大(H3)のどちらでも消える** — 原因は Serial そのものではなく「小さい初期ヒープからの拡張」。gateway 側の数字は H3 が最もよい(CPU 72% · 停止合計 2.6 秒 · 回数 267 — young が最初から大きく GC が半分)。H0 · H2 の Serial 同士の揺れは大きいが(5xx 7.17 · 1.98%)、どちらも G1 · xms とはっきり分かれる。
+3. **その後に残るもの** — H1 · H3 の 503 は catalog の Serial Full GC(停止 359 〜 373ms)付近に集まり、catalog も G1(H4)なら六つの JVM の停止はすべて 75ms 未満。H4 の 503 は二回集中した(04:19:22 〜 24 — gateway 二つ、04:19:57 〜 59 — **三 Pod が同じ秒**、すべて `BulkheadFullException`): その秒の GC ログは停止 8 〜 23ms · safepoint の遅い到達なし、catalog の最大遅延 0.2 秒以内 · 接続待ち 0 → **共通の下流 · ホストの短い揺れ**と見る(未確認)。階段 200 の gateway Pod あたり 333 リクエスト/秒でバルクヘッド 25 は catalog 往復の平均 75ms 以内でなければならない — 余裕が薄く 100 〜 200ms の揺れ一回で埋まる。
+4. **k6 の 5xx と gateway の 503 が違う** — H1 318 / 160 · H3 634 / 90 · H4 319 / 236。残りは gateway の手前(実習の traefik Ingress — 指標 · アクセスログなし、原因未確認)で、本番の経路(cloudflared → gateway)にはないホップ。なので k6 の 5xx% だけで回を並べない(H3 は k6 では H1 より悪いが gateway はより少なく拒否した)。
+
+判定:
+- ✅ **決定 · イメージに入れた(2026-11-28 — `ops/Dockerfile.runtime` のエントリポイント、テスト `RuntimeImageHeapTest`)** — 最初の提案: gateway(と 1 コア · Serial のサービス)に **初期ヒープ = 最大ヒープ**(`-XX:InitialRAMPercentage` を `JVM_MAX_RAM_PERCENTAGE` と同じに — `ops/Dockerfile.runtime` のエントリポイント一行)。GC の種類 · 最大ヒープ · メモリ上限はそのままなので OOM のリスクは同じで、違うのは起動直後から RSS が大きく見えることだけ。または G1 の明示(`-XX:+UseG1GC` — 1 コアでもスループットの損は見えなかった、§5-3-1)。二つのうち小さい変更は初期ヒープ。
+- **実習の次の限界はバルクヘッドの余裕** — GC を直した上で X-15(バルクヘッド 25 対 50)をもう一度(昨日 50 で p99 だけ延びたのは Serial の停止が混ざったせいかもしれない)、Pod 数(X-7)。traefik の 5xx を見えるように(アクセスログ)してから比べる。
+- GC ログの原本: 実習ホスト `~/Documents/ecommerce-msa/gc-gw/H0 〜 H4`(H4 は `gateway/` · `catalog/`、リポジトリ外)。
 
 ---
 
@@ -319,3 +390,5 @@ PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
    4. 一括書き込みの測定（X-13）、イメージの比較（X-9 · X-14）。
 4. **判断項目**（測定の後）: `ExitOnOutOfMemoryError` を置くか（X-4）、呼び出しごとに作る `ObjectMapper`（X-12）、readiness 前の暖機（X-6）、1 コア二つ vs 2 コア一つ（X-3）。
 5. 本番の GC の種類 · 平常時の GC 負担の記録（F-6）は docs/91 §4-3 に。
+6. ~~**gateway の GC 比較**~~ → ✅ 2026-11-28 §5-3-2(新しい Pod の Serial のヒープ拡張 — G1 · `xms=1` のどちらでも直る)。残り: ① 本番に初期ヒープ = 最大ヒープを入れるか判断 ② GC を直した上で X-15 をもう一度 ③ 実習の traefik の 5xx を見えるように(k6 の 5xx の半分前後が gateway にない)。
+7. (旧 6) **gateway の GC 比較**(§5-3-1 — 実習の階段 200 の 5xx は gateway Pod の Serial Full GC): `jvm load gateway-server gc=g1 gclog=1` → `ceiling browse` → `jvm default gateway-server`、503 の集中と major GC を §4-2-3 ④ の二つのクエリで。その後 X-15 をもう一度、catalog は order の固定負荷(§4-2-1)。

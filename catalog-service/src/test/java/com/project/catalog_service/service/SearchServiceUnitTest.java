@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import java.util.Collections;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -96,6 +97,101 @@ class SearchServiceUnitTest {
         when(eventPricing.rules()).thenReturn(new EventPricing.Rules(java.util.Map.of(), java.util.Map.of()));
         when(categoryRepository.findAll()).thenReturn(Collections.emptyList());
         when(subCategoryRepository.findAll()).thenReturn(Collections.emptyList());
+    }
+
+    // ── 짧은 이름 검색어(2026-11-28 운영 HAR: 일본어 두 글자가 5초 뒤 503) ─────────────────────────────
+    // [JA] 短い名前検索語(2026-11-28 本番の HAR: 日本語二文字が 5 秒後に 503)
+
+    @Test
+    @DisplayName("🔴 짧은 이름 검색어 판정 — 정규화 뒤 글자 · 숫자가 세 개 이어진 곳이 없으면 짧다(trigram 인덱스를 못 쓴다)")
+    void shortNameTermRule() {
+        assertThat(SearchService.shortNameTerm("財布")).isTrue();
+        assertThat(SearchService.shortNameTerm("靴")).isTrue();
+        assertThat(SearchService.shortNameTerm("ab")).isTrue();
+        assertThat(SearchService.shortNameTerm("a b c")).as("한 글자씩 떨어져 있으면 묶음이 없다").isTrue();
+        assertThat(SearchService.shortNameTerm("ｼｬ")).as("반각 카나 둘 — NFKC 뒤에도 두 글자").isTrue();
+        assertThat(SearchService.shortNameTerm("シャツ")).isFalse();
+        assertThat(SearchService.shortNameTerm("wool")).isFalse();
+        assertThat(SearchService.shortNameTerm("ＴＳＨ")).as("전각 영문 셋 — NFKC 뒤 tsh").isFalse();
+        assertThat(SearchService.shortNameTerm("財布 wool")).as("한 곳이라도 세 글자면 인덱스가 거른다").isFalse();
+        assertThat(SearchService.shortNameTerm("  ")).isFalse();
+        assertThat(SearchService.shortNameTerm(null)).isFalse();
+    }
+
+    /** 짧은 검색어 몫과 보통 몫을 따로 세는 격벽 — 어느 시간 상한으로 돌았는지 본다. [JA] 短い検索語の分と普通の分を別に数える隔壁 — どの時間上限で回ったかを見る。 */
+    private SearchBulkheadTest.CountingTransactions normalTx;
+    private SearchBulkheadTest.CountingTransactions shortTx;
+
+    private void serviceWithTwoBudgets() {
+        normalTx = new SearchBulkheadTest.CountingTransactions();
+        shortTx = new SearchBulkheadTest.CountingTransactions();
+        SearchBulkhead bulkhead = new SearchBulkhead(normalTx, shortTx, 1_000, 1_000, java.time.Duration.ZERO,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+        service = new SearchService(categoryRepository, subCategoryRepository,
+                productRepository, productSkuRepository, queryFactory, eventPricing, bulkhead);
+    }
+
+    private TestParams nameSearch(String term) {
+        TestParams params = new TestParams();
+        params.setPage(1);
+        params.setPageSize(10);
+        params.setSearch(term);
+        return params;
+    }
+
+    @Test
+    @DisplayName("🔴 짧은 이름 검색어는 짧은 시간 상한으로, 세 글자 이상 · 이름 검색 아님은 보통 상한으로")
+    void shortNameTermUsesShortBudget() {
+        serviceWithTwoBudgets();
+        service.searchProducts(nameSearch("財布"), SearchEngine.POSTGRES);
+        assertThat(List.of(shortTx.opened.get(), normalTx.opened.get())).as("財布").containsExactly(1, 0);
+
+        service.searchProducts(nameSearch("シャツ"), SearchEngine.POSTGRES);
+        TestParams category = new TestParams();
+        category.setPage(1);
+        category.setPageSize(10);
+        category.setCategory("3");
+        service.searchProducts(category, SearchEngine.POSTGRES);
+        assertThat(List.of(shortTx.opened.get(), normalTx.opened.get())).as("シャツ · 카테고리").containsExactly(1, 2);
+    }
+
+    @Test
+    @DisplayName("🔴 짧은 검색어가 상한을 넘으면 ShortTermTimeout(컨트롤러가 200 · 빈 결과) — 긴 검색어의 시간 초과는 그대로(503)")
+    void shortNameTermTimeoutIsNotA503() {
+        serviceWithTwoBudgets();
+        when(listQuery.fetch()).thenThrow(new org.springframework.dao.QueryTimeoutException("57014"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.searchProducts(nameSearch("財布"), SearchEngine.POSTGRES))
+                .isInstanceOf(SearchService.ShortTermTimeout.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.searchProducts(nameSearch("シャツ"), SearchEngine.POSTGRES))
+                .isInstanceOf(org.springframework.dao.QueryTimeoutException.class);
+    }
+
+    @Test
+    @DisplayName("ES 가 이름 검색을 맡으면(후보 id) 짧은 검색어도 보통 상한 — IN 조건이라 훑지 않는다")
+    void shortNameTermWithEsUsesNormalBudget() {
+        serviceWithTwoBudgets();
+        EsProductSearchService es = mock(EsProductSearchService.class);
+        when(es.searchProductIds(eq("財布"), org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of(1L));
+        service.esProductSearchService = es;
+        service.searchProducts(nameSearch("財布"), SearchEngine.ES);
+        assertThat(List.of(shortTx.opened.get(), normalTx.opened.get())).containsExactly(0, 1);
+    }
+
+    @Test
+    @DisplayName("시간 초과의 답 — 상품 없음 · searchTimedOut · 첫 쪽이면 카테고리 메뉴는 그대로")
+    void shortTermTimedOutResult() {
+        TestParams params = nameSearch("財布");
+        params.setIncludeFilters(true);
+        com.project.catalog_service.model.Category shoes = mock(com.project.catalog_service.model.Category.class);
+        when(shoes.getCategoryId()).thenReturn(3L);
+        when(categoryRepository.findAll()).thenReturn(List.of(shoes));
+        SearchResultDto r = service.shortTermTimedOut(params);
+        assertThat(r.isSearchTimedOut()).isTrue();
+        assertThat(r.getProduct().getContent()).isEmpty();
+        assertThat(r.getTotalProducts()).isZero();
+        assertThat(r.getCategories()).hasSize(1);
+        assertThat(r.getColors()).isEmpty();
     }
 
     @Test

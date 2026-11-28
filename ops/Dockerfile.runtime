@@ -40,6 +40,10 @@
 #      どのビルドにどの JVM が入ったかリポジトリに残っていなかった。
 #      ダイジェストはマルチアーキテクチャのリスト(amd64・arm64)のものなので、プラットフォームごとにそのまま使われる。
 #      ミラー(mirror.gcr.io/library/…)も同じダイジェストである。
+# [JA] JRE は正確な版 + ダイジェストで固定する — 変えるのはこの行を直すコミット。以前の浮動タグはビルドのたびにその日の最新パッチが入り、
+#      どのビルドにどの JVM が入ったか記録に残らなかった(17.0.20.1 で SIGSEGV と C2 の 10 時間コンパイル)。
+# [JA] JRE は正確な版 + ダイジェストで固定する — 変えるのはこの行を直すコミット。以前の浮動タグはビルドのたびにその日の最新パッチが入り、
+#      どのビルドにどの JVM が入ったか記録に残らなかった(17.0.20.1 で SIGSEGV と C2 の 10 時間コンパイル)。
 # 2026-11-18: 17.0.20.1 → 17.0.21_9(2026-10 CPU — 이 판까지의 보안 수정). 11월 수정판(17.0.21.1, CVE-2026-114938 · CVE-2026-91403)은
 #    Temurin 이미지가 아직 없다(Docker Hub, 2026-11-18) — 나오면 이 줄을 그 판으로, 그때 아래 ENTRYPOINT 의 -XX:-UseBASE64Intrinsics 를 뺀다(B-113).
 # [JA] 2026-11-18: 10 月 CPU の 17.0.21_9 へ。11 月の修正版(17.0.21.1)は Temurin のイメージがまだない — 出たらこの行を更新し、下の回避フラグを外す。
@@ -98,6 +102,10 @@ ENV SPRING_PROFILES_ACTIVE=local
 #      50% の理由: 768Mi でヒープ 384MB + 非ヒープ(メタスペース・コードキャッシュ・スレッドスタック・バッファ、Spring サービスで ~250MB)が
 #      上限内に収まる。もっと与えると(65% 以上)768Mi のサービスはコンテナ上限(OOMKilled)に先に届く。サービスごとに変えるには
 #      JVM_MAX_RAM_PERCENTAGE。JAVA_OPTS が後に来るので、そこに -XX:MaxRAMPercentage・-Xmx を与えるとそちらが勝つ。
+# [JA] 最大ヒープ = コンテナのメモリ上限のこの割合。以前は未設定で JVM 既定の 25%(catalog 256MB)だった —
+#      100 万商品で catalog がヒープ不足で再起動を繰り返した。768Mi で非ヒープ込みで収まる 50%。
+# [JA] 最大ヒープ = コンテナのメモリ上限のこの割合。以前は未設定で JVM 既定の 25%(catalog 256MB)だった —
+#      100 万商品で catalog がヒープ不足で再起動を繰り返した。768Mi で非ヒープ込みで収まる 50%。
 ENV JVM_MAX_RAM_PERCENTAGE=50
 
 # JVM 충돌 기록 — 🐛 2026-10-21 실습(docs/83 §2.8): catalog 파드가 SIGSEGV 로 죽었는데 기록(/app/hs_err_pid7.log)이 컨테이너와 함께
@@ -108,6 +116,10 @@ ENV JVM_MAX_RAM_PERCENTAGE=50
 #      コンテナと一緒に消えて原因を見られなかった。今は /var/log/jvm(マニフェストの emptyDir — Pod が生きている間残る)に書く。ログ(Loki)には
 #      送らない: 記録にはレジスタ付近のメモリ内容(文字列の断片 — トークン・メールかもしれない)が入る。コアダンプ(ヒープ全体 — 個人情報)は
 #      作らない。どちらも JAVA_OPTS の前なのでサービスごとに覆せる(B-97)。取り出し: kubectl -n ecommerce exec <Pod> -- ls /var/log/jvm
+# [JA] JVM のクラッシュ記録 — 以前は記録がコンテナと一緒に消えた。/var/log/jvm(emptyDir — Pod が生きている間残る)に書く。Loki には
+#      送らない(メモリ内容が入る)。コアダンプ(ヒープ全体 — 個人情報)は作らない。
+# [JA] JVM のクラッシュ記録 — 以前は記録がコンテナと一緒に消えた。/var/log/jvm(emptyDir — Pod が生きている間残る)に書く。Loki には
+#      送らない(メモリ内容が入る)。コアダンプ(ヒープ全体 — 個人情報)は作らない。
 # 🔴 -XX:-UseBASE64Intrinsics — CVE-2026-114938("Java4Shell", 2026-11-17 공개 · 보도 기준 CVSS 8.1): java.util.Base64 디코더의 메모리 손상.
 #    JDK 17 은 17.0.21.1 에서 고쳐졌다(보도 — Oracle · CISA 원문은 이 환경에서 열지 못했다). 그 판의 Temurin 이미지가 나오기 전까지
 #    보도된 우회책인 하드웨어 가속(내장 함수) 끄기를 둔다. 이 시스템은 외부 입력을 java.util.Base64 로 디코딩한다 —
@@ -120,8 +132,18 @@ ENV JVM_MAX_RAM_PERCENTAGE=50
 #      PortOne の Webhook 署名ヘッダー(PortOneV2WebhookVerifier、認証前)、パスキー応答(PasskeyService)、2FA 待ちトークン(GraceTokenCipher)。
 #      代償は Base64 デコードが純 Java で動くことだけである(要求ごとに数百バイト — 測るほどの差ではない)。JAVA_OPTS の前なのでサービスごとに
 #      覆せるが覆さない — ガード B-113 が、JRE が修正版になるまでこのオプションを守る。
+# [JA] CVE-2026-114938(Base64 デコーダーのメモリ破損)の回避 — 修正版(17.0.21.1)の Temurin イメージが出るまで内蔵関数を切る。
+#      外部入力を java.util.Base64 でデコードする経路がある(PortOne の Webhook 署名 · パスキー · 2FA 待ちトークン)。
+# [JA] CVE-2026-114938(Base64 デコーダーのメモリ破損)の回避 — 修正版(17.0.21.1)の Temurin イメージが出るまで内蔵関数を切る。
+#      外部入力を java.util.Base64 でデコードする経路がある(PortOne の Webhook 署名 · パスキー · 2FA 待ちトークン)。
+# 🔴 -XX:InitialRAMPercentage = 최대 비율 — 첫 힙 = 최대 힙. 🐛 2026-11-28 실습(docs/92 §5-3-2): 새로 뜬 gateway(Serial · 첫 힙 12M)가
+#    계단 200 의 행사 부하에서 힙을 98 → 181M 로 늘리며 Full GC 를 몇 초마다 — 503 2분(p99 2.3초 · 5xx 7%). 오래 떠 있던 파드는 힙이
+#    이미 커져 보이지 않았다 — 롤링 배포 · HPA 직후에 드러난다. 첫 힙을 최대로 두자 같은 부하에서 Full GC 0 · 정지 최대 61ms · CPU 87 → 72%.
+#    최대 힙 · 메모리 한도는 그대로라 OOM 위험은 같고, 다른 것은 기동 직후부터 힙이 커 보이는 것뿐. JAVA_OPTS 가 뒤라 서비스마다 뒤집을 수 있다.
+# [JA] 初期ヒープ = 最大ヒープ — 新しい gateway Pod(Serial · 初期 12M)がセール負荷でヒープを広げながら数秒ごとに Full GC して 503 だった。
+#      最大ヒープ · メモリ上限は同じなので OOM のリスクも同じ。
 # CONFIG_SERVER_URL 이 비어 있으면 config server import 자체를 생략한다.
 # 빈 값으로 넘기면 Spring 이 빈 URL 로 접속을 시도하다 기동에 실패한다.
-ENTRYPOINT ["sh","-c","java -XX:MaxRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -XX:ErrorFile=/var/log/jvm/hs_err_pid%p.log -XX:-CreateCoredumpOnCrash -XX:-UseBASE64Intrinsics ${JAVA_OPTS} -jar /app/app.jar --spring.profiles.active=${SPRING_PROFILES_ACTIVE} ${CONFIG_SERVER_URL:+--spring.config.import=optional:configserver:${CONFIG_SERVER_URL}}"]
+ENTRYPOINT ["sh","-c","java -XX:MaxRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -XX:InitialRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -XX:ErrorFile=/var/log/jvm/hs_err_pid%p.log -XX:-CreateCoredumpOnCrash -XX:-UseBASE64Intrinsics ${JAVA_OPTS} -jar /app/app.jar --spring.profiles.active=${SPRING_PROFILES_ACTIVE} ${CONFIG_SERVER_URL:+--spring.config.import=optional:configserver:${CONFIG_SERVER_URL}}"]
 
 EXPOSE ${SERVICE_PORT}

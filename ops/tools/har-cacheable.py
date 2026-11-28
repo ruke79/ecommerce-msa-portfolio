@@ -11,9 +11,11 @@
 
 판정(응답 머리 그대로 — 운영의 실제 동작):
   · API 요청(첫 경로 조각이 `*-service` · `saga-projection`, 사이트와 같은 호스트)만 센다 — 모델의 요청은 게이트웨이로 가는 요청이다
-  · 앞단이 받을 수 있음 = 200 이고 Cache-Control 이 `public` · 앞단 수명 > 0 — 수명은 `s-maxage`, 없으면 `max-age`(Cloudflare 규칙은
+  · 앞단이 받을 수 있음 = 200 · 304(브라우저의 다시 묻기에 앞단이 답한 것)이고 Cache-Control 이 `public` · 앞단 수명 > 0 — 수명은 `s-maxage`, 없으면 `max-age`(Cloudflare 규칙은
     원본의 Cache-Control 을 따른다, docs/91 §2-9). catalog EdgeCacheHeaders 는 `max-age=0, s-maxage=30` — 브라우저는 매번, 앞단만 30초
   · 그 밖(no-store · POST · 4xx/5xx · 로그인 필요 경로)은 캐시 밖 — 원본으로 간다
+  · 오류(5xx)는 캐시 밖이지만 따로도 센다 — 손님 흐름의 모양이 아니라 그때의 원본 문제다(2026-11-28 첫 운영 HAR: 검색 503 두 건).
+    오류를 뺀 몫도 보인다 — 모델에 넣을 값은 보통 그쪽, 오류는 '(오류 5xx)' 경로로 따로 본다
   · 오래 열린 연결(SSE `text/event-stream` · SockJS/WebSocket)은 따로 센다 — 요청 수로는 하나지만 연결을 계속 쥔다(docs/91 후보 5)
   · 브라우저 캐시에서 나온 것(`_fromCache` · 0 바이트 304 없이 status 0)은 앞단에도 닿지 않았다 — 빼고 센다
   · 같은 호스트의 HTML · 정적 파일 · 이미지, 바깥 호스트(결제 · 지도 …)는 API 밖이라 따로 수만
@@ -49,7 +51,10 @@ def edge_ttl(cache_control):
 
 def edge_cacheable(status, cache_control):
     cc = (cache_control or '').lower()
-    return status == 200 and 'public' in cc and edge_ttl(cc) > 0 and 'no-store' not in cc and 'private' not in cc
+    # 304 도 앞단 몫 — 브라우저는 max-age=0 이라 매번 다시 묻고(If-None-Match), Cloudflare 가 앞단에서(HIT) 304 로 답한다.
+    # 🐛 2026-11-28 운영 HAR: 200 만 세어 HIT 304 가 '캐시 밖' 으로 — search · home · banners · 상품이 캐시 밖 목록에 올라 몫이 52% 로 부풀었다.
+    # [JA] 304 も前段の分 — ブラウザは max-age=0 なので毎回聞き直し(If-None-Match)、Cloudflare が前段で(HIT)304 を返す。2026-11-28 本番の HAR: 200 だけを数えて HIT 304 が「キャッシュ外」になり割合が 52% に膨らんだ。
+    return status in (200, 304) and 'public' in cc and edge_ttl(cc) > 0 and 'no-store' not in cc and 'private' not in cc
 
 
 def endpoint(path):
@@ -87,7 +92,7 @@ def classify(har, site_host=None):
     entries = (har.get('log') or {}).get('entries') or []
     hosts = Counter(urlsplit(e.get('request', {}).get('url', '')).hostname for e in entries)
     host = site_host or (max(((h, n) for h, n in hosts.items() if h), key=lambda x: x[1])[0] if hosts else None)
-    out = {'host': host, 'api': 0, 'cacheable': 0, 'uncacheable': 0, 'long_lived': 0, 'browser_cache': 0,
+    out = {'host': host, 'api': 0, 'cacheable': 0, 'uncacheable': 0, 'long_lived': 0, 'errors': 0, 'browser_cache': 0,
            'non_api_same_host': 0, 'other_hosts': 0, 'uncacheable_endpoints': Counter(), 'cacheable_classes': Counter(),
            'cf_status': Counter()}
     for e in entries:
@@ -118,7 +123,11 @@ def classify(har, site_host=None):
             out['cacheable_classes'][model_class(url.path, parse_qs(url.query))] += 1
         else:
             out['uncacheable'] += 1
-            out['uncacheable_endpoints'][f'{method} {endpoint(url.path)}'] += 1
+            if status >= 500:
+                out['errors'] += 1
+                out['uncacheable_endpoints'][f'{method} {endpoint(url.path)} (오류 {status})'] += 1
+            else:
+                out['uncacheable_endpoints'][f'{method} {endpoint(url.path)}'] += 1
     return out
 
 
@@ -153,11 +162,14 @@ def main(argv=None):
     print(f"{'흐름':<28} {'비중':>5} {'API':>5} {'앞단 가능':>8} {'캐시 밖':>7} {'오래 열림':>8} {'몫':>7}   (브라우저 캐시 · 같은 호스트 API 밖 · 바깥 호스트)")
     total_w = sum(w for _, w, _ in rows)
     share = 0.0
+    share_ok = 0.0   # 오류(5xx)를 표본에서 빼고 다시 센 몫 [JA] エラー(5xx)を標本から除いて数え直した割合
     endpoints = Counter()
     classes = Counter()
     for path, w, c in rows:
         s = c['uncacheable'] / c['api']
         share += s * w / total_w
+        ok_api = c['api'] - c['errors']
+        share_ok += ((c['uncacheable'] - c['errors']) / ok_api if ok_api else 0.0) * w / total_w
         for k, v in c['uncacheable_endpoints'].items():
             endpoints[k] += v * w / c['api']
         for k, v in c['cacheable_classes'].items():
@@ -167,6 +179,10 @@ def main(argv=None):
               f"   ({c['browser_cache']} · {c['non_api_same_host']} · {c['other_hosts']})")
     print()
     print(f'캐시 밖 요청 몫(비중 평균): {share * 100:.1f}%  →  python3 ops/tools/edge-cache-model.py --uncacheable {share:.3f}')
+    errors = sum(c['errors'] for _, _, c in rows)
+    if errors:
+        print(f'⚠️ 오류 응답(5xx) {errors}건이 섞였다 — 그것을 뺀 몫: {share_ok * 100:.1f}%(--uncacheable {share_ok:.3f}).'
+              " 오류는 손님 흐름의 모양이 아니라 그때의 원본 문제다 — 아래 '(오류 …)' 경로를 따로 본다")
     if any(c['cf_status'].get('none', 0) == c['api'] for _, _, c in rows):
         print('⚠️ cf-cache-status 가 하나도 없는 HAR 이 있다 — Cloudflare 를 지나지 않는 주소(실습 · port-forward)를 기록했나')
     print()
@@ -181,9 +197,10 @@ def main(argv=None):
             print(f'  {v / norm * 100:5.1f}%  {k}')
     if a.json:
         with open(a.json, 'w', encoding='utf-8') as f:
-            json.dump({'uncacheable': round(share, 4),
+            json.dump({'uncacheable': round(share, 4), 'uncacheable_without_errors': round(share_ok, 4),
                        'flows': [{'file': p.rsplit('/', 1)[-1], 'weight': w, 'api': c['api'], 'cacheable': c['cacheable'],
-                                  'uncacheable': c['uncacheable'], 'long_lived': c['long_lived']} for p, w, c in rows],
+                                  'uncacheable': c['uncacheable'], 'long_lived': c['long_lived'],
+                                  'errors': c['errors']} for p, w, c in rows],
                        'uncacheable_endpoints': {k: round(v / norm, 4) for k, v in endpoints.most_common()},
                        'cacheable_classes': {k: round(v / norm, 4) for k, v in classes.most_common()}},
                       f, ensure_ascii=False, indent=2)

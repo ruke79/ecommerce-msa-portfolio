@@ -83,7 +83,16 @@ public class SearchController {
         // 엔진은 캐시(@Cacheable) 밖에서 정한다 — 여기서 평가해야 이 요청의 서버 스팬에 변형이 남고(docs/74),
         // 캐시가 맞아도 매 요청 기록된다. [JA] エンジンはキャッシュの外で決める — ここで評価すればこのリクエストの
         // サーバースパンに変形が残り、キャッシュヒットでも毎回記録される。
-        SearchResultDto dto = searchService.searchProducts(params, searchEngineSelector.select(params));
+        SearchResultDto dto;
+        try {
+            dto = searchService.searchProducts(params, searchEngineSelector.select(params));
+        } catch (com.project.catalog_service.service.SearchService.ShortTermTimeout e) {
+            // 짧은 이름 검색어(1 ~ 2 글자)가 짧은 상한(기본 1초)을 넘었다 — 503 대신 200 · 빈 결과 · searchTimedOut, 화면은 '더 길게'.
+            // 🐛 2026-11-28 운영 HAR: 일본어 두 글자 검색이 5초 뒤 503 두 번(SearchBulkhead.runShortTerm).
+            // [JA] 短い名前検索語が短い上限を超えた — 503 ではなく 200 · 空 · searchTimedOut、画面は「もっと長く」。
+            log.info("짧은 이름 검색어 시간 초과 — 빈 결과로 답한다");
+            dto = searchService.shortTermTimedOut(params);
+        }
         dto = filterFacets.attach(dto, params);
 
         return new ResponseEntity<>(withStock(dto), HttpStatus.OK);
@@ -102,6 +111,10 @@ public class SearchController {
      * <p>[JA] 2026-10-20 実習(商品 1,000 万、docs/83 §2.8): 上限がなく、フィルター検索一つが 75 〜 195 秒間接続を握った。ゲートウェイは 10 秒で
      * 諦めるが catalog のスレッドと接続は照会が終わるまで縛られ、Pod ごとに 5 本しかないプールが埋まると home · banners まで 5 秒待ちの末 5xx だった
      * (フィルター検索の測定失敗 95.04%)。今は高い検索だけが失敗し、残りは生きる。
+     *
+     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
+     *
+     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      *
      * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      */

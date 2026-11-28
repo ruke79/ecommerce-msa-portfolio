@@ -13,14 +13,18 @@
 //   · CF-Connecting-IP 를 싣지 않는다(Cloudflare 가 실제 IP 로 덮는다) · Accept 는 JSON(catalog 는 */* 에 CBOR — 캐시 밖)
 //   · 탐침 쿼리(probe=)를 싣지 않는다 — 그것은 늘 캐시를 지나친다(EdgeCacheHeaders)
 // 한계: 노트북 한 대는 Cloudflare 데이터센터 한 곳만 본다 — 실제 손님은 여러 곳으로 흩어져 저마다 빗나간다. 모델의 --pops 로 본다.
+// 여러 대(AWS 리전마다 — ops/66-aws-edge-fleet.sh, docs/91 §2-9-3): EDGE_FLEET_INSTANCES · EDGE_FLEET_POPS · EDGE_ORIGIN_BUDGET 를 주면
+//   비중 기본값이 FLEET_MIX(주소 수가 정해진 종류만), setup 이 '원본에 닿는 요청의 위쪽 끝' 을 예산(기본 40 · 최대 80/초)과 견줘 넘으면
+//   시작하지 않는다(fleetProblems). EDGE_START_AT(유닉스 초)까지 기다려 모든 대가 같은 순간에 계단을 오른다. 요약에 응답한 데이터센터
+//   (cf-ray 끝 — setup 의 요청들)를 적는다 → ops/tools/edge-fleet-merge.py 가 데이터센터별로 합친다.
 // [JA] 到着率は上限 50(最大 100)、本番バックアップ時間帯は拒否、403 · 429 · 5xx が溜まれば自ら止まる。データセンター 1 か所しか見えない限界はモデルの --pops で扱う。
 import http from 'k6/http';
-import { fail } from 'k6';
+import { fail, sleep } from 'k6';
 import exec from 'k6/execution';
 import { Counter } from 'k6/metrics';
 import {
   DEFAULT_MAX_RATE, DEFAULT_MIX, CLASSES, CACHE_STATUSES, parseRates, parseMix, seconds, planProblems,
-  pickClass, zipfCdf, zipfIndex, cacheStatus, servedFromEdge,
+  pickClass, zipfCdf, zipfIndex, cacheStatus, servedFromEdge, FLEET_MIX, fleetProblems, colo,
 } from './edge-plan.js';
 
 const GATEWAY = (__ENV.GATEWAY || 'https://www.ysyproject.com').replace(/\/+$/, '');
@@ -30,7 +34,10 @@ const HOLD_SEC = seconds(HOLD);
 // 도착률마다 앞 WARM 은 세지 않는다 — 캐시가 비어 있는 첫 순간을 빼고 안정된 적중률만
 // [JA] 到着率ごとに先頭の WARM は数えない — キャッシュが空の最初の瞬間を除き、安定したヒット率だけ
 const WARM_SEC = seconds(__ENV.WARM || '1m');
-const MIX_TEXT = __ENV.MIX || DEFAULT_MIX;
+const FLEET = Number(__ENV.EDGE_FLEET_INSTANCES || 1) > 1;
+const MIX_TEXT = __ENV.MIX || (FLEET ? FLEET_MIX : DEFAULT_MIX);
+const START_AT = Number(__ENV.EDGE_START_AT || 0);  // 여러 대가 같은 순간에 — 유닉스 초(0 이면 곧바로) [JA] 複数台が同じ瞬間に — Unix 秒(0 ならすぐ)
+const SUMMARY_FILE = __ENV.EDGE_SUMMARY || 'edge-cache-summary.json';
 const HOT = Number(__ENV.HOT || 200);          // 인기 상품 수(Zipf 의 K) — 홈 · 카테고리 첫 쪽에서 모은다 [JA] 人気商品の数(Zipf の K) — ホーム · カテゴリーの最初のページから集める
 const ZIPF = Number(__ENV.ZIPF || 1.0);        // 인기 쏠림 — 클수록 소수 상품에 몰린다 [JA] 人気の偏り — 大きいほど少数の商品に集まる
 const DEEP_PAGES = Number(__ENV.DEEP_PAGES || 50); // 검색 깊은 쪽 3 ~ DEEP_PAGES(모델의 --deep-pages) [JA] 検索の深いページ 3 〜 DEEP_PAGES(モデルの --deep-pages)
@@ -92,7 +99,7 @@ export const options = {
   scenarios: scenarioList(),
   thresholds: thresholdList(),
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
-  setupTimeout: '120s',
+  setupTimeout: '360s',   // 여러 대는 EDGE_START_AT 까지 setup 에서 기다린다(최대 300초) [JA] 複数台は EDGE_START_AT まで setup で待つ(最大 300 秒)
 };
 
 function getJson(path, name) {
@@ -107,7 +114,16 @@ function getJson(path, name) {
 }
 
 export function setup() {
+  if (START_AT && (START_AT * 1000 - Date.now() > 300 * 1000)) {
+    fail(`EDGE_START_AT 이 300초보다 뒤다(${START_AT}) — ops/66 이 지금 + 90초로 준다`);
+  }
+  const colos = {};
+  const seenColo = (res) => {
+    const c = colo(res.headers['Cf-Ray'] || res.headers['cf-ray']);
+    colos[c] = (colos[c] || 0) + 1;
+  };
   const home = getJson('/catalog-service/api/content/home', 'setup');
+  seenColo(home.res);
   const type = String(home.res.headers['Content-Type'] || '');
   if (home.res.status !== 200 || !type.includes('application/json')) {
     fail(`홈이 ${home.res.status} ${type || '(형식 없음)'} — 403 이면 Cloudflare 봇 차단, 429 면 유입 제한(잠시 뒤 다시)`);
@@ -116,6 +132,7 @@ export function setup() {
     console.warn(`cf-cache-status 머리가 없다 — ${GATEWAY} 가 Cloudflare 를 지나지 않는 주소인가(모든 요청이 none 으로 센다)`);
   }
   const cats = getJson('/catalog-service/api/category/categories', 'setup');
+  seenColo(cats.res);
   const categories = Array.isArray(cats.body) ? cats.body.map((c) => String(c.id)).filter(Boolean) : [];
   if (!categories.length) {
     fail(`카테고리 목록이 비었다(${cats.res.status})`);
@@ -138,6 +155,7 @@ export function setup() {
       break;
     }
     const page = getJson(`/catalog-service/api/search?category=${encodeURIComponent(c)}&page=1&pageSize=10&includeFilters=true`, 'setup');
+    seenColo(page.res);
     ((page.body && page.body.product && page.body.product.content) || []).forEach(add);
   }
   const mix = Object.assign({}, MIX);
@@ -157,9 +175,20 @@ export function setup() {
   if (!hot.length) {
     mix.product_hot = 0;
   }
+  const problems = fleetProblems(RATES, mix, __ENV,
+    { categories: categories.length, hot: hot.length, deepPages: DEEP_PAGES }, Number(TTL));
+  if (problems.length) {
+    fail(`여러 대 계획 거절:\n  - ${problems.join('\n  - ')}`);
+  }
+  if (START_AT) {
+    const wait = START_AT * 1000 - Date.now();
+    if (wait > 0) {
+      sleep(wait / 1000);
+    }
+  }
   console.log(`edge-cache: ${GATEWAY} · 도착률 ${RATES.join(' → ')} × ${HOLD}(앞 ${WARM_SEC}초 제외) · 카테고리 ${categories.length}`
     + ` · 인기 상품 ${hot.length}(Zipf ${ZIPF}) · 긴 꼬리 ${PRODUCTS} · 비중 ${JSON.stringify(mix)}`);
-  return { categories, hot, cdf: zipfCdf(Math.max(1, hot.length), ZIPF), mix };
+  return { categories, hot, cdf: zipfCdf(Math.max(1, hot.length), ZIPF), mix, colos };
 }
 
 function pathFor(cls, data) {
@@ -240,6 +269,13 @@ export function handleSummary(data) {
     zipf: ZIPF,
     deepPages: DEEP_PAGES,
     products: PRODUCTS,
+    rates: RATES,
+    // 여러 대(ops/66) — 데이터센터별로 합칠 때 쓴다. 한 대면 instance · region 이 비고 fleetInstances 1
+    // [JA] 複数台 — データセンター別に合わせるときに使う。一台なら instance · region が空で fleetInstances 1
+    instance: __ENV.EDGE_INSTANCE || '',
+    region: __ENV.EDGE_REGION || '',
+    fleetInstances: Number(__ENV.EDGE_FLEET_INSTANCES || 1),
+    colos: setupData.colos || {},
     counts,
   };
   const lines = ['도착률  종류          요청   앞단에서   적중률'];
@@ -253,7 +289,8 @@ export function handleSummary(data) {
     }
   }
   return {
-    'edge-cache-summary.json': JSON.stringify(out, null, 2),
-    stdout: `${lines.join('\n')}\n\n다음: python3 ops/tools/edge-cache-model.py --measured edge-cache-summary.json\n`,
+    [SUMMARY_FILE]: JSON.stringify(out, null, 2),
+    stdout: `${lines.join('\n')}\n\n다음: python3 ops/tools/edge-cache-model.py --measured ${SUMMARY_FILE}`
+      + `${out.fleetInstances > 1 ? ' (여러 대는 ops/tools/edge-fleet-merge.py 로 먼저 합친다)' : ''}\n`,
   };
 }

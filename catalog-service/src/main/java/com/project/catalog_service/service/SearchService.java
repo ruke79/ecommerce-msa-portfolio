@@ -136,6 +136,12 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -315,6 +321,12 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
     static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -432,7 +444,72 @@ public class SearchService {
         // [JA] ES(リモート HTTP)は隔壁の席 · トランザクション(DB 接続)を得る前に呼ぶ — 以前は席と接続を握ったまま ES を待ち、
         //      名前検索を混ぜると最初の段から他の検索 · ホームまで 5xx だった。
         List<Long> esIds = hasSearchTerm(params) ? searchIdsViaEs(params.getSearch(), engine) : null;
+        if (esIds == null && hasSearchTerm(params) && shortNameTerm(params.getSearch())) {
+            // 짧은 검색어의 LIKE 는 trigram 인덱스를 못 써 상품을 끝까지 훑는다 — 짧은 시간 상한, 넘으면 503 대신 '더 길게'(컨트롤러).
+            // 예외는 캐시되지 않는다(@Cacheable sync) — 빈 결과가 60분 남지 않는다.
+            // [JA] 短い検索語は trigram 索引が使えず全件を走査する — 短い時間上限、超えたら 503 ではなく「もっと長く」(コントローラー)。
+            try {
+                return searchBulkhead.runShortTerm(hasSkuFilter(params), () -> search(params, null));
+            } catch (RuntimeException e) {
+                if (com.project.catalog_service.controller.SearchController.isQueryTimeout(e)) {
+                    throw new ShortTermTimeout(e);
+                }
+                throw e;
+            }
+        }
         return searchBulkhead.run(hasSkuFilter(params), () -> search(params, esIds));
+    }
+
+    /** 짧은 이름 검색어가 짧은 시간 상한을 넘었다 — SearchController 가 200 · 빈 결과 · {@code searchTimedOut} 으로 답한다. [JA] 短い名前検索語が短い時間上限を超えた — SearchController が 200 · 空の結果 · {@code searchTimedOut} で答える。 */
+    public static class ShortTermTimeout extends RuntimeException {
+        public ShortTermTimeout(Throwable cause) {
+            super("short name search timed out", cause, false, false);
+        }
+    }
+
+    /**
+     * 이름 검색어가 trigram 인덱스를 쓰지 못하는가 — 비교와 같은 정규화(NFKC + 소문자, {@code product.search_key}) 뒤 글자 · 숫자가
+     * 세 개 이상 이어진 곳이 하나도 없으면 그렇다. pg_trgm 은 LIKE 의 {@code %…%} 에서 세 글자 묶음만 꺼내므로 {@code 財布} · {@code ab} ·
+     * {@code a b c} 는 인덱스가 아무것도 거르지 못한다(2026-11-28 실습 1,000만: {@code 財布} 30초 넘음, {@code シャツ} 1.7ms).
+     * [JA] 名前検索語が trigram 索引を使えないか — 正規化(NFKC + 小文字)の後、文字 · 数字が三つ以上続く所が一つもなければそう。
+     */
+    public static boolean shortNameTerm(String term) {
+        if (term == null) {
+            return false;
+        }
+        String key = java.text.Normalizer.normalize(term, java.text.Normalizer.Form.NFKC).toLowerCase(java.util.Locale.ROOT).trim();
+        if (key.isEmpty()) {
+            return false;
+        }
+        int run = 0;
+        for (int i = 0; i < key.length(); ) {
+            int cp = key.codePointAt(i);
+            run = Character.isLetterOrDigit(cp) ? run + 1 : 0;
+            if (run >= 3) {
+                return false;
+            }
+            i += Character.charCount(cp);
+        }
+        return true;
+    }
+
+    /**
+     * 짧은 이름 검색어가 시간 상한을 넘었을 때의 답 — 상품 없음 · {@code searchTimedOut=true}, 첫 쪽이면 옆 메뉴의 카테고리는 그대로(화면이
+     * 첫 쪽의 것으로 그린다). 캐시하지 않는다. [JA] 短い名前検索語が上限を超えたときの答え — 商品なし · searchTimedOut、キャッシュしない。
+     */
+    @Transactional(readOnly = true)
+    public SearchResultDto shortTermTimedOut(SearchParamsRequest params) {
+        int safePage = Math.max(1, params.getPage()) - 1;
+        int safeSize = params.getPageSize() <= 0 ? DEFAULT_PAGE_SIZE : Math.min(params.getPageSize(), MAX_PAGE_SIZE);
+        boolean menus = params.isIncludeFilters();
+        return SearchResultDto.builder()
+                .product(new PageImpl<>(List.of(), createPageRequest(safePage, safeSize), 0))
+                .totalProducts(0)
+                .searchTimedOut(true)
+                .categories(menus ? categoryRepository.findAll().stream().map(CategoryMapper::toDto).collect(Collectors.toList()) : List.of())
+                .subCategories(menus ? subCategoryRepository.findAll().stream().map(SubcategoryMapper::toDto).collect(Collectors.toList()) : List.of())
+                .colors(List.of()).sizes(List.of()).details(List.of()).brandsDB(List.of())
+                .build();
     }
 
     private static boolean hasSearchTerm(SearchParamsRequest params) {

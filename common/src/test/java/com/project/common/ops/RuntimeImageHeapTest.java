@@ -29,6 +29,10 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>[JA] バックエンドのランタイムイメージ(ops/Dockerfile.runtime)は最大ヒープをコンテナ上限の 50% で起動する — 実際に {@code sh -c} で展開して確かめる。
  * 🐛 2026-10-19 データ規模計測(商品 100 万、docs/83 §5): ヒープ設定がなく JVM 既定の 25% — catalog(1Gi)は 256MB で
  * {@code OutOfMemoryError: Java heap space} を出して再起動を繰り返した(計測失敗 99%)。
+ *
+ * <p>[JA] バックエンドのランタイムイメージは最大ヒープをコンテナ上限の 50% で起動する — 実際に sh -c で展開して確かめる。
+ *
+ * <p>[JA] バックエンドのランタイムイメージは最大ヒープをコンテナ上限の 50% で起動する — 実際に sh -c で展開して確かめる。
  */
 @DisplayName("런타임 이미지 — 최대 힙은 한도의 50% (JVM 기본 25% 아님)")
 class RuntimeImageHeapTest {
@@ -81,7 +85,7 @@ class RuntimeImageHeapTest {
     @DisplayName("🔴 기본은 -XX:MaxRAMPercentage=50 이 java 에 넘어간다 · JAVA_OPTS 는 그 뒤(이긴다) · 서비스마다 JVM_MAX_RAM_PERCENTAGE")
     void entrypointPassesHeapPercentage() throws Exception {
         List<String> def = javaArgs(Map.of());
-        assertThat(def).as("이미지 기본값").startsWith("-XX:MaxRAMPercentage=50",
+        assertThat(def).as("이미지 기본값").startsWith("-XX:MaxRAMPercentage=50", "-XX:InitialRAMPercentage=50",
                 "-XX:ErrorFile=/var/log/jvm/hs_err_pid%p.log", "-XX:-CreateCoredumpOnCrash",
                 "-XX:-UseBASE64Intrinsics",   // CVE-2026-114938 우회 — JRE 가 수정판이 되면 빠질 수 있다(B-113) ／ [JA] CVE-2026-114938 の回避 — JRE が修正版になれば外せる(B-113)
                 "-jar", "/app/app.jar");
@@ -90,7 +94,28 @@ class RuntimeImageHeapTest {
         assertThat(withOpts.indexOf("-Xmx700m")).as("JAVA_OPTS 가 뒤 — 같은 옵션이면 뒤가 이긴다")
                 .isGreaterThan(withOpts.indexOf("-XX:MaxRAMPercentage=50"));
 
-        assertThat(javaArgs(Map.of("JVM_MAX_RAM_PERCENTAGE", "60"))).contains("-XX:MaxRAMPercentage=60");
+        assertThat(javaArgs(Map.of("JVM_MAX_RAM_PERCENTAGE", "60"))).contains("-XX:MaxRAMPercentage=60", "-XX:InitialRAMPercentage=60");
+    }
+
+    @Test
+    @DisplayName("🔴 첫 힙 = 최대 힙 — 768Mi 컨테이너를 흉내 낸 실제 JVM 의 InitialHeapSize = MaxHeapSize(384M)")
+    void initialHeapEqualsMaxHeap() throws Exception {
+        // 🐛 2026-11-28 실습(docs/92 §5-3-2): 새 gateway(Serial · 첫 힙 12M)가 행사 부하에서 힙을 늘리며 Full GC 를 몇 초마다 — 503 2분.
+        //    MaxRAM 으로 컨테이너 한도를 흉내 낸다(cgroup 없이도 JVM 이 같은 계산을 한다).
+        // [JA] 2026-11-28 実習(docs/92 §5-3-2): 新しい gateway(Serial · 最初のヒープ 12M)がイベントの負荷でヒープを増やしながら数秒ごとに Full GC — 503 が 2 分。MaxRAM でコンテナの上限を真似る(cgroup なしでも JVM は同じ計算をする)。
+        List<String> heapArgs = javaArgs(Map.of()).stream().filter(a -> a.contains("RAMPercentage")).toList();
+        Path java = Paths.get(System.getProperty("java.home"), "bin", "java");
+        List<String> cmd = new ArrayList<>(List.of(java.toString(), "-XX:MaxRAM=805306368", "-XX:+UseSerialGC"));
+        cmd.addAll(heapArgs);
+        cmd.addAll(List.of("-XX:+PrintFlagsFinal", "-version"));
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(p.waitFor(60, TimeUnit.SECONDS) && p.exitValue() == 0).as(out).isTrue();
+        Matcher init = Pattern.compile("InitialHeapSize\\s+=\\s+(\\d+)").matcher(out);
+        Matcher max = Pattern.compile("MaxHeapSize\\s+=\\s+(\\d+)").matcher(out);
+        assertThat(init.find() && max.find()).as(out).isTrue();
+        assertThat(Long.parseLong(init.group(1))).as("첫 힙").isEqualTo(Long.parseLong(max.group(1)));
+        assertThat(Long.parseLong(max.group(1))).as("최대 힙 = 768Mi × 50%").isEqualTo(402653184L);
     }
 
     @Test

@@ -28,6 +28,10 @@
 //      SPREAD=1 は検索の組み合わせを広げてキャッシュ外を測る(FILTER_SEARCH で価格帯 · 色 · サイズのフィルター検索も)。
 // [JA] データ規模モード — ops/44 で入れた範囲全体から選ぶ(詳細はランダムな id、一覧は深いページ、名前検索を一定割合)。
 //      SPREAD=1 は検索の組み合わせを広げてキャッシュ外を測る(FILTER_SEARCH で価格帯 · 色 · サイズのフィルター検索も)。
+// [JA] データ規模モード — ops/44 で入れた範囲全体から選ぶ(詳細はランダムな id、一覧は深いページ、名前検索を一定割合)。
+//      SPREAD=1 は検索の組み合わせを広げてキャッシュ外を測る(FILTER_SEARCH で価格帯 · 色 · サイズのフィルター検索も)。
+// [JA] データ規模モード — ops/44 で入れた範囲全体から選ぶ(詳細はランダムな id、一覧は深いページ、名前検索を一定割合)。
+//      SPREAD=1 は検索の組み合わせを広げてキャッシュ外を測る(FILTER_SEARCH で価格帯 · 色 · サイズのフィルター検索も)。
 import { sleep, fail } from 'k6';
 import { get, getWhenReachable, ok, json, homeOrFail, limitsRaisedOrFail, errorThresholds, purchasable, categories, pick, rate, stages } from './lib.js';
 import { deepSearchPath, nameSearchPath, filterSearchPath } from './spread.js';
@@ -190,7 +194,10 @@ export function browse(data) {
         ok(get(filterSearchPath(category, facets), { tags: { name: 'filter_search' } }), 'filter_search');
       }
     } else {
-      ok(get(`/catalog-service/api/search?category=${encodeURIComponent(category)}&page=2&pageSize=10`,
+      // 화면(browse.jsx)처럼 2쪽은 메뉴를 받지 않는다 — 🐛 2026-11-28 전에는 빠져 서버 기본값(true)으로 2쪽도 메뉴를 붙였다(Redis GET 넷 더 ·
+      //    1.5초까지 기다릴 수 있음). 그 전 browse 천장(docs/83 · docs/91 §4-1-1 · docs/92 X-2 · X-15)은 이 요청이 화면보다 무거웠다
+      // [JA] 画面(browse.jsx)のように 2 ページ目はメニューを受けない — 2026-11-28 より前は抜けていてサーバー既定(true)で 2 ページ目にもメニューが付いた。それ以前の browse の天井はこの要求が画面より重かった。
+      ok(get(`/catalog-service/api/search?category=${encodeURIComponent(category)}&page=2&pageSize=10&includeFilters=false`,
         { tags: { name: 'search' } }), 'search');
     }
     sleep(Math.random() * 0.5);

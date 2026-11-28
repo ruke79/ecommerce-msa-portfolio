@@ -15,11 +15,8 @@ export function between(lo, hi, rnd = Math.random) {
 }
 
 /**
- * 카테고리 목록의 깊은 쪽 — 2 ~ deepPages. 주소는 예전 회차와 같다(includeFilters 를 싣지 않아 서버 기본 true — 화면은 2쪽부터
- * false 다). 바꾸면 지난 기록(docs/83 §5)과 견줄 수 없어 그대로 둔다.
- *
- * <p>[JA] カテゴリ一覧の深い側 — 2 〜 deepPages。アドレスは以前の回と同じ(includeFilters を載せないのでサーバー既定の true — 画面は 2 ページ目から
- * false だ)。変えると過去の記録(docs/83 §5)と比べられないのでそのままにする。
+ * 카테고리 목록의 깊은 쪽 — 2 ~ deepPages. 화면처럼 includeFilters=false(아래 줄 — 2026-10-21 부터).
+ * [JA] カテゴリー一覧の深いページ — 2 〜 deepPages。画面のように includeFilters=false(下の行 — 2026-10-21 から)。
  */
 export function deepSearchPath(category, deepPages, rnd = Math.random) {
   const page = between(2, Math.max(2, deepPages), rnd);

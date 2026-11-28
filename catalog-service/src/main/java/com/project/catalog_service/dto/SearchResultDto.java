@@ -45,6 +45,12 @@ public class SearchResultDto {
 
     private int totalProducts;
 
+    /**
+     * 짧은 이름 검색어(1 ~ 2 글자 — trigram 인덱스를 못 쓴다)가 시간 상한을 넘겨 다 찾지 못했다 — 화면은 '더 길게' 안내(2026-11-28, 예전에는 503).
+     * [JA] 短い名前検索語が時間上限を超えて探し切れなかった — 画面は「もっと長く」と案内。
+     */
+    private boolean searchTimedOut;
+
 
     
 

@@ -67,6 +67,16 @@ import lombok.extern.slf4j.Slf4j;
  * <b>新しい接続で</b>送るだけなので、元の接続が死んでいると(ノード再起動 · 消えた相手 — RST が来ない)答えが返らず読み取りは起きない。
  * その後 DB を使う検索はすべて 0.2 秒後に 503 だった(失敗 4.64% — 5xx 28 万件のうち検索三つが 27.9 万)、プール(5)にも二つしか残らなかった。
  * ソケット上限ならその接続は捨てられ(SQLSTATE 08006 — Hikari がプールから外す)、席は戻る。
+ *
+ * <p>[JA] 検索の DB 作業の隔壁 — ポッド内で同時に DB を使う検索数に上限を置き、席を得てからトランザクション(接続)を開く。席を待てなければ
+ * 接続に触れずに 503。1,000 万商品のフィルター検索が接続を 1〜4 秒ずつ握ってプール全体が埋まり、home・商品まで 5xx だった。
+ *      その接続のソケット読み取りにも上限を置く — 時間上限の取り消しは別接続で送るだけなので、元の接続が死んでいると読み取りが永遠に
+ *      起きず、席が戻らなかった(8 時間実習で全ポッドの席 3/3 が数時間ふさがった)。
+ *
+ * <p>[JA] 検索の DB 作業の隔壁 — ポッド内で同時に DB を使う検索数に上限を置き、席を得てからトランザクション(接続)を開く。席を待てなければ
+ * 接続に触れずに 503。1,000 万商品のフィルター検索が接続を 1〜4 秒ずつ握ってプール全体が埋まり、home・商品まで 5xx だった。
+ *      その接続のソケット読み取りにも上限を置く — 時間上限の取り消しは別接続で送るだけなので、元の接続が死んでいると読み取りが永遠に
+ *      起きず、席が戻らなかった(8 時間実習で全ポッドの席 3/3 が数時間ふさがった)。
  */
 @Slf4j
 @Component
@@ -88,6 +98,8 @@ public class SearchBulkhead {
     }
 
     private final TransactionOperations transaction;
+    /** 짧은 이름 검색어(trigram 인덱스를 못 쓰는 1 ~ 2 글자) 몫 — 시간 상한이 짧다({@link #runShortTerm}). [JA] 短い名前検索語(trigram インデックスが使えない 1 〜 2 文字)の分 — 時間上限が短い({@link #runShortTerm})。 */
+    private final TransactionOperations shortTermTransaction;
     private final Semaphore all;
     private final Semaphore filtered;
     private final long waitNanos;
@@ -101,12 +113,21 @@ public class SearchBulkhead {
             @Value("${catalog.search.bulkhead.max-concurrent-filtered:2}") int maxFiltered,
             @Value("${catalog.search.bulkhead.wait:200ms}") Duration wait,
             @Value("${catalog.search.network-timeout-grace:5s}") Duration networkGrace,
+            @Value("${catalog.search.short-term-timeout-seconds:1}") int shortTermTimeoutSeconds,
             MeterRegistry registry) {
-        this(readOnly(transactionManager, timeoutSeconds, networkGrace), maxConcurrent, maxFiltered, wait, registry);
+        this(readOnly(transactionManager, timeoutSeconds, networkGrace),
+                readOnly(transactionManager, Math.max(1, Math.min(shortTermTimeoutSeconds, timeoutSeconds)), networkGrace),
+                maxConcurrent, maxFiltered, wait, registry);
     }
 
     SearchBulkhead(TransactionOperations transaction, int maxConcurrent, int maxFiltered, Duration wait, MeterRegistry registry) {
+        this(transaction, transaction, maxConcurrent, maxFiltered, wait, registry);
+    }
+
+    SearchBulkhead(TransactionOperations transaction, TransactionOperations shortTermTransaction, int maxConcurrent, int maxFiltered,
+            Duration wait, MeterRegistry registry) {
         this.transaction = transaction;
+        this.shortTermTransaction = shortTermTransaction;
         this.all = new Semaphore(Math.max(1, maxConcurrent), true);
         this.filtered = new Semaphore(Math.max(1, Math.min(maxFiltered, maxConcurrent)), true);
         this.waitNanos = Math.max(0, wait.toNanos());
@@ -177,6 +198,22 @@ public class SearchBulkhead {
      * Busy: 待ち時間の上限内に枠を得られなかった — コネクションを取る前である。
      */
     public <T> T run(boolean filteredSearch, Supplier<T> search) {
+        return run(transaction, filteredSearch, search);
+    }
+
+    /**
+     * {@link #run} 과 같은 자리 · 같은 격벽이되 시간 상한이 짧다({@code catalog.search.short-term-timeout-seconds}, 기본 1초) — 짧은 이름
+     * 검색어(SearchService.shortNameTerm)는 trigram 인덱스가 거르지 못해 상품을 끝까지 훑는다.
+     *
+     * <p>🐛 2026-11-28 운영 HAR: 일본어 두 글자 이름 검색이 5초 상한에 걸려 503 두 번(5.05초) — 실습 1,000만에서 `財布` 는 30초를 넘겼고
+     * `シャツ`(세 글자)는 인덱스로 1.7ms. 5초 동안 검색 격벽 자리(파드마다 3)와 커넥션을 쥐어 다른 검색까지 막을 수 있었다.
+     * [JA] 短い名前検索語(trigram 索引が使えない 1 〜 2 文字)は時間上限を短く — 2026-11-28 本番で日本語二文字が 5 秒で 503 だった。
+     */
+    public <T> T runShortTerm(boolean filteredSearch, Supplier<T> search) {
+        return run(shortTermTransaction, filteredSearch, search);
+    }
+
+    private <T> T run(TransactionOperations tx, boolean filteredSearch, Supplier<T> search) {
         long deadline = System.nanoTime() + waitNanos;
         if (filteredSearch && !acquire(filtered, deadline)) {
             throw busy(rejectedFiltered, "filtered");
@@ -186,7 +223,7 @@ public class SearchBulkhead {
                 throw busy(rejectedAll, "all");
             }
             try {
-                return transaction.execute(status -> search.get());
+                return tx.execute(status -> search.get());
             } finally {
                 all.release();
             }

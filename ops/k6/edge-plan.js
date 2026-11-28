@@ -148,3 +148,112 @@ export function cacheStatus(header) {
 export function servedFromEdge(status) {
   return SERVED_FROM_EDGE.has(status);
 }
+
+// ─── 여러 대(AWS 리전마다 부하기, ops/66 — docs/91 §2-9-3) ───────────────────────────────────────────────
+// [JA] 複数台(AWS リージョンごとの負荷生成機)。一台ごとの上限は上と同じ 100、全体の原本到着を予算で抑える。
+//
+// 한 대의 도착률 상한(HARD_MAX_RATE 100)은 그대로 두고, 전체를 '원본에 닿는 요청/초' 의 위쪽 끝으로 막는다. 캐시되는 종류는
+// 데이터센터마다 주소 수 ÷ TTL 이 빗나감의 위쪽 끝이라(30초 동안 주소 하나에 빗나감 하나) 도착률을 올려도 원본은 늘지 않는다.
+// 긴 꼬리(product_tail)는 거의 다 빗나가 도착률만큼 원본에 간다 — 그래서 여러 대에서는 그 몫이 원본 예산을 바로 먹는다.
+
+/**
+ * 여러 대의 기본 비중 — 주소 수가 정해진 종류만(긴 꼬리 · 깊은 쪽 빼기): 도착률을 올려도 원본은 데이터센터마다 (주소 수 ÷ TTL) 를
+ * 넘지 않는다. 긴 꼬리 · 깊은 쪽의 적중률은 한 대 측정(§2-9-1)이 이미 쟀다 — 도착률에 거의 비례해 빗나간다.
+ * [JA] 複数台の既定の比重 — アドレス数が決まった種類だけ(ロングテール · 深いページを除く): 到着率を上げても原本はデータセンターごとに (アドレス数 ÷ TTL) を超えない。ロングテール · 深いページのヒット率は一台の測定(§2-9-1)で測った。
+ */
+export const FLEET_MIX = 'home:20,banners:10,categories:5,search:15,search2:10,product_hot:20';
+
+/** 여러 대 전체 도착률의 상한 — 운영 사이트에 보내는 것이라 계획 실수 하나로 큰 수가 나가지 않게. [JA] 複数台全体の到着率の上限 — 本番サイトに送るので計画のミス一つで大きな数が出ないように。 */
+export const FLEET_HARD_MAX_TOTAL = 2000;
+/** 원본(게이트웨이)에 닿는 요청/초의 위쪽 끝 — 기본 40 · 최대 80(운영 천장 174.6 의 절반 아래 — 손님 몫을 남긴다). [JA] 原本(ゲートウェイ)に届く要求/秒の上端 — 既定 40 · 最大 80(本番の天井 174.6 の半分以下 — 客の分を残す)。 */
+export const DEFAULT_ORIGIN_BUDGET = 40;
+export const HARD_ORIGIN_BUDGET = 80;
+/** 게이트웨이 유입 제한(IP 하나 초당 20 — 빗나간 요청만 닿는다) — 한 대의 빗나감 위쪽 끝이 이것을 넘으면 429 를 잰다. [JA] ゲートウェイの流入制限(IP 一つ毎秒 20 — 外れた要求だけ届く) — 一台の外れの上端がこれを超えると 429 を測る。 */
+export const GATEWAY_PER_IP_RPS = 20;
+
+/** 종류 하나의 '서로 다른 주소 수' — 위쪽 끝 계산용(uniform 은 무한으로 본다). [JA] 種類一つの「異なるアドレス数」 — 上端の計算用(uniform は無限と見る)。 */
+export function urlCount(cls, { categories, hot, deepPages }) {
+  switch (CLASSES[cls]) {
+    case 'single':
+      return 1;
+    case 'per_category':
+      return Math.max(1, categories);
+    case 'deep':
+      return Math.max(1, categories) * Math.max(1, deepPages - 2);
+    case 'zipf':
+      return Math.max(0, hot);
+    default:
+      return Infinity;
+  }
+}
+
+/**
+ * 여러 대가 도착률 rate(한 대) 로 보낼 때 원본에 닿는 요청/초의 위쪽 끝(모델이 아니라 상한 — 포아송 가정 없이).
+ * 데이터센터 pops 곳에 고르게 나뉜다고 본다(빗나감은 데이터센터마다 따로).
+ * @return { total, perInstance } — perInstance 는 한 대(= IP 하나)가 원본에 보내는 위쪽 끝
+ * [JA] 複数台が到着率 rate(一台)で送るとき原本に届く要求/秒の上端(モデルではなく上限 — ポアソン仮定なし)。データセンター pops か所に均等に分かれると見る。@return { total, perInstance } — perInstance は一台(= IP 一つ)が原本に送る上端
+ */
+export function originBound(mix, rate, instances, pops, shape, ttl) {
+  const weights = Object.entries(mix).filter(([, w]) => w > 0);
+  const sum = weights.reduce((a, [, w]) => a + w, 0);
+  const fleetRate = rate * instances;
+  const perPop = fleetRate / Math.max(1, pops);
+  let bounded = 0;   // 데이터센터 하나 [JA] データセンター一つ
+  let tail = 0;      // 전체 [JA] 全体
+  for (const [cls, w] of weights) {
+    const share = w / sum;
+    const urls = urlCount(cls, shape);
+    if (urls === Infinity) {
+      tail += fleetRate * share;
+    } else {
+      bounded += Math.min(perPop * share, urls / ttl);
+    }
+  }
+  const total = bounded * Math.max(1, pops) + tail;
+  // 한 데이터센터의 빗나감은 그곳으로 가는 대수가 나눠 갖지만 최악(한 대가 모두 맞음)을 본다 + 제 몫의 긴 꼬리
+  // [JA] 一つのデータセンターの外れはそこへ行く台数で分け合うが最悪(一台がすべて受ける)を見る + 自分の分のロングテール
+  const perInstance = bounded + tail / instances;
+  return { total, perInstance };
+}
+
+/**
+ * 여러 대 계획 점검 — 어기면 이유 목록. env 는 __ENV 모양(EDGE_FLEET_INSTANCES · EDGE_FLEET_POPS · EDGE_ORIGIN_BUDGET),
+ * shape 은 setup 이 모은 { categories, hot, deepPages }. 한 대(EDGE_FLEET_INSTANCES 없음 · 1)는 빈 목록.
+ * [JA] 複数台の計画の点検 — 違反すれば理由の一覧。env は __ENV の形、shape は setup が集めた { categories, hot, deepPages }。一台なら空の一覧。
+ */
+export function fleetProblems(rates, mix, env, shape, ttl) {
+  const instances = Number(env.EDGE_FLEET_INSTANCES || 1);
+  if (instances <= 1) {
+    return [];
+  }
+  const problems = [];
+  const pops = Number(env.EDGE_FLEET_POPS || 1);
+  if (!Number.isInteger(instances) || !Number.isInteger(pops) || pops < 1 || pops > instances) {
+    problems.push(`EDGE_FLEET_INSTANCES(${env.EDGE_FLEET_INSTANCES}) · EDGE_FLEET_POPS(${env.EDGE_FLEET_POPS}) 는 1 ≤ 데이터센터 ≤ 대수 의 정수`);
+    return problems;
+  }
+  const budget = Number(env.EDGE_ORIGIN_BUDGET || DEFAULT_ORIGIN_BUDGET);
+  if (!(budget > 0) || budget > HARD_ORIGIN_BUDGET) {
+    problems.push(`EDGE_ORIGIN_BUDGET ${env.EDGE_ORIGIN_BUDGET} 는 0 초과 ${HARD_ORIGIN_BUDGET} 이하 — 운영 원본 천장 174.6 의 절반 아래`);
+  }
+  for (const r of rates) {
+    if (r * instances > FLEET_HARD_MAX_TOTAL) {
+      problems.push(`전체 도착률 ${r} × ${instances}대 = ${r * instances} > ${FLEET_HARD_MAX_TOTAL}`);
+    }
+    const b = originBound(mix, r, instances, pops, shape, ttl);
+    if (b.total > Math.min(budget, HARD_ORIGIN_BUDGET)) {
+      problems.push(`도착률 ${r} × ${instances}대에서 원본에 닿는 요청의 위쪽 끝 ${b.total.toFixed(1)}/초 > 예산 ${budget}`
+        + ' — 긴 꼬리(product_tail) · 깊은 쪽(search_deep) 몫을 줄이거나 도착률을 낮춘다');
+    }
+    if (b.perInstance > GATEWAY_PER_IP_RPS * 0.75) {
+      problems.push(`한 대의 빗나감 위쪽 끝 ${b.perInstance.toFixed(1)}/초 — 게이트웨이 IP 당 ${GATEWAY_PER_IP_RPS}/초의 75% 를 넘어 429 를 잰다`);
+    }
+  }
+  return problems;
+}
+
+/** cf-ray 머리('8f1c…-NRT')의 끝 — 응답한 Cloudflare 데이터센터(공항 코드). 없으면 '?'. [JA] cf-ray ヘッダー('8f1c…-NRT')の末尾 — 応答した Cloudflare のデータセンター(空港コード)。なければ '?'。 */
+export function colo(cfRay) {
+  const m = /-([A-Z]{3})$/.exec(String(cfRay || '').trim());
+  return m ? m[1] : '?';
+}

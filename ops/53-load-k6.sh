@@ -55,10 +55,13 @@
 #   ./ops/53-load-k6.sh replicas status [서비스…]    # 지금 레플리카 · 준비 · HPA(기본 catalog-service gateway-server — 2026-11-24 전에는
 #                                              # 이름을 줘도 그 둘만 보였다: order 측정 전에 cart · coupon · user 를 확인할 수 없었다)
 #
-#   ./ops/53-load-k6.sh jvm load [서비스…] [gc=serial|parallel|g1|z|shenandoah] [heap=25~75] [cpu=1|2|1500m …] [gclog=1] [vt=0|1] [pinning=1]
+#   ./ops/53-load-k6.sh jvm load [서비스…] [gc=serial|parallel|g1|z|shenandoah] [heap=25~75] [cpu=1|2|1500m …] [gclog=1] [xms=1] [vt=0|1] [pinning=1]
 #                                              # JVM 측정용 설정을 잠깐(docs/92 §4-3 X-2 ~ X-5) — 실습 클러스터만. 기본 서비스 catalog-service
 #                                              # gateway-server. 원래 값(JAVA_OPTS · JVM_MAX_RAM_PERCENTAGE · CPU 한도)을 Deployment 주석에 적어 두고
 #                                              # 바꾼다(한 번의 롤아웃). 다시 load 하면 원래 값 위에 새로 — 겹쳐 쌓지 않는다. 확인은 ops/60-jvm-facts.sh
+#                                              # xms=1 — 첫 힙 = 최대 힙(-XX:InitialRAMPercentage = heap 비율, 없으면 이미지 기본 50).
+#                                              # 🐛 2026-11-28 실습: 새로 뜬 gateway(Serial · 첫 힙 12M)가 계단 200 에서 힙을 늘리며 Full GC 를
+#                                              # 몇 초마다 — 503 2분(docs/92 §5-3-2). 그 원인이 힙 늘리기인지 가른다
 #   ./ops/53-load-k6.sh jvm default [서비스…]   # 주석의 원래 값으로 되돌리고 주석을 지운다. 측정이 끝나면 꼭(ops/28 이 남은 것을 알린다)
 #   ./ops/53-load-k6.sh jvm status             # 측정용 JVM 설정이 걸린 서비스와 지금 값
 #
@@ -168,6 +171,8 @@ esac
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
+# [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
+# [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # 실습 클러스터인가 — 측정용 예외(kubectl set env)를 운영에 걸지 않는다. 이 클러스터의 APP_PUBLIC_URL 이 운영 주소거나 비어 있으면 멈춘다.
 lab_cluster_or_die() {   # lab_cluster_or_die <무엇을 바꾸려는지> ／ [JA] lab_cluster_or_die <何を変えようとしているか>
     command -v kubectl >/dev/null 2>&1 || die "kubectl 이 필요하다"
@@ -192,6 +197,8 @@ lab_cluster_or_die() {   # lab_cluster_or_die <무엇을 바꾸려는지> ／ [J
 #      書き込みシナリオ(order・mixed・contention)は本番データ(注文・在庫・クーポン)を残すので拒否する。Cloudflare を経由すると
 #      エッジが CF-Connecting-IP を上書きし、一つの IP の流入制限(毎秒 20)しか測れない — クラスター内からゲートウェイへ直接送り、
 #      客の IP の模倣(CLIENT_IPS)でバケットを分ける(本番の制限設定は変えない)。
+# [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
+# [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
@@ -284,6 +291,8 @@ prod_confirm() {   # 운영이다 — YES=1 이 아니면 묻는다 ／ [JA] 運
 #      そこでゲートウェイ Pod を変えるコマンド(limits load・default、replicas のゲートウェイ)は変える前に Pod ごとにログ全体を残す —
 #      `logs` でいつでも。フォールバックログ(FallbackController: "Fallback triggered. Exception: <クラス>: …")を例外別に数えた要約も一緒に。
 #      ログにトークン・メールはないが(セキュリティ経路のログ規則)、運用者の機械の 0700 フォルダーにだけ置く。
+# [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
+# [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
@@ -416,6 +425,8 @@ fi
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
+# [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
+# [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 cmd_reviews() {
     lab_cluster_or_die "리뷰 자격"
     case "${2:-status}" in
@@ -452,6 +463,8 @@ fi
 #      競合ではない)。その商品の SKU 一つ・全サイズの数量を <数> に合わせ、元の値を運用者の機械(0700)に残す — stock restore が戻す。
 #      本番クラスタでは拒否する。残数 = 数量 − 生きている予約(docs/59) — 前の回が途中で切れて入金待ちが残っていればその分少ない
 #      (RELEASE_HELD=1 で解く)。
+# [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
+# [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
@@ -565,6 +578,8 @@ fi
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
+# [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
+# [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 OUTBOX_DEFAULT_DELAY_MS=10000   # user-service application-local.yml 의 APP_OUTBOX_FIXED_DELAY_MS 기본값(가드 LoadK6ScriptTest) ／ [JA] user-service application-local.yml の APP_OUTBOX_FIXED_DELAY_MS の既定値(ガード LoadK6ScriptTest)
 OUTBOX_DEFAULT_BATCH=100        # 같은 파일의 APP_OUTBOX_BATCH_SIZE 기본값 ／ [JA] 同じファイルの APP_OUTBOX_BATCH_SIZE の既定値
 outbox_env() {   # outbox_env <이름> → user-service Deployment 에 적힌 값(없으면 빈 값) ／ [JA] outbox_env <名前> → user-service Deployment に書かれた値(なければ空)
@@ -639,6 +654,8 @@ fi
 #      ConfigMap には触れない(ops/28 --config-only の規則)。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値(k8s/41)で書き直す —
 #      マニフェストに直接書かれた値なので、消すとフラグが永遠に切れる。ES は検索語のある検索(name_search)にだけ使われる — カテゴリ一覧・
 #      フィルターは常に PostgreSQL である。本番クラスタでは拒否する。
+# [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
+# [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
@@ -775,6 +792,8 @@ fi
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 POOL_DEFAULT=5
 pool_now() {   # pool_now <deploy> → 지금 크기(설정 없으면 기본값) ／ [JA] pool_now <deploy> → 今のサイズ(設定がなければ既定値)
     local v
@@ -875,6 +894,8 @@ fi
 #      (docs/83 §5)。HPA は増やしはするが(requests 250m の 70%)、新しい Pod の起動・ウォームアップが 100 の段(2 分)より遅い — そこで先に
 #      増やして同じ条件で測る。HPA があれば最小値も一緒に上げる(そのままだと負荷のない間に HPA がまた減らす)。増やす前にスケジュール可能な
 #      ノード(NoSchedule テイント・cordon を除く)の requests の余裕を数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
@@ -1047,7 +1068,10 @@ fi
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
+# [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
+# [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 JVM_ANNOTATION="ecommerce.io/jvm-measure"
+JVM_IMAGE_HEAP_PERCENT=50   # ops/Dockerfile.runtime 의 ENV JVM_MAX_RAM_PERCENTAGE — 바꾸면 여기도(시험 LoadK6ScriptTest 가 맞춰 본다) [JA] ops/Dockerfile.runtime の ENV JVM_MAX_RAM_PERCENTAGE — 変えたらここも(試験 LoadK6ScriptTest が照らし合わせる)
 JVM_GC_LOG="-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"
 jvm_state() {   # jvm_state <deploy> → 다섯 줄: JAVA_OPTS(base64 · 없으면 -) · 힙 비율 · CPU 한도 · 가상 스레드 · 주석 ／ [JA] jvm_state <deploy> → 5 行: JAVA_OPTS(base64 · なければ -) · ヒープ比率 · CPU 上限 · 仮想スレッド · アノテーション
     kubectl -n "$APP_NS" get deploy "$1" -o json 2>/dev/null | python3 -I -c '
@@ -1076,7 +1100,7 @@ jvm_apply() {   # jvm_apply <deploy> <JAVA_OPTS|""> <힙|-> <cpu|-> <가상 스�
 }
 cmd_jvm() {
     lab_cluster_or_die "JVM 설정"
-    local action="${2:-status}" gc="" heap="" cpu="" gclog="" vt="" pinning="" svcs="" a d
+    local action="${2:-status}" gc="" heap="" cpu="" gclog="" xms="" vt="" pinning="" svcs="" a d
     case "$action" in load|default|status) ;; *) usage ;; esac
     shift $(( $# < 2 ? $# : 2 ))
     for a in "$@"; do
@@ -1085,9 +1109,10 @@ cmd_jvm() {
             heap=*)  heap="${a#heap=}" ;;
             cpu=*)   cpu="${a#cpu=}" ;;
             gclog=*) gclog="${a#gclog=}" ;;
+            xms=*)   xms="${a#xms=}" ;;
             vt=*)    vt="${a#vt=}" ;;
             pinning=*) pinning="${a#pinning=}" ;;
-            *=*)     die "모르는 설정: $a (gc= · heap= · cpu= · gclog= · vt= · pinning=)" ;;
+            *=*)     die "모르는 설정: $a (gc= · heap= · cpu= · gclog= · xms= · vt= · pinning=)" ;;
             *)       svcs="$svcs $a" ;;
         esac
     done
@@ -1107,11 +1132,12 @@ cmd_jvm() {
         kubectl -n "$APP_NS" get deploy "$d" >/dev/null 2>&1 || die "그런 Deployment 가 없다: $d"
     done
     if [ "$action" = "load" ]; then
-        [ -n "$gc$heap$cpu$gclog$vt$pinning" ] || die "바꿀 것이 없다 — gc= · heap= · cpu= · gclog=1 · vt= · pinning=1 중 하나 이상"
+        [ -n "$gc$heap$cpu$gclog$xms$vt$pinning" ] || die "바꿀 것이 없다 — gc= · heap= · cpu= · gclog=1 · xms=1 · vt= · pinning=1 중 하나 이상"
         [ -z "$gc" ] || [[ "$gc" =~ ^(serial|parallel|g1|z|shenandoah)$ ]] || die "gc 는 serial · parallel · g1 · z · shenandoah"
         [ -z "$heap" ] || { [[ "$heap" =~ ^[0-9]+$ ]] && [ "$heap" -ge 25 ] && [ "$heap" -le 75 ]; } || die "heap 은 25 ~ 75(%)"
         [ -z "$cpu" ] || [[ "$cpu" =~ ^([1-4]|[1-9][0-9]{2,3}m)$ ]] || die "cpu 는 1 ~ 4 또는 밀리코어(예 1500m)"
         [ -z "$gclog" ] || [[ "$gclog" =~ ^[01]$ ]] || die "gclog 는 0 · 1"
+        [ -z "$xms" ] || [[ "$xms" =~ ^[01]$ ]] || die "xms 는 0 · 1(1 = 첫 힙 = 최대 힙)"
         [ -z "$vt" ] || [[ "$vt" =~ ^[01]$ ]] || die "vt 는 0 · 1(가상 스레드 끔 · 켬)"
         [ -z "$pinning" ] || [[ "$pinning" =~ ^[01]$ ]] || die "pinning 은 0 · 1"
         [ -z "$heap" ] || [ "$heap" -lt 65 ] || warn "heap=$heap — 이미지 주석: 65% 이상이면 768Mi 서비스는 컨테이너 한도(OOMKilled)에 먼저 닿을 수 있다. 측정 뒤 kubectl get pods 의 재시작 · lastState 를 본다"
@@ -1146,6 +1172,13 @@ cmd_jvm() {
             esac
         fi
         [ "$gclog" = "1" ] && opts="$opts $JVM_GC_LOG"
+        # 첫 힙 = 최대 힙 — 비율은 이번 heap= · 원래 JVM_MAX_RAM_PERCENTAGE · 이미지 기본(ops/Dockerfile.runtime 의 ENV, 50) 순.
+        # JAVA_OPTS 가 엔트리포인트에서 -XX:MaxRAMPercentage 뒤에 오므로 같은 비율을 숫자로 적는다(변수는 펼쳐지지 않는다).
+        # [JA] 最初のヒープ = 最大ヒープ — 比率は今回の heap= · 元の JVM_MAX_RAM_PERCENTAGE · イメージ既定(50)の順。JAVA_OPTS はエントリポイントで -XX:MaxRAMPercentage の後に来るので同じ比率を数字で書く(変数は展開されない)。
+        if [ "$xms" = "1" ]; then
+            local xpct="${heap:-$o_heap}"; [ -n "$xpct" ] && [ "$xpct" != "-" ] || xpct="$JVM_IMAGE_HEAP_PERCENT"
+            opts="$(tr ' ' '\n' <<<"$opts" | { grep -vE '^-XX:InitialRAMPercentage=' || true; } | tr '\n' ' ') -XX:InitialRAMPercentage=$xpct"
+        fi
         [ "$pinning" = "1" ] && opts="$opts -Djdk.tracePinnedThreads=short"
         opts="$(sed -E 's/^ +| +$//g; s/ +/ /g' <<<"$opts")"
         kubectl -n "$APP_NS" annotate --overwrite "deploy/$d" "$JVM_ANNOTATION=$ann" >/dev/null
@@ -1180,6 +1213,8 @@ fi
 # [JA] ── 結果をまとめて見る ── 回ごとの summary.txt(k6 の画面そのまま — 進行バーまで長い)・meta.txt を別々に開かなくてよいように、
 #      summary.json・meta.txt から記録に使う値だけを抜き出す(docs/83 §5)。エンドポイント別の応答時間は、閾値をかけた名前だけが
 #      summary.json にある(k6 --summary-export)。
+# [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
+# [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。

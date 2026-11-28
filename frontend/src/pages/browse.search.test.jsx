@@ -215,3 +215,26 @@ describe("검색 흐름 — 두 검색창이 함께 있을 때", () => {
         expect(box("mobile")).toHaveValue("라면");
     });
 });
+
+/**
+ * 짧은 이름 검색어(1 ~ 2 글자)가 서버의 시간 상한을 넘으면 200 · 빈 결과 · searchTimedOut — 화면은 '없음' 이 아니라 '더 길게'.
+ * 🐛 2026-11-28 운영 HAR: 일본어 두 글자 검색이 5초 뒤 503(오류 화면)이었다.
+ * [JA] 短い名前検索語が時間上限を超えたら 200 · 空 · searchTimedOut — 画面は「なし」ではなく「もっと長く」。
+ */
+describe("짧은 이름 검색어의 시간 초과", () => {
+    it("🔴 searchTimedOut 이면 '더 길게' 안내 — 보통의 0건은 '없음'", async () => {
+        getRequest.mockImplementation((_url, { params }) => {
+            const search = typeof params.search === "string" ? params.search : "";
+            return Promise.resolve({
+                status: 200,
+                data: {
+                    product: { content: [] }, totalProducts: 0, searchTimedOut: search.length > 0 && search.length < 3,
+                    categories: CATEGORIES, subCategories: [], details: [], brandsDB: [], sizes: [], colors: [],
+                },
+            });
+        });
+        renderAt("/browse?search=%E8%B2%A1%E5%B8%83");
+        expect(await screen.findByText(/3 文字以上|세 글자 이상/)).toBeInTheDocument();
+        expect(screen.queryByText(/条件に合う商品はありません|조건에 맞는 상품이 없습니다/)).toBeNull();
+    });
+});

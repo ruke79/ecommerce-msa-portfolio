@@ -159,6 +159,48 @@ class HarCacheableToolTest {
     }
 
     @Test
+    @DisplayName("🔴 304 도 앞단 몫 — 브라우저(max-age=0)의 다시 묻기에 Cloudflare 가 앞단에서 304 로 답한다, no-store 304 는 캐시 밖")
+    void notModifiedFromEdgeIsCacheable() throws Exception {
+        // 🐛 2026-11-28 운영 HAR(둘러보기 · 구매): 200 만 세어 HIT 304 를 캐시 밖으로 — search · home · banners · 상품이 캐시 밖 목록에, 몫 52%.
+        // [JA] 2026-11-28 本番の HAR(閲覧 · 購入): 200 だけを数え HIT 304 をキャッシュ外に — search · home · banners · 商品がキャッシュ外の一覧に入り、割合 52%。
+        assumeTrue(python(), "python3 가 없다");
+        List<String> e = new ArrayList<>();
+        e.add(entry("GET", SITE + "/catalog-service/api/content/home", 200, PUBLIC, "EXPIRED", "application/json", ""));
+        e.add(entry("GET", SITE + "/catalog-service/api/search?category=3&page=1&pageSize=10&includeFilters=true", 304, PUBLIC, "HIT", "application/json", ""));
+        e.add(entry("GET", SITE + "/catalog-service/api/product/1410104", 304, PUBLIC, "HIT", "application/json", ""));
+        e.add(entry("GET", SITE + "/cart-service/api/cart/loadcart", 304, "no-store", "DYNAMIC", "application/json", ""));
+        Run r = run(write("revalidate.har", e).toString(), "--json", "out.json");
+        assertThat(r.code()).as(r.out()).isZero();
+        JsonNode f = JSON.readTree(tmp.resolve("out.json").toFile()).get("flows").get(0);
+        assertThat(List.of(f.get("api").asInt(), f.get("cacheable").asInt(), f.get("uncacheable").asInt()))
+                .as("API 4 · 앞단 가능 3(200 하나 · HIT 304 둘) · 캐시 밖 1(no-store 304)").containsExactly(4, 3, 1);
+    }
+
+    @Test
+    @DisplayName("🔴 5xx 는 캐시 밖이되 따로 세고 뺀 몫도 보인다 — 2026-11-28 운영 HAR 의 검색 503 두 건(원본 문제이지 손님 흐름의 모양이 아니다)")
+    void errorsAreCountedSeparately() throws Exception {
+        assumeTrue(python(), "python3 가 없다");
+        List<String> e = new ArrayList<>();
+        e.add(entry("GET", SITE + "/catalog-service/api/content/home", 200, PUBLIC, "EXPIRED", "application/json", ""));
+        e.add(entry("GET", SITE + "/catalog-service/api/search?category=3&page=1", 304, PUBLIC, "HIT", "application/json", ""));
+        e.add(entry("GET", SITE + "/catalog-service/api/product/1410104", 200, PUBLIC, "HIT", "application/json", ""));
+        e.add(entry("GET", SITE + "/catalog-service/api/search?category=3&page=1", 503, "no-store", "BYPASS", "application/json", ""));
+        e.add(entry("GET", SITE + "/user-service/api/review/reviews/1410104", 200, null, "DYNAMIC", "application/json", ""));
+        Run r = run(write("errors.har", e).toString(), "--json", "er.json");
+        assertThat(r.code()).as(r.out()).isZero();
+        JsonNode j = JSON.readTree(tmp.resolve("er.json").toFile());
+        JsonNode f = j.get("flows").get(0);
+        assertThat(List.of(f.get("api").asInt(), f.get("cacheable").asInt(), f.get("uncacheable").asInt(), f.get("errors").asInt()))
+                .as("API 5 · 앞단 가능 3 · 캐시 밖 2(오류 1 · 리뷰 1)").containsExactly(5, 3, 2, 1);
+        assertThat(j.get("uncacheable").asDouble()).isEqualTo(0.4);
+        assertThat(j.get("uncacheable_without_errors").asDouble()).as("오류를 뺀 표본 4 중 리뷰 1").isEqualTo(0.25);
+        assertThat(r.out()).contains("오류 응답(5xx) 1건").contains("--uncacheable 0.250").contains("GET /catalog-service/api/search (오류 503)");
+        // 오류가 없으면 그 줄은 없다
+        // [JA] エラーがなければその行はない
+        assertThat(run(write("ok.har", e.subList(0, 3)).toString()).out()).doesNotContain("오류 응답");
+    }
+
+    @Test
     @DisplayName("🔴 흐름의 비중(파일:비중)으로 섞는다 — 둘러보기 9 : 구매 1 이면 0.2·0.9 + 0.8·0.1 = 0.26")
     void weightsFlows() throws Exception {
         assumeTrue(python(), "python3 가 없다");

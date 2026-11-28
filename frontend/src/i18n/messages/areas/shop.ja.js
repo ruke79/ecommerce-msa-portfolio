@@ -92,6 +92,7 @@ const shop = {
     // ── 상품 목록 — 결과
     // [JA] ── 商品一覧 — 結果
     "browse.list.empty": "条件に合う商品はありません。",
+    "browse.list.search_too_short": "検索語が短いため、商品を探しきれませんでした。もう少し長く(3 文字以上)入力してください。",
     "browse.list.load_more_failed": "商品を読み込めませんでした。",
     "browse.list.retry": "再試行",
     "browse.list.end": "全{{count}}件の商品をすべて表示しました。",

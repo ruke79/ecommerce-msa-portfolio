@@ -257,6 +257,9 @@ const Browse = ({ }) => {
     const sizes = selectableValues(firstPage.sizes);
     const colors = selectableValues(firstPage.colors);
     const totalProducts = firstPage.totalProducts ?? 0;
+    // 짧은 이름 검색어(1 ~ 2 글자)가 서버의 시간 상한을 넘겨 다 찾지 못했다 — '없음' 대신 '더 길게' (2026-11-28, 예전에는 503 오류).
+    // [JA] 短い名前検索語がサーバーの時間上限を超えて探し切れなかった — 「なし」ではなく「もっと長く」。
+    const searchTimedOut = firstPage.searchTimedOut === true;
 
     let stylesDb = filterArray(details, "Style");
     let materialsDb = filterArray(details, "Material");
@@ -622,7 +625,7 @@ const Browse = ({ }) => {
 
                         {products.length === 0 && !isFetchingNextPage && !isFiltering && (
                             <div className="w-full my-10 text-center text-slate-500">
-                                {t("browse.list.empty")}
+                                {searchTimedOut ? t("browse.list.search_too_short") : t("browse.list.empty")}
                             </div>
                         )}
 
@@ -705,6 +708,8 @@ export default Browse;
  * <p>[JA] 検索リクエスト / 並べ替え。以前はこのすべてが下の `loader` の中にあった。無限スクロールは 2 ページ目以降を**コンポーネントから**呼ばなければならないので、
  * loader と useInfiniteQuery が同じ関数を使うようにモジュールスコープへ引き上げた。パラメータを作る規則が二か所に分かれると、1 ページ目と
  * 2 ページ目が別の条件で検索される、目では気づきにくいバグになる。
+ * ────────────────────────────────────────────────────────────────────────── */
+ * ────────────────────────────────────────────────────────────────────────── */
  * ────────────────────────────────────────────────────────────────────────── */
  * ────────────────────────────────────────────────────────────────────────── */
 

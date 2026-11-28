@@ -51,6 +51,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -93,6 +97,26 @@ class LoadK6ScriptTest {
         try (Stream<Path> s = Files.list(repoRoot().resolve("ops/k6"))) {
             return paths(s.filter(p -> p.toString().endsWith(".js")).sorted());
         }
+    }
+
+    @Test
+    @DisplayName("🔴 k6 의 검색 주소는 모두 includeFilters 를 적는다 — 빠지면 서버 기본(true)으로 2쪽 · 깊은 쪽도 필터 메뉴를 붙인다(화면은 1쪽만)")
+    void k6SearchUrlsAlwaysStateIncludeFilters() throws IOException {
+        // 🐛 2026-11-28: browse 의 2쪽 요청에 빠져 있었다 — 화면보다 무거운 요청(메뉴 Redis GET 넷 · 최대 1.5초 대기)으로 천장을 쟀다.
+        // [JA] 2026-11-28: browse の 2 ページ目の要求から抜けていた — 画面より重い要求(メニューの Redis GET 四つ · 最大 1.5 秒待ち)で天井を測っていた。
+        Pattern searchUrl = Pattern.compile("`[^`]*(?:/api/search\\?|\\$\\{SEARCH\\}\\?)[^`]*`");
+        List<String> missing = new ArrayList<>();
+        try (Stream<Path> s = Files.list(repoRoot().resolve("ops/k6"))) {
+            for (Path f : s.filter(p -> p.toString().endsWith(".js")).sorted().toList()) {
+                Matcher m = searchUrl.matcher(Files.readString(f));
+                while (m.find()) {
+                    if (!m.group().contains("includeFilters=")) {
+                        missing.add(f.getFileName() + ": " + m.group());
+                    }
+                }
+            }
+        }
+        assertThat(missing).as("includeFilters 가 없는 검색 주소").isEmpty();
     }
 
     /** 화면의 경로 — 앞의 / 없이 부르는 곳도 있다(axios 기준 주소에 붙는다 — Review.jsx 의 `user-service/api/review/add/…`). */
@@ -1316,13 +1340,48 @@ class LoadK6ScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 xms=1 — 첫 힙 = 최대 힙: -XX:InitialRAMPercentage 를 이번 heap · 원래 비율 · 이미지 기본(Dockerfile ENV) 순으로, 원래 값의 것은 바꾼다")
+    void jvmXmsPinsInitialHeapToMaxPercent() throws Exception {
+        // 🐛 2026-11-28 실습(docs/92 §5-3-2): 새로 뜬 gateway(Serial · 첫 힙 12M)가 계단 200 에서 힙을 98 → 181M 로 늘리며 Full GC 를
+        //    몇 초마다 — 503 2분. 첫 힙을 최대로 두면 늘리기가 없는지를 가르는 스위치.
+        // [JA] 2026-11-28 実習(docs/92 §5-3-2): 新しく立った gateway(Serial · 最初のヒープ 12M)が階段 200 でヒープを 98 → 181M に増やしながら数秒ごとに Full GC — 503 が 2 分。最初のヒープを最大にすれば増やしがないかを分けるスイッチ。
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Path log = tmp.resolve("kubectl.log");
+        String image = Files.readString(repoRoot().resolve("ops/Dockerfile.runtime"));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^ENV JVM_MAX_RAM_PERCENTAGE=(\\d+)").matcher(image);
+        assertThat(m.find()).as("ops/Dockerfile.runtime 의 ENV JVM_MAX_RAM_PERCENTAGE").isTrue();
+        assertThat(Files.readString(repoRoot().resolve("ops/53-load-k6.sh")))
+                .as("ops/53 의 이미지 기본 비율 = Dockerfile ENV").contains("JVM_IMAGE_HEAP_PERCENT=" + m.group(1) + " ");
+
+        deployJson("-Dfoo=1 -XX:InitialRAMPercentage=10", null, "1000m", null);
+        Run plain = run(Map.of(), "jvm", "load", "gateway-server", "xms=1");
+        assertThat(plain.code()).as(plain.out()).isZero();
+        assertThat(read(log)).as("heap 없음 · 원래 비율 없음 → 이미지 기본, 원래의 10 은 남기지 않는다")
+                .contains("set env deploy/gateway-server JAVA_OPTS=-Dfoo=1 -XX:InitialRAMPercentage=" + m.group(1) + "\n")
+                .doesNotContain("InitialRAMPercentage=10");
+
+        Files.delete(log);
+        deployJson("", "45", "1000m", null);
+        Run orig = run(Map.of(), "jvm", "load", "gateway-server", "xms=1", "gclog=1");
+        assertThat(orig.code()).as(orig.out()).isZero();
+        assertThat(read(log)).as("원래 비율 45").contains("-XX:InitialRAMPercentage=45\n");
+
+        Files.delete(log);
+        deployJson("", "45", "1000m", null);
+        Run withHeap = run(Map.of(), "jvm", "load", "gateway-server", "xms=1", "heap=60");
+        assertThat(withHeap.code()).as(withHeap.out()).isZero();
+        assertThat(read(log)).as("이번 heap=60 이 이긴다")
+                .contains("JAVA_OPTS=-XX:InitialRAMPercentage=60\n").contains("JVM_MAX_RAM_PERCENTAGE=60");
+    }
+
+    @Test
     @DisplayName("JVM 측정 설정 — 값 검사(gc 종류 · 힙 25 ~ 75 · cpu · 모르는 키 · 바꿀 것 없음)는 아무것도 바꾸기 전에")
     void jvmValuesAreCheckedBeforeAnyChange() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Path log = tmp.resolve("kubectl.log");
         deployJson("", null, "1000m", null);
         for (String[] bad : new String[][] {
-                {"gc=cms", "gc 는"}, {"heap=90", "heap 은 25 ~ 75"}, {"cpu=8", "cpu 는"}, {"gclog=yes", "gclog 는"}, {"vt=2", "vt 는 0 · 1"}, {"pinning=yes", "pinning 은"},
+                {"gc=cms", "gc 는"}, {"heap=90", "heap 은 25 ~ 75"}, {"cpu=8", "cpu 는"}, {"gclog=yes", "gclog 는"}, {"vt=2", "vt 는 0 · 1"}, {"pinning=yes", "pinning 은"}, {"xms=yes", "xms 는 0 · 1"},
                 {"xmx=1g", "모르는 설정"}, {"catalog-service", "바꿀 것이 없다"}}) {
             Run r = run(Map.of(), "jvm", "load", "catalog-service", bad[0]);
             assertThat(r.code()).as(bad[0]).isNotZero();

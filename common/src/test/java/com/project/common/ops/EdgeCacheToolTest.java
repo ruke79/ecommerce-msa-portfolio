@@ -67,7 +67,7 @@ class EdgeCacheToolTest {
         Files.writeString(k6.resolve("package.json"), """
                 {"name":"k6","type":"module","exports":{".":"./index.js","./http":"./http.js","./metrics":"./metrics.js","./execution":"./execution.js"}}
                 """);
-        Files.writeString(k6.resolve("index.js"), "export function fail(m){ throw new Error('FAIL '+m); }\n");
+        Files.writeString(k6.resolve("index.js"), "export function fail(m){ throw new Error('FAIL '+m); }\nexport function sleep(s){ globalThis.__K6.slept = (globalThis.__K6.slept || 0) + s; }\n");
         Files.writeString(k6.resolve("http.js"), """
                 export const calls = [];
                 export default { get(url, params) { calls.push({ url, params }); return globalThis.__K6.respond(url, params); } };
@@ -156,6 +156,11 @@ class EdgeCacheToolTest {
                     if (path.startsWith('/catalog-service/api/search')) return j({ product: { content: [{ slug: 'c' }] } });
                     return j({});
                   } };
+                // 운영 백업 시간대(02:45 ~ 05:15 UTC) 점검이 시험을 돌린 시각에 따라 갈리지 않게 '지금' 을 12:00 UTC 로(Date.now 는 그대로)
+                // [JA] 本番のバックアップ時間帯(02:45 〜 05:15 UTC)の点検が試験の時刻で変わらないよう「今」を 12:00 UTC に(Date.now はそのまま)
+                const RealDate = Date;
+                globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.UTC(2026, 10, 28, 12, 0)])); } };
+                globalThis.Date.now = RealDate.now; globalThis.Date.UTC = RealDate.UTC;
                 const m = await import('./edge-cache.mjs');
                 const http = await import('k6/http');
                 const data = m.setup();
