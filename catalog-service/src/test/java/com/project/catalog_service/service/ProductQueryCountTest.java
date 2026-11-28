@@ -369,4 +369,43 @@ class ProductQueryCountTest {
         // [JA] 実測(2026-11-25): 直す前 1 件 7 · 20 件 26(= 6 + 商品数) — 直した後どちらも 7
         assertThat(cartAll).as("getCartProductsInfo 항목 1건 SQL %d · %d건 SQL %d", cartOne, PRODUCTS, cartAll).isEqualTo(cartOne);
     }
+
+    @Autowired
+    private FacetQueries facetQueries;
+
+    /**
+     * 🐛 2026-11-26 운영: 사이즈 메뉴 첫 칸이 이름 없는 체크박스였다 — 사이즈가 하나뿐인 상품의 사이즈(NULL · {@code ''})를 메뉴
+     * 질의(DISTINCT)가 그대로 내려 줬고, 화면에서 누르면 {@code ?size=null} 검색이 돼 0건 · 메뉴가 모두 비었다. 메뉴 질의는
+     * NULL · 빈 값 · 공백뿐인 값을 싣지 않는다 — 카테고리 하나 · 전체 두 질의 모두, 색상도.
+     * [JA] サイズメニューの名前のない欄 — メニューの照会は NULL · 空 · 空白だけの値を載せない。
+     */
+    @Test
+    @DisplayName("필터 메뉴의 사이즈 · 색상에 NULL · 빈 값이 없다")
+    void facetMenusSkipBlankSizesAndColors() {
+        String[] sql = {
+            "delete from product.product_size where skuproduct_id between 97301 and 97399",
+            "delete from product.product_sku where product_id between 97001 and 97099",
+            "delete from product.product_color where color_id between 97201 and 97299",
+            "delete from product.product where product_id between 97001 and 97099",
+            "delete from product.category where category_id = 9711",
+            "insert into product.category (category_id, category_name, slug) values (9711, 'fb', 'fb')",
+            "insert into product.product (product_id, category_id, name, slug, brand, status, rating, version) "
+                    + "values (97001, 9711, 'fb 1', 'fb-1', 'b', 'ACTIVE', 0, 0)",
+            "insert into product.product_color (color_id, color, version) values (97201, '#123456', 0), (97202, '', 0), (97203, null, 0), (97204, '  ', 0)",
+            "insert into product.product_sku (skuproduct_id, product_id, color_id, discount, sold, version) "
+                    + "values (97301, 97001, 97201, 0, 0, 0), (97302, 97001, 97202, 0, 0, 0), (97303, 97001, 97203, 0, 0, 0), (97304, 97001, 97204, 0, 0, 0)",
+            "insert into product.product_size (skuproduct_id, size, price, quantity, version) "
+                    + "values (97301, 'XL', 10, 5, 0), (97302, '', 10, 5, 0), (97303, null, 10, 5, 0), (97304, ' ', 10, 5, 0)",
+        };
+        for (String q : sql) {
+            jdbc.update(q);
+        }
+
+        assertThat(facetQueries.sizes(9711L)).containsExactly("XL");
+        assertThat(facetQueries.colors(9711L)).containsExactly("#123456");
+        // 전체(카테고리 없이) — 다른 시험의 시드가 섞여 있으니 빈 값이 없는지만 본다
+        // [JA] 全体(カテゴリーなし) — 他の試験のシードが混ざるので空の値がないかだけを見る
+        assertThat(facetQueries.sizes(null)).contains("XL").allSatisfy(v -> assertThat(v).isNotNull().isNotBlank());
+        assertThat(facetQueries.colors(null)).contains("#123456").allSatisfy(v -> assertThat(v).isNotNull().isNotBlank());
+    }
 }

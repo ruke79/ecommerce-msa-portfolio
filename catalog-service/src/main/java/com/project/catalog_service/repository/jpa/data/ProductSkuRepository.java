@@ -106,27 +106,38 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
          * {@code PSQLException: PreparedStatement can have at most 65,535 parameters} でその検索が毎回失敗した。
          * (その前の {@code unnest(CAST(:ids AS BIGINT[]))} は商品が一つでもあれば失敗した — "cannot cast type record to bigint[]"。)
          * 「全体」は {@link #findAllColors()}。
+         * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
          */
         @Query(value = "select distinct b.color from product.product_sku a " +
                         "inner join product.product_color b on a.color_id = b.color_id " +
                         "inner join product.product p on p.product_id = a.product_id " +
-                        "where p.category_id = :categoryId", nativeQuery = true)
+                        "where p.category_id = :categoryId " +
+                        "and btrim(b.color) <> ''", nativeQuery = true)
         List<String> findColorsByCategoryId(@Param("categoryId") Long categoryId);
 
         @Query(value = "select distinct b.color from product.product_sku a " +
-                        "inner join product.product_color b on a.color_id = b.color_id", nativeQuery = true)
+                        "inner join product.product_color b on a.color_id = b.color_id " +
+                        "where btrim(b.color) <> ''", nativeQuery = true)
         List<String> findAllColors();
 
-        /** 필터 메뉴의 사이즈 — {@link #findColorsByCategoryId} 와 같은 이유로 DB 안에서 조인한다. */
-        // [JA] フィルタメニューのサイズ — findColorsByCategoryId と同じ理由で DB の中で結合する。
+        /**
+         * 필터 메뉴의 사이즈 — {@link #findColorsByCategoryId} 와 같은 이유로 DB 안에서 조인한다.
+         *
+         * <p>🐛 2026-11-26 운영: 사이즈가 하나뿐인 상품의 사이즈(NULL · {@code ''})가 메뉴에 <b>이름 없는 칸</b>으로 나왔고, 그것을
+         * 누르면 {@code ?size=null} 검색이 돼 0건 · 메뉴가 모두 비었다. 빈 값은 메뉴에 싣지 않는다 — {@code btrim(x) <> ''} 는
+         * NULL 도 거른다(NULL 비교는 참이 아니다). 색상도 같은 조건.
+         * [JA] サイズが一つだけの商品のサイズ(NULL · '')が名前のない欄として出て、押すと ?size=null の検索で 0 件だった。空の値はメニューに載せない。
+         */
         @Query(value = "SELECT DISTINCT b.size FROM product.product_sku a " +
                         "INNER JOIN product.product_size b ON a.skuproduct_id = b.skuproduct_id " +
                         "INNER JOIN product.product p ON p.product_id = a.product_id " +
-                        "WHERE p.category_id = :categoryId", nativeQuery = true)
+                        "WHERE p.category_id = :categoryId " +
+                        "AND btrim(b.size) <> ''", nativeQuery = true)
         List<String> findSizesByCategoryId(@Param("categoryId") Long categoryId);
 
         @Query(value = "SELECT DISTINCT b.size FROM product.product_sku a " +
-                        "INNER JOIN product.product_size b ON a.skuproduct_id = b.skuproduct_id", nativeQuery = true)
+                        "INNER JOIN product.product_size b ON a.skuproduct_id = b.skuproduct_id " +
+                        "WHERE btrim(b.size) <> ''", nativeQuery = true)
         List<String> findAllSizes();
 
         // Mysql

@@ -58,3 +58,19 @@ export const randomize = (array) => {
     }
     return copy;
 }
+/**
+ * 필터 메뉴에 그릴 수 있는 값만 — null · undefined · 빈 문자열 · 공백뿐인 값을 빼고 중복을 지운다.
+ *
+ * <p>🐛 2026-11-26 운영: 사이즈 메뉴 첫 칸이 <b>이름 없는 체크박스</b>였다. 사이즈가 하나뿐인 상품의 사이즈는
+ * NULL 또는 `''` 이고(데모 생성기 · 예전 데이터), 서버의 메뉴 질의(DISTINCT)가 그 값을 그대로 내려 줬다. 그 칸을 누르면
+ * `toggleInMultiValue(…, null)` 이 문자열 `"null"` 을 만들어 `?size=null` 로 검색했고 — 맞는 상품 0, 카테고리 없이 상품 전체를
+ * 훑어 늦거나 503("商品を読み込めませんでした") · 메뉴까지 모두 비었다. 서버도 메뉴에서 빈 값을 뺀다(FacetQueries) — 이것은
+ * 이미 캐시에 든 옛 메뉴(24시간)와 다른 응답 모양을 위한 화면 쪽 안전망이다.
+ *
+ * <p>[JA] フィルターメニューに描ける値だけ — null · 空文字 · 空白だけの値を外し重複を消す。サイズの空欄チェックボックスを押すと
+ * `?size=null` で検索され、0 件 · メニューが全部消えていた(2026-11-26 本番)。
+ */
+export const selectableValues = (array) => {
+    if (!Array.isArray(array)) return [];
+    return [...new Set(array.filter((v) => v !== null && v !== undefined && String(v).trim() !== ""))];
+};

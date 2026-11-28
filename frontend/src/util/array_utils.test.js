@@ -1,4 +1,4 @@
-import { compareArrays, filterArray, removeDublicates, randomize } from "util/array_utils";
+import { compareArrays, filterArray, removeDublicates, randomize, selectableValues } from "util/array_utils";
 
 /**
  * 🐛 회귀 대상: `randomize` 가 `array.sort(() => 0.5 - Math.random())` 이었다.
@@ -87,5 +87,24 @@ describe("filterArray", () => {
 describe("removeDublicates", () => {
   it("keeps only the first occurrence of each value", () => {
     expect(removeDublicates(["a", "b", "a", "c", "b"])).toEqual(["a", "b", "c"]);
+  });
+});
+
+/**
+ * 🐛 2026-11-26 운영: 사이즈 메뉴의 이름 없는 칸(NULL · '')을 누르면 `?size=null` 검색이 돼 0건 · 메뉴가 모두 비었다.
+ * [JA] サイズメニューの名前のない欄(NULL · '')を押すと ?size=null の検索で 0 件になっていた。
+ */
+describe("selectableValues — 필터 메뉴에 그릴 값만", () => {
+  it("null · undefined · 빈 문자열 · 공백뿐인 값을 빼고 중복을 지운다", () => {
+    expect(selectableValues([null, "", "  ", undefined, "M", "M", "L"])).toEqual(["M", "L"]);
+  });
+
+  it("0 같은 값은 남긴다 — 빈 값만 뺀다", () => {
+    expect(selectableValues([0, "0", "S"])).toEqual([0, "0", "S"]);
+  });
+
+  it("배열이 아니면 빈 목록", () => {
+    expect(selectableValues(undefined)).toEqual([]);
+    expect(selectableValues(null)).toEqual([]);
   });
 });

@@ -45,6 +45,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -640,8 +642,9 @@ class LoadK6ScriptTest {
                   p99=$(( rate * ${FAKE_MS_PER_RATE:-1} )); e5=0; drop=0
                   [ "$rate" -ge "${FAKE_5XX_FROM:-999999}" ] && e5="${FAKE_5XX_COUNT:-50}"
                   [ "$rate" -ge "${FAKE_DROP_FROM:-999999}" ] && drop=500
-                  printf '{"metrics":{"http_reqs":{"count":%d,"rate":%d},"http_req_duration":{"p(95)":%d,"p(99)":%d},"http_req_duration{name:order_create}":{"p(99)":%d},"errors_5xx{name:product}":{"count":%d},"errors_4xx{name:product}":{"count":7},"iterations":{"count":5000},"dropped_iterations":{"count":%d}}}' \
-                    "${FAKE_COUNT:-$(( rate * 5 * 220 ))}" "$(( rate * 5 / 2 ))" "$p99" "$p99" "$(( p99 * 3 ))" "$e5" "$drop" > "$out"
+                  printf '{"metrics":{"http_reqs":{"count":%d,"rate":%d},"http_req_duration":{"p(95)":%d,"p(99)":%d},"http_req_duration{name:order_create}":{"p(99)":%d},"errors_5xx{name:product}":{"count":%d},"errors_4xx{name:product}":{"count":7},"iterations":{"count":5000},"dropped_iterations":{"count":%d},"vus_max":{"value":%d,"min":1,"max":%d},"iteration_duration":{"avg":%d}}}' \
+                    "${FAKE_COUNT:-$(( rate * 5 * 220 ))}" "$(( rate * 5 / 2 ))" "$p99" "$p99" "$(( p99 * 3 ))" "$e5" "$drop" \
+                    "${FAKE_VUS_MAX:-0}" "${FAKE_VUS_MAX:-0}" "${FAKE_ITER_MS:-0}" > "$out"
                 fi
                 echo "k6 fake run"
                 exit "${K6_EXIT:-0}"
@@ -698,6 +701,9 @@ class LoadK6ScriptTest {
                 esac
                 [ "${FAKE_PROM_FAIL:-0}" = "1" ] && exit 7
                 case "$*" in
+                  *spring_cloud_gateway_requests*) printf '%s' "${FAKE_PROM_GW5XX:-}" ;;
+                  *resilience4j_bulkhead_available*) printf '%s' "${FAKE_PROM_BHMIN:-}" ;;
+                  *resilience4j_bulkhead_max_allowed*) printf '%s' "${FAKE_PROM_BHMAX:-}" ;;
                   *jvm_gc_overhead*) printf '%s' "${FAKE_PROM_GC:-}" ;;
                   *jvm_gc_pause_seconds_max*) printf '%s' "${FAKE_PROM_PAUSE:-}" ;;
                   *jvm_gc_memory_allocated*) printf '%s' "${FAKE_PROM_ALLOC:-}" ;;
@@ -1598,6 +1604,56 @@ class LoadK6ScriptTest {
         Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);
         run(Map.of("FAKE_SUMMARY", "1", "FAKE_DROP_FROM", "50", "CEILING_RATES", "10,50,100"), "ceiling", "browse");
         assertThat(ceilingMd()).contains("부하기가 먼저 모자랐다 — 계단 50");
+    }
+
+    @Test
+    @DisplayName("🔴 ceiling — dropped 가 VU 상한(도착률 × 반복 평균 ≥ 최대 VU)이면 '부하 VM 을 늘린다' 가 아니다 · 5xx 도 깨졌으면 서버 천장")
+    void ceilingTellsVuCapFromLoadGenerator() throws Exception {
+        // 🐛 2026-11-26 실습: 계단 70 에서 VU 200 이 모두 쓰이고 반복 3.1초(필요 217)였는데 "부하 VM 을 늘린다" · 머리말 "부하기가 먼저
+        //    모자랐다(서버 천장은 모른다)" — 5xx 0.8% 는 게이트웨이 격벽이었다. [JA] VU 上限なのに「負荷 VM を増やす」と出た。
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        // 계단 50 × 반복 4초 = 필요 200 ≥ 최대 VU 200 × 0.95, 5xx 도 1.0%
+        // [JA] 階段 50 × 反復 4 秒 = 必要 200 ≥ 最大 VU 200 × 0.95、5xx も 1.0%
+        run(Map.of("FAKE_SUMMARY", "1", "FAKE_DROP_FROM", "50", "FAKE_5XX_FROM", "50", "FAKE_5XX_COUNT", "550",
+                "FAKE_VUS_MAX", "200", "FAKE_ITER_MS", "4000", "CEILING_RATES", "10,50,100"), "ceiling", "order");
+        assertThat(ceilingMd()).contains("천장: 계단 10 통과 · 50 에서 SLO 깨짐", "VU 상한에 걸렸다(dropped 500 · 최대 VU 200 모두 사용", "필요 200")
+                .doesNotContain("부하 VM 을 늘린다").doesNotContain("부하기가 먼저 모자랐다");
+
+        Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);
+        run(Map.of("FAKE_SUMMARY", "1", "FAKE_DROP_FROM", "50", "FAKE_VUS_MAX", "200", "FAKE_ITER_MS", "4000", "CEILING_RATES", "10,50,100"),
+                "ceiling", "order");
+        assertThat(ceilingMd()).as("SLO 는 지켰고 VU 만 모자람").contains("VU 상한에 먼저 걸렸다 — 계단 50");
+
+        Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);
+        // 반복 1초 → 필요 50 ≪ 최대 VU 200: VU 가 남았는데 못 보냈다 — 부하기 자체
+        // [JA] 反復 1 秒 → 必要 50 ≪ 最大 VU 200: VU が余っているのに送れなかった — 負荷生成器そのもの
+        run(Map.of("FAKE_SUMMARY", "1", "FAKE_DROP_FROM", "50", "FAKE_5XX_FROM", "50", "FAKE_5XX_COUNT", "550",
+                "FAKE_VUS_MAX", "200", "FAKE_ITER_MS", "1000", "CEILING_RATES", "10,50,100"), "ceiling", "order");
+        assertThat(ceilingMd()).contains("부하 VM 을 늘린다").doesNotContain("VU 상한");
+    }
+
+    @Test
+    @DisplayName("🔴 ceiling — 막힌 곳 후보에 게이트웨이 라우트별 5xx · 격벽 남은 자리(상한의 10% 이하) — 5xx 를 직접 만든 곳")
+    void ceilingHintsGatewayBulkhead() throws Exception {
+        // 🐛 2026-11-26 실습: order 천장 세 회차의 5xx 가 모두 게이트웨이 격벽 orderServiceCircuitBreaker(파드당 25 · 대기 0)의
+        //    거절이었는데 후보는 catalog 커넥션 대기뿐이었다. [JA] 5xx は全部バルクヘッド拒否だったが候補に出なかった。
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Map<String, String> env = new java.util.HashMap<>(gcProm("0.01"));
+        env.put("FAKE_PROM_GW5XX", "{\"status\":\"success\",\"data\":{\"result\":["
+                + "{\"metric\":{\"routeId\":\"order-service\"},\"value\":[1,\"404.2\"]},"
+                + "{\"metric\":{\"routeId\":\"catalog-service\"},\"value\":[1,\"0\"]}]}}");
+        env.put("FAKE_PROM_BHMIN", "{\"status\":\"success\",\"data\":{\"result\":["
+                + "{\"metric\":{\"name\":\"orderServiceCircuitBreaker\"},\"value\":[1,\"1\"]},"
+                + "{\"metric\":{\"name\":\"catalogServiceCircuitBreaker\"},\"value\":[1,\"21\"]}]}}");
+        env.put("FAKE_PROM_BHMAX", "{\"status\":\"success\",\"data\":{\"result\":["
+                + "{\"metric\":{\"name\":\"orderServiceCircuitBreaker\"},\"value\":[1,\"25\"]},"
+                + "{\"metric\":{\"name\":\"catalogServiceCircuitBreaker\"},\"value\":[1,\"25\"]}]}}");
+        Run r = run(env, "ceiling", "order");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(ceilingMd()).contains("게이트웨이 → order-service 5xx 404건", "게이트웨이 격벽 orderServiceCircuitBreaker 남은 자리 최소 1/25")
+                .as("0건 라우트 · 남은 자리가 넉넉한 격벽은 후보가 아니다")
+                .doesNotContain("게이트웨이 → catalog-service").doesNotContain("catalogServiceCircuitBreaker");
+        assertThat(Files.readString(tmp.resolve("curl.log"))).contains("httpStatusCode=~\"5..\"", "resilience4j_bulkhead_available_concurrent_calls");
     }
 
     @Test

@@ -1,4 +1,4 @@
-import { filterArray, removeDublicates } from "util/array_utils";
+import { filterArray, selectableValues } from "util/array_utils";
 import Header from "pages/header/Header";
 import { useTranslation } from "i18n/I18nProvider";
 import { useLoaderData, useNavigate, useNavigation, useSearchParams } from "react-router-dom";
@@ -21,7 +21,7 @@ import HeadingFilter, { splitPriceParam } from "components/browse/headingFilter/
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { DotLoader } from "react-spinners";
-import { getRequest } from "util/api";
+import { getRequest, isAbortedRequest } from "util/api";
 import { useInfiniteScroll } from "hook/hooks";
 import { timeOf } from "util/datetime";
 import { skuPriceRange } from "util/pricing";
@@ -252,15 +252,17 @@ const Browse = ({ }) => {
     const subCategories = firstPage.subCategories ?? [];
     const details = firstPage.details ?? [];
     const brandsDb = firstPage.brandsDB ?? [];
-    const sizes = firstPage.sizes ?? [];
-    const colors = firstPage.colors ?? [];
+    // 빈 값(NULL · '')은 이름 없는 칸이 되고 누르면 `?size=null` 검색이 된다 — 그리지 않는다(selectableValues).
+    // [JA] 空の値(NULL · '')は名前のない枠になり、押すと `?size=null` 検索になる — 描かない(selectableValues)。
+    const sizes = selectableValues(firstPage.sizes);
+    const colors = selectableValues(firstPage.colors);
     const totalProducts = firstPage.totalProducts ?? 0;
 
     let stylesDb = filterArray(details, "Style");
     let materialsDb = filterArray(details, "Material");
-    let styles = removeDublicates(stylesDb);
-    let materials = removeDublicates(materialsDb);
-    let brands = removeDublicates(brandsDb);
+    let styles = selectableValues(stylesDb);
+    let materials = selectableValues(materialsDb);
+    let brands = selectableValues(brandsDb);
 
     /**
      * 지금까지 불러온 페이지를 하나로 잇는다.
@@ -432,42 +434,44 @@ const Browse = ({ }) => {
     const replaceQuery = (queryName, value) =>
         toggleInMultiValue(searchParams.get(queryName), value);
     // ----------------------------------------
-    const [scrollY, setScrollY] = useState(0);    
+    const [pinned, setPinned] = useState(false);
     const [loaded, setLoaded] = useState(false);
-    const heightRef = useRef(0);
     const headerRef = useRef(null);
     const el = useRef(null);
-    
-    useEffect(() => {
-        // scrollY 는 "헤더 높이를 넘었는가" 하나를 판정하는 데만 쓰인다(아래 두 className).
-        // 예전에는 스크롤 이벤트마다 setScrollY 로 페이지 전체를 다시 그렸다 — 트랙패드 한 번에
-        // 수십 번. 프레임당 한 번(rAF)으로 묶고, 값은 픽셀이 아니라 **판정 결과가 바뀔 때만**
-        // 저장한다. 그러면 스크롤 중 대부분의 프레임에서 setState 자체가 일어나지 않는다.
-        // [JA] scrollY は「ヘッダーの高さを超えたか」一つを判定するのにだけ使う(下の二つの className)。
-        //      以前はスクロールイベントごとに setScrollY でページ全体を再描画していた — トラックパッド一回で
-        //      数十回。フレームごとに一回(rAF)にまとめ、値はピクセルではなく**判定結果が変わったときだけ**
-        //      保存する。そうするとスクロール中の大半のフレームで setState 自体が起きない。
-        let frame = 0;
-        const handleScroll = () => {
-            if (frame) return;                       // 이번 프레임에 이미 예약됨 ／ [JA] このフレームはすでに予約済み
-            frame = window.requestAnimationFrame(() => {
-                frame = 0;
-                const passed = window.scrollY >= heightRef.current;
-                setScrollY((prev) => {
-                    const prevPassed = prev >= heightRef.current;
-                    return prevPassed === passed ? prev : window.scrollY;
-                });
-            });
-        };
-        window.addEventListener("scroll", handleScroll, { passive: true });
 
-        heightRef.current = headerRef.current?.offsetHeight + el.current?.offsetHeight + 150;
-        setScrollY(window.scrollY);
+    useEffect(() => {
+        // 옆 메뉴를 화면에 고정(md:fixed)할지 — 위쪽 카테고리 버튼 줄이 화면 위로 다 지나갔는가.
+        // 🐛 2026-11-26 운영: 예전에는 기동 때 한 번 잰 높이(헤더 + 버튼 줄 + 150)를 스크롤 위치와 견줬다. 그 높이는 다시 재지
+        // 않아, 버튼 줄이 없던 화면(검색 0건 — 카테고리 메뉴가 빈다)에서 시작했다가 필터를 풀어 버튼 줄이 생기면 문턱이
+        // 너무 낮아 — 버튼이 아직 보이는데 메뉴가 고정돼 **버튼 위에 겹쳐 그려졌다**. 이제 판정마다 버튼 줄의 지금 위치를 본다.
+        // 스크롤 이벤트는 프레임당 한 번(rAF)으로 묶고, 판정이 바뀔 때만 setState 한다(스크롤 중 다시 그리기 없음).
+        // [JA] サイドメニューを固定するか — 上のカテゴリーボタン列が画面の上へ過ぎたか。以前は起動時に一度測った高さと比べ、
+        //      ボタン列が後から現れるとメニューがボタンの上に重なった。今は判定のたびにボタン列の今の位置を見る。
+        // 예약 여부는 frame 번호가 아니라 따로 둔다 — rAF 가 콜백을 곧바로 부르는 환경이면 반환값이 콜백 뒤에 들어와 '예약됨' 으로 굳는다.
+        let frame = 0;
+        let queued = false;
+        const update = () => {
+            queued = false;
+            frame = 0;
+            const bottom = el.current?.getBoundingClientRect().bottom;
+            const next = bottom !== undefined && bottom < 0;
+            setPinned((prev) => (prev === next ? prev : next));
+        };
+        const schedule = () => {
+            if (queued) return;                      // 이번 프레임에 이미 예약됨 [JA] このフレームに既に予約済み
+            queued = true;
+            frame = window.requestAnimationFrame(update);
+        };
+        window.addEventListener("scroll", schedule, { passive: true });
+        window.addEventListener("resize", schedule, { passive: true });
+
+        update();
         setLoaded(true);
 
         return () => {
-            window.removeEventListener("scroll", handleScroll);
-            if (frame) window.cancelAnimationFrame(frame);
+            window.removeEventListener("scroll", schedule);
+            window.removeEventListener("resize", schedule);
+            if (queued) window.cancelAnimationFrame(frame);
         };
     }, []);
 
@@ -516,8 +520,8 @@ const Browse = ({ }) => {
                 <div  className="relative mt-4 grid grid-cols-5 gap-1 md:gap-5">
                     <div
                         className={`h-[680px] col-span-5 md:col-span-1 flex flex-col md:items-center  overflow-y-auto overflow-x-hidden 
-                            ${scrollY >= heightRef.current 
-                            ? "md:fixed md:w-[274px] md:top-2"
+                            ${pinned
+                            ? "md:fixed md:w-[274px] md:top-2 md:z-10 md:bg-slate-100"
                             : ""
                             }`}
                     >
@@ -566,7 +570,7 @@ const Browse = ({ }) => {
                     </div>
 
                     <div 
-                        className={`${scrollY >= heightRef.current  ? "md:block" : "hidden"
+                        className={`${pinned ? "md:block" : "hidden"
                             } max-md:hidden md:col-span-1`}
                     />
                     <div className="col-span-5 md:col-span-4 flex flex-col content-start">
@@ -640,9 +644,9 @@ const Browse = ({ }) => {
                         )}
 
                         {/* 더 불러오기 실패. 전역 설정과 달리 화면을 날리지 않고(throwOnError:false)
-                            여기서만 알린다 — 이미 본 목록은 그대로 남는다. */}
-                        {/* [JA] 追加読み込みの失敗。グローバル設定と違い画面を飛ばさず(throwOnError:false)ここでだけ知らせる — すでに見た一覧はそのまま残る。 */}
-                        {error && (
+                            여기서만 알린다 — 이미 본 목록은 그대로 남는다. 브라우저가 끊은 요청(Request aborted)은 실패가 아니다.
+                            [JA] 追加読み込みの失敗はここでだけ知らせる(画面は消さない)。ブラウザが切った要求(Request aborted)は失敗ではない。 */}
+                        {error && !isAbortedRequest(error) && (
                             <div className="w-full my-6 flex flex-col items-center gap-2">
                                 <span className="text-red-500">
                                     {t("browse.list.load_more_failed")}
@@ -701,6 +705,7 @@ export default Browse;
  * <p>[JA] 検索リクエスト / 並べ替え。以前はこのすべてが下の `loader` の中にあった。無限スクロールは 2 ページ目以降を**コンポーネントから**呼ばなければならないので、
  * loader と useInfiniteQuery が同じ関数を使うようにモジュールスコープへ引き上げた。パラメータを作る規則が二か所に分かれると、1 ページ目と
  * 2 ページ目が別の条件で検索される、目では気づきにくいバグになる。
+ * ────────────────────────────────────────────────────────────────────────── */
  * ────────────────────────────────────────────────────────────────────────── */
 
 /**

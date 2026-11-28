@@ -26,7 +26,7 @@ if (typeof global.Headers === "undefined") {
 jest.mock("pages/header/Header", () => () => null);
 jest.mock("components/home/ProductCard", () => ({ product }) => <div data-testid="card">{product.name}</div>);
 jest.mock("hook/hooks", () => ({ useInfiniteScroll: () => ({ current: null }) }));
-jest.mock("util/api", () => ({ getRequest: jest.fn() }));
+jest.mock("util/api", () => ({ getRequest: jest.fn(), isAbortedRequest: () => false }));
 const { getRequest } = require("util/api");
 
 const CATEGORIES = [

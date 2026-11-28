@@ -1,4 +1,5 @@
-import api, { getOrders, getOrder, loadCart, loadCheckOut, getCoupons, processPayment } from "util/api";
+import api, { getOrders, getOrder, loadCart, loadCheckOut, getCoupons, processPayment, isAbortedRequest, queryClient } from "util/api";
+import toast from "react-hot-toast";
 
 /**
  * 데이터 계층의 두 가지 계약을 고정한다.
@@ -112,5 +113,43 @@ describe("api data layer", () => {
         expect.anything()
       );
     });
+  });
+});
+
+/**
+ * 🐛 2026-11-26 운영: 상품 목록에서 필터를 빨리 바꾸면 "データを更新できませんでした: Request aborted" 알림이 떴다 —
+ * 브라우저가 앞 요청을 끊은 것을 갱신 실패로 알렸다. 시간 초과는 진짜 실패라 그대로 알린다.
+ * [JA] フィルターを素早く変えると「Request aborted」の通知が出ていた。タイムアウトは本当の失敗のまま。
+ */
+describe("isAbortedRequest — 끊은 요청은 실패가 아니다", () => {
+  it("axios 의 Request aborted · 취소는 끊은 요청이다", () => {
+    expect(isAbortedRequest({ code: "ECONNABORTED", message: "Request aborted" })).toBe(true);
+    expect(isAbortedRequest({ code: "ERR_CANCELED", message: "canceled" })).toBe(true);
+    expect(isAbortedRequest({ name: "CanceledError" })).toBe(true);
+  });
+
+  it("시간 초과 · 서버 오류 · 연결 실패는 실패다", () => {
+    expect(isAbortedRequest({ code: "ECONNABORTED", message: "timeout of 10000ms exceeded" })).toBe(false);
+    expect(isAbortedRequest({ code: "ETIMEDOUT", message: "timeout" })).toBe(false);
+    expect(isAbortedRequest({ code: "ERR_BAD_RESPONSE", response: { status: 503 } })).toBe(false);
+    expect(isAbortedRequest({ code: "ERR_NETWORK", message: "Network Error" })).toBe(false);
+    expect(isAbortedRequest(undefined)).toBe(false);
+  });
+});
+
+describe("갱신 실패 알림 — 끊은 요청은 알리지 않는다", () => {
+  const onError = (error) => queryClient.getQueryCache().config.onError(error, { state: { data: { any: 1 } }, meta: {} });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("Request aborted 는 알림 없음, 서버 오류는 알림", () => {
+    const spy = jest.spyOn(toast, "error").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+
+    onError({ code: "ECONNABORTED", message: "Request aborted" });
+    expect(spy).not.toHaveBeenCalled();
+
+    onError({ message: "Request failed", response: { status: 503, data: { message: "busy" } } });
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

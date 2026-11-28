@@ -24,6 +24,21 @@ export const throwWithoutData = (error, query) => query.state.data === undefined
 // [JA] 応答のない失敗(接続断・デプロイ中の再起動)だけもう二回 — サーバーが答えた 4xx・5xx はやり直しても同じである。
 export const retryNetworkErrors = (failureCount, error) => !error?.response && failureCount < 2;
 
+/**
+ * 브라우저 · React Query 가 스스로 끊은 요청인가 — 실패가 아니다.
+ *
+ * <p>🐛 2026-11-26 운영: 상품 목록에서 필터를 빨리 바꾸면 "データを更新できませんでした: Request aborted" 알림이 떴다. 앞 조건의
+ * 요청을 브라우저가 끊은 것(axios: `ECONNABORTED` + "Request aborted", 취소: `ERR_CANCELED`)인데 갱신 실패로 알렸다.
+ * 시간 초과(`ETIMEDOUT` · "timeout of …")는 진짜 실패라 그대로 알린다.
+ *
+ * <p>[JA] ブラウザ · React Query が自分で切ったリクエストか — 失敗ではない。フィルターを素早く変えると「Request aborted」の
+ * 通知が出ていた。タイムアウトは本当の失敗なのでそのまま知らせる。
+ */
+export const isAbortedRequest = (error) =>
+  error?.code === "ERR_CANCELED"
+  || error?.name === "CanceledError"
+  || (error?.code === "ECONNABORTED" && error?.message === "Request aborted");
+
 export const queryClient = new QueryClient(
   {
     defaultOptions: {
@@ -40,7 +55,7 @@ export const queryClient = new QueryClient(
         // console.log 였다 — 운영 번들에서 지워져 조회 실패가 아무 데도 남지 않았다.
         // [JA] console.log だった — 本番バンドルで消され、取得失敗がどこにも残らなかった。
         console.error("[query]", error.message);
-        if (query.state.data !== undefined && !query.meta?.silentRefetch) {
+        if (query.state.data !== undefined && !query.meta?.silentRefetch && !isAbortedRequest(error)) {
           // 이미 그려 둔 데이터를 새로 받다 실패한 경우다. 서버가 이유를 줬으면 그것을 붙인다.
           // [JA] すでに描いてあるデータを再取得して失敗した場合である。サーバーが理由を返していればそれを付ける。
           toast.error(translate("query.refetch_failed", {
@@ -76,6 +91,7 @@ const api = axios.create({
 
 // 서버가 돌려주는 문구(오류·안내)를 화면 언어로 — 서버는 Accept-Language 로 고른다(docs/60 §4). 요청마다 그 순간의 언어.
 // [JA] サーバーが返す文言(エラー・案内)を画面の言語で — サーバーは Accept-Language で選ぶ(docs/60 §4)。リクエストごとにその瞬間の言語。
+/**
 /**
  * 경로는 언제나 사이트 루트 기준이다 — 맨 앞 `/` 를 빠뜨린 경로를 바로잡는다.
  *
@@ -272,7 +288,6 @@ export const getOrders = async (filter) => {
  * 注文が **null として一覧に混ざって** 来た — "Paid" を選んでも行数は変わらず大半が空の
  * 行だった(画面が `order?.id` と ? を付けながら描いていた理由)。
  *
- * @returns {{contents: Array, nextCursor: number}} nextCursor が -1 なら最後のまとまりである。
  */
 export const getOrdersPage = async ({ filter = "", cursor, size = 10 } = {}) => {
   const { data } = await getRequest("/order-service/api/order/orders/page", {
@@ -341,6 +356,7 @@ export const getCartStock = async (keys) => {
 
 /** 담기 — 같은 줄이면 수량을 이 값으로. 본문은 catalog 의 담기 응답(`/catalog-service/api/cart/{id}`) + qty·_uid. */
 // [JA] 追加 — 同じ行なら数量をこの値に。ボディは catalog の追加応答(`/catalog-service/api/cart/{id}`) + qty・_uid。
+/**
 /**
  * 응답이 **아예 없는** 실패(연결 끊김·ERR_NETWORK_CHANGED·배포 중 재시작)면 잠깐 뒤 **한 번** 더 보낸다.
  *
@@ -588,8 +604,6 @@ export const getAllSubcategories = async () => {
  * <p>管理者専用の経路(`/api/content/admin/**`)であってこそ GET も ROLE_ADMIN を要求する
  * (catalog-service の AdminWriteInterceptor が経路の接頭辞で判定する)。
  *
- * @returns {{contents: Array, totalElements: number, nextCursor: number}}
- *          nextCursor が -1 なら最後のまとまりである。
  */
 export const getAdminProducts = async ({ cursor = -1, pageSize = 20 } = {}) => {
   const { data } = await getRequest("/catalog-service/api/content/admin/products", {

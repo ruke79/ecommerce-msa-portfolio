@@ -161,6 +161,7 @@ esac
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
+# [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # 실습 클러스터인가 — 측정용 예외(kubectl set env)를 운영에 걸지 않는다. 이 클러스터의 APP_PUBLIC_URL 이 운영 주소거나 비어 있으면 멈춘다.
 lab_cluster_or_die() {   # lab_cluster_or_die <무엇을 바꾸려는지> ／ [JA] lab_cluster_or_die <何を変えようとしているか>
     command -v kubectl >/dev/null 2>&1 || die "kubectl 이 필요하다"
@@ -185,6 +186,7 @@ lab_cluster_or_die() {   # lab_cluster_or_die <무엇을 바꾸려는지> ／ [J
 #      書き込みシナリオ(order・mixed・contention)は本番データ(注文・在庫・クーポン)を残すので拒否する。Cloudflare を経由すると
 #      エッジが CF-Connecting-IP を上書きし、一つの IP の流入制限(毎秒 20)しか測れない — クラスター内からゲートウェイへ直接送り、
 #      客の IP の模倣(CLIENT_IPS)でバケットを分ける(本番の制限設定は変えない)。
+# [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
@@ -274,6 +276,7 @@ prod_confirm() {   # 운영이다 — YES=1 이 아니면 묻는다 ／ [JA] 運
 #      そこでゲートウェイ Pod を変えるコマンド(limits load・default、replicas のゲートウェイ)は変える前に Pod ごとにログ全体を残す —
 #      `logs` でいつでも。フォールバックログ(FallbackController: "Fallback triggered. Exception: <クラス>: …")を例外別に数えた要約も一緒に。
 #      ログにトークン・メールはないが(セキュリティ経路のログ規則)、運用者の機械の 0700 フォルダーにだけ置く。
+# [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
@@ -400,6 +403,7 @@ fi
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
+# [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 cmd_reviews() {
     lab_cluster_or_die "리뷰 자격"
     case "${2:-status}" in
@@ -436,6 +440,7 @@ fi
 #      競合ではない)。その商品の SKU 一つ・全サイズの数量を <数> に合わせ、元の値を運用者の機械(0700)に残す — stock restore が戻す。
 #      本番クラスタでは拒否する。残数 = 数量 − 生きている予約(docs/59) — 前の回が途中で切れて入金待ちが残っていればその分少ない
 #      (RELEASE_HELD=1 で解く)。
+# [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
@@ -543,6 +548,7 @@ fi
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
+# [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 OUTBOX_DEFAULT_DELAY_MS=10000   # user-service application-local.yml 의 APP_OUTBOX_FIXED_DELAY_MS 기본값(가드 LoadK6ScriptTest) ／ [JA] user-service application-local.yml の APP_OUTBOX_FIXED_DELAY_MS の既定値(ガード LoadK6ScriptTest)
 OUTBOX_DEFAULT_BATCH=100        # 같은 파일의 APP_OUTBOX_BATCH_SIZE 기본값 ／ [JA] 同じファイルの APP_OUTBOX_BATCH_SIZE の既定値
 outbox_env() {   # outbox_env <이름> → user-service Deployment 에 적힌 값(없으면 빈 값) ／ [JA] outbox_env <名前> → user-service Deployment に書かれた値(なければ空)
@@ -617,6 +623,7 @@ fi
 #      ConfigMap には触れない(ops/28 --config-only の規則)。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値(k8s/41)で書き直す —
 #      マニフェストに直接書かれた値なので、消すとフラグが永遠に切れる。ES は検索語のある検索(name_search)にだけ使われる — カテゴリ一覧・
 #      フィルターは常に PostgreSQL である。本番クラスタでは拒否する。
+# [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
@@ -744,6 +751,7 @@ fi
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 POOL_DEFAULT=5
 pool_now() {   # pool_now <deploy> → 지금 크기(설정 없으면 기본값) ／ [JA] pool_now <deploy> → 今のサイズ(設定がなければ既定値)
     local v
@@ -844,6 +852,7 @@ fi
 #      (docs/83 §5)。HPA は増やしはするが(requests 250m の 70%)、新しい Pod の起動・ウォームアップが 100 の段(2 分)より遅い — そこで先に
 #      増やして同じ条件で測る。HPA があれば最小値も一緒に上げる(そのままだと負荷のない間に HPA がまた減らす)。増やす前にスケジュール可能な
 #      ノード(NoSchedule テイント・cordon を除く)の requests の余裕を数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
@@ -1010,6 +1019,7 @@ fi
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
+# [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 JVM_ANNOTATION="ecommerce.io/jvm-measure"
 JVM_GC_LOG="-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"
 jvm_state() {   # jvm_state <deploy> → 다섯 줄: JAVA_OPTS(base64 · 없으면 -) · 힙 비율 · CPU 한도 · 가상 스레드 · 주석 ／ [JA] jvm_state <deploy> → 5 行: JAVA_OPTS(base64 · なければ -) · ヒープ比率 · CPU 上限 · 仮想スレッド · アノテーション
@@ -1143,6 +1153,7 @@ fi
 # [JA] ── 結果をまとめて見る ── 回ごとの summary.txt(k6 の画面そのまま — 進行バーまで長い)・meta.txt を別々に開かなくてよいように、
 #      summary.json・meta.txt から記録に使う値だけを抜き出す(docs/83 §5)。エンドポイント別の応答時間は、閾値をかけた名前だけが
 #      summary.json にある(k6 --summary-export)。
+# [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
@@ -1386,7 +1397,11 @@ fi
 # 도착률을 계단으로 올리며 계단마다 이 스크립트를 한 번씩 다시 부른다(같은 검사 · 같은 meta.txt). 계단이 끝날 때마다 k6 요약으로 SLO 를
 # 보고(p99 · 5xx 비율 — 목표는 observability/alert-rules.yml 의 slo 그룹과 같다), Prometheus 가 있으면 그 계단 동안의 서버 쪽 숫자를
 # 남긴다: 서비스별 요청/초 · 파드 수(→ 파드당) · CPU · DB 커넥션 대기 · Kafka 컨슈머 지연. SLO 가 깨진 계단에서 멈춘다 — 그 앞 계단이 천장.
-# 부하기가 도착률을 못 맞추면(dropped_iterations) 서버가 아니라 부하기가 천장이라 멈춘다(부하 VM 을 늘린다 — SPLIT 은 ceiling 과 함께 쓰지 않는다).
+# 부하기가 도착률을 못 맞추면(dropped_iterations) 멈춘다 — 두 경우를 가른다: VU 가 모두 쓰였고 반복이 길어졌으면(도착률 × 반복 평균 ≥ 최대 VU)
+# 서버가 느려져 VU 상한에 걸린 것(VU 를 올린다 · 5xx 나 p99 도 깨졌으면 그대로 서버 천장), 아니면 부하기 자체가 모자란 것(부하 VM 을 늘린다 —
+# SPLIT 은 ceiling 과 함께 쓰지 않는다). 막힌 곳 후보에는 게이트웨이 라우트별 5xx · 격벽(bulkhead)의 남은 자리도 — 5xx 를 직접 만든 곳.
+# [JA] dropped は二つに分ける — VU を使い切り反復が延びた(サーバーが遅い → VU 上限)か、負荷機そのものが足りないか。
+#      ゲートウェイのルート別 5xx · バルクヘッドの残り枠も候補に出す。
 # [JA] 天井探し — 到着率を階段で上げ、階段ごとにこのスクリプトを一回ずつ呼ぶ。k6 の要約で SLO(p99 · 5xx)を見て、Prometheus があれば
 #      その間のサービス別リクエスト/秒 · Pod 数 · CPU · DB 接続待ち · Kafka 遅延を残す。SLO が破れた階段で止まる — その前が天井。
 cmd_ceiling() {
@@ -1516,7 +1531,10 @@ ceiling_judge() {
                  "pause|max by (service) (max_over_time(jvm_gc_pause_seconds_max{$sel}[${w}s]))" \
                  "alloc|sum by (service) (rate(jvm_gc_memory_allocated_bytes_total{$sel}[${w}s]))" \
                  "oldgen|max by (service) (max_over_time(jvm_memory_usage_after_gc{$sel,area=\"heap\",pool=\"long-lived\"}[${w}s]))" \
-                 "gctype|count by (service, gc) (jvm_gc_pause_seconds_count{$sel})"; do
+                 "gctype|count by (service, gc) (jvm_gc_pause_seconds_count{$sel})" \
+                 "gw5xx|sum by (routeId) (increase(spring_cloud_gateway_requests_seconds_count{$sel,httpStatusCode=~\"5..\"}[${w}s]))" \
+                 "bhmin|min by (name) (min_over_time(resilience4j_bulkhead_available_concurrent_calls{$sel}[${w}s]))" \
+                 "bhmax|max by (name) (max_over_time(resilience4j_bulkhead_max_allowed_concurrent_calls{$sel}[${w}s]))"; do
             printf '%s\t' "${q%%|*}" >> "$dir/prom-$r.txt"
             curl -fsS --max-time 10 -G "$prom/api/v1/query" --data-urlencode "query=${q#*|}" --data-urlencode "time=$te" 2>/dev/null \
                 | tr -d '\n' >> "$dir/prom-$r.txt" || true
@@ -1541,13 +1559,27 @@ ratio5 = e5 / reqs if reqs else 0
 p99 = (s.get(metric) or {}).get("p(99)")
 dropped = (s.get("dropped_iterations") or {}).get("count") or 0
 iters = (s.get("iterations") or {}).get("count") or 0
+vus = s.get("vus_max") or {}
+vmax = vus.get("max") or vus.get("value") or 0
+iter_ms = (s.get("iteration_duration") or {}).get("avg") or 0
 srv = {}
+# 게이트웨이 쪽 — 라우트별 5xx(유지 구간의 수) · 격벽별 남은 자리 최소 / 상한. 🐛 2026-11-26 실습: order 천장 세 회차의 5xx 가 모두
+# 게이트웨이 격벽 orderServiceCircuitBreaker(파드당 25 · 대기 0)의 거절이었는데 표의 후보는 catalog 커넥션 대기뿐이라 원인을 잘못 짚었다.
+# [JA] ゲートウェイ側 — ルート別 5xx · バルクヘッドの残り枠。三回の 5xx は全部バルクヘッド拒否だったが、候補は catalog 接続待ちだけだった。
+gw5xx, bhmin, bhmax = {}, {}, {}
 try:
     for line in open(f"{d}/prom-{r}.txt", encoding="utf-8"):
         key, _, body = line.rstrip("\n").partition("\t")
         try:
             res = json.loads(body)["data"]["result"]
         except Exception:
+            continue
+        if key in ("gw5xx", "bhmin", "bhmax"):
+            label = "routeId" if key == "gw5xx" else "name"
+            for x in res:
+                v = float(x["value"][1])
+                if x["metric"].get(label) and v == v:
+                    {"gw5xx": gw5xx, "bhmin": bhmin, "bhmax": bhmax}[key][x["metric"][label]] = v
             continue
         for x in res:
             name = x["metric"].get("service", "?")
@@ -1564,19 +1596,39 @@ try:
 except FileNotFoundError:
     pass
 why = []
+p99_bad = p99 is not None and p99 > float(p99max)
 if p99 is None:
     why.append(f"{metric} 의 p(99) 가 요약에 없다")
-elif p99 > float(p99max):
+elif p99_bad:
     why.append(f"p99 {p99:.0f}ms > {p99max}ms")
-if ratio5 > float(max5xx):
+e5_bad = ratio5 > float(max5xx)
+if e5_bad:
     why.append(f"5xx {ratio5:.3%} > {float(max5xx):.3%}")
 short = iters and dropped / (iters + dropped) > 0.01
-if short:
+# VU 상한 — 리틀의 법칙: 필요한 VU = 도착률 × 반복 평균. 최대 VU 를 다 썼고 그만큼 필요했다면 부하기가 아니라 반복(서버)이 느려진 것.
+# 🐛 2026-11-26 실습: 계단 70 에서 VU 200 이 모두 쓰이고 반복이 3.1초(필요 217)였는데 "부하 VM 을 늘린다" 고 안내했다 — 두 회차 연속.
+# [JA] VU 上限 — 必要 VU = 到着率 × 反復平均。VU を使い切っていれば負荷機ではなく反復(サーバー)が遅い。
+need = int(r) * iter_ms / 1000.0
+vu_cap = bool(short) and vmax > 0 and need >= 0.95 * vmax
+if short and vu_cap:
+    why.append(f"VU 상한에 걸렸다(dropped {dropped:.0f} · 최대 VU {vmax:.0f} 모두 사용 · 반복 평균 {iter_ms / 1000:.1f}s × {r}/초 = 필요 {need:.0f})"
+               " — 부하 VM 이 아니라 반복이 느려졌다: VU 상한(order · mixed 는 USERS)을 올리거나 서버를 본다")
+elif short:
     why.append(f"부하기가 도착률을 못 맞췄다(dropped {dropped:.0f}) — 부하 VM 을 늘린다")
+# 서버 천장으로 볼 것: 5xx 는 늘 서버 쪽, p99 는 VU 상한일 때만(부하기 자체가 모자라면 k6 쪽 지연이 섞인다)
+# [JA] サーバーの天井と見るもの: 5xx は常にサーバー側、p99 は VU 上限のときだけ(負荷生成器が足りないと k6 側の遅延が混ざる)
+server_bad = e5_bad or (p99_bad and (vu_cap or not short))
 # 막힌 곳 후보 — CPU 0.8 이상 · 커넥션 대기 > 0 · Kafka 지연 > 1000 · GC 부담 ≥ CEILING_GC_OVERHEAD(0.10) · GC 뒤 힙 ≥ 90%
 # (GC 부담은 JVM 의 GC 정지 시간 ÷ 지난 5분 — 계단이 짧으면 앞 계단의 몫이 섞인다. GC 뒤 힙은 오래 사는 영역의 사용 비율)
 # [JA] 詰まりどころの候補 — CPU 0.8 以上・接続待ち > 0・Kafka 遅延 > 1000・GC 負担 ≥ CEILING_GC_OVERHEAD(0.10)・GC 後ヒープ ≥ 90%(GC 負担は JVM の GC 停止時間 ÷ 直近 5 分 — 段が短いと前の段の分が混ざる。GC 後ヒープは長寿命領域の使用率)
 hints = []
+for route, n in sorted(gw5xx.items()):
+    if n >= 1:
+        hints.append(f"게이트웨이 → {route} 5xx {n:.0f}건")
+for name, lo in sorted(bhmin.items()):
+    hi = bhmax.get(name) or 0
+    if hi > 0 and lo <= hi * 0.1:
+        hints.append(f"게이트웨이 격벽 {name} 남은 자리 최소 {lo:.0f}/{hi:.0f}")
 for name, v in sorted(srv.items()):
     if v.get("cpu", 0) >= 0.8:
         hints.append(f"{name} CPU {v['cpu']:.0%}")
@@ -1589,7 +1641,8 @@ for name, v in sorted(srv.items()):
     if v.get("oldgen", 0) >= 0.9:
         hints.append(f"{name} GC 뒤 힙 {v['oldgen']:.0%}")
 row = {"rate": int(r), "rps": rps, "p99": p99, "e5": ratio5, "ok": not why, "why": why, "hints": hints, "srv": srv,
-       "step": step.rsplit("/", 1)[-1], "short": bool(short)}
+       "step": step.rsplit("/", 1)[-1], "short": bool(short), "vu_cap": vu_cap, "server_bad": bool(server_bad),
+       "gw5xx": gw5xx, "bulkhead": {k: [bhmin[k], bhmax.get(k)] for k in bhmin}}
 with open(f"{d}/ceiling.jsonl", "a", encoding="utf-8") as f:
     f.write(json.dumps(row, ensure_ascii=False) + "\n")
 print(f">>> 계단 {r}: 요청/초 {rps:.1f} · p99 {('%.0f' % p99) if p99 is not None else '?'}ms · 5xx {ratio5:.3%} → "
@@ -1647,7 +1700,9 @@ if not rows:
     head = "계단을 하나도 돌리지 못했다"
 elif last["ok"]:
     head = f"모든 계단 통과 — 천장은 {last['rate']} 보다 위다(CEILING_RATES 를 더 올린다)"
-elif last.get("short"):
+elif last.get("short") and not last.get("server_bad") and last.get("vu_cap"):
+    head = f"VU 상한에 먼저 걸렸다 — 계단 {last['rate']} (VU 를 올려 다시 · 서버 천장은 아직 모른다)"
+elif last.get("short") and not last.get("server_bad"):
     head = f"부하기가 먼저 모자랐다 — 계단 {last['rate']} (서버 천장은 아직 모른다)"
 elif passed:
     head = f"천장: 계단 {passed[-1]['rate']} 통과 · {last['rate']} 에서 SLO 깨짐 — 요청/초 {passed[-1]['rps']:.1f}"
@@ -1662,7 +1717,7 @@ if target and rows:
     best = passed[-1]["rps"] if passed else 0
     if last["ok"]:
         out.append(f"- 처리량 목표 {int(target):,} 요청/초(docs/91 §2-5): 마지막 계단까지 {best:.1f} — " + ("넘는다" if best >= int(target) else "아직 모른다(계단을 더 올린다)"))
-    elif last.get("short"):
+    elif last.get("short") and not last.get("server_bad"):
         out.append(f"- 처리량 목표 {int(target):,} 요청/초(docs/91 §2-5): 부하기가 먼저 모자라 견줄 수 없다")
     else:
         out.append(f"- 처리량 목표 {int(target):,} 요청/초(docs/91 §2-5): 천장 {best:.1f} — " + ("넘는다" if best >= int(target) else f"못 미친다(목표의 {best / int(target):.0%})"))
