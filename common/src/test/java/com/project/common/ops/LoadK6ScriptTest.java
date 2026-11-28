@@ -47,6 +47,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -154,8 +158,13 @@ class LoadK6ScriptTest {
         assertThat(lib).contains("Math.ceil(users * LOGIN_SECONDS_PER_USER) + 60");
         for (String s : k6Files()) {
             String src = read(repoRoot().resolve("ops/k6/" + s));
-            if (src.contains("loginSessions(")) {
-                assertThat(src).as(s + " — setup 상한은 loginSetupTimeout 으로").contains("setupTimeout: loginSetupTimeout(USERS)");
+            Matcher logins = Pattern.compile("loginSessions\\(password, ([A-Za-z_.]+),").matcher(src);
+            if (logins.find()) {
+                // 상한은 로그인하는 계정 수로 — 그 수 자체(connections 는 PLAN.sessions = 연결 + 탐침 몫) 또는 그보다 큰 USERS
+                // [JA] 上限はログインするアカウント数で — その数そのもの(connections は PLAN.sessions = 接続 + 探針の分)か、それより大きい USERS
+                Matcher timeout = Pattern.compile("setupTimeout: loginSetupTimeout\\(([A-Za-z_.]+)\\)").matcher(src);
+                assertThat(timeout.find()).as(s + " — setup 상한은 loginSetupTimeout 으로").isTrue();
+                assertThat(timeout.group(1)).as(s + " — 상한의 계정 수 = 로그인하는 계정 수(또는 USERS)").isIn(logins.group(1), "USERS");
             }
         }
     }
@@ -793,6 +802,104 @@ class LoadK6ScriptTest {
         Run bad = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1e6; rm -rf /"), "browse");
         assertThat(bad.code()).isNotZero();
         assertThat(bad.out()).contains("PRODUCTS 는 숫자");
+    }
+
+    @Test
+    @DisplayName("🔴 BROWSE_MIX — 반복 한 번 = 비중대로 요청 하나 · origin = 원본에 남는 모양(긴 꼬리 · 깊은 쪽) · 규모 모드 밖 · 모르는 종류 · 합 0 은 거절 (docs/91 §4-1-2)")
+    void browseMixPicksOneRequestPerIteration() throws Exception {
+        assumeTrue(hasNode(), "node 가 없다");
+        String out = node("browse-mix", """
+                const r = [];
+                r.push(s.parseBrowseMix('', true) === null);
+                const o = s.parseBrowseMix('origin', true);
+                r.push(JSON.stringify(o));
+                const err = (t, scale) => { try { s.parseBrowseMix(t, scale); return 'ok'; } catch (e) { return e.message.split(' ')[0] + ':' + (e.message.includes('PRODUCTS') ? 'scale' : e.message.includes('모르는') ? 'kind' : e.message.includes('합') ? 'zero' : 'other'); } };
+                r.push(err('origin', false), err('home:1,bogus:1', true), err('home:0', true), err('home:1,product:1', false));
+                let x = 0; const seq = () => { x = (x + 0.0137) % 1; return x; };
+                const n = { product_cold: 0, search_deep: 0, product: 0, search: 0, search2: 0 };
+                for (let i = 0; i < 10000; i++) n[s.pickKind(o, seq)]++;
+                r.push(Math.round(n.product_cold / 100), Math.round(n.search_deep / 100), Math.round(n.product / 100), Math.round(n.search / 100), Math.round(n.search2 / 100));
+                console.log(r.join('|'));
+                """);
+        assertThat(out).isEqualTo("true|{\"product_cold\":81,\"search_deep\":14,\"product\":3,\"search\":1,\"search2\":1}|BROWSE_MIX:scale|BROWSE_MIX:kind|BROWSE_MIX:zero|ok|81|14|3|1|1");
+        String browse = read(repoRoot().resolve("ops/k6/browse.js"));
+        assertThat(browse).as("비중이 있으면 그 반복은 요청 하나로 끝난다 — 예전 순서(홈 → 배너 → 목록 → 상세)를 이어 돌지 않는다")
+                .contains("export const MIX = parseBrowseMix(__ENV.BROWSE_MIX, SCALE);")
+                .contains("  if (MIX) {\n    oneRequest(pickKind(MIX));\n    return;\n  }");
+    }
+
+    @Test
+    @DisplayName("🔴 connections — 연결 수 · 늘리기 · 쥐기의 상한(토큰 15분 안) · 탐침 VU 몫까지 계정 · 연결 전 토큰 갱신 · 끝 판정 (docs/91 §4-1-3)")
+    void connectionPlanKeepsTokensAliveAndAccountsDistinct() throws Exception {
+        assumeTrue(hasNode(), "node 가 없다");
+        String out = node("connections-plan", """
+                const r = [];
+                const p = s.connectionPlan({});
+                r.push([p.users, p.rampSeconds, p.holdSeconds, p.probeRate, p.probeP99Ms, p.probeMaxVUs, p.sessions].join(','));
+                const q = s.connectionPlan({ USERS: '2000', RAMP: '3m', HOLD: '10m', PROBE_RATE: '10' });
+                r.push([q.users, q.rampSeconds + q.holdSeconds, q.probeMaxVUs, q.sessions].join(','));
+                const err = (env) => { try { s.connectionPlan(env); return 'ok'; } catch (e) { return 'x'; } };
+                r.push([err({ USERS: '0' }), err({ USERS: '20001' }), err({ RAMP: '5x' }), err({ RAMP: '5m', HOLD: '10m' }),
+                        err({ RAMP: '5s' }), err({ PROBE_RATE: '0' }), err({ RAMP: '4m', HOLD: '10m' })].join(''));
+                const m = 60 * 1000;
+                r.push([s.needsRefresh(1 * m, 10 * m), s.needsRefresh(5 * m, 10 * m), s.needsRefresh(20 * m, 1 * m)].join(','));
+                r.push([s.outcome(401, 0, 100000), s.outcome(200, 50000, 100000), s.outcome(0, 50000, 100000), s.outcome(0, 96000, 100000)].join(','));
+                console.log(r.join('|'));
+                """);
+        assertThat(out).isEqualTo("100,120,300,5,300,50,150|2000,780,100,2100|xxxxxxok|false,true,true|rejected,dropped,dropped,held");
+        String js = read(repoRoot().resolve("ops/k6/connections.js"));
+        assertThat(js).as("VU 번호 = 계정 — 나머지로 돌려 두 연결이 한 계정을 나누면 서로 밀어낸다")
+                .contains("const s = data.sessions[exec.vu.idInTest - 1];")
+                .contains("loginSessions(password, PLAN.sessions, ID_OFFSET)")
+                .doesNotContain("% data.sessions.length")
+                .as("SSE 는 끝 시각까지 — k6 시간 상한으로 끊는다").contains("timeout: `${Math.ceil(left / 1000)}s`")
+                .as("연결 전 토큰 갱신").contains("needsRefresh(Date.now() - session.at, left) && !refresh(session)");
+    }
+
+    @Test
+    @DisplayName("🔴 ops/53 connections — 데모 비밀번호를 넘기고 RAMP · HOLD · 탐침을 k6 에 · meta 에 남김 · 꼴이 틀리면 거절 · 운영은 거절")
+    void connectionsScenarioThroughOps53() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run r = run(Map.of("GATEWAY", "https://shop.lab", "USERS", "500", "RAMP", "90s", "HOLD", "5m", "PROBE_RATE", "10"), "connections");
+        assertThat(r.code()).as(r.out()).isZero();
+        String args = read(tmp.resolve("k6.args"));
+        assertThat(args).contains("RAMP=90s").contains("HOLD=5m").contains("PROBE_RATE=10").contains("USERS=500").endsWith("connections.js\n");
+        assertThat(read(tmp.resolve("k6.env"))).as("로그인하는 시나리오 — 비밀번호를 넘긴다").doesNotContain("DEMO_PASSWORD=\n");
+        try (Stream<Path> s = Files.walk(tmp.resolve("results"))) {
+            Path meta = s.filter(p -> p.getFileName().toString().equals("meta.txt")).findFirst().orElseThrow();
+            assertThat(read(meta)).contains("connections=500 ramp=90s hold=5m probe_rate=10 probe_p99_ms=300");
+        }
+        for (Map.Entry<String, String> bad : List.of(Map.entry("RAMP", "1h"), Map.entry("HOLD", "5m;id"), Map.entry("PROBE_RATE", "1.5"))) {
+            Run b = run(Map.of("GATEWAY", "https://shop.lab", bad.getKey(), bad.getValue()), "connections");
+            assertThat(b.code()).as(bad.toString()).isNotZero();
+        }
+        Run prod = run(Map.of("GATEWAY", "https://shop.lab", "FAKE_URL", "https://www.ysyproject.com", "USERS", "10"), "connections");
+        assertThat(prod.code()).isNotZero();
+        assertThat(prod.out()).as("운영에서는 browse(읽기)만").contains("PROD_READONLY=1");
+    }
+
+    @Test
+    @DisplayName("🔴 ops/53 — BROWSE_MIX 를 k6 에 넘기고 meta.txt 에 남긴다 · report 는 '·비중' 으로 가른다 · 이름/종류:비중 밖은 거절 · 비중에 이름 검색이 없으면 ES 확인 몫 0")
+    void browseMixReachesK6AndMeta() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run r = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "2000000", "BROWSE_MIX", "origin"), "browse");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(read(tmp.resolve("k6.args"))).contains("BROWSE_MIX=origin");
+        try (Stream<Path> s = Files.walk(tmp.resolve("results"))) {
+            Path meta = s.filter(p -> p.getFileName().toString().equals("meta.txt")).findFirst().orElseThrow();
+            assertThat(read(meta)).contains("browse_mix=origin");
+        }
+        assertThat(run(Map.of(), "report").out()).contains("2000000·비중");
+        Run custom = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000", "BROWSE_MIX", "product_cold:60,search_deep:40"), "browse");
+        assertThat(custom.code()).as(custom.out()).isZero();
+        for (String bad : List.of("origin;id", "product_cold:abc", "home:1 search:1", "Origin")) {
+            Run b = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000", "BROWSE_MIX", bad), "browse");
+            assertThat(b.code()).as(bad).isNotZero();
+            assertThat(b.out()).contains("BROWSE_MIX 는 origin 또는");
+        }
+        String ops53 = read(repoRoot().resolve("ops/53-load-k6.sh"));
+        assertThat(ops53).as("BROWSE_MIX 면 NAME_SEARCH 기본값(0.2)으로 ES 색인을 요구하지 않는다")
+                .contains("if [[ \",$BROWSE_MIX\" =~ ,name_search:[0-9]*[1-9] ]]; then printf '1'; else printf '0'; fi");
     }
 
     @Test

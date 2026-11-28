@@ -146,6 +146,52 @@ SLO 마다, 창 넷(5m · 30m · 1h · 6h)마다:
   - `stale-while-revalidate` — 만료 직후에는 옛 응답을 주며 뒤에서 새로 받는다. 원본이 잠깐 느려도 손님은 기다리지 않는다.
 - **시험**: catalog `EdgeCacheHeadersTest`(7) — 목록 GET 200 은 public 한 줄, 목록 밖 · POST · 오류 · 탐침 · 본문 없는 응답은 no-store, 끄면 no-store, 수명 설정, **목록의 경로가 실제 GET 이고 그 핸들러가 헤더 · 쿠키 · 요청 객체 · Principal · Locale 을 읽지 않음**, 관리자 · 내부 · 재고 · 장바구니 · 서비스 조회는 목록 밖, `WebMvcConfig` 등록. `SloRulesTest` — API 탐침 대상의 `probe=`. 변이 확인: 재고를 목록에 · 오류도 public · 탐침도 public · 기본 no-store 제거 · 등록 제거 · POST 도 public → `EdgeCacheHeadersTest` 실패, 탐침 대상의 `?probe=` 제거 → `SloRulesTest` 실패.
 
+#### 2-9-1. 적중률 측정 — 노트북 한 대 + 모델(2026-11-27)
+
+- **왜**: 규칙을 켠 뒤 Cloudflare 대시보드(하루)는 Hit 20 · Revalidated 8.2k · Expired 6.41k 였다. 받은 로그(2,000줄 · 8시간)의 96% 는 우리 바깥 탐침(30초마다 `/` · `?probe=` 홈 — 설계대로 dynamic · bypass)이고 손님 요청은 몇 번뿐이었다. 30초 안에 같은 주소가 같은 데이터센터로 다시 와야 HIT 라 **지금 트래픽으로는 5,000 요청/초의 적중률을 알 수 없다**. Revalidated 는 원본이 304 로 답한 것 — 원본에 요청이 간다(catalog 는 ETag 가 없어 frontend nginx 쪽).
+- **왜 5,000 을 직접 보내지 않나**: 빗나간 요청(상세 · 검색의 긴 꼬리)은 원본으로 가고 운영 원본 천장은 174.6(§4-1) · IP 하나라 유입 제한(초당 20 · 버스트 40 — 빗나간 요청만 게이트웨이에 닿는다) · 데이터센터 한 곳만 보여 실제보다 좋게 나온다 · 회선. 그래서 **낮은 도착률에서 주소 종류별 적중률을 재고, 5,000 은 모델로 계산**한다.
+- **잰다** — `ops/k6/edge-cache.js`(노트북의 k6, ops/53 밖 — 클러스터 안 k6 Job 은 Cloudflare 를 지나지 않는다):
+  ```bash
+  RATES=10,25,50 HOLD=10m PRODUCTS=<운영 상품 수> PRODUCT_ID_OFFSET=<첫 id − 1> k6 run ops/k6/edge-cache.js
+  ```
+  종류(`edge-plan.js` CLASSES · 기본 비중 `DEFAULT_MIX`): 홈 · 배너 · 카테고리 목록(주소 1) · 검색 1 · 2쪽(카테고리마다) · 깊은 쪽 3 ~ `DEEP_PAGES`(50) · 인기 상품(홈 · 카테고리 첫 쪽에서 `HOT` 200 개, Zipf `ZIPF` 1.0) · 긴 꼬리 상세(`PRODUCTS` 범위 — 없으면 뺀다). 도착률마다 앞 `WARM`(1분)은 세지 않는다. 요청마다 `cf-cache-status` 를 종류 · 도착률 태그로 세어 `edge-cache-summary.json` 에.
+- **안전장치**(`edge-plan.js`): 도착률 ≤ `EDGE_MAX_RATE`(기본 50, 올려도 100 까지), 측정 전체가 운영 백업 시간대(02:45 ~ 05:15 UTC)와 겹치면 시작하지 않음, 403(봇 차단) 20 · 429 100 · 5xx 50 이면 스스로 멈춤, `CF-Connecting-IP` · `probe=` 를 싣지 않음, Accept 는 JSON(`*/*` 는 CBOR — 캐시 밖). hit · stale · updating 만 앞단에서 나간 것으로 센다 — revalidated · expired 는 원본.
+- **계산한다** — `ops/tools/edge-cache-model.py`: 주소 하나가 데이터센터 하나에 초당 λ 로 오면 적중률 λT/(1+λT)(T = s-maxage 30초, stale-while-revalidate 는 넣지 않는다 — 보수적). `--measured edge-cache-summary.json` 이면 먼저 잰 값과 모델(P=1)을 종류마다 나란히 놓고, 그 회차의 우주(카테고리 · 인기 상품 · 상품 수)로 `--rate`(5,000)를 `--pops`(1 · 3 · 6) × `--zipf` 로 계산한다. `--uncacheable`(0.10 — 로그인 · 장바구니 · 주문 · 재고 · SSE)은 늘 원본. 원본이 `--ceiling`(174.6)을 넘으면 종료 코드 3.
+- **기본 가정의 첫 계산(2026-11-27, 측정 전)**: 5,000 요청/초에서 적중률 77 ~ 80% · **원본 985 ~ 1,128 요청/초 = 운영 천장의 5.6 ~ 6.5배**. 홈 · 카테고리 · 첫 쪽 · 인기 상품은 거의 100%, 긴 꼬리 상세는 0 ~ 1%, 깊은 쪽은 70 ~ 93% — 원본에 남는 것의 대부분은 캐시 밖 요청(500)과 긴 꼬리(450). 앞단 캐시만으로는 메워지지 않는다 — 원본 쪽(docs/89 단계 1 · 2)의 크기는 이 원본 요청/초로 정한다. 측정 결과는 이 줄 아래에.
+
+- **첫 측정(2026-11-27, 맥북 · 집 회선 · 운영 `ff79a3e91dc4`, `PRODUCTS=2000000 PRODUCT_ID_OFFSET=1000000` — 데모 상품 1,000,001 ~ 3,000,000 빈틈 없음 · 원래 상품 1 ~ 250)**: 시험(초당 10 · 3분)과 본 측정(10 → 25 → 50 · 각 10분) 모두 403 · 429 · 5xx 로 멈추지 않았다. 잰 적중률(앞단에서 나간 몫) vs 모델(데이터센터 1곳):
+
+  | 종류 | 10 잰 / 모델 | 25 잰 / 모델 | 50 잰 / 모델 |
+  |---|---|---|---|
+  | home | 98.3 / 98.4 | 99.3 / 99.3 | 99.3 / 99.7 |
+  | banners | 96.8 / 96.8 | 98.7 / 98.7 | 99.0 / 99.3 |
+  | categories | 94.2 / 93.8 | 97.4 / 97.4 | 98.1 / 98.7 |
+  | search(1쪽) | 68.2 / 69.2 | 84.9 / 84.9 | 91.7 / 91.8 |
+  | search2(2쪽) | 61.3 / 60.0 | 78.8 / 78.9 | 87.6 / 88.2 |
+  | search_deep | 3.0 / 3.0 | 7.5 / 7.2 | 13.4 / 13.5 |
+  | product_hot | 45.5 / 49.3 | 63.4 / 63.2 | 73.3 / 73.0 |
+  | product_tail | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
+
+  - **모델 λT/(1+λT) 이 Cloudflare 와 맞는다** — 25 · 50 에서 모든 종류가 0.6%p 안(10 의 인기 상품 −3.8 은 표본 1,056 의 흔들림). 그래서 5,000 의 계산(위 줄)을 이 모델로 믿고 쓴다. `stale-while-revalidate` 효과는 보이지 않는다(있으면 잰 값이 모델보다 높다) — 모델에서 뺀 것이 맞다.
+  - 남은 가정은 셋 — 캐시 밖 요청 몫(10% — 재는 법은 §2-9-2), 손님이 나뉘는 데이터센터 수, 원본 천장(174.6, 11-23 이미지). 원본에 남는 요청의 비싼 모양(긴 꼬리 상세 · 깊은 쪽)으로 잰 천장은 §4-1-2.
+  - **Cloudflare 대시보드로 교차 확인**(Logs → HTTP requests, 같은 시간대): Hit 36,354(67%) · Expired 9,124(17%) · Miss 6,335(12%) · Dynamic 1,201 · Bypass 718 · None 159 · Revalidated 11(합 ≈ 5.4만) — k6 의 앞단 응답 70.7%(31,701 / 44,854, 도착률마다 앞 1분 제외)와 맞는다(대시보드에는 데움 1분 · 탐침 · HTML · 크롤러가 더 들어 있다). `Stale` · `Updating` 0 — Cloudflare 의 `stale-while-revalidate` 는 이번에도 보이지 않았다. Mitigated 0 — 노트북 한 대 초당 50 은 봇 차단에 걸리지 않았다.
+  - 🐛 본 측정 끝(1782초)에 노트북 DNS 가 잠깐 실패해 응답 없는 요청이 `none` 으로 섞였다(50 의 표본에 몇십 건) — 이제 status 0 은 적중률에 넣지 않는다(시험 `EdgeCacheToolTest`).
+- **시험**: `EdgeCacheToolTest`(4) — 종류 · 기본 비중이 k6 와 모델에서 같다, 계획 점검(상한 · 100 · 백업 시간대 · 자정 넘김 · revalidated 는 원본), k6 모듈 가짜로 node 에서 setup → 요청 → 요약 → 모델(WARM 제외 · 머리 · 멈춤 임계값 · 우주), 모델 식 · 데이터센터 · 종료 코드. 변이 확인 9가지(백업 시간대 · revalidated 적중 · 100 초과 거절 · WARM · Accept · 403 멈춤 · 데이터센터 나눔 · 종료 코드) 모두 실패 — `Math.min` 상한은 100 초과 거절 줄과 겹쳐 그것만으로는 실패하지 않는다.
+
+#### 2-9-2. 캐시 밖 요청 몫 — 브라우저 HAR 로(2026-11-27)
+
+- **왜**: 모델의 `--uncacheable`(0.10)이 원본에 남는 요청 가운데 가장 큰 항(5,000 에서 500 요청/초)인데 가정이었다. 손님이 거의 없어 운영 지표로는 잴 수 없다 — 손님 흐름 하나를 브라우저로 한 바퀴 기록하면, 페이지 하나가 부르는 요청 구성은 사람 수와 상관없이 같다.
+- **기록**: 운영 사이트에서 개발자 도구 → Network → **Preserve log** 켜기 → 흐름 하나(예: 둘러보기만 · 로그인해서 담고 주문까지 · 채팅 상담) → **Save all as HAR**. 흐름마다 파일 하나. ⚠️ HAR 에는 쿠키 · 토큰 · 주소 같은 개인정보가 그대로 들어 있다 — 커밋하지 않고(`.gitignore` 의 `*.har`) · 공유하지 않고 · 다 쓰면 지운다.
+- **계산** — `ops/tools/har-cacheable.py`:
+  ```bash
+  python3 ops/tools/har-cacheable.py browse.har:8 buyer.har:2 --json har-summary.json
+  ```
+  `파일:비중` 의 비중은 그 흐름의 손님 비율(없으면 1). 출력의 `--uncacheable <값>` 을 모델에 그대로 넣는다.
+  - 판정은 응답 머리 그대로(운영의 실제 동작): API 요청(사이트 호스트 · 첫 조각 `*-service` · `saga-projection`)만 세고, **앞단 가능** = 200 · `public` · 앞단 수명 > 0(`s-maxage`, 없으면 `max-age` — Cloudflare 규칙은 원본을 따른다), 그 밖은 캐시 밖. SSE · SockJS 는 '오래 열림' 으로 따로(요청은 하나지만 연결을 쥔다 — 연결 상한은 다른 측정). 브라우저 캐시에서 나온 것 · HTML · 정적 파일 · 바깥 호스트는 세지 않는다.
+  - 캐시 밖 경로를 흐름 비중으로 섞은 몫(원본에 무엇이 남나 — 경로의 숫자 · 긴 이름은 `{id}` · `{slug}` 로 묶어 찍는다, 쿼리 · 머리 값은 찍지 않는다)과, 앞단 가능 요청을 모델 종류(home · banners · categories · search · search2 · search_deep · product …)로 나눈 몫 — 모델의 `DEFAULT_MIX` 와 견줘 본다.
+  - `cf-cache-status` 가 하나도 없으면 Cloudflare 를 지나지 않은 기록(실습 · port-forward)이라고 알린다, API 가 없는 HAR 은 종료 코드 2.
+- **시험**: `HarCacheableToolTest`(4) — 흐름 둘을 흉내 낸 HAR(요청마다 토큰 · 쿠키를 싣는다)로 판정 · 비중 평균 · 출력에 토큰 · 쿠키 · 상품 이름 · 쿼리 없음 · `.gitignore` 의 `*.har` · Cloudflare 밖 경고. 변이 확인 10가지(오류도 앞단 가능 · 수명 안 봄 · max-age 대체 없음 · s-maxage 우선 안 함 · 브라우저 캐시 셈 · SockJS · 비중 무시 · id 그대로 · 바깥 호스트 · gitignore) 모두 실패.
+
 ---
 
 ## 3. Kafka 컨슈머 지연
@@ -289,6 +335,61 @@ PROM=http://<obs-vm>:9090 CEILING_RATES=5,10,20,40 ./ops/53-load-k6.sh ceiling o
 9. **loadgen 의 `origin` 은 VM 안의 번들 파일**(`/home/ubuntu/ecommerce-msa.bundle`) — `git pull` 만으로는 새 커밋이 오지 않는다. 호스트에서 번들을 다시 만들어 그 경로로 옮긴 뒤 pull, **측정 중에는 pull 하지 않는다**(bash 는 도는 스크립트를 조금씩 읽는다 — 파일이 바뀌면 엉뚱한 줄부터 읽는다).
 
 다음 개선 후보: cart → catalog 호출 수(주문 한 번에 catalog ~14번, 그중 `/api/products/info` 가 가장 많다 — 2026-11-25 cart 몫 7 → 5: 담기 응답이 방금 받은 상품을 다시 묻던 것 · 체크아웃이 상품 정보의 SKU 색상을 두고 색상을 따로 묻던 것, 시험 `CartCatalogCallCountTest` · 다시 재기는 다음 배포 뒤) · GC 비교(§4-3) · 게이트웨이 격벽 크기 · catalog 의 상품 연관 N+1 — 2026-11-25 고침: 컬렉션은 이미 배치였고 남은 것은 SKU → 색상(LAZY ManyToOne)이 SKU 마다 SELECT 하나(`/api/products/info` 상품 20 · SKU 40 에 SQL 48 → 9, `/api/cart/info` 26 → 7 — `ProductColor` 에 `@BatchSize`, 시험 `ProductQueryCountTest` 의 상품을 심은 가드 — 예전 가드는 시험 DB 에 상품이 0건이라 빈 채로 통과했다; 실습 재기(2026-11-26, 위의 표): order 의 catalog 요청당 CPU 6 ~ 15% ↓ · browse 는 흔들림 안 · 천장은 그대로 계단 50 — 다음 한계는 catalog 커넥션 대기 → 깨끗한 계정으로 다시 재니 계단 60 이 경계이고 5xx 는 게이트웨이 order 격벽(위 네 회차)). 다음: 측정 때만 게이트웨이 격벽 상한(`GATEWAY_BULKHEAD_MAX_CONCURRENT` 25 → 50)을 올려 격벽 뒤의 서버 천장(catalog 커넥션 · GC)을 잰다 · 회차마다 나빠진 원인(orderdb 크기).
+
+### 4-1-2. 원본에 남는 모양으로 잰 천장 — `BROWSE_MIX`(2026-11-27)
+
+- **왜**: 위 천장(browse)은 반복 한 번 = 홈 → 배너 → 목록 1 · 2쪽 → 상세다. 앞단 캐시를 켠 뒤 원본에 오는 것은 그 모양이 아니다 — 홈 · 배너 · 첫 쪽 · 인기 상품은 앞단이 거의 다 받고(§2-9-1 실측 · 모델) 긴 꼬리 상세 · 깊은 쪽만 남는다. 요청 하나가 더 비싸므로 진짜 원본 천장은 browse 천장보다 낮을 것이다 — 5,000 에 필요한 원본 파드 수는 이 천장으로 계산한다.
+- **옵션**: `BROWSE_MIX`(`ops/k6/browse-mix.js`) — 주면 반복 한 번 = 비중대로 고른 요청 **하나**. 종류는 `home` · `banners` · `search`(1쪽) · `search2`(2쪽) · `search_deep`(2 ~ `DEEP_PAGES`) · `name_search` · `filter_search`(가격대) · `product`(홈 상품) · `product_cold`(`PRODUCTS` 범위). 미리 정한 `origin` = `product_cold:81,search_deep:14,product:3,search:1,search2:1`(§2-9-1 모델의 5,000 요청/초 · 데이터센터 3곳 · 캐시 밖 10% 에서 원본에 남는 catalog 요청 — 긴 꼬리 ≈ 449 · 깊은 쪽 ≈ 79 · 인기 ≈ 19 · 목록 1 · 2쪽 ≈ 4, 합 ≈ 551). 🐛 첫 판(2026-11-27)은 `54 : 44 : 2` — 깊은 쪽을 ≈ 370 으로 손으로 잘못 셌다. 이제 시험 `EdgeCacheToolTest` 가 비중을 모델과 종류마다 2%p 안으로 묶는다. 캐시 밖 요청(로그인 · 장바구니 · 주문)은 browse 밖이라 넣지 않는다 — 그 몫은 order 천장으로 본다.
+  - ⚠️ **도착률의 뜻이 바뀐다** — 예전 browse 는 반복/초(요청 약 5개), `BROWSE_MIX` 는 요청/초. 계단을 그만큼 크게 준다.
+  - `search_deep` · `filter_search` · `product_cold` 는 `PRODUCTS` 가 있어야 한다(없으면 k6 가 시작하지 않는다). `NAME_SEARCH` 는 쓰이지 않는다 — ES 색인 확인(ceiling)은 비중에 `name_search` 가 있을 때만.
+  - ops/53 은 이름 하나 또는 `종류:비중,…` 만 받고(그 밖은 거절) meta.txt 에 `browse_mix=` 를 남긴다, `report` 는 상품 칸에 `·비중` 을 붙여 예전 browse 회차와 견주지 않게 한다.
+- **실습에서**(상품 1,000만 — §4-1-1 조건, 깊은 쪽은 모델과 같게 50):
+  ```bash
+  BROWSE_MIX=origin PRODUCTS=10000000 DEEP_PAGES=50 NAME_SEARCH=0 CEILING_RATES=100,200,300,400,600,800 PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
+  ```
+  결과는 이 절의 표에(요청/초 · 파드당 · 막힌 곳). 운영 읽기 천장(§4-2)도 같은 변수를 더하면 원본 모양으로 잰다(`PROD_MAX_RATE` 200 은 그대로).
+- **첫 측정(2026-11-27 15:06 UTC, 커밋 `72ed138c` · 실습 클러스터, 노트북에서 SSH 터널 · 상품 1,000만 · `DEEP_PAGES=50` · catalog · gateway 3)** — ⚠️ **옛 `origin`(깊은 쪽 44% — 모델의 약 3배)로 쟀다**. 깊은 쪽은 DB 를 쓰는 비싼 요청이라 아래 천장은 실제 원본 모양보다 비관적이다 — 고친 `origin` 으로 다시 잰다.
+
+  | 계단 | 요청/초 | p99 | 5xx | catalog 파드당 · CPU · 커넥션 대기 |
+  |---:|---:|---:|---:|---|
+  | 100 | 91.9 | 59ms | 0 | 33.9 · 25% · 0 |
+  | 200 | 183.5 | 42ms | 0 | 66.9 · 22% · 0 |
+  | 300 | 275.1 | 21ms | 0 | 100.3 · 25% · 0 |
+  | 400 | **366.6** | 22ms | 0 | 132.8 · 33% · 0 |
+  | 600 | 549.8 | 42ms | **0.144%** ❌ | 200.1 · 51% · **8** |
+
+  - **천장 = 계단 400(366.6 요청/초 · catalog 파드당 ≈ 133)**. 깨진 계단도 p99 는 42ms — 느려져서가 아니라 **빠른 거절**(5xx)이다. catalog CPU 51% · 커넥션 대기 8 — CPU 가 아니라 **DB 쪽**(풀 5 · 검색 격벽 파드마다 3)이 먼저 찬다. browse 천장(§4-1-1, 파드당 ≈ 229 · CPU 88% 에서 깨짐)과 막힌 곳이 다르다. 게이트웨이 GC 정지 최대 242ms(Serial)도 그 계단에서만.
+  - 확인: 그 회차의 `sum(increase(catalog_search_bulkhead_rejected_total[30m]))` = **0** — 검색 격벽이 아니다.
+- **고친 `origin` 으로 다시(2026-11-27 15:52 UTC, `ceiling-browse-20261127T155159Z` · 커밋 `67ca9fab` · 같은 조건) — 이 절의 대표값**:
+
+  | 계단 | 요청/초 | p99 | 5xx | catalog 파드당 · CPU · 커넥션 대기 | 막힌 곳 후보 |
+  |---:|---:|---:|---:|---|---|
+  | 100 | 91.9 | 45ms | 0 | 33.1 · 16% · 0 | - |
+  | 200 | 183.5 | 40ms | 0 | 66.6 · 24% · 0 | - |
+  | 300 | 275.1 | 68ms | 0 | 99.6 · 38% · 0 | - |
+  | 400 | **366.6** | 80ms | 0.029% | 133.9 · 41% · 1 | 게이트웨이 → catalog 5xx 25 |
+  | 600 | 549.8 | **630ms** ❌ | **2.330%** ❌ | 194.5 · 60% · 2 | **게이트웨이 catalog 격벽 남은 자리 0/25** · 5xx 3,047 |
+
+  - **천장 = 계단 400(366.6 요청/초 · catalog 파드당 ≈ 134)** — 옛 비중과 같은 계단. 막힌 곳은 CPU(60%)가 아니라 **동시 처리 수**: 게이트웨이 catalog 격벽(파드당 25 · 대기 0, 파드 3 = 75)을 600 요청/초가 넘치지 않으려면 요청 하나가 평균 ≈ 125ms 안이어야 하는데, 긴 꼬리 상세는 늘 Redis 밖(DB)이고 Serial GC 정지(게이트웨이 최대 298 · 253ms, catalog 282ms)가 겹치는 순간 자리가 한꺼번에 찬다 — X-15(docs/92 §5-3, browse)와 같은 모양. 격벽을 키우면 거절이 기다림이 될 뿐(X-15)이라 다음 지렛대는 **GC 정지(X-2 · X-3)** 와 긴 꼬리 상세의 요청당 DB 왕복.
+  - **browse 천장의 ≈ 53%**(§4-1-1 catalog 3: 계단 150 · 686.9) — 원본에 남는 요청이 더 비싸다. 운영 browse 천장 174.6 × 0.53 ≈ **90 요청/초**가 운영의 원본 모양 catalog 천장 추정 — §2-9-1 모델의 5,000 에서 원본에 남는 catalog ≈ 551(데이터센터 3곳)은 그 약 6배(캐시 밖 요청 ≈ 500 은 user · cart · order 몫으로 따로).
+  - 부하기(맥북 · SSH 터널)는 모자라지 않았다 — 모든 계단 dropped 없음.
+- **시험**: `LoadK6ScriptTest` +2 — 비중 해석(`origin` · 규모 모드 밖 · 모르는 종류 · 합 0 거절 · 고르기의 비율) · browse 가 비중이면 요청 하나로 끝남, ops/53 이 k6 에 넘김 · meta · report `·비중` · 이름/비중 밖 거절 · ES 확인 몫. 변이 확인: 규모 검사 · origin 비중 · 예전 순서도 돎 · 안 넘김 · 검증 뺌 · report 구분 뺌 — 모두 실패.
+
+### 4-1-3. 연결 상한 — 알림 SSE 를 열어 둔 채(2026-11-27)
+
+- **왜**: 요청/초 천장은 요청이 짧게 끝난다는 전제다. 로그인한 손님은 페이지에 있는 동안 알림 SSE(`/user-service/api/sse`) 하나를 쥔다 — 손님 수가 늘면 '열린 연결 수' 가 요청/초보다 먼저 게이트웨이(Netty · 백엔드 연결 풀 · 메모리) · user-service(Tomcat 연결 — 기본 8,192 · SseEmitter 메모리) · cloudflared 를 누를 수 있다. SSE 라우트(`user-service-auth`)에는 격벽 · 시간 상한이 없어 막는 것은 연결 자원뿐이다. docs/89 · 91 에 이 축의 측정이 없었다.
+- **시나리오** — `ops/k6/connections.js`(계획 · 판정은 `connections-plan.js`):
+  - setup: 데모 계정 `USERS` + 탐침 VU 몫(최소 20) 로그인 — SSE 는 로그인 세션(sessionId)마다 하나(`NotificationService.userEmitters`)라 연결 N 개 = 계정 N 개, VU 번호 = 계정(나머지로 돌리면 두 연결이 한 계정을 나눠 서로 밀어낸다).
+  - hold: VU 하나 = SSE 하나, `RAMP`(2m) 동안 0 → `USERS` · `HOLD`(5m) 동안 쥔다. 끝나지 않는 요청이라 k6 시간 상한으로 끝 시각에 끊는다. 끝 시각 5초 전보다 일찍 끝나면 `sse_dropped`, 4xx · 5xx 면 `sse_rejected`. `RAMP + HOLD` ≤ 14분 — 액세스 토큰 15분 안에 끝나야 서버의 재인증 요구를 연결 상한으로 잘못 읽지 않는다, 연결 전에 (나이 + 남은 시간)이 넘으면 토큰을 갱신한다.
+  - probe: 늘린 뒤 `HOLD` 동안 `PROBE_RATE`(5) 요청/초로 홈 · 상품 상세(로그인 없음) — 열린 연결이 보통 요청을 늦추는지. 판정 `sse_rejected` · `sse_dropped` 0 · probe p99 ≤ `PROBE_P99_MS`(300) · 실패 < 0.1%.
+- **실행**(실습만 — 운영은 ops/53 이 거절한다. 계정은 ops/48 로 미리 — 연결 수 + 탐침 몫):
+  ```bash
+  USERS=500 RAMP=2m HOLD=5m PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh connections
+  ```
+  500 → 1,000 → 2,000 … 으로 올려 처음 깨지는 수가 상한. 서버 쪽은 같은 시간에 `tomcat_connections_current_connections{service="user-service"}` · 게이트웨이 · user-service 파드의 메모리 · CPU · 재시작을 본다. 계정 로그인이 길다(계정마다 약 1초 — `LOGIN_IPS` 가 IP 를 나눈다): 2,000 개면 setup 이 수십 분이라 회차 사이에 계정 구간(`ID_OFFSET`)을 옮기지 않아도 된다(SSE 는 주문 · 장바구니를 남기지 않는다).
+  - k6 는 끝 시각에 SSE 마다 `request timeout` 경고를 한 줄씩 찍는다 — 정상(끊는 방법이 그것이다).
+- **첫 측정(2026-11-27 15:35 UTC, `connections-20261127T153455Z` · 실습 클러스터, 노트북에서 SSH 터널 · user-service · gateway 3)** — **SSE 500 개: 통과**. `sse_rejected` 0 · `sse_dropped` 0(늘리기 2분 · 쥐기 5분 내내 한 개도 끊기지 않음 — 쥔 시간 평균 360초 · 최대 420초) · 탐침 1,501건 p99 34.67ms · 실패 0(연결을 열기 전후 차이 없음). `http_req_failed` 19.6%(500/2,551)는 끝 시각에 k6 가 끊은 SSE 500 개다 — 정상. 받은 데이터 40MB(SSE 하트비트). 서버 쪽 숫자(Tomcat 연결 · 파드 메모리)는 이 회차에 함께 받지 않았다 — 다음 회차(1,000 · 2,000)에서 같은 시간대의 `max_over_time(tomcat_connections_current_connections{service="user-service"}[10m])` · 게이트웨이 · user-service 의 `container_memory_working_set_bytes` 를 함께 본다.
+- **시험**: `LoadK6ScriptTest` +2 — 계획(기본값 · 상한 · 토큰 창 · 탐침 몫 계정 · 갱신 판단 · 끝 판정) · 스크립트의 VU 번호 = 계정, ops/53 이 비밀번호 · `RAMP` · `HOLD` · 탐침을 넘기고 meta 에 남김 · 꼴이 틀리면 거절 · 운영 거절. 로그인 setup 상한 가드는 '로그인하는 계정 수' 로 넓혔다(connections 는 `PLAN.sessions`). 변이 확인 8가지 모두 실패.
 
 ### 4-2. 운영 읽기 천장(2026-11-15 — 준비 끝, 실행은 운영 노드에서)
 

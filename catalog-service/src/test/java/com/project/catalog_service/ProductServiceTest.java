@@ -22,8 +22,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -152,7 +150,7 @@ class ProductServiceTest {
     @DisplayName("getProductsByCategoryAndSubcategory는 페이지네이션된 결과를 반환해야 한다")
     void getProductsByCategoryAndSubcategory_shouldReturnPaginatedResults() {
         // given
-        Page<Product> productPage = new PageImpl<>(Collections.singletonList(product));
+        List<Product> productPage = Collections.singletonList(product);
         when(productRepository.findAllByCategory_CategoryNameAndSubcategories_Subcategory_SubcategoryName(anyString(), anyString(), any(PageRequest.class)))
                 .thenReturn(productPage);
 

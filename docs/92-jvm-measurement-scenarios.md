@@ -129,6 +129,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 別の窓 �
 | X-3 | JP S6-3 · S6-2、OC 5-2 | gateway · catalog | CPU 上限 1 → 2 コア（G1 になる）、そして 2 コアで ZGC · Shenandoah | `jvm load gateway-server catalog-service cpu=2`（JVM が自分で G1）· `cpu=2 gc=z` · `cpu=2 gc=shenandoah`、比較対象の「1 コア二つ」は `replicas load 2`。上限だけを変えるので要求の予算はそのまま — ノードの実際の CPU は `kubectl top nodes`。G1 の巨大オブジェクトは `gclog=1` のログで | 問いは「1 コアの Pod 二つ vs 2 コアの Pod 一つ」— 同じ総コアで天井 · p99 · 停止の最大。G1 なら `-Xlog:gc+humongous` で巨大オブジェクト（リージョン 1MB なら 512KB 以上）· IHOP の並行モード失敗もいっしょに見る |
 | X-4 | OC 8-2、JP S7-2 | catalog（1Gi）· 768Mi のサービス一つ | ヒープ比率 50 · 60 · 70% | `jvm load catalog-service heap=60` · `heap=70`（65 以上ならスクリプトが警告）— メモリ上限はそのまま | GC 負担 · GC 後ヒープが下がり `OOMKilled`（`kubectl get pods` の lastState）が 0 なら上げる根拠。イメージのコメントは「65% 以上なら 768Mi のサービスはコンテナー上限に先に届く」— 測定はない、これで確かめる。データは 100 万（2026-10-19 に 25% で catalog がヒープ不足を繰り返した条件、docs/83 §5）。ヒープの OOM はそのスレッドだけを終わらせ JVM は生きる（JP S7-2）— 今は `ExitOnOutOfMemoryError` がなく、liveness が殺した |
 | X-5 | JP S5-3、OC 10-3 · 5-3 | gateway（GC 負担が跳ねた Pod、docs/83） | GC ログを有効に | `jvm load gateway-server gclog=1` — `-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:…`（一つのファイル、3 個 × 10MB でローテーション）→ `kubectl -n ecommerce cp <Pod>:/var/log/jvm/gc.log ./gc.log`（emptyDir — Pod を消す前に） | 指標（5 分窓 · 最大）とログの停止イベントを同じ時刻に並べ、窓が隠した偏り（毎分 1 件 vs 最後の 0.1 秒に 60 件）があるか。セーフポイントへの到達時間が GC 停止より長ければ GC ではなく止まるのが遅いスレッド |
+| X-15 | (本の外 — docs/95 §5-2 ① · docs/91 §4-1-1) | gateway | バルクヘッドの同時数 25 → 50(待ち 0 のまま) | `./ops/53-load-k6.sh bulkhead load 50` → `ceiling browse` → `bulkhead default`、25 と交互に — 順序は §4-2-2 | 25 の天井の階段 · 5xx(バルクヘッド満杯)が 50 で消えて天井が上がればバルクヘッドが最初の限界。代わりに catalog の CPU · 接続待ち · p99 が上がれば次の限界はそれ。10-18 の実習では 100 が 25 より悪かった(catalog CPU 飽和 — docs/83 §5) |
 
 ### 4-2-1. X-2 · X-3 の最初の実行計画 — order 天井の GC 停止（2026-11-25 決定）
 
@@ -160,6 +161,43 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 別の窓 �
 - `cpu=2` の利得が大きい → Pod あたりコアのサイズ見積もりの問題として [docs/89](89-scale-out-migration-plan.md) 段階 2 に回す。
 
 時間: 回ごとに約 20 分（設定変更 · Pod 再起動 ~3 分 + catalog の温め 6 分 + 温め負荷 + 測定 5 分）× 5 = 約 1 時間 40 分。先にすること: order 天井の二回（docs/91 §4-1-1 の ①' · ②）を終え、その間ハードウェアのリセット（MCE）が再び起きないかを見る。結果は §5-3 の X-2 · X-3 の行と docs/91 §4-3。
+
+### 4-2-2. X-15 の実行順序 — デスクトップ一台で(2026-11-27)
+
+どこで何を回すか: **バルクヘッド · 設定の変更(`ops/53 bulkhead` · `jvm` · `pool` · `replicas`)は 実習ホストのリポジトリ**(`~/Documents/ecommerce-msa`)— ホストの既定の kubectl が実習サーバー(`10.30.164.112:6443`)を指す(`loadgen` には kubectl がない)。**天井(`ceiling`)は `loadgen`**。スクリプトは本番クラスターなら拒否する(`APP_PUBLIC_URL` の判定)。
+
+```bash
+# 0) 本番のリモートノードを下ろす(docs/95 §7-1)— 本番サーバーノードで drain、リモートノードで停止
+kubectl drain webdev-system --ignore-daemonsets --delete-emptydir-data      # 本番ノード
+sudo systemctl stop k3s-agent                                               # 実習ホスト
+#    GNOME の「接続が切れました」のポップアップは flannel-wg が消えたもの — 自宅 LAN(enp6s0)はそのまま(2026-11-27 journal で確認)。
+#    ポップアップを消すには /etc/NetworkManager/conf.d/k3s.conf に [keyfile] unmanaged-devices=interface-name:flannel*;interface-name:cni0;interface-name:veth*
+
+# 1) 実習ホスト — 今の値
+./ops/53-load-k6.sh bulkhead status                       # 既定(同時 25)
+
+# 2) loadgen — 基準 B25。開始直前にホームを一回(0.x 秒か)— 休んだ後の最初のホームが 10 秒を超え setup が 504 で止まったことが二回(2026-11-27)
+curl -sk -o /dev/null -w '%{http_code} %{time_total}s\n' -m 30 https://shop.lab/catalog-service/api/content/home
+PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
+
+# 3) 実習ホスト — 50 に(ゲートウェイの Pod が立ち直る)· 確認
+./ops/53-load-k6.sh bulkhead load 50
+./ops/53-load-k6.sh bulkhead status                       # 격벽 동시 50(出力そのまま — バルクヘッド同時 50)
+#    ロールアウト完了 + 2 〜 3 分温めてから
+
+# 4) loadgen — B50(開始直前にホームを一回、2) と同じ)
+
+# 5) 実習ホスト — 必ず戻す
+./ops/53-load-k6.sh bulkhead default
+./ops/53-load-k6.sh bulkhead status                       # 既定(同時 25)
+
+# 6) (任意)loadgen — B25 をもう一度: 25 同士の揺れ幅
+```
+
+- **キャッシュは消さない** — 三回が同じ温まった状態であるべき(バルクヘッドを変えても Redis の catalog キャッシュは残る)。最初に一度だけ消すとその回だけ冷えたキャッシュで始まり、フィルターメニューの再計算が DB に負荷を混ぜる。(order は違う — アカウントの状態が結果を変えるので回ごとに新しい `ID_OFFSET` の範囲、docs/91 §4-1-1。)
+- **フィルターメニューの事前充填と重ねない** — catalog の Pod ごとに起動 5 分後 · 1 時間ごと(`FacetWarmer`)。時刻は `kubectl -n ecommerce logs -l app=catalog-service --since=3h --tail=-1 --prefix | grep '미리 채우기'` — 一回(約 20 分)がその分を避けるように始める(2026-11-27 は毎時 26 · 32 分、毎回 `0초`)。
+- **判定の落とし穴** — ceiling の「バルクヘッドの残り」の候補は Prometheus の 15 秒ごとの取得の最小値なので、2 秒前後の瞬間的な満杯を見逃す(B25: 最小値 8/25 だがゲートウェイのログには `Bulkhead 'catalogServiceCircuitBreaker' is full` 239 件)。5xx の原因は `kubectl -n ecommerce logs -l app=gateway-server --since=20m --tail=-1 | grep 'Fallback triggered' | sed -E 's/.*Exception: ([A-Za-z.]+).*/\1/' | sort | uniq -c`。
+- この行は §4-1 の「固定負荷 · 5 回交互」ではなく**天井の比較** — 回数が少ないので結論ではなく方向だけ。方向が出たら固定負荷(B25 の天井の 80%)で交互にもう一度。
 
 ### 4-3. 新ツールが必要なもの
 
@@ -265,6 +303,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 別の窓 �
 | X-3 | — | 1 コア二つ → 2 コア一つ（G1 · Z · Shenandoah） | — | — | — | — | — | — |
 | X-4 | — | ヒープ 50 → 60 · 70% | — | — | — | — | — | — |
 | X-5 | — | GC ログ（指標の窓 vs イベント） | — | — | — | — | — | — |
+| X-15 | 2026-11-27 · 道具 `a0e2015fb7d` · 実習(catalog · gateway 3、遅延なし) | バルクヘッド 25 → 50 | 1 / 1(+ 朝の L-A 25) | 階段 200: B25 45ms → B50 **154ms** | 同じ(どちらも天井は階段 100 · 458.2 要求/秒) | 階段 200: catalog CPU 64 → 63% · gateway 62 → 56% · 接続待ち 0 · 0、catalog GC 停止最大 270 → 303ms(Serial) | — | **50 でも天井はそのまま** — 階段 200 の 5xx 0.119 → 0.129%、どちらもバルクヘッド満杯(ゲートウェイのログ 239 · 260 件)。B50 の満杯は二回に固まり(11:11 · 11:13 JST)catalog の Serial 停止 238 · 265 · 303ms と同じ 15 秒の枠 — 停止の間に Pod あたり毎秒 333 要求が溜まり 50 も超える。枠を増やすと拒否の代わりに待ちになり p99 だけが延びる。→ バルクヘッドの値はそのまま、実習の最初の原因は catalog の長い GC 停止(X-2 · X-3 へ)。本番の A-1(docs/95 §5-2)は 503 の間の停止が 9 〜 28ms で原因が違った |
 | X-9 · X-11 〜 X-14 | — | （新ツールの後） | — | — | — | — | — | — |
 
 ---

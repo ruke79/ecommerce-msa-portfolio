@@ -36,14 +36,18 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
 
         public Page<Product> findAllByCategory_CategoryName(String cateogry, Pageable page);
 
-        public Page<Product> findAllByCategory_CategoryNameAndSubcategories_Subcategory_SubcategoryName(
+        // 🔒 홈 섹션 · 상품 목록이 부르는 셋은 List — Page 면 Spring Data 가 목록마다 카테고리 전체 COUNT 를 한 번 더 낸다.
+        //    🐛 2026-11-27 실습(상품 1,000만): 캐시가 빈 홈 하나에 COUNT 8개 · 142 ~ 389ms(합 ≈ 2초) — 부르는 쪽은 개수를 쓰지 않는다.
+        //    시험 ProductListingNoCountTest · ProductQueryCountTest(컨테이너 — 실제 Spring Data).
+        // [JA] ホームのセクションと商品一覧が呼ぶ三つは List — Page だと一覧ごとにカテゴリ全体の COUNT が追加される(空キャッシュのホームで約 2 秒)。
+        public List<Product> findAllByCategory_CategoryNameAndSubcategories_Subcategory_SubcategoryName(
                         String categoryName, String subcategoryName, Pageable pageable);
 
         public Page<Product> findAll(Pageable page);
 
-        public Page<Product> findAllByCategory_CategoryNameOrderByProductIdDesc(String categoryName, Pageable page);
+        public List<Product> findAllByCategory_CategoryNameOrderByProductIdDesc(String categoryName, Pageable page);
 
-        public Page<Product> findAllByCategory_CategoryNameAndProductIdLessThanOrderByProductIdDesc(String categoryName,
+        public List<Product> findAllByCategory_CategoryNameAndProductIdLessThanOrderByProductIdDesc(String categoryName,
                         Long id, Pageable page);
 
         /**
@@ -111,6 +115,8 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          * ブランド文字列 ~12 万個を読み、画面が重複を消していた(ブランドは ~400 個)。そして同じメニューの色 · サイズ · 詳細は商品 id を
          * 全部読んで {@code IN (:ids)} で送り直していた — バインド変数 65,535 を超えるカテゴリで PSQLException、その検索は毎回失敗した。
          * 今はメニューは id をアプリへ持ってこず、DB の中で結合 + DISTINCT で作る(SearchFilterFacets)。
+         * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
+         * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
          */
         @Query(value = "select distinct b.brand from product.product b where b.category_id = :categoryId", nativeQuery = true)
         public List<String> findDistinctBrandsByCategoryId(@Param("categoryId") Long categoryId);

@@ -73,6 +73,8 @@
 | — | `tools/generate-catalog-data.py` | **負荷用カタログデータの生成** — 大型ショッピングモール型の分類(大分類 20 · 小分類 99)またはシードの増殖。チャンク単位の COPY で数千万件まで(`--resume` · `--purge`)、`--estimate` で容量を事前確認 — 商品あたり約 2.1KB を実測(docs/19 §5.1) | 🟡 チューニング時 |
 | — | `tools/hbm2flyway.py` | **スキーマベースラインの生成** — Hibernate が出力した DDL を冪等な Flyway マイグレーションに変換。手で書くと必ずずれるので機械変換する（docs/20 §3） | エンティティの大改編時 |
 | — | `tools/k6-job.sh` | **k6 をクラスター内 Job で** — k6 と同じ引数(`K6=ops/tools/k6-job.sh` で ops/53 に差す)。シナリオは ConfigMap、`grafana/k6:0.54.0`(正確な版)・CPU 1・非 root、TLS は `tls-keystore` の公開 CA だけ、秘密(`DEMO_PASSWORD`)は拒否、要約はログから取り出して書き、終了コードは k6 のもの、終わったら Job・ConfigMap を削除。本番の読み取り天井(docs/91 §4-2) |
+| — | `k6/edge-cache.js` · `tools/edge-cache-model.py` | **前段（Cloudflare）のヒット率** — ノート PC の k6 で本番アドレスへ低い到着率（≤ 50 · 最大 100、バックアップ時間帯は拒否 · 403 · 429 · 5xx で停止）だけを送り `cf-cache-status` を URL 種別ごとに数え、モデルが 5,000 リクエスト/秒でオリジンに残るリクエスト/秒を計算する（docs/91 §2-9-1） | 🟡 容量判断時 |
+| — | `tools/har-cacheable.py` | **キャッシュ外のリクエストの割合** — ブラウザーの HAR（客の流れごと · `ファイル:比重`）の応答ヘッダーで API リクエストを前段可 · キャッシュ外 · 長く開くに分け、モデルの `--uncacheable` の値を出す。トークン · Cookie · クエリは出さない、HAR はコミットしない（docs/91 §2-9-2） | 🟡 容量判断時 |
 | — | `tools/generate-demo-users.py` · `tools/generate-demo-orders.py` | **デモユーザー · 注文履歴の生成器** — ops/48 · ops/54 が呼ぶ(実際にログインできるアカウント · 終わった注文、docs/79 · docs/83 §2.4) | — |
 | — | `tools/gen-erd.py` | **ERD の生成** — Flyway を実際に適用した DB から docs/69 の Mermaid を作る(手で描かない) | — |
 | — | `tools/latest-green.sh` | **既定ブランチの最新の緑コミット** — `ops/28 latest` が呼ぶ(build が成功した SHA 12 文字) | — |

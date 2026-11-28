@@ -129,6 +129,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 다른 창 �
 | X-3 | JP S6-3 · S6-2, OC 5-2 | gateway · catalog | CPU 한도 1 → 2 코어(G1 이 된다), 그리고 2 코어에서 ZGC · Shenandoah | `jvm load gateway-server catalog-service cpu=2`(JVM 이 스스로 G1) · `cpu=2 gc=z` · `cpu=2 gc=shenandoah`, 비교 대상 "1 코어 둘" 은 `replicas load 2`. 한도만 바꾸므로 요청 예산은 그대로 — 노드의 실제 CPU 는 `kubectl top nodes`. G1 거대 객체는 `gclog=1` 의 로그에서 | 질문은 "1 코어 파드 둘 vs 2 코어 파드 하나" — 같은 총 코어에서 천장 · p99 · 정지 최대. G1 이면 `-Xlog:gc+humongous` 로 거대 객체(리전 1MB 면 512KB 이상) · IHOP 동시 모드 실패를 함께 본다 |
 | X-4 | OC 8-2, JP S7-2 | catalog(1Gi) · 768Mi 서비스 하나 | 힙 비율 50 · 60 · 70% | `jvm load catalog-service heap=60` · `heap=70`(65 이상이면 스크립트가 경고) — 메모리 한도는 그대로 | GC 부담 · GC 뒤 힙이 줄고 `OOMKilled`(`kubectl get pods` 의 lastState)가 0 이면 올릴 근거. 이미지 주석은 "65% 이상이면 768Mi 서비스는 컨테이너 한도에 먼저 닿는다" — 측정은 없다, 이것으로 확인. 데이터는 100만(2026-10-19 에 25% 로 catalog 가 힙 부족을 되풀이한 조건, docs/83 §5). 힙 OOM 은 그 스레드만 끝내고 JVM 은 산다(JP S7-2) — 지금은 `ExitOnOutOfMemoryError` 가 없어 liveness 가 죽였다 |
 | X-5 | JP S5-3, OC 10-3 · 5-3 | gateway(GC 부담이 튀던 파드, docs/83) | GC 로그 켜기 | `jvm load gateway-server gclog=1` — `-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:…`(한 파일, 3개 × 10MB 회전) → `kubectl -n ecommerce cp <파드>:/var/log/jvm/gc.log ./gc.log`(emptyDir — 파드를 지우기 전에) | 지표(5분 창 · 최대)와 로그의 정지 사건을 같은 시각에 놓아, 창이 숨긴 몰림(분당 1건 vs 마지막 0.1초에 60건)이 있는지. 세이프포인트 도착 시간이 GC 정지보다 길면 GC 가 아니라 늦게 멈추는 스레드 |
+| X-15 | (책 밖 — docs/95 §5-2 ① · docs/91 §4-1-1) | gateway | 격벽 동시 25 → 50(대기 0 그대로) | `./ops/53-load-k6.sh bulkhead load 50` → `ceiling browse` → `bulkhead default`, 25 와 번갈아 — 순서는 §4-2-2 | 25 의 천장 계단 · 5xx(격벽 가득 참)가 50 에서 사라지고 천장이 오르면 격벽이 첫 한계. 대신 catalog CPU · 커넥션 대기 · p99 가 오르면 다음 한계가 그것. 10-18 실습에서는 100 이 25 보다 나빴다(catalog CPU 포화 — docs/83 §5) |
 
 ### 4-2-1. X-2 · X-3 의 첫 실행 계획 — order 천장의 GC 정지(2026-11-25 정함)
 
@@ -160,6 +161,43 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 다른 창 �
 - `cpu=2` 의 이득이 크다 → 파드당 코어의 크기 산정 문제로 [docs/89](89-scale-out-migration-plan.ko.md) 단계 2 에 넘긴다.
 
 시간: 회차마다 약 20분(설정 바꾸기 · 파드 재시작 ~3분 + catalog 데움 6분 + 데움 부하 + 측정 5분) × 5 = 약 1시간 40분. 먼저 할 것: order 천장 두 회차(docs/91 §4-1-1 의 ①' · ②)를 마치고 그 사이 하드웨어 리셋(MCE)이 다시 나지 않는지 본다. 결과는 §5-3 의 X-2 · X-3 행과 docs/91 §4-3.
+
+### 4-2-2. X-15 실행 순서 — 데스크톱 한 대에서(2026-11-27)
+
+어디서 무엇을 돌리나: **격벽 · 설정 바꾸기(`ops/53 bulkhead` · `jvm` · `pool` · `replicas`)는 실습 호스트의 저장소**(`~/Documents/ecommerce-msa`) — 호스트의 기본 kubectl 이 실습 서버(`10.30.164.112:6443`)를 가리킨다(`loadgen` 에는 kubectl 이 없다). **천장(`ceiling`)은 `loadgen`**. 스크립트는 운영 클러스터면 거절한다(`APP_PUBLIC_URL` 판정).
+
+```bash
+# 0) 운영 원격 노드를 내린다(docs/95 §7-1) — 운영 서버 노드에서 drain, 원격 노드에서 정지
+kubectl drain webdev-system --ignore-daemonsets --delete-emptydir-data      # 운영 노드
+sudo systemctl stop k3s-agent                                               # 실습 호스트
+#    GNOME 의 '연결이 끊어졌습니다' 팝업은 flannel-wg 가 사라진 것 — 집 랜(enp6s0)은 그대로다(2026-11-27 journal 로 확인).
+#    팝업을 없애려면 /etc/NetworkManager/conf.d/k3s.conf 에 [keyfile] unmanaged-devices=interface-name:flannel*;interface-name:cni0;interface-name:veth*
+
+# 1) 실습 호스트 — 지금 값
+./ops/53-load-k6.sh bulkhead status                       # 기본값(동시 25)
+
+# 2) loadgen — 기준 B25. 시작 직전에 홈을 한 번(0.x 초인지) — 쉬던 뒤의 첫 홈이 10초를 넘겨 setup 이 504 로 멈춘 적이 두 번(2026-11-27)
+curl -sk -o /dev/null -w '%{http_code} %{time_total}s\n' -m 30 https://shop.lab/catalog-service/api/content/home
+PROM=http://<obs-vm>:9090 ./ops/53-load-k6.sh ceiling browse
+
+# 3) 실습 호스트 — 50 으로(게이트웨이 파드가 다시 뜬다) · 확인
+./ops/53-load-k6.sh bulkhead load 50
+./ops/53-load-k6.sh bulkhead status                       # 격벽 동시 50
+#    롤아웃 끝 + 2 ~ 3분 데운 뒤
+
+# 4) loadgen — B50(시작 직전 홈 한 번, 2) 와 같다)
+
+# 5) 실습 호스트 — 반드시 되돌린다
+./ops/53-load-k6.sh bulkhead default
+./ops/53-load-k6.sh bulkhead status                       # 기본값(동시 25)
+
+# 6) (선택) loadgen — B25 다시: 25 끼리의 흔들림 폭
+```
+
+- **캐시는 지우지 않는다** — 세 회차가 같은 데워진 상태여야 한다(격벽을 바꿔도 Redis 의 catalog 캐시는 남는다). 처음 한 번만 지우면 그 회차만 차가운 캐시로 시작하고, 필터 메뉴 다시 계산이 DB 에 부하를 섞는다. (order 는 다르다 — 계정 상태가 결과를 바꿔 회차마다 새 `ID_OFFSET` 범위, docs/91 §4-1-1.)
+- **필터 메뉴 미리 채우기와 겹치지 않게** — catalog 파드마다 기동 5분 뒤 · 1시간마다(`FacetWarmer`). 시각은 `kubectl -n ecommerce logs -l app=catalog-service --since=3h --tail=-1 --prefix | grep '미리 채우기'` — 한 회차(약 20분)가 그 분을 피하게 시작한다(2026-11-27 은 매시 26 · 32분, 매번 `0초`).
+- **판정의 함정** — ceiling 의 '격벽 남은 자리' 후보는 Prometheus 15초 긁기의 최솟값이라 2초 안팎의 순간 가득 참을 놓친다(B25: 최솟값 8/25 인데 게이트웨이 로그에는 `Bulkhead 'catalogServiceCircuitBreaker' is full` 239건). 5xx 의 원인은 `kubectl -n ecommerce logs -l app=gateway-server --since=20m --tail=-1 | grep 'Fallback triggered' | sed -E 's/.*Exception: ([A-Za-z.]+).*/\1/' | sort | uniq -c`.
+- 이 행은 §4-1 의 '고정 부하 · 5회 번갈아' 가 아니라 **천장 비교**다 — 회차가 적어 결론이 아니라 방향만. 방향이 나오면 고정 부하(B25 천장의 80%)로 번갈아 다시.
 
 ### 4-3. 새 도구가 필요한 것
 
@@ -265,6 +303,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 다른 창 �
 | X-3 | — | 1 코어 둘 → 2 코어 하나(G1 · Z · Shenandoah) | — | — | — | — | — | — |
 | X-4 | — | 힙 50 → 60 · 70% | — | — | — | — | — | — |
 | X-5 | — | GC 로그(지표 창 vs 사건) | — | — | — | — | — | — |
+| X-15 | 2026-11-27 · 도구 `a0e2015fb7d` · 실습(catalog · gateway 3, 지연 없음) | 격벽 25 → 50 | 1 / 1(+ 아침 L-A 25) | 계단 200: B25 45ms → B50 **154ms** | 같음(둘 다 천장 계단 100 · 458.2 요청/초) | 계단 200: catalog CPU 64 → 63% · gateway 62 → 56% · 커넥션 대기 0 · 0, catalog GC 정지 최대 270 → 303ms(Serial) | — | **50 으로도 천장은 그대로** — 계단 200 의 5xx 0.119 → 0.129%, 둘 다 격벽 가득 참(게이트웨이 로그 239 · 260건). B50 의 가득 참은 두 번 몰렸고(11:11 · 11:13 JST) catalog 의 Serial 정지 238 · 265 · 303ms 와 같은 15초 칸 — 정지 동안 파드당 초당 333 요청이 쌓여 50 도 넘는다. 자리를 늘리면 거절 대신 기다림이 돼 p99 만 는다. → 격벽 값은 그대로 두고, 실습의 첫 원인은 catalog 의 긴 GC 정지(X-2 · X-3 로). 운영 A-1(docs/95 §5-2)은 503 동안 정지가 9 ~ 28ms 라 원인이 달랐다 |
 | X-9 · X-11 ~ X-14 | — | (새 도구 뒤) | — | — | — | — | — | — |
 
 ---

@@ -94,6 +94,10 @@
 #   ALLOW_RATE_LIMIT=1              # 유입 제한을 올리지 않은 채 돌린다(제한 자체를 잴 때) — 없으면 시작 전 확인이 429 에서 멈춘다
 #   PRODUCTS  PRODUCT_ID_OFFSET=1000000  DEEP_PAGES=50  NAME_SEARCH=0.2   # browse · spike 의 데이터 규모 모드(docs/83 §2.1)
 #   SPREAD=1  NAME_PAGES=50  FILTER_SEARCH=0   # 데이터 규모 모드에서 검색 조합을 넓혀 캐시 밖을 잰다(깊은 쪽 기본 1000) · 필터 검색 비율
+#   BROWSE_MIX=origin | 'product_cold:81,search_deep:14,product:3'   # browse 의 반복 한 번 = 비중대로 요청 하나(ops/k6/browse-mix.js,
+#                                    docs/91 §4-1-2) — origin = 앞단 캐시 뒤 원본에 남는 모양. 도착률이 요청/초가 된다(계단을 그만큼 크게)
+#   RAMP=2m  HOLD=5m  PROBE_RATE=5  PROBE_P99_MS=300   # connections(연결 상한, docs/91 §4-1-3) — USERS = 열어 둘 SSE 수. 계정은
+#                                    USERS + 탐침 VU 몫(최소 20) · RAMP + HOLD ≤ 14분(액세스 토큰 15분), 실습만
 #   REVIEW_RATE=1                   # mixed 의 리뷰 쓰기(초당) — 계정은 USERS · ID_OFFSET 에서(리뷰 VU 수만큼 로그인)
 #   CONTENTION_PRODUCT  STOCK  ROUNDS=3  HOLD_SECONDS=20  ROUND_GAP_SECONDS=10   # contention(stock set 이 알려 준다, USERS 기본 50)
 #   RELEASE_HELD=1                  # stock set 이 그 상품의 살아 있는 예약도 푼다(중간에 끊긴 회차의 입금 대기)
@@ -142,7 +146,7 @@ usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' 
 
 SCENARIO="${1:-}"
 case "$SCENARIO" in
-    browse|order|spike|smoke|mixed|contention|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
+    browse|order|spike|smoke|mixed|contention|connections|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
     *) usage ;;
 esac
 
@@ -157,6 +161,8 @@ esac
 #      「毎秒 20 で 429」だけになる。そこで計測の間だけゲートウェイの既定の制限を上げる(GATEWAY_RATE_LIMIT_*、gateway
 #      application-local.yml — 既定値はそのまま)。ログイン制限(毎秒 1)は変えられない。本番クラスタにはしない: このクラスタの
 #      APP_PUBLIC_URL が本番アドレスなら拒否する。
+# [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
+# [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
@@ -186,6 +192,8 @@ lab_cluster_or_die() {   # lab_cluster_or_die <무엇을 바꾸려는지> ／ [J
 #      書き込みシナリオ(order・mixed・contention)は本番データ(注文・在庫・クーポン)を残すので拒否する。Cloudflare を経由すると
 #      エッジが CF-Connecting-IP を上書きし、一つの IP の流入制限(毎秒 20)しか測れない — クラスター内からゲートウェイへ直接送り、
 #      客の IP の模倣(CLIENT_IPS)でバケットを分ける(本番の制限設定は変えない)。
+# [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
+# [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
@@ -276,6 +284,8 @@ prod_confirm() {   # 운영이다 — YES=1 이 아니면 묻는다 ／ [JA] 運
 #      そこでゲートウェイ Pod を変えるコマンド(limits load・default、replicas のゲートウェイ)は変える前に Pod ごとにログ全体を残す —
 #      `logs` でいつでも。フォールバックログ(FallbackController: "Fallback triggered. Exception: <クラス>: …")を例外別に数えた要約も一緒に。
 #      ログにトークン・メールはないが(セキュリティ経路のログ規則)、運用者の機械の 0700 フォルダーにだけ置く。
+# [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
+# [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
@@ -404,6 +414,8 @@ fi
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
+# [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
+# [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 cmd_reviews() {
     lab_cluster_or_die "리뷰 자격"
     case "${2:-status}" in
@@ -440,6 +452,8 @@ fi
 #      競合ではない)。その商品の SKU 一つ・全サイズの数量を <数> に合わせ、元の値を運用者の機械(0700)に残す — stock restore が戻す。
 #      本番クラスタでは拒否する。残数 = 数量 − 生きている予約(docs/59) — 前の回が途中で切れて入金待ちが残っていればその分少ない
 #      (RELEASE_HELD=1 で解く)。
+# [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
+# [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
@@ -549,6 +563,8 @@ fi
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
+# [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
+# [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 OUTBOX_DEFAULT_DELAY_MS=10000   # user-service application-local.yml 의 APP_OUTBOX_FIXED_DELAY_MS 기본값(가드 LoadK6ScriptTest) ／ [JA] user-service application-local.yml の APP_OUTBOX_FIXED_DELAY_MS の既定値(ガード LoadK6ScriptTest)
 OUTBOX_DEFAULT_BATCH=100        # 같은 파일의 APP_OUTBOX_BATCH_SIZE 기본값 ／ [JA] 同じファイルの APP_OUTBOX_BATCH_SIZE の既定値
 outbox_env() {   # outbox_env <이름> → user-service Deployment 에 적힌 값(없으면 빈 값) ／ [JA] outbox_env <名前> → user-service Deployment に書かれた値(なければ空)
@@ -628,6 +644,8 @@ fi
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
+# [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
+# [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 ES_NS="${ES_NS:-elasticsearch}"
 FLAGS_FILE_DEFAULT="/app/flags/flags.json"   # k8s/41-catalog-service.yaml 의 FEATURE_FLAGS_FILE(가드 LoadK6ScriptTest) ／ [JA] k8s/41-catalog-service.yaml の FEATURE_FLAGS_FILE(ガード LoadK6ScriptTest)
 es_count() {   # 별칭 product-alias 의 문서 수(없으면 빈 값) — ES 파드 안의 curl(데모는 보안을 끈 단일 노드, k8s/90) ／ [JA] エイリアス product-alias のドキュメント数(なければ空) — ES Pod 内の curl(デモはセキュリティを切った単一ノード、k8s/90)
@@ -647,9 +665,12 @@ es_ready() {
 #    색인이 없으면 catalog 는 경고 한 줄과 함께 PostgreSQL LIKE 로 폴백한다 — 이름 검색만 p95 1.05초 · p99 2.4초가 되어
 #    전체 p99 를 끌어올렸다. 잰 것은 천장이 아니라 폴백이었다. 이제 이름 검색이 ES 로 가는 구성이면 k6 전에 색인을 본다.
 # [JA] 名前検索が ES に向かう構成なら、k6 の前に索引(product-alias)を確かめる。無ければ PostgreSQL へのフォールバックを測ってしまう。
-name_search_share() {   # browse.js 와 같은 기본값 — NAME_SEARCH, 없으면 데이터 규모 모드(PRODUCTS > 0)에서 0.2, 아니면 0
-    # [JA] browse.js と同じ既定値 — NAME_SEARCH、なければデータ規模モード(PRODUCTS > 0)で 0.2、そうでなければ 0
-    if [ -n "${NAME_SEARCH:-}" ]; then printf '%s' "$NAME_SEARCH"
+name_search_share() {   # browse.js 와 같은 기본값 — NAME_SEARCH, 없으면 데이터 규모 모드(PRODUCTS > 0)에서 0.2, 아니면 0 [JA] browse.js と同じ既定 — NAME_SEARCH、なければデータ規模モード(PRODUCTS > 0)で 0.2、そうでなければ 0
+    # BROWSE_MIX 면 NAME_SEARCH 는 쓰이지 않는다 — 비중에 name_search 가 있을 때만(1 = 있음, 몫은 묻지 않는다)
+    # [JA] BROWSE_MIX なら NAME_SEARCH は使わない — 比重に name_search があるときだけ(1 = ある、割合は問わない)
+    if [ -n "${BROWSE_MIX:-}" ]; then
+        if [[ ",$BROWSE_MIX" =~ ,name_search:[0-9]*[1-9] ]]; then printf '1'; else printf '0'; fi
+    elif [ -n "${NAME_SEARCH:-}" ]; then printf '%s' "$NAME_SEARCH"
     elif [ "${PRODUCTS:-0}" -gt 0 ] 2>/dev/null; then printf '0.2'
     else printf '0'; fi
 }
@@ -747,6 +768,8 @@ fi
 #      catalog p95 が 31 → 390ms、その分ゲートウェイのバルクヘッド(同時 25)があふれて 503 だった(docs/83 §5)。プール(DB_POOL_SIZE、既定 5)が
 #      ボトルネックかどうかは、プールだけを変えて同じ条件で測り直さないと分からない。データソース数(catalog は 2 個)× サイズ × HPA 最大レプリカの
 #      分だけ DB 接続が増えうるので、変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
@@ -852,6 +875,8 @@ fi
 #      (docs/83 §5)。HPA は増やしはするが(requests 250m の 70%)、新しい Pod の起動・ウォームアップが 100 の段(2 分)より遅い — そこで先に
 #      増やして同じ条件で測る。HPA があれば最小値も一緒に上げる(そのままだと負荷のない間に HPA がまた減らす)。増やす前にスケジュール可能な
 #      ノード(NoSchedule テイント・cordon を除く)の requests の余裕を数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
@@ -1020,6 +1045,8 @@ fi
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
+# [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
+# [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 JVM_ANNOTATION="ecommerce.io/jvm-measure"
 JVM_GC_LOG="-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"
 jvm_state() {   # jvm_state <deploy> → 다섯 줄: JAVA_OPTS(base64 · 없으면 -) · 힙 비율 · CPU 한도 · 가상 스레드 · 주석 ／ [JA] jvm_state <deploy> → 5 行: JAVA_OPTS(base64 · なければ -) · ヒープ比率 · CPU 上限 · 仮想スレッド · アノテーション
@@ -1158,6 +1185,8 @@ fi
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
+# [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
+# [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 cmd_report() {
     command -v python3 >/dev/null 2>&1 || die "python3 가 필요하다"
     [ -d "$OUT" ] || die "결과 폴더가 없다: $OUT (OUT=<폴더> 로 바꿀 수 있다)"
@@ -1235,9 +1264,11 @@ def key_max(m, extra):   # 한 줄 표의 "catalog·gateway" 최대(없으면 -)
     _, r = replicas(m, extra)
     return "·".join(r[k][1 if len(r[k]) > 1 else 0] if k in r else "?" for k in KEY) if r else "-"
 
-def products(m):   # 검색 조합을 넓힌 회차(SPREAD=1)는 따로 보이게 — 같은 상품 수라도 캐시를 잰 회차와 견줄 수 없다 ／ [JA] 検索の組み合わせを広げた回(SPREAD=1)は別に見えるように — 同じ商品数でもキャッシュを測った回とは比べられない
+def products(m):   # 검색 조합을 넓힌 회차(SPREAD=1) · 비중 회차(BROWSE_MIX)는 따로 보이게 — 같은 상품 수라도 견줄 수 없다 [JA] 検索の組み合わせを広げた回(SPREAD=1) · 比重の回(BROWSE_MIX)は別に見えるように — 同じ商品数でも比べられない
     p = m.get("products", "?")
-    return f"{p}·넓힘" if m.get("spread") == "1" else p
+    if m.get("spread") == "1":
+        p = f"{p}·넓힘"
+    return f"{p}·비중" if m.get("browse_mix") else p
 
 def verdict(m):
     return {"0": "통과", "99": "넘음"}.get(m.get("exit"), f"exit={m.get('exit', '?')}")
@@ -1824,7 +1855,8 @@ fi
 
 # 데모 비밀번호 — 로그인하는 시나리오만. 길이만 알린다.
 # [JA] デモのパスワード — ログインするシナリオだけ。長さだけを知らせる。
-if [ "$SCENARIO" = "order" ] || [ "$SCENARIO" = "smoke" ] || [ "$SCENARIO" = "mixed" ] || [ "$SCENARIO" = "contention" ]; then
+if [ "$SCENARIO" = "order" ] || [ "$SCENARIO" = "smoke" ] || [ "$SCENARIO" = "mixed" ] || [ "$SCENARIO" = "contention" ] \
+   || [ "$SCENARIO" = "connections" ]; then
     [ -f "$PASSWORD_FILE" ] || die "$PASSWORD_FILE 이 없다 — 먼저 USERS=$USERS ./ops/48-bulk-users.sh load"
     DEMO_PASSWORD="$(cat "$PASSWORD_FILE")"
     [ -n "$DEMO_PASSWORD" ] || die "$PASSWORD_FILE 이 비어 있다"
@@ -1875,6 +1907,8 @@ replicas_line() {   # replicas_line <키> <PromQL> → meta.txt 한 줄 ／ [JA]
     echo "users=$USERS id_offset=$ID_OFFSET rate=${RATE:-default} stages=${STAGES:-default} duration=${DURATION:-default}"
     echo "products=${PRODUCTS:-홈 상품만} product_id_offset=${PRODUCT_ID_OFFSET:-1000000} deep_pages=${DEEP_PAGES:-default} name_search=${NAME_SEARCH:-default}"
     echo "spread=${SPREAD:-0} name_pages=${NAME_PAGES:-default} filter_search=${FILTER_SEARCH:-0}"
+    echo "browse_mix=${BROWSE_MIX:-}"
+    [ "$SCENARIO" != "connections" ] || echo "connections=$USERS ramp=${RAMP:-2m} hold=${HOLD:-5m} probe_rate=${PROBE_RATE:-5} probe_p99_ms=${PROBE_P99_MS:-300}"
     [ "$SCENARIO" != "mixed" ] || echo "review_rate=${REVIEW_RATE:-1}"
     [ "$CLIENT_IPS" = "0" ] || echo "client_ips=$CLIENT_IPS client_ip_offset=$CLIENT_IP_OFFSET"
     [ -z "${ENGINE:-}" ] || echo "engine=$ENGINE"
@@ -1909,6 +1943,25 @@ LOGIN_IPS="${LOGIN_IPS:-$USERS}"
 [[ "$LOGIN_IPS" =~ ^[0-9]+$ ]] && [ "$LOGIN_IPS" -le 32768 ] || die "LOGIN_IPS 는 0 ~ 32768"
 args+=(-e LOGIN_IPS="$LOGIN_IPS")
 [ "$SPLIT_OF" -gt 1 ] && args+=(-e SPLIT="$SPLIT_PART/$SPLIT_OF")
+# connections(연결 상한, docs/91 §4-1-3) — 늘리기 · 쥐기 길이와 탐침. 뜻 · 상한은 k6 가 본다(connections-plan.js).
+# [JA] connections(接続上限、docs/91 §4-1-3) — 増やす · 保持する長さと探針。意味 · 上限は k6 が見る(connections-plan.js)。
+for v in RAMP HOLD; do
+    if [ -n "${!v:-}" ]; then
+        [[ "${!v}" =~ ^[0-9]+[sm]?$ ]] || die "$v 는 '90s' · '5m' 꼴"
+        args+=(-e "$v=${!v}")
+    fi
+done
+for v in PROBE_RATE PROBE_P99_MS; do
+    if [ -n "${!v:-}" ]; then
+        [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v 는 정수"
+        args+=(-e "$v=${!v}")
+    fi
+done
+if [ -n "${BROWSE_MIX:-}" ]; then
+    # 이름 하나 또는 '종류:비중,…' 만 — 종류 · 비중의 뜻은 k6 가 본다(browse-mix.js). [JA] 名前か「種類:比重,…」だけ。
+    [[ "$BROWSE_MIX" =~ ^[a-z_]+(:[0-9]+(\.[0-9]+)?)?(,[a-z_]+:[0-9]+(\.[0-9]+)?)*$ ]] || die "BROWSE_MIX 는 origin 또는 '종류:비중,…'"
+    args+=(-e "BROWSE_MIX=$BROWSE_MIX")
+fi
 for v in PRODUCTS PRODUCT_ID_OFFSET DEEP_PAGES NAME_SEARCH SPREAD NAME_PAGES FILTER_SEARCH REVIEW_RATE \
          CONTENTION_PRODUCT STOCK ROUNDS HOLD_SECONDS ROUND_GAP_SECONDS; do
     if [ -n "${!v:-}" ]; then

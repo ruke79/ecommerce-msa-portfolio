@@ -140,6 +140,39 @@ class ProductQueryCountTest {
         assertThat(subcategories.findParentCategoryId(-1L)).isEmpty();
     }
 
+    /**
+     * 홈 섹션의 카테고리 목록 두 경로는 전체 개수 COUNT 를 내지 않는다 — 🐛 2026-11-27 실습(상품 1,000만) 캐시가 빈 홈 하나에
+     * COUNT 8개 ≈ 2초(저장소가 Page 를 돌려줬다). 실제 Spring Data 가 List + Pageable 로 LIMIT 만 거는지 본다.
+     * [JA] ホームのカテゴリ一覧の二経路は COUNT を出さない(Page だった頃は空キャッシュのホームで COUNT 8 本 ≈ 2 秒)。
+     */
+    @Test
+    @DisplayName("🔴 홈 섹션의 카테고리 · 하위 카테고리 목록은 COUNT 를 내지 않는다")
+    void homeSectionListingsIssueNoCountQuery() {
+        // 한 쪽보다 많이 심는다 — 결과가 한 쪽에 다 들면 Spring Data 는 Page 여도 COUNT 를 건너뛴다(첫 시도는 빈 카테고리라 변이를 놓쳤다).
+        // id 96001 ~ 96010 · 카테고리 96000 — 다른 시험의 범위(9000 ~ 9999 · 98001 ~)와 겹치지 않게.
+        // [JA] 一ページより多く入れる — 結果が一ページに収まると Spring Data は Page でも COUNT を飛ばす(最初の試みは空のカテゴリーで変異を見逃した)。id 96001 〜 96010 · カテゴリー 96000 — 他の試験の範囲と重ならないように。
+        jdbc.update("delete from product.product_subcategory where product_id between 96000 and 96999");
+        jdbc.update("delete from product.product where product_id between 96000 and 96999");
+        jdbc.update("delete from product.subcategory where subcategory_id = 96000");
+        jdbc.update("delete from product.category where category_id = 96000");
+        jdbc.update("insert into product.category (category_id, category_name, slug) values (96000, 'qc-home', 'qc-home')");
+        jdbc.update("insert into product.subcategory (subcategory_id, category_id, subcategory_name, slug) values (96000, 96000, 'qc-home-sub', 'qc-home-sub')");
+        for (int i = 1; i <= 10; i++) {
+            jdbc.update("insert into product.product (product_id, category_id, name, slug, status, rating) values (?, 96000, ?, ?, 'ACTIVE', 0)",
+                    96000 + i, "qh" + i, "qh-" + i);
+            jdbc.update("insert into product.product_subcategory (product_id, subcategory_id, version) values (?, 96000, 0)", 96000 + i);
+        }
+
+        stats().clear();
+        assertThat(productService.getProductsByCategory("qc-home", -1L, 4)).hasSize(4);
+        assertThat(productService.getProductsByCategory("qc-home", 96009L, 4)).hasSize(4);
+        assertThat(productService.getProductsByCategoryAndSubcategory("qc-home", "qc-home-sub", 0, 4)).hasSize(4);
+        java.util.List<String> counts = java.util.Arrays.stream(stats().getQueries())
+                .filter(q -> q.toLowerCase(java.util.Locale.ROOT).contains("count(")).toList();
+        assertThat(counts).as("홈 섹션 목록이 낸 COUNT — 저장소 반환형이 Page 로 돌아갔다").isEmpty();
+        assertThat(stats().getQueries()).as("목록 쿼리 자체는 돌았다").isNotEmpty();
+    }
+
     @Test
     @DisplayName("상품 20건 조회가 상품당 별도 쿼리를 내지 않는다")
     void listingDoesNotIssueOneQueryPerProduct() {

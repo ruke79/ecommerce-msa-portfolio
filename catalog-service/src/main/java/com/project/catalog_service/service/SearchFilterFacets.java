@@ -50,6 +50,11 @@ import lombok.extern.slf4j.Slf4j;
  *       파드가 쓴다. 🐛 2026-10-21 실습: 오래된 순간을 모든 파드가 같이 보아 같은 DISTINCT 를 파드 셋이 동시에 돌렸다 — DB 가 느려져
  *       home 까지 6초, 게이트웨이 503 1,472건(docs/83 §2.8). Redis 에 닿지 못하면 예전처럼 이 파드에서 계산한다.</li>
  *   <li>상품 쓰기의 {@code @CacheEvict}(ProductService)가 지우면 다음 요청이 다시 계산을 맡긴다.</li>
+ *   <li>Redis 앞에 <b>파드 메모리 캐시</b>({@code catalog.facets.local-ttl}, 기본 60초 · {@code 0} 이면 끔) — 오래되지 않은 값만 담는다.
+ *       🐛 2026-11-27 실습(docs/95 §7-3): 검색 첫 쪽 요청 하나가 Redis 에 GET 다섯 번을 <b>차례로</b> 보냈고 그중 넷이 이 메뉴였다 —
+ *       catalog 를 왕복 10ms 노드에 두자 메뉴만 40ms, 계단 200 에서 커넥션 · 격벽이 먼저 찼다. 메뉴는 6시간마다 다시 계산하는 값이라 60초
+ *       늦어도 된다: 상품 쓰기의 지우기는 그 요청을 받지 않은 파드에는 길어야 이 시간 뒤에 보인다(첫 화면 {@link HomeViewCache} 30초와 같은 계약).
+ *       키는 카테고리 이름 검색이 늘릴 수 있어 {@value #LOCAL_MAX_KEYS} 개를 넘으면 통째로 비운다.</li>
  * </ul>
  *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー(ブランド · 色 · サイズ · 詳細)— カテゴリごとの重複のない値。<b>リクエストは計算しない</b>:
@@ -74,6 +79,12 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
+ *
+ * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
+ * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
+ *
+ * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
+ * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
  */
 @Slf4j
 @Service
@@ -87,6 +98,15 @@ public class SearchFilterFacets {
     private final Clock clock;
     private final FacetRefreshClaim claim;
     private final Map<String, CompletableFuture<List<Object>>> inFlight = new ConcurrentHashMap<>();
+    private final long localTtlMillis;
+    private final Map<String, LocalEntry> local = new ConcurrentHashMap<>();
+
+    /** 파드 메모리의 메뉴 — Redis 의 값(계산 시각 그대로)과 이 파드에서 버릴 시각. [JA] Pod メモリのメニュー — Redis の値(計算時刻そのまま)と、この Pod で捨てる時刻。 */
+    private record LocalEntry(FacetEntry entry, long expiresAtMillis) {
+    }
+
+    /** 파드 메모리 캐시의 키 상한 — 카테고리 수 × 4 보다 넉넉하게, 이름 검색의 마구잡이 키가 메모리를 키우지 않게. [JA] Pod メモリキャッシュのキー上限 — カテゴリー数 × 4 より余裕をもって、名前検索の雑多なキーがメモリを膨らませないように。 */
+    static final int LOCAL_MAX_KEYS = 512;
 
     /** 다른 파드가 이 메뉴를 계산하고 있다 — 이 파드는 계산하지 않는다(기다리던 요청은 메뉴 없이). */
     // [JA] 別のポッドがこのメニューを計算している — このポッドは計算しない(待っていたリクエストはメニューなしで)。
@@ -101,8 +121,9 @@ public class SearchFilterFacets {
             @Value("${catalog.facets.refresh-after:6h}") Duration refreshAfter,
             @Value("${catalog.facets.wait:1500ms}") Duration wait,
             @Value("${catalog.facets.threads:1}") int threads,
+            @Value("${catalog.facets.local-ttl:60s}") Duration localTtl,
             FacetRefreshClaim claim) {
-        this(queries, cacheManager, newExecutor(threads), refreshAfter, wait, Clock.systemUTC(), claim);
+        this(queries, cacheManager, newExecutor(threads), refreshAfter, wait, Clock.systemUTC(), claim, localTtl);
     }
 
     SearchFilterFacets(FacetQueries queries, CacheManager cacheManager, Executor executor, Duration refreshAfter, Duration wait,
@@ -112,6 +133,15 @@ public class SearchFilterFacets {
 
     SearchFilterFacets(FacetQueries queries, CacheManager cacheManager, Executor executor, Duration refreshAfter, Duration wait,
             Clock clock, FacetRefreshClaim claim) {
+        this(queries, cacheManager, executor, refreshAfter, wait, clock, claim, Duration.ZERO);
+    }
+
+    SearchFilterFacets(FacetQueries queries, CacheManager cacheManager, Executor executor, Duration refreshAfter, Duration wait,
+            Clock clock, FacetRefreshClaim claim, Duration localTtl) {
+        if (localTtl == null || localTtl.isNegative()) {
+            throw new IllegalArgumentException("catalog.facets.local-ttl 은 0 이상이어야 한다: " + localTtl);
+        }
+        this.localTtlMillis = localTtl.toMillis();
         this.claim = claim;
         this.queries = queries;
         this.cacheManager = cacheManager;
@@ -186,18 +216,50 @@ public class SearchFilterFacets {
         return f.handle((v, e) -> null);
     }
 
-    /** 캐시에 있으면 그 값(오래됐으면 뒤에서 다시 계산을 맡긴다), 없으면 진행 중인 계산. */
-    // [JA] キャッシュにあればその値(古ければ裏で再計算を依頼する)、なければ進行中の計算。
+    /** 파드 메모리에 있으면 그 값, 아니면 캐시(오래됐으면 뒤에서 다시 계산을 맡긴다), 없으면 진행 중인 계산. [JA] Pod メモリにあればその値、なければキャッシュ(古ければ裏で再計算を任せる)、それもなければ進行中の計算。 */
     CompletableFuture<List<Object>> lookup(String cacheName, String key, Supplier<? extends List<?>> loader) {
+        String localKey = cacheName + "::" + key;
+        FacetEntry near = local(localKey);
+        if (near != null) {
+            return CompletableFuture.completedFuture(near.getValues());
+        }
         Cache cache = cacheManager.getCache(cacheName);
         FacetEntry hit = read(cache, cacheName, key);
         if (hit != null) {
             if (stale(hit)) {
                 refresh(cache, cacheName, key, loader);
+            } else {
+                remember(localKey, hit);
             }
             return CompletableFuture.completedFuture(hit.getValues());
         }
         return refresh(cache, cacheName, key, loader);
+    }
+
+    /** 파드 메모리의 값 — 버릴 시각이 지났거나 오래된(refresh-after) 값이면 없는 것으로(다음은 Redis 를 본다). [JA] Pod メモリの値 — 捨てる時刻を過ぎたか古い(refresh-after)値ならないものとする(次は Redis を見る)。 */
+    private FacetEntry local(String localKey) {
+        if (localTtlMillis == 0) {
+            return null;
+        }
+        LocalEntry e = local.get(localKey);
+        if (e == null) {
+            return null;
+        }
+        if (clock.millis() >= e.expiresAtMillis() || stale(e.entry())) {
+            local.remove(localKey, e);
+            return null;
+        }
+        return e.entry();
+    }
+
+    private void remember(String localKey, FacetEntry entry) {
+        if (localTtlMillis == 0) {
+            return;
+        }
+        if (local.size() >= LOCAL_MAX_KEYS && !local.containsKey(localKey)) {
+            local.clear();
+        }
+        local.put(localKey, new LocalEntry(entry, clock.millis() + localTtlMillis));
     }
 
     private FacetEntry read(Cache cache, String cacheName, String key) {
@@ -252,9 +314,11 @@ public class SearchFilterFacets {
                         return;
                     }
                     ArrayList<Object> values = new ArrayList<>(loader.get());
+                    FacetEntry computed = new FacetEntry(values, clock.millis());
+                    remember(flightKey, computed);
                     if (cache != null) {
                         try {
-                            cache.put(key, new FacetEntry(values, clock.millis()));
+                            cache.put(key, computed);
                         } catch (RuntimeException e) {
                             log.warn("필터 메뉴 캐시 쓰기 실패 — 다음 요청이 다시 계산한다 cache={} ({})", cacheName, e.getClass().getSimpleName());
                         }

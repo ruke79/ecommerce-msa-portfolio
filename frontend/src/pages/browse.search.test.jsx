@@ -1,0 +1,217 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+
+import Browse, { loader } from "pages/browse";
+import Search from "pages/header/Search";
+import { withI18n } from "i18n/testing";
+
+// jsdom 에는 fetch 의 Request 가 없다 — 데이터 라우터가 loader 에 넘길 만큼만 채운다(browse.navigation.test 와 같다).
+// [JA] jsdom には fetch の Request がない — データルーターが loader に渡す分だけ満たす(browse.navigation.test と同じ)。
+if (typeof global.Request === "undefined") {
+    global.Request = class {
+        constructor(input, init = {}) {
+            this.url = String(input);
+            this.method = init.method ?? "GET";
+            this.signal = init.signal ?? new AbortController().signal;
+            this.headers = new Headers(init.headers);
+        }
+    };
+}
+if (typeof global.Headers === "undefined") {
+    global.Headers = class { constructor() { this.m = new Map(); } get(k) { return this.m.get(k) ?? null; } set(k, v) { this.m.set(k, v); } };
+}
+
+// 머리글은 실제 검색창으로 바꿔 끼운다 — 데스크톱 검색창은 화면의 searchHandler 를 받고, 휴대폰 검색창은 받지 않는다
+// (Header.jsx 와 같은 모양). 그 둘이 이 시험의 주인공이다.
+// [JA] ヘッダーは実際の検索欄に差し替える — デスクトップは searchHandler を受け取り、スマホは受け取らない(Header.jsx と同じ)。
+jest.mock("pages/header/Header", () => {
+    const { default: RealSearch } = jest.requireActual("pages/header/Search");
+    return ({ searchHandler }) => (
+        <div>
+            <div data-testid="desktop"><RealSearch searchHandler={searchHandler} /></div>
+        </div>
+    );
+});
+jest.mock("components/home/ProductCard", () => ({ product }) => <div data-testid="card">{product.name}</div>);
+jest.mock("hook/hooks", () => ({ useInfiniteScroll: () => ({ current: null }) }));
+jest.mock("util/api", () => ({ getRequest: jest.fn(), isAbortedRequest: () => false }));
+const { getRequest } = require("util/api");
+
+const CATEGORIES = [
+    { id: "1", name: "푸드" },
+    { id: "2", name: "책" },
+];
+const ALL = [
+    { name: "푸드-라면", category: "1" },
+    { name: "푸드-과자", category: "1" },
+    { name: "책-소설", category: "2" },
+    { name: "R&B 앨범", category: "2" },
+];
+
+/**
+ * 가짜 catalog 검색 — 서버처럼 검색어(이름 부분 일치) · 카테고리로 거른다. 검색어 자리가 문자열이 아니면({}) 검색어 없음.
+ * [JA] 偽の catalog 検索 — 検索語(名前の部分一致) · カテゴリで絞る。
+ */
+function serve() {
+    getRequest.mockImplementation((_url, { params }) => {
+        const search = typeof params.search === "string" ? params.search : "";
+        const category = typeof params.category === "string" ? params.category : "";
+        const hits = ALL.filter((p) => (!search || p.name.includes(search)) && (!category || p.category === category));
+        return new Promise((resolve) => setTimeout(() => resolve({
+            status: 200,
+            data: {
+                product: { content: hits.map((p, i) => ({ id: `${p.name}-${i}`, name: p.name, skus: [] })) },
+                totalProducts: hits.length,
+                categories: CATEGORIES, subCategories: [], details: [], brandsDB: [], sizes: [], colors: [],
+            },
+        }), 20));
+    });
+}
+
+/** 휴대폰 검색창은 머리글 밖의 다른 자리(Header 의 md:hidden 줄) — 여기서는 화면 위에 따로 둔다. [JA] 携帯の検索欄はヘッダー外の別の場所(Header の md:hidden の行) — ここでは画面の上に別に置く。 */
+function renderAt(url) {
+    const router = createMemoryRouter([{
+        path: "/browse",
+        element: <><div data-testid="mobile"><Search /></div><Browse /></>,
+        loader,
+    }], { initialEntries: [url] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(withI18n(
+        <QueryClientProvider client={client}>
+            <RouterProvider router={router} />
+        </QueryClientProvider>,
+    ));
+    return router;
+}
+
+const cards = () => screen.queryAllByTestId("card").map((c) => c.textContent).sort();
+const box = (where) => screen.getByTestId(where).querySelector("input");
+const lastParams = () => getRequest.mock.calls.at(-1)[1].params;
+const settle = () => act(() => new Promise((r) => setTimeout(r, 80)));
+const menu = (name) => screen.getAllByText(name).at(-1);
+const type = (where, value) => fireEvent.change(box(where), { target: { value } });
+const submit = (where) => fireEvent.submit(box(where).closest("form"));
+const names = (...xs) => xs.sort();
+
+beforeEach(() => {
+    jest.clearAllMocks();
+    serve();
+});
+
+/**
+ * 검색 흐름 — 검색창 · 주소 · 요청 · 결과가 서로 어긋나지 않는다.
+ *
+ * <p>🐛 2026-11-27 운영 녹화(휴대폰): 없는 상품을 검색(0건) → 검색어를 지움 → 카테고리를 눌러도 0건. 지운 검색어가
+ * 주소에 남아 카테고리 요청에 같이 실렸다(+ 휴대폰 검색창은 /browse 에서 TypeError 로 아무 일도 하지 않았다).
+ * 이 파일은 검색창 하나가 아니라 <b>화면 전체</b>(검색창 → 주소 → loader · 쿼리 → 요청 → 카드)를 본다.
+ *
+ * <p>[JA] 検索の流れ — 検索欄 · アドレス · リクエスト · 結果がずれない。録画のバグ(消した検索語が残りカテゴリでも 0 件)を
+ *      画面全体(検索欄 → アドレス → loader · クエリ → リクエスト → カード)で見る。
+ */
+describe.each([["mobile"], ["desktop"]])("검색 흐름 — %s 검색창", (where) => {
+    it("🔴 녹화 그대로: 없는 검색어 0건 → 검색어 지움 → 카테고리를 누르면 그 카테고리 상품(요청에 검색어 없음)", async () => {
+        const router = renderAt("/browse");
+        await waitFor(() => expect(cards()).toHaveLength(ALL.length));
+
+        type(where, "dgwxv");
+        submit(where);
+        await settle();
+        expect(lastParams().search).toBe("dgwxv");
+        expect(cards()).toEqual([]);
+
+        type(where, "");
+        await settle();
+        expect(router.state.location.search).not.toContain("search");
+
+        fireEvent.click(menu("푸드"));
+        await settle();
+        expect(lastParams().search).toEqual({});
+        expect(lastParams().category).toBe("1");
+        expect(cards()).toEqual(names("푸드-라면", "푸드-과자"));
+    });
+
+    it("검색어가 남아 있으면 카테고리는 그 안에서 좁힌다(지우지 않은 경우 — 의도한 동작)", async () => {
+        renderAt("/browse");
+        await waitFor(() => expect(cards()).toHaveLength(ALL.length));
+
+        type(where, "라면");
+        submit(where);
+        await settle();
+        fireEvent.click(menu("푸드"));
+        await settle();
+
+        expect(lastParams().search).toBe("라면");
+        expect(lastParams().category).toBe("1");
+        expect(cards()).toEqual(["푸드-라면"]);
+    });
+
+    it("🔴 전체 해제는 검색어도 지운다 — 주소 · 요청 · 검색창 글자 모두", async () => {
+        const router = renderAt("/browse?search=dgwxv&category=1");
+        await waitFor(() => expect(box(where)).toHaveValue("dgwxv"));
+
+        fireEvent.click(screen.getByRole("button", { name: /전체/ }));
+        await settle();
+
+        expect(router.state.location.search).toBe("");
+        expect(lastParams().search).toEqual({});
+        expect(box(where)).toHaveValue("");
+        expect(cards()).toHaveLength(ALL.length);
+    });
+
+    it("🔴 & 가 든 검색어도 그대로 요청에 실린다(다른 파라미터로 잘리지 않는다)", async () => {
+        renderAt("/browse");
+        await waitFor(() => expect(cards()).toHaveLength(ALL.length));
+
+        type(where, "R&B");
+        submit(where);
+        await settle();
+
+        expect(lastParams().search).toBe("R&B");
+        expect(cards()).toEqual(["R&B 앨범"]);
+    });
+
+    it("공백만 넣고 검색하면 검색 조건 없음 — 전체가 나온다", async () => {
+        const router = renderAt("/browse?search=dgwxv");
+        // 처음 그리기 전에도 카드는 0 이다 — 검색창이 뜨고 요청이 끝난 뒤를 기다린다
+        // [JA] 最初に描く前もカードは 0 — 検索欄が出て要求が終わった後を待つ
+        await waitFor(() => expect(box(where)).toHaveValue("dgwxv"));
+        await settle();
+        expect(cards()).toEqual([]);
+
+        type(where, "   ");
+        submit(where);
+        await settle();
+
+        expect(router.state.location.search).not.toContain("search");
+        expect(cards()).toHaveLength(ALL.length);
+    });
+
+    it("뒤로 가면 앞의 검색어가 검색창 · 결과에 함께 돌아온다", async () => {
+        const router = renderAt("/browse?search=라면");
+        await waitFor(() => expect(cards()).toEqual(["푸드-라면"]));
+
+        type(where, "소설");
+        submit(where);
+        await settle();
+        expect(cards()).toEqual(["책-소설"]);
+
+        await act(() => router.navigate(-1));
+        await settle();
+        expect(box(where)).toHaveValue("라면");
+        expect(cards()).toEqual(["푸드-라면"]);
+    });
+});
+
+describe("검색 흐름 — 두 검색창이 함께 있을 때", () => {
+    it("🔴 한쪽에서 검색하면 다른 쪽 검색창 글자도 같아진다(옛 글자가 남아 다시 보내지는 일 없음)", async () => {
+        renderAt("/browse");
+        await waitFor(() => expect(cards()).toHaveLength(ALL.length));
+
+        type("desktop", "라면");
+        submit("desktop");
+        await settle();
+
+        expect(box("mobile")).toHaveValue("라면");
+    });
+});

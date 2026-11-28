@@ -31,6 +31,13 @@ k8s/20-secret.yaml*
 *.bak
 *.save
 *.bak
+*.save
+*.bak
+*.save
+*.bak
+# 브라우저 HAR — 쿠키 · 토큰 · 개인정보가 그대로 들어 있다(ops/tools/har-cacheable.py, docs/91 §2-9-2). 커밋하지 않는다.
+# [JA] ブラウザの HAR — クッキー · トークン · 個人情報がそのまま入っている(ops/tools/har-cacheable.py、docs/91 §2-9-2)。コミットしない。
+*.har
 
 apllication-prd.yml
 chat-connector.json
@@ -45,6 +52,8 @@ build/
 
 # QueryDSL 등 annotation processor가 생성하는 소스 (컴파일 산출물)
 # [JA] QueryDSL などの annotation processor が生成するソース(コンパイル成果物)
+**/src/main/generated/
+**/src/main/generated/
 **/src/main/generated/
 **/src/main/generated/
 **/src/main/generated/

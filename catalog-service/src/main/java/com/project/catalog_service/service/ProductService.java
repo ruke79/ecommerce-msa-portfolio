@@ -146,21 +146,23 @@ public class ProductService  {
     public List<ProductDto> getProductsByCategory(String categoryName, Long cursor, int pageSize) {
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
 
-        Page<Product> productsPage;
+        // List — 전체 개수 COUNT 없이 pageSize + 1 줄만(다음 쪽이 있는지는 + 1 로 안다, ProductRepository 주석).
+        // [JA] List — 全件の COUNT なしで pageSize + 1 行だけ(次のページがあるかは + 1 で分かる、ProductRepository のコメント)。
+        List<Product> products;
         if (cursor < 0) {
-            productsPage = productRepository.findAllByCategory_CategoryNameOrderByProductIdDesc(categoryName,
+            products = productRepository.findAllByCategory_CategoryNameOrderByProductIdDesc(categoryName,
                     pageRequest);
         } else {
-            productsPage = productRepository.findAllByCategory_CategoryNameAndProductIdLessThanOrderByProductIdDesc(
+            products = productRepository.findAllByCategory_CategoryNameAndProductIdLessThanOrderByProductIdDesc(
                     categoryName, cursor, pageRequest);
         }
-        
-        CursorPagenation<Product> productCursor = CursorPagenation.of(productsPage.getContent(), pageSize);
+
+        CursorPagenation<Product> productCursor = CursorPagenation.of(products, pageSize);
         // ProductResponse 는 static 팩토리라 매퍼를 직접 쓴다 — convertToDto funnel 을 타지
         // 않으므로 여기서 기획전 할인을 얹는다.
         // [JA] ProductResponse は static ファクトリなのでマッパーを直接使う — convertToDto の funnel を通らないので、ここで企画展割引を載せる。
         return eventPricing.apply(
-                ProductResponse.of(productCursor, productsPage.getContent().size()).getContents());
+                ProductResponse.of(productCursor, products.size()).getContents());
     }
     /**
      * 관리자 상품 목록 — 커서 페이징.
@@ -325,14 +327,12 @@ public class ProductService  {
         // ProductRepository에 새로운 쿼리 메소드를 추가하여 사용해야 합니다.
         // 이 쿼리 메소드는 categoryName과 subcategoryName을 기준으로 결과를 필터링합니다.
         // 이 메소드명은 JPA 규칙을 따르며, ProductSubcategory 엔티티를 통해 조인됩니다.
-        // [JA] ProductRepository に新しいクエリメソッドを追加して使う必要がある。
-        //      このクエリメソッドは categoryName と subcategoryName を基準に結果を絞り込む。
-        //      メソッド名は JPA の規則に従い、ProductSubcategory エンティティを通じて結合される。
-        Page<Product> productsPage = productRepository
+        // [JA] ProductRepository に新しいクエリメソッドを加えて使う。categoryName と subcategoryName で結果を絞り、ProductSubcategory エンティティを通して結合する(JPA の命名規則)。
+        List<Product> products = productRepository
                 .findAllByCategory_CategoryNameAndSubcategories_Subcategory_SubcategoryName(
                         categoryName, subcategoryName, pageRequest);
 
-        return productsPage.stream()
+        return products.stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
@@ -399,6 +399,12 @@ public class ProductService  {
      * <p>[JA] 2026-10-19 データ規模測定(docs/83 §5 · §2.2): 以前は上の七つのキャッシュを {@code allEntries} で丸ごと消していた — レビュー毎秒
      * 1 件でトップのカード · 一覧 · 検索 · メニューが常にキャッシュ外になり、すべてのリクエストが DB 接続を待ち(待ち 37 〜 47、取得まで 1 〜 2 秒)、失敗
      * 0.25% → 79.90%。その前は逆に products を消さず、詳細の評価が永続キャッシュに古い値で残っていた — 詳細は今もすぐ合う。
+     *
+     * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
+     * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
+     *
+     * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
+     * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
      *
      * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
      * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
@@ -1667,6 +1673,10 @@ public class ProductService  {
      * <p>[JA] 以前は注文行の順で SKU をロックしていた(仮押さえだけ並べていた)。[A, B] 注文と [B, A] 注文の減算 · 復元が重なると互いの
      * ロックを待ち、PostgreSQL が片方をデッドロック(40P01)で切り、切られた決済確定の減算は再試行を使い切ると DLT へ行った —
      * 在庫は減らないまま仮押さえが期限切れになり、同じ数量が再び売れた。
+     *
+     * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
+     *
+     * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
      *
      * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
      */

@@ -73,6 +73,8 @@
 | — | `tools/generate-catalog-data.py` | **부하용 카탈로그 데이터 생성** — 대형 쇼핑몰식 분류(대분류 20 · 소분류 99) 또는 시드 증식. 묶음 단위 COPY 로 수천만 개까지(`--resume` · `--purge`), `--estimate` 로 용량 미리 보기 — 상품당 약 2.1KB 실측(docs/19 §5.1) | 🟡 튜닝 시 |
 | — | `tools/hbm2flyway.py` | **스키마 베이스라인 생성** — Hibernate 가 뽑은 DDL 을 멱등 Flyway 마이그레이션으로 변환. 손으로 쓰면 반드시 어긋나므로 기계 변환한다(docs/20 §3) | 엔티티 대개편 시 |
 | — | `tools/k6-job.sh` | **k6 를 클러스터 안 Job 으로** — k6 와 같은 인자(`K6=ops/tools/k6-job.sh`로 ops/53 에 꽂는다). 시나리오는 ConfigMap, `grafana/k6:0.54.0`(정확한 판) · CPU 1 · 비루트, TLS 는 `tls-keystore` 의 공개 CA 만, 비밀(`DEMO_PASSWORD`)은 거절, 요약은 로그에서 꺼내 쓰고 종료 코드는 k6 의 것, 끝나면 Job · ConfigMap 삭제. 운영 읽기 천장(docs/91 §4-2) |
+| — | `k6/edge-cache.js` · `tools/edge-cache-model.py` | **앞단(Cloudflare) 적중률** — 노트북의 k6 로 운영 주소에 낮은 도착률(≤ 50 · 최대 100, 백업 시간대 거절 · 403 · 429 · 5xx 면 멈춤)만 보내 `cf-cache-status` 를 주소 종류별로 세고, 모델이 5,000 요청/초에서 원본에 남는 요청/초를 계산한다(docs/91 §2-9-1) | 🟡 용량 판단 시 |
+| — | `tools/har-cacheable.py` | **캐시 밖 요청 몫** — 브라우저 HAR(손님 흐름마다 · `파일:비중`)의 응답 머리로 API 요청을 앞단 가능 · 캐시 밖 · 오래 열림으로 나눠 모델의 `--uncacheable` 값을 낸다. 토큰 · 쿠키 · 쿼리는 찍지 않는다, HAR 은 커밋하지 않는다(docs/91 §2-9-2) | 🟡 용량 판단 시 |
 | — | `tools/generate-demo-users.py` · `tools/generate-demo-orders.py` | **데모 사용자 · 주문 이력 생성기** — ops/48 · ops/54 가 부른다(실제로 로그인되는 계정 · 끝난 주문, docs/79 · docs/83 §2.4) | — |
 | — | `tools/gen-erd.py` | **ERD 생성** — Flyway 를 실제로 적용한 DB 에서 docs/69 의 Mermaid 를 만든다(손으로 그리지 않는다) | — |
 | — | `tools/latest-green.sh` | **기본 브랜치의 최근 초록 커밋** — `ops/28 latest` 가 부른다(build 가 성공한 SHA 12자) | — |
