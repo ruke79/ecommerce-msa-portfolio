@@ -2,8 +2,9 @@
 
 [日本語](106-daily-prod-traffic-test.md) | **한국어**
 
-> 🗓️ 2026-11-29 작성 — **계획 문서다. 아직 돌지 않는다.** 실행 도구(`ops/53 PROD_READONLY` · `ops/tools/k6-job.sh`)는 이미 있고
+> 🗓️ 2026-11-29 작성 — 실행 도구(`ops/53 PROD_READONLY` · `ops/tools/k6-job.sh`)는 이미 있고
 > (docs/91 §4-2, 2026-11-15), 이 문서는 그것을 **매일 같은 모양으로 · 사람 없이** 돌리는 계획 — 무엇을 · 언제 · 어떻게 멈추나 · 결과를 어디에.
+> 🛠️ 2026-11-29 **단계 1 끝(구현 · 시험)** — `ops/70-daily-load.sh` · `ops/53 daily` · `ops/k6/daily.js` · 경보 그룹 `daily-load`(§8). 운영에서는 아직 돌지 않는다 — 단계 2 부터 사용자.
 > 관련: [91 SLO · 용량](91-slo-and-capacity.ko.md) · [95 운영 읽기 천장](95-prod-read-ceiling-hybrid.ko.md) · [105 §11 효과 측정](105-autocomplete.ko.md) ·
 > [83 부하 측정](83-load-test.ko.md) · [22 경보 · 백업](22-alerting-and-backup-automation.ko.md) · [85 배포 런북](85-release-deploy-runbook.ko.md)
 
@@ -79,7 +80,7 @@
 | 단계 | 할 일 | 끝난 조건 |
 |---|---|---|
 | 0 | 실습에서 같은 프로필 — `ops/53 daily`(실습은 PROD_READONLY 없이) 일주일(docs/92 §4-1) | 날마다의 p99 흔들림 폭(기준선 잡음) — 1.3배 문턱이 잡음보다 큰가 |
-| 1 | `ops/70` · `ops/53 daily` · 시험(§6) 커밋 | CI 초록 |
+| 1 ✅ | `ops/70` · `ops/53 daily` · 시험(§6) 커밋(2026-11-29, §8) | CI 초록 |
 | 2 | 운영에서 손으로 한 번(사용자, 손님이 적은 시간) — `./ops/70-daily-load.sh run` | 결과 파일 · 지표 · 묵음 걸고 풀기 |
 | 3 | 타이머 켜기 — `./ops/70-daily-load.sh timer`(사용자) | 사흘 연속 ok |
 | 4 | 경보 올리기(관측 스택 `--force-recreate prometheus`, docs/85 §9-3) | `DailyLoadMissing` 을 일부러 한 번(타이머 하루 끔) |
@@ -97,3 +98,25 @@
 2. 시각(20:00 UTC)과 길이(10분) — 일본 손님이 늘면 앞당긴다
 3. 바깥 경로(Cloudflare 포함)도 매일 볼지 — 지금은 바깥 탐침(`site-probe`, 1분마다)이 맡는다. 앞단 적중률은 주마다 손으로(docs/91 §2-9)
 4. 자동완성의 비율(10%) — 엔진 비교(docs/105 §14-5 단계 5) 동안은 `engine=` 을 반씩 붙여 두 엔진의 p99 를 매일 함께 남길지
+
+## 8. 구현(2026-11-29 — 단계 1)
+
+| 조각 | 무엇 |
+|---|---|
+| `ops/k6/daily.js` | 두 시나리오 — `warmup`(1분, 버림) · `measure`(9분, `startTime: 1m`). 도착률 고정(`constant-arrival-rate`, `RATE` 기본 20). 멈춤 임계값 둘은 `{scenario:measure}` 에만 · `abortOnFail` · `delayAbortEval: 60s`. 종류마다 p95 · p99 · 수를 요약에 남기는 '늘 통과' 임계값(k6 는 임계값을 건 부분 지표만 요약에 쓴다) |
+| `ops/k6/daily-plan.js` | 비율(§1 표 — 합 100) · 주소 만들기 — k6 모듈 없는 순수 함수라 시험이 node 로 돌린다. 모든 주소에 `probe=daily-load`, 머리 `X-Synthetic: daily-load`(daily.js) |
+| `ops/k6/daily-terms.txt` | 이름 검색어 200 — 자동완성 사전(ops/69 seed) 무게 상위 · 3글자 이상 · 중복 없음(사전에는 같은 낱말이 catalog · esci 두 줄로 있다 — 첫 판에 `ssd` 가 두 번, 시험이 잡았다). 접두사는 `autocomplete-prefixes.txt` 그대로 |
+| `ops/53 daily` | 운영은 `PROD_READONLY=1` 로만(browse · daily) · 길이 고정(`DURATION` · `WARMUP` 거절) · 묵음은 **지연 경보만**(`HighP99Latency` · `SloLatencyBudgetBurnFast/Slow`, 30분) — 천장 측정의 묵음(SLO · 5xx · 탐침 · 회로)과 다르다. 어디서나 `CLIENT_IPS ≥ 100`(한 IP 면 초당 20 이 유입 제한과 같다) · `--quiet`(타이머 journal 에 진행 줄 대신 요약) |
+| `ops/70-daily-load.sh` | `run` · `timer` · `timer-off` · `status` · `ack`. §3 의 점검 다섯 — ⑤ 창은 **02:00 ~ 06:00 UTC**(백업 02:45 ~ 05:15 와 자동완성 빌드의 조용한 창을 한 번에), ① 은 ops/28 프로세스 · 30분 안의 `prod/…` 태그 · 준비 안 된 Deployment, 운영에서 Prometheus · Alertmanager 에 닿지 못하면 ② · ③ 은 건너뜀. 결과는 `ok` · `skipped` · `aborted`(k6 99) · `failed`(도구 · 요약 없음) — 멈춤 · 실패는 종료 코드 1(타이머 상태에 보인다) |
+| 결과 | `~/loadtest/daily/<UTC 날짜>.json`(그날 마지막 실행 — 같은 날의 건너뜀은 실행 결과를 덮지 않는다) · `runs.jsonl`(모든 실행, ④ 와 `ack` 이 읽는다) · `runs/`(ops/53 원래 결과), 90일 |
+| 지표 | `daily_load.prom` — `daily_load_last_run_timestamp_seconds{result}`(결과마다 마지막 시각, 앞 파일에서 이어받는다) · `daily_load_last_outcome{result}` · `daily_load_p99_seconds{route}`(all + 종류 여섯) · `daily_load_error_ratio` · `daily_load_requests_total` — 숫자 셋은 **마지막 성공 실행의 값**(건너뜀 · 멈춤은 바꾸지 않는다). 디렉터리가 root 것이면 파일 하나만 내 것으로(`timer` 가 명령을 알려 준다) |
+| 경보 | `observability/alert-rules.yml` 의 `daily-load` — `DailyLoadMissing`(성공이 26시간 없음) · `DailyLoadAborted`(마지막이 aborted · failed) · `DailyLoadRegression`(p99 > 7일 중앙값 × 1.3 이 25시간 = 두 실행 · 50ms 아래 경로는 보지 않는다). promtool 시험 `observability/tests/daily-load-rules.test.yml` |
+| 타이머 | 사용자 유닛 `daily-load.service` · `.timer`(`OnCalendar=*-*-* 20:00:00 UTC` · `Persistent=false` — 놓친 날을 다른 시각에 몰아 돌리지 않는다) · linger |
+
+⚠️ 자동완성이 없는 클러스터(운영은 autocomplete-service 배포 전 — 게이트웨이에 그 경로가 없다): setup 이 접두사 하나를 물어 200 이 아니면 `suggest` 를 빼고 나머지 비율대로 돈다(빼지 않으면 요청의 10% 가 실패해 매일 멈춘다). 그날 결과의 routes · 지표에는 `suggest` 가 없다 — 0 건 종류는 남기지 않는다(p99 0 이 기준선에 섞이지 않게). 실습에서 그 확인 주소만 없는 주소로 바꾼 사본으로 측정 구간 실패 0 · suggest 0 건을 봤다.
+
+🐛 구현 중 드러난 것: `ops/tools/k6-job.sh` 가 시나리오 ConfigMap 에 `*.js` 만 실어, 접두사 파일을 `open()` 하는 `autocomplete.js` 는 클러스터 안 Job 으로는 돌 수 없었다(실습 비교 · §15-5 는 로컬 k6 라 드러나지 않았다) → `*.txt` 도 싣는다(LoadK6ScriptTest).
+
+실습 확인(2026-11-29 10:42 UTC, 이미지 `83cabd46c970`, 짧게 — 데움 10초 + 측정 30초): 로컬 k6(shop.lab 인그레스 경유) · 클러스터 안 Job(운영과 같은 경로) 둘 다 `ok` · 실패 0. Job 쪽 측정 600 요청 p99 133ms(name_search 가 가장 느림), 종류별 p99 — home 15 · search 13 · filter_search 21 · product 17 · suggest 7ms. 일주일 기준선(단계 0)은 아직이다.
+
+시험: `DailyLoadScriptTest`(15 — 점검 다섯의 여덟 경우 · 무해한 상태 · 멈춤 두 번과 ack · 도구 실패 · 같은 날 건너뜀 · 타이머 · 운영 읽기 모드), `LoadK6ScriptTest` +2(daily 읽기만 · probe · 비율 · abortOnFail / 운영 묵음은 지연만 · 길이 고정 · 흉내 필수) · k6-job 의 `*.txt`, promtool `SloRulesPromtoolTest` +1(컨테이너). 변이: 점검 넷 · ack · 시각 이어받기 · 숫자 덮어쓰기 · PROD_READONLY · 묵음 · 흉내 · `*.txt` 를 하나씩 되돌려 실패를 확인.

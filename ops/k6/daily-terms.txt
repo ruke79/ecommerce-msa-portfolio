@@ -1,0 +1,201 @@
+# ops/k6/daily.js 의 이름 검색어 — 자동완성 사전(ops/69 seed, docs/105 §15) 무게 상위 200(3글자 이상), 고정(바꾸면 그날부터 새 기준선 — docs/106 §1).
+laptop
+shoes
+wireless earbuds
+headphones
+blender
+yoga mat
+printer
+projector
+dresser
+gaming laptop
+gloves
+ssd
+tablet
+mattress topper
+sofa
+sewing machine
+fan
+carpet
+earbuds
+desk
+monitor
+air fryer
+ring
+sunglasses
+boots
+grill
+fire pit
+mattress
+phone
+weighted blanket
+office chair
+outdoor rug
+baby wipes
+dog
+dog bed
+basketball
+notebook
+retro console
+game console
+handheld console
+paper towels
+mask
+planner
+baby
+camera
+clock
+kitchen
+laser distance meter
+watch
+infrared thermometer
+digital multimeter
+switch
+webcam
+food
+resistance bands
+table
+dumbbells
+vacuum
+baby monitor
+headlamp
+standing desk
+steering wheel cover
+bookshelf
+espresso machine
+shelf
+thermometer
+gaming headset
+puzzle
+scale
+baby carrier
+dog food
+keyboard
+robot vacuum
+bed frame
+butter
+electric kettle
+mop
+rice cooker
+sports bra
+charging dock
+guinea pig bedding
+synthesizer
+craft punch
+scrapbook album
+4k tv
+belt
+cat tree
+chips
+guitar
+pens
+rings
+rabbit hay
+controller
+digital piano
+fabric bundle
+canvas panels
+yarn bundle
+coffee
+diapers
+earrings
+extension cord
+safety glasses
+smart plug
+tv stand
+backpack
+ceiling fan
+dining table
+hat
+stroller
+magnetic stirrer
+exercise bike
+garden hose
+trampoline
+wireless mouse
+digital scale
+pipette set
+hammock
+hiking backpack
+lawn mower
+paper
+shampoo
+yoga
+cat litter
+chair
+dash cam
+duvet cover
+fountain pen
+monitor stand
+paper shredder
+scooter
+tennis racket
+bar
+bike lock
+coffee table
+curtain
+mouse
+pillow
+shower curtain
+tent
+headset
+knife
+toaster oven
+toner
+water filter
+olive oil
+action game
+racing game
+rpg
+puzzle game
+bath mat
+camping
+cart
+closet organizer
+first aid kit
+lights
+wall clock
+sports game
+practice pad
+baking
+fish
+heater
+midi dress
+shoe rack
+sleeping bag
+towels
+wok
+sprinkler
+floor mats
+grill tool set
+nursery dresser
+condenser microphone
+cajon
+audio interface
+document scanner
+interior cleaner
+string trimmer
+bib set
+electronic drum kit
+fish food
+pop filter
+socket set
+aquarium kit
+area rug
+baby bottle
+dutch oven
+gaming mouse
+outdoor
+patio set
+perfume
+piano
+robot
+shirt
+trash bags
+whitening toothpaste
+aquarium heater
+snare drum
+adjustable dumbbells
+convertible car seat
+crossbody bag
+desk lamp

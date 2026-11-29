@@ -61,10 +61,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 시나리오 전부를 ConfigMap 으로(서로 import 한다)
-# [JA] シナリオ全部を ConfigMap に(互いに import する)
+# 시나리오 전부를 ConfigMap 으로(서로 import 한다) — 고정 목록(*.txt — autocomplete · daily 가 open() 한다)도 함께.
+# 🐛 2026-11-29 전에는 *.js 만 실어 autocomplete.js 가 Job 안에서 접두사 파일을 못 열었다(실습은 로컬 k6 로만 돌려 드러나지 않았다).
+# [JA] シナリオと固定リスト(*.txt)を ConfigMap に。以前は *.js だけで、Job の中で open() が失敗した。
 files=()
-for f in "$K6_DIR"/*.js; do files+=("--from-file=$(basename "$f")=$f"); done
+for f in "$K6_DIR"/*.js "$K6_DIR"/*.txt; do if [ -f "$f" ]; then files+=("--from-file=$(basename "$f")=$f"); fi; done
 kubectl -n "$APP_NS" create configmap "$cm" "${files[@]}" >/dev/null
 
 # 컨테이너 인자 — sh -c 의 스크립트, $0, 그다음 k6 run 의 인자. JSON 배열로(따옴표 · 공백이 섞여도 그대로)

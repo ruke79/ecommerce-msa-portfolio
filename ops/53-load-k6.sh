@@ -12,6 +12,8 @@
 #   ./ops/53-load-k6.sh order                  # 데모 사용자 로그인 → 장바구니 → 체크아웃 → 주문 → 무통장 입금 안내
 #   ./ops/53-load-k6.sh spike                  # 조회를 짧게 몰아 HPA 가 늘어나는 동안의 오류를 본다
 #   ./ops/53-load-k6.sh smoke                  # 조회 · 주문을 한 번씩 — 본 측정 전에 경로 · 계정 · 데이터 · 인증서 확인
+#   CLIENT_IPS=2000 ./ops/53-load-k6.sh daily  # 매일 트래픽 시험(docs/106) — 읽기만 · 초당 20 · 데움 1분 + 측정 9분 · 5xx > 1% 나 p99 > 2초면 그 자리에서 멈춤.
+#                                              # 보통은 ops/70-daily-load.sh run 이 부른다(시작 전 점검 · 결과 · 지표). 운영은 PROD_READONLY=1 로(아래) — 묵음은 지연 경보만
 #   ./ops/53-load-k6.sh mixed                  # browse + 로그인 사용자의 리뷰 쓰기(초당 REVIEW_RATE) — 리뷰마다 catalog 의 별점 갱신(docs/83 §2.2)
 #   ./ops/53-load-k6.sh contention             # 재고 경합: USERS 명이 재고 STOCK 개인 한 상품을 같은 순간에 주문 — 받아진 주문 ≤ STOCK(docs/83 §2.3)
 #
@@ -149,7 +151,7 @@ usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' 
 
 SCENARIO="${1:-}"
 case "$SCENARIO" in
-    browse|order|spike|smoke|mixed|contention|connections|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
+    browse|daily|order|spike|smoke|mixed|contention|connections|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
     *) usage ;;
 esac
 
@@ -164,6 +166,7 @@ esac
 #      「毎秒 20 で 429」だけになる。そこで計測の間だけゲートウェイの既定の制限を上げる(GATEWAY_RATE_LIMIT_*、gateway
 #      application-local.yml — 既定値はそのまま)。ログイン制限(毎秒 1)は変えられない。本番クラスタにはしない: このクラスタの
 #      APP_PUBLIC_URL が本番アドレスなら拒否する。
+# [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
 # [JA] 計測の間だけゲートウェイの既定の流入制限を上げる。本番クラスタでは拒否する。ログイン制限は変えられない。
@@ -206,6 +209,7 @@ lab_cluster_or_die() {   # lab_cluster_or_die <무엇을 바꾸려는지> ／ [J
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 # [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
+# [JA] 本番は読み取りだけ、クラスター内から、上限付きで。書き込みシナリオは本番データを残すので拒否する。
 cluster_public_url() {   # 지금 kubectl 컨텍스트의 APP_PUBLIC_URL(못 읽으면 빈 값) ／ [JA] 今の kubectl コンテキストの APP_PUBLIC_URL(読めなければ空)
     command -v kubectl >/dev/null 2>&1 || return 0
     kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null || true
@@ -215,7 +219,11 @@ is_prod_url() { case "${1:-}" in *ysyproject.com*) return 0 ;; esac; return 1; }
 prod_readonly_guard() {   # prod_readonly_guard <시나리오> <이번에 걸 최고 도착률> ／ [JA] prod_readonly_guard <シナリオ> <今回かける最高到着率>
     local scenario="$1" rate="$2" host hhmm
     [ "${PROD_READONLY:-}" = "1" ] || die "운영 클러스터다 — 부하는 PROD_READONLY=1 의 읽기 천장으로만(docs/91 §4-2)"
-    [ "$scenario" = "browse" ] || die "운영에서는 browse(읽기)만 — $scenario 는 운영 데이터(주문 · 재고 · 쿠폰 · 리뷰)를 남긴다"
+    case "$scenario" in
+        browse) ;;
+        daily) [ -z "${DURATION:-}" ] && [ -z "${WARMUP:-}" ] || die "운영의 daily 는 길이가 고정이다(데움 1분 + 측정 9분 — docs/106 §2) — DURATION · WARMUP 을 빼고" ;;
+        *) die "운영에서는 browse · daily(읽기)만 — $scenario 는 운영 데이터(주문 · 재고 · 쿠폰 · 리뷰)를 남긴다" ;;
+    esac
     host="$(printf '%s' "$GATEWAY" | sed -E 's#^[a-zA-Z]+://##; s#[/:].*$##' | tr 'A-Z' 'a-z')"
     case "$host" in
         gateway-server|gateway-server.*.svc|gateway-server.*.svc.cluster.local) ;;
@@ -235,19 +243,24 @@ prod_readonly_guard() {   # prod_readonly_guard <시나리오> <이번에 걸 �
 # Alertmanager 묵음 — 측정 동안만. 만들면 PROD_SILENCE_ID, 끝나면(EXIT) 푼다. 못 만들면 SILENCED=1(손으로 걸었다) 없이는 멈춘다.
 # [JA] Alertmanager のサイレンス — 計測の間だけ。作れたら PROD_SILENCE_ID、終われば(EXIT)解除する。作れなければ SILENCED=1(手でかけた)なしでは止まる。
 PROD_SILENCE_ID=""
-prod_silence_start() {   # prod_silence_start <분> ／ [JA] prod_silence_start <分>
-    local minutes="$1" am="${ALERTMANAGER:-http://localhost:9093}" body
+# 천장 측정은 넘는 것이 목적이라 SLO · 5xx · 탐침까지 묵음, 매일 시험(daily)은 지연 경보만 — 오류 · 탐침 · ServiceDown · DLT · 결제는
+# 묵음 밖(합성 부하가 진짜 사고를 가리지 않게, docs/106 §3). [JA] 天井測定は SLO · 5xx まで、毎日の試験は遅延アラートだけをサイレンス。
+SILENCE_CEILING='Slo.*|SiteProbeDown|High5xxRate|HighP99Latency|KafkaConsumerLagHigh|CircuitBreakerOpen'
+SILENCE_DAILY='HighP99Latency|SloLatencyBudgetBurnFast|SloLatencyBudgetBurnSlow'
+prod_silence_start() {   # prod_silence_start <분> [경보 이름 정규식]
+# [JA] prod_silence_start <分> [アラート名の正規表現]
+    local minutes="$1" matcher="${2:-$SILENCE_CEILING}" am="${ALERTMANAGER:-http://localhost:9093}" body comment
+    if [ "$matcher" = "$SILENCE_DAILY" ]; then comment="매일 트래픽 시험(docs/106) — 지연 경보만"; else comment="운영 읽기 천장 측정(docs/91 §4-2)"; fi
     body="$(python3 -I -c '
 import json, sys, datetime
 m = int(sys.argv[1]); now = datetime.datetime.now(datetime.timezone.utc)
-print(json.dumps({"matchers": [{"name": "alertname", "isRegex": True, "isEqual": True,
-    "value": "Slo.*|SiteProbeDown|High5xxRate|HighP99Latency|KafkaConsumerLagHigh|CircuitBreakerOpen"}],
+print(json.dumps({"matchers": [{"name": "alertname", "isRegex": True, "isEqual": True, "value": sys.argv[2]}],
     "startsAt": now.isoformat(), "endsAt": (now + datetime.timedelta(minutes=m)).isoformat(),
-    "createdBy": "ops/53 prod-readonly", "comment": "운영 읽기 천장 측정(docs/91 §4-2)"}))' "$minutes")"
+    "createdBy": "ops/53 prod-readonly", "comment": sys.argv[3]}))' "$minutes" "$matcher" "$comment")"
     PROD_SILENCE_ID="$(curl -fsS --max-time 10 -X POST -H 'Content-Type: application/json' -d "$body" "$am/api/v2/silences" 2>/dev/null \
         | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("silenceID",""))' 2>/dev/null || true)"
     if [ -n "$PROD_SILENCE_ID" ]; then
-        info "Alertmanager 묵음 $PROD_SILENCE_ID — ${minutes}분(SLO · 탐침 · 5xx · p99 · 지연 · 회로), 끝나면 푼다"
+        info "Alertmanager 묵음 $PROD_SILENCE_ID — ${minutes}분($matcher), 끝나면 푼다"
         trap prod_silence_end EXIT
     elif [ "${SILENCED:-}" = "1" ]; then
         warn "Alertmanager($am)에 묵음을 만들지 못했다 — SILENCED=1(손으로 걸었다)로 진행"
@@ -291,6 +304,7 @@ prod_confirm() {   # 운영이다 — YES=1 이 아니면 묻는다 ／ [JA] 運
 #      そこでゲートウェイ Pod を変えるコマンド(limits load・default、replicas のゲートウェイ)は変える前に Pod ごとにログ全体を残す —
 #      `logs` でいつでも。フォールバックログ(FallbackController: "Fallback triggered. Exception: <クラス>: …")を例外別に数えた要約も一緒に。
 #      ログにトークン・メールはないが(セキュリティ経路のログ規則)、運用者の機械の 0700 フォルダーにだけ置く。
+# [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
 # [JA] ゲートウェイの Pod を入れ替える前にログを残す — 以前は limits default のローリングで計測時の Pod とログが消え、503 の内訳を数えられなかった。
@@ -427,6 +441,7 @@ fi
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 # [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
+# [JA] 計測の間だけレビューの「受け取った商品のみ」確認を切る。user-service が再起動する。本番クラスタでは拒否する。
 cmd_reviews() {
     lab_cluster_or_die "리뷰 자격"
     case "${2:-status}" in
@@ -463,6 +478,7 @@ fi
 #      競合ではない)。その商品の SKU 一つ・全サイズの数量を <数> に合わせ、元の値を運用者の機械(0700)に残す — stock restore が戻す。
 #      本番クラスタでは拒否する。残数 = 数量 − 生きている予約(docs/59) — 前の回が途中で切れて入金待ちが残っていればその分少ない
 #      (RELEASE_HELD=1 で解く)。
+# [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
 # [JA] 競合させる商品の在庫を計測の間だけ合わせる。元の数量を残し stock restore で戻す。本番クラスタでは拒否する。
@@ -580,6 +596,7 @@ fi
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 # [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
+# [JA] 計測用に user-service のアウトボックスのポーラー間隔を縮める。バッチは 1000 まで(1 トランザクションでロックしてまとめて ack を待つ — ロック・メモリ・失敗の範囲)。本番クラスタでは拒否する。
 OUTBOX_DEFAULT_DELAY_MS=10000   # user-service application-local.yml 의 APP_OUTBOX_FIXED_DELAY_MS 기본값(가드 LoadK6ScriptTest) ／ [JA] user-service application-local.yml の APP_OUTBOX_FIXED_DELAY_MS の既定値(ガード LoadK6ScriptTest)
 OUTBOX_DEFAULT_BATCH=100        # 같은 파일의 APP_OUTBOX_BATCH_SIZE 기본값 ／ [JA] 同じファイルの APP_OUTBOX_BATCH_SIZE の既定値
 outbox_env() {   # outbox_env <이름> → user-service Deployment 에 적힌 값(없으면 빈 값) ／ [JA] outbox_env <名前> → user-service Deployment に書かれた値(なければ空)
@@ -654,6 +671,7 @@ fi
 #      ConfigMap には触れない(ops/28 --config-only の規則)。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値(k8s/41)で書き直す —
 #      マニフェストに直接書かれた値なので、消すとフラグが永遠に切れる。ES は検索語のある検索(name_search)にだけ使われる — カテゴリ一覧・
 #      フィルターは常に PostgreSQL である。本番クラスタでは拒否する。
+# [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
 # [JA] 計測の間だけ名前検索を ES 100% にする。ConfigMap は触らない。戻すとき FEATURE_FLAGS_FILE は消さずマニフェストの値に戻す。
@@ -794,6 +812,7 @@ fi
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけ DB コネクションプールを大きくする。変える前に max_connections に収まるかを数える。本番クラスタでは拒否する。
 POOL_DEFAULT=5
 pool_now() {   # pool_now <deploy> → 지금 크기(설정 없으면 기본값) ／ [JA] pool_now <deploy> → 今のサイズ(設定がなければ既定値)
     local v
@@ -894,6 +913,7 @@ fi
 #      (docs/83 §5)。HPA は増やしはするが(requests 250m の 70%)、新しい Pod の起動・ウォームアップが 100 の段(2 分)より遅い — そこで先に
 #      増やして同じ条件で測る。HPA があれば最小値も一緒に上げる(そのままだと負荷のない間に HPA がまた減らす)。増やす前にスケジュール可能な
 #      ノード(NoSchedule テイント・cordon を除く)の requests の余裕を数える。本番クラスタでは拒否する。
+# [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
 # [JA] 計測の間だけレプリカを先に増やす。HPA の最小値も上げる。増やす前にノードの requests の余裕を数える。本番クラスタでは拒否する。
@@ -1070,6 +1090,7 @@ fi
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 # [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
+# [JA] JVM 計測用の設定(GC · CPU 上限 · ヒープ比率 · GC ログ)を計測の間だけ。元の値は Deployment の注釈に残し、default がそれで戻す。
 JVM_ANNOTATION="ecommerce.io/jvm-measure"
 JVM_IMAGE_HEAP_PERCENT=50   # ops/Dockerfile.runtime 의 ENV JVM_MAX_RAM_PERCENTAGE — 바꾸면 여기도(시험 LoadK6ScriptTest 가 맞춰 본다) [JA] ops/Dockerfile.runtime の ENV JVM_MAX_RAM_PERCENTAGE — 変えたらここも(試験 LoadK6ScriptTest が照らし合わせる)
 JVM_GC_LOG="-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"
@@ -1213,6 +1234,7 @@ fi
 # [JA] ── 結果をまとめて見る ── 回ごとの summary.txt(k6 の画面そのまま — 進行バーまで長い)・meta.txt を別々に開かなくてよいように、
 #      summary.json・meta.txt から記録に使う値だけを抜き出す(docs/83 §5)。エンドポイント別の応答時間は、閾値をかけた名前だけが
 #      summary.json にある(k6 --summary-export)。
+# [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
 # [JA] 結果をまとめて見る — summary.json と meta.txt から記録に使う値だけを出す。
@@ -1844,6 +1866,11 @@ command -v "$K6" >/dev/null 2>&1 || die "k6 가 없다 — 설치(root 없이, �
 [ -z "${ENGINE:-}" ] || [[ "$ENGINE" =~ ^(es|postgres)$ ]] || die "ENGINE 은 es 또는 postgres(회차 기록용 이름표)"
 CLIENT_IPS="${CLIENT_IPS:-0}"
 [[ "$CLIENT_IPS" =~ ^[0-9]+$ ]] && [ "$CLIENT_IPS" -le 65536 ] || die "CLIENT_IPS 는 0 ~ 65536"
+# daily 는 어디서나 손님 IP 흉내로 — 한 IP 면 초당 20 이 유입 제한(IP 마다 초당 20)과 같아 429 를 잰다. 실습 · 운영이 같은 모양이어야 기준선을 견준다.
+# [JA] daily はどこでも客 IP の模倣で — 一つの IP だと毎秒 20 が流入制限と同じで 429 を測る。
+[ "$SCENARIO" != "daily" ] || [ "$CLIENT_IPS" -ge 100 ] || die "daily 는 손님 IP 흉내로(CLIENT_IPS ≥ 100, 보통 2000) — 한 IP 면 유입 제한(초당 20)을 잰다"
+[ "$SCENARIO" != "daily" ] || [ -z "${STAGES:-}" ] || die "daily 는 STAGES 를 받지 않는다 — 도착률은 RATE(기본 20)"
+
 SPLIT_PART=1; SPLIT_OF=1; TOTAL_RATE="${RATE:-}"
 if [ -n "${SPLIT:-}" ]; then
     [[ "$SPLIT" =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || die "SPLIT 은 i/n (예 1/2)"
@@ -1866,7 +1893,12 @@ if is_prod_url "$RUN_PUBLIC_URL" || [ "${PROD_READONLY:-}" = "1" ]; then
     prod_readonly_guard "$SCENARIO" "${RATE:-}"
     if [ "${CEILING_STEP:-}" != "1" ]; then
         prod_confirm "$SCENARIO · 도착률 $RATE"
-        prod_silence_start 45
+        if [ "$SCENARIO" = "daily" ]; then
+            prod_silence_start 30 "$SILENCE_DAILY"   # 10분 + 소진율 창이 가라앉을 때까지
+            # [JA] 10 分 + 消費率の窓が落ち着くまで
+        else
+            prod_silence_start 45
+        fi
     fi
 fi
 CLIENT_IP_OFFSET=$(( (SPLIT_PART - 1) * CLIENT_IPS ))
@@ -1979,8 +2011,8 @@ LOGIN_IPS="${LOGIN_IPS:-$USERS}"
 args+=(-e LOGIN_IPS="$LOGIN_IPS")
 [ "$SPLIT_OF" -gt 1 ] && args+=(-e SPLIT="$SPLIT_PART/$SPLIT_OF")
 # connections(연결 상한, docs/91 §4-1-3) — 늘리기 · 쥐기 길이와 탐침. 뜻 · 상한은 k6 가 본다(connections-plan.js).
-# [JA] connections(接続上限、docs/91 §4-1-3) — 増やす · 保持する長さと探針。意味 · 上限は k6 が見る(connections-plan.js)。
-for v in RAMP HOLD; do
+# [JA] connections(接続上限, docs/91 §4-1-3) — 増やし · 保持の長さとプローブ。意味 · 上限は k6 が見る(connections-plan.js)。
+for v in RAMP HOLD WARMUP; do
     if [ -n "${!v:-}" ]; then
         [[ "${!v}" =~ ^[0-9]+[sm]?$ ]] || die "$v 는 '90s' · '5m' 꼴"
         args+=(-e "$v=${!v}")
@@ -2009,6 +2041,8 @@ if [ -n "${PROM_RW:-}" ]; then
     export K6_PROMETHEUS_RW_TREND_STATS="${K6_PROMETHEUS_RW_TREND_STATS:-p(50),p(95),p(99),max}"
     args+=(-o experimental-prometheus-rw --tag "testid=$SCENARIO-$stamp")
 fi
+# daily 는 타이머(journal)로 돈다 — 1초마다의 진행 줄 대신 요약만(-q). [JA] daily はタイマーで回る — 進捗行を出さず要約だけ。
+if [ "$SCENARIO" = "daily" ]; then args+=(--quiet); fi
 args+=("$K6_DIR/$SCENARIO.js")
 
 info "시나리오 $SCENARIO → $GATEWAY  (결과: $dir)"

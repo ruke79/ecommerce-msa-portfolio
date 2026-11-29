@@ -2,8 +2,9 @@
 
 **日本語** | [한국어](106-daily-prod-traffic-test.ko.md)
 
-> 🗓️ 2026-11-29 作成 — **計画文書である。まだ動いていない。** 実行ツール(`ops/53 PROD_READONLY` · `ops/tools/k6-job.sh`)はすでにあり
+> 🗓️ 2026-11-29 作成 — 実行ツール(`ops/53 PROD_READONLY` · `ops/tools/k6-job.sh`)はすでにあり
 > (docs/91 §4-2、2026-11-15)、この文書はそれを**毎日同じ形で · 人なしで**回す計画 — 何を · いつ · どう止めるか · 結果をどこに。
+> 🛠️ 2026-11-29 **段階 1 完了(実装 · 試験)** — `ops/70-daily-load.sh` · `ops/53 daily` · `ops/k6/daily.js` · アラートグループ `daily-load`(§8)。本番ではまだ動いていない — 段階 2 からユーザー。
 > 関連: [91 SLO · 容量](91-slo-and-capacity.md) · [95 本番の読み取り天井](95-prod-read-ceiling-hybrid.md) · [105 §11 効果の測定](105-autocomplete.md) ·
 > [83 負荷測定](83-load-test.md) · [22 アラート · バックアップ](22-alerting-and-backup-automation.md) · [85 デプロイ手順書](85-release-deploy-runbook.md)
 
@@ -79,7 +80,7 @@
 | 段階 | すること | 終わった条件 |
 |---|---|---|
 | 0 | 実習で同じプロファイル — `ops/53 daily`(実習は PROD_READONLY なし)を一週間(docs/92 §4-1) | 日ごとの p99 の揺れ幅(基準線のノイズ) — 1.3 倍のしきい値がノイズより大きいか |
-| 1 | `ops/70` · `ops/53 daily` · 試験(§6)をコミット | CI 緑 |
+| 1 ✅ | `ops/70` · `ops/53 daily` · 試験(§6)をコミット(2026-11-29、§8) | CI 緑 |
 | 2 | 本番で手で一回(ユーザー、客が少ない時間) — `./ops/70-daily-load.sh run` | 結果ファイル · 指標 · サイレンスのかけ外し |
 | 3 | タイマーを有効に — `./ops/70-daily-load.sh timer`(ユーザー) | 三日連続 ok |
 | 4 | アラートを載せる(観測スタック `--force-recreate prometheus`、docs/85 §9-3) | `DailyLoadMissing` をわざと一回(タイマーを一日止める) |
@@ -97,3 +98,25 @@
 2. 時刻(20:00 UTC)と長さ(10 分) — 日本の客が増えれば前倒しする
 3. 外の経路(Cloudflare を含む)も毎日見るか — 今は外のプローブ(`site-probe`、1 分ごと)が担う。前段の命中率は週ごとに手で(docs/91 §2-9)
 4. 自動補完の比率(10%) — エンジン比較(docs/105 §14-5 段階 5)の間は `engine=` を半分ずつ付けて二つのエンジンの p99 を毎日一緒に残すか
+
+## 8. 実装(2026-11-29 — 段階 1)
+
+| 部品 | 何 |
+|---|---|
+| `ops/k6/daily.js` | 二つのシナリオ — `warmup`(1 分、捨てる)· `measure`(9 分、`startTime: 1m`)。到着率固定(`constant-arrival-rate`、`RATE` 既定 20)。停止のしきい値二つは `{scenario:measure}` だけ · `abortOnFail` · `delayAbortEval: 60s`。種類ごとの p95 · p99 · 数を要約に残す「常に通る」しきい値(k6 はしきい値を掛けた部分指標だけを要約に書く) |
+| `ops/k6/daily-plan.js` | 比率(§1 の表 — 合計 100)· アドレス組み立て — k6 モジュールのない純粋関数で、試験が node で動かす。すべてのアドレスに `probe=daily-load`、ヘッダー `X-Synthetic: daily-load`(daily.js) |
+| `ops/k6/daily-terms.txt` | 名前検索語 200 — 自動補完辞書(ops/69 seed)の重み上位 · 3 文字以上 · 重複なし(辞書には同じ語が catalog · esci の二行ある — 最初の版で `ssd` が二回、試験が捕まえた)。接頭辞は `autocomplete-prefixes.txt` のまま |
+| `ops/53 daily` | 本番は `PROD_READONLY=1` でだけ(browse · daily)· 長さ固定(`DURATION` · `WARMUP` を拒否)· サイレンスは**遅延アラートだけ**(`HighP99Latency` · `SloLatencyBudgetBurnFast/Slow`、30 分) — 天井測定のサイレンス(SLO · 5xx · プローブ · 回路)とは違う。どこでも `CLIENT_IPS ≥ 100`(一つの IP だと毎秒 20 が流入制限と同じ)· `--quiet`(タイマーの journal に進捗行ではなく要約) |
+| `ops/70-daily-load.sh` | `run` · `timer` · `timer-off` · `status` · `ack`。§3 の点検五つ — ⑤ の窓は **02:00 〜 06:00 UTC**(バックアップ 02:45 〜 05:15 と自動補完ビルドの静かな窓をまとめて)、① は ops/28 のプロセス · 30 分以内の `prod/…` タグ · 準備のできていない Deployment、本番で Prometheus · Alertmanager に届かなければ ② · ③ はスキップ。結果は `ok` · `skipped` · `aborted`(k6 99)· `failed`(ツール · 要約なし) — 停止 · 失敗は終了コード 1(タイマーの状態に見える) |
+| 結果 | `~/loadtest/daily/<UTC 日付>.json`(その日の最後の実行 — 同じ日のスキップは実行結果を上書きしない)· `runs.jsonl`(すべての実行、④ と `ack` が読む)· `runs/`(ops/53 の元の結果)、90 日 |
+| 指標 | `daily_load.prom` — `daily_load_last_run_timestamp_seconds{result}`(結果ごとの最後の時刻、前のファイルから引き継ぐ)· `daily_load_last_outcome{result}` · `daily_load_p99_seconds{route}`(all + 種類六つ)· `daily_load_error_ratio` · `daily_load_requests_total` — 数値三つは**最後の成功実行の値**(スキップ · 停止は変えない)。ディレクトリが root のものならファイル一つだけを自分のものに(`timer` がコマンドを教える) |
+| アラート | `observability/alert-rules.yml` の `daily-load` — `DailyLoadMissing`(成功が 26 時間なし)· `DailyLoadAborted`(最後が aborted · failed)· `DailyLoadRegression`(p99 > 7 日の中央値 × 1.3 が 25 時間 = 二回の実行 · 50ms 未満の経路は見ない)。promtool の試験 `observability/tests/daily-load-rules.test.yml` |
+| タイマー | ユーザーユニット `daily-load.service` · `.timer`(`OnCalendar=*-*-* 20:00:00 UTC` · `Persistent=false` — 逃した日を別の時刻にまとめて回さない)· linger |
+
+⚠️ 自動補完のないクラスター(本番は autocomplete-service のデプロイ前 — ゲートウェイにその経路がない): setup が接頭辞を一つ問い、200 でなければ `suggest` を抜いて残りの比率で回る(抜かなければリクエストの 10% が失敗して毎日止まる)。その日の結果の routes · 指標には `suggest` がない — 0 件の種類は残さない(p99 0 が基準線に混ざらないように)。実習でその確認アドレスだけを存在しないアドレスに変えた写しで、測定区間の失敗 0 · suggest 0 件を見た。
+
+🐛 実装中に見つかったこと: `ops/tools/k6-job.sh` がシナリオの ConfigMap に `*.js` だけを載せ、接頭辞ファイルを `open()` する `autocomplete.js` はクラスター内 Job では動けなかった(実習の比較 · §15-5 はローカル k6 で見えなかった) → `*.txt` も載せる(LoadK6ScriptTest)。
+
+実習での確認(2026-11-29 10:42 UTC、イメージ `83cabd46c970`、短く — ウォームアップ 10 秒 + 測定 30 秒): ローカル k6(shop.lab イングレス経由)· クラスター内 Job(本番と同じ経路)の両方が `ok` · 失敗 0。Job 側の測定 600 リクエストの p99 133ms(name_search が最も遅い)、種類別 p99 — home 15 · search 13 · filter_search 21 · product 17 · suggest 7ms。一週間の基準線(段階 0)はまだ。
+
+試験: `DailyLoadScriptTest`(15 — 点検五つの八つの場合 · 無害な状態 · 停止二回と ack · ツール失敗 · 同じ日のスキップ · タイマー · 本番の読み取りモード)、`LoadK6ScriptTest` +2(daily は読み取りだけ · probe · 比率 · abortOnFail / 本番のサイレンスは遅延だけ · 長さ固定 · 模倣必須)· k6-job の `*.txt`、promtool `SloRulesPromtoolTest` +1(コンテナ)。変異: 点検四つ · ack · 時刻の引き継ぎ · 数値の上書き · PROD_READONLY · サイレンス · 模倣 · `*.txt` を一つずつ戻して失敗を確認。
