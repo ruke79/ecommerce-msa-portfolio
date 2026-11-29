@@ -70,15 +70,22 @@ public class TrieRedisEngine implements SuggestEngine, AutoCloseable {
         return "ac:g:" + gen + ":" + prefix;
     }
 
+    private final java.util.concurrent.locks.ReentrantLock connectLock = new java.util.concurrent.locks.ReentrantLock();
+
     private RedisCommands<String, String> sync() {
         StatefulRedisConnection<String, String> c = connection;
         if (c == null || !c.isOpen()) {
-            synchronized (this) {
+            // 연결(네트워크 I/O)하는 동안 — synchronized 면 가상 스레드가 캐리어를 붙잡는다(pinning, docs/75 §5). Redis 가 죽어 있으면
+            // 요청마다 여기서 연결을 다시 시도하니 1 코어 파드 전체가 멈출 수 있다. [JA] 接続中は ReentrantLock — synchronized だと pinning。
+            connectLock.lock();
+            try {
                 c = connection;
                 if (c == null || !c.isOpen()) {
                     c = client.connect();
                     connection = c;
                 }
+            } finally {
+                connectLock.unlock();
             }
         }
         return c.sync();

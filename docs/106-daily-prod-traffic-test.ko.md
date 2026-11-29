@@ -119,4 +119,4 @@
 
 실습 확인(2026-11-29 10:42 UTC, 이미지 `83cabd46c970`, 짧게 — 데움 10초 + 측정 30초): 로컬 k6(shop.lab 인그레스 경유) · 클러스터 안 Job(운영과 같은 경로) 둘 다 `ok` · 실패 0. Job 쪽 측정 600 요청 p99 133ms(name_search 가 가장 느림), 종류별 p99 — home 15 · search 13 · filter_search 21 · product 17 · suggest 7ms. 일주일 기준선(단계 0)은 아직이다.
 
-시험: `DailyLoadScriptTest`(15 — 점검 다섯의 여덟 경우 · 무해한 상태 · 멈춤 두 번과 ack · 도구 실패 · 같은 날 건너뜀 · 타이머 · 운영 읽기 모드), `LoadK6ScriptTest` +2(daily 읽기만 · probe · 비율 · abortOnFail / 운영 묵음은 지연만 · 길이 고정 · 흉내 필수) · k6-job 의 `*.txt`, promtool `SloRulesPromtoolTest` +1(컨테이너). 변이: 점검 넷 · ack · 시각 이어받기 · 숫자 덮어쓰기 · PROD_READONLY · 묵음 · 흉내 · `*.txt` 를 하나씩 되돌려 실패를 확인.
+시험: `DailyLoadScriptTest`(16 — 점검 다섯의 아홉 경우(HPA 실험 표시 포함) · 무해한 상태 · 멈춤 두 번과 ack · 도구 실패 · 같은 날 건너뜀 · 타이머 · 운영 읽기 모드), `LoadK6ScriptTest` +2(daily 읽기만 · probe · 비율 · abortOnFail / 운영 묵음은 지연만 · 길이 고정 · 흉내 필수) · k6-job 의 `*.txt`, promtool `SloRulesPromtoolTest` +1(컨테이너). 변이: 점검 넷 · ack · 시각 이어받기 · 숫자 덮어쓰기 · PROD_READONLY · 묵음 · 흉내 · `*.txt` 를 하나씩 되돌려 실패를 확인.

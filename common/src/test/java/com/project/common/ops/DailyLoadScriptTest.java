@@ -81,6 +81,7 @@ class DailyLoadScriptTest {
                 echo "kubectl $*" >> "$FAKE/kubectl.log"
                 case "$*" in
                   *"get configmap ecommerce-config"*) printf '%s' "${FAKE_URL-https://shop.lab}" ;;
+                  *"get configmap hpa-trial"*) [ "${FAKE_HPA:-0}" = 1 ] || exit 1; echo "configmap/hpa-trial" ;;
                   *"get deploy -o jsonpath"*) printf '%b' "${FAKE_DEPLOYS:-catalog-service|3|3|1|1|1\\ngateway-server|2|2|1|1|1\\n}" ;;
                 esac
                 """);
@@ -196,6 +197,7 @@ class DailyLoadScriptTest {
         "⑤ 창 02:00 ~ 06:00;UTC_HHMM=0330;window:",
         "① ops/28 이 돈다;FAKE_DEPLOYING=1;deploy: ops/28",
         "① 배포 태그 30분 안;FAKE_TAGS=prod/20261130-1945-abc;deploy: 배포 태그가 15분 전",
+        "① HPA 실험 중;FAKE_HPA=1;deploy: HPA 실험 중",
         "① 롤아웃 중;FAKE_DEPLOYS=catalog-service|4|3|2|1|2\\n;deploy: 준비 안 된",
         "② 울리는 경보;FAKE_ALERTS=[{\"labels\":{\"alertname\":\"ServiceDown\",\"severity\":\"critical\"}}];alerts: 울리는 경보 — ServiceDown",
         "② Alertmanager 에 못 닿음;FAKE_AM_FAIL=1;alerts: Alertmanager",

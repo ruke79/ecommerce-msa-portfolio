@@ -119,4 +119,4 @@
 
 実習での確認(2026-11-29 10:42 UTC、イメージ `83cabd46c970`、短く — ウォームアップ 10 秒 + 測定 30 秒): ローカル k6(shop.lab イングレス経由)· クラスター内 Job(本番と同じ経路)の両方が `ok` · 失敗 0。Job 側の測定 600 リクエストの p99 133ms(name_search が最も遅い)、種類別 p99 — home 15 · search 13 · filter_search 21 · product 17 · suggest 7ms。一週間の基準線(段階 0)はまだ。
 
-試験: `DailyLoadScriptTest`(15 — 点検五つの八つの場合 · 無害な状態 · 停止二回と ack · ツール失敗 · 同じ日のスキップ · タイマー · 本番の読み取りモード)、`LoadK6ScriptTest` +2(daily は読み取りだけ · probe · 比率 · abortOnFail / 本番のサイレンスは遅延だけ · 長さ固定 · 模倣必須)· k6-job の `*.txt`、promtool `SloRulesPromtoolTest` +1(コンテナ)。変異: 点検四つ · ack · 時刻の引き継ぎ · 数値の上書き · PROD_READONLY · サイレンス · 模倣 · `*.txt` を一つずつ戻して失敗を確認。
+試験: `DailyLoadScriptTest`(16 — 点検五つの九つの場合(HPA 実験の印を含む) · 無害な状態 · 停止二回と ack · ツール失敗 · 同じ日のスキップ · タイマー · 本番の読み取りモード)、`LoadK6ScriptTest` +2(daily は読み取りだけ · probe · 比率 · abortOnFail / 本番のサイレンスは遅延だけ · 長さ固定 · 模倣必須)· k6-job の `*.txt`、promtool `SloRulesPromtoolTest` +1(コンテナ)。変異: 点検四つ · ack · 時刻の引き継ぎ · 数値の上書き · PROD_READONLY · サイレンス · 模倣 · `*.txt` を一つずつ戻して失敗を確認。

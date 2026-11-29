@@ -20,6 +20,7 @@
 #   ③ 실제 손님이 많다 — 최근 10분 게이트웨이 요청이 초당 CUSTOMER_MAX_RPS(5) 넘음(합성 20 + 손님이 기준선과 달라진다)
 #   ④ 직전 두 번이 멈춤(aborted · failed) — 사람이 볼 때까지(ack)
 #   ⑤ 백업 · 정리 · 자동완성 빌드의 조용한 창(02:00 ~ 06:00 UTC)
+#   ① 에 HPA 실험 중(ConfigMap hpa-trial — ops/68 up 이 걸고 down 이 지운다, docs/107)도 — 레플리카 · 노드가 다른 날은 기준선과 견줄 수 없고, 실험의 부하와 겹친다
 #   운영에서 Prometheus · Alertmanager 에 닿지 못하면 ② · ③ 을 판단할 수 없어 건너뛴다(실습은 PROM · ALERTMANAGER 를 주면 본다).
 #
 # 결과: DAILY_DIR(~/loadtest/daily)/<UTC 날짜>.json(그날 마지막 실행 — 종류마다 p95 · p99 · 수, 오류율, 까닭) · runs.jsonl(모든 실행 한 줄씩,
@@ -117,6 +118,10 @@ check_deploy() {   # ①
         if [ "$e" -gt 0 ] && [ "$age" -ge 0 ] && [ "$age" -lt "$DEPLOY_QUIET_MINUTES" ]; then
             skip_if "deploy: 배포 태그가 ${age}분 전(${DEPLOY_QUIET_MINUTES}분 안) — 새 파드가 데워지는 중"; return 0
         fi
+    fi
+    if kubectl -n "$NS" get configmap hpa-trial >/dev/null 2>&1; then   # ops/68 의 MARKER_CM 과 같은 이름(HpaTrialScriptTest)
+    # [JA] ops/68 の MARKER_CM と同じ名前(HpaTrialScriptTest)
+        skip_if "deploy: HPA 실험 중(ConfigMap hpa-trial — ops/68 down 뒤에 다시)"; return 0
     fi
     local rolling
     # 이름|세대|본 세대|원하는 수|새 판 수|쓸 수 있는 수 — 빈 칸(0 개)이 있어 구분자로 자른다
