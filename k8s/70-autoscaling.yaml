@@ -1,18 +1,26 @@
 # 오토스케일(HPA) + 무중단 유지(PDB)
+# [JA] オートスケール(HPA) + 無停止維持(PDB)
 #
 # 전제: k3s는 metrics-server를 기본 내장하므로 HPA의 CPU 메트릭이 바로 동작한다.
 #
 # 제외 대상(의도적):
 #  - eureka-server: 다중 인스턴스는 peer-awareness 상호 설정이 선행돼야 하므로 HPA 부적합.
+#  - config-server · saga-projection · cloudflared: 늘릴 이유가 없거나(설정 · 투영) 자기 규칙이 있다(터널).
 #
 # PDB는 maxUnavailable: 1 로 설정한다 — 레플리카 1일 때는 노드 드레인을 막지 않고,
 # HPA로 2개 이상으로 늘어난 시점부터 "최소 1개는 항상 유지"라는 보호가 실질 동작한다.
-# [JA] オートスケール(HPA) + 無停止維持(PDB)
-#      前提: k3s は metrics-server をデフォルトで内蔵するので、HPA の CPU メトリクスがすぐに動作する。
-#      除外対象(意図的):
-#       - eureka-server: 複数インスタンスは peer-awareness の相互設定が先行しなければならないので HPA に不適。
-#      PDB は maxUnavailable: 1 に設定する — レプリカ 1 のときはノードのドレインを妨げず、
-#      HPA で 2 つ以上に増えた時点から「最低 1 つは常に維持」という保護が実際に働く。
+#
+# 어디서 적용하나(2026-11-29, docs/106):
+#  - prod 오버레이: ops/28 이 배포마다(replicas 는 오버레이가 지운다 — B-111).
+#  - 운영(local · Ampere 한 대 + 앱 노드): **ops/68-hpa-trial.sh up 으로만** — 앱 노드(ops/45 --role app)를 켠 동안의 실험이다.
+#    Ampere 는 CPU requests 가 거의 가득이라 노드 하나에서 최소 2 는 Pending 이 된다(+약 2.5 CPU). 끝나면 ops/68 down.
+#    실험 중의 ops/28 배포는 HPA 대상의 replicas 를 지금 값으로 고정해 HPA 와 다투지 않는다.
+# [JA] 本番(Ampere 一台 + アプリノード)では ops/68 up でだけ適用する — アプリノードを点けている間の実験。終わったら ops/68 down。
+#
+# behavior(2026-11-29): requests 250m 의 70% 는 175m 라 JVM 기동 · 캐시 데우기만으로도 목표를 넘는다. 기본값(늘리기는 즉시 ·
+# 15초마다 두 배)이면 재시작 때마다 3개로 튀었다가 5분 뒤 줄어드는 출렁임이 된다. 늘리기는 60초 동안 계속 넘을 때 하나씩,
+# 줄이기는 5분 동안 계속 낮을 때 2분에 하나씩(가드 AutoscalingManifestTest).
+# [JA] requests 250m の 70% は 175m — JVM 起動だけで目標を超える。増やすのは 60 秒超え続けたら一つずつ、減らすのは 5 分低ければ 2 分に一つ。
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -23,6 +31,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: gateway-server }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -36,6 +51,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: user-service }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -49,6 +71,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: catalog-service }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -62,6 +91,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: cart-service }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -75,6 +111,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: order-service }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -88,6 +131,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: pay-service }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -101,6 +151,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: coupon-service }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -114,6 +171,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: frontend }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -184,15 +248,6 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: chat-service
-  namespace: ecommerce
-spec:
-  maxUnavailable: 1
-  selector: { matchLabels: { app: chat-service } }
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
   name: frontend
   namespace: ecommerce
 spec:
@@ -216,6 +271,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: notification-service }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -246,6 +308,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: delivery-service }
   minReplicas: 2
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
@@ -276,6 +345,13 @@ spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: chat-service }
   minReplicas: 1
   maxReplicas: 3
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }

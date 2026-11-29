@@ -70,6 +70,7 @@
 | (62) | `62-secrets-sops.sh` | **本番 Secret を SOPS + age の暗号文でリポジトリに** — `keygen` · `init` · `encrypt` · `decrypt` · `check` · `apply`(平文ファイルなし)、値は出力しない(docs/57 §24) | 🟠 Secret を変えるとき |
 | (63) | `63-predeploy-backups.sh` | **デプロイ前の手動バックアップの保管整理** — 最新 2 つ · 7 日以内 · 知らない名前は残し、残りを消す(docs/22 §2-2) | 🟢 デプロイ後 |
 | (65) | `65-pg-standby.sh` | **PostgreSQL スタンバイ** — `check` · `prepare` · `apply` · `promote`(primary を失ったときだけ) · `remove`(スロットまで) · `metrics` · `monitor-install`。済んだ段階は二度としない(k8s/91) | 🟠 冗長化 · 障害時 |
+| 68 | `68-hpa-trial.sh` | **HPA 実験(本番 · アプリノード)** — アプリノード(`ops/45 --role app`)を点けている間だけ全サービス HPA(k8s/70)。`check`(Ready · テイント · `kubectl top` · CPU の空き表) · `up`(uncordon → 印 ConfigMap `hpa-trial` → 適用 → 最小数を待つ) · `down`(cordon → HPA 削除 → アプリノードの Pod から減らす → 再配置 → drain → PDB · 印の削除 → OCI で Stop)。印なしの down は拒否(`HpaTrialScriptTest`、docs/106) |
 | — | `tools/generate-catalog-data.py` | **負荷用カタログデータの生成** — 大型ショッピングモール型の分類(大分類 20 · 小分類 99)またはシードの増殖。チャンク単位の COPY で数千万件まで(`--resume` · `--purge`)、`--estimate` で容量を事前確認 — 商品あたり約 2.1KB を実測(docs/19 §5.1) | 🟡 チューニング時 |
 | — | `tools/hbm2flyway.py` | **スキーマベースラインの生成** — Hibernate が出力した DDL を冪等な Flyway マイグレーションに変換。手で書くと必ずずれるので機械変換する（docs/20 §3） | エンティティの大改編時 |
 | — | `tools/k6-job.sh` | **k6 をクラスター内 Job で** — k6 と同じ引数(`K6=ops/tools/k6-job.sh` で ops/53 に差す)。シナリオは ConfigMap、`grafana/k6:0.54.0`(正確な版)・CPU 1・非 root、TLS は `tls-keystore` の公開 CA だけ、秘密(`DEMO_PASSWORD`)は拒否、要約はログから取り出して書き、終了コードは k6 のもの、終わったら Job・ConfigMap を削除。本番の読み取り天井(docs/91 §4-2) |
