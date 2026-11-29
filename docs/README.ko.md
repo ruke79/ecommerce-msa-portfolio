@@ -18,9 +18,21 @@
 | 15분 | 위에 더해 [54 개선 총정리와 실무 기준](54-improvements-vs-practice.ko.md) → [00 전/후 종합 색인](00-before-after.ko.md)(이력) |
 | 주제별 | 아래 표에서 관심 영역을 고릅니다 |
 | 운영자 | [33 배포 런북](33-deploy-runbook.ko.md) → [36 배포 파이프라인](36-deployment-pipeline.ko.md) → [34 인수 체크리스트](34-acceptance-checklist.ko.md) → [96 운영 스크립트 — 시나리오별](96-ops-scripts-by-scenario.ko.md) · [운영 스크립트 목록](../ops/README.ko.md) |
+| 설계부터 | [D-01 유스케이스](design/01-use-cases.ko.md) → [D-02 클래스](design/02-class-diagrams.ko.md) → [D-03 업무 프로세스](design/03-business-processes.ko.md) → [D-04 시퀀스 · 상태](design/04-sequence-and-state.ko.md) |
 | 개발자 | [61 새 서비스 추가 체크리스트](61-adding-a-service.ko.md) → [17 테스트 전략](17-testing.ko.md) → [55 무중단 마이그레이션](55-zero-downtime-migrations.ko.md) |
 
 ---
+
+## 0. 설계 명세
+
+소프트웨어 공학의 표준 산출물(유스케이스 · 클래스 · 업무 흐름 · 시퀀스 · 상태)을 **지금 코드에서** 읽어 Mermaid 로 그렸습니다. 아래 번호 문서들이 "왜 · 어떻게 고쳤나" 라면, 이 네 편은 "지금 무엇이 어떻게 생겼나" 입니다. 번호는 `docs/design/` 안에서 따로 셉니다.
+
+| # | 문서 | 내용 | 상태 |
+|---|---|---|---|
+| D-01 | [유스케이스](design/01-use-cases.ko.md) | 액터 열(회원 · 데모 · 상담원 · 관리자 · 결제사 · 택배사 · 시간 …) · 유스케이스 도표 · 22개 목록과 경로 · 주요 명세(주문 · 결제, 환불, 로그인, 배송, 상담, 대량 등록, 정기 작업) · 화면 대응 | ✅ |
+| D-02 | [클래스 다이어그램](design/02-class-diagrams.ko.md) | 서비스 지도(집합 루트 · 서비스 사이 id 참조) · 서비스별 엔티티 · 열거형 · 도메인 메서드 · 주요 컴포넌트(표 수준은 [69 ERD](69-erd.ko.md)) | ✅ |
+| D-03 | [업무 프로세스](design/03-business-processes.ko.md) | 주문 → 결제 → 재고 → 배송 → 구매 확정, 결제 수단별, 재고 예약 · 품절 취소, 반품 · 환불, 가입 · 메일 인증, 로그인 · 세션 해제, 보상 표 | ✅ |
+| D-04 | [시퀀스 · 상태 다이어그램](design/04-sequence-and-state.ko.md) | 주문 생성 · 결제 사가 · 비밀번호 재설정 시퀀스, 주문 · 재고 예약 · 배송 상자 · 쿠폰 · 상담 · 결제 · 아웃박스 · 메일 상태 | ✅ |
 
 ## 1. 개요 · 총정리
 

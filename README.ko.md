@@ -21,7 +21,7 @@ Spring Cloud 기반 마이크로서비스 이커머스입니다. **실제로 운
 | 배포 | GitHub Actions — 커밋 SHA 태그 이미지를 **한 번만** 빌드(amd64·arm64) → 통합·인수 테스트 → **승인** → 운영 노드 러너가 배포, 스모크 실패 시 **자동 롤백** |
 | 결제 | PayPal · Stripe · 포트원 V1/V2 · 무통장입금 · 가상계좌, 부분 환불 |
 | 다국어 | 한국어 · 일본어(화면 문구 1,091곳, 서버 응답 문구 약 290개) |
-| 문서 | 설계·장애 분석 **91편**([docs/](docs/README.ko.md)) · 운영 스크립트 **55개**([ops/](ops/README.ko.md)) |
+| 문서 | 설계·장애 분석 **91편**([docs/](docs/README.ko.md)) · 설계 명세 **4편**(유스케이스 · 클래스 · 업무 프로세스 · 시퀀스/상태 — [docs/design/](docs/design/01-use-cases.ko.md)) · 운영 스크립트 **55개**([ops/](ops/README.ko.md)) |
 
 ---
 
