@@ -17,7 +17,7 @@
 | 테스트 | 47건, 6건 영구 빨간불 | **126건 / 실패 0 / 스킵 0** (12개 모듈 전체, `cleanTest test -PwithContainers`) |
 | CI | 없음 | 단위·통합·프론트 3잡 + **주간 PITR 복원 훈련** |
 | 사가 전 구간(주문→결제→재고) | 실행된 적 없음 | 서비스 컨테이너 3종으로 **자동 검증** |
-| 채팅 메시지 저장 | **한 건도 저장된 적 없음** | STOMP→Kafka→저장→브로드캐스트 자동 검증 |
+| 채팅 메시지 저장 | **저장 경로가 이어지지 않음** | STOMP→Kafka→저장→브로드캐스트 자동 검증 |
 | 백업 | 0 (설계 문서도 없음) | PG PITR + Mongo, **DROP TABLE 을 실제로 되돌려 검증** |
 | 인증서 | 원저자 PC에만 존재 | 스크립트 발급→주입→자체검증 6종 |
 | 커밋된 DB 비밀번호 | 평문 4개 파일 | 제거 + config provider (로테이션은 운영 몫 — **런북은 컨테이너 리허설로 검증**) |
@@ -122,7 +122,7 @@
 
 | 전 | 후 |
 |---|---|
-| 🔴 DB 비밀번호가 커넥터 JSON 4개에 **평문 커밋** | 파일 config provider 참조로 교체. **git 이력에는 남아 있으므로 유일한 실질 해결은 로테이션**([ops/01](../ops/01-rotate-db-password.sh)) — 운영 몫 |
+| 🔴 DB 비밀번호가 커넥터 JSON 4개에 **평문 커밋** | 파일 config provider 참조로 교체하고 **로테이션 완료**([ops/01](../ops/01-rotate-db-password.sh)). 유출된 값이 운영 어디에서도 통하지 않음을 로그인으로 실측해 확인했다([docs/30 §6](30-git-history-secret-exposure.ko.md)) |
 | 🟠 배포 호스트명이 코드·커넥터에 하드코딩 (정찰 정보 + 가입 메일 링크가 항상 한 호스트) | `app.public-url` 프로퍼티 + connect-secrets 의 `db-host` 로 외부화 |
 | 🔴 게이트웨이 `useInsecureTrustManager: true` — 다운스트림 TLS 검증 전면 무력화(MITM) | 기본 `false`. 진짜 트러스트스토어가 생겨서 가능해짐 |
 | 🔴 인증서 발급 절차 부재 — 새 환경에서는 아무것도 못 띄움 | [ops/07](../ops/07-issue-certificates.sh): 로컬 CA/Let's Encrypt 발급→PKCS12/JKS 변환→env·k8s Secret 주입→자체검증 6종. **eureka 실기동으로 증명** |

@@ -15,7 +15,7 @@
 | 시간 | 순서 |
 |---|---|
 | 5분 | [62 기술 사례집](62-engineering-casebook.ko.md) — 중요한 사례 23개를 문제 · 처리 · 한계와 참고서로 |
-| 15분 | 위에 더해 [00 전/후 종합 색인](00-before-after.ko.md) → [54 개선 총정리와 실무 기준](54-improvements-vs-practice.ko.md) |
+| 15분 | 위에 더해 [54 개선 총정리와 실무 기준](54-improvements-vs-practice.ko.md) → [00 전/후 종합 색인](00-before-after.ko.md)(이력) |
 | 주제별 | 아래 표에서 관심 영역을 고릅니다 |
 | 운영자 | [33 배포 런북](33-deploy-runbook.ko.md) → [36 배포 파이프라인](36-deployment-pipeline.ko.md) → [34 인수 체크리스트](34-acceptance-checklist.ko.md) → [96 운영 스크립트 — 시나리오별](96-ops-scripts-by-scenario.ko.md) · [운영 스크립트 목록](../ops/README.ko.md) |
 | 개발자 | [61 새 서비스 추가 체크리스트](61-adding-a-service.ko.md) → [17 테스트 전략](17-testing.ko.md) → [55 무중단 마이그레이션](55-zero-downtime-migrations.ko.md) |

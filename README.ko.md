@@ -245,8 +245,8 @@ flowchart TB
 ## 문서 읽는 순서
 
 1. [**docs/62 — 기술 사례집**](docs/62-engineering-casebook.ko.md): 중요한 사례 23개를 문제 · 처리 · 한계 · 개선할 점과 참고한 오라일리 책으로 정리했습니다.
-2. [**docs/00 — 전/후 종합 색인**](docs/00-before-after.ko.md): 발견한 문제와 해결을 한 표로 봅니다.
-3. [**docs/54 — 개선 사항과 실무 기준**](docs/54-improvements-vs-practice.ko.md): 영역별로 무엇이 부족했고 지금은 어떤지, 그리고 교훈 10가지.
+2. [**docs/54 — 개선 사항과 실무 기준**](docs/54-improvements-vs-practice.ko.md): 영역별로 무엇이 부족했고 지금은 어떤지, 그리고 교훈 10가지.
+3. [**docs/00 — 전/후 종합 색인**](docs/00-before-after.ko.md): 넘겨받은 시점부터 무엇을 어떻게 고쳤는지의 이력 색인입니다(2026-07 시점 수치를 포함합니다).
 4. 관심 있는 주제 — 결제 [35](docs/35-payment-verification.ko.md)·[49](docs/49-payment-providers.ko.md) ·
    재고 [59](docs/59-stock-reservation.ko.md) · 배포 [36](docs/36-deployment-pipeline.ko.md)·[55](docs/55-zero-downtime-migrations.ko.md) ·
    보안 [27](docs/27-security-review.ko.md)·[30](docs/30-git-history-secret-exposure.ko.md) ·

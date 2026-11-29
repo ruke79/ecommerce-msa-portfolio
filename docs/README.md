@@ -15,7 +15,7 @@
 | 時間 | 順序 |
 |---|---|
 | 5 分 | [62 技術事例集](62-engineering-casebook.md) — 重要な事例 23 個を、問題 · 対処 · 限界と参考書で |
-| 15 分 | 上に加えて [00 Before/After 総合索引](00-before-after.md) → [54 改善の総まとめと実務基準](54-improvements-vs-practice.md) |
+| 15 分 | 上に加えて [54 改善の総まとめと実務基準](54-improvements-vs-practice.md) → [00 Before/After 総合索引](00-before-after.md)（履歴） |
 | テーマ別 | 下の表から関心のある領域を選びます |
 | 運用者 | [33 デプロイ Runbook](33-deploy-runbook.md) → [36 デプロイパイプライン](36-deployment-pipeline.md) → [34 受け入れチェックリスト](34-acceptance-checklist.md) → [96 運用スクリプト — シナリオ別](96-ops-scripts-by-scenario.md) · [運用スクリプト一覧](../ops/README.md) |
 | 開発者 | [61 新サービス追加チェックリスト](61-adding-a-service.md) → [17 テスト戦略](17-testing.md) → [55 無停止マイグレーション](55-zero-downtime-migrations.md) |

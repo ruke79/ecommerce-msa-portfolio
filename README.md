@@ -246,8 +246,8 @@ flowchart TB
 ## ドキュメントの読み方
 
 1. [**docs/62 — 技術事例集**](docs/62-engineering-casebook.md): 重要な事例 23 件を、問題 · 対応 · 限界 · 改善点と、参考にしたオライリーの本でまとめました。
-2. [**docs/00 — 前後の総合索引**](docs/00-before-after.md): 見つけた問題と解決を 1 つの表で見られます。
-3. [**docs/54 — 改善点と実務の基準**](docs/54-improvements-vs-practice.md): 領域ごとに何が足りず、いまどうなっているか。それと教訓 10 項目。
+2. [**docs/54 — 改善点と実務の基準**](docs/54-improvements-vs-practice.md): 領域ごとに何が足りず、いまどうなっているか。それと教訓 10 項目。
+3. [**docs/00 — 前後の総合索引**](docs/00-before-after.md): 引き継いだ時点から何をどう直したかの履歴索引です（2026-07 時点の数値を含みます）。
 4. 関心のあるテーマ — 決済 [35](docs/35-payment-verification.md)・[49](docs/49-payment-providers.md) ·
    在庫 [59](docs/59-stock-reservation.md) · デプロイ [36](docs/36-deployment-pipeline.md)・[55](docs/55-zero-downtime-migrations.md) ·
    セキュリティ [27](docs/27-security-review.md)・[30](docs/30-git-history-secret-exposure.md) ·
