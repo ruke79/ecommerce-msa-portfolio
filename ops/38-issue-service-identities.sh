@@ -54,7 +54,7 @@ ORG="${ORG:-ecommerce-msa}"
 # 모든 서비스가 공유 tls-keystore(825일) 대신 자기 신원으로 HTTPS 를 연다).
 # [JA] eureka-server は呼びも登録もしないが、身元が**サーバー証明書**にもなる(2026-11-20、B-121 — 全サービスが共有 tls-keystore
 #      (825 日)の代わりに自分の身元で HTTPS を開く)。
-SERVICES="${SERVICES:-gateway-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection config-server eureka-server}"
+SERVICES="${SERVICES:-gateway-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection autocomplete-service config-server eureka-server}"
 # 지표 에이전트(k8s-overlays/external/metrics-agent.yaml)가 모든 파드에서 확인하는 이름 — 신원마다 들어 있어야 긁힌다.
 # [JA] メトリクスエージェントが全 Pod で確認する名前 — 身元ごとに入っていないと収集できない。
 METRICS_NAME="metrics.$NS.svc.cluster.local"

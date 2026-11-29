@@ -54,6 +54,8 @@
 #      🐛 2026-11-14 まで下の対象から漏れていて、HPA が chat を増やした状態でこのオーバーレイを apply すると 1 に落ちた
 #      (接続中の STOMP セッションが切れる)。対象リスト = k8s/70 の HPA 対象 — ガード B-111。
 #
+# [JA] eureka-server だけ HPA がないので replicas を残す。chat-service は HPA ができたので消す(B-111 が一致を守る)。
+#
 # ── 왜 HPA·백업을 오버레이에 넣지 않는가 ────────────────────────────────
 #
 # kustomize 는 오버레이 디렉터리 **밖의 낱개 파일**을 참조하지 못한다(디렉터리 베이스만
@@ -114,6 +116,8 @@ images:
     newTag: "1.0.0"
   - name: REGISTRY_PLACEHOLDER/ecommerce-msa/saga-projection
     newName: ghcr.io/REPLACE_ME_OWNER/ecommerce-msa/saga-projection
+  - name: REGISTRY_PLACEHOLDER/ecommerce-msa/autocomplete-service
+    newName: ghcr.io/REPLACE_ME_OWNER/ecommerce-msa/autocomplete-service
     newTag: "1.0.0"
   - name: REGISTRY_PLACEHOLDER/ecommerce-msa/config-server
     newName: ghcr.io/REPLACE_ME_OWNER/ecommerce-msa/config-server

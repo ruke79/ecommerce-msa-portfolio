@@ -79,7 +79,7 @@
 #                                        경합해서 진다(아래 설명)
 #     APPLY_HPA=1                        HPA·PDB 를 강제로 적용한다. 기본은 prod 에서만
 #                                        · ops/68 의 HPA 실험 중(ConfigMap hpa-trial)이면 local 에서도 적용하고,
-#                                          HPA 대상의 replicas 는 지금 값으로 고정한다(docs/106)
+#                                          HPA 대상의 replicas 는 지금 값으로 고정한다(docs/107)
 #     REGISTRY_API=http://<호스트:포트>    이미지 확인을 그 레지스트리의 HTTP API 로 한다(클러스터 안 HTTP 레지스트리).
 #                                        이미지 이름의 레지스트리 부분(예: registry.local:5000)은 노드의 미러 키라 이 기계에서
 #                                        해석되지 않고, docker manifest inspect 는 HTTP 레지스트리를 거부한다
@@ -692,6 +692,8 @@ hpa_replica_pins() {
 #      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
 # [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
 #      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
+# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
+#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
 show_startup_error() {   # show_startup_error <deployment>
     local d="$1" pod info node reason code image dir logs
     # 컨테이너가 아직 없는(Pending) 파드는 재시작 칸이 비어 이름 하나만 나온다 → 0 으로 센다
@@ -733,6 +735,7 @@ show_startup_error() {   # show_startup_error <deployment>
     # [JA] 🐛 2026-10-18 デモ: saga-projection が "Invalid or corrupt jarfile" で落ちたが、レジストリのイメージの jar は正常だった
     #      (ハッシュがビルド結果と同じで、ノードのダイジェストもレジストリと同じだった) — そのノードが展開したコピーだけが壊れていた。
     #      同じタグなので kubelet は再取得しない(IfNotPresent) — そのノードで消す必要がある。
+    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
@@ -1029,6 +1032,7 @@ deploy_version() {   # deploy_version <버전> ／ [JA] deploy_version <バー�
         # 실제로 배포된 것과 다른 버전이 이력에 남으면 없느니만 못하다.
         # [JA] ゲートウェイはまだ $CURRENT_VERSION に固定されているのでここでは記録しない —
         #      実際にデプロイされたものと違うバージョンが履歴に残るならないほうがましだ。
+        # shellcheck disable=SC2086
         # shellcheck disable=SC2086
         # shellcheck disable=SC2086
         # shellcheck disable=SC2086

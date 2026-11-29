@@ -57,7 +57,7 @@ CONFIGMAP="${CONFIGMAP:-ecommerce-config}"
 SINCE="${SINCE:-1h}"
 IMAGE="${CURL_IMAGE:-mirror.gcr.io/curlimages/curl:8.10.1}"
 TARGET="https://order-service.${NS}.svc.cluster.local:8084/api/order/internal/purchase-stats?months=1&afterCustomerId=0&size=1"
-BACKENDS="user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection"
+BACKENDS="user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection autocomplete-service"
 
 ok()   { echo "  ✅ $1"; }
 bad()  { echo "  🔴 $1"; FAIL=1; }

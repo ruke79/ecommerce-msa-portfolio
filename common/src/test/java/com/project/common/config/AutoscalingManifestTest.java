@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
 /**
- * k8s/70-autoscaling.yaml — HPA 마다 출렁임 막기(behavior) · 짝이 되는 PDB 하나 · 늘리면 안 되는 서비스 제외 (docs/106).
+ * k8s/70-autoscaling.yaml — HPA 마다 출렁임 막기(behavior) · 짝이 되는 PDB 하나 · 늘리면 안 되는 서비스 제외 (docs/107).
  *
  * <p>2026-11-29 앱 노드를 켠 동안만 전 서비스 HPA 를 켜는 실험(ops/68)을 준비하며 본 것: chat-service 의 PDB 가 두 번 적혀
  * 있었고(적용은 성공한다 — 뒤의 것이 이긴다, 고치는 사람이 한쪽만 고치면 조용히 되돌려진다), behavior 가 없어 requests 250m 의

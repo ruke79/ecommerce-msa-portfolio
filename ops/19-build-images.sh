@@ -179,7 +179,7 @@ REACT_APP_PORTONE_STORE_EMAIL="${REACT_APP_PORTONE_STORE_EMAIL:-}"
 # [JA] ストア通貨 — サーバーの STORE_CURRENCY と同じでなければならない。請求通貨は注文が持ってくるのでビルド引数ではない。
 REACT_APP_STORE_CURRENCY="${REACT_APP_STORE_CURRENCY:-USD}"
 
-SERVICES="eureka-server config-server gateway-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection"
+SERVICES="eureka-server config-server gateway-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection autocomplete-service"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -285,9 +285,6 @@ fi
 #    여기서 걸러 낸다. 목록이 비면 2단계는 건너뛴다.
 # [JA] ⚠️ frontend は Java サービスではない — 3 段階目で dist を作って別にビルドする。
 #         ところが以前は `--only frontend` がこの一覧にそのまま入り、2 段階目が frontend の
-#         **jar を探して死んだ**(`frontend 의 jar 를 찾을 수 없습니다`)。3 段階目までたどり着けないので
-#         `--only frontend` ではフロントエンドを絶対に作れなかった。
-#         ここで除外する。一覧が空なら 2 段階目は飛ばす。
 BUILD_FRONTEND=1
 if [ -n "$ONLY" ]; then
     SERVICES=$(printf '%s\n' $ONLY | grep -vx frontend | tr '\n' ' ' || true)
@@ -399,6 +396,8 @@ explain_failure() {
 #      ビルド結果と同じだった。壊れていたのはあるノードが展開したコピーだった — ops/28 show_startup_error の案内。この確認は
 #      同じ症状のビルド側の原因を push 前に防ぐ。)
 #      今は最新の jar を選び、zip が完全か(CRC)・MANIFEST に Main-Class があるかを見てからだけイメージを作る。
+# [JA] 以前は ls の先頭の jar を確認なしで入れていた。今は最新の jar を選び、zip の CRC と MANIFEST の Main-Class を
+#      確かめてからイメージを作る(2026-10-18 の症状はノード側の展開コピーの破損で、レジストリのイメージは正常だった)。
 pick_jar() {   # pick_jar <모듈> — jar 경로를 출력, 못 쓰면 이유를 stderr 에 쓰고 1 ／ [JA] pick_jar <モジュール> — jar のパスを出力、使えなければ理由を stderr に書いて 1
     local m="$1" jar
     jar=$(ls -t "$m"/build/libs/*.jar 2>/dev/null | grep -v plain | head -1 || true)

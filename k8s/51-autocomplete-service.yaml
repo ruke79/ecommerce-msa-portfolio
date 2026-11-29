@@ -1,0 +1,219 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: autocomplete-service
+  namespace: ecommerce
+  labels:
+    app: autocomplete-service
+  annotations:
+    # 신원 인증서가 갱신되면(cert-manager — k8s/96) 롤링 재시작 — 자바는 keystore 를 기동할 때만 읽는다. Reloader 가 없으면 아무 일도 없다.
+    # [JA] 身元証明書が更新されたら(cert-manager — k8s/96)ローリング再起動 — Java は keystore を起動時にしか読まない。Reloader がなければ何も起きない。
+    secret.reloader.stakater.com/reload: "tls-id-autocomplete-service"
+spec:
+  # 1 로 시작한다 — 읽기는 엔진(전용 Redis · ES)만 보고 상태가 없어 늘려도 안전하다(HPA 대상은 아니다 — k8s/70 밖, B-111).
+  # 사전 빌드는 전용 Redis 의 잠금으로 한 파드만(SuggestionBuilder). [JA] 1 で始める。状態がないので増やしても安全。
+  replicas: 1
+  selector:
+    matchLabels:
+      app: autocomplete-service
+  template:
+    metadata:
+      labels:
+        app: autocomplete-service
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: autocomplete-service
+          # 이미지는 ops/19-build-images.sh 가 ops/Dockerfile.runtime 으로 만든다(CI 와 같은 경로 — 모듈별 Dockerfile 은 지웠다).
+          # [JA] イメージは ops/19-build-images.sh が ops/Dockerfile.runtime で作る(CI と同じ経路 — モジュール別 Dockerfile は削除した)。
+          image: REGISTRY_PLACEHOLDER/ecommerce-msa/autocomplete-service:1.0.0
+          ports:
+            - containerPort: 8191
+            # 관리 포트(actuator) — 프로브 · 지표 에이전트만. 앱 포트에는 /actuator 가 없다(B-119, docs/57 §25).
+            # [JA] 管理ポート(actuator) — プローブ · 指標エージェントだけ。アプリのポートには /actuator がない。
+            - name: management
+              containerPort: 9180
+          envFrom:
+            - configMapRef:
+                name: ecommerce-config
+            - secretRef:
+                name: ecommerce-secrets
+          env:
+            # actuator 를 앱 포트에서 떼어 관리 포트로(B-119) — 같은 네임스페이스의 다른 파드는 이 포트에 닿지 못한다(k8s/95).
+            # TLS(server.ssl) · 보안 규칙은 앱 포트의 것을 그대로 물려받는다. [JA] actuator を管理ポートへ分ける。
+            - name: MANAGEMENT_SERVER_PORT
+              value: "9180"
+            # Eureka 등록 · 하트비트에 내는 클라이언트 인증서 = 이 서비스의 신원(/app/identity, CN=서비스 이름). Eureka 는 등록부를 바꾸는
+            # 요청을 그 CN 이 앱 이름과 같을 때만 받는다(EUREKA_WRITE_AUTH_MODE, docs/57 §16 "Eureka 쓰기"). JVM 키스토어는 Eureka
+            # 클라이언트가 쓰지 않는다 — 설정은 common application-common.yml 의 eureka.client.tls(B-86).
+            # [JA] Eureka 登録 · ハートビートで出すクライアント証明書 = このサービスの身元(/app/identity)。Eureka は CN がアプリ名と同じときだけ登録簿を変える要求を受ける(B-86)。
+            - name: EUREKA_CLIENT_TLS_ENABLED
+              value: "true"
+            - name: SPRING_APPLICATION_NAME
+              value: "autocomplete-service"
+            # 분산 추적 → 이 노드에서 도는 관측 스택의 OTel Collector(docker-compose-observability.yml, :4318)
+            # (docs/51 §4d, docs/63). 설정 기본값 localhost:4318 은 파드 안에서는 파드 자신이라 추적이 어디에도
+            # 가지 않는다. 노드 IP 는 downward API 로 받는다 — 매니페스트에 IP 를 적지 않는다.
+            # [JA] 分散トレース → このノードの観測スタックの OTel Collector(:4318)。既定の localhost:4318 は Pod 自身なのでどこにも届かない。ノード IP は downward API で受け取る。
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: "http://$(HOST_IP):4318/v1/traces"
+            # 48-delivery-service.yaml 의 EUREKA_INSTANCE_HOSTNAME 주석과 같은 이유 — 인증서 SAN 은 서비스 DNS 다.
+            # [JA] 48-delivery-service.yaml の EUREKA_INSTANCE_HOSTNAME のコメントと同じ理由 — 証明書の SAN はサービス DNS である。
+            - name: EUREKA_INSTANCE_PREFER_IP_ADDRESS
+              value: "false"
+            - name: EUREKA_INSTANCE_HOSTNAME
+              value: "autocomplete-service.ecommerce.svc.cluster.local"
+            # 사전의 원본 — catalog 의 내부 경로(/api/internal/autocomplete/terms, k8s/10 의 INTERNAL_AUTH_PATH_RULES). FEIGN_CATALOG_URL 은 ConfigMap.
+            # Trie 전용 Redis(k8s/90 의 autocomplete-redis — 데이터 노드 · noeviction · 영속화 끔, docs/105 §14-2). 공용 Redis 와 다른 인스턴스다.
+            # 비밀번호는 Secret autocomplete-redis-auth(ecommerce 네임스페이스 사본 — ops/69 redis-secret 이 두 네임스페이스에 같은 값으로 만든다,
+            # ecommerce-secrets · SOPS 밖의 생성값). 없으면(optional) 인증이 실패해 빈 제안으로 답할 뿐 뜨기는 뜬다.
+            # [JA] Trie 専用 Redis(データノード · noeviction · 永続化なし)。パスワードは Secret autocomplete-redis-auth(ops/69 が作る)。
+            - name: AUTOCOMPLETE_REDIS_HOST
+              value: "autocomplete-redis.autocomplete.svc.cluster.local"
+            - name: AUTOCOMPLETE_REDIS_PORT
+              value: "6379"
+            - name: AUTOCOMPLETE_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: autocomplete-redis-auth
+                  key: password
+                  optional: true
+            # ES 엔진 — 켜기는 ConfigMap 의 AUTOCOMPLETE_ES_ENABLED(운영 OCI 는 ES 가 없어 false). 주소는 catalog 의 ES 와 같다(평문 · 클러스터 안).
+            # [JA] ES エンジン — 有効化は ConfigMap の AUTOCOMPLETE_ES_ENABLED(本番 OCI は ES がないので false)。アドレスは catalog の ES と同じ(平文 · クラスタ内)。
+            - name: AUTOCOMPLETE_ES_URL
+              value: "http://elasticsearch.elasticsearch.svc.cluster.local:9200"
+            # 기능 플래그 정의(docs/74, k8s/15-feature-flags.yaml) — autocomplete.engine(trie · es 의 비율).
+            # [JA] 機能フラグ定義(docs/74, k8s/15-feature-flags.yaml) — autocomplete.engine(trie · es の比率)。
+            - name: FEATURE_FLAGS_FILE
+              value: "/app/flags/flags.json"
+            # 서비스 JVM 이 사설 CA 를 신뢰하게 한다(48-delivery-service.yaml 의 JAVA_TOOL_OPTIONS 주석 참조).
+            # [JA] サービスの JVM にプライベート CA を信頼させる(48-delivery-service.yaml の JAVA_TOOL_OPTIONS のコメント参照)。
+            - name: LOCAL_KEY_STORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ecommerce-secrets
+                  key: LOCAL_KEY_STORE_PASSWORD
+            # 🔒 스토어 비밀번호는 JAVA_TOOL_OPTIONS 에 넣지 않는다 — JVM 이 기동마다 그 변수를 통째로 "Picked up JAVA_TOOL_OPTIONS: …"
+            #    로 stderr 에 찍어 파드 로그 · Loki 에 평문으로 남았다. 앱이 기동 첫 순간에 아래 변수를 javax.net.ssl.*Password 로
+            #    옮긴다(common JvmSslPasswords · 게이트웨이 · config-server 는 main, B-83).
+            # [JA] ストアのパスワードは JAVA_TOOL_OPTIONS に入れない — JVM が起動のたびに stderr へ丸ごと出し、ログ · Loki に平文で残った。アプリが起動直後に javax.net.ssl.*Password へ移す(B-83)。
+            - name: JAVAX_NET_SSL_TRUST_STORE_PASSWORD
+              value: "$(LOCAL_KEY_STORE_PASSWORD)"
+            - name: JAVAX_NET_SSL_KEY_STORE_PASSWORD
+              value: "$(LOCAL_KEY_STORE_PASSWORD)"
+            - name: JAVA_TOOL_OPTIONS
+              value: >-
+                -Djavax.net.ssl.trustStore=/app/resources/truststore.p12
+                -Djavax.net.ssl.trustStoreType=PKCS12
+                -Djavax.net.ssl.keyStore=/app/identity/keystore.p12
+                -Djavax.net.ssl.keyStoreType=PKCS12
+            # 서버 쪽 — 부르는 서비스에게 클라이언트 인증서를 요청한다(want: 없어도 연결은 된다 — 프로브·게이트웨이). docs/57 §16
+            # [JA] サーバー側 — 呼び出し元サービスにクライアント証明書を求める(want: なくても接続はできる — プローブ · ゲートウェイ)。docs/57 §16
+            - name: SERVER_SSL_CLIENT_AUTH
+              value: "want"
+            - name: LOCAL_KEY_STORE_PATH
+              value: "/app/resources/keystore.p12"
+            # 서버 인증서는 이 서비스의 신원(CN=autocomplete-service · 90일 — cert-manager 가 만료 30일 전 새로 발급, Reloader 가 재시작)이다.
+            # 공유 tls-keystore(825일 · 모든 서비스 이름의 와일드카드)는 서버로 쓰지 않는다 — 그 키 하나가 새면 어느 서비스로도
+            # 행세할 수 있었다. 신원에는 serverAuth · 서비스 이름 · 지표 에이전트가 확인하는 이름이 있다(docs/57 §27, B-121).
+            # [JA] サーバー証明書はこのサービスの身元(CN=autocomplete-service · 90 日 — cert-manager が期限 30 日前に再発行し、Reloader が再起動)である。
+            #      共有 tls-keystore(825 日 · 全サービス名のワイルドカード)はサーバーには使わない — その鍵一つが漏れればどのサービスにも
+            #      成りすませた。身元には serverAuth · サービス名 · メトリクスエージェントが確認する名前がある(docs/57 §27、B-121)。
+            - name: SERVER_SSL_KEY_STORE
+              value: "/app/identity/keystore.p12"
+            - name: SERVER_SSL_KEY_STORE_TYPE
+              value: "PKCS12"
+            - name: SERVER_SSL_KEY_STORE_PASSWORD
+              value: "$(LOCAL_KEY_STORE_PASSWORD)"
+            - name: SERVER_SSL_KEY_PASSWORD
+              value: "$(LOCAL_KEY_STORE_PASSWORD)"
+            - name: LOCAL_TRUST_STORE_PATH
+              value: "/app/resources/truststore.p12"
+            - name: LOCAL_CACERT_PATH
+              value: "/app/resources/ca.crt"
+            - name: LOCAL_CRT_PATH
+              value: "/app/resources/tls.crt"
+            - name: LOCAL_KEY_PATH
+              value: "/app/resources/tls.key"
+          volumeMounts:
+            # 🔴 JVM 충돌 기록(hs_err) — 파드가 사는 동안 남는다(컨테이너가 다시 떠도). 꺼내기: docs/83 §2.8 · B-97
+            #    [JA] JVM のクラッシュ記録 — Pod が生きている間は残る(コンテナが再起動しても)。
+            - name: jvm-crash
+              mountPath: /var/log/jvm
+            - name: tls-keystore
+              mountPath: /app/resources
+              readOnly: true
+            # 서비스 자신의 신원(CN=autocomplete-service) — 다른 서비스를 부를 때 내는 클라이언트 인증서(JVM 기본 keystore, 위 JAVA_TOOL_OPTIONS).
+            # 서버 인증서·Redis·Kafka 는 위 공유 tls-keystore 그대로. 발급: ops/38 (docs/57 §16)
+            # [JA] サービス自身の身元(CN=autocomplete-service) — 他サービスを呼ぶときに出すクライアント証明書。サーバー証明書 · Redis · Kafka は上の共有 tls-keystore のまま。発行: ops/38
+            - name: tls-id
+              mountPath: /app/identity
+              readOnly: true
+            # 🔴 디렉터리로 마운트한다 — subPath 면 ConfigMap 이 바뀌어도 파일이 갱신되지 않는다(B-76).
+            # [JA] ディレクトリでマウントする — subPath だと ConfigMap が変わってもファイルが更新されない(B-76)。
+            - name: feature-flags
+              mountPath: /app/flags
+              readOnly: true
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "384Mi"
+            limits:
+              cpu: "1000m"
+              memory: "768Mi"
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+              scheme: HTTPS
+            # 다른 서비스와 같은 5분 예산.
+            # [JA] 他サービスと同じ 5 分の予算。
+            failureThreshold: 60
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+              scheme: HTTPS
+            periodSeconds: 15
+          readinessProbe:
+            # readiness 는 엔진(Redis · ES)을 보지 않는다 — 엔진이 죽어도 빈 제안 200 으로 답하는 것이 설계다(docs/105 §7).
+            # [JA] readiness はエンジン(Redis · ES)を見ない — エンジンが落ちても空の候補で 200 を返すのが設計である(docs/105 §7)。
+            httpGet:
+              path: /actuator/health/readiness
+              port: management
+              scheme: HTTPS
+            periodSeconds: 10
+      volumes:
+        # 🔴 JVM 충돌 기록(ops/Dockerfile.runtime 의 -XX:ErrorFile) — 로그(Loki)로 보내지 않는다: 기록에 메모리 내용이 들어갈 수 있다
+        # [JA] JVM クラッシュ記録(ops/Dockerfile.runtime の -XX:ErrorFile) — ログ(Loki)には送らない: 記録にメモリ内容が入りうる
+        - name: jvm-crash
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tls-keystore
+          secret:
+            secretName: tls-keystore
+        - name: tls-id
+          secret:
+            secretName: tls-id-autocomplete-service
+        - name: feature-flags
+          configMap:
+            name: feature-flags
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: autocomplete-service
+  namespace: ecommerce
+spec:
+  selector:
+    app: autocomplete-service
+  ports:
+    - port: 8191
+      targetPort: 8191

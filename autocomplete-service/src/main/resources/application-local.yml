@@ -1,0 +1,84 @@
+server:
+  port: 8191
+
+  ssl:
+      key-store: ${LOCAL_KEY_STORE_PATH}
+      key-store-type: PKCS12
+      key-store-password: ${LOCAL_KEY_STORE_PASSWORD}
+      key-password: ${LOCAL_KEY_PASSWORD}
+
+eureka:
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${spring.application.instance_id:${random.value}}
+    non-secure-port-enabled : false
+    secure-port-enabled : true
+    secure-port : 8191
+
+spring:
+  application:
+    name: autocomplete-service
+
+  config:
+      import: "classpath:application-common.yml"
+
+# 이 서비스에는 datasource · Kafka 가 없다 — 사전은 catalog 의 내부 경로에서 읽고(feign.catalog-url), 답은 엔진에서만.
+# 그래서 B-32(커넥션 풀 총합)·B-33(베이스라인 마이그레이션) 가드레일의 대상이 아니다.
+# [JA] datasource · Kafka はない — 辞書は catalog の内部経路から読み、答えはエンジンからだけ。
+
+feign:
+  catalog-url: ${FEIGN_CATALOG_URL:https://localhost:8081}
+
+autocomplete:
+  max-limit: 10
+  top-k: 10
+  max-prefix: 30
+  local-cache-ttl: ${AUTOCOMPLETE_LOCAL_CACHE_TTL:30s}
+  # Trie 전용 Redis — 공용 Redis(spring.data.redis.* — 세션 · 토큰 · 유입 제한)와 다른 인스턴스(docs/105 §14-2).
+  # maxmemory-policy noeviction · 영속화 끔 · 데이터 노드(k8s/90 의 autocomplete-redis).
+  # [JA] Trie 専用 Redis — 共用 Redis(spring.data.redis.* — セッション · トークン · 流入制限)とは別インスタンス。noeviction · 永続化オフ · データノード(k8s/90 の autocomplete-redis)。
+  redis:
+    enabled: ${AUTOCOMPLETE_REDIS_ENABLED:true}
+    host: ${AUTOCOMPLETE_REDIS_HOST:localhost}
+    port: ${AUTOCOMPLETE_REDIS_PORT:6380}
+    password: ${AUTOCOMPLETE_REDIS_PASSWORD:}
+    ssl: ${AUTOCOMPLETE_REDIS_SSL:false}
+    timeout: 500ms
+    memory-share: 0.4
+    generation-ttl: 7d
+  # ES 엔진 — 운영(OCI)은 ES 가 없어 꺼 둔다. 켜면 플래그 autocomplete.engine(k8s/15)의 비율로 나눈다.
+  # [JA] ES エンジン — 本番(OCI)は ES がないのでオフ。オンにするとフラグ autocomplete.engine(k8s/15)の比率で分ける。
+  es:
+    enabled: ${AUTOCOMPLETE_ES_ENABLED:false}
+    url: ${AUTOCOMPLETE_ES_URL:http://localhost:9200}
+    alias: ac-suggest
+    timeout: 500ms
+    fuzzy: ${AUTOCOMPLETE_ES_FUZZY:true}
+  build:
+    enabled: ${AUTOCOMPLETE_BUILD_ENABLED:true}
+    initial-delay: 30s
+    check-interval: ${AUTOCOMPLETE_BUILD_CHECK_INTERVAL:10m}
+    max-age: 24h
+    lock-ttl: 15m
+    # 백업 창(02:45 ~ 05:15 UTC, docs/22)을 덮는 시(UTC) — 이 안에서는 빈 엔진만 채운다
+    # [JA] バックアップ窓(02:45 ~ 05:15 UTC, docs/22)を覆う時(UTC) — この間は空のエンジンだけ埋める
+    quiet-start-utc: 2
+    quiet-end-utc: 6
+
+management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        autocomplete.suggest: true
+      # SLO autocomplete — 99% ≤ 100ms(docs/105 §7). [JA] SLO autocomplete — 99% ≤ 100ms。
+      slo:
+        autocomplete.suggest: 50ms,100ms,300ms
+
+logging:
+  level:
+    root: info
+    com.project.autocomplete_service: ${LOG_LEVEL_APP:info}
+  file:
+    path: ./logs
+    name: ${logging.file.path}/autocomplete_service.json   # JSON 한 줄씩 — common 의 logback-spring.xml 이 쓴다(docs/51)
+    # [JA] JSON 1 行ずつ — common の logback-spring.xml が書く(docs/51)

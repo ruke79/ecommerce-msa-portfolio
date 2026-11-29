@@ -186,7 +186,7 @@ kubectl apply -f k8s/49-saga-projection.yaml
 kubectl apply -f k8s/50-frontend.yaml
 kubectl apply -f k8s/60-ingress.yaml
 kubectl apply -f k8s/70-autoscaling.yaml   # HPA + PDB — ⚠️ **ノードが複数あるときのみ**
-#   本番(Ampere + アプリノード)は手で適用せず ./ops/68-hpa-trial.sh up · down(docs/106)。
+#   本番(Ampere + アプリノード)は手で適用せず ./ops/68-hpa-trial.sh up · down(docs/107)。
 #   minReplicas がすべて 2 である。シングルノードではオーバーレイが決めた replicas=1 を 15 秒で
 #   戻してしまい、その競合が startupProbe の猶予を超えてロールアウトを失敗させる(docs/39 §7.3)。
 ```

@@ -88,6 +88,7 @@ const shell = {
     "header.search.all": "전체",
     "header.search.category": "카테고리",
     "header.search.placeholder": "상품 검색",
+    "header.search.suggestions": "검색어 제안",
     "menu.user_name": "{{name}} 님",
     "menu.signin_prompt": "로그인해 주세요",
     "menu.categories": "카테고리",

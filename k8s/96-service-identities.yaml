@@ -390,6 +390,41 @@ spec:
     name: internal-ca
     kind: ClusterIssuer
 ---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: id-autocomplete-service
+  namespace: ecommerce
+spec:
+  secretName: tls-id-autocomplete-service
+  commonName: autocomplete-service
+  subject:
+    organizations: [ecommerce-msa]
+  dnsNames:
+    - autocomplete-service
+    - autocomplete-service.ecommerce.svc.cluster.local
+    - metrics.ecommerce.svc.cluster.local   # 지표 에이전트가 확인하는 이름(B-121) ／ [JA] メトリクスエージェントが確認する名前
+  usages: [client auth, server auth, digital signature, key encipherment]
+  duration: 2160h      # 90일
+  # [JA] 90 日
+  renewBefore: 720h    # 만료 30일 전
+  # [JA] 期限 30 日前
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Always
+  keystores:
+    pkcs12:
+      create: true
+      profile: Modern2023          # AES-256/PBKDF2 — 자바 17 이 읽는다
+      # [JA] AES-256/PBKDF2 — Java 17 が読める
+      passwordSecretRef:
+        name: ecommerce-secrets
+        key: LOCAL_KEY_STORE_PASSWORD
+  issuerRef:
+    name: internal-ca
+    kind: ClusterIssuer
+---
 # config-server — 내부 API 를 부르지 않는다. 이 신원은 Eureka 에 자기를 등록할 때만 낸다(docs/57 §16 "Eureka 쓰기").
 # [JA] config-server — 内部 API を呼ばない。この身元は Eureka に自分を登録するときだけ出す(docs/57 §16「Eureka 書き込み」)。
 apiVersion: cert-manager.io/v1

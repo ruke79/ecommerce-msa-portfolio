@@ -47,6 +47,7 @@ eureka:
     # [JA] ここにあった tls ブロックは eureka.instance の下で誰も読まなかった。今は共通設定の eureka.client.tls が身元証明書を出す。
     # [JA] ここにあった tls ブロックは eureka.instance の下で誰も読まなかった。今は共通設定の eureka.client.tls が身元証明書を出す。
     # [JA] ここにあった tls ブロックは eureka.instance の下で誰も読まなかった。今は共通設定の eureka.client.tls が身元証明書を出す。
+    # [JA] ここにあった tls ブロックは eureka.instance の下で誰も読まなかった。今は共通設定の eureka.client.tls が身元証明書を出す。
     
   # ssl:
   #   bundle:
@@ -125,6 +126,7 @@ spring:
           #      無効なので、これまでゲートウェイ側の指標はルートを知らなかった。SLO `gateway`(docs/91 §2-7)がこれを読む — サーキットブレーカーの
           #      フォールバック(/fallback 503) · 接続失敗 · 下流のタイムアウトはサービス側の http.server.requests に残らない。境界バケットは
           #      application-common.yml。path タグ(path-tags)は有効にしない — リクエストパスごとに時系列ができる。
+          # [JA] ルートごとのタイマー(4.3 は既定で無効)。SLO gateway が読む — フォールバック 503 · 接続失敗はサービス側の指標に残らない。
           # [JA] ルートごとのタイマー(4.3 は既定で無効)。SLO gateway が読む — フォールバック 503 · 接続失敗はサービス側の指標に残らない。
           # [JA] ルートごとのタイマー(4.3 は既定で無効)。SLO gateway が読む — フォールバック 503 · 接続失敗はサービス側の指標に残らない。
           # [JA] ルートごとのタイマー(4.3 は既定で無効)。SLO gateway が読む — フォールバック 503 · 接続失敗はサービス側の指標に残らない。
@@ -240,6 +242,8 @@ spring:
            #      トークンを二つ使い、レビュー閲覧 · トークン更新がバケットを空にしてログアウトさせていた。
            # [JA] 流入制限はここではなくルートごとに一つ置く。以前はここと ログインルートの二つで、同じバケットからリクエストごとに
            #      トークンを二つ使い、レビュー閲覧 · トークン更新がバケットを空にしてログアウトさせていた。
+           # [JA] 流入制限はここではなくルートごとに一つ置く。以前はここと ログインルートの二つで、同じバケットからリクエストごとに
+           #      トークンを二つ使い、レビュー閲覧 · トークン更新がバケットを空にしてログアウトさせていた。
       
           globalcors:
             add-to-simple-url-handler-mapping: true
@@ -307,6 +311,7 @@ spring:
               # [JA] user-service-auth がこの経路を覆う — 順序を数値で固定する。
               # [JA] user-service-auth がこの経路を覆う — 順序を数値で固定する。
               # [JA] user-service-auth がこの経路を覆う — 順序を数値で固定する。
+              # [JA] user-service-auth がこの経路を覆う — 順序を数値で固定する。
               order: -1
               predicates:
                   # oauth2/** 는 소셜 로그인 시작(/oauth2/authorization/{provider}),
@@ -323,6 +328,7 @@ spring:
                   #      🐛 以前は複数行にわたって `, \` でつないでいた — YAML のプレーンスカラーでは `\` は継続ではなく文字そのものなので、
                   #      "\ /user-service/registrationConfirm" · "\ /user-service/oauth2/**" というパターンになり何にも一致しなかった。
                   #      登録確認メールのリンクとソーシャルログインの開始がゲートウェイで 404 だった(2026-09-28 から、RouteMatchingTest)。
+                  # [JA] 以前は複数行を `, \` でつないでいた — YAML では `\` は文字そのもので、二つの経路が何にも一致せず 404 だった。
                   # [JA] 以前は複数行を `, \` でつないでいた — YAML では `\` は文字そのもので、二つの経路が何にも一致せず 404 だった。
                   # [JA] 以前は複数行を `, \` でつないでいた — YAML では `\` は文字そのもので、二つの経路が何にも一致せず 404 だった。
                   # [JA] 以前は複数行を `, \` でつないでいた — YAML では `\` は文字そのもので、二つの経路が何にも一致せず 404 だった。
@@ -365,6 +371,7 @@ spring:
                   #    [JA] 接続失敗だけ、GET だけ、別インスタンスへ 2 回まで送り直す。応答ステータス(5xx · 隔壁 503)は送り直さない。
                   #    [JA] 接続失敗だけ、GET だけ、別インスタンスへ 2 回まで送り直す。応答ステータス(5xx · 隔壁 503)は送り直さない。
                   #    [JA] 接続失敗だけ、GET だけ、別インスタンスへ 2 回まで送り直す。応答ステータス(5xx · 隔壁 503)は送り直さない。
+                  #    [JA] 接続失敗だけ、GET だけ、別インスタンスへ 2 回まで送り直す。応答ステータス(5xx · 隔壁 503)は送り直さない。
                   - &retry-connect
                     name: Retry
                     args:
@@ -392,6 +399,7 @@ spring:
                   #      値は環境変数で変えられる(既定は同じ)— 実習クラスタの容量測定(docs/83)だけ。トンネルのないデモではすべての非ログイン
                   #      リクエストが Traefik Pod 一つの IP に見え、バケット一つ(毎秒 20)を分け合う — そのままだと負荷試験が測るのはこの制限だけになる。
                   #      本番は変えない。ログイン(上のルート、毎秒 1)は変えられない。
+                  # [JA] 値は環境変数で変えられる(既定は同じ)— 実習クラスタの容量測定だけ。本番は変えない。ログインの制限は変えられない。
                   # [JA] 値は環境変数で変えられる(既定は同じ)— 実習クラスタの容量測定だけ。本番は変えない。ログインの制限は変えられない。
                   # [JA] 値は環境変数で変えられる(既定は同じ)— 実習クラスタの容量測定だけ。本番は変えない。ログインの制限は変えられない。
                   # [JA] 値は環境変数で変えられる(既定は同じ)— 実習クラスタの容量測定だけ。本番は変えない。ログインの制限は変えられない。
@@ -686,6 +694,25 @@ spring:
                       fallbackUri: forward:/fallback
                   - *retry-connect
 
+            # 검색어 자동완성(docs/105 §5 · §14) — 공개 GET 하나. 유입 제한은 기본(*rate-default — 초당 20 · 버스트 40, B-84)이다: 화면이
+            # 200ms 디바운스 뒤에만 부르므로 사람 한 명은 초당 5 를 넘기 어렵고, 앞단 캐시(s-maxage=60)가 대부분을 흡수해 여기까지 오는 몫은
+            # 캐시 밖 접두사뿐이다. 실습 측정은 기본 제한처럼 변수로 푼다(docs/83). 쿠키를 지운다 — 서비스는 머리 · 쿠키를 읽지 않는다.
+            # [JA] 検索語の自動補完 — 公開 GET 一つ。流入制限は既定(毎秒 20 · バースト 40)。画面は 200ms のデバウンス後にだけ呼ぶ。Cookie を消す。
+            - id: autocomplete-service
+              uri: lb://autocomplete-service
+              predicates:
+                  - Path=/autocomplete-service/api/suggest
+                  - Method=GET
+              filters:
+                  - RemoveRequestHeader=Cookie
+                  - RewritePath=/autocomplete-service/(?<segment>.*), /$\{segment}
+                  - *rate-default
+                  - name: CircuitBreaker
+                    args:
+                      name: autocompleteServiceCircuitBreaker
+                      fallbackUri: forward:/fallback
+                  - *retry-connect
+
             - id: pay-service
               uri: lb://pay-service
               predicates:
@@ -782,6 +809,8 @@ resilience4j:
   #      CPU が先に詰まる下流では上限を上げても列が延びるだけ。値 = Pod あたり ~250/秒 × 正常時の応答 ~0.1 秒 ≈ 25。足りなければ Pod を増やす。
   # [JA] 同時呼び出し上限(バルクヘッド)。以前は未設定で既定値のままだった。測って決めた: 25 は失敗 1.06% · p95 267ms、100 は 1.71% · 814ms —
   #      CPU が先に詰まる下流では上限を上げても列が延びるだけ。値 = Pod あたり ~250/秒 × 正常時の応答 ~0.1 秒 ≈ 25。足りなければ Pod を増やす。
+  # [JA] 同時呼び出し上限(バルクヘッド)。以前は未設定で既定値のままだった。測って決めた: 25 は失敗 1.06% · p95 267ms、100 は 1.71% · 814ms —
+  #      CPU が先に詰まる下流では上限を上げても列が延びるだけ。値 = Pod あたり ~250/秒 × 正常時の応答 ~0.1 秒 ≈ 25。足りなければ Pod を増やす。
   bulkhead:
     configs:
       default:
@@ -855,6 +884,7 @@ management:
   #          · 2026-11-17 までここに残っていた `…, refresh, busrefresh` は実際には公開されていなかった — POST /actuator/refresh は 404(死んだ設定)。
   #          · gateway(POST でルートの追加 · 削除) · beans · refresh(POST で設定の再読込)は入れない — ゲートウェイには
   #            Spring Security がないので、クラスタ内(k8s/95)からは認証なしで届く。共通リストを変えるときも同じ(ガード B-112)。
+  #   [JA] 公開リストは application-common.yml のもの(import した側より優先)— ここに書いても無視される。refresh などは入れない。
   #   [JA] 公開リストは application-common.yml のもの(import した側より優先)— ここに書いても無視される。refresh などは入れない。
   #   [JA] 公開リストは application-common.yml のもの(import した側より優先)— ここに書いても無視される。refresh などは入れない。
   #   [JA] 公開リストは application-common.yml のもの(import した側より優先)— ここに書いても無視される。refresh などは入れない。

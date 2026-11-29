@@ -1,0 +1,27 @@
+// autocomplete-service — 검색어 자동완성(docs/105 §14 · §15). 진실을 갖지 않고 파생물만 가진다(docs/105 §9):
+// 사전의 원본은 catalog(product.autocomplete_term + 검색 기록 후보)이고, 여기는 그것으로 두 엔진을 만들어 답한다 —
+// Trie(전용 Redis 의 세대 키) · ES(completion suggester). DB · Kafka 가 없다.
+// [JA] 検索語の自動補完。真実を持たず派生物だけ — 辞書の元は catalog、ここは Trie(専用 Redis) · ES の二つのエンジンで答える。
+
+dependencies {
+
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	implementation 'org.springframework.cloud:spring-cloud-starter'
+	implementation 'org.springframework.cloud:spring-cloud-starter-config'
+	implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka-client'
+	implementation 'org.springframework.cloud:spring-cloud-starter-openfeign'
+	// 전용 Redis 는 Lettuce 를 직접 쓴다 — spring-data-redis 의 자동 설정(공용 Redis 의 spring.data.redis.*)과 섞이지 않게.
+	// [JA] 専用 Redis は Lettuce を直接使う — spring-data-redis の自動設定(共用 Redis の spring.data.redis.*)と混ざらないように。
+	implementation 'io.lettuce:lettuce-core'
+	implementation 'com.github.ben-manes.caffeine:caffeine'
+
+	implementation project(':common')
+
+	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+
+	// 실제 Redis · ES 로 두 엔진을 돌린다(컨테이너 — @Tag("containers")).
+	// [JA] 実際の Redis · ES で二つのエンジンを動かす(コンテナ — @Tag("containers"))。
+	testImplementation 'org.testcontainers:testcontainers'
+	testImplementation 'org.testcontainers:junit-jupiter'
+	testImplementation 'org.testcontainers:elasticsearch'
+}

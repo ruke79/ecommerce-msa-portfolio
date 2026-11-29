@@ -2,7 +2,8 @@
 
 [日本語](105-autocomplete.md) | **한국어**
 
-> 🗓️ 2026-11-28 작성 — **설계 문서다. 코드는 아직 없다.** 원본은 별도 저장소 `search-autocomplete-system`(Trie · 세대 포인터 · 집계 분리)이고, 이 문서는 그것을 이 시스템의 규칙(가드 · 배포 · 관측 · 개인정보) 안으로 가져오는 경로를 적는다.
+> ✅ **2026-11-29 구현 — §15**(autocomplete-service · Trie 전용 Redis · ES · catalog V26 · ESCI 사전 · 화면). 아래 §1 ~ §14 는 설계 기록이다.
+> 🗓️ 2026-11-28 작성 — **설계 문서다.** 원본은 별도 저장소 `search-autocomplete-system`(Trie · 세대 포인터 · 집계 분리)이고, 이 문서는 그것을 이 시스템의 규칙(가드 · 배포 · 관측 · 개인정보) 안으로 가져오는 경로를 적는다.
 > 🔀 **§14 — 두 엔진을 함께 만들어 비교한다(2026-11-28)**: 같은 입력(검색 기록 후보 + 콜드 스타트 사전) · 같은 입구(`autocomplete-service` · 플래그 `autocomplete.engine`), Trie 는 데이터 노드의 **전용 Redis**(noeviction · 영속화 끔) — 품질 · 장애 · 운영 손일로 정하고 지는 쪽을 지운다.
 > ⚠️ **두 길이 있다(2026-11-28).** §1 ~ §12 는 ES 없이 지금 나가는 길(Trie + Redis), **§13 은 ES 를 기본 검색 엔진으로 쓸 때의 길**(completion suggester) — 운영 검색을 ES 로 옮기기로 했다면 §13 이 맞다. §13-6 에 비교표.
 > 관련: [103 AI 검색 도입 계획](103-ai-search-plan.ko.md)(단계 0 의 검색 로그를 공유한다) · [50 §10 검색창 결함](50-browse-analysis.ko.md) · [13 §3 ES 이름 검색](13-secrets-dbha-es-search.ko.md) · [91 SLO](91-slo-and-capacity.ko.md) · [101 서킷 브레이커](101-feign-circuit-breakers.ko.md) · [57 §23 · §26 나가는 연결](57-remaining-priorities.ko.md)
@@ -344,3 +345,78 @@ GHCR 에 두는 쪽이 안전하다.
 1. 골든 접두사 셋을 누가 매기나(사람 — 정답 제안 목록)
 2. 운영 비교 기간(2주)과 비율(50 · 50) — 손님이 적어 2주로 표본이 모자라면 늘린다
 3. 지는 엔진을 지울 때 실습용으로 남길지(남기면 가드 · 판 올림 비용이 계속된다 — 권장: 지운다, 이 절과 결과 표만 남긴다)
+
+## 15. 구현 — 2026-11-29 (§14 의 단계 1 ~ 3 · 데이터는 Amazon ESCI)
+
+§14 를 코드로 옮겼다 — 두 엔진 · 같은 입력 · 같은 입구. 실습 결과는 §15-5.
+
+### 15-1. 무엇이 어디에
+
+| | 어디 | 요점 |
+|---|---|---|
+| 입구 | `autocomplete-service`(새 모듈 · k8s/51 · 포트 8191) `GET /api/suggest?q=&limit=` | 게이트웨이 라우트 `autocomplete-service`(GET 만 · 쿠키 지움 · `*rate-default` · 서킷 브레이커 · 마지막 Retry), 터널 정규식 · 데모 인그레스에 접두사 |
+| 정규화 | common `SearchTerms`(catalog `SearchLogTerms` 는 그것을 부른다) | 빌드 · 조회 · 파이썬 도구가 같은 함수 — `SearchTermsTest` 가 Java 와 `esci-data.py normalize` 를 글자 하나까지 견준다(Java `\s` 는 ASCII 만이라 파이썬 쪽을 맞췄다) |
+| 고르기 | 플래그 `autocomplete.engine`(k8s/15 — 운영 trie 100, 실습 50 · 50) | 정규화한 접두사로 나눈다. ES 가 없는 배포(`AUTOCOMPLETE_ES_ENABLED=false`, 운영)는 평가하지 않는다. `engine=` 쿼리는 배포된 엔진만 |
+| Trie | 전용 Redis `autocomplete-redis`(k8s/90 · 네임스페이스 `autocomplete` · 데이터 노드 · 512mb noeviction · 영속화 끔) | 세대 키 `ac:g:<id>:<접두사>` = 상위 10 → `ac:current` 한 번의 SET, 바로 앞 세대만 남김, 예상 크기 > maxmemory × 0.4 면 쓰지 않음(시험이 실제 Redis 로) |
+| ES | `ac-suggest-<세대>` + 별칭 `ac-suggest` | completion · keyword+lowercase(입력 전체의 접두사 — Trie 와 같은 규칙) · `fuzzy`(4글자 이상 · 편집 거리 1) — Trie 에 없는 것, 비교 항목 |
+| 빌드 | `SuggestionBuilder`(10분마다 확인 · 전용 Redis 잠금으로 한 파드) | 원본 지문이 바뀜 · 빈 엔진 · 24시간 → 다시. 02 ~ 06 UTC(백업 창)에는 빈 엔진만. 한 엔진의 실패가 다른 엔진을 막지 않는다 |
+| 원본 | catalog `GET /api/internal/autocomplete/terms`(내부 · `AdminWriteInterceptor` · 경로 규칙 k8s/10) | V26 `product.autocomplete_term` + 검색 기록 후보(출처 수 × 100) — 금칙어 · 개인정보 꼴은 두 쪽 모두에서 뺀다 |
+| 실패 | 엔진 예외 → **빈 제안 · 200 · no-store** | 다른 엔진으로 넘기지 않는다(비교가 섞이지 않게) · 실패는 파드 캐시에 넣지 않는다 |
+| 화면 | 헤더 `Search.jsx` | 200ms 디바운스 · 앞 요청 `AbortController` · IME 조합 중에는 묻지 않음 · ↑↓ Enter Esc · `listbox` · mousedown 으로 고르기 |
+| 지표 | `autocomplete_suggest_seconds{engine,result}`(엔진 호출만) · `autocomplete_requests_total{engine,cache}` · `autocomplete_build_total` · `autocomplete_generation_age_seconds` | SLO 경계 50 · 100 · 300ms. 손님이 겪는 시간은 게이트웨이 라우트 지표 |
+
+### 15-2. 데이터 — Amazon ESCI
+
+[Shopping Queries Dataset](https://github.com/amazon-science/esci-data)(Apache-2.0 — 상품 약 180만 · 검색어 13만, us · es · jp). parquet 은 git-lfs 라 받아야 한다(1.1GB).
+작업 PC 에 pip · venv 가 없어 **표준 라이브러리만으로 읽는 리더** `ops/tools/parquet_lite.py`(Thrift compact · Snappy · 사전 인코딩)를 만들었다.
+
+**사전(`esci-data.py seed`)** — 실습 · 운영 상품은 생성 데이터라 이름이 '브랜드 형용사 명사 모델' 이다. 이름 검색은 `search_key(이름) LIKE '%검색어%'` 라서
+**상품 이름에 그대로 들어 있는 낱말열**만 상품이 나온다. ESCI 검색어 115,460 개 중 그런 것은 **501 개**(laptop · wireless earbuds · yoga mat …) — 처음 판(낱말이 카탈로그
+어휘에 있으면 남김)은 4,555 개였지만 'gaming chair' 처럼 낱말은 있어도 상품이 없는 것이 섞였다(제안을 누르면 0건). 일본어 검색어는 모두 빠진다(이름이 영어 — `ssd` · `gps`
+같은 로마자만 남는다). 그 위에 카탈로그 낱말(명사 · '형용사 명사' · 브랜드 상위 2,000)을 표본 상품 수로 무게를 매겨 — 모두 **6,145 줄**. 무게는 순서용 점수(ESCI 는 E · S 판정 수 × 20,
+카탈로그는 표본 상품 수 / 10) — 빈도가 아니다.
+
+**설명(`esci-data.py describe`)** — 카테고리마다 같은 수(200만 / 20 — 가장 작은 '산업 · 과학' 이 93,149 라 나머지가 100,360 ~ 100,361)를 곱셈 해시 순서로 고른 표본에,
+ESCI(us)의 **같은 상품 종류**(생성기의 명사 — 'Rain Jacket')의 실제 설명 · 글머리를 붙인다. 액세서리(제목이 'for · compatible · with' 뒤에 명사를 갖거나 case · stand · mount …)는
+빼고 — 처음 판은 'Portable webcam' 에 웹캠 거치대 설명이 붙었다. ESCI 의 브랜드 이름은 이 상품의 브랜드로 바꾸고, 1,000자(열 상한) 안에서 낱말 경계로 자른다.
+결과: **ESCI 1,928,268 · 생성 71,732(ESCI 에 그 종류가 없는 명사)**. 넣기는 `ops/69 describe` — 대기 표(UNLOGGED) → id 폭 50만마다 한 트랜잭션 → `ANALYZE` → 카탈로그 캐시(메뉴는 남김).
+
+### 15-3. 운영에 넣는 순서(사용자)
+
+1. 이 커밋 뒤의 이미지(catalog V26 · gateway · frontend · autocomplete-service) — `ops/38`(또는 `ops/39 apply`)로 `id-autocomplete-service` 신원 먼저(없으면 ops/28 이 멈춘다)
+2. `ALLOW_PROD=1 ./ops/69-autocomplete-data.sh redis-secret` → `redis-apply`(데이터 노드) → `./ops/35-network-policy.sh apply`(전용 Redis 는 그 서비스만)
+3. 배포(`ops/28`) — 들어오는 정책 · 나가는 정책(`egress-apply`)에 autocomplete-service 가 들어 있다
+4. `ALLOW_PROD=1 ESCI=… ./ops/69-autocomplete-data.sh prepare` → `seed`(사전) — 운영 상품도 같은 생성기라 같은 규칙. 설명(`describe`)은 선택(WAL 수 GB — 손님이 적은 시간 · 배포 전 백업 뒤)
+5. 10분 안에 세대 — `curl …/autocomplete-service/api/suggest?q=lap` 의 `X-Suggest-Engine: trie` · 제안. 관측 스택에 경보를 올리는 것은 다음(§15-6)
+
+### 15-4. 시험
+
+autocomplete-service 단위 16(PrefixTable 5 · 고르기 3 · 컨트롤러 3 · 빌더 5) + 컨테이너 6(실제 Redis 4 — 세대 교체 · 옛 세대 정리 · 크기 거절 · 잠금, 실제 ES 8.15.5 2 — 별칭 교체 · 정리 · fuzzy),
+catalog 3 + 컨테이너 2(V26), common 7(정규화 2 · ops/69 4 · 소스 트리 `build/` 가드 1), 프론트 6. 변이: 크기 거절 · 옛 세대 정리 · 실패의 no-store · 백업 창 · ES 미배포 때 평가 안 함 · 앞 요청 끊기 · IME · 파이썬 `\s`.
+🐛 처음 커밋에서 패키지 `…autocomplete_service.build` 가 `.gitignore` 의 `build/` 에 걸려 빠졌다(이 PC 초록 · 빌드 VM 의 깨끗한 체크아웃에서 드러남) → `dictionary` + 가드 `IgnoredSourceDirGuardTest`.
+
+⚠️ 스크립트 번호: 처음 커밋은 `ops/68-autocomplete-data.sh` 였는데 같은 날 다른 세션의 `ops/68-hpa-trial.sh` 와 겹쳐 `ops/69` 로 옮겼다 — 이미 적용된 V26 의 주석은 체크섬 때문에 `ops/68` 그대로다.
+
+### 15-5. 실습 결과(2026-11-29, 이미지 `83cabd46c970` · 사전 6,133 검색어)
+
+| 항목(§14-4) | Trie(전용 Redis) | ES(completion) | 메모 |
+|---|---|---|---|
+| ① 크기 | 세대 하나 **8.27MB**(키 47,906 · maxmemory 512MB 의 1.6%) | 인덱스 **754KB**(문서 6,133) | 둘 다 데이터 노드 몫(§14-2) 안 — Trie 는 세대 둘이어도 4% |
+| ② 손님 쪽 지연(k6, 게이트웨이 경유 · 초당 15 · 3분 · A-B-A-B) | p95 13.2 → **6.7ms** · p99 19.9 → **13.7ms** | p95 11.1 → **8.4ms** · p99 16.4 → **12.9ms** | 실패 0 / 10,802 — 첫 회차는 데우기. **차이는 잡음 안**(게이트웨이 · TLS 가 대부분) — SLO 100ms 의 1/7 |
+| ② 엔진만(서버 지표, 파드 캐시 밖) | 평균 **0.82ms** | 평균 **2.77ms** · 최대 7.1ms | Trie 가 3.4배 빠르지만 손님 쪽에서는 보이지 않는다. 파드 캐시 적중 37% |
+| ⑤ 품질 — 검색어 150개의 절반 접두사 recall@5 | **67.3%** | **68.0%** | 같다(같은 사전 · 같은 무게) — 놓친 것은 같은 접두사의 더 무거운 검색어 5개에 밀린 것 |
+| ⑤ 품질 — 한 글자 틀린 접두사 recall@5 | **2.7%** | **50.7%** | ES fuzzy 의 이득. 대가: fuzzy 하나로 물으면 정확한 것이 밀린다 → exact 먼저 · fuzzy 는 남은 자리(`962e73c5c`) |
+| 제안 수(접두사 1 ~ 4글자, limit 8) | 평균 3.2 ~ 3.3 | 평균 4.2 ~ 4.3 | fuzzy 가 채운 몫 |
+
+**지금까지의 판정(§14-4 규칙 — ⑤ 와 ⑥ 이 먼저)**: 정확한 접두사는 같고 오타는 ES 가 크게 낫다. 지연은 둘 다 SLO 에 넉넉해 가르지 못한다.
+남은 판정 재료는 ⑥ 실패 시나리오와 ⑦ 운영 손일 — 운영에는 ES 가 없어(§13-5 단계 0) 지금 운영에 나갈 수 있는 것은 Trie 뿐이다. 그래서 **운영은 Trie 로 먼저 내고**(플래그 trie 100),
+ES 가 운영에 올라오면 §14-5 단계 5 의 50 · 50 으로 같은 표를 운영 질의로 다시 잰다. 시험 도구: `ops/k6/autocomplete.js` · `ops/tools/autocomplete-quality.py`(접두사 = 앞 절반, 오타 = 가운데 한 글자 바꿈 · 고정 시드 7).
+
+설명 200만(실습): `ops/69 describe` 13분 42초(생성 약 6분 · 묶음 20개) — 카테고리마다 100,360 ~ 100,361 · 산업 · 과학 93,149, 상품 API 가 새 설명을 낸다. WAL 아카이브(ops/29 PITR, 실습은 켜져 있다) 실패 0.
+
+### 15-6. 남은 것
+
+- 일본어 읽기(요미가나) — 지금 상품 이름이 영어라 일본어 검색어가 사전에 없다. 일본어 이름 · 별칭이 생기면 §8 · §13-3 대로 kuromoji 읽기를 두 엔진에 같은 사전으로
+- 경보 — `autocomplete_generation_age_seconds` 가 26시간 · `autocomplete_build_total{result="failed"}` 증가(promtool 시험과 함께), SLO `autocomplete` 기록 규칙
+- §14-4 의 ⑤ 품질(골든 접두사 셋) · ⑥ 실패 시나리오 · 운영 2주 비교(§14-5 단계 5)
+- 제안을 눌러 들어간 검색의 `source=autocomplete` 표시(§8 끝) — 검색 비컨에 필드 하나

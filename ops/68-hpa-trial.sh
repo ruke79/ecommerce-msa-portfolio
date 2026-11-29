@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 운영 액션 68 — HPA 실험: 앱 노드(ops/45 --role app)를 켠 동안만 전 서비스 HPA(k8s/70)를 켜고, 끝나면 되돌린다 (docs/106)
-# [JA] 運用アクション 68 — HPA 実験: アプリノードを点けている間だけ全サービスの HPA(k8s/70)を点け、終わったら戻す(docs/106)
+# 운영 액션 68 — HPA 실험: 앱 노드(ops/45 --role app)를 켠 동안만 전 서비스 HPA(k8s/70)를 켜고, 끝나면 되돌린다 (docs/107)
+# [JA] 運用アクション 68 — HPA 実験: アプリノードを点けている間だけ全サービスの HPA(k8s/70)を点け、終わったら戻す(docs/107)
 #
 # 왜: 운영 Ampere(4 OCPU)는 CPU requests 가 거의 가득이라 노드 하나에서 HPA 최소 2 는 Pending 이 된다(+약 2.5 CPU). 데이터 노드는
 #     스탠바이 전용(테인트 ecommerce.io/data)이다. 그래서 같은 VCN 에 앱 노드(A1 4 OCPU / 24GB)를 붙이고 **실험할 때만 켠다** —
@@ -135,7 +135,7 @@ check() {
     say "앱 노드(라벨 $ROLE_LABEL=$APP_ROLE)"
     local nodes n bad=0
     nodes="$(app_nodes)"
-    [ -n "$nodes" ] || die "앱 노드가 없다 — 먼저 붙인다: ops/45 join-file --role app → 노드에서 설치 → ops/45 prepare <노드> --role app (docs/106 §2)"
+    [ -n "$nodes" ] || die "앱 노드가 없다 — 먼저 붙인다: ops/45 join-file --role app → 노드에서 설치 → ops/45 prepare <노드> --role app (docs/107 §2)"
     for n in $nodes; do
         if ! node_ready "$n"; then
             warn "$n 이 Ready 가 아니다 — OCI 콘솔에서 Start 했는지, k3s-agent 가 떴는지(노드에서 systemctl status k3s-agent)"
@@ -232,7 +232,7 @@ EOF
     [ -n "$waiting" ] || ok "모두 최소 개수 이상 Ready"
     status
     echo
-    echo "  다음: 측정(docs/106 §4) → 끝나면 ./ops/68-hpa-trial.sh down → OCI 콘솔에서 앱 노드 Stop"
+    echo "  다음: 측정(docs/107 §4) → 끝나면 ./ops/68-hpa-trial.sh down → OCI 콘솔에서 앱 노드 Stop"
 }
 
 # ---------------------------------------------------------------- status

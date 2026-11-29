@@ -14,6 +14,10 @@
 #   · 코드의 기본값은 "플래그 이전의 동작" — 이 파일이 없거나 틀려도 서비스는 예전처럼 돈다
 #   · 보안 · 결제 스위치는 플래그로 만들지 않는다(실행 중에 꺼지면 안 되는 것들 — 설정으로 둔다)
 #
+# ── autocomplete.engine ──────────────────────────────────────────────────
+#   자동완성을 ES(completion) 로 답할 접두사의 비율 — 나머지는 Trie(전용 Redis). 정규화한 접두사로 나눈다(같은 접두사 = 같은 엔진 →
+#   앞단 캐시와 어긋나지 않는다). ES 가 없는 배포(AUTOCOMPLETE_ES_ENABLED=false, OCI)는 평가하지 않고 Trie(docs/105 §14-1).
+#
 # ── catalog.search-engine ────────────────────────────────────────────────
 #   텍스트 검색을 ES 로 할 검색어의 비율. 검색은 비로그인 경로라 사용자 대신 정규화한 검색어로 나눈다
 #   (같은 검색어 = 같은 엔진 → 무한 스크롤 · 캐시가 어긋나지 않는다). ES 가 없는 배포(SEARCH_ENGINE=postgres,
@@ -41,6 +45,17 @@ data:
             "owner": "catalog",
             "expires": "2027-03-31",
             "description": "ES 관련도 검색으로 보낼 검색어의 비율 (docs/74 · docs/13)"
+          }
+        },
+        "autocomplete.engine": {
+          "state": "ENABLED",
+          "variants": { "trie": "trie", "es": "es" },
+          "defaultVariant": "trie",
+          "targeting": { "fractional": [ ["trie", 100], ["es", 0] ] },
+          "metadata": {
+            "owner": "autocomplete",
+            "expires": "2027-03-31",
+            "description": "자동완성을 ES 로 답할 접두사의 비율 — 비교가 끝나면 지는 엔진과 함께 지운다 (docs/105 §14)"
           }
         }
       }

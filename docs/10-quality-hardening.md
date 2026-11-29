@@ -32,7 +32,7 @@
 - **PDB**（`maxUnavailable: 1`）: 全サービス。レプリカが 1 のときはドレインを妨げず、HPA で増えてから最低可用性の保証が実質的に機能する。
 - NetworkPolicy は依然としてロードマップ。
 
-> 🕰️ **再評価(2026-11-29、[docs/106](106-hpa-trial-app-node.md))** — 上は 2026-09 の記録。今の `k8s/70` は HPA 11 個(最小 2 → 最大 3、chat は 1 → 3 — Redis ファンアウト後に除外から外れた、docs/21 §2) + PDB 11 個で、すべての HPA に `behavior`(増やす 60 秒 · 減らす 300 秒の見守り)がある。NetworkPolicy は入った(k8s/95 · 97)。**本番には HPA · PDB がない** — `ops/28 local` は k8s/70 を適用しない。Ampere(4 OCPU)は CPU requests がほぼ満杯で最小 2 は Pending になり、データノード(2026-11-23 に追加)はテイントでスタンバイ専用、自宅ノードは kubelet の指標が届かない。だから HPA は **新しいアプリノードを点けている間だけ** `ops/68-hpa-trial.sh up` · `down` で実験する。PDB はレプリカ 1 では drain を止めない — 本番で drain の保護が実際に生まれるのもその実験の間だけ。
+> 🕰️ **再評価(2026-11-29、[docs/107](107-hpa-trial-app-node.md))** — 上は 2026-09 の記録。今の `k8s/70` は HPA 11 個(最小 2 → 最大 3、chat は 1 → 3 — Redis ファンアウト後に除外から外れた、docs/21 §2) + PDB 11 個で、すべての HPA に `behavior`(増やす 60 秒 · 減らす 300 秒の見守り)がある。NetworkPolicy は入った(k8s/95 · 97)。**本番には HPA · PDB がない** — `ops/28 local` は k8s/70 を適用しない。Ampere(4 OCPU)は CPU requests がほぼ満杯で最小 2 は Pending になり、データノード(2026-11-23 に追加)はテイントでスタンバイ専用、自宅ノードは kubelet の指標が届かない。だから HPA は **新しいアプリノードを点けている間だけ** `ops/68-hpa-trial.sh up` · `down` で実験する。PDB はレプリカ 1 では drain を止めない — 本番で drain の保護が実際に生まれるのもその実験の間だけ。
 
 ## 4. フロントエンドのプロダクションビルド検証
 

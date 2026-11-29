@@ -113,6 +113,7 @@ replicas:
   # 매니페스트 값이 2다(활성 1 + 대기 1). 단일 노드에서는 대기 사본의 이득이 적다.
   # [JA] マニフェストの値が 2 だ(アクティブ 1 + スタンバイ 1)。単一ノードではスタンバイ複製の利得が小さい。
   - { name: saga-projection, count: 1 }
+  - { name: autocomplete-service, count: 1 }
   # 노드가 하나면 터널 파드 2개는 가용성을 주지 못한다.
   # [JA] ノードが一つならトンネルのポッド 2 個は可用性を与えない。
   - { name: cloudflared, count: 1 }
@@ -165,6 +166,8 @@ images:
     newTag: "95007cf4f4cd"
   - name: ghcr.io/REPLACE_ME_OWNER/ecommerce-msa/saga-projection
     newName: ghcr.io/ruke79/ecommerce-msa/saga-projection
+  - name: ghcr.io/REPLACE_ME_OWNER/ecommerce-msa/autocomplete-service
+    newName: ghcr.io/ruke79/ecommerce-msa/autocomplete-service
     newTag: "95007cf4f4cd"
   - name: ghcr.io/REPLACE_ME_OWNER/ecommerce-msa/config-server
     newName: ghcr.io/ruke79/ecommerce-msa/config-server

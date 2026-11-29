@@ -10,7 +10,7 @@
 # PDB는 maxUnavailable: 1 로 설정한다 — 레플리카 1일 때는 노드 드레인을 막지 않고,
 # HPA로 2개 이상으로 늘어난 시점부터 "최소 1개는 항상 유지"라는 보호가 실질 동작한다.
 #
-# 어디서 적용하나(2026-11-29, docs/106):
+# 어디서 적용하나(2026-11-29, docs/107):
 #  - prod 오버레이: ops/28 이 배포마다(replicas 는 오버레이가 지운다 — B-111).
 #  - 운영(local · Ampere 한 대 + 앱 노드): **ops/68-hpa-trial.sh up 으로만** — 앱 노드(ops/45 --role app)를 켠 동안의 실험이다.
 #    Ampere 는 CPU requests 가 거의 가득이라 노드 하나에서 최소 2 는 Pending 이 된다(+약 2.5 CPU). 끝나면 ops/68 down.

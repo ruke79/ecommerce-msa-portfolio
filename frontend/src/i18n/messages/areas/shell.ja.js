@@ -88,6 +88,7 @@ const shell = {
     "header.search.all": "すべて",
     "header.search.category": "カテゴリー",
     "header.search.placeholder": "商品を検索",
+    "header.search.suggestions": "検索候補",
     "menu.user_name": "{{name}} 様",
     "menu.signin_prompt": "ログインしてください",
     "menu.categories": "カテゴリー",

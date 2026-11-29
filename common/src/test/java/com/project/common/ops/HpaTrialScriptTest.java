@@ -20,7 +20,7 @@ import org.yaml.snakeyaml.Yaml;
 
 /**
  * HPA 실험(ops/68) — 앱 노드를 켠 동안만 전 서비스 HPA, 끌 때는 사이트를 끊지 않는 순서. 그리고 그동안의 ops/28 배포가 HPA 와
- * 다투지 않는가(docs/106).
+ * 다투지 않는가(docs/107).
  *
  * <p>순서가 틀리면 조용히 끊긴다: HPA 를 지우기 전에 줄이면 HPA 가 되올리고, cordon 전에 재배치하면 파드가 다시 앱 노드로 가고,
  * drain 전에 PDB 를 지우면 2개짜리가 한꺼번에 축출된다. ops/28 이 local 의 replicas(1)를 그대로 적으면 배포마다 늘어난 파드가
