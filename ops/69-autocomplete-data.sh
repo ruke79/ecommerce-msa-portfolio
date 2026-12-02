@@ -24,7 +24,7 @@
 #   ESCI=~/Documents/esci-data   WORK=~/esci-work   TOTAL=2000000(説明の標本数)   BATCH_IDS=500000(一トランザクションの id 幅)
 #   PG_NS=postgres PG_DEPLOY=postgres PG_CONTAINER=postgres PG_SUPERUSER=postgres PG_DB=productdb
 #   ALLOW_PROD=1  実習(server-node ノード)でないクラスターでも — 本番は客の少ない時間、デプロイ前のバックアップの後(説明は数 GB の WAL)
-#   NAMES_BATCH_IDS=100000 · NAMES_MIN_FREE_GB=10 · NAMES_STOP_FREE_GB=6   names のバッチ幅 · 開始時の余裕 · 停止する余裕(DB ボリューム、GB)
+#   NAMES_BATCH_IDS=100000 · NAMES_MIN_FREE_GB=10 · NAMES_STOP_FREE_GB=6 · NAMES_STOP_FREE_PCT=15   names のバッチ幅 · 開始時の空き · 停止する空き（DB ボリューム — GB と %）
 #   ROTATE=1      redis-secret が既存のパスワードを変える(変えたら autocomplete-redis · autocomplete-service を再起動)
 #   FORCE=1       バックアップ時間帯(02:45 ~ 05:15 UTC)でも
 #
@@ -39,7 +39,8 @@ TOTAL="${TOTAL:-2000000}"
 BATCH_IDS="${BATCH_IDS:-500000}"
 NAMES_BATCH_IDS="${NAMES_BATCH_IDS:-100000}"   # names のバッチ — バッチごとに VACUUM して死んだ行の領域を次のバッチが再利用する
 NAMES_MIN_FREE_GB="${NAMES_MIN_FREE_GB:-10}"   # names を始める DB ボリュームの余裕(GB)
-NAMES_STOP_FREE_GB="${NAMES_STOP_FREE_GB:-6}"  # バッチの合間にこれを下回れば止まる(再実行で続きから) — kubelet は 10% · 5G を下回ると Pod を追い出す
+NAMES_STOP_FREE_GB="${NAMES_STOP_FREE_GB:-6}"  # バッチの間にこれを下回ると止まる（再実行すると続きから）
+NAMES_STOP_FREE_PCT="${NAMES_STOP_FREE_PCT:-15}" # 空き率（%）がこれを下回っても止まる — kubelet はノードディスクの割合（k3s 既定 nodefs 5% · イメージ GC 85%）で退去させる
 PG_NS="${PG_NS:-postgres}"
 PG_DEPLOY="${PG_DEPLOY:-postgres}"
 PG_CONTAINER="${PG_CONTAINER:-postgres}"
@@ -206,9 +207,11 @@ describe() {
 # 🐛 2026-12-02 実習(1,000 万): 50 万行のバッチを VACUUM なしで続けて置き換えると表 · GIN が膨らみ続け(死んだ行 + 新しいインデックス項目)WAL アーカイブ(PITR)まで
 #   溜まって DB ノードのディスクが 92% → kubelet が PostgreSQL Pod を追い出した(disk-pressure — 新しい Pod も起動できない)。今はバッチは 10 万 · バッチごとに VACUUM
 #   (死んだ行の領域を次のバッチが再利用する) · 開始前とバッチごとに DB ボリュームの余裕を見る(足りなければ止まる — 再実行で続きから)。
-db_free_gb() {   # PGDATA を含むファイルシステムの余裕(GB、切り捨て) — local-path ならノードのディスクだ
-    kubectl -n "$PG_NS" exec "deploy/$PG_DEPLOY" -c "$PG_CONTAINER" -- sh -c 'df -Pk "${PGDATA:-/var/lib/postgresql/data}" | awk "NR==2 {print int(\$4/1048576)}"'
+db_free_gb() {   # PGDATA があるファイルシステムの『空きGB 空き%』（切り捨て）— local-path ならノードのディスク
+    kubectl -n "$PG_NS" exec "deploy/$PG_DEPLOY" -c "$PG_CONTAINER" -- sh -c 'df -Pk "${PGDATA:-/var/lib/postgresql/data}" | awk "NR==2 {print int(\$4/1048576), int(\$4*100/\$2)}"'
 }
+# 🐛 2026-12-02 実習 2 回目: GB（6G）だけを見ていた — 160G のノードで空き 12G（7%）のとき kubelet が先に PostgreSQL を退去させた（PITR アーカイブ 55G）。
+#    ノードの退去ラインは割合なので、ディスクが大きいほど GB の線は遅れる — 両方を見る。
 
 names() {
     echo "════ 상품 이름 별칭 → product.product.name_ko · name_ja ════"
@@ -216,11 +219,12 @@ names() {
     outside_backup_window
     [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name IN ('name_ko', 'name_ja')")" = "2" ] \
         || die "product.product.name_ko · name_ja 가 없습니다 — catalog V27 이 든 이미지를 먼저 배포한다(docs/105 §16)"
-    local free; free="$(db_free_gb)" || die "DB 볼륨 여유를 재지 못했습니다(df)"
-    [ "$free" -ge "$NAMES_MIN_FREE_GB" ] || [ "$FORCE" = "1" ] \
-        || die "DB 볼륨 여유 ${free}G < ${NAMES_MIN_FREE_GB}G — 묶음 UPDATE 의 WAL · 죽은 줄이 디스크를 채우면 kubelet 이 PostgreSQL 을 쫓아낸다(디스크를 늘리거나 NAMES_MIN_FREE_GB)"
+    local free pct; read -r free pct <<<"$(db_free_gb)" || die "DB 볼륨 여유를 재지 못했습니다(df)"
+    [ -n "$pct" ] || die "DB 볼륨 여유를 재지 못했습니다(df)"
+    { [ "$free" -ge "$NAMES_MIN_FREE_GB" ] && [ "$pct" -ge "$NAMES_STOP_FREE_PCT" ]; } || [ "$FORCE" = "1" ] \
+        || die "DB 볼륨 여유 ${free}G(${pct}%) < ${NAMES_MIN_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — 묶음 UPDATE 의 WAL · 죽은 줄이 디스크를 채우면 kubelet 이 PostgreSQL 을 쫓아낸다(디스크를 늘리거나 NAMES_MIN_FREE_GB)"
     [ "$(q "SHOW archive_mode")" = "on" ] && info "WAL 아카이브(PITR)가 켜져 있다 — 바꾼 줄만큼 아카이브도 는다(정리 CronJob · 볼륨 여유를 본다)"
-    info "DB 볼륨 여유 ${free}G — 묶음 ${NAMES_BATCH_IDS} · 묶음마다 VACUUM · ${NAMES_STOP_FREE_GB}G 아래면 멈춘다"
+    info "DB 볼륨 여유 ${free}G(${pct}%) — 묶음 ${NAMES_BATCH_IDS} · 묶음마다 VACUUM · ${NAMES_STOP_FREE_GB}G 나 ${NAMES_STOP_FREE_PCT}% 아래면 멈춘다"
     mkdir -p "$WORK"
     q "\copy (SELECT product_id, category_id, name, coalesce(brand, '') FROM product.product WHERE status <> 'DELETED' ORDER BY product_id) TO STDOUT" \
         > "$WORK/products-all.tsv" || die "상품을 내보내지 못했습니다"
@@ -239,9 +243,9 @@ names() {
     max="$(q "SELECT max(product_id) FROM product.name_i18n_stage")"
     # id 幅ごとに一トランザクション · 変わった行があれば VACUUM — 途切れたり止まった後に再実行すると最初からエクスポートするが、既に変わった行は飛ばす
     while [ "$lo" -le "$max" ]; do
-        free="$(db_free_gb)" || die "DB 볼륨 여유를 재지 못했습니다(df) — 다시 실행하면 이어서"
-        [ "$free" -ge "$NAMES_STOP_FREE_GB" ] \
-            || die "DB 볼륨 여유 ${free}G < ${NAMES_STOP_FREE_GB}G — 멈춘다(id $lo 부터 남음). 디스크를 늘리거나 WAL 아카이브 정리 뒤 다시 실행하면 이어서"
+        read -r free pct <<<"$(db_free_gb)" || die "DB 볼륨 여유를 재지 못했습니다(df) — 다시 실행하면 이어서"
+        { [ "$free" -ge "$NAMES_STOP_FREE_GB" ] && [ "${pct:-0}" -ge "$NAMES_STOP_FREE_PCT" ]; } \
+            || die "DB 볼륨 여유 ${free}G(${pct}%) < ${NAMES_STOP_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — 멈춘다(id $lo 부터 남음). 디스크를 늘리거나 WAL 아카이브 정리 뒤 다시 실행하면 이어서"
         hi=$(( lo + NAMES_BATCH_IDS - 1 ))
         r="$(q "WITH u AS (UPDATE product.product p SET name_ko = s.name_ko, name_ja = s.name_ja FROM product.name_i18n_stage s
                  WHERE s.product_id = p.product_id AND s.product_id BETWEEN $lo AND $hi
@@ -249,7 +253,7 @@ names() {
             || die "묶음 $lo ~ $hi 실패 — 다시 실행하면 이어서(같은 값은 건너뛴다)"
         done_rows=$(( done_rows + r ))
         [ "$r" -gt 0 ] && { q "VACUUM product.product" >/dev/null || die "VACUUM 실패 — 다시 실행하면 이어서"; }
-        printf '  … id %s ~ %s : %s 줄 (누적 %s · 여유 %sG)\n' "$lo" "$hi" "$r" "$done_rows" "$free"
+        printf '  … id %s ~ %s : %s 줄 (누적 %s · 여유 %sG %s%%)\n' "$lo" "$hi" "$r" "$done_rows" "$free" "$pct"
         lo=$(( hi + 1 ))
     done
     q "DROP TABLE product.name_i18n_stage" >/dev/null

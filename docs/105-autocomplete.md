@@ -450,7 +450,7 @@ ES が本番に載ったら §14-5 段階 5 の 50 · 50 で同じ表を本番�
 3. `ALLOW_PROD=1 ESCI=~/esci-data ./ops/69-autocomplete-data.sh seed` — 単語表が変わったので辞書ファイルを作り直す(ESCI がなければ古い辞書ファイル + 韓国語 · 日本語の単語だけ — 日本語の ESCI 検索語は抜ける)。10 分以内に世代。
 4. 確認: `…/catalog-service/api/search?search=러닝화` · `…?search=ランニングシューズ` に商品、`…/autocomplete-service/api/suggest?q=きゃ` · `?q=러닝` に提案。
 
-**実習(2026-12-02、商品 1,000 万)**: V27 33 秒。最初の `names`(50 万行ずつ · VACUUM なし)は 250 万行の後に DB ノードのディスク 92% — 表 · GIN が膨らみ(変えた行ごとに死んだ行 + 新しいインデックス項目)WAL アーカイブ(PITR)が 24G 溜まって kubelet が PostgreSQL Pod を追い出した(disk-pressure — 新しい Pod も起動できず、ノードのディスクを 96 → 160G に増やして復旧)。今の `names` は開始前の DB ボリュームの余裕 ≥ `NAMES_MIN_FREE_GB`(10)· 10 万行ごとに `VACUUM` · バッチの間で余裕 < `NAMES_STOP_FREE_GB`(6)なら止まる(再実行で変えた行は飛ばす、`AutocompleteDataScriptTest` +1 · 変異二つ)。本番は PITR が無効でアーカイブは溜まらないがディスクが 82% なので同じ版で。
+**実習(2026-12-02、商品 1,000 万)**: V27 33 秒。最初の `names`(50 万行ずつ · VACUUM なし)は 250 万行の後に DB ノードのディスク 92% — 表 · GIN が膨らみ(変えた行ごとに死んだ行 + 新しいインデックス項目)WAL アーカイブ(PITR)が 24G 溜まって kubelet が PostgreSQL Pod を追い出した(disk-pressure — 新しい Pod も起動できず、ノードのディスクを 96 → 160G に増やして復旧)。今の `names` は開始前の DB ボリュームの余裕 ≥ `NAMES_MIN_FREE_GB`(10)· 10 万行ごとに `VACUUM` · バッチの間で余裕 < `NAMES_STOP_FREE_GB`(6)**または** < `NAMES_STOP_FREE_PCT`(15%)なら止まる(再実行で変えた行は飛ばす、`AutocompleteDataScriptTest` +1 · 変異三つ)。🐛 二回目(10 万行 · VACUUM)は表は 12G のままだったが PITR アーカイブがさらに 55G 溜まり、160G ノードの余裕 12G(7%)で再び追い出された — 最初の版の停止線は GB(6)だけで、kubelet は比率で追い出す(ディスクが大きいほど GB の線が遅れる)。その実行のアーカイブ断片 10,285 個を消して(ユーザーの決定)復旧 — 実習の時点復旧は 12-01 17 時 UTC まで、新しいベースバックアップは次の `ops/29 ACTION=drill`(今の DB がその 15GiB 上限を超える)。本番は PITR が無効でアーカイブは溜まらないがディスクが 82% なので同じ版で。
 
 **限界**
 

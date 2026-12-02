@@ -72,10 +72,10 @@ class AutocompleteDataScriptTest {
                         + "11\\t1\\tReal Seed Product #11\\tAcme\\n' ;;",
                 "    *\"category_id || '|'\"*) echo '1|fashion' ;;",
                 "    *'min(product_id)'*|*'max(product_id)'*) echo 10 ;;",
-                // DB 볼륨 여유(GB) — FREE 가 둘이면 첫 번째는 시작 점검, 두 번째부터 묶음 점검
-                // [JA] DB ボリュームの余裕(GB) — FREE が二つなら一つ目は開始点検、二つ目からはバッチごとの点検
+                // DB 볼륨 여유 'GB %' — FREE 가 둘이면 첫 번째는 시작 점검, 두 번째부터 묶음 점검(값은 'GB:%')
+                // [JA] DB ボリュームの空き『GB %』— FREE が二つなら一つ目は開始時の点検、二つ目からはバッチごとの点検（値は 'GB:%'）
                 "    *'df -Pk'*) n=$(cat '" + "%FREECALLS%" + "' 2>/dev/null || echo 0); echo $((n+1)) > '" + "%FREECALLS%" + "'; "
-                        + "set -- ${FREE:-50}; [ \"$n\" -ge 1 ] && [ -n \"$2\" ] && echo $2 || echo $1 ;;",
+                        + "set -- ${FREE:-50:40}; v=$1; [ \"$n\" -ge 1 ] && [ -n \"$2\" ] && v=$2; echo \"$v\" | tr ':' ' ' ;;",
                 "    *'SHOW archive_mode'*) echo ${ARCHIVE:-off} ;;",
                 "    *'WITH u AS (UPDATE'*) echo 1 ;;",
                 "    *count*) echo 0 ;;",
@@ -161,16 +161,21 @@ class AutocompleteDataScriptTest {
     @Test
     @DisplayName("🔴 names — DB 볼륨 여유가 모자라면 시작하지 않고(DB 에 아무것도 보내지 않음), 묶음 사이에 모자라면 멈춘다(다시 돌리면 이어서) — 2026-12-02 실습 PostgreSQL 축출")
     void namesGuardsDiskSpace() throws Exception {
-        Run low = run("names", Map.of("NODES", "node/server-node", "FORCE", "0", "FREE", "8", "NAMES_MIN_FREE_GB", "10"));
+        Run low = run("names", Map.of("NODES", "node/server-node", "FORCE", "0", "FREE", "8:40", "NAMES_MIN_FREE_GB", "10"));
         assertThat(low.code()).as(low.out()).isNotZero();
-        assertThat(low.out()).contains("DB 볼륨 여유 8G < 10G");
+        assertThat(low.out()).contains("DB 볼륨 여유 8G(40%) < 10G");
+        // 🐛 2026-12-02 두 번째 축출 — GB 는 넉넉해도 비율이 낮으면(큰 디스크) 시작하지 않는다
+        // [JA] 🐛 2026-12-02 二度目の退去 — GB に余裕があっても割合が低ければ（大きいディスク）開始しない
+        Run lowPct = run("names", Map.of("NODES", "node/server-node", "FORCE", "0", "FREE", "30:9"));
+        assertThat(lowPct.code()).as(lowPct.out()).isNotZero();
+        assertThat(lowPct.out()).contains("DB 볼륨 여유 30G(9%)");
         assertThat(Files.readString(stdin)).isEmpty();
         assertThat(Files.readString(calls)).doesNotContain("UPDATE");
 
         Files.deleteIfExists(tmp.resolve("free.calls"));
-        Run mid = run("names", Map.of("NODES", "node/server-node", "FREE", "50 4"));
+        Run mid = run("names", Map.of("NODES", "node/server-node", "FREE", "50:40 12:7"));
         assertThat(mid.code()).as(mid.out()).isNotZero();
-        assertThat(mid.out()).contains("DB 볼륨 여유 4G < 6G — 멈춘다(id 10 부터 남음)");
+        assertThat(mid.out()).contains("DB 볼륨 여유 12G(7%) < 6G · 15% — 멈춘다(id 10 부터 남음)");
         assertThat(Files.readString(calls)).doesNotContain("WITH u AS (UPDATE");
     }
 
