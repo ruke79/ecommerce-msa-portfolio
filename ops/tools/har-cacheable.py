@@ -1,28 +1,27 @@
 #!/usr/bin/env python3
-"""HAR 로 '캐시 밖 요청 몫' 재기 — 앞단 캐시 모델의 --uncacheable 을 가정에서 실측으로(docs/91 §2-9-2).
+"""HAR で「キャッシュ外の要求の割合」を測る — 前段キャッシュモデルの --uncacheable を仮定から実測へ(docs/91 §2-9-2)。
 
-[JA] HAR で「キャッシュ外のリクエストの割合」を測る — 前段キャッシュのモデルの --uncacheable を仮定から実測へ。
 
-쓰임:
-  1) 운영 사이트를 브라우저로 한 바퀴(둘러보기만 · 로그인해서 담고 주문까지 등 손님 흐름마다 따로) —
-     개발자 도구 → Network → 'Preserve log' 켜고 → 끝나면 'Save all as HAR'(Chrome) / 'Save All As HAR'(Firefox)
-  2) python3 ops/tools/har-cacheable.py browse.har:7 buyer.har:3     # 파일:비중(손님 흐름의 비율, 없으면 1)
-  3) 나온 값을 모델에: python3 ops/tools/edge-cache-model.py --uncacheable <값>
+使い方:
+  1) 本番サイトをブラウザで一巡(閲覧だけ · ログインしてカートに入れ注文まで など客の流れごとに別々に) —
+     開発者ツール → Network → 'Preserve log' を有効にし → 終わったら 'Save all as HAR'(Chrome) / 'Save All As HAR'(Firefox)
+  2) python3 ops/tools/har-cacheable.py browse.har:7 buyer.har:3     # ファイル:比重(客の流れの比率、なければ 1)
+  3) 出た値をモデルに: python3 ops/tools/edge-cache-model.py --uncacheable <値>
 
-판정(응답 머리 그대로 — 운영의 실제 동작):
-  · API 요청(첫 경로 조각이 `*-service` · `saga-projection`, 사이트와 같은 호스트)만 센다 — 모델의 요청은 게이트웨이로 가는 요청이다
-  · 앞단이 받을 수 있음 = 200 · 304(브라우저의 다시 묻기에 앞단이 답한 것)이고 Cache-Control 이 `public` · 앞단 수명 > 0 — 수명은 `s-maxage`, 없으면 `max-age`(Cloudflare 규칙은
-    원본의 Cache-Control 을 따른다, docs/91 §2-9). catalog EdgeCacheHeaders 는 `max-age=0, s-maxage=30` — 브라우저는 매번, 앞단만 30초
-  · 그 밖(no-store · POST · 4xx/5xx · 로그인 필요 경로)은 캐시 밖 — 원본으로 간다
-  · 오류(5xx)는 캐시 밖이지만 따로도 센다 — 손님 흐름의 모양이 아니라 그때의 원본 문제다(2026-11-28 첫 운영 HAR: 검색 503 두 건).
-    오류를 뺀 몫도 보인다 — 모델에 넣을 값은 보통 그쪽, 오류는 '(오류 5xx)' 경로로 따로 본다
-  · 오래 열린 연결(SSE `text/event-stream` · SockJS/WebSocket)은 따로 센다 — 요청 수로는 하나지만 연결을 계속 쥔다(docs/91 후보 5)
-  · 브라우저 캐시에서 나온 것(`_fromCache` · 0 바이트 304 없이 status 0)은 앞단에도 닿지 않았다 — 빼고 센다
-  · 같은 호스트의 HTML · 정적 파일 · 이미지, 바깥 호스트(결제 · 지도 …)는 API 밖이라 따로 수만
+判定(応答ヘッダそのまま — 本番の実際の動作):
+  · API リクエスト(最初のパス要素が `*-service` · `saga-projection`、サイトと同じホスト)だけを数える — モデルのリクエストはゲートウェイへ行くリクエストだ
+  · 前段が受けられる = 200 · 304(ブラウザの再問い合わせに前段が答えたもの)で Cache-Control が `public` · 前段の寿命 > 0 — 寿命は `s-maxage`、なければ `max-age`(Cloudflare ルールは
+    オリジンの Cache-Control に従う、docs/91 §2-9)。catalog EdgeCacheHeaders は `max-age=0, s-maxage=30` — ブラウザは毎回、前段だけ30秒
+  · それ以外(no-store · POST · 4xx/5xx · ログインが必要なパス)はキャッシュ外 — オリジンへ行く
+  · エラー(5xx)はキャッシュ外だが別にも数える — 客の流れの形ではなくその時のオリジンの問題だ(2026-11-28 最初の本番 HAR: 検索 503 二件)。
+    エラーを除いた割合も出す — モデルに入れる値は普通そちら、エラーは専用の疑似パス(出力の「5xx」行)で別に見る
+  · 長く開いた接続(SSE `text/event-stream` · SockJS/WebSocket)は別に数える — リクエスト数では一つだが接続を握り続ける(docs/91 候補 5)
+  · ブラウザキャッシュから出たもの(`_fromCache` · 0 バイト 304 なしで status 0)は前段にも届いていない — 除いて数える
+  · 同じホストの HTML · 静的ファイル · 画像、外部ホスト(決済 · 地図 …)は API の外なので別に数だけ
 
-⚠️ HAR 에는 쿠키 · 토큰 · 개인정보가 그대로 들어 있다 — 이 도구는 메서드 · 경로 · 상태 · 응답 머리 넷(Cache-Control ·
-   cf-cache-status · Content-Type · Age)만 읽고, 경로의 숫자 · 상품 이름은 묶어서 찍는다. HAR 파일은 커밋하지 않는다(`.gitignore`
-   의 `*.har`) · 공유하지 않는다 · 쓰고 지운다.
+⚠️ HAR にはクッキー · トークン · 個人情報がそのまま入っている — このツールはメソッド · パス · 状態 · 応答ヘッダ四つ(Cache-Control ·
+   cf-cache-status · Content-Type · Age)だけを読み、パスの数字 · 商品名はまとめて出力する。HAR ファイルはコミットしない(`.gitignore`
+   の `*.har`) · 共有しない · 使ったら消す。
 """
 import argparse
 import json
@@ -43,7 +42,7 @@ def header(entry_part, name):
 
 
 def edge_ttl(cache_control):
-    """앞단 수명(초) — s-maxage, 없으면 max-age(공유 캐시는 s-maxage 를 먼저 본다, RFC 9111 §5.2.2.10)."""
+    """前段の寿命(秒) — s-maxage、なければ max-age(共有キャッシュは s-maxage を先に見る、RFC 9111 §5.2.2.10)。"""
     cc = cache_control or ''
     m = re.search(r's-maxage\s*=\s*(\d+)', cc, re.I) or re.search(r'(?<![-\w])max-age\s*=\s*(\d+)', cc, re.I)
     return int(m.group(1)) if m else 0
@@ -51,14 +50,13 @@ def edge_ttl(cache_control):
 
 def edge_cacheable(status, cache_control):
     cc = (cache_control or '').lower()
-    # 304 도 앞단 몫 — 브라우저는 max-age=0 이라 매번 다시 묻고(If-None-Match), Cloudflare 가 앞단에서(HIT) 304 로 답한다.
-    # 🐛 2026-11-28 운영 HAR: 200 만 세어 HIT 304 가 '캐시 밖' 으로 — search · home · banners · 상품이 캐시 밖 목록에 올라 몫이 52% 로 부풀었다.
-    # [JA] 304 も前段の分 — ブラウザは max-age=0 なので毎回聞き直し(If-None-Match)、Cloudflare が前段で(HIT)304 を返す。2026-11-28 本番の HAR: 200 だけを数えて HIT 304 が「キャッシュ外」になり割合が 52% に膨らんだ。
+    # 304 も前段の分 — ブラウザは max-age=0 なので毎回問い合わせ直し(If-None-Match)、Cloudflare が前段で(HIT) 304 で答える。
+    # 🐛 2026-11-28 本番 HAR: 200 だけを数えて HIT 304 が「キャッシュ外」に — search · home · banners · 商品がキャッシュ外の一覧に載り、割合が 52% に膨らんだ。
     return status in (200, 304) and 'public' in cc and edge_ttl(cc) > 0 and 'no-store' not in cc and 'private' not in cc
 
 
 def endpoint(path):
-    """경로를 묶는다 — 숫자 · 긴 id · 상품 이름(slug)을 {x} 로(개인정보 · 상품 이름을 찍지 않는다)."""
+    """パスをまとめる — 数字 · 長い id · 商品名(slug)を {x} に(個人情報 · 商品名を出さない)。"""
     parts = []
     for seg in path.split('/'):
         if re.fullmatch(r'\d+', seg) or re.fullmatch(r'[0-9a-f-]{16,}', seg, re.I):
@@ -71,7 +69,7 @@ def endpoint(path):
 
 
 def model_class(path, query):
-    """catalog 의 앞단 캐시 요청을 모델(edge-plan.js CLASSES)의 종류로 — 비중을 맞춰 보는 참고."""
+    """catalog の前段キャッシュ要求をモデル(edge-plan.js CLASSES)の種類に — 割合を合わせてみる参考。"""
     if path.endswith('/catalog-service/api/content/home'):
         return 'home'
     if path.endswith('/catalog-service/api/content/banners'):
@@ -162,7 +160,7 @@ def main(argv=None):
     print(f"{'흐름':<28} {'비중':>5} {'API':>5} {'앞단 가능':>8} {'캐시 밖':>7} {'오래 열림':>8} {'몫':>7}   (브라우저 캐시 · 같은 호스트 API 밖 · 바깥 호스트)")
     total_w = sum(w for _, w, _ in rows)
     share = 0.0
-    share_ok = 0.0   # 오류(5xx)를 표본에서 빼고 다시 센 몫 [JA] エラー(5xx)を標本から除いて数え直した割合
+    share_ok = 0.0   # エラー(5xx)を標本から除いて数え直した割合
     endpoints = Counter()
     classes = Counter()
     for path, w, c in rows:

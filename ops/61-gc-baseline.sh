@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
-# 운영 액션 61 — 평시 GC 기준값: Prometheus 에서 서비스마다 며칠 동안의 GC 를 한 표로 (docs/91 §4-3 · docs/92 F-6)
-# [JA] 運用アクション 61 — 平常時の GC 基準値: Prometheus からサービスごとに数日分の GC を一つの表に
+# 運用アクション 61 — 平時の GC 基準値: Prometheus からサービスごとに数日間の GC を一つの表に(docs/91 §4-3 · docs/92 F-6)
 #
-# ops/60(JVM 이 고른 것 — 파드 안에 JVM 을 하나 더 띄운다)의 짝이다. 이 스크립트는 **Prometheus 를 읽기만** 한다 — 파드 · 클러스터에
-# 아무것도 하지 않으므로 운영 노드에서 그대로 돌린다(관측 포트는 공개하지 않는다 — 노드 안에서 PROM=http://localhost:9090).
-# 지표는 Spring Boot(Micrometer)가 원래 내는 것이라 이미지와 상관없이 지금 운영에 쌓여 있다.
+# ops/60(JVM が選んだもの — ポッド内に JVM をもう一つ立ち上げる)の対である。このスクリプトは **Prometheus を読むだけ** — ポッド · クラスタに
+# 何もしないので本番ノードでそのまま回す(観測ポートは公開しない — ノード内で PROM=http://localhost:9090)。
+# 指標は Spring Boot(Micrometer)が元から出すものなので、イメージに関係なく今の本番に溜まっている。
 #
-# 왜 창(WINDOW)인가: jvm_gc_overhead 는 "지난 5분 중 GC 정지 비율" 이라 한 번 찍은 값은 평시가 아니다. 며칠의 평균 · 최대를 본다.
-# 창은 운영 Prometheus 보존(15일) 안이어야 한다 — 기본 7d, 최대 14d.
+# なぜ窓(WINDOW)か: jvm_gc_overhead は「直近 5 分のうち GC 停止の割合」なので、一度取った値は平時ではない。数日の平均 · 最大を見る。
+# 窓は本番 Prometheus の保持(15 日)以内でなければならない — 既定 7d、最大 14d。
 #
-# 표의 열: 서비스 · 파드(지금) · GC(gc 라벨 → Serial · G1 · Parallel · ZGC — 파드마다 다르면 '섞임') · 최대 힙 · GC 부담 평균 / 최대 ·
-#          GC 정지 최대 · 파드당 GC 횟수/분 · 파드당 할당 MB/s · 요청당 할당 KB · GC 뒤 힙 최대(오래 사는 영역) · 눈여겨볼 것
-# 결과: OUT/gc-baseline.md(표 + 읽는 법) · OUT/raw/<열>.json(Prometheus 응답 그대로)
+# 表の列: サービス · ポッド(現在) · GC(gc ラベル → Serial · G1 · Parallel · ZGC — ポッドごとに違えば「混在」) · 最大ヒープ · GC 負担 平均 / 最大 ·
+#          GC 停止 最大 · ポッドあたり GC 回数/分 · ポッドあたり割り当て MB/s · リクエストあたり割り当て KB · GC 後ヒープ最大(長寿命領域) · 注目点
+# 結果: OUT/gc-baseline.md(表 + 読み方) · OUT/raw/<列>.json(Prometheus の応答そのまま)
 #
-# ── 사용 ────────────────────────────────────────────────────────────────
+# ── 使い方 ────────────────────────────────────────────────────────────────
 #
-#   PROM=http://localhost:9090 ./ops/61-gc-baseline.sh                 # 운영 노드에서 — 지난 7일
-#   PROM=http://localhost:9090 WINDOW=24h ./ops/61-gc-baseline.sh      # 지난 하루
-#   PROM=$PROM MATCH='environment="demo"' ./ops/61-gc-baseline.sh      # 실습(데모) 지표
+#   PROM=http://localhost:9090 ./ops/61-gc-baseline.sh                 # 本番ノードで — 直近 7 日
+#   PROM=http://localhost:9090 WINDOW=24h ./ops/61-gc-baseline.sh      # 直近 1 日
+#   PROM=$PROM MATCH='environment="demo"' ./ops/61-gc-baseline.sh      # 実習(デモ)の指標
 #
-# 환경 변수(기본값): PROM(필수)  WINDOW=7d(1h ~ 14d)  MATCH='job="spring-actuator"'(라벨="값" 하나 — ops/53 의 PROM_MATCH 와 같다)
-#                    OUT=~/.ecommerce-msa/gc-baseline/<UTC 시각>  CURL=curl(테스트가 바꿔 끼운다)
+# 環境変数(既定値): PROM(必須)  WINDOW=7d(1h ~ 14d)  MATCH='job="spring-actuator"'(ラベル="値" 一つ — ops/53 の PROM_MATCH と同じ)
+#                    OUT=~/.ecommerce-msa/gc-baseline/<UTC 時刻>  CURL=curl(テストが差し替える)
 set -euo pipefail
 
 die() { echo "✖ $*" >&2; exit 1; }
@@ -44,8 +43,7 @@ sel="$MATCH"
 "$CURL" -fsS --max-time 10 "$PROM/-/ready" >/dev/null 2>&1 || die "Prometheus($PROM)가 답하지 않는다 — 운영 노드에서 localhost:9090 인지 확인한다"
 mkdir -p "$OUT/raw" || die "결과 폴더를 만들지 못했다: $OUT"
 
-# 열 이름 | PromQL — 모두 그 순간(now)의 즉시 질의, 창은 [WINDOW]
-# [JA] 列名 | PromQL — すべてその瞬間(now)の即時クエリ、窓は [WINDOW]
+# 列名 | PromQL — すべてその瞬間(now)の即時クエリ、窓は [WINDOW]
 QUERIES=(
   "pods|count by (service) (up{$sel} == 1)"
   "gctype|count by (service, gc) (jvm_gc_pause_seconds_count{$sel})"
@@ -89,7 +87,7 @@ for key in ("pods", "gctype", "heap", "gc_avg", "gc_max", "pause_max", "gc_per_m
                 kinds.append(kind)
             continue
         v = float(x["value"][1])
-        if v == v:   # NaN 은 버린다 ／ [JA] NaN は捨てる
+        if v == v:   # NaN は捨てる
             srv.setdefault(name, {})[key] = v
 
 f = lambda v, fmt: (fmt % v) if v is not None else "-"

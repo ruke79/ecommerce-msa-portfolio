@@ -1,27 +1,26 @@
 #!/usr/bin/env python3
-"""Amazon ESCI(Shopping Queries Dataset, Apache-2.0)에서 이 시스템이 쓸 두 가지를 뽑는다.
+"""Amazon ESCI(Shopping Queries Dataset、Apache-2.0)からこのシステムが使う二つを取り出す。
 
-  describe  상품 설명 — 표본 상품(product_id · category_id · name · brand TSV)마다 ESCI 의 같은 상품 종류
-            (생성기의 명사 — 'Rain Jacket' 등)의 실제 설명 · 글머리를 붙인다. ESCI 에 그 종류가 없으면
-            파이썬으로 만든 설명(소분류 · 형용사 · 옵션 종류에 맞춘 문장)으로. 출력은 COPY 용 TSV(product_id, description).
-  seed      자동완성 사전 — ESCI 의 실제 검색어(us · jp) 가운데 **이 카탈로그의 낱말로만 된 것**과
-            카탈로그 자체의 낱말(명사 · '형용사 명사' · 소분류 · 대분류 · 브랜드). 출력은 TSV(term, locale, weight, source).
+  describe  商品説明 — 標本商品(product_id · category_id · name · brand の TSV)ごとに ESCI の同じ商品種別
+            (生成器の名詞 — 'Rain Jacket' など)の実際の説明 · 箇条書きを付ける。ESCI にその種別がなければ
+            Python で作った説明(小分類 · 形容詞 · オプション種別に合わせた文)で。出力は COPY 用 TSV(product_id, description)。
+  seed      オートコンプリート辞書 — ESCI の実際の検索語(us · jp)のうち**このカタログの単語だけでできたもの**と
+            カタログ自体の単語(名詞 · '形容詞 名詞' · 小分類 · 大分類 · ブランド)。出力は TSV(term, locale, weight, source)。
 
-왜 이렇게 고르나:
-  - 실습 · 운영 상품은 생성 데이터(ops/tools/generate-catalog-data.py)라 이름이 '브랜드 형용사 명사 모델' 이다.
-    ESCI 상품을 이름째 가져오면 카탈로그에 없는 상품을 제안하게 된다 — 설명만, 같은 종류의 것을 빌린다.
-  - ESCI 의 검색어는 사람이 실제로 친 것이다(빈도는 없다 — 판정 수(E · S)를 무게의 대용으로 쓴다). 그중
-    카탈로그 낱말로만 된 것만 남긴다 — 자동완성은 '있는 것만 제안한다'(docs/105 §0 ①, docs/103 §3 의 후보 규칙과 같은 뜻).
-  - 정규화는 catalog `SearchLogTerms.normalize` 와 같다(NFKC · 소문자 · 공백 접기 · 100자) — 빌드 · 조회가 같은 모양(docs/105 §1).
-  - 개인정보 꼴(이메일 · 숫자만 9자리 이상)은 버린다(SearchLogTerms.personalDataShaped).
+なぜこう選ぶか:
+  - 実習 · 本番の商品は生成データ(ops/tools/generate-catalog-data.py)なので名前が「ブランド 形容詞 名詞 モデル」だ。
+    ESCI の商品を名前ごと持ち込むとカタログにない商品を提案してしまう — 説明だけ、同じ種別のものを借りる。
+  - ESCI の検索語は人が実際に打ったものだ(頻度はない — 判定数(E · S)を重みの代用に使う)。そのうち
+    カタログの単語だけでできたものだけを残す — オートコンプリートは「あるものだけを提案する」(docs/105 §0 ①、docs/103 §3 の候補規則と同じ意味)。
+  - 正規化は catalog `SearchLogTerms.normalize` と同じだ(NFKC · 小文字 · 空白の畳み込み · 100 文字) — ビルド · 照会が同じ形(docs/105 §1)。
+  - 個人情報の形(メール · 数字だけ 9 桁以上)は捨てる(SearchLogTerms.personalDataShaped)。
 
-[JA] ESCI から ① 同じ商品種類の実際の説明文(なければ Python で生成)② カタログの語だけでできた実際の検索語 + カタログ自身の語
      を取り出す。正規化は catalog の SearchLogTerms.normalize と同じ。
 
-사용:
-  ops/tools/esci-data.py describe --esci <esci-data 경로> --sample sample.tsv --categories categories.tsv --out desc.tsv
-  ops/tools/esci-data.py seed     --esci <esci-data 경로> [--sample sample.tsv] --out seed.tsv
-외부 패키지 없이 돈다(parquet_lite).
+使い方:
+  ops/tools/esci-data.py describe --esci <esci-data のパス> --sample sample.tsv --categories categories.tsv --out desc.tsv
+  ops/tools/esci-data.py seed     --esci <esci-data のパス> [--sample sample.tsv] --out seed.tsv
+外部パッケージなしで動く(parquet_lite)。
 """
 from __future__ import annotations
 
@@ -41,10 +40,8 @@ import parquet_lite  # noqa: E402
 
 MAX_DESC = 1000          # product.description varchar(1000)
 MAX_TERM = 100           # SearchLogTerms.MAX_LENGTH
-POOL_PER_NOUN = 400      # 명사마다 모아 둘 ESCI 설명 수
-# [JA] 名詞ごとに集めておく ESCI 説明文の数
-MIN_DESC = 80            # 이보다 짧은 ESCI 설명은 쓰지 않는다
-# [JA] これより短い ESCI 説明文は使わない
+POOL_PER_NOUN = 400      # 名詞ごとに集めておく ESCI 説明の数
+MIN_DESC = 80            # これより短い ESCI 説明は使わない
 
 
 def load_generator():
@@ -54,9 +51,8 @@ def load_generator():
     return mod
 
 
-# ── 정규화 — catalog SearchLogTerms 와 같은 규칙 ───────────────────────────────
-# Java 의 \s 는 ASCII 공백만이다(Pattern 기본) — 파이썬 \s(유니코드)와 다르다. String.strip() 은 Character.isWhitespace.
-# [JA] ── 正規化 — catalog SearchLogTerms と同じ規則。Java の \s は ASCII 空白だけ(Pattern 既定)で、Python の \s(Unicode)とは違う。
+# ── 正規化 — catalog SearchLogTerms と同じ規則 ───────────────────────────────
+# Java の \s は ASCII 空白だけだ(Pattern 既定) — Python の \s(ユニコード)とは違う。String.strip() は Character.isWhitespace。
 _WS = re.compile(r"[ \t\n\x0b\f\r]+")
 _JAVA_WS = set(" \t\n\x0b\f\r\x1c\x1d\x1e\x1f") | {c for c in map(chr, range(0x80, 0x3001))
                                                        if unicodedata.category(c) in ("Zs", "Zl", "Zp")
@@ -92,16 +88,13 @@ def personal_data_shaped(term: str) -> bool:
     return digits >= 9 and bool(_NUMBER_LIKE.match(term))
 
 
-# ── 분류 ─────────────────────────────────────────────────────────────────────
-# [JA] ── 分類
+# ── 分類 ─────────────────────────────────────────────────────────────────────
 
 
 class Taxonomy:
     def __init__(self, gen):
-        self.depts = {}      # 대분류 이름 → {adjectives, subcats: [(name, kind, nouns)]}
-        # [JA] 大分類名 → {adjectives, subcats: [(name, kind, nouns)]}
-        self.noun_sub = {}   # (대분류, 명사) → (소분류 이름, 종류)
-        # [JA] (大分類, 名詞) → (小分類名, 種類)
+        self.depts = {}      # 大分類名 → {adjectives, subcats: [(name, kind, nouns)]}
+        self.noun_sub = {}   # (大分類, 名詞) → (小分類名, 種別)
         for name, _pool, _w, adjs, subs in gen.TAXONOMY:
             self.depts[name] = {"adjectives": sorted(adjs, key=len, reverse=True), "subcats": subs}
             for sname, kind, _price, nouns in subs:
@@ -111,7 +104,7 @@ class Taxonomy:
         self.features = gen.FEATURES
 
     def parse(self, dept: str, name: str, brand: str):
-        """'브랜드 형용사 명사 모델[ 긴 이름 꼬리]' → (형용사, 명사). 못 읽으면 (None, None)."""
+        """「ブランド 形容詞 名詞 モデル[ 長い名前の尻尾]」→(形容詞, 名詞)。読めなければ (None, None)。"""
         d = self.depts.get(dept)
         if not d:
             return None, None
@@ -155,7 +148,7 @@ def clean(text: str | None) -> str:
 
 
 def noun_index(tax: Taxonomy):
-    """명사(소문자 · 단수 낱말열) → 원래 명사. 제목의 n-gram 과 맞춘다."""
+    """名詞(小文字 · 単数の語列)→ 元の名詞。タイトルの n-gram と合わせる。"""
     idx = {}
     for n in tax.nouns:
         key = tuple(singular(w) for w in words(n))
@@ -186,14 +179,12 @@ def build_pools(esci: Path, tax: Taxonomy, log):
             if len(bullets) < 2:
                 continue
         title = (r["product_title"] or "").lower()
-        # 액세서리 제목('… for Roku Streaming Stick', 'Webcam Stand')은 그 상품이 아니다 — 'for · compatible · with' 앞만 보고,
-        # 액세서리 낱말이 있으면 버린다(명사 자체가 그 낱말을 가지면 — 'Tote Bag' — 남는다)
-        # [JA] アクセサリーの題名はその商品ではない — for · compatible · with の前だけを見て、アクセサリー語があれば捨てる(名詞自体がその語を持つなら残る)
+        # アクセサリーのタイトル('… for Roku Streaming Stick', 'Webcam Stand')はその商品ではない — 'for · compatible · with' の前だけを見て、
+        # アクセサリーの単語があれば捨てる(名詞自体がその単語を持つなら — 'Tote Bag' — 残る)
         head = re.split(r"\b(?:for|compatible|with|fits|replacement)\b", title, maxsplit=1)[0]
         toks = [singular(w) for w in words(head)]
         hit = None
-        for n in range(maxn, 0, -1):     # 긴 명사부터 — 'Rain Jacket' 이 'Jacket' 보다 먼저
-        # [JA] 長い名詞から — Rain Jacket が Jacket より先
+        for n in range(maxn, 0, -1):     # 長い名詞から — 'Rain Jacket' が 'Jacket' より先
             for i in range(len(toks) - n + 1):
                 k = tuple(toks[i:i + n])
                 if k in idx:
@@ -267,8 +258,7 @@ def compose(pid, tax, dept, adj, noun, brand, pools):
     for b in bullets:
         parts.append("• " + rebrand(b, esci_brand, brand))
     out = ""
-    for p in parts:                   # 1,000자 안에서 — 넘치는 조각은 낱말 경계에서 잘라 '…'
-    # [JA] 1,000 字以内で — あふれる断片は単語境界で切って「…」
+    for p in parts:                   # 1,000 文字以内で — あふれる断片は単語の境界で切って '…'
         cand = (out + " " + p).strip()
         if len(cand) > MAX_DESC:
             room = MAX_DESC - len(out) - 2
@@ -295,8 +285,7 @@ def cmd_describe(a):
     for line in open(a.sample, encoding="utf-8"):
         pid, cid, name, brand = line.rstrip("\n").split("\t", 3)
         rows.append((int(pid), cid, name, brand))
-    # 카테고리마다 같은 수(--total / 카테고리 수) — 모자란 카테고리의 몫은 나머지에 고르게
-    # [JA] カテゴリごとに同じ数(--total / カテゴリ数) — 足りないカテゴリの分は残りに均等に
+    # カテゴリごとに同じ数(--total / カテゴリ数) — 足りないカテゴリの分は残りに均等に
     by_cat = collections.defaultdict(list)
     for r in rows:
         by_cat[r[1]].append(r)
@@ -327,8 +316,8 @@ def cmd_describe(a):
 
 
 def name_grams(tax: Taxonomy, brands=()):
-    """상품 이름에 **그대로 들어 있는** 낱말열 전부 — 이름 검색은 search_key(이름) LIKE '%검색어%' 라
-    (SearchService · SearchSuggestionCandidates), 이 집합 안의 검색어만 상품이 나온다. 이름 = '브랜드 형용사 명사 모델'."""
+    """商品名に**そのまま含まれる**語列すべて — 名前検索は search_key(名前) LIKE '%検索語%' なので
+    (SearchService · SearchSuggestionCandidates)、この集合の中の検索語だけ商品が出る。名前 = 「ブランド 形容詞 名詞 モデル」。"""
     grams = set()
 
     def add(text):
@@ -375,9 +364,8 @@ def cmd_seed(a):
             brands[brand] += 1
     top_brands = [b for b, _n in brands.most_common(a.brands)]
     grams = name_grams(tax, top_brands)
-    # 일본어 이름 별칭(catalog V27 name_ja — catalog-i18n.py, docs/105 §16)은 형용사와 명사를 붙여 쓴다 — 낱말열이 아니라 부분 문자열로 본다
-    # (이름 검색도 search_key(name_ja) LIKE '%검색어%'). 별칭이 없던 때는 일본어 검색어가 모두 빠졌다.
-    # [JA] 日本語の名前別名(catalog V27 name_ja — catalog-i18n.py、docs/105 §16)は形容詞と名詞を続けて書く — 語の列ではなく部分文字列として見る(名前検索も search_key(name_ja) LIKE '%検索語%')。別名がなかった頃は日本語の検索語がすべて落ちた。
+    # 日本語名の別名(catalog V27 name_ja — catalog-i18n.py、docs/105 §16)は形容詞と名詞をつなげて書く — 単語列ではなく部分文字列として見る
+    # (名前検索も search_key(name_ja) LIKE '%検索語%')。別名がなかった頃は日本語の検索語がすべて落ちていた。
     spec = importlib.util.spec_from_file_location("catalogi18n", HERE / "catalog-i18n.py")
     i18n = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(i18n)
@@ -390,17 +378,14 @@ def cmd_seed(a):
         elif sum(c.isalnum() for c in q) < 3:
             reasons["short"] += 1
         elif q not in grams and not (loc == "ja" and q in ja_names):
-            # 일본어 검색어는 일본어 별칭(name_ja)에 들어 있을 때만 남는다(docs/105 §16)
-            # [JA] 日本語の検索語は日本語別名(name_ja)に含まれるときだけ残る(docs/105 §16)
+            # 日本語の検索語は日本語の別名(name_ja)に含まれるときだけ残る(docs/105 §16)
             reasons["no-product-name-contains-it"] += 1
         else:
             kept[(loc, q)] = 20 * max(1, judged[(loc, q)])
     log(f"  ESCI 검색어 {len(total):,} → 남김 {len(kept):,} · 버림 {dict(reasons)}")
-    # 카탈로그 낱말 — 무게는 표본 상품 수(있으면), 없으면 1
-    # [JA] カタログの語 — 重みは標本の商品数(あれば)、なければ 1
+    # カタログの単語 — 重みは標本商品数(あれば)、なければ 1
     out = {}
-    for (dept, noun) in tax.noun_sub:      # 소분류 · 대분류 이름은 상품 이름에 없다 — 넣지 않는다(0건 제안)
-    # [JA] 小分類 · 大分類の名前は商品名にない — 入れない(0 件の候補になる)
+    for (dept, noun) in tax.noun_sub:      # 小分類 · 大分類名は商品名にない — 入れない(0 件の提案)
         out[("en", normalize(noun))] = 1
     for t, n in counts.items():
         out[("en", normalize(t))] = max(1, n // 10)
@@ -416,10 +401,9 @@ def cmd_seed(a):
 
 
 def cmd_normalize(_a):
-    """한 줄에 하나 — 정규화 결과(null 이면 빈 줄). common SearchTermsTest 가 Java 와 견준다."""
+    """一行に一つ — 正規化の結果(null なら空行)。common SearchTermsTest が Java と比べる。"""
     for line in sys.stdin.read().split("\n")[:-1]:
-        raw = line.encode("ascii").decode("unicode_escape")   # 주고받기는 ASCII 이스케이프만
-        # [JA] やり取りは ASCII エスケープだけ
+        raw = line.encode("ascii").decode("unicode_escape")   # やり取りは ASCII エスケープだけ
         n = normalize(raw)
         print("" if n is None else "".join(
             c if 0x20 <= ord(c) <= 0x7E and c != "\\" else (f"\\u{ord(c):04x}" if ord(c) <= 0xFFFF else f"\\U{ord(c):08x}")

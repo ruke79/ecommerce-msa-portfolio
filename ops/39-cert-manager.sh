@@ -1,28 +1,20 @@
 #!/usr/bin/env bash
 #
-# 운영 액션 ㊴ — 서비스별 신원 인증서의 발급·갱신을 cert-manager 에 맡긴다 (docs/57 §18).
+# 運用アクション ㊴ — サービスごとの身元証明書の発行・更新を cert-manager に任せる (docs/57 §18)。
 #
-# 왜: ops/38 로 만든 신원은 1년짜리이고, 갱신은 사람이 다시 돌리고 재시작해야 한다 — 잊으면 만료되는 날 서비스 간 호출이 전부
-# 끊긴다(enforce). cert-manager 가 90일짜리를 만료 30일 전에 새로 발급하고, Reloader 가 그 서비스만 롤링 재시작한다.
-# Secret 이름·키는 ops/38 과 같다(tls-id-<서비스>) — 매니페스트는 그대로, 발급자만 바뀐다.
+# なぜ: ops/38 で作った身元は1年もので、更新は人が再実行して再起動しなければならない — 忘れると期限切れの日にサービス間呼び出しが
+# すべて切れる(enforce)。cert-manager が90日ものを期限30日前に新しく発行し、Reloader がそのサービスだけをローリング再起動する。
+# Secret の名前・キーは ops/38 と同じ(tls-id-<サービス>) — マニフェストはそのまま、発行者だけが変わる。
 #
-# 사용:
-#   ./ops/39-cert-manager.sh              # 전부 — install → ca → apply → check (각 단계는 이미 돼 있으면 건너뛴다)
-#   ./ops/39-cert-manager.sh install      # cert-manager·Reloader 설치(고정 버전)
-#   ./ops/39-cert-manager.sh ca           # ops/07 의 CA 를 ClusterIssuer 로 등록(cert-manager 네임스페이스에만)
-#   ./ops/39-cert-manager.sh apply        # k8s/96 — Certificate 13개
-#   ./ops/39-cert-manager.sh check        # Certificate Ready·만료·다음 갱신
-#   ./ops/39-cert-manager.sh renew <서비스>  # 지금 새로 발급(연습·사고 대응) — Reloader 가 그 서비스를 재시작한다
+# 使い方:
+#   ./ops/39-cert-manager.sh              # 全部 — install → ca → apply → check (各段階はすでに済んでいれば飛ばす)
+#   ./ops/39-cert-manager.sh install      # cert-manager・Reloader のインストール(固定バージョン)
+#   ./ops/39-cert-manager.sh ca           # ops/07 の CA を ClusterIssuer として登録(cert-manager ネームスペースにのみ)
+#   ./ops/39-cert-manager.sh apply        # k8s/96 — Certificate 13個
+#   ./ops/39-cert-manager.sh check        # Certificate の Ready・期限・次の更新
+#   ./ops/39-cert-manager.sh renew <サービス>  # 今すぐ新しく発行(練習・事故対応) — Reloader がそのサービスを再起動する
 #
-# 비밀은 출력하지 않는다 — CA 키는 파일에서 kubectl 로 바로 넣고(인자·로그 없음), 확인은 지문(fingerprint)만 비교한다.
-# [JA] 運用アクション ㊴ — サービス別アイデンティティ証明書の発行・更新を cert-manager に任せる(docs/57 §18)。
-#      なぜ: ops/38 で作ったアイデンティティは 1 年有効で、更新は人が再実行して再起動する必要がある — 忘れると期限の日にサービス間呼び出しがすべて
-#      切れる(enforce)。cert-manager が 90 日のものを期限の 30 日前に新規発行し、Reloader がそのサービスだけをローリング再起動する。
-#      Secret 名・キーは ops/38 と同じ(tls-id-<サービス>)— マニフェストはそのままで、発行者だけが変わる。
-#      使い方は上記(引数なしは全部 — install → ca → apply → check(各段階は済んでいれば飛ばす)、install = cert-manager・Reloader のインストール(固定バージョン)、
-#      ca = ops/07 の CA を ClusterIssuer として登録(cert-manager 名前空間にのみ)、apply = k8s/96 — Certificate 10 個、check = Certificate の Ready・期限・次回更新、
-#      renew = 今すぐ新規発行(練習・事故対応)— Reloader がそのサービスを再起動する)。
-#      秘密は出力しない — CA 鍵はファイルから kubectl で直接入れ(引数・ログなし)、確認はフィンガープリントだけを比較する。
+# 秘密は出力しない — CA キーはファイルから kubectl で直接入れ(引数・ログなし)、確認はフィンガープリントだけを比較する。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -123,10 +115,8 @@ renew() {
     local s="${1:-}"
     [ -n "$s" ] || die "renew 에 서비스 이름을"
     command -v cmctl >/dev/null && { cmctl renew -n "$NS" "id-$s"; return; }
-    # cmctl 이 없으면 — Secret 을 지우면 cert-manager 가 곧바로 다시 발급한다(키도 새로). 떠 있는 파드는 마운트된 옛 파일을 계속
-    # 쓰고, 새 Secret 이 생기면 Reloader 가 재시작한다. 그 몇 초 사이에 새로 뜨는 파드는 기다린다(ContainerCreating).
-    # [JA] cmctl がなければ — Secret を消すと cert-manager がすぐ再発行する(鍵も新しく)。起動中の Pod はマウントされた旧ファイルを使い
-    #      続け、新しい Secret ができると Reloader が再起動する。その数秒の間に新しく起動する Pod は待つ(ContainerCreating)。
+    # cmctl がなければ — Secret を消すと cert-manager がすぐに再発行する(キーも新しく)。動いているPodはマウントされた古いファイルを使い続け、
+    # 新しい Secret ができると Reloader が再起動する。その数秒の間に新しく起動するPodは待つ(ContainerCreating)。
     kubectl -n "$NS" delete secret "tls-id-$s" >/dev/null
     kubectl -n "$NS" wait --for=condition=Ready "certificate/id-$s" --timeout=120s >/dev/null || die "다시 발급되지 않았다"
     ok "$s: 새로 발급 — Reloader 가 재시작한다(kubectl -n $NS rollout status deploy/$s)"

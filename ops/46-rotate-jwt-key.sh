@@ -1,38 +1,35 @@
 #!/usr/bin/env bash
 #
-# 운영 액션 ㊻ — JWT 서명 키를 **아무도 로그아웃시키지 않고** 바꾼다(docs/68 §17). 값은 출력하지 않는다.
-# [JA] 運用アクション ㊻ — JWT 署名鍵を誰もログアウトさせずに交換する。値は出力しない。
+# 運用アクション ㊻ — JWT 署名鍵を**誰もログアウトさせずに**替える(docs/68 §17)。値は出力しない。
 #
-# 왜: 키가 하나(JWT_SECRET_KEY)일 때는 바꾸는 순간 그 전의 모든 토큰이 무효 — 전원 로그아웃이었다. 그래서 키가 샌 것이
-# 의심돼도 미루게 된다. 이제 토큰 머리에 kid 를 적고, 검증자(gateway · user · chat)는 그 이름으로 키를 찾는다.
+# なぜ: 鍵が 1 つ(JWT_SECRET_KEY)のときは替えた瞬間にそれ以前のすべてのトークンが無効 — 全員ログアウトだった。そのため鍵の漏洩が
+# 疑われても先送りになる。今はトークンのヘッダーに kid を書き、検証者(gateway · user · chat)はその名前で鍵を探す。
 #
-# 순서 — 하나씩, 사이에 배포가 끝나야 한다:
-#   ① add       새 키를 링(JWT_SIGNING_KEYS)에 넣고 세 서비스를 재시작한다. 서명은 아직 옛 키 — 모두가 새 키를 "알게" 될 뿐이다.
-#   ② activate  서명 키(JWT_ACTIVE_KID)를 새 키로. 옛 토큰은 옛 키로 계속 검증된다.
-#               ①의 재시작이 세 서비스 모두 끝났는지 확인한 뒤에만 한다 — 새 키를 모르는 검증자가 남아 있으면 새 토큰을 거절한다.
-#   ③ retire    옛 키로 서명된 토큰이 모두 만료된 뒤(전환 후 리프레시 절대 수명 = 30일) 링에서 뺀다. legacy(JWT_SECRET_KEY)는
-#               JWT_ACCEPT_LEGACY=false 로 은퇴시킨다 — JWT_SECRET_KEY 값 자체는 지우지 않는다(다른 키를 파생하는 뿌리).
+# 順序 — 1 つずつ、間にデプロイが終わっている必要がある:
+#   ① add       新しい鍵をリング(JWT_SIGNING_KEYS)に入れ 3 サービスを再起動する。署名はまだ旧鍵 — 全員が新しい鍵を「知る」だけだ。
+#   ② activate  署名鍵(JWT_ACTIVE_KID)を新しい鍵に。旧トークンは旧鍵で引き続き検証される。
+#               ①の再起動が 3 サービスすべてで終わったことを確認してからだけ行う — 新しい鍵を知らない検証者が残っていると新トークンを拒否する。
+#   ③ retire    旧鍵で署名されたトークンがすべて期限切れになった後(切り替え後リフレッシュの絶対寿命 = 30 日)リングから外す。legacy(JWT_SECRET_KEY)は
+#               JWT_ACCEPT_LEGACY=false で引退させる — JWT_SECRET_KEY の値そのものは消さない(他の鍵を派生する根)。
 #
-# 값은 인자 · 로그 · 화면에 남지 않는다 — 생성은 셸 변수, 클러스터에는 stdin(kubectl patch --patch-file /dev/stdin),
-# 로컬 k8s/20-secret.yaml 에는 환경 변수로 넘겨 같은 값을 적는다(ops/27 --only file 이 어긋남을 보지 않게).
+# 値は引数 · ログ · 画面に残らない — 生成はシェル変数、クラスターには stdin(kubectl patch --patch-file /dev/stdin)、
+# ローカル k8s/20-secret.yaml には環境変数で渡して同じ値を書く(ops/27 --only file がずれを見ないように)。
 #
-# 사용:
+# 使い方:
 #   ./ops/46-rotate-jwt-key.sh status
-#   ./ops/46-rotate-jwt-key.sh add [kid]          # kid 기본값: kYYYYMMDD
+#   ./ops/46-rotate-jwt-key.sh add [kid]          # kid の既定値: kYYYYMMDD
 #   ./ops/46-rotate-jwt-key.sh activate <kid>
-#   ./ops/46-rotate-jwt-key.sh retire <kid|legacy> [--force]   # --force: 30일을 기다리지 않는다(키가 샜을 때 — 그 키의 토큰은 즉시 무효)
-#   --dry-run 을 붙이면 무엇을 할지만 보여 준다.
+#   ./ops/46-rotate-jwt-key.sh retire <kid|legacy> [--force]   # --force: 30 日を待たない(鍵が漏れたとき — その鍵のトークンは即時無効)
+#   --dry-run を付けると何をするかだけを見せる。
 set -euo pipefail
 
 NS="${NAMESPACE:-ecommerce}"
 SECRET="${SECRET:-ecommerce-secrets}"
 SECRET_FILE="${SECRET_FILE:-k8s/20-secret.yaml}"
 DEPLOYS="${DEPLOYS:-user-service gateway-server chat-service}"
-# 전환한 시각 — retire 가 "옛 키의 토큰이 다 만료됐나" 를 판단한다.
-# [JA] 切り替えた時刻 — retire が「旧鍵のトークンがすべて期限切れになったか」を判断する。
+# 切り替えた時刻 — retire が「旧鍵のトークンがすべて期限切れになったか」を判断する。
 ACTIVATED_ANN="ecommerce.io/jwt-activated-at"
-# 리프레시 토큰의 절대 수명(JWT_REFRESH_ABSOLUTE_MS 와 같아야 한다) — 기본 30일.
-# [JA] リフレッシュトークンの絶対寿命(JWT_REFRESH_ABSOLUTE_MS と同じでなければならない)— 既定 30 日。
+# リフレッシュトークンの絶対寿命(JWT_REFRESH_ABSOLUTE_MS と同じでなければならない) — 既定 30 日。
 ABSOLUTE_SEC="${ABSOLUTE_SEC:-2592000}"
 
 die()  { echo "ERROR: $1" >&2; exit 1; }
@@ -53,21 +50,21 @@ ARG="${ARGS[1]:-}"
 
 need kubectl
 
-secret_value() {   # secret_value KEY — 화면에 찍지 않고 값만 돌려준다(호출하는 쪽이 변수에 담는다) ／ [JA] secret_value KEY — 画面に出さず値だけを返す(呼び出し側が変数に入れる)
+secret_value() {   # secret_value KEY — 画面に出さず値だけを返す(呼ぶ側が変数に入れる)
     kubectl -n "$NS" get secret "$SECRET" -o "jsonpath={.data.$1}" 2>/dev/null | base64 -d 2>/dev/null || true
 }
 
-kids_of() {        # kids_of "kid=비밀,kid2=비밀2" → 이름만 ／ [JA] kids_of "kid=秘密,kid2=秘密2" → 名前だけ
+kids_of() {        # kids_of "kid=秘密,kid2=秘密2" → 名前だけ
     printf '%s' "$1" | tr ',' '\n' | sed -n 's/^[[:space:]]*\([^=[:space:]]*\)=.*/\1/p'
 }
 
-patch_secret() {   # patch_secret KEY VALUE — 값은 stdin 으로만 ／ [JA] patch_secret KEY VALUE — 値は stdin でのみ
+patch_secret() {   # patch_secret KEY VALUE — 値は stdin でだけ
     local b64; b64="$(printf '%s' "$2" | base64 | tr -d '\n')"
     printf '{"data":{"%s":"%s"}}' "$1" "$b64" \
         | kubectl -n "$NS" patch secret "$SECRET" --type merge --patch-file /dev/stdin >/dev/null
 }
 
-sync_file() {      # sync_file KEY VALUE — 로컬 20-secret.yaml 도 같은 값으로(없으면 건너뛴다) ／ [JA] sync_file KEY VALUE — ローカルの 20-secret.yaml も同じ値に(なければ飛ばす)
+sync_file() {      # sync_file KEY VALUE — ローカルの 20-secret.yaml も同じ値に(なければ飛ばす)
     [ -f "$SECRET_FILE" ] || { echo "  · $SECRET_FILE 이 없다 — 클러스터만 바꿨다"; return 0; }
     command -v python3 >/dev/null || { echo "  ⚠️ python3 가 없어 $SECRET_FILE 은 손으로 맞춰야 한다($1)"; return 0; }
     K="$1" V="$2" F="$SECRET_FILE" python3 - <<'EOF'
@@ -98,13 +95,13 @@ restart_all() {
     done
 }
 
-secret_changed_at() {   # Secret 이 마지막으로 바뀐 시각(epoch) ／ [JA] Secret が最後に変わった時刻(epoch)
+secret_changed_at() {   # Secret が最後に変わった時刻(epoch)
     local t
     t="$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{range .metadata.managedFields[*]}{.time}{"\n"}{end}' | sort | tail -1)"
     [ -n "$t" ] && date -d "$t" +%s 2>/dev/null || echo 0
 }
 
-all_pods_newer_than() {  # 세 서비스의 모든 파드가 그 시각 뒤에 떴나(= 지금 Secret 을 읽었나) ／ [JA] 三つのサービスのすべての Pod がその時刻より後に起動したか(= 今の Secret を読んだか)
+all_pods_newer_than() {  # 3 サービスのすべての Pod がその時刻より後に起動したか(= 今の Secret を読んだか)
     local since="$1" d started bad=""
     for d in $DEPLOYS; do
         local sel; sel="$(kubectl -n "$NS" get deploy "$d" -o jsonpath='{.spec.selector.matchLabels.app}')"

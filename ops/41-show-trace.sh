@@ -1,27 +1,19 @@
 #!/usr/bin/env bash
-# 운영 액션 ㊶ — 추적 하나를 터미널에 나무로 그린다 (docs/63 §3)
+# 運用アクション ㊶ — トレース 1 つをターミナルに木として描く (docs/63 §3)
 #
-# 브라우저 없이 "주문 한 건이 서비스 · Kafka 를 어떻게 건넜나" 를 본다. ruke79/kafka 의 test/show-trace.sh 를
-# 이 저장소에 옮겼다 — 거기서는 재시도 사다리(5s · 30s 대기)가 스팬 사이 빈틈으로 보였고, 여기서는 아웃박스
-# 릴레이의 지연과 사가의 왕복(order → pay → order → delivery)이 그렇게 보인다.
+# ブラウザなしで「注文 1 件がサービス · Kafka をどう渡ったか」を見る。ruke79/kafka の test/show-trace.sh を
+# このリポジトリに移した — あちらではリトライの梯子(5s · 30s 待ち)がスパン間の隙間として見え、こちらではアウトボックス
+# リレーの遅延とサーガの往復(order → pay → order → delivery)がそう見える。
 #
-# 사용:
-#   ./ops/41-show-trace.sh                     # gateway-server 의 가장 최근 추적
-#   ./ops/41-show-trace.sh --longest           # 스팬이 가장 많은 것 — 대개 주문 · 결제 사가
-#   ./ops/41-show-trace.sh --errors            # 오류가 난 추적 중 가장 최근 것
-#   ./ops/41-show-trace.sh 4bf92f3577b34da6a3ce929d0e0e4736   # 로그 줄의 traceId 로 바로
+# 使い方:
+#   ./ops/41-show-trace.sh                     # gateway-server の最新のトレース
+#   ./ops/41-show-trace.sh --longest           # スパンが最も多いもの — 大抵は注文 · 決済サーガ
+#   ./ops/41-show-trace.sh --errors            # エラーが出たトレースのうち最新のもの
+#   ./ops/41-show-trace.sh 4bf92f3577b34da6a3ce929d0e0e4736   # ログ行の traceId で直接
 #   SERVICE=order-service LOOKBACK=6h ./ops/41-show-trace.sh --longest
 #
-# 서버에서는 Jaeger 가 루프백(127.0.0.1:16686)에만 열려 있으므로 그 서버에서 돌린다. 내 PC 에서 보려면
-#   ssh -L 16686:localhost:16686 <서버>   를 열어 두고 여기서 돌린다.
-# [JA] 運用アクション ㊶ — トレース一つをターミナルに木として描く(docs/63 §3)
-#      ブラウザなしで「注文 1 件がサービス・Kafka をどう渡ったか」を見る。ruke79/kafka の test/show-trace.sh を
-#      このリポジトリに移した — そこではリトライの階段(5s・30s 待ち)がスパン間の隙間として見え、ここではアウトボックス
-#      リレーの遅延とサーガの往復(order → pay → order → delivery)がそう見える。
-#      使い方は上記(既定は gateway-server の最新トレース、--longest はスパンが最も多いもの — 大抵は注文・決済サーガ、--errors はエラーが出たトレースの最新、
-#      traceId 直接指定はログ行の traceId でそのまま、SERVICE・LOOKBACK で対象と期間を変える)。
-#      サーバでは Jaeger がループバック(127.0.0.1:16686)にしか開いていないのでそのサーバで回す。自分の PC で見るなら
-#      ssh -L 16686:localhost:16686 <サーバ> を開いておいてここで回す。
+# サーバーでは Jaeger がループバック(127.0.0.1:16686)にだけ開いているので、そのサーバーで動かす。自分の PC で見るには
+#   ssh -L 16686:localhost:16686 <サーバー>   を開いておいてここで動かす。
 set -euo pipefail
 
 JAEGER="${JAEGER:-http://localhost:16686}"
@@ -35,8 +27,7 @@ case "${1:-}" in
     -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     "")        ;;
     *)
-        # 로그의 traceId(32자리 16진수. 옛 Brave 로그는 16자리)
-        # [JA] ログの traceId(32 桁の 16 進数。旧 Brave のログは 16 桁)
+        # ログの traceId(32 桁の 16 進数。旧 Brave のログは 16 桁)
         if [[ "$1" =~ ^[0-9a-f]{16,32}$ ]]; then TRACE_ID="$1"; else echo "알 수 없는 인자: $1 (--help)"; exit 2; fi ;;
 esac
 
@@ -93,9 +84,8 @@ def show(span, depth=0):
     err = tag(span, "error") in (True, "true") or tag(span, "otel.status_code") == "ERROR"
     mark = "✗" if err else " "
     name = ("  " * depth + span["operationName"])[:52]
-    # 시작 시각의 차이가 핵심이다: 부모가 끝난 뒤 한참 뒤에 시작한 자식은 아웃박스 릴레이 · Kafka 를 건넌 것이고,
-    # 그 빈틈이 "그동안 아무 일도 안 했다" 이다.
-    # [JA] 開始時刻の差が肝心だ: 親が終わってだいぶ後に始まった子はアウトボックスリレー・Kafka を渡ったもので、その隙間が「その間何もしなかった」だ。
+    # 開始時刻の差が肝心だ: 親が終わってだいぶ後に始まった子はアウトボックスリレー · Kafka を渡ったもので、
+    # その隙間が「その間何もしなかった」である。
     print("%s %-16s %-52s +%8.0fms %9.1fms" % (mark, names[span["processID"]][:16], name, at, took))
     for child in sorted(children.get(span["spanID"], []), key=lambda s: s["startTime"]):
         show(child, depth + 1)

@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""표준 라이브러리만으로 읽는 작은 Parquet 리더 — Amazon ESCI(pyarrow 가 쓴 파일)를 읽으려고.
+"""標準ライブラリだけで読む小さな Parquet リーダー — Amazon ESCI(pyarrow が書いたファイル)を読むため。
 
-pip · venv 가 없는 작업 PC 에서도 돌게, 필요한 만큼만 구현했다:
-  - 꼬리말: Thrift compact 프로토콜
-  - 압축: UNCOMPRESSED · SNAPPY(순수 파이썬) · GZIP
-  - 페이지: 사전 페이지 · 데이터 페이지 v1 (v2 는 거절)
-  - 인코딩: PLAIN · PLAIN_DICTIONARY · RLE_DICTIONARY, 정의 수준은 RLE/비트 묶음
-  - 형: BOOLEAN · INT32 · INT64 · DOUBLE · BYTE_ARRAY(UTF-8 문자열로)
-  - 중첩(반복) 열은 지원하지 않는다 — 평평한 표만
-[JA] 標準ライブラリだけで読む小さな Parquet リーダー — ESCI の平らな表(文字列 · 整数)に必要な分だけ。
+pip · venv のない作業 PC でも動くよう、必要な分だけ実装した:
+  - フッター: Thrift compact プロトコル
+  - 圧縮: UNCOMPRESSED · SNAPPY(純粋 Python) · GZIP
+  - ページ: 辞書ページ · データページ v1(v2 は拒否)
+  - エンコーディング: PLAIN · PLAIN_DICTIONARY · RLE_DICTIONARY、定義レベルは RLE/ビットパッキング
+  - 型: BOOLEAN · INT32 · INT64 · DOUBLE · BYTE_ARRAY(UTF-8 文字列として)
+  - ネスト(繰り返し)列はサポートしない — 平らな表だけ
 
-사용: for row in read_rows(path, ["query", "product_id"]): ...
+使い方: for row in read_rows(path, ["query", "product_id"]): ...
 """
 import struct
 import zlib
@@ -65,8 +64,7 @@ class _Thrift:
             size, et = h >> 4, h & 0x0F
             if size == 15:
                 size = self.varint()
-            if et in (1, 2):   # 목록 안의 bool 은 한 바이트씩
-            # [JA] リスト内の bool は 1 バイトずつ
+            if et in (1, 2):   # リスト内の bool は 1 バイトずつ
                 return [self.byte() == 1 for _ in range(size)]
             return [self.value(et) for _ in range(size)]
         if t == 11:
@@ -92,8 +90,7 @@ class _Thrift:
             last = fid
 
 
-# ── Snappy(원시 블록) ────────────────────────────────────────────────────────
-# [JA] ── Snappy(生ブロック)
+# ── Snappy(生ブロック) ────────────────────────────────────────────────────────
 
 
 def snappy_decompress(src):
@@ -138,8 +135,7 @@ def snappy_decompress(src):
         start = len(out) - off
         if off >= ln:
             out += out[start:start + ln]
-        else:   # 겹치는 복사 — 무늬를 되풀이
-        # [JA] 重なるコピー — 模様を繰り返す
+        else:   # 重なるコピー — パターンを繰り返す
             pat = out[start:]
             while ln > 0:
                 take = pat[:ln]
@@ -161,8 +157,7 @@ def _decompress(codec, data, size):
     raise ValueError(f"압축 {codec} 은 지원하지 않는다(UNCOMPRESSED · SNAPPY · GZIP 만)")
 
 
-# ── RLE / 비트 묶음 혼합 ─────────────────────────────────────────────────────
-# [JA] ── RLE / ビットパック混合
+# ── RLE / ビットパッキング混合 ─────────────────────────────────────────────────────
 
 
 def _hybrid(buf, pos, end, bit_width, count):
@@ -214,8 +209,7 @@ def _plain(ptype, buf, pos, count):
     return out
 
 
-# ── 파일 ─────────────────────────────────────────────────────────────────────
-# [JA] ── ファイル
+# ── ファイル ─────────────────────────────────────────────────────────────────────
 
 
 def _footer(f):
@@ -228,13 +222,12 @@ def _footer(f):
 
 
 def schema(path):
-    """평평한 열 이름 → (물리 형, optional 인가)."""
+    """平らな列名 → (物理型, optional か)。"""
     with open(path, "rb") as f:
         meta = _footer(f)
     cols = {}
     for el in meta[2][1:]:
-        if 5 in el and el[5]:   # 자식이 있는 그룹 — 평평한 표가 아니다
-        # [JA] 子を持つグループ — 平らな表ではない
+        if 5 in el and el[5]:   # 子を持つグループ — 平らな表ではない
             raise ValueError("중첩 열은 지원하지 않는다")
         cols[el[4].decode()] = (el.get(1), el.get(3, 0) == 1)
     return cols
@@ -255,8 +248,7 @@ def _column(f, chunk, ptype, optional):
         ph = t.struct()
         p = t.p
         csize, usize = ph[3], ph[2]
-        if p + csize > len(raw):   # 머리말을 읽고 나니 모자라다 — 더 읽는다
-        # [JA] ヘッダーを読んだら足りない — さらに読む
+        if p + csize > len(raw):   # ヘッダーを読んだら足りない — もっと読む
             f.seek(pos + p)
             raw = raw[:p] + f.read(csize + 1024)
         page = _decompress(codec, raw[p:p + csize], usize)
@@ -291,7 +283,7 @@ def _column(f, chunk, ptype, optional):
 
 
 def read_rows(path, columns):
-    """행 그룹마다 고른 열을 읽어 dict 를 하나씩 낸다."""
+    """行グループごとに選んだ列を読み、dict を一つずつ返す。"""
     cols = schema(path)
     for c in columns:
         if c not in cols:

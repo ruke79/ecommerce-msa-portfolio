@@ -1,51 +1,38 @@
 #!/usr/bin/env bash
-# 운영 액션 ㊽ — 운영 데모 · 부하 테스트용 사용자 대량 생성 · 확인 · 삭제 (docs/79)
-# [JA] 運用アクション ㊽ — 運用デモ・負荷テスト用ユーザーの大量生成・確認・削除(docs/79)
+# 運用アクション ㊽ — 本番デモ · 負荷テスト用ユーザーの大量生成 · 確認 · 削除(docs/79)
 #
-# ops/tools/generate-demo-users.py 가 낸 SQL 을 PostgreSQL 파드의 psql 로 흘려 넣는다. 만든 계정은 **실제로 로그인된다**
-# (enabled · BCrypt $2a$10$ · ROLE_USER). 사람마다 user-created 아웃박스 행을 같은 트랜잭션에 써서, 웰컴 쿠폰 · 채팅 회원
-# 복제본이 정상 가입과 같은 길로 생긴다(docs/47 · docs/48).
+# ops/tools/generate-demo-users.py が出した SQL を PostgreSQL Pod の psql へ流し込む。作ったアカウントは**実際にログインできる**
+# (enabled · BCrypt $2a$10$ · ROLE_USER)。一人ごとに user-created のアウトボックス行を同じトランザクションに書くので、ウェルカムクーポン · チャット会員の
+# 複製が通常の登録と同じ経路でできる(docs/47 · docs/48)。
 #
-# ── 사용 ────────────────────────────────────────────────────────────────
+# ── 使い方 ────────────────────────────────────────────────────────────────
 #
-#   ./ops/48-bulk-users.sh estimate                 # 행 수 · 용량 · 이벤트가 다 나가기까지 (기본 10만 명)
-#   ./ops/48-bulk-users.sh load                     # 확인 → 비밀번호 준비 → 묶음별 적재(다시 실행하면 이어서) → 결과
-#   ./ops/48-bulk-users.sh status                   # 데모 사용자 · 배송지 · 이벤트(STARTED/COMPLETED/FAILED) · 쿠폰 · 채팅 복제본
-#   ./ops/48-bulk-users.sh retry-failed             # 발행 실패(FAILED)로 멈춘 데모 user-created 를 다시 STARTED 로
-#   GATEWAY=https://<게이트웨이> ./ops/48-bulk-users.sh login-check   # 표본 몇 명이 실제로 로그인되는지(초당 1회 — 로그인 제한)
-#     GATEWAY 는 $GATEWAY/user-service/api/auth/public/signin 이 게이트웨이에 닿는 주소(docs/79 §0):
-#       운영(권장)  GATEWAY=https://www.ysyproject.com — 터널이 /user-service/… 를 게이트웨이로, 인증서 정상(403 이면 Cloudflare 봇 차단 → 아래)
-#       운영 노드   kubectl -n ecommerce port-forward svc/gateway-server 8000:8000 뒤 GATEWAY=https://localhost:8000 INSECURE=1
-#                   (게이트웨이는 ClusterIP · 8000 · 내부 CA 인증서 — 이름이 localhost 와 맞지 않는다)
-#       실습        그 클러스터의 게이트웨이 인그레스 주소(자체 서명이면 INSECURE=1)
-#     [JA] ops/tools/generate-demo-users.py が出した SQL を PostgreSQL Pod の psql へ流し込む。作ったアカウントは実際にログインできる
-#          (enabled・BCrypt 2a/10・ROLE_USER)。一人ごとに user-created のアウトボックス行を同じトランザクションに書くので、ウェルカムクーポン・
-#          チャットの会員複製が通常の登録と同じ経路でできる(docs/47・docs/48)。
-#          使い方: estimate = 行数・容量・イベントがすべて出るまで(既定 10 万人)、load = 確認 → パスワード準備 → 束ごとの投入(再実行すると続きから)
-#          → 結果、status = デモユーザー・配送先・イベント(STARTED/COMPLETED/FAILED)・クーポン・チャット複製、retry-failed = 発行失敗(FAILED)で
-#          止まったデモの user-created を再び STARTED に、login-check = 標本の数人が実際にログインできるか(毎秒 1 回 — ログイン制限)、
-#          purge = デモユーザー・その痕跡・クーポン・チャット複製だけを消す。
-#          GATEWAY は /user-service/api/auth/public/signin がゲートウェイに届くアドレス(docs/79 §0):
-#            本番(推奨) — 公開アドレス。トンネルが /user-service/… をゲートウェイへ送り、証明書も正常(403 なら Cloudflare のボット遮断 → 下記)
-#            本番ノード — gateway-server を 8000 へ port-forward した後 localhost:8000 + INSECURE=1
-#                         (ゲートウェイは ClusterIP・8000・内部 CA 証明書 — 名前が localhost と合わない)
-#            実習 — そのクラスターのゲートウェイ Ingress のアドレス(自己署名なら INSECURE=1)
-#   ./ops/48-bulk-users.sh purge                    # 데모 사용자 · 그 흔적 · 쿠폰 · 채팅 복제본만 지운다
+# 行数 · 容量 · イベントがすべて出るまで(既定 10 万人)
+# 確認 → パスワード準備 → バッチごとの投入(再実行すると続きから) → 結果
+# デモユーザー · 配送先 · イベント(STARTED/COMPLETED/FAILED) · クーポン · チャット複製
+# 発行失敗(FAILED)で止まったデモの user-created を再び STARTED に
+#   GATEWAY=https://<ゲートウェイ> ./ops/48-bulk-users.sh login-check   # 標本の数人が実際にログインできるか(毎秒 1 回 — ログイン制限)
+#     GATEWAY は $GATEWAY/user-service/api/auth/public/signin がゲートウェイに届くアドレス(docs/79 §0):
+#       本番(推奨)  GATEWAY=https://www.ysyproject.com — トンネルが /user-service/… をゲートウェイへ、証明書は正常(403 なら Cloudflare のボット遮断 → 下)
+#       本番ノード   kubectl -n ecommerce port-forward svc/gateway-server 8000:8000 の後 GATEWAY=https://localhost:8000 INSECURE=1
+#                   (ゲートウェイは ClusterIP · 8000 · 内部 CA 証明書 — 名前が localhost と合わない)
+#       実習        そのクラスターのゲートウェイ Ingress のアドレス(自己署名なら INSECURE=1)
+# デモユーザー · その痕跡 · クーポン · チャット複製だけを消す
 #
-#   USERS=500000 ./ops/48-bulk-users.sh load        # 개수 바꾸기(purge · status 도 같은 값으로)
+# 人数を変える(purge · status も同じ値で)
 #
-# 환경 변수(기본값):
+# 環境変数(既定値):
 #   USERS=100000  ID_OFFSET=7000000000  CHUNK=5000
 #   PG_NS=postgres PG_DEPLOY=postgres PG_USER=product USER_DB=userdb COUPON_DB=coupondb CHAT_DB=chatdb
-#   PASSWORD_FILE=~/.ecommerce-msa/demo-users.password   # 데모 비밀번호(0600, 저장소 밖). 없으면 무작위로 만든다
-#   DEMO_PASSWORD=…        # 직접 정하려면(파일 대신). 화면에는 길이만 나온다
-#   NO_ADDRESSES=1  NO_EVENTS=1   # 배송지 · user-created 를 빼기(이벤트를 빼면 쿠폰 · 채팅 복제본이 없다 — docs/47)
-#   SAMPLE=5  INSECURE=0          # login-check 표본 수 · 인증서 검사 끄기(실습 클러스터의 자체 서명 · 운영 노드의 localhost port-forward 만 — 공개 주소에는 쓰지 않는다)
-#   FORCE=1   백업 시간대(03:00~05:00 UTC) 경고를 무시     YES=1   확인을 묻지 않음
+#   PASSWORD_FILE=~/.ecommerce-msa/demo-users.password   # デモのパスワード(0600、リポジトリ外)。なければランダムに作る
+#   DEMO_PASSWORD=…        # 自分で決めるなら(ファイルの代わりに)。画面には長さだけが出る
+#   NO_ADDRESSES=1  NO_EVENTS=1   # 配送先 · user-created を抜く(イベントを抜くとクーポン · チャット複製がない — docs/47)
+#   SAMPLE=5  INSECURE=0          # login-check の標本数 · 証明書検査を切る(実習クラスターの自己署名 · 本番ノードの localhost port-forward だけ — 公開アドレスには使わない)
+#   FORCE=1   バックアップ時間帯(03:00~05:00 UTC)の警告を無視     YES=1   確認を尋ねない
 #
-# 🔒 데모 계정은 모두 같은 비밀번호다. 공개 사이트(운영)에 만들면 그 비밀번호 하나로 수만 계정에 들어갈 수 있다 — 운영
-#    클러스터에서는 데모가 끝나는 대로 purge 한다. 비밀번호는 화면 · 명령줄 · 셸 기록에 남기지 않는다(파일 0600 · stdin).
-#    이메일은 demo<번호>@demo.invalid — 메일이 어디에도 가지 않는다(RFC 2606).
+# 🔒 デモアカウントはすべて同じパスワードだ。公開サイト(本番)に作るとそのパスワード一つで数万アカウントに入れる — 本番
+#    クラスターではデモが終わり次第 purge する。パスワードは画面 · コマンドライン · シェル履歴に残さない(ファイル 0600 · stdin)。
+#    メールは demo<番号>@demo.invalid — メールはどこにも届かない(RFC 2606)。
 set -euo pipefail
 
 USERS="${USERS:-100000}"
@@ -76,14 +63,13 @@ gen() {
     python3 -I "$GEN" --users "$USERS" --id-offset "$ID_OFFSET" --chunk "$CHUNK" ${extra[@]+"${extra[@]}"} "$@"
 }
 
-# psql 을 PostgreSQL 파드 안에서 — SQL 은 stdin 으로(ops/42 · ops/47 과 같다). DB 비밀번호가 필요 없다.
-# [JA] psql を PostgreSQL Pod 内で — SQL は stdin で(ops/42・ops/47 と同じ)。DB パスワードは不要だ。
-psql_db() {   # psql_db <db> [psql 인자…] ／ [JA] psql_db <db> [psql 引数…]
+# psql を PostgreSQL Pod 内で — SQL は stdin で(ops/42 · ops/47 と同じ)。DB パスワードは不要だ。
+psql_db() {   # psql_db <db> [psql 引数…]
     local db="$1"; shift
     kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -- psql -X -q -U "$PG_USER" -d "$db" -v ON_ERROR_STOP=1 "$@"
 }
 
-confirm() {   # confirm <질문> ／ [JA] confirm <質問>
+confirm() {   # confirm <質問>
     [ "${YES:-0}" = "1" ] && return 0
     printf '  %s [y/N] ' "$1" >&2
     local a; read -r a
@@ -98,14 +84,10 @@ check_window() {
     fi
 }
 
-# 앱과 같은 BCrypt(강도 10, 접두사 없음)로 — ops/30 과 같은 방법. 평문은 stdin 으로만 지나간다.
-# spring-security-crypto 의 **클래스** jar — Gradle 캐시에는 IDE 가 받은 -sources · -javadoc jar 도 같은 이름 앞부분으로 있다.
-# 🐛 예전: find | head -1 이 그것을 집으면 클래스가 없어 "package org.springframework.security.crypto.bcrypt does not exist" 로
-#    해시를 만들지 못했다(2026-10-17, IDE 가 있는 기계). 판이 여럿이면 가장 새것, BCrypt.class 가 든 것만.
-# [JA] アプリと同じ BCrypt(強度 10、接頭辞なし)で — ops/30 と同じ方法。平文は stdin だけを通る。
-#      spring-security-crypto のクラス jar — Gradle キャッシュには IDE が落とした -sources・-javadoc の jar も同じ名前の前半で存在する。
-#      🐛 以前: find | head -1 がそれを拾うとクラスがなく "package org.springframework.security.crypto.bcrypt does not exist" で
-#      ハッシュを作れなかった(2026-10-17、IDE のある機械)。版が複数あれば最新、BCrypt.class を含むものだけ。
+# アプリと同じ BCrypt(強度 10、接頭辞なし)で — ops/30 と同じ方法。平文は stdin だけを通る。
+# spring-security-crypto の**クラス** jar — Gradle キャッシュには IDE が取得した -sources・-javadoc jar も同じ名前の前半で存在する。
+# 🐛 以前: find | head -1 がそれを拾うとクラスがなく "package org.springframework.security.crypto.bcrypt does not exist" で
+#    ハッシュを作れなかった(2026-10-17、IDE のあるマシン)。版が複数あれば最も新しいもの、BCrypt.class を含むものだけ。
 crypto_jar() {
     local j
     find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches" -name 'spring-security-crypto-*.jar' \
@@ -145,8 +127,7 @@ JAVA
     return $rc
 }
 
-# 데모 비밀번호 — DEMO_PASSWORD 가 있으면 그것, 없으면 파일, 파일도 없으면 무작위로 만들어 파일에 둔다(저장소 밖, 0600).
-# [JA] デモパスワード — DEMO_PASSWORD があればそれ、なければファイル、ファイルもなければランダムに作ってファイルに置く(リポジトリ外、0600)。
+# デモパスワード — DEMO_PASSWORD があればそれ、なければファイル、ファイルもなければランダムに作ってファイルに置く(リポジトリ外、0600)。
 demo_password() {
     if [ -n "${DEMO_PASSWORD:-}" ]; then
         printf '%s' "$DEMO_PASSWORD"
@@ -196,8 +177,7 @@ cmd_load() {
     info "비밀번호 해시 준비(BCrypt 10) — 평문은 어디에도 넘기지 않았다"
 
     local chunks=$(( (USERS + CHUNK - 1) / CHUNK ))
-    # 이어서: 꽉 찬 묶음은 건너뛴다(묶음 SQL 자체도 ON CONFLICT DO NOTHING 이라 다시 넣어도 같다).
-    # [JA] 続きから: 満杯のバッチは飛ばす(バッチ SQL 自体も ON CONFLICT DO NOTHING なので再投入しても同じ)。
+    # 続きから: 満杯のバッチは飛ばす(バッチ SQL 自体も ON CONFLICT DO NOTHING なので再投入しても同じ)。
     local first=$(( have / CHUNK ))
     local i
     for i in $(seq "$first" $((chunks - 1))); do
@@ -233,8 +213,7 @@ SQL
 
 cmd_retry_failed() {
     need kubectl
-    # 폴러는 발행 실패를 FAILED 로 남기고 다시 집지 않는다(UserOutboxScheduler) — 데모 범위의 것만 되살린다.
-    # [JA] ポーラーは発行失敗を FAILED として残し再び拾わない(UserOutboxScheduler)— デモ範囲のものだけを復活させる。
+    # ポーラーは発行失敗を FAILED として残し再び拾わない(UserOutboxScheduler) — デモ範囲のものだけを復活させる。
     psql_db "$USER_DB" <<SQL
 UPDATE users.outbox_event SET outbox_status = 'STARTED'
  WHERE outbox_status = 'FAILED' AND event_type = 'user-created'
@@ -252,8 +231,7 @@ cmd_login_check() {
     for i in $(seq 1 "$SAMPLE"); do
         idx=$(( (RANDOM * 32768 + RANDOM) % USERS ))
         email=$(printf 'demo%07d@%s' "$idx" "$DOMAIN")
-        # 비밀번호는 본문(stdin)으로만 — 명령줄에 올리지 않는다. 응답 본문 · 헤더(ACCESS)는 버린다.
-        # [JA] パスワードは本文(stdin)でのみ — コマンドラインに載せない。応答本文・ヘッダ(ACCESS)は捨てる。
+        # パスワードは本文(stdin)でのみ — コマンドラインに載せない。応答本文 · ヘッダ(ACCESS)は捨てる。
         code=$(printf '%s\n%s\n' "$email" "$pw" \
             | python3 -I -c 'import json,sys; e,p=sys.stdin.read().split("\n")[:2]; print(json.dumps({"email":e,"password":p}))' \
             | curl -sS ${tls[@]+"${tls[@]}"} -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \

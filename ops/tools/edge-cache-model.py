@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
-"""앞단(Cloudflare) 캐시 적중률 모델 — 도착률 R 에서 원본에 남는 요청/초를 계산한다(docs/91 §2-9-1).
+"""前段(Cloudflare)キャッシュのヒット率モデル — 到着率 R でオリジンに残るリクエスト/秒を計算する(docs/91 §2-9-1)。
 
-[JA] 前段キャッシュのヒット率モデル — 到着率 R でオリジンに残るリクエスト/秒を計算する。
 
-모델: 주소 하나가 데이터센터 하나에 초당 λ 로 오면(포아송), 빗나간 요청이 TTL 초 동안 사본을 둔다 — 그 사이 오는 λ·TTL 개가
-맞는다. 그래서 그 주소의 적중률 = λT / (1 + λT). 종류(edge-plan.js CLASSES)마다 주소 수와 분포가 다르다:
-  single(홈 · 배너 · 카테고리 목록) — 주소 1, per_category(검색 1 · 2쪽) — 카테고리 수만큼 고르게,
-  deep(검색 3 ~ D쪽) — 카테고리 × (D − 2) 에 고르게,
-  zipf(인기 상품) — 상위 K 개에 Zipf(s), uniform(긴 꼬리 상세) — 상품 N 개에 고르게.
-데이터센터 P 곳에 고르게 나뉘면 λ 도 P 로 나뉜다. stale-while-revalidate 는 넣지 않는다(보수적으로).
+モデル: アドレス一つがデータセンター一つに毎秒 λ で来ると(ポアソン)、外れた要求が TTL 秒のあいだコピーを置く — その間に来る λ·TTL 個が
+当たる。だからそのアドレスのヒット率 = λT / (1 + λT)。種類(edge-plan.js CLASSES)ごとにアドレス数と分布が違う:
+    single(ホーム · バナー · カテゴリー一覧) — アドレス 1、per_category(検索 1 · 2 ページ) — カテゴリー数だけ均等に、
+    deep(検索 3 ~ D ページ) — カテゴリー × (D − 2) に均等に、
+    zipf(人気商品) — 上位 K 個に Zipf(s)、uniform(ロングテールの詳細) — 商品 N 個に均等に。
+データセンター P か所に均等に分かれると λ も P で割られる。stale-while-revalidate は入れない(保守的に)。
 
-쓰임:
-  python3 ops/tools/edge-cache-model.py                                   # 기본 가정으로 5,000 요청/초
-  python3 ops/tools/edge-cache-model.py --measured edge-cache-summary.json # 잰 값과 모델을 견준 뒤 같은 우주로 5,000
+使い方:
+  python3 ops/tools/edge-cache-model.py                                   # 既定の仮定で 5,000 リクエスト/秒
+  python3 ops/tools/edge-cache-model.py --measured edge-cache-summary.json # 測った値とモデルを比べた後、同じ前提で 5,000
   python3 ops/tools/edge-cache-model.py --rate 5000 --pops 1,3,6 --zipf 0.8,1.2 --products 2000000 --uncacheable 0.1
 """
 import argparse
 import json
 import sys
 
-# edge-plan.js DEFAULT_MIX 와 같은 글자 — 가드 EdgeCacheToolTest
-# [JA] edge-plan.js DEFAULT_MIX と同じ文字 — ガード EdgeCacheToolTest
+# edge-plan.js DEFAULT_MIX と同じ文字 — ガード EdgeCacheToolTest
 DEFAULT_MIX = 'home:20,banners:10,categories:5,search:15,search2:10,search_deep:10,product_hot:20,product_tail:10'
 CLASSES = {
     'home': 'single', 'banners': 'single', 'categories': 'single',
@@ -59,7 +57,7 @@ def zipf_probs(k, s):
 
 
 def class_hit(kind, class_rate, ttl, pops, categories, hot, zipf, products, deep_pages=50):
-    """종류 하나의 적중률(요청 가중) — class_rate 는 그 종류 전체의 요청/초."""
+    """種類一つのヒット率(要求で加重) — class_rate はその種類全体のリクエスト/秒。"""
     per_pop = class_rate / pops
     if kind == 'single':
         return hit(per_pop, ttl)
@@ -77,7 +75,7 @@ def class_hit(kind, class_rate, ttl, pops, categories, hot, zipf, products, deep
 
 
 def predict(rate, mix, ttl, pops, categories, hot, zipf, products, uncacheable, deep_pages=50):
-    """→ (전체 적중률, 원본 요청/초, 종류별 적중률). uncacheable 은 캐시 밖 요청(로그인 · 장바구니 · 주문 …)의 몫."""
+    """→ (全体のヒット率, オリジンのリクエスト/秒, 種類別のヒット率)。uncacheable はキャッシュ外の要求(ログイン · カート · 注文 …)の割合。"""
     cacheable = rate * (1.0 - uncacheable)
     by_class = {}
     served = 0.0
@@ -91,7 +89,7 @@ def predict(rate, mix, ttl, pops, categories, hot, zipf, products, uncacheable, 
 
 
 def compare_measured(summary):
-    """잰 값(한 데이터센터) vs 모델(P=1) — 종류 · 도착률마다. 차이가 크면 가정(분포 · TTL)을 고친다."""
+    """測った値(データセンター一つ) vs モデル(P=1) — 種類 · 到着率ごとに。差が大きければ仮定(分布 · TTL)を直す。"""
     mix = parse_mix(','.join(f'{k}:{v}' for k, v in summary['mix'].items()))
     rows = []
     for rate_text, classes in sorted(summary['counts'].items(), key=lambda kv: int(kv[0])):
@@ -135,8 +133,7 @@ def main(argv=None):
             print(f'{rate:>6}  {cls:<12} {n:>6} {got * 100:>8.1f}% {want * 100:>6.1f}%')
         print()
 
-    # 5,000 의 비중은 --mix 나 기본값 — 잰 회차의 비중은 쓰지 않는다(PRODUCTS 없이 재면 긴 꼬리가 0 이라 너무 좋게 나온다)
-    # [JA] 5,000 の比重は --mix か既定値 — 測った回の比重は使わない(PRODUCTS なしで測るとロングテールが 0 で良すぎる値になる)
+    # 5,000 の比重は --mix か既定値 — 測った回の比重は使わない(PRODUCTS なしで測るとロングテールが 0 で良すぎる値になる)
     mix = parse_mix(a.mix or DEFAULT_MIX)
     ttl = a.ttl if a.ttl is not None else (summary['ttlSeconds'] if summary else 30.0)
     categories = a.categories if a.categories is not None else (summary['categories'] if summary else 20)

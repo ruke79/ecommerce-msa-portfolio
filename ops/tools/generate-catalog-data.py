@@ -1,42 +1,42 @@
 #!/usr/bin/env python3
-"""부하 테스트용 카탈로그 데이터 생성기 — 수천만 개까지.
+"""負荷テスト用のカタログデータ生成器 — 数千万個まで。
 
-두 가지 분류(--taxonomy):
+二つの分類(--taxonomy):
 
-  dept (기본)  대형 쇼핑몰의 백화점식 분류를 본뜬 내장 분류 — 대분류 20개 · 소분류 약 120개.
-               이름 · 설명 · 옵션(의류 사이즈, 신발 치수, 저장 용량, 중량, 묶음 수, 책 형태 …) ·
-               가격대가 소분류마다 다르다. 시드와 이름이 같은 대분류(fashion · books · food ·
-               furniture · consumer electronics)는 그 id 를 그대로 쓰고, 소분류를 더한다.
-  seed         저장소의 시드 CSV(상품 250개)를 템플릿으로 증식 — 예전 동작.
+  dept (既定)  大型ショッピングモールの百貨店式分類を模した内蔵分類 — 大分類 20 個 · 小分類約 120 個。
+               名前 · 説明 · オプション(衣類のサイズ、靴のサイズ、保存容量、重量、まとめ数、本の形態 …) ·
+               価格帯が小分類ごとに異なる。シードと名前が同じ大分類(fashion · books · food ·
+               furniture · consumer electronics)はその id をそのまま使い、小分類を足す。
+  seed         リポジトリのシード CSV(商品 250 個)をテンプレートに増殖 — 以前の動作。
 
-왜 분류가 중요한가: 카테고리 목록 · 필터 · 정렬의 비용은 **한 카테고리에 몇 개가 몰리는가**에
-좌우된다. 시드 분류(소분류 15개)에 2천만 개를 넣으면 소분류 하나에 130만 개가 들어가 현실과
-다른 문제를 재게 된다. 소분류 120개면 소분류당 약 17만 개다.
+なぜ分類が重要か: カテゴリ一覧 · フィルター · ソートのコストは **一つのカテゴリに何個が集まるか** に
+左右される。シード分類(小分類 15 個)に 2,000 万個を入れると小分類一つに 130 万個が入り、現実と
+違う問題を測ることになる。小分類 120 個なら小分類あたり約 17 万個だ。
 
-참조 무결성을 지킨다:
-    category → subcategory → product → product_sku → product_size(sku_code 포함)
+参照整合性を守る:
+    category → subcategory → product → product_sku → product_size(sku_code を含む)
                                     └→ product_subcategory
-    product_sku.color_id → product_color(시드 색상을 공유한다)
+    product_sku.color_id → product_color(シードの色を共有する)
 
-사용:
-    # 용량 · 행 수만 미리 본다(아무것도 쓰지 않는다)
+使い方:
+    # 容量 · 行数だけを先に見る(何も書かない)
     ./ops/tools/generate-catalog-data.py --products 20000000 --estimate
 
-    # PostgreSQL 로 직접 적재 — 대량은 이쪽만 현실적이다
+    # PostgreSQL に直接投入 — 大量ならこちらだけが現実的だ
     ./ops/tools/generate-catalog-data.py --products 20000000 \\
         --copy "postgresql://product:pw@localhost:5435/productdb?sslmode=require" --yes
 
-    # 중간에 끊겼으면 같은 명령에 --resume — 이미 들어간 묶음 다음부터 잇는다
-    # 부하 테스트가 끝나면 지운다(--id-offset 범위의 상품 · SKU · 사이즈 · 연결만)
+    # 途中で途切れたら同じコマンドに --resume — すでに入ったバッチの次から続ける
+    # 負荷テストが終わったら消す(--id-offset 範囲の商品 · SKU · サイズ · 連結だけ)
     ./ops/tools/generate-catalog-data.py --products 20000000 --copy "…" --purge --yes
 
-    # 배치 잡으로 적재 경로까지 검증하려면 CSV(소량만 — 배치 잡은 이미지를 SKU 마다 올린다)
+    # バッチジョブで投入経路まで検証するなら CSV(少量だけ — バッチジョブは画像を SKU ごとにアップロードする)
     ./ops/tools/generate-catalog-data.py --products 5000 --out /tmp/bigcsv
 
-메모리: 묶음(--chunk, 기본 2만 상품) 단위로 만들고 바로 COPY · 커밋한다. 상품 수와 상관없이
-메모리는 묶음 하나만큼만 쓴다(예전에는 전부 메모리에 올려 수백만 개에서 멈췄다).
+メモリ: バッチ(--chunk、既定 2 万商品)単位で作ってすぐ COPY · コミットする。商品数と関係なく
+メモリはバッチ一つ分だけを使う(以前はすべてメモリに載せて数百万個で止まった)。
 
-⚠️ 운영 DB 에 넣기 전에 --estimate 로 디스크를 확인할 것. 백만 개 이상은 --yes 없이는 시작하지 않는다.
+⚠️ 本番 DB に入れる前に --estimate でディスクを確認すること。100 万個以上は --yes なしでは始めない。
 """
 from __future__ import annotations
 
@@ -54,18 +54,13 @@ REPO = Path(__file__).resolve().parents[2]
 SEED = REPO / "catalog-service/src/main/resources/csv"
 IMAGES = REPO / "catalog-service/src/main/resources/images"
 
-# ── 내장 분류 ────────────────────────────────────────────────────────────────
+# ── 内蔵分類 ────────────────────────────────────────────────────────────────
 #
-# (대분류, 이미지 풀, 비중, 형용사, [(소분류, 옵션 종류, (최저가, 최고가), 명사 …)])
+# (大分類, 画像プール, 比重, 形容詞, [(小分類, オプション種類, (最低価格, 最高価格), 名詞 …)])
 #
-# 이미지 풀은 저장소에 있는 상품 이미지 폴더 이름이다(images/<풀>/). 새 대분류에 맞는 사진은
-# 없으므로 가장 가까운 풀을 빌려 쓴다 — 부하 테스트용 데이터라 "그려지는가" 만 맞으면 된다.
-# 비중은 대형 쇼핑몰의 상품 수 분포를 거칠게 따른다(책 · 의류 · 생활용품이 많고 악기 · 자동차가 적다).
-# [JA] ── 組み込みの分類 ──
-#      (大分類, 画像プール, 比重, 形容詞, [(小分類, オプション種別, (最低価格, 最高価格), 名詞 …)])
-#      画像プールはリポジトリにある商品画像フォルダの名前だ(images/<プール>/)。新しい大分類に合う写真は
-#      ないので最も近いプールを借りて使う — 負荷テスト用データなので「描画されるか」だけ合っていればよい。
-#      比重は大手ショッピングモールの商品数分布に大まかに従う(本 · 衣類 · 生活用品が多く楽器 · 自動車が少ない)。
+# 画像プールはリポジトリにある商品画像フォルダーの名前だ(images/<プール>/)。新しい大分類に合う写真は
+# ないので最も近いプールを借りて使う — 負荷テスト用データなので「描画されるか」だけ合えばよい。
+# 比重は大型ショッピングモールの商品数の分布を大まかに真似る(本 · 衣類 · 生活用品が多く、楽器 · 自動車が少ない)。
 TAXONOMY = [
     ("fashion", "fashion", 13,
      ["Classic", "Slim-Fit", "Relaxed", "Lightweight", "Organic Cotton", "Everyday", "Vintage", "Stretch"],
@@ -208,8 +203,7 @@ TAXONOMY = [
       ("test & measurement", "single", (15, 900), ["Digital Multimeter", "Infrared Thermometer", "Laser Distance Meter"])]),
 ]
 
-# 옵션 종류 → (값 목록, 고르는 개수 범위, 연속 구간인가, SKU(색상) 개수 범위, 값마다 가격 배율)
-# [JA] オプション種別 → (値の一覧, 選ぶ個数の範囲, 連続区間か, SKU(色)の個数の範囲, 値ごとの価格倍率)
+# オプション種類 → (値のリスト, 選ぶ個数の範囲, 連続区間か, SKU(色)の個数の範囲, 値ごとの価格倍率)
 OPTIONS = {
     "apparel":   (["XS", "S", "M", "L", "XL", "XXL"], (3, 5), True, (2, 4), 0.0),
     "shoes":     (["230", "240", "250", "260", "270", "280", "290"], (4, 6), True, (1, 3), 0.0),
@@ -252,7 +246,7 @@ def slugify(text: str) -> str:
 
 
 def size_sku_code(style: str, size: str, pos: int) -> str:
-    """V17 의 product.assign_size_sku_codes() 와 같은 규칙 — DB 함수를 수천만 행에 돌리지 않으려고 여기서 만든다."""
+    """V17 の product.assign_size_sku_codes() と同じ規則 — DB 関数を数千万行に回さないためにここで作る。"""
     raw = size.strip()
     if raw == "":
         return style
@@ -261,7 +255,7 @@ def size_sku_code(style: str, size: str, pos: int) -> str:
 
 
 def sku_prefix(category_name: str) -> str:
-    """ProductService.skuPrefix 와 같은 규칙."""
+    """ProductService.skuPrefix と同じ規則。"""
     alnum = re.sub(r"[^A-Za-z0-9]", "", category_name or "").upper()
     return alnum[:3] if len(alnum) >= 3 else "PRD"
 
@@ -277,7 +271,7 @@ def read_csv(name: str) -> tuple[list[str], list[dict]]:
 
 
 def classpath_images() -> dict[str, list[str]]:
-    """배치 잡이 읽는 형식(images\\<풀>\\Image_N.jpg)의 상대 경로 — CSV 모드용."""
+    """バッチジョブが読む形式(images\\<プール>\\Image_N.jpg)の相対パス — CSV モード用。"""
     pools = {}
     if IMAGES.is_dir():
         for d in sorted(IMAGES.iterdir()):
@@ -287,11 +281,10 @@ def classpath_images() -> dict[str, list[str]]:
     return pools
 
 
-# ── 분류 준비 ────────────────────────────────────────────────────────────────
-# [JA] ── 分類の準備 ──
+# ── 分類の準備 ────────────────────────────────────────────────────────────────
 
 class Plan:
-    """적재할 카테고리 · 소분류 · 색상 · 이미지 풀. id 는 DB(또는 시드 CSV)의 같은 이름을 먼저 찾는다."""
+    """投入するカテゴリ · 小分類 · 色 · 画像プール。id は DB(またはシード CSV)の同じ名前を先に探す。"""
 
     def __init__(self, taxonomy: str):
         self.taxonomy = taxonomy
@@ -347,23 +340,19 @@ class Plan:
         return next((c["name"] for c in self.categories if c["id"] == cid), "")
 
 
-# ── 생성 ─────────────────────────────────────────────────────────────────────
-# [JA] ── 生成 ──
+# ── 生成 ─────────────────────────────────────────────────────────────────────
 
 def rand_date(rng: random.Random, span_days: int = 730) -> str:
-    # 날짜를 넓게 퍼뜨린다 — 한 날짜에 몰리면 "최신순" 정렬 · 파티션 프루닝 효과를 잴 수 없다(docs/09).
-    # [JA] 日付を広く散らす — 1 つの日付に集中すると「新着順」ソート · パーティションプルーニングの効果を測れない(docs/09)。
+    # 日付を広く散らす — 一つの日付に集まると「新着順」ソート · パーティションプルーニングの効果を測れない(docs/09)。
     return (date.today() - timedelta(days=rng.randrange(span_days))).isoformat()
 
 
 def popularity(rng: random.Random) -> int:
-    # 판매량은 긴 꼬리다 — 대부분 0~수십, 소수가 수만. 균등 분포면 "많이 팔린 순" 이 의미 없어진다.
-    # [JA] 販売数はロングテールだ — 大半は 0〜数十、少数が数万。一様分布だと「売れ筋順」が意味をなさなくなる。
+    # 販売数はロングテールだ — 大半は 0~数十、少数が数万。一様分布だと「売れた順」が意味をなさなくなる。
     return min(100_000, int(rng.paretovariate(1.25) * 4) - 4)
 
 
-# 긴 이름(--long-names)에 붙이는 말 — 이름 부분 일치(트라이그램 GIN) · 목록 응답의 크기가 실제 상점처럼 무거워진다(docs/83 §2.5)
-# [JA] 長い名前(--long-names)に付ける語 — 名前の部分一致(トライグラム GIN) · 一覧応答のサイズが実際の店のように重くなる(docs/83 §2.5)
+# 長い名前(--long-names)に付ける語 — 名前の部分一致(トライグラム GIN) · 一覧応答のサイズが実際の店のように重くなる(docs/83 §2.5)
 LONG_NAME_WORDS = ["Premium", "Edition", "Collection", "Series", "Limited", "Signature", "Professional", "Deluxe", "Essential",
                    "Heritage", "Urban", "Outdoor", "Performance", "Comfort", "Seasonal", "Exclusive", "Original", "Advanced"]
 
@@ -377,8 +366,7 @@ class Generator:
             for d in plan.depts:
                 self.weights.append(d["weight"])
         self.brands_cache: dict[int, list[str]] = {}
-        # 쏠림(--skew) — 상품의 그 비율을 한 대분류에. 0 이면 난수를 더 쓰지 않는다(예전 데이터와 같은 상품 — 이어 넣기가 맞는다).
-        # [JA] 偏り(--skew) — 商品のその割合を 1 つの大分類に。0 なら乱数を余分に使わない(以前のデータと同じ商品 — 追加投入が合う)。
+        # 偏り(--skew) — 商品のその割合を一つの大分類に。0 なら乱数をそれ以上使わない(以前のデータと同じ商品 — 続きの投入が合う)。
         self.skew = skew
         self.long_names = long_names
         self.skew_dept = None
@@ -395,15 +383,14 @@ class Generator:
                 self.skew_dept = max(plan.depts, key=lambda d: d["weight"])
 
     def brands_for(self, cid: int, rng: random.Random) -> list[str]:
-        # 대분류마다 브랜드 400개 — 브랜드 필터 · 집계의 카디널리티가 현실적이 된다.
-        # [JA] 大分類ごとにブランド 400 個 — ブランドフィルター · 集計のカーディナリティが現実的になる。
+        # 大分類ごとにブランド 400 個 — ブランドフィルター · 集計のカーディナリティが現実的になる。
         if cid not in self.brands_cache:
             brng = random.Random(f"{self.seed}:brands:{cid}")
             self.brands_cache[cid] = sorted({brand_name(brng) for _ in range(500)})[:400]
         return self.brands_cache[cid]
 
     def chunk(self, start: int, count: int, pid0: int, sku0: int, size0: int, link0: int):
-        """상품 [start, start+count) 를 만든다. pid0 등은 다음에 쓸 id."""
+        """商品 [start, start+count) を作る。pid0 などは次に使う id。"""
         rng = random.Random(f"{self.seed}:{start}")
         out = {"product": [], "product_sku": [], "product_size": [], "product_subcategory": []}
         sku_id, size_id, link_id = sku0, size0, link0
@@ -453,13 +440,11 @@ class Generator:
         model = f"{rng.choice('ABCDEFGHJKLMNPRSTVXZ')}{rng.randrange(10, 999)}"
         name = f"{brand} {adj} {noun} {model}"
         if self.long_names:
-            # 앞부분(브랜드 · 형용사 · 명사 · 모델)은 그대로 — 이름 검색어(browse 의 NAME_TERMS)가 계속 맞는다. 180자 안(name · slug 255)
-            # [JA] 前半(ブランド · 形容詞 · 名詞 · モデル)はそのまま — 名前の検索語(browse の NAME_TERMS)が引き続き当たる。180 文字以内(name · slug 255)
+            # 前半(ブランド · 形容詞 · 名詞 · モデル)はそのまま — 名前検索語(browse の NAME_TERMS)が引き続き当たる。180 文字以内(name · slug 255)
             name = (name + " " + " ".join(rng.sample(LONG_NAME_WORDS, rng.randint(8, 12)))
                     + " - " + rng.choice(FEATURES))[:180].rstrip()
         lo, hi = sc["price"]
-        # 가격은 로그 균등 — 싼 상품이 많고 비싼 상품이 적다
-        # [JA] 価格は対数一様 — 安い商品が多く高い商品が少ない
+        # 価格は対数一様 — 安い商品が多く高い商品が少ない
         price = round(lo * (hi / lo) ** rng.random(), 2)
         desc = (f"{adj} {noun.lower()} by {brand} from our {sc['name']} collection. "
                 + " ".join(rng.sample(FEATURES, rng.randint(2, 4))))
@@ -500,11 +485,10 @@ class Generator:
         }, sc, "apparel" if cat == "fashion" else "single")
 
 
-# ── 출력: PostgreSQL COPY ────────────────────────────────────────────────────
-# [JA] ── 出力: PostgreSQL COPY ──
+# ── 出力: PostgreSQL COPY ────────────────────────────────────────────────────
 
 def pg_array(items: list[str]) -> str:
-    """text[] 리터럴. 백슬래시(윈도우 경로)와 따옴표는 배열 안에서 이스케이프한다."""
+    """text[] リテラル。バックスラッシュ(Windows のパス)と引用符は配列の中でエスケープする。"""
     return "{" + ",".join('"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"' for s in items) + "}"
 
 
@@ -518,10 +502,9 @@ COLUMNS = {
 }
 
 
-# 빈 글자를 NULL 이 아니라 '' 로 넣을 열 — CSV COPY 는 따옴표 없는 빈 칸을 NULL 로 읽는다.
-# 🐛 단일 사이즈 상품("single")의 사이즈는 "" 인데 NULL 로 들어가, 장바구니 담기가 getSize().equals(...) 의 NPE 로 모두 실패했다
-#    (2026-10-18 order 부하 측정, docs/83 §5). 시드 배치(CSV → JPA)는 '' 로 넣는다 — 같은 모양으로.
-# [JA] 空文字を NULL ではなく '' で入れる列。CSV COPY は引用符なしの空欄を NULL と読み、単一サイズ商品のカート追加が NPE で全て失敗していた。
+# 空文字を NULL ではなく '' で入れる列 — CSV COPY は引用符のない空欄を NULL と読む。
+# 🐛 単一サイズ商品("single")のサイズは "" なのに NULL で入り、カート追加が getSize().equals(...) の NPE ですべて失敗した
+#    (2026-10-18 order 負荷測定、docs/83 §5)。シードバッチ(CSV → JPA)は '' で入れる — 同じ形で。
 NOT_NULL = {"product_size": ["size"]}
 
 
@@ -555,7 +538,7 @@ def pg_rows(table: str, rows):
 
 
 def check_placeholder(url: str) -> str:
-    """자리 표시 이미지 주소 — 같은 출처 경로(/…) 또는 http(s). 장바구니 · 주문 줄의 image 가 varchar(255) 라 그 안으로."""
+    """プレースホルダー画像のアドレス — 同一オリジンのパス(/…)または http(s)。カート · 注文行の image が varchar(255) なのでその中に。"""
     if not (url.startswith("/") or re.match(r"^https?://", url)):
         sys.exit("ERROR: --placeholder-image 는 /경로 또는 http(s):// 주소여야 한다")
     if len(url) > 255 or re.search(r'[\s,"\\{}]', url):
@@ -588,7 +571,7 @@ class PgSink:
         return out
 
     def prepare(self, plan: Plan, offset: int):
-        """같은 이름의 카테고리 · 소분류를 찾고, 없으면 만든다. 색상 · 이미지 URL 은 DB 에 있는 것을 쓴다."""
+        """同じ名前のカテゴリ · 小分類を探し、なければ作る。色 · 画像 URL は DB にあるものを使う。"""
         cats = {name: cid for cid, name in self.rows("SELECT category_id, category_name FROM product.category")}
         subs = {(cid, name): sid for sid, cid, name in
                 self.rows("SELECT subcategory_id, category_id, subcategory_name FROM product.subcategory")}
@@ -603,10 +586,8 @@ class PgSink:
             sys.exit("ERROR: product.product_color 가 비어 있다 — 시드 배치 잡을 먼저 한 번 돌린다(색상 · 이미지 URL 을 만든다).\n"
                      "       이미지 저장소(S3)가 없는 환경(데모)이면 --placeholder-image 로 색상을 시드 CSV 에서 넣는다")
 
-        # 이미지는 시드 배치가 S3 에 올린 URL 을 대분류(이미지 풀)별로 재사용한다. 예전 --copy 는 CSV 의
-        # 클래스패스 경로(images\food\…)를 그대로 넣어 화면에서 이미지가 전부 깨졌다.
-        # [JA] 画像はシードバッチが S3 に上げた URL を大分類(画像プール)別に再利用する。以前の --copy は CSV の
-        #      クラスパスのパス(images\food\…)をそのまま入れ、画面で画像がすべて壊れていた。
+        # 画像はシードバッチが S3 にアップロードした URL を大分類(画像プール)別に再利用する。以前の --copy は CSV の
+        # クラスパスのパス(images\food\…)をそのまま入れて、画面で画像がすべて壊れた。
         found: dict[str, set[str]] = {}
         for cname, url in self.rows(
                 "SELECT c.category_name, u FROM product.product_sku k "
@@ -617,8 +598,7 @@ class PgSink:
                 found.setdefault(cname, set()).add(url)
         plan.images = {k: sorted(v) for k, v in found.items()}
         if not plan.images and self.placeholder:
-            # 풀 하나 — Generator 는 대분류 풀이 없으면 첫 풀을 쓴다. SKU 마다 이 한 장.
-            # [JA] プール 1 つ — Generator は大分類のプールがなければ最初のプールを使う。SKU ごとにこの 1 枚。
+            # プール一つ — Generator は大分類のプールがなければ最初のプールを使う。SKU ごとにこの一枚。
             print(f"  기존 상품 이미지 URL 이 없다 — 모든 SKU 에 자리 표시 이미지({self.placeholder})")
             plan.images = {"placeholder": [self.placeholder]}
         if not plan.images:
@@ -644,11 +624,10 @@ class PgSink:
               f"색상 {len(plan.color_ids)}개 · 이미지 풀 {len(plan.images)}개")
 
     def seed_colors(self) -> list[int]:
-        """시드 CSV 의 색상(509개)을 그대로 넣는다 — 견본 이미지는 자리 표시 이미지. 시드 배치 잡 없이 적재하는 길(데모).
+        """シード CSV の色(509 個)をそのまま入れる — 見本画像はプレースホルダー画像。シードバッチジョブなしで投入する道(デモ)。
 
-        🐛 예전: 이미지 저장소가 없는 데모 클러스터에서는 시드 배치 잡이 S3 쓰기 점검에서 멈추고, 이 생성기는 색상이
-           없어 멈췄다 — 상품을 넣을 길이 없었다(2026-10-17).
-        [JA] シード CSV の色をそのまま入れる(見本画像はプレースホルダー)。S3 のないデモではシードバッチも生成器も止まっていた。
+        🐛 以前: 画像ストレージがないデモクラスターではシードバッチジョブが S3 書き込み点検で止まり、この生成器は色が
+           なくて止まった — 商品を入れる方法がなかった(2026-10-17)。
         """
         _, colors = read_csv("product_colors.csv")
         if not colors:
@@ -663,7 +642,7 @@ class PgSink:
         return [r[0] for r in self.rows("SELECT color_id FROM product.product_color ORDER BY color_id")]
 
     def resume_point(self, lo: int, hi: int):
-        """[lo, hi] 범위에 이미 들어간 상품이 있으면 그 다음부터. 묶음은 한 트랜잭션이라 상품이 있으면 그 묶음은 온전하다."""
+        """[lo, hi] の範囲にすでに入った商品があればその次から。バッチは一トランザクションなので商品があればそのバッチは完全だ。"""
         last = self.scalar("SELECT max(product_id) FROM product.product WHERE product_id BETWEEN %s AND %s", (lo, hi))
         if last is None:
             return None
@@ -682,8 +661,7 @@ class PgSink:
     def finish(self):
         self.conn.autocommit = True
         with self.conn.cursor() as cur:
-            # 신원 열의 시퀀스를 넣은 id 뒤로 — 안 그러면 관리자가 상품을 등록하다 언젠가 id 가 부딪힌다.
-            # [JA] ID 列のシーケンスを入れた id の後ろへ — そうしないと管理者が商品を登録するうちにいつか id がぶつかる。
+            # ID 列のシーケンスを入れた id の後ろへ — そうしないと管理者が商品を登録するうちにいつか id が衝突する。
             for table, col in (("product", "product_id"), ("product_sku", "skuproduct_id"),
                                ("product_size", "size_id"), ("product_subcategory", "proc_subcategory_id"),
                                ("category", "category_id"), ("subcategory", "subcategory_id"),
@@ -693,8 +671,7 @@ class PgSink:
                 if seq:
                     cur.execute(f"SELECT setval('{seq}', greatest((SELECT coalesce(max({col}), 1) FROM product.{table}), "
                                 f"(SELECT last_value FROM {seq})))")
-            # SKU 코드 번호 시퀀스도 — 앱이 만드는 코드가 생성기 코드와 겹치지 않게(그래도 앱은 존재 검사를 한다).
-            # [JA] SKU コード番号のシーケンスも — アプリが作るコードが生成器のコードと重ならないように(それでもアプリは存在チェックをする)。
+            # SKU コード番号のシーケンスも — アプリが作るコードが生成器のコードと重ならないように(それでもアプリは存在チェックをする)。
             cur.execute("SELECT setval('product.product_sku_seq', greatest((SELECT coalesce(max(skuproduct_id), 1) "
                         "FROM product.product_sku), (SELECT last_value FROM product.product_sku_seq)))")
             for t in ("product", "product_sku", "product_size", "product_subcategory"):
@@ -714,7 +691,7 @@ class PgSink:
         self.conn.close()
 
     def purge(self, lo: int, hi: int):
-        """생성 범위만 지운다 — 자식부터. 큰 범위는 묶어서(긴 트랜잭션 하나로 WAL 이 폭증하지 않게)."""
+        """生成範囲だけを消す — 子から。大きな範囲はまとめて(長いトランザクション一つで WAL が爆発しないように)。"""
         step = 200_000
         total = 0
         started = time.monotonic()
@@ -729,8 +706,7 @@ class PgSink:
                 cur.execute("DELETE FROM product.product WHERE product_id BETWEEN %s AND %s", (a, b))
                 total += cur.rowcount
                 self.conn.commit()
-                # 묶음마다 찍는다 — 🐛 예전에는 끝날 때까지 아무것도 찍지 않아 멈춘 것과 구별되지 않았다(catalog V22 전에는 묶음 하나가 몇 시간)
-                # [JA] バッチごとに出力する — 🐛 以前は終わるまで何も出さず、止まったのと区別できなかった(catalog V22 以前はバッチ 1 つが数時間)
+                # バッチごとに出力する — 🐛 以前は終わるまで何も出力せず止まったのと区別できなかった(catalog V22 以前はバッチ一つが数時間)
                 print(f"  id {a:,} ~ {b:,} 지움 — 상품 {cur.rowcount:,}개 · {time.monotonic() - t0:.0f}초"
                       f"(누적 {total:,}개 · {time.monotonic() - started:.0f}초)", flush=True)
         print(f"  상품 {total:,}개와 그 SKU · 사이즈 · 연결을 지웠다. 공간은 VACUUM 뒤에 재사용된다"
@@ -738,11 +714,10 @@ class PgSink:
         self.conn.close()
 
 
-# ── 출력: CSV(배치 잡용) ─────────────────────────────────────────────────────
-# [JA] ── 出力: CSV(バッチジョブ用) ──
+# ── 出力: CSV(バッチジョブ用) ─────────────────────────────────────────────────────
 
 class CsvSink:
-    """배치 잡(BatchConfig)이 읽는 열 순서 그대로. sku_code 는 배치의 마지막 단계(DB 함수)가 채운다."""
+    """バッチジョブ(BatchConfig)が読む列の順序そのまま。sku_code はバッチの最後の段階(DB 関数)が埋める。"""
 
     HEADERS = {
         "products": ["product_id", "name", "description", "brand", "slug", "category_id", "refund_policy",
@@ -794,8 +769,7 @@ class CsvSink:
             w = csv.DictWriter(fh, fieldnames=colh)
             w.writeheader()
             w.writerows(colors)
-        # 배치 잡이 읽지만 시드가 비어 있는 파일들 — 헤더만
-        # [JA] バッチジョブが読むがシードが空のファイル — ヘッダーだけ
+        # バッチジョブが読むがシードが空のファイル — ヘッダーだけ
         for name, cols in (("product_details", ["pdetail_id", "name", "value", "product_id", "created_at"]),
                            ("product_qas", ["qa_id", "question", "answer", "product_id", "created_at"])):
             (self.outdir / f"{name}.csv").write_text(",".join(cols) + "\n", encoding="utf-8")
@@ -819,22 +793,17 @@ class CsvSink:
             print(f"  {name}.csv  {(self.outdir / f'{name}.csv').stat().st_size / 2**20:,.1f} MiB")
 
 
-# ── 용량 추정 ────────────────────────────────────────────────────────────────
-# [JA] ── 容量の見積もり ──
+# ── 容量の推定 ────────────────────────────────────────────────────────────────
 
-# 로컬 PostgreSQL 16 에 dept 분류로 50만 개를 넣고 잰 값(docs/19 §5.1, 2026-10-01). 인덱스가 있는 채로 넣었다 —
-# 운영과 같은 조건이라 인덱스 단편화까지 들어 있다. 바이트는 표 + 인덱스(14개)다.
-# [JA] ローカルの PostgreSQL 16 に dept 分類で 50 万件を入れて測った値(docs/19 §5.1, 2026-10-01)。インデックスがある状態で入れた —
-#      運用と同じ条件なのでインデックスの断片化まで含まれている。バイト数はテーブル + インデックス(14 個)だ。
+# ローカルの PostgreSQL 16 に dept 分類で 50 万個を入れて測った値(docs/19 §5.1、2026-10-01)。インデックスがある状態で入れた —
+# 本番と同じ条件なのでインデックスの断片化まで含まれている。バイトはテーブル + インデックス(14 個)だ。
 MEASURED = {
     "rows_per_product": {"product_sku": 1.70, "product_size": 3.02, "product_subcategory": 1.0},
     "bytes_per_product": 2_108,
-    "products_per_sec": 3_000,     # 4코어 x86 · synchronous_commit=off. 운영 노드 · 기본 설정이면 3~5배로 잡는다 ／ [JA] 4 コア x86 · synchronous_commit=off。運用ノード · 既定設定なら 3〜5 倍と見る
+    "products_per_sec": 3_000,     # 4 コア x86 · synchronous_commit=off。本番ノード · 既定設定なら 3~5 倍で見積もる
 }
-# Elasticsearch 는 재지 않았다 — 문서(ProductDocument: 이름 · 설명 · 브랜드 다중 필드 + nested skus · subcategories)
-# 원본 JSON 약 0.7KB 에 색인 오버헤드를 더한 추정 범위다.
-# [JA] Elasticsearch は測っていない — ドキュメント(ProductDocument: 名前 · 説明 · ブランドのマルチフィールド + nested skus · subcategories)の
-#      元 JSON 約 0.7KB にインデックスのオーバーヘッドを足した推定範囲だ。
+# Elasticsearch は測っていない — ドキュメント(ProductDocument: 名前 · 説明 · ブランドの多重フィールド + nested skus · subcategories)
+# 元の JSON 約 0.7KB にインデックスのオーバーヘッドを足した推定範囲だ。
 ES_BYTES_PER_PRODUCT = (1_000, 1_600)
 
 
@@ -854,8 +823,7 @@ def estimate(n: int):
     return gib
 
 
-# ── 진입점 ───────────────────────────────────────────────────────────────────
-# [JA] ── エントリポイント ──
+# ── エントリーポイント ───────────────────────────────────────────────────────────────────
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

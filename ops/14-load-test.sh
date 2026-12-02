@@ -1,41 +1,25 @@
 #!/usr/bin/env bash
-# 운영 액션 ⑭ — 로컬 부하 하네스
+# 運用アクション ⑭ — ローカル負荷ハーネス
 #
-# 무엇을 측정할 수 있고 무엇은 못 하는가(docs/19 §1):
-#   ✅ 응답 코드 분포 — 부하가 올라갈 때 5xx/429 가 언제 나오는가
-#   ✅ 오류율의 **변곡점** — 동시성 N 에서 깨지기 시작하는가 (커넥션 풀 고갈 등 구조적 한계)
-#   ✅ 회귀 — 같은 머신에서 코드 전후를 비교하면 상대 변화는 유효하다
-#   ❌ 절대 지연/처리량 — 하드웨어·네트워크·데이터량이 운영과 다르다. 운영 수치로 쓰지 말 것.
+# 何を測れて何は測れないか(docs/19 §1):
+#   ✅ 応答コードの分布 — 負荷が上がるとき 5xx/429 がいつ出るか
+#   ✅ エラー率の**変曲点** — 並行数 N で壊れ始めるか(コネクションプール枯渇などの構造的限界)
+#   ✅ 回帰 — 同じマシンでコードの前後を比べれば相対変化は有効だ
+#   ❌ 絶対的な遅延/スループット — ハードウェア · ネットワーク · データ量が本番と違う。本番の数値として使わないこと。
 #
-# 이 스크립트가 굳이 curl 기반인 이유: k6/JMeter 설치를 전제하지 않기 위해서다.
-# 정밀 측정이 필요하면 k6 로 옮기되, "무엇을 볼 것인가"는 여기와 같다.
+# このスクリプトがあえて curl ベースなのは、k6/JMeter のインストールを前提にしないためだ。
+# 精密な計測が必要なら k6 に移すが、「何を見るか」はここと同じだ。
 #
-# 사용:
+# 使い方:
 #   GATEWAY=https://localhost:8000 ./ops/14-load-test.sh
-#   CONCURRENCY="1 5 10 20 50" DURATION=15 ./ops/14-load-test.sh   # 동시성 스윕
+#   CONCURRENCY="1 5 10 20 50" DURATION=15 ./ops/14-load-test.sh   # 並行数スイープ
 #   PATHS="/catalog-service/api/category/categories" ./ops/14-load-test.sh
-#   INSECURE=0                                                     # 실인증서 환경
-# [JA] 運用アクション ⑭ — ローカル負荷ハーネス
-#
-#      何を測れて何は測れないか(docs/19 §1):
-#        ✅ 応答コードの分布 — 負荷が上がるとき 5xx/429 がいつ出るか
-#        ✅ エラー率の **変曲点** — 同時実行数 N で壊れ始めるか(コネクションプール枯渇などの構造的限界)
-#        ✅ 回帰 — 同じマシンでコードの前後を比べれば相対的な変化は有効である
-#        ❌ 絶対的な遅延/スループット — ハードウェア・ネットワーク・データ量が運用と違う。運用の数値として使わないこと。
-#
-#      このスクリプトがあえて curl ベースである理由: k6/JMeter のインストールを前提にしないためである。
-#      精密な測定が必要なら k6 に移すが、「何を見るか」はここと同じである。
-#
-#      使い方:
-#        GATEWAY=https://localhost:8000 ./ops/14-load-test.sh
-#        CONCURRENCY="1 5 10 20 50" DURATION=15 ./ops/14-load-test.sh   # 同時実行数のスイープ
-#        PATHS="/catalog-service/api/category/categories" ./ops/14-load-test.sh
-#        INSECURE=0                                                     # 実証明書の環境
+#   INSECURE=0                                                     # 実証明書の環境
 set -uo pipefail
 
 GATEWAY="${GATEWAY:-https://localhost:8000}"
 CONCURRENCY="${CONCURRENCY:-1 5 10 20 40}"
-DURATION="${DURATION:-10}"          # 단계당 초 ／ [JA] 段階ごとの秒数
+DURATION="${DURATION:-10}"          # 段階ごとの秒数
 PATHS="${PATHS:-/catalog-service/api/category/categories}"
 OUT="${OUT:-./load-results}"
 CURL=(curl -sS --max-time 20 -o /dev/null)
@@ -54,8 +38,7 @@ echo ">>> ⚠️ 절대 수치는 이 머신에서만 유효하다. 비교용으
 echo
 
 worker() {
-    # 한 워커가 DURATION 초 동안 반복 요청하며 'code time_total' 을 기록한다
-    # [JA] 1 つのワーカーが DURATION 秒のあいだ繰り返しリクエストし、'code time_total' を記録する
+    # 1 つのワーカーが DURATION 秒のあいだ繰り返しリクエストし、'code time_total' を記録する
     local out="$1" endpoint="$2" deadline
     deadline=$(( $(date +%s) + DURATION ))
     while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -100,8 +83,7 @@ err = sum(1 for c in codes if c == '000')
 rps = n / dur
 row = f"{conc}\t{n}\t{c2}\t{c4}\t{c429}\t{c5}\t{err}\t{pct(50):.0f}\t{pct(95):.0f}\t{pct(99):.0f}\t{rps:.1f}"
 open(report, 'a').write(row + "\n")
-# 429 는 레이트리미터가 **일하고 있다는 신호**다 — 실패로 세지 않는다.
-# [JA] 429 はレートリミッターが働いているという合図だ — 失敗には数えない。
+# 429 はレートリミッターが**働いているという合図**だ — 失敗には数えない。
 flag = ''
 if c5 or err:
     flag = '  ⚠️ 5xx/무응답 발생 — 여기가 구조적 한계일 수 있다'

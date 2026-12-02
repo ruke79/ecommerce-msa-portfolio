@@ -1,21 +1,20 @@
-// DLT 재처리 — ops/56-dlt-replay.sh 가 Kafka 브로커 파드 안에서 `java -cp '/usr/share/java/kafka/*' DltReplay.java …` 로 돌린다.
-// [JA] DLT 再処理 — ops/56 がブローカー Pod 内で単一ファイル Java として実行する(ブローカー自身の kafka-clients を使う)。
+// DLT 再処理 — ops/56-dlt-replay.sh が Kafka ブローカー Pod の中で `java -cp '/usr/share/java/kafka/*' DltReplay.java …` として動かす。
 //
-// 왜 콘솔 도구가 아닌가: kafka-console-consumer · producer 는 값을 '줄' 로 다룬다. Avro(바이너리) 값에는 줄바꿈 · 0 바이트가
-// 들어 있어 옮기다 깨진다(2026-10-22 실습 게임데이 poison-message, docs/67 §9.2). 여기서는 byte[] 그대로 읽고 그대로 보낸다.
+// なぜコンソールツールではないのか: kafka-console-consumer · producer は値を「行」として扱う。Avro(バイナリ)の値には改行 · 0 バイトが
+// 入っていて移す途中で壊れる(2026-10-22 実習ゲームデイ poison-message、docs/67 §9.2)。ここでは byte[] のまま読み、そのまま送る。
 //
-// 지키는 것:
-//   · 값 · 키 · 헤더를 바이트 그대로. 빼는 것은 Spring 의 DLT 헤더(kafka_dlt-*)뿐, 더하는 것은 dlt-replayed-from(어디서 왔나).
-//   · 원래 파티션(kafka_dlt-original-partition)으로 — 프로듀서는 키 접두사를 벗겨 파티션을 정한다(AggregateKeyPartitioner).
-//     기본 해시로 보내면 같은 주문의 다른 메시지와 다른 파티션에 떨어져 순서가 어긋난다. 그 파티션이 없으면 키 해시.
-//   · 값은 출력하지 않는다 — 주문 · 주소 같은 개인정보가 있다. 크기와 원인 · 자리만.
-//   · 보내기는 apply 일 때만. 아니면 무엇을 보낼지만 보인다.
+// 守ること:
+//   · 値 · キー · ヘッダーをバイトのまま。外すのは Spring の DLT ヘッダー(kafka_dlt-*)だけ、足すのは dlt-replayed-from(どこから来たか)。
+//   · 元のパーティション(kafka_dlt-original-partition)へ — プロデューサーはキーの接頭辞を剥がしてパーティションを決める(AggregateKeyPartitioner)。
+//     既定のハッシュで送ると同じ注文の他のメッセージと違うパーティションに落ちて順序がずれる。そのパーティションがなければキーのハッシュ。
+//   · 値は出力しない — 注文 · 住所のような個人情報がある。サイズと原因 · 位置だけ。
+//   · 送信は apply のときだけ。そうでなければ何を送るかだけを見せる。
 //
-// Java 11 (cp-kafka 7.6 의 Zulu 11) — record · switch 식 · 텍스트 블록을 쓰지 않는다.
+// Java 11 (cp-kafka 7.6 の Zulu 11) — record · switch 式 · テキストブロックを使わない。
 //
-// 사용: DltReplay list   <bootstrap> <dlt 토픽> <파티션마다 최근 몇 건>
-//       DltReplay replay <bootstrap> <dlt 토픽> <파티션> <시작 오프셋> <끝 오프셋> <apply 0|1> <보낼 토픽 | ->
-// 종료: 0 정상 · 2 보낼 곳을 모른다(원래 토픽 헤더 없음 · TO 없음) · 3 그 오프셋의 레코드가 없다 · 64 사용법
+// 使い方: DltReplay list   <bootstrap> <dlt トピック> <パーティションごとの最近の件数>
+//       DltReplay replay <bootstrap> <dlt トピック> <パーティション> <開始オフセット> <終了オフセット> <apply 0|1> <送り先トピック | ->
+// 終了: 0 正常 · 2 送り先が分からない(元トピックのヘッダーなし · TO なし) · 3 そのオフセットのレコードがない · 64 使い方
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -60,7 +59,7 @@ public class DltReplay {
     static KafkaConsumer<byte[], byte[]> consumer(String bootstrap) {
         Properties p = new Properties();
         p.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
-        p.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");   // 그룹 없이 assign — 어느 컨슈머 그룹의 오프셋도 건드리지 않는다 ／ [JA] グループなしで assign — どのコンシューマーグループのオフセットにも触れない
+        p.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");   // グループなしで assign — どのコンシューマーグループのオフセットにも触れない
         p.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
         p.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
         p.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
@@ -72,8 +71,7 @@ public class DltReplay {
         return h == null || h.value() == null ? null : new String(h.value(), StandardCharsets.UTF_8);
     }
 
-    /** Spring 은 원래 파티션 · 오프셋을 4 · 8 바이트 정수로 싣는다(2.x 이후). 글자로 실린 옛 모양도 읽는다. */
-    // [JA] Spring は元のパーティション · オフセットを 4 · 8 バイトの整数で載せる(2.x 以降)。文字で載った古い形も読む。
+    /** Spring は元のパーティション · オフセットを 4 · 8 バイトの整数で載せる(2.x 以降)。文字で載った古い形も読む。 */
     static Long numberHeader(ConsumerRecord<byte[], byte[]> r, String name) {
         Header h = r.headers().lastHeader(name);
         if (h == null || h.value() == null) {
@@ -111,9 +109,8 @@ public class DltReplay {
     }
 
     /**
-     * 스택(헤더 exception-stacktrace)의 "Caused by:" 사슬에서 <b>클래스 이름만</b> — 겉에서 안쪽 순서, 맨 안쪽이 뿌리. 메시지는 버린다
-     * (주소 · 토큰이 섞일 수 있다). 2026-10-24 운영: 원인 줄이 리스너가 감싼 BatchListenerFailedException 이라 한 겹 더 봐야 했다.
-     * [JA] スタックの "Caused by:" の連鎖からクラス名だけ(外 → 内、最も内側が根本)。メッセージは捨てる。
+     * スタック(ヘッダー exception-stacktrace)の "Caused by:" の連鎖から <b>クラス名だけ</b> — 外から内の順、最も内側が根本。メッセージは捨てる
+     * (住所 · トークンが混ざりうる)。2026-10-24 本番: 原因の行がリスナーの包んだ BatchListenerFailedException だったので、もう一枚内側を見る必要があった。
      */
     static String causeChain(String stack) {
         if (stack == null) {
@@ -174,9 +171,8 @@ public class DltReplay {
                                 header(r, REPLAYED_FROM) == null ? "" : "  (이미 한 번 다시 넣었던 것: " + header(r, REPLAYED_FROM) + ")"));
                         System.out.println("        예외 " + oneLine(header(r, DLT_PREFIX + "exception-fqcn"), 120) + ": "
                                 + oneLine(header(r, DLT_PREFIX + "exception-message"), 200));
-                        // 리스너 예외는 겉이 늘 ListenerExecutionFailedException("Listener method '…' threw exception")이라 위 줄로는
-                        // 원인을 모른다(2026-10-24 운영 order.DLT · payment.DLT). 원인은 클래스 이름만 — 메시지에는 주소 등이 섞일 수 있다.
-                        // [JA] リスナー例外の外側はいつも ListenerExecutionFailedException なので原因のクラス名も出す(メッセージは出さない)。
+                        // リスナー例外は外側がいつも ListenerExecutionFailedException("Listener method '…' threw exception")なので上の行では
+                        // 原因が分からない(2026-10-24 本番 order.DLT · payment.DLT)。原因はクラス名だけ — メッセージには住所などが混ざりうる。
                         String cause = header(r, DLT_PREFIX + "exception-cause-fqcn");
                         if (cause != null) {
                             System.out.println("        원인 " + oneLine(cause, 160));

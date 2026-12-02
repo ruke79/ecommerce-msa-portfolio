@@ -1,157 +1,112 @@
 #!/usr/bin/env bash
 #
-# 배포 — **모든 환경에 같은 절차로.**
+# デプロイ — **すべての環境で同じ手順で。**
 #
-# 『Continuous Delivery』(Humble & Farley) 10장:
+# 『Continuous Delivery』(Humble & Farley) 10 章:
 #
 #     "It is essential to use the same process to deploy to every environment"
 #     "On no account should you have a different process for backing out than
 #      you do for deploying"
 #
-# 그래서 이 스크립트가 하나뿐이고, 환경은 **인자**다:
+# だからこのスクリプトは一つだけで、環境は**引数**である:
 #
 #   ./ops/28-deploy.sh dev  a1b2c3d4e5f6
-#   ./ops/28-deploy.sh prod a1b2c3d4e5f6      # 같은 코드 경로. 오버레이만 다르다
-#   ./ops/28-deploy.sh prod --rollback        # 되돌리기도 **같은 코드 경로**다
+#   ./ops/28-deploy.sh prod a1b2c3d4e5f6      # 同じコードパス。オーバーレイだけが違う
+#   ./ops/28-deploy.sh prod --rollback        # 戻しも**同じコードパス**である
 #
-# 되돌리기에 별도 절차가 없다는 것이 핵심이다. 별도 절차는 정의상 거의 실행되지 않고,
-# 그래서 정작 필요한 날 — 장애 한복판, 새벽 — 처음으로 실행되며, 그날 처음 버그가
-# 드러난다. 여기서 롤백은 "직전에 잘 돌던 버전을 평소 쓰던 그 경로로 다시 배포한다"
-# 이상도 이하도 아니다.
+# 戻しに別の手順がないことが要点だ。別の手順は定義上ほとんど実行されず、
+# そのため本当に必要な日 — 障害の真っ只中、明け方 — に初めて実行され、その日に初めてバグが
+# 露わになる。ここでのロールバックは「直前にうまく動いていたバージョンを、いつも使うその経路で再デプロイする」
+# 以上でも以下でもない。
 #
-# ── 무엇을 검증하고 무엇을 거부하는가 ───────────────────────────────────
+# ── 何を検証し、何を拒否するか ───────────────────────────────────
 #
-#   1. 레지스트리에 그 버전의 이미지가 **실제로 있는지** 먼저 확인한다.
-#      없으면 클러스터를 건드리기 전에 죽는다. "이름이 해석된다"가 "거기 뭔가 있다"를
-#      뜻하지 않는다는 것을 이 프로젝트에서 여러 번 겪었다(docs/33 §13).
-#   2. 커밋된 오버레이 파일은 **절대 수정하지 않는다.** 태그 주입은 저장소 안의
-#      임시 오버레이(.deploy/, gitignore 됨)에서 한다. 예전 절차는 운영자에게
-#      `kustomize edit set image` 를 시켰는데, 그러면 작업 트리가 더러워지고
-#      "지금 배포된 게 뭔지"가 커밋되지 않은 로컬 변경에 숨는다.
-#   3. 배포 후 ops/06 스모크가 **게이트**다. 실패하면 직전 버전으로 자동 복귀한다.
+#   1. レジストリにそのバージョンのイメージが**実際にあるか**を先に確認する。
+#      なければクラスタに触れる前に死ぬ。「名前が解決される」が「そこに何かがある」を
+#      意味しないことは、このプロジェクトで何度も経験した(docs/33 §13)。
+#   2. コミットされたオーバーレイファイルは**決して変更しない。**タグの注入はリポジトリ内の
+#      一時オーバーレイ(.deploy/、gitignore 済み)で行う。以前の手順は運用者に
+#      `kustomize edit set image` をさせていたが、そうすると作業ツリーが汚れ、
+#      「今デプロイされているのは何か」がコミットされていないローカル変更に隠れる。
+#   3. デプロイ後の ops/06 スモークが**ゲート**である。失敗すれば直前のバージョンに自動で戻る。
 #
-# ── 사용 ────────────────────────────────────────────────────────────────
+# ── 使い方 ────────────────────────────────────────────────────────────────
 #
-#   ./ops/28-deploy.sh <환경> <버전>
-#   ./ops/28-deploy.sh <환경> --rollback        직전 성공 버전으로 되돌린다
-#   ./ops/28-deploy.sh <환경> latest            기본 브랜치의 가장 최근 초록 커밋(ops/tools/latest-green.sh — build.yml push 성공)
-#                                               체크아웃이 그 커밋이어야 한다 — 아니면 fetch · switch 명령을 알려 주고 멈춘다
-#   운영 클러스터(APP_PUBLIC_URL 이 운영 주소)에서 성공하면 git 태그 prod/<UTC 날짜-시각>-<SHA12> 를 만들어 push 한다
-#   (GHCR 정리가 그 태그의 이미지를 남긴다 — 손 기록을 줄인다). 끄기 DEPLOY_TAG=0, 운영 밖에서 켜기 DEPLOY_TAG=1
-#   이어서 배포 전 백업(~/backups/pre-*)을 정리한다(ops/63 — 최신 2개 · 7일 안 된 것은 남긴다). 끄기 PREDEPLOY_PRUNE=0
+#   ./ops/28-deploy.sh <環境> <バージョン>
+#   ./ops/28-deploy.sh <環境> --rollback        直前の成功バージョンに戻す
+#   ./ops/28-deploy.sh <環境> latest            既定ブランチの最新の緑のコミット(ops/tools/latest-green.sh — build.yml push 成功)
+#                                               チェックアウトがそのコミットでなければならない — 違えば fetch · switch コマンドを示して止まる
+#   本番クラスタ(APP_PUBLIC_URL が本番アドレス)で成功すると git タグ prod/<UTC 日付-時刻>-<SHA12> を作って push する
+#   (GHCR の整理がそのタグのイメージを残す — 手作業の記録を減らす)。無効化 DEPLOY_TAG=0、本番以外で有効化 DEPLOY_TAG=1
+#   続けてデプロイ前バックアップ(~/backups/pre-*)を整理する(ops/63 — 最新 2 個 · 7 日経っていないものは残す)。無効化 PREDEPLOY_PRUNE=0
 #
-# ⚠️ **되돌리기는 스키마를 되돌리지 않는다.** --rollback 은 이미지만 바꾼다. 마이그레이션은
-#    앱이 뜰 때 적용되고 앞으로만 간다. 그래서 어떤 배포가 컬럼을 지우거나 이름을 바꿨다면
-#    되돌린 옛 이미지는 Hibernate validate 에서 기동하지 못한다 — 있다고 믿는 순간에 없는
-#    안전망이다. 배포 전에 무엇이 적용될지 보고, 그 뒤에 되돌릴 수 있는지 판단할 것:
+# ⚠️ **戻しはスキーマを戻さない。**--rollback はイメージだけを変える。マイグレーションは
+#    アプリの起動時に適用され、前にしか進まない。そのため、あるデプロイがカラムを消したり名前を変えたりしていれば
+#    戻した古いイメージは Hibernate validate で起動できない — あると信じた瞬間に存在しない
+#    セーフティネットである。デプロイ前に何が適用されるかを見て、その後で戻せるかを判断すること:
 #
-#      ./ops/32-db-migration.sh pending     # 이 배포가 DB 를 무엇으로 바꾸나
-#      ./ops/32-db-migration.sh drift       # 적용된 파일을 누가 고쳤나(고쳤으면 기동 실패)
+#      ./ops/32-db-migration.sh pending     # このデプロイが DB を何に変えるか
+#      ./ops/32-db-migration.sh drift       # 適用済みファイルを誰かが直したか(直していれば起動失敗)
 #
-#    규칙은 expand-contract 다(ops/32 주석).
-#   ./ops/28-deploy.sh <환경> <버전> --dry-run  적용하지 않고 무엇이 바뀌는지만 본다
-#   ./ops/28-deploy.sh --report                 배포 이력과 사이클 타임
+#    規則は expand-contract である(ops/32 のコメント)。
+#   ./ops/28-deploy.sh <環境> <バージョン> --dry-run  適用せず何が変わるかだけを見る
+#   ./ops/28-deploy.sh --report                 デプロイ履歴とサイクルタイム
 #
-#   ./ops/28-deploy.sh <환경> --config-only [--restart <deploy>]...
-#       이미지는 그대로 두고 **설정만** 반영한다(ConfigMap·Secret·Ingress 등).
+#   ./ops/28-deploy.sh <環境> --config-only [--restart <deploy>]...
+#       イメージはそのままにして**設定だけ**を反映する(ConfigMap·Secret·Ingress など)。
 #
-#       🔴 이럴 때 `kubectl apply -k k8s-overlays/<환경>` 을 직접 치면 안 된다.
-#          그 오버레이의 `images:` 에는 손으로 적어 둔 `newTag` 가 박혀 있고, apply 는
-#          **전 서비스를 그 태그로 되돌린다.** 실제로 그렇게 몇 주 전 버전으로 돌아갔다.
-#          이 스크립트는 클러스터에서 지금 도는 태그를 읽어 그것으로 고정한 뒤 적용한다.
+#       🔴 このとき `kubectl apply -k k8s-overlays/<環境>` を直接打ってはならない。
+#          そのオーバーレイの `images:` には手で書いた `newTag` が埋め込まれていて、apply は
+#          **全サービスをそのタグに戻す。**実際にそうして数週間前のバージョンに戻った。
+#          このスクリプトはクラスタで今動いているタグを読み、それで固定してから適用する。
 #
-#       ConfigMap 은 해시 접미사가 없어서 바뀌어도 파드가 다시 뜨지 않는다. 값을 실제로
-#       읽히려면 그 서비스를 재시작해야 한다 — 그것이 --restart 다:
+#       ConfigMap はハッシュ接尾辞がないので、変わってもポッドは再起動しない。値を実際に
+#       読ませるにはそのサービスを再起動する必要がある — それが --restart である:
 #
 #         ./ops/28-deploy.sh local --config-only --restart delivery-service
 #
-#   환경: k8s-overlays/ 아래 디렉터리 이름 (dev · prod · external · oci · local)
-#   버전: 파이프라인이 붙인 커밋 SHA 12자. .github/workflows/build.yml 참조
+#   環境: k8s-overlays/ 配下のディレクトリ名(dev · prod · external · oci · local)
+#   バージョン: パイプラインが付けたコミット SHA 12 文字。.github/workflows/build.yml を参照
 #
-#   옵션 환경변수:
-#     GATEWAY=https://shop.example.com   스모크 대상. 미지정이면 Ingress 호스트에서
-#                                        유추하고, 그것도 없으면 port-forward 한다
-#     NO_SMOKE=1                         스모크 게이트 생략 (**검증되지 않은 배포**가 된다)
-#     NO_ROLLBACK=1                      실패해도 자동 복귀하지 않는다 (원인 조사용)
-#     DEPLOY_JOURNAL=<경로>              배포 이력 파일 (기본 ~/.ecommerce-msa/deploy-journal.tsv)
-#     ROLLOUT_TIMEOUT=600s               기본값. 매니페스트의 startupProbe 예산(60×5초=300초)
-#                                        보다 넉넉해야 한다 — 같으면 정상 기동이 타임아웃과
-#                                        경합해서 진다(아래 설명)
-#     APPLY_HPA=1                        HPA·PDB 를 강제로 적용한다. 기본은 prod 에서만
-#                                        · ops/68 의 HPA 실험 중(ConfigMap hpa-trial)이면 local 에서도 적용하고,
-#                                          HPA 대상의 replicas 는 지금 값으로 고정한다(docs/107)
-#     REGISTRY_API=http://<호스트:포트>    이미지 확인을 그 레지스트리의 HTTP API 로 한다(클러스터 안 HTTP 레지스트리).
-#                                        이미지 이름의 레지스트리 부분(예: registry.local:5000)은 노드의 미러 키라 이 기계에서
-#                                        해석되지 않고, docker manifest inspect 는 HTTP 레지스트리를 거부한다
-#                                        적용하고 단일 노드 환경(local·external·oci·dev)에서는
-#                                        건너뛴다 — 이유는 아래 apply 블록 주석 참조
+#   オプション環境変数:
+#     GATEWAY=https://shop.example.com   スモークの対象。未指定なら Ingress のホストから
+#                                        推定し、それもなければ port-forward する
+#     NO_SMOKE=1                         スモークゲートを省略(**検証されていないデプロイ**になる)
+#     NO_ROLLBACK=1                      失敗しても自動で戻さない(原因調査用)
+#     DEPLOY_JOURNAL=<パス>              デプロイ履歴ファイル(既定 ~/.ecommerce-msa/deploy-journal.tsv)
+#     ROLLOUT_TIMEOUT=600s               既定値。マニフェストの startupProbe 予算(60×5 秒=300 秒)
+#                                        より余裕がなければならない — 同じだと正常な起動がタイムアウトと
+#                                        競合して負ける(下の説明)
+#     APPLY_HPA=1                        HPA·PDB を強制的に適用する。既定では prod でだけ
+#                                        · ops/68 の HPA 実験中(ConfigMap hpa-trial)なら local でも適用し、
+#                                          HPA 対象の replicas は今の値に固定する(docs/107)
+#     REGISTRY_API=http://<ホスト:ポート>    イメージの確認をそのレジストリの HTTP API で行う(クラスタ内の HTTP レジストリ)。
+#                                        イメージ名のレジストリ部分(例: registry.local:5000)はノードのミラーキーなのでこのマシンでは
+#                                        解決されず、docker manifest inspect は HTTP レジストリを拒否する
+#                                        適用し、単一ノード環境(local·external·oci·dev)では
+#                                        飛ばす — 理由は下の apply ブロックのコメントを参照
 #
-# [JA] デプロイ — **すべての環境に同じ手順で。**
-#      『Continuous Delivery』(Humble & Farley)10 章の引用のとおり。
-#      だからこのスクリプトは一つだけで、環境は**引数**だ(prod も同じコード経路、オーバーレイだけが違う。ロールバックも**同じコード経路**)。
-#      ロールバックに別手順がないことが肝心だ。別手順は定義上ほとんど実行されず、だから本当に必要な日
-#      — 障害の真っ只中、明け方 — に初めて実行され、その日に初めてバグが露呈する。ここでのロールバックは
-#      「直前に正常に動いていたバージョンを普段の経路でもう一度デプロイする」以上でも以下でもない。
-#      ── 何を検証し何を拒否するか:
-#      1. レジストリにそのバージョンのイメージが**実際にあるか**をまず確認する。なければクラスタに触る前に死ぬ。
-#      「名前が解決できる」が「そこに何かある」を意味しないことをこのプロジェクトで何度も経験した(docs/33 §13)。
-#      2. コミット済みのオーバーレイファイルは**絶対に変更しない。** タグ注入はリポジトリ内の一時オーバーレイ(.deploy/、gitignore 済み)で行う。
-#      以前の手順は運用者に `kustomize edit set image` をさせていたが、それでは作業ツリーが汚れ、
-#      「今デプロイされているのは何か」がコミットされていないローカル変更に隠れる。
-#      3. デプロイ後の ops/06 スモークが**ゲート**だ。失敗すれば直前のバージョンへ自動復帰する。
-#      ── 使い方: --rollback は直前の成功バージョンへ戻す。
-#      ⚠️ **ロールバックはスキーマを戻さない。** --rollback はイメージだけを変える。マイグレーションはアプリ起動時に
-#      適用され前にしか進まない。だからあるデプロイがカラムを消したり名前を変えたりしていれば、戻した旧イメージは
-#      Hibernate validate で起動できない — あると信じた瞬間にない安全網だ。デプロイ前に何が適用されるかを見て、
-#      その後戻せるかを判断すること(pending = このデプロイが DB を何に変えるか、drift = 適用済みファイルを誰かが直したか — 直していれば起動失敗)。
-#      規則は expand-contract だ(ops/32 のコメント)。--dry-run は適用せず何が変わるかだけを見る。--report はデプロイ履歴とサイクルタイム。
-#      --config-only [--restart <deploy>]: イメージはそのままで**設定だけ**を反映する(ConfigMap・Secret・Ingress など)。
-#      🔴 このとき `kubectl apply -k k8s-overlays/<環境>` を直接打ってはいけない。そのオーバーレイの `images:` には手で書いた
-#      `newTag` が埋め込まれていて、apply は**全サービスをそのタグに戻す。** 実際にそれで数週間前のバージョンに戻った。
-#      このスクリプトはクラスタで今動いているタグを読んでそれに固定してから適用する。
-#      ConfigMap はハッシュ接尾辞がないので変わっても Pod は再起動しない。値を実際に読ませるにはそのサービスを
-#      再起動する必要がある — それが --restart だ。
-#      環境: k8s-overlays/ 配下のディレクトリ名(dev・prod・external・oci・local)。バージョン: パイプラインが付けたコミット SHA 12 文字(.github/workflows/build.yml 参照)。
-#      オプション環境変数: GATEWAY = スモーク対象(未指定なら Ingress ホストから推定し、それもなければ port-forward)、
-#      NO_SMOKE=1 = スモークゲート省略(**未検証のデプロイ**になる)、NO_ROLLBACK=1 = 失敗しても自動復帰しない(原因調査用)、
-#      DEPLOY_JOURNAL = デプロイ履歴ファイル(既定 ~/.ecommerce-msa/deploy-journal.tsv)、
-#      ROLLOUT_TIMEOUT=600s = 既定値。マニフェストの startupProbe 予算(60×5 秒=300 秒)より余裕が必要 — 同じだと正常起動がタイムアウトと競って負ける(下記)、
-#      APPLY_HPA=1 = HPA・PDB を強制適用(既定は prod でのみ適用し、単一ノード環境(local・external・oci・dev)では飛ばす — 理由は下の apply ブロックのコメント)、
-#      REGISTRY_API = イメージ確認をそのレジストリの HTTP API で行う(クラスタ内 HTTP レジストリ)。イメージ名のレジストリ部分
-#      (例: registry.local:5000)はノードのミラーキーなのでこのマシンでは解決できず、docker manifest inspect は HTTP レジストリを拒否する。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 NS="${NS:-ecommerce}"
-# ── 롤아웃 대기 시간 ────────────────────────────────────────────────────
+# ── ロールアウトの待ち時間 ────────────────────────────────────────────────────
 #
-# 예전 기본값은 300초였다. 그런데 모든 애플리케이션 매니페스트의 startupProbe 예산도
-# **정확히 300초**다(failureThreshold 60 × periodSeconds 5). 둘이 같으면 컨테이너 시작
-# 시간이 조금만 붙어도 정상 기동이 타임아웃에 진다 — 그러면 이 스크립트는 실패로 판정해
-# **자동 복귀**시키고, 운영자는 "파드가 다시 Running 이네"를 보고 배포가 됐다고 오해한다.
-# (실제로 겪었다: 마이그레이션 4개를 한꺼번에 도는 첫 배포에서 user-service 가 이렇게
-#  롤백됐고, 구 ReplicaSet 파드가 Running 이라 성공처럼 보였다.)
+# 以前の既定値は 300 秒だった。ところがすべてのアプリケーションマニフェストの startupProbe 予算も
+# **ちょうど 300 秒**である(failureThreshold 60 × periodSeconds 5)。二つが同じだと、コンテナの開始
+# 時間が少し加わるだけで正常な起動がタイムアウトに負ける — するとこのスクリプトは失敗と判定して
+# **自動で戻し**、運用者は「ポッドがまた Running だ」を見てデプロイできたと誤解する。
+# (実際に経験した: マイグレーション 4 つを一度に回す最初のデプロイで user-service がこうして
+#  ロールバックされ、旧 ReplicaSet のポッドが Running なので成功したように見えた。)
 #
-# 그래서 startupProbe 예산의 두 배로 둔다. 진짜로 기동에 실패한 파드는 CrashLoopBackOff
-# 로 먼저 드러나므로, 이 값을 늘린다고 장애를 늦게 아는 것은 아니다 — 늘어나는 것은
-# "느리지만 결국 뜨는" 경우를 기다려 주는 여유뿐이다.
+# そこで startupProbe 予算の 2 倍にする。本当に起動に失敗したポッドは CrashLoopBackOff
+# で先に現れるので、この値を増やしても障害を知るのが遅れるわけではない — 増えるのは
+# 「遅いが結局は起動する」場合を待つ余裕だけである。
 #
-# ⚠️ 매니페스트의 failureThreshold·periodSeconds 를 올린다면 이 값도 같이 올려야 한다.
-#    가드레일 B-43 이 두 값을 대조한다.
-# [JA] ── ロールアウト待ち時間
-#      以前の既定値は 300 秒だった。ところがすべてのアプリケーションマニフェストの startupProbe 予算も
-#      **ちょうど 300 秒**だ(failureThreshold 60 × periodSeconds 5)。両者が同じだとコンテナ起動時間が少し
-#      加わるだけで正常起動がタイムアウトに負ける — するとこのスクリプトは失敗と判定して**自動復帰**させ、
-#      運用者は「Pod がまた Running だ」を見てデプロイできたと誤解する。
-#      (実際に経験した: マイグレーション 4 つを一度に回す初回デプロイで user-service がこうして
-#      ロールバックされ、旧 ReplicaSet の Pod が Running なので成功に見えた。)
-#      だから startupProbe 予算の 2 倍にする。本当に起動に失敗した Pod は CrashLoopBackOff で
-#      先に現れるので、この値を増やしても障害の検知が遅れるわけではない — 増えるのは
-#      「遅いが結局起動する」場合を待ってやる余裕だけだ。
-#      ⚠️ マニフェストの failureThreshold・periodSeconds を上げるならこの値も一緒に上げること。
-#      ガードレール B-43 が二つの値を照合する。
+# ⚠️ マニフェストの failureThreshold·periodSeconds を上げるなら、この値も一緒に上げなければならない。
+#    ガードレール B-43 が二つの値を照合する。
 ROLLOUT_TIMEOUT="${ROLLOUT_TIMEOUT:-600s}"
 JOURNAL="${DEPLOY_JOURNAL:-$HOME/.ecommerce-msa/deploy-journal.tsv}"
 
@@ -161,8 +116,7 @@ warn() { printf '  \033[0;33m!\033[0m %s\n' "$*"; }
 err()  { printf '  \033[0;31m✗\033[0m %s\n' "$*" >&2; }
 die()  { printf '\n\033[0;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
-# ---------------------------------------------------------------- 인자
-# [JA] 引数
+# ---------------------------------------------------------------- 引数
 
 ENVIRONMENT=""
 VERSION=""
@@ -191,21 +145,14 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# ---------------------------------------------------------------- 배포 이력
+# ---------------------------------------------------------------- デプロイ履歴
 #
-# 왜 파일이 필요한가: 배포하고 나면 **직전 버전은 클러스터 어디에도 남지 않는다.**
-# Deployment 의 revision history 에 남기는 하지만 이미지 태그를 되짚기 번거롭고,
-# `kubectl rollout undo` 는 이 프로젝트가 원하는 것과 다르다 — undo 는 파드 스펙만
-# 되돌리므로 오버레이가 그 사이에 바뀌었다면 다음 apply 에서 조용히 다시 앞으로 간다.
-# 여기서는 "직전에 스모크까지 통과한 버전"을 명시적으로 적어 두고, 그것을 **정방향으로
-# 다시 배포**한다.
-# [JA] デプロイ履歴
-#      なぜファイルが必要か: デプロイすると**直前のバージョンはクラスタのどこにも残らない。**
-#      Deployment の revision history には残るがイメージタグを辿るのが面倒で、
-#      `kubectl rollout undo` はこのプロジェクトが望むものと違う — undo は Pod スペックだけを
-#      戻すので、その間にオーバーレイが変わっていれば次の apply で黙ってまた前に進む。
-#      ここでは「直前にスモークまで通過したバージョン」を明示的に記録し、それを**順方向に
-#      もう一度デプロイ**する。
+# なぜファイルが必要か: デプロイしてしまうと**直前のバージョンはクラスタのどこにも残らない。**
+# Deployment の revision history には残るがイメージタグを辿るのは面倒で、
+# `kubectl rollout undo` はこのプロジェクトが望むものと違う — undo はポッドスペックだけを
+# 戻すので、その間にオーバーレイが変わっていれば次の apply で黙ってまた前に進む。
+# ここでは「直前にスモークまで通ったバージョン」を明示的に書いておき、それを**順方向で
+# 再デプロイ**する。
 
 journal_append() {   # journal_append <env> <version> <result>
     mkdir -p "$(dirname "$JOURNAL")" 2>/dev/null || return 0
@@ -215,25 +162,21 @@ journal_append() {   # journal_append <env> <version> <result>
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" "$committed" >> "$JOURNAL"
 }
 
-last_good() {        # last_good <env>  → 마지막으로 ok 로 끝난 버전 ／ [JA] last_good <env> → 最後に ok で終わったバージョン
+last_good() {        # last_good <env>  → 最後に ok で終わったバージョン
     [ -f "$JOURNAL" ] || return 0
     awk -F'\t' -v e="$1" '$2==e && $4=="ok" {v=$3} END {if (v) print v}' "$JOURNAL"
 }
 
-# ── --report: 사이클 타임 ────────────────────────────────────────────────
+# ── --report: サイクルタイム ────────────────────────────────────────────────
 #
-# 책이 유일한 전역 지표로 꼽는 것이 사이클 타임 — "커밋이 사용자에게 닿기까지".
-# 그래서 저널에 커밋 시각을 함께 적어 두고 여기서 뺀다. 측정하지 않는 것은 개선되지
-# 않는다. 배포 횟수가 아니라 **간격**을 보는 것이 요점이다.
-# [JA] ── --report: サイクルタイム
-#      書籍が唯一のグローバル指標として挙げるのがサイクルタイム — 「コミットが利用者に届くまで」。
-#      だからジャーナルにコミット時刻を併記しておきここで引き算する。測らないものは改善されない。
-#      デプロイ回数ではなく**間隔**を見るのが要点だ。
-to_epoch() {   # to_epoch <ISO8601>  → 초. 파싱 못 하면 빈 문자열(GNU/BSD date 모두 시도). ／ [JA] to_epoch <ISO8601> → 秒。パースできなければ空文字列(GNU/BSD date の両方を試す)。
+# 本が唯一のグローバル指標として挙げるのがサイクルタイム — 「コミットがユーザーに届くまで」。
+# そこでジャーナルにコミット時刻を一緒に書いておき、ここで引く。測らないものは改善され
+# ない。デプロイ回数ではなく**間隔**を見るのが要点だ。
+to_epoch() {   # to_epoch <ISO8601>  → 秒。パースできなければ空文字列(GNU/BSD date の両方を試す)。
     date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null
 }
 
-humanize() {   # humanize <초> ／ [JA] humanize <秒>
+humanize() {   # humanize <秒>
     local s="$1"
     if   [ "$s" -lt 3600 ];  then printf '%d분' $(( s / 60 ))
     elif [ "$s" -lt 86400 ]; then printf '%d시간 %d분' $(( s / 3600 )) $(( (s % 3600) / 60 ))
@@ -245,10 +188,8 @@ if [ "$REPORT" = "1" ]; then
     [ -f "$JOURNAL" ] || die "배포 이력이 없습니다: $JOURNAL
   아직 이 스크립트로 배포한 적이 없습니다."
     log "배포 이력  ($JOURNAL)"
-    # printf 의 %-21s 는 **바이트**를 센다. 한글은 표시 폭 2칸에 3바이트라 헤더만
-    # 폭이 어긋난다. 헤더는 그래서 손으로 맞춘 공백을 쓴다.
-    # [JA] printf の %-21s は**バイト**を数える。ハングルは表示幅 2 桁で 3 バイトなのでヘッダだけ
-    #      幅がずれる。だからヘッダは手で揃えた空白を使う。
+    # printf の %-21s は**バイト**を数える。ハングルは表示幅 2 桁で 3 バイトなのでヘッダーだけ
+    # 幅がずれる。そのためヘッダーは手で合わせた空白を使う。
     echo "  배포시각             환경      버전           결과      사이클 타임(커밋→배포)"
     while IFS=$'\t' read -r at env ver result committed; do
         cycle="-"
@@ -266,8 +207,7 @@ if [ "$REPORT" = "1" ]; then
     exit 0
 fi
 
-# ---------------------------------------------------------------- 환경 확인
-# [JA] 環境確認
+# ---------------------------------------------------------------- 環境の確認
 
 [ -n "$ENVIRONMENT" ] || die "환경을 지정하세요. 예: $0 prod <버전>
   사용 가능: $(ls k8s-overlays 2>/dev/null | grep -v '\.example$' | tr '\n' ' ')"
@@ -278,20 +218,15 @@ OVERLAY="k8s-overlays/$ENVIRONMENT"
 
 command -v kubectl >/dev/null || die "kubectl 이 필요합니다"
 
-# 어느 클러스터에 붙어 있는지 **먼저 보여 준다.** 컨텍스트를 착각한 채 prod 를 때리는
-# 사고는 이 계열에서 가장 흔하고 가장 비싸다.
-# [JA] どのクラスタに繋がっているかを**先に見せる。** コンテキストを取り違えたまま prod を叩く
-#      事故はこの系統で最も多く、最も高くつく。
+# どのクラスタにつながっているかを**先に見せる。**コンテキストを取り違えたまま prod を叩く
+# 事故はこの系統で最も多く、最も高くつく。
 CONTEXT=$(kubectl config current-context 2>/dev/null || echo "?")
 kubectl cluster-info >/dev/null 2>&1 || die "클러스터에 닿지 않습니다 (context: $CONTEXT)"
 
-# ---------------------------------------------------------------- 현재 버전 읽기
+# ---------------------------------------------------------------- 現在のバージョンを読む
 #
-# 클러스터가 권위 있는 출처다. 저널은 롤백 대상을 기억하기 위한 것이고, "지금 뭐가
-# 도는가"는 언제나 클러스터에 물어본다.
-# [JA] 現在のバージョンを読む
-#      クラスタが権威ある情報源だ。ジャーナルはロールバック先を覚えておくためのもので、「今何が
-#      動いているか」は常にクラスタに問い合わせる。
+# クラスタが権威ある出所である。ジャーナルはロールバック対象を覚えておくためのもので、「今何が
+# 動いているか」は常にクラスタに尋ねる。
 
 current_tag_of() {   # current_tag_of <deployment>
     local img
@@ -304,10 +239,8 @@ current_tag_of() {   # current_tag_of <deployment>
 CURRENT_VERSION="$(current_tag_of gateway-server)"
 [ -n "$CURRENT_VERSION" ] || CURRENT_VERSION="$(current_tag_of user-service)"
 
-# 지금 도는 이미지들의 태그 — "이미지 짧은 이름<TAB>태그" 한 줄씩(Deployment 의 모든 컨테이너).
-# --config-only 가 서비스마다 **자기** 태그로 고정하는 데 쓴다.
-# [JA] 今動いているイメージのタグ — 「イメージ短縮名<TAB>タグ」を 1 行ずつ(Deployment のすべてのコンテナ)。
-#      --config-only がサービスごとに**自分の**タグで固定するのに使う。
+# 今動いているイメージのタグ — 「イメージの短い名前<TAB>タグ」を 1 行ずつ(Deployment のすべてのコンテナ)。
+# --config-only がサービスごとに**自分の**タグで固定するのに使う。
 running_tags() {
     kubectl -n "$NS" get deploy \
         -o jsonpath='{range .items[*]}{range .spec.template.spec.containers[*]}{.image}{"\n"}{end}{end}' 2>/dev/null \
@@ -316,16 +249,14 @@ running_tags() {
 }
 RUNNING_TAGS=""
 
-# --rollback: 버전을 저널에서 찾는다.
-# [JA] --rollback: バージョンをジャーナルから探す。
+# --rollback: バージョンをジャーナルから探す。
 if [ "$DO_ROLLBACK" = "1" ]; then
     [ -z "$VERSION" ] || die "--rollback 과 버전을 함께 줄 수 없습니다 (되돌릴 버전은 이력이 정합니다)"
     VERSION="$(last_good "$ENVIRONMENT")"
     [ -n "$VERSION" ] || die "이 환경($ENVIRONMENT)에서 스모크까지 통과한 배포 이력이 없습니다: $JOURNAL
   되돌릴 버전을 직접 아는 경우 그냥 배포하세요:  $0 $ENVIRONMENT <버전>"
     if [ "$VERSION" = "$CURRENT_VERSION" ]; then
-        # 마지막 성공 = 지금 도는 것. 그 앞의 성공을 찾는다.
-        # [JA] 最後の成功 = 今動いているもの。その前の成功を探す。
+        # 最後の成功 = 今動いているもの。その前の成功を探す。
         VERSION=$(awk -F'\t' -v e="$ENVIRONMENT" -v cur="$CURRENT_VERSION" \
             '$2==e && $4=="ok" && $3!=cur {v=$3} END {if (v) print v}' "$JOURNAL")
         [ -n "$VERSION" ] || die "지금 도는 $CURRENT_VERSION 말고는 성공한 배포 이력이 없습니다"
@@ -333,9 +264,9 @@ if [ "$DO_ROLLBACK" = "1" ]; then
     warn "롤백 대상: $VERSION (현재 $CURRENT_VERSION)"
 fi
 
-# ── latest: 기본 브랜치의 가장 최근 초록 커밋(4단계 ②) ─────────────────
-# 매니페스트는 이 체크아웃에서 오므로 그 커밋이어야 한다 — 이 스크립트가 스스로 switch 하지 않는다(실행 중인 스크립트 파일이
-# 바뀐다). 맞지 않으면 명령을 알려 주고 멈춘다. [JA] latest — 既定ブランチの最新の緑のコミット。チェックアウトがそのコミットでなければ止まる。
+# ── latest: 既定ブランチの最新の緑のコミット(4 段階 ②) ─────────────────
+# マニフェストはこのチェックアウトから来るので、そのコミットでなければならない — このスクリプトは自分で switch しない(実行中のスクリプトファイルが
+# 変わる)。合わなければコマンドを示して止まる。
 resolve_latest() {
     local sha head
     sha="$("$ROOT/ops/tools/latest-green.sh")" || die "가장 최근 초록 커밋을 찾지 못했다(위 latest-green 메시지) — 버전을 직접 주세요"
@@ -349,25 +280,20 @@ resolve_latest() {
 
 if [ "$VERSION" = "latest" ]; then
     [ "$DO_ROLLBACK" = "0" ] && [ "$CONFIG_ONLY" = "0" ] || die "latest 는 --rollback · --config-only 와 함께 쓸 수 없습니다"
-    VERSION="$(resolve_latest)" || exit 1   # die 는 $(…) 안에서는 그 하위 셸만 끝낸다 ／ [JA] die は $(…) の中ではそのサブシェルだけを終える
+    VERSION="$(resolve_latest)" || exit 1   # die は $(…) の中ではそのサブシェルだけを終わらせる
     info "latest → $VERSION (기본 브랜치의 가장 최근 초록 커밋 · 이 체크아웃과 같다)"
 fi
 
-# --config-only: 버전은 **클러스터가 정한다.** 사람이 태그를 적을 일이 없어야 한다 —
-# 그 한 줄을 오버레이에서 읽어 오는 순간 옛 태그로 되돌리는 사고가 난다.
-# [JA] --config-only: バージョンは**クラスタが決める。** 人がタグを書く必要があってはならない —
-#      その 1 行をオーバーレイから読んだ瞬間に古いタグへ戻す事故が起きる。
+# --config-only: バージョンは**クラスタが決める。**人がタグを書くことがあってはならない —
+# その一行をオーバーレイから読んでくる瞬間、古いタグに戻す事故が起きる。
 if [ "$CONFIG_ONLY" = "1" ]; then
     [ "$DO_ROLLBACK" = "0" ] || die "--config-only 와 --rollback 은 함께 쓸 수 없습니다"
     [ -z "$VERSION" ] || die "--config-only 에는 버전을 주지 않습니다 (지금 도는 것을 그대로 유지합니다)"
     VERSION="$CURRENT_VERSION"
     [ -n "$VERSION" ] || die "클러스터에서 현재 버전을 읽지 못했습니다 — 최초 배포라면 버전을 주고 배포하세요"
-    # 🐛 예전에는 **게이트웨이의 태그 하나**로 전 서비스를 고정했다. ops/31·33 으로 몇 서비스만 새 태그로 올려 둔 상태(흔하다)
-    #    에서 부르면 그 서비스들이 게이트웨이의 옛 태그로 **되돌아갔다** — 이 옵션이 막으려던 바로 그 사고다. 이제 서비스마다
-    #    지금 도는 자기 태그로 고정한다(write_overlay). $VERSION 은 클러스터에 아직 없는 서비스에만 쓰인다.
-    # [JA] 🐛 以前は**ゲートウェイのタグ一つ**で全サービスを固定していた。ops/31・33 で一部サービスだけ新タグに上げた状態(よくある)
-    #      で呼ぶと、そのサービスがゲートウェイの古いタグに**戻ってしまった** — このオプションが防ごうとしたまさにその事故だ。今はサービスごとに
-    #      今動いている自分のタグで固定する(write_overlay)。$VERSION はクラスタにまだないサービスにだけ使われる。
+    # 🐛 以前は**ゲートウェイのタグ一つ**で全サービスを固定していた。ops/31·33 でいくつかのサービスだけを新しいタグに上げておいた状態(よくある)
+    #    で呼ぶと、それらのサービスがゲートウェイの古いタグに**戻ってしまった** — このオプションが防ごうとしたまさにその事故だ。今はサービスごとに
+    #    今動いている自分のタグで固定する(write_overlay)。$VERSION はクラスタにまだないサービスにだけ使われる。
     RUNNING_TAGS="$(running_tags)"
     [ -n "$RUNNING_TAGS" ] || die "클러스터에서 지금 도는 이미지를 읽지 못했습니다"
     if [ "$(printf '%s\n' "$RUNNING_TAGS" | cut -f2 | sort -u | wc -l | tr -d ' ')" -gt 1 ]; then
@@ -382,41 +308,30 @@ fi
   예: $0 $ENVIRONMENT $(git rev-parse --short=12 HEAD 2>/dev/null || echo a1b2c3d4e5f6)
   또는 직전 성공 버전으로: $0 $ENVIRONMENT --rollback"
 
-# ---------------------------------------------------------------- 이미지 목록 해석
+# ---------------------------------------------------------------- イメージ一覧の解決
 #
-# 서비스 목록을 스크립트에 박아 두지 않는다. 오버레이를 렌더링해서 **거기 실제로 있는**
-# 이미지를 읽는다. 서비스가 추가·제거되어도 이 스크립트를 고칠 일이 없고, 무엇보다
-# "오버레이에는 있는데 배포 스크립트는 모르는 서비스"가 생기지 않는다.
-# [JA] イメージ一覧の解釈
-#      サービス一覧をスクリプトに埋め込まない。オーバーレイをレンダリングして**そこに実際にある**
-#      イメージを読む。サービスが追加・削除されてもこのスクリプトを直す必要がなく、何より
-#      「オーバーレイにはあるがデプロイスクリプトは知らないサービス」が生じない。
+# サービス一覧をスクリプトに埋め込まない。オーバーレイをレンダリングして**そこに実際にある**
+# イメージを読む。サービスが追加·削除されてもこのスクリプトを直す必要がなく、何より
+# 「オーバーレイにはあるのにデプロイスクリプトは知らないサービス」が生まれない。
 
 log "오버레이 해석  ($OVERLAY)"
 
-# kubectl 내장 kustomize 를 먼저 쓰고, 없으면 독립 kustomize 로 떨어진다.
-# (kubectl 내장 버전이 구형이라 최신 문법에서 막히는 환경이 있다.)
-# [JA] kubectl 内蔵の kustomize をまず使い、なければ単体の kustomize にフォールバックする。
-#      (kubectl 内蔵版が古く新しい文法で詰まる環境がある。)
-render() {   # render <오버레이 경로> ／ [JA] render <オーバーレイのパス>
-    # 성공한 출력만 내보낸다. 곧바로 파이프로 흘리면 kubectl 이 절반쯤 찍고 죽었을 때
-    # 그 절반이 폴백의 출력과 섞인다.
-    # [JA] 成功した出力だけを出す。直接パイプに流すと kubectl が半分ほど出力して死んだとき
-    #      その半分がフォールバックの出力と混ざる。
+# kubectl 内蔵の kustomize を先に使い、なければ単体の kustomize に落ちる。
+# (kubectl 内蔵版が古くて最新の文法で詰まる環境がある。)
+render() {   # render <オーバーレイのパス>
+    # 成功した出力だけを出す。すぐにパイプで流すと、kubectl が半分ほど出して死んだとき
+    # その半分がフォールバックの出力と混ざる。
     local out
     if out=$(kubectl kustomize "$1" 2>/dev/null); then printf '%s\n' "$out"; return 0; fi
     if command -v kustomize >/dev/null 2>&1; then kustomize build "$1"; return $?; fi
-    kubectl kustomize "$1"      # 실패 메시지를 보여 주기 위해 한 번 더 ／ [JA] 失敗メッセージを見せるためにもう一度
+    kubectl kustomize "$1"      # 失敗メッセージを見せるためにもう一度
 }
 
 RENDERED="$(render "$OVERLAY" 2>&1)" \
     || {
-        # 가장 흔한 실패: 같은 키를 두 번 쓴 YAML (예 — PORTONE_ENABLED: "true" 를 기존
-        # "false" 줄을 지우지 않고 아래에 더함). kustomize 는 파일 이름 없이 행 번호만
-        # 말하므로 어느 파일인지 여기서 찾아 준다.
-        # [JA] 最もよくある失敗: 同じキーを 2 回書いた YAML(例 — PORTONE_ENABLED: "true" を既存の
-        #      "false" の行を消さずに下に足した)。kustomize はファイル名なしで行番号だけを
-        #      言うので、どのファイルかをここで探してやる。
+        # 最も多い失敗: 同じキーを二度書いた YAML(例 — PORTONE_ENABLED: "true" を既存の
+        # "false" 行を消さずに下に足した)。kustomize はファイル名なしで行番号だけを
+        # 言うので、どのファイルかをここで探してやる。
         if printf '%s' "$RENDERED" | grep -q 'already defined'; then
             key=$(printf '%s' "$RENDERED" | sed -n 's/.*mapping key "\([^"]*\)" already defined.*/\1/p' | head -1)
             echo "  ↳ 같은 키('$key')가 한 파일에 두 번 있다. 값을 바꿔야지 줄을 더하면 안 된다:" >&2
@@ -428,17 +343,12 @@ RENDERED="$(render "$OVERLAY" 2>&1)" \
 $RENDERED"
     }
 
-# 이 저장소가 만드는 이미지만 대상이다(cloudflared·postgres 등 서드파티는 건드리지 않는다).
+# このリポジトリが作るイメージだけが対象である(cloudflared·postgres などのサードパーティには触れない)。
 #
-# ⚠️ `- image:` 형태도 잡아야 한다. 컨테이너 맵의 첫 키가 image 면 YAML 직렬화가
-#    `      - image: ...` 로 나온다. 처음에 `^\s+image:` 만 봤더니 **frontend 하나가
-#    조용히 빠졌다** — 12개여야 할 목록이 11개였고, 그대로 뒀으면 프론트엔드만 옛
-#    버전으로 남아 "배포했는데 화면이 그대로"가 됐을 것이다.
-# [JA] このリポジトリが作るイメージだけが対象だ(cloudflared・postgres などサードパーティには触らない)。
-#      ⚠️ `- image:` の形も拾う必要がある。コンテナマップの最初のキーが image だと YAML シリアライズが
-#      `      - image: ...` になる。最初は `^\s+image:` だけを見ていたら**frontend 一つが黙って抜けた** —
-#      12 個のはずの一覧が 11 個で、そのままならフロントエンドだけが古いバージョンに残り
-#      「デプロイしたのに画面がそのまま」になっていただろう。
+# ⚠️ `- image:` の形も捕まえなければならない。コンテナマップの最初のキーが image だと YAML の直列化が
+#    `      - image: ...` で出てくる。最初は `^\s+image:` だけを見ていたら **frontend 一つが
+#    黙って抜けた** — 12 個のはずの一覧が 11 個で、そのままにしていたらフロントエンドだけが古い
+#    バージョンのまま残り、「デプロイしたのに画面がそのまま」になっていただろう。
 IMAGES=$(printf '%s\n' "$RENDERED" \
     | grep -E '^[[:space:]]*-?[[:space:]]*image:[[:space:]]' \
     | sed -E 's/^[[:space:]]*-?[[:space:]]*image:[[:space:]]*//' | tr -d '"' \
@@ -447,30 +357,23 @@ IMAGES=$(printf '%s\n' "$RENDERED" \
 [ -n "$IMAGES" ] || die "오버레이에서 ecommerce-msa 이미지를 찾지 못했습니다.
   $OVERLAY 의 images: 항목이 아직 REPLACE_ME_OWNER 그대로일 수 있습니다."
 
-# 태그를 떼서 이름만 남긴다. 이 이름들이 태그 주입의 대상이다.
-# [JA] タグを外して名前だけを残す。この名前がタグ注入の対象だ。
+# タグを外して名前だけを残す。これらの名前がタグ注入の対象である。
 IMAGE_NAMES=$(printf '%s\n' "$IMAGES" | sed 's/:[^:/]*$//' | sort -u)
 info "$(printf '%s\n' "$IMAGE_NAMES" | wc -l | tr -d ' ') 개 이미지"
 info "현재 배포 버전: ${CURRENT_VERSION:-(없음 — 최초 배포)}"
 info "배포할 버전   : $VERSION"
 
-# ── 되돌릴 수 없는 마이그레이션(ROLLBACK-UNSAFE, B-54)이 이 범위에 있는가 ─────────────────────
+# ── 戻せないマイグレーション(ROLLBACK-UNSAFE, B-54)がこの範囲にあるか ─────────────────────
 #
-# 🐛 2026-09-26: 85커밋을 한 번에 올리다 user-service·chat 이 기동에 실패했고, 스크립트는 **자동 복귀**했다. 그런데 그 사이
-#    order(V16·V18)·pay(V6)·chat(V5)의 마이그레이션은 이미 성공해 컬럼·테이블을 지웠다 — 옛 이미지는 그 스키마에서 Hibernate
-#    validate 로 기동하지 못했고("missing table orders.customer"), 복귀가 장애를 **키웠다.** 이미지는 되돌려도 스키마는 되돌리지
-#    않는다. 이런 범위에서는 실패하면 **앞으로 고쳐야** 한다 — 자동 복귀를 끄고, 수동 --rollback 도 막는다.
-# [JA] ── 戻せないマイグレーション(ROLLBACK-UNSAFE, B-54)がこの範囲にあるか
-#      🐛 2026-09-26: 85 コミットを一度に上げたら user-service・chat が起動に失敗し、スクリプトは**自動復帰**した。だがその間に
-#      order(V16・V18)・pay(V6)・chat(V5)のマイグレーションは既に成功してカラム・テーブルを消していた — 旧イメージはそのスキーマで Hibernate
-#      validate により起動できず("missing table orders.customer")、復帰が障害を**大きくした。** イメージは戻せてもスキーマは戻らない。
-#      こうした範囲では失敗したら**前に進めて直す**しかない — 自動復帰を切り、手動 --rollback も止める。
-unsafe_migrations() {   # $1=from $2=to — 그 사이에 들어온 ROLLBACK-UNSAFE 마이그레이션 파일. 커밋을 모르면 "?" ／ [JA] $1=from $2=to — その間に入った ROLLBACK-UNSAFE マイグレーションファイル。コミットが分からなければ "?"
+# 🐛 2026-09-26: 85 コミットを一度に上げたところ user-service·chat が起動に失敗し、スクリプトは**自動で戻した**。ところがその間に
+#    order(V16·V18)·pay(V6)·chat(V5)のマイグレーションはすでに成功してカラム·テーブルを消していた — 古いイメージはそのスキーマで Hibernate
+#    validate により起動できず("missing table orders.customer")、戻しが障害を**大きくした。**イメージは戻してもスキーマは戻ら
+#    ない。こういう範囲では失敗したら**前に向かって直す**必要がある — 自動の戻しを切り、手動の --rollback も止める。
+unsafe_migrations() {   # $1=from $2=to — その間に入った ROLLBACK-UNSAFE マイグレーションファイル。コミットが分からなければ "?"
     git rev-parse -q --verify "$1^{commit}" >/dev/null 2>&1 && git rev-parse -q --verify "$2^{commit}" >/dev/null 2>&1 \
         || { echo "?"; return; }
     local lo="$1" hi="$2" f
-    # 되돌리기(새 → 옛)도 같은 범위다 — 옛 쪽이 조상이 되게 맞춘다.
-    # [JA] ロールバック(新 → 旧)も同じ範囲だ — 旧側が祖先になるように揃える。
+    # 戻し(新 → 旧)も同じ範囲である — 旧い方が祖先になるように合わせる。
     git merge-base --is-ancestor "$hi" "$lo" 2>/dev/null && { lo="$2"; hi="$1"; }
     git diff --name-only --diff-filter=A "$lo" "$hi" -- '*/src/main/resources/db/migration/*.sql' 2>/dev/null \
         | while read -r f; do git show "$hi:$f" 2>/dev/null | grep -q "ROLLBACK-UNSAFE" && echo "$f"; done
@@ -493,30 +396,24 @@ if [ -n "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$VERSION" ]; then
 fi
 info "클러스터      : $CONTEXT / ns=$NS"
 
-# ---------------------------------------------------------------- 산출물이 실제로 있는가
+# ---------------------------------------------------------------- 成果物が実際にあるか
 #
-# 클러스터를 건드리기 **전에** 확인한다. 없는 태그로 apply 하면 파드가 ImagePullBackOff
-# 로 멈추고, 그때는 이미 옛 파드가 종료되기 시작한 뒤다 — 즉 장애가 난 다음에야 안다.
-# [JA] 成果物が実際にあるか
-#      クラスタに触る**前に**確認する。存在しないタグで apply すると Pod が ImagePullBackOff
-#      で止まり、そのときは既に旧 Pod の終了が始まった後だ — つまり障害が起きてから知ることになる。
+# クラスタに触れる**前に**確認する。存在しないタグで apply するとポッドが ImagePullBackOff
+# で止まり、そのときはすでに古いポッドが終了し始めた後だ — つまり障害が起きてから初めて分かる。
 
 verify_images() {
     local prober="" missing=0 name
-    # 클러스터 안 HTTP 레지스트리 — 이미지 이름에서 레지스트리 부분을 떼고 그 API 에 묻는다. 주면 이것만 쓴다:
-    # 노드가 실제로 받는 곳과 같은 저장소를 보는 길이 이것뿐이다(docker 가 있어도 그 이름을 해석하지 못한다).
-    # [JA] クラスタ内の HTTP レジストリ — イメージ名からレジストリ部分を外してその API に問い合わせる。
+    # クラスタ内の HTTP レジストリ — イメージ名からレジストリ部分を外し、その API に問い合わせる。指定されればこれだけを使う:
+    # ノードが実際に取得する先と同じリポジトリを見る方法はこれしかない(docker があってもその名前を解決できない)。
     if [ -n "${REGISTRY_API:-}" ]; then
         prober=registry-api
-        # 먼저 그 API 가 있는지 — 닿지 못하면 태그마다 '없음' 14줄이 나와 '빌드가 안 됐다' 로 읽힌다.
-        # 🐛 2026-11-21 실습: 레지스트리는 별도 VM 인데 REGISTRY_API=http://127.0.0.1:5000(호스트 — 아무것도 없음)으로
-        #    배포해 '이미지 14 개를 찾지 못했습니다' 만 나왔다. 닿지 못함 · 레지스트리가 아님 · 태그 없음을 나눠 말한다.
-        # [JA] まずその API があるか — 届かないとタグごとに「なし」が 14 行出て「ビルドされていない」と読まれる。
-        #      届かない · レジストリでない · タグがない、を分けて言う。
+        # まずその API があるか — 届かないとタグごとに「なし」が 14 行出て、「ビルドされていない」と読まれる。
+        # 🐛 2026-11-21 実習: レジストリは別の VM なのに REGISTRY_API=http://127.0.0.1:5000(ホスト — 何もない)で
+        #    デプロイし、「イメージ 14 個が見つかりません」だけが出た。届かない · レジストリではない · タグがない、を分けて言う。
         local api="${REGISTRY_API%/}/v2/" code
         code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$api" 2>/dev/null || true)"
         case "$code" in
-            200|401) ;;   # 401 — 인증을 묻는 레지스트리. API 는 있다(태그 확인에서 다시 드러난다) ／ [JA] 401 — 認証を求めるレジストリ。API はある
+            200|401) ;;   # 401 — 認証を求めるレジストリ。API はある(タグの確認で改めて分かる)
             ""|000)
                 die "레지스트리에 닿지 못했습니다: $api (REGISTRY_API) — 이미지가 없다는 뜻이 아닙니다
   · 레지스트리가 별도 VM 이면 그 IP 로:  REGISTRY_API=http://<그 IP>:5000
@@ -544,8 +441,7 @@ verify_images() {
             docker) docker manifest inspect "$name:$VERSION" >/dev/null 2>&1 ;;
             skopeo) skopeo inspect "docker://$name:$VERSION" >/dev/null 2>&1 ;;
             crane)  crane manifest "$name:$VERSION" >/dev/null 2>&1 ;;
-            # 매니페스트 HEAD — 목록(index)·단일 모두 받는다. 200 이면 그 태그가 있다.
-            # [JA] マニフェスト HEAD — 一覧(index)・単一の両方を受け付ける。200 ならそのタグがある。
+            # マニフェストの HEAD — 一覧(index)·単一のどちらも受け取る。200 ならそのタグがある。
             registry-api) curl -fsS -o /dev/null -I \
                     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
                     "${REGISTRY_API%/}/v2/${name#*/}/manifests/$VERSION" 2>/dev/null ;;
@@ -571,16 +467,13 @@ EOF
     fi
 }
 
-# ---------------------------------------------------------------- 임시 오버레이 생성
+# ---------------------------------------------------------------- 一時オーバーレイの生成
 #
-# 커밋된 오버레이는 건드리지 않는다. 이 디렉터리는 .gitignore 되어 있고 매번 새로 쓴다.
-# [JA] 一時オーバーレイの生成
-#      コミット済みのオーバーレイには触らない。このディレクトリは .gitignore されていて毎回新しく書く。
+# コミットされたオーバーレイには触れない。このディレクトリは .gitignore されていて毎回新しく書く。
 
 WORK="$ROOT/.deploy/$ENVIRONMENT"
 
-write_overlay() {   # write_overlay <디렉터리> <버전> [게이트웨이-고정-버전]
-# [JA] write_overlay <ディレクトリ> <バージョン> [ゲートウェイ固定バージョン]
+write_overlay() {   # write_overlay <ディレクトリ> <バージョン> [ゲートウェイ固定バージョン]
     local dir="$1" ver="$2" gw_pin="${3:-}" name short pins
     rm -rf "$dir"; mkdir -p "$dir"
     pins="$(hpa_replica_pins)"
@@ -590,8 +483,7 @@ write_overlay() {   # write_overlay <디렉터리> <버전> [게이트웨이-고
         echo "apiVersion: kustomize.config.k8s.io/v1beta1"
         echo "kind: Kustomization"
         echo "resources:"
-        # $dir 은 언제나 <저장소>/.deploy/<환경> 이므로 두 단계 위가 저장소 루트다.
-        # [JA] $dir は常に <リポジトリ>/.deploy/<環境> なので 2 段上がリポジトリのルートだ。
+        # $dir は常に <リポジトリ>/.deploy/<環境> なので、二つ上がリポジトリのルートである。
         echo "  - ../../$OVERLAY"
         echo "images:"
         while IFS= read -r name; do
@@ -603,7 +495,7 @@ write_overlay() {   # write_overlay <디렉터리> <버전> [게이트웨이-고
             if [ -n "$gw_pin" ] && [ "$short" = "gateway-server" ]; then
                 echo "    newTag: \"$gw_pin\""
             elif [ -n "$running" ]; then
-                echo "    newTag: \"$running\""      # --config-only — 지금 도는 그 태그 그대로 ／ [JA] --config-only — 今動いているそのタグのまま
+                echo "    newTag: \"$running\""      # --config-only — 今動いているそのタグのまま
             else
                 echo "    newTag: \"$ver\""
             fi
@@ -620,15 +512,13 @@ EOF
     } > "$dir/kustomization.yaml"
 }
 
-# ---------------------------------------------------------------- HPA 실험(ops/68) 중의 replicas
+# ---------------------------------------------------------------- HPA 実験(ops/68)中の replicas
 #
-# 운영(local)은 오버레이가 replicas 를 적는다(대부분 1). HPA 가 늘려 둔 동안 그대로 적용하면 배포마다 1 로 줄었다가 15초 뒤
-# HPA 가 되올린다 — 늘어난 파드가 배포마다 지워지고 다시 뜬다(JVM 기동 · 캐시 데우기). prod 오버레이처럼 replicas 를 지우면
-# kubectl apply 가 지난번 적용 기록과 비교해 그 필드를 **지워서** 기본값 1 이 된다(첫 배포 한 번) — 그래서 지우지 않고
-# 지금 값으로 고정한다. 대상은 HPA 가 가리키는 Deployment 만, prod 는 건드리지 않는다(이미 replicas 가 없다 — B-111).
-# 켜는 조건: ops/68 의 표시(ConfigMap hpa-trial) 또는 APPLY_HPA=1. 출력은 "이름 수" 줄(시험 HpaTrialScriptTest).
-# [JA] HPA 実験中は HPA 対象の replicas を今の値に固定する — 書いたままだとデプロイのたびに 1 に戻り、消すと apply が
-#      前回の記録と比べてフィールドを消して既定値 1 になる。prod は触らない。条件: ops/68 の印(ConfigMap hpa-trial)か APPLY_HPA=1。
+# 本番(local)はオーバーレイが replicas を書く(ほとんど 1)。HPA が増やしている間にそのまま適用すると、デプロイのたびに 1 に減ってから 15 秒後に
+# HPA が戻す — 増えたポッドがデプロイのたびに消されてまた立ち上がる(JVM 起動 · キャッシュの温め)。prod オーバーレイのように replicas を消すと
+# kubectl apply が前回の適用記録と比べてそのフィールドを**消し**、既定値 1 になる(最初のデプロイ一回) — だから消さずに
+# 今の値で固定する。対象は HPA が指す Deployment だけで、prod には触れない(すでに replicas がない — B-111)。
+# 有効にする条件: ops/68 の目印(ConfigMap hpa-trial)または APPLY_HPA=1。出力は「名前 数」の行(試験 HpaTrialScriptTest)。
 hpa_trial_on() { kubectl -n "$NS" get configmap hpa-trial >/dev/null 2>&1; }
 
 hpa_replica_pins() {
@@ -645,61 +535,30 @@ hpa_replica_pins() {
     return 0
 }
 
-# ---------------------------------------------------------------- 롤아웃 대기
-# [JA] ロールアウト待ち
+# ---------------------------------------------------------------- ロールアウト待ち
 
-# ⚠️ `kubectl apply -k` 는 Deployment 를 **한꺼번에** 바꾼다. 그러니 롤아웃은 동시에
-#    진행되고, 이 함수가 순서대로 기다려도 전체 시간은 합이 아니라 **가장 늦는 하나**가
-#    정한다. 아래 표의 초는 '이 단계가 시작된 뒤 몇 초에 끝났는가'다 — 각각이 얼마나
-#    걸렸는가가 아니다. 꼬리가 누구인지 보는 것이 목적이다.
+# ⚠️ `kubectl apply -k` は Deployment を**一斉に**変える。だからロールアウトは同時に
+#    進み、この関数が順に待っても全体の時間は合計ではなく**最も遅い一つ**が
+#    決める。下の表の秒は「この段階が始まってから何秒で終わったか」である — それぞれがどれだけ
+#    かかったかではない。後尾が誰かを見るのが目的である。
 #
-# 그리고 파드가 **스케줄되지 못하고 있는지**를 같이 본다. 이 클러스터는 단일 노드인데
-# 앱 Deployment 에 strategy 가 없어서 기본값(replicas 1 → maxSurge 1)이 걸린다. 즉
-# 롤아웃 중에는 서비스마다 파드가 둘이고, 13개면 요청 자원이 순간 두 배가 된다.
-# 노드가 그걸 못 받으면 surge 파드가 Pending 으로 줄을 서고 롤아웃이 **직렬화된다** —
-# 실패하지 않고 그냥 느려지기만 해서, 로그만 봐서는 영영 알 수 없다.
-# 가장 새 파드의 기동 오류를 보여 준다 — 롤아웃 실패 직후, 자동 복귀로 그 파드가 사라지기 전에.
-# 전체 로그가 아니라 실패를 말하는 줄만: Spring 의 APPLICATION FAILED TO START 블록,
-# 예외의 Caused by, ERROR. DEBUG 폭포(LOG_LEVEL_SQL=debug 등) 속에서도 원인이 보이게.
+# そしてポッドが**スケジュールされずにいるか**を一緒に見る。このクラスタは単一ノードなのに
+# アプリの Deployment に strategy がないので既定値(replicas 1 → maxSurge 1)がかかる。つまり
+# ロールアウト中はサービスごとにポッドが二つで、13 個なら要求リソースが瞬間的に 2 倍になる。
+# ノードがそれを受けられなければ surge ポッドが Pending で列をなし、ロールアウトが**直列化される** —
+# 失敗せずにただ遅くなるだけなので、ログを見ただけでは永遠に分からない。
+# 最も新しいポッドの起動エラーを見せる — ロールアウト失敗の直後、自動の戻しでそのポッドが消える前に。
+# ログ全体ではなく失敗を語る行だけ: Spring の APPLICATION FAILED TO START ブロック、
+# 例外の Caused by、ERROR。DEBUG の洪水(LOG_LEVEL_SQL=debug など)の中でも原因が見えるように。
 #
-# 🐛 예전: "가장 새 파드" 를 골랐다 — 이미지를 받는 중인 Pending 파드가 가장 새 것이면 로그가 없어 아무것도
-#    찍히지 않았고, 자동 복귀가 CrashLoop 파드를 지워 손으로도 볼 수 없었다(2026-10-17 데모, saga-projection
-#    재시작 6번 · Pending 3개). OOMKilled 는 로그에 원인이 없어 grep 으로는 영영 보이지 않았다.
-#    이제 재시작이 가장 많은 파드(같으면 가장 새 것)를 고르고, 노드 · 직전 종료 이유를 찍고,
-#    describe · 로그 · 이벤트를 파일로 남긴다(FAILED_POD_DIR, 기본 ~/.ecommerce-msa/failed-pods — 700).
-# [JA] ⚠️ `kubectl apply -k` は Deployment を一度に変える。だからロールアウトは同時に進み、この関数が順に待っても全体の時間は
-#      合計ではなく最も遅い一つが決める。下の表の秒は「この段階が始まってから何秒で終わったか」である — それぞれがどれだけ
-#      かかったかではない。末尾が誰かを見るのが目的である。
-#      そして Pod がスケジュールできずにいるかも一緒に見る。このクラスターは単一ノードだが、アプリの Deployment に strategy がなく
-#      既定値(replicas 1 → maxSurge 1)がかかる。つまりロールアウト中はサービスごとに Pod が二つで、13 個なら要求リソースが瞬間的に
-#      倍になる。ノードがそれを受けられないと surge Pod が Pending で列をなしロールアウトが直列化する — 失敗せずただ遅くなるだけなので、
-#      ログを見るだけでは永遠に分からない。
-#      最新の Pod の起動エラーを見せる — ロールアウト失敗の直後、自動復帰でその Pod が消える前に。全ログではなく失敗を語る行だけ:
-#      Spring の APPLICATION FAILED TO START ブロック、例外の Caused by、ERROR。DEBUG の洪水(LOG_LEVEL_SQL=debug など)の中でも原因が見えるように。
-#      🐛 以前: 「最新の Pod」を選んでいた — イメージ取得中の Pending Pod が最新だとログがなく何も出ず、自動復帰が CrashLoop の Pod を
-#      消して手でも見られなかった(2026-10-17 デモ、saga-projection 再起動 6 回・Pending 3 個)。OOMKilled はログに原因がなく grep では永遠に見えなかった。
-#      今は再起動が最多の Pod(同じなら最新)を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す
-#      (FAILED_POD_DIR、既定 ~/.ecommerce-msa/failed-pods — 700)。
-# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
-#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
-# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
-#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
-# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
-#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
-# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
-#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
-# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
-#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
-# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
-#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
-# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
-#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
-# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
-#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
+# 🐛 以前: 「最も新しいポッド」を選んでいた — イメージ取得中の Pending ポッドが最も新しいとログがなく何も
+#    出ず、自動の戻しが CrashLoop ポッドを消して手でも見られなかった(2026-10-17 デモ、saga-projection
+#    再起動 6 回 · Pending 3 個)。OOMKilled はログに原因がなく、grep では永遠に見えなかった。
+#    今は再起動が最も多いポッド(同じなら最も新しいもの)を選び、ノード · 直前の終了理由を出し、
+#    describe · ログ · イベントをファイルに残す(FAILED_POD_DIR、既定 ~/.ecommerce-msa/failed-pods — 700)。
 show_startup_error() {   # show_startup_error <deployment>
     local d="$1" pod info node reason code image dir logs
-    # 컨테이너가 아직 없는(Pending) 파드는 재시작 칸이 비어 이름 하나만 나온다 → 0 으로 센다
-    # [JA] コンテナがまだない(Pending)Pod は再起動欄が空で名前だけが出る → 0 として数える
+    # コンテナがまだない(Pending)ポッドは再起動の欄が空で名前一つだけが出る → 0 と数える
     pod=$(kubectl -n "$NS" get pods -l "app=$d" --sort-by=.metadata.creationTimestamp \
         -o jsonpath='{range .items[*]}{.status.containerStatuses[0].restartCount}{" "}{.metadata.name}{"\n"}{end}' 2>/dev/null \
         | awk 'NF == 1 { r = 0; n = $1 } NF >= 2 { r = $1 + 0; n = $2 } NF && r >= best { best = r; name = n } END { print name }')
@@ -726,25 +585,13 @@ show_startup_error() {   # show_startup_error <deployment>
     else
         logs=$({ kubectl -n "$NS" logs "$pod" --tail=400; kubectl -n "$NS" logs "$pod" --tail=400 --previous; } 2>/dev/null)
     fi
-    # JVM 이 Spring 전에 죽으면 "Error: …" 한 줄뿐이다 — ERROR · Caused by 로는 걸리지 않는다
-    # [JA] JVM が Spring より前に死ぬと "Error: …" の 1 行だけだ — ERROR・Caused by では引っかからない
+    # JVM が Spring より前に死ぬと "Error: …" 一行だけである — ERROR · Caused by では引っかからない
     printf '%s\n' "$logs" \
       | grep -E "APPLICATION FAILED TO START|Caused by:|\bERROR\b|Description:|Action:|^Error: |jarfile|no main manifest" \
       | grep -vE "DEBUG|^\s*$" | tail -12 | sed 's/^/      /'
-    # 🐛 2026-10-18 데모: saga-projection 이 "Invalid or corrupt jarfile" 로 죽었는데 레지스트리 이미지의 jar 는 멀쩡했다
-    #    (해시가 빌드 결과와 같고, 노드의 다이제스트도 레지스트리와 같았다) — 그 노드가 풀어 둔 사본만 깨져 있었다.
-    #    같은 태그라 kubelet 은 다시 받지 않는다(IfNotPresent) — 그 노드에서 지워야 한다.
-    # [JA] 🐛 2026-10-18 デモ: saga-projection が "Invalid or corrupt jarfile" で落ちたが、レジストリのイメージの jar は正常だった
-    #      (ハッシュがビルド結果と同じで、ノードのダイジェストもレジストリと同じだった) — そのノードが展開したコピーだけが壊れていた。
-    #      同じタグなので kubelet は再取得しない(IfNotPresent) — そのノードで消す必要がある。
-    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
-    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
-    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
-    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
-    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
-    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
-    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
-    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
+    # 🐛 2026-10-18 デモ: saga-projection が "Invalid or corrupt jarfile" で死んだが、レジストリのイメージの jar は無事だった
+    #    (ハッシュがビルド結果と同じで、ノードのダイジェストもレジストリと同じだった) — そのノードが展開しておいたコピーだけが壊れていた。
+    #    同じタグなので kubelet は取得し直さない(IfNotPresent) — そのノードで消す必要がある。
     if printf '%s\n' "$logs" | grep -qE "Invalid or corrupt jarfile|Unable to access jarfile|no main manifest attribute"; then
         printf '      → jar 를 열지 못했습니다. 레지스트리 이미지가 멀쩡해도 노드 %s 의 사본만 깨졌을 수 있습니다:\n' "${node:-?}"
         printf '          확인(빌드 VM):  docker run --rm --entrypoint sha256sum <레지스트리>/%s /app/app.jar  ↔ build/libs 의 jar\n' "${image#*/}"
@@ -766,10 +613,8 @@ wait_rollouts() {   # wait_rollouts <deployment...>
     phase_start=$(date +%s)
     pending_log="$(mktemp)"
 
-    # 대기하는 동안 Pending 파드를 표본으로 모은다. 백그라운드로 도는 이유: 앞선
-    # deployment 를 기다리는 사이에 뒤엣것이 Pending 이어도 알아채야 하기 때문이다.
-    # [JA] 待っている間に Pending の Pod をサンプルとして集める。バックグラウンドで回す理由: 先の
-    #      deployment を待つ間に後ろのものが Pending でも気付く必要があるからだ。
+    # 待つ間に Pending ポッドを標本として集める。バックグラウンドで回す理由: 前の
+    # deployment を待つ間に後ろのものが Pending でも気づかなければならないからだ。
     (
         while :; do
             kubectl -n "$NS" get pods --field-selector=status.phase=Pending \
@@ -790,25 +635,17 @@ wait_rollouts() {   # wait_rollouts <deployment...>
             info "$d 롤아웃 완료 ($(( $(date +%s) - phase_start ))s)"
         else
             err "$d 롤아웃 실패/타임아웃"
-            # 왜 못 떴는지를 여기서 바로 보여 준다. 이걸 안 찍으면 운영자가
-            # describe/logs 를 손으로 찾아 헤매게 된다.
-            # [JA] なぜ起動しなかったかをここですぐ見せる。これを出さないと運用者が
-            #      describe/logs を手で探し回ることになる。
+            # なぜ起動できなかったかをここですぐ見せる。これを出さないと運用者が
+            # describe/logs を手で探し回ることになる。
             kubectl -n "$NS" get pods -l "app=$d" \
                 -o custom-columns=POD:.metadata.name,READY:.status.containerStatuses[0].ready,REASON:.status.containerStatuses[0].state.waiting.reason,RESTARTS:.status.containerStatuses[0].restartCount \
                 2>/dev/null | sed 's/^/      /'
-            # 🐛 기동 실패의 원인은 **새 파드**의 로그에 있다. 그런데 자동 복귀 뒤에
-            #    `kubectl logs deploy/<이름>` 을 치면 옛 파드(멀쩡한 쪽)의 로그가 나온다 —
-            #    운영자는 스케줄러가 도는 DEBUG 줄만 한참 보다가 "로그에 아무것도 없다" 고
-            #    한다(실제로 겪었다: order-service 가 Stripe 빈 부재로 기동 실패했는데 옛
-            #    파드의 아웃박스 폴링 로그만 보였다). 그래서 여기서, 되돌리기 전에, 가장 새
-            #    파드의 기동 오류를 뽑아 둔다. 재시작 중이면 --previous 가 직전 시도다.
-            # [JA] 🐛 起動失敗の原因は**新しい Pod**のログにある。ところが自動復帰の後に
-            #      `kubectl logs deploy/<名前>` を打つと旧 Pod(正常な方)のログが出る —
-            #      運用者はスケジューラが回る DEBUG 行ばかり延々と見て「ログに何もない」と言う
-            #      (実際に経験した: order-service が Stripe Bean 不在で起動失敗したのに旧 Pod の
-            #      アウトボックスポーリングのログしか見えなかった)。だからここで、戻す前に、最も新しい
-            #      Pod の起動エラーを抜き出しておく。再起動中なら --previous が直前の試行だ。
+            # 🐛 起動失敗の原因は**新しいポッド**のログにある。ところが自動の戻しの後に
+            #    `kubectl logs deploy/<名前>` を打つと古いポッド(無事な方)のログが出る —
+            #    運用者はスケジューラーが回る DEBUG 行だけをしばらく眺めて「ログに何もない」と
+            #    言う(実際に経験した: order-service が Stripe ビーンの不在で起動に失敗したのに古い
+            #    ポッドのアウトボックスポーリングのログだけが見えた)。だからここで、戻す前に、最も新しい
+            #    ポッドの起動エラーを抜き出しておく。再起動中なら --previous が直前の試行である。
             show_startup_error "$d"
             rc=1
         fi
@@ -816,8 +653,7 @@ wait_rollouts() {   # wait_rollouts <deployment...>
 
     kill $sampler 2>/dev/null
 
-    # 꼬리부터 본다 — 이 단계의 길이를 정한 것이 그것이다.
-    # [JA] 末尾から見る — この段階の長さを決めたのはそれだ。
+    # 後尾から見る — この段階の長さを決めたのはそれである。
     if [ -n "$timings" ]; then
         printf '\n  이 단계에서 늦게 끝난 순서 (단계 시작 기준 초):\n'
         printf '%s' "$timings" | sort -rn | head -5 | while IFS='|' read -r secs name; do
@@ -825,8 +661,7 @@ wait_rollouts() {   # wait_rollouts <deployment...>
         done
     fi
 
-    # Pending 이 관측됐다면 그게 느린 이유다. 단일 노드 + maxSurge 조합을 의심할 것.
-    # [JA] Pending が観測されたならそれが遅い理由だ。単一ノード + maxSurge の組み合わせを疑うこと。
+    # Pending が観測されたなら、それが遅い理由である。単一ノード + maxSurge の組み合わせを疑うこと。
     local pending
     pending=$(sort -u "$pending_log" 2>/dev/null | grep -c . || true)
     if [ "${pending:-0}" -gt 0 ]; then
@@ -840,64 +675,46 @@ wait_rollouts() {   # wait_rollouts <deployment...>
     return $rc
 }
 
-# 기다릴 대상은 **우리가 버전을 바꾸는 Deployment 뿐이다.**
+# 待つ対象は**こちらがバージョンを変える Deployment だけである。**
 #
-# 오버레이에는 우리 것이 아닌 Deployment 도 있다(cloudflared). 그것까지 기다리면,
-# 이미 아파 있던 cloudflared 때문에 멀쩡한 배포가 실패로 판정되고 아무 도움도 안 되는
-# 롤백이 돌아간다. 배포의 성패는 배포한 것으로만 판정해야 한다.
-# [JA] 待つ対象は**こちらがバージョンを変える Deployment だけだ。**
-#      オーバーレイには自分たちのものでない Deployment もある(cloudflared)。それまで待つと、
-#      既に不調だった cloudflared のせいで正常なデプロイが失敗と判定され、何の役にも立たない
-#      ロールバックが回る。デプロイの成否はデプロイしたものだけで判定すべきだ。
+# オーバーレイにはこちらのものではない Deployment もある(cloudflared)。それまで待つと、
+# もともと具合の悪かった cloudflared のせいで無事なデプロイが失敗と判定され、何の役にも立たない
+# ロールバックが回る。デプロイの成否はデプロイしたものだけで判定しなければならない。
 OUR_NAMES=$(printf '%s\n' "$IMAGE_NAMES" | sed 's|.*/||' | sort -u)
 ALL_DEPLOYS=$(printf '%s\n' "$RENDERED" \
     | awk '/^kind: Deployment$/{d=1} d && /^  name: /{print $2; d=0}' | sort -u)
 MANAGED_DEPLOYS=$(comm -12 <(printf '%s\n' "$ALL_DEPLOYS") <(printf '%s\n' "$OUR_NAMES"))
 OTHER_DEPLOYS=$(printf '%s\n' "$MANAGED_DEPLOYS" | grep -vx -e user-service -e gateway-server || true)
 
-# ---------------------------------------------------------------- 리비전 주석
+# ---------------------------------------------------------------- リビジョン注釈
 #
-# `kubectl rollout history` 는 ReplicaSet 의 `kubernetes.io/change-cause` 를 읽는다.
-# 아무도 적어 주지 않으면 전부 `<none>` 이고, "리비전 37 이 어느 커밋인가"를 알려면
-# ReplicaSet 을 전부 꺼내 이미지 태그를 눈으로 대조해야 한다. 실제로 그렇게 됐다 —
-# 리비전 38개가 전부 `<none>` 이라, 무엇이 배포돼 있는지 확인하는 데만 한참 걸렸다.
+# `kubectl rollout history` は ReplicaSet の `kubernetes.io/change-cause` を読む。
+# 誰も書かなければすべて `<none>` で、「リビジョン 37 はどのコミットか」を知るには
+# ReplicaSet を全部取り出してイメージタグを目で照合しなければならない。実際にそうなった —
+# リビジョン 38 個がすべて `<none>` で、何がデプロイされているかを確かめるだけでしばらくかかった。
 #
-# Deployment 의 **metadata 주석**을 달면 컨트롤러가 동기화 때 그 시점의 ReplicaSet 으로
-# 복사한다. 사라진 `kubectl --record` 가 하던 일이 정확히 이것이다. 주석을 다는 행위
-# 자체가 동기화를 깨우므로 apply 직후에 달아도 새 ReplicaSet 에 실린다.
+# Deployment の **metadata 注釈**を付けると、コントローラーが同期時にその時点の ReplicaSet に
+# コピーする。消えた `kubectl --record` がしていたことがまさにこれである。注釈を付ける行為
+# 自体が同期を起こすので、apply 直後に付けても新しい ReplicaSet に載る。
 #
-# ⚠️ 파드 템플릿(spec.template)에는 **절대** 넣지 않는다. 거기 넣으면 주석 한 줄이
-#    템플릿 해시를 바꿔, 내용이 완전히 같아도 배포할 때마다 새 롤아웃이 돌아간다.
-# [JA] リビジョン注釈
-#      `kubectl rollout history` は ReplicaSet の `kubernetes.io/change-cause` を読む。
-#      誰も書かなければすべて `<none>` で、「リビジョン 37 はどのコミットか」を知るには
-#      ReplicaSet を全部取り出してイメージタグを目で照合する必要がある。実際にそうなった —
-#      リビジョン 38 個がすべて `<none>` で、何がデプロイされているかを確かめるだけでかなりかかった。
-#      Deployment の **metadata 注釈**を付けるとコントローラが同期時にその時点の ReplicaSet へ
-#      コピーする。なくなった `kubectl --record` がやっていたのはまさにこれだ。注釈を付ける行為
-#      自体が同期を起こすので、apply 直後に付けても新しい ReplicaSet に載る。
-#      ⚠️ Pod テンプレート(spec.template)には**絶対に**入れない。そこに入れると注釈 1 行が
-#      テンプレートハッシュを変え、内容がまったく同じでもデプロイのたびに新しいロールアウトが回る。
-stamp_change_cause() {   # stamp_change_cause <버전> <deployment...> ／ [JA] stamp_change_cause <バージョン> <deployment...>
+# ⚠️ ポッドテンプレート(spec.template)には**決して**入れない。そこに入れると注釈一行が
+#    テンプレートハッシュを変え、内容がまったく同じでもデプロイのたびに新しいロールアウトが回る。
+stamp_change_cause() {   # stamp_change_cause <バージョン> <deployment...>
     local ver="$1"; shift
     local cause d
     cause="ops/28-deploy.sh $ENVIRONMENT $ver @ $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     for d in "$@"; do
         kubectl -n "$NS" get deploy "$d" >/dev/null 2>&1 || continue
-        # 실패해도 배포를 멈추지 않는다 — 기록이 없는 것이 배포가 안 되는 것보다 낫다.
-        # [JA] 失敗してもデプロイを止めない — 記録がないほうがデプロイできないよりましだ。
+        # 失敗してもデプロイは止めない — 記録がないほうがデプロイできないよりましである。
         kubectl -n "$NS" annotate deploy "$d" \
             "kubernetes.io/change-cause=$cause" --overwrite >/dev/null 2>&1 || true
     done
 }
 
-# ---------------------------------------------------------------- 스모크 게이트
+# ---------------------------------------------------------------- スモークゲート
 #
-# 배포는 "파드가 Running" 이 아니라 "요청이 정상 응답한다" 로 끝난다. 이 프로젝트는
-# 파드가 전부 Running 인데 사이트가 522 를 뱉는 상태를 실제로 겪었다(docs/33 §2).
-# [JA] スモークゲート
-#      デプロイは「Pod が Running」ではなく「リクエストが正常に応答する」で終わる。このプロジェクトは
-#      Pod がすべて Running なのにサイトが 522 を返す状態を実際に経験した(docs/33 §2)。
+# デプロイは「ポッドが Running」ではなく「リクエストが正常に応答する」で終わる。このプロジェクトは
+# ポッドがすべて Running なのにサイトが 522 を返す状態を実際に経験した(docs/33 §2)。
 
 SMOKE_PF_PID=""
 SMOKE_MGMT_PF_PID=""
@@ -907,71 +724,51 @@ cleanup_pf() {
 }
 trap cleanup_pf EXIT
 
-# ⚠️ 결과를 echo 로 돌려주지 않고 전역 SMOKE_TARGET 에 담는다.
-#    $(...) 로 부르면 port-forward 가 **서브셸에서** 뜨고 그 PID 를 부모가 알 수 없다.
-#    그러면 스크립트가 끝나도 port-forward 가 남는다 — trap 이 죽일 대상을 못 찾는다.
-# [JA] ⚠️ 結果を echo で返さずグローバルの SMOKE_TARGET に入れる。
-#      $(...) で呼ぶと port-forward が**サブシェルで**起動し、その PID を親が知ることができない。
-#      するとスクリプトが終わっても port-forward が残る — trap が殺す対象を見つけられない。
+# ⚠️ 結果を echo で返さず、グローバルの SMOKE_TARGET に入れる。
+#    $(...) で呼ぶと port-forward が**サブシェルで**立ち上がり、その PID を親が知ることができない。
+#    するとスクリプトが終わっても port-forward が残る — trap が殺す対象を見つけられない。
 SMOKE_TARGET=""
-# 스모크에 넘길 부가 설정. resolve_gateway 가 대상에 맞게 정한다.
-# [JA] スモークに渡す追加設定。resolve_gateway が対象に合わせて決める。
+# スモークに渡す追加設定。resolve_gateway が対象に合わせて決める。
 SMOKE_INSECURE=""
 SMOKE_SKIP_DIRECT=""
 resolve_gateway() {
     if [ -n "${GATEWAY:-}" ]; then SMOKE_TARGET="$GATEWAY"; return 0; fi
 
-    # Ingress 의 호스트를 쓴다. 없으면(호스트 미지정 Ingress 가 이 저장소의 기본값이다 —
-    # k8s/60-ingress.yaml 참조) port-forward 로 게이트웨이에 직접 붙는다.
-    # 대상을 못 찾았다고 게이트를 조용히 건너뛰지는 않는다.
-    # [JA] Ingress のホストを使う。なければ(ホスト未指定の Ingress がこのリポジトリの既定だ —
-    #      k8s/60-ingress.yaml 参照)port-forward でゲートウェイに直接繋ぐ。
-    #      対象が見つからないからといってゲートを黙って飛ばしはしない。
+    # Ingress のホストを使う。なければ(ホスト未指定の Ingress がこのリポジトリの既定値である —
+    # k8s/60-ingress.yaml を参照) port-forward でゲートウェイに直接つなぐ。
+    # 対象が見つからなかったからといってゲートを黙って飛ばしはしない。
     local host
     host=$(printf '%s\n' "$RENDERED" | awk '/^kind: Ingress$/{i=1} i && /^ *- host: /{print $3; exit}')
     if [ -n "$host" ]; then SMOKE_TARGET="https://$host"; return 0; fi
 
     kubectl -n "$NS" port-forward svc/gateway-server 18000:8000 >/dev/null 2>&1 &
     SMOKE_PF_PID=$!
-    # 포트가 열릴 때까지 최대 10초. 고정 sleep 보다 빠르고, 안 열리면 확실히 안다.
-    # [JA] ポートが開くまで最大 10 秒。固定 sleep より速く、開かなければ確実に分かる。
+    # ポートが開くまで最大 10 秒。固定の sleep より速く、開かなければ確実に分かる。
     local i
     for i in $(seq 1 20); do
         if (exec 3<>/dev/tcp/127.0.0.1/18000) 2>/dev/null; then exec 3<&- 3>&-; break; fi
         sleep 0.5
     done
 
-    # ⚠️ **https 다.** 게이트웨이는 스스로 TLS 를 종단한다(profile local 의 server.ssl,
-    #    포트 8000). 예전에는 여기가 `http://` 였고, 그래서 스모크의 모든 요청이 톰캣에서
-    #    400 "This combination of host and port requires TLS" 로 튕겼다. 즉 **스모크 게이트가
-    #    구조적으로 통과할 수 없었다** — 무엇을 배포하든 실패 판정을 받고 자동 복귀했다.
-    #    저널에 ok 가 한 줄도 없던 이유다. (docs/39 §7.7)
-    # [JA] ⚠️ **https だ。** ゲートウェイは自分で TLS を終端する(profile local の server.ssl、
-    #      ポート 8000)。以前はここが `http://` で、そのためスモークのすべてのリクエストが Tomcat で
-    #      400 "This combination of host and port requires TLS" で弾かれた。つまり**スモークゲートが
-    #      構造的に通過できなかった** — 何をデプロイしても失敗判定を受け自動復帰した。
-    #      ジャーナルに ok が 1 行もなかった理由だ。(docs/39 §7.7)
+    # ⚠️ **https である。**ゲートウェイは自分で TLS を終端する(profile local の server.ssl、
+    #    ポート 8000)。以前はここが `http://` で、そのためスモークのすべてのリクエストが Tomcat で
+    #    400 "This combination of host and port requires TLS" で弾かれた。つまり**スモークゲートは
+    #    構造的に通過できなかった** — 何をデプロイしても失敗と判定されて自動で戻った。
+    #    ジャーナルに ok が一行もなかった理由である。(docs/39 §7.7)
     SMOKE_TARGET="https://localhost:18000"
-    # 게이트웨이 인증서는 ops/07 이 만든 자체 서명이다. 이 구간은 로컬 포트포워드라
-    # 중간자가 낄 자리가 없으므로 검증을 끈다.
-    # [JA] ゲートウェイ証明書は ops/07 が作った自己署名だ。この区間はローカルのポートフォワードなので
-    #      中間者が入り込む余地がなく、検証を切る。
+    # ゲートウェイの証明書は ops/07 が作った自己署名である。この区間はローカルのポートフォワードで
+    # 中間者が入り込む余地がないので検証を切る。
     SMOKE_INSECURE=1
-    # ⚠️ 개별 서비스 직접 점검을 끈다. ops/06 은 $GATEWAY 가 localhost 면 "로컬 실행"으로
-    #    보고 localhost:8080 등을 직접 찌르는데, 여기서 localhost 인 것은 포트포워드 때문이고
-    #    서비스 포트는 클러스터 밖으로 나오지 않는다. 그대로 두면 가짜 실패 7건이 나고
-    #    (마지막 코드 000) 진짜 문제가 그 사이에 묻힌다. k8s 프로브가 이미 같은 일을 한다.
-    # [JA] ⚠️ 個別サービスの直接点検を切る。ops/06 は $GATEWAY が localhost だと「ローカル実行」と
-    #      みなして localhost:8080 などを直接叩くが、ここで localhost なのはポートフォワードのためで
-    #      サービスポートはクラスタ外に出ない。そのままだと偽の失敗が 7 件出て
-    #      (最後のコード 000)本当の問題がその間に埋もれる。k8s のプローブが既に同じことをしている。
+    # ⚠️ 個別サービスの直接点検を切る。ops/06 は $GATEWAY が localhost なら「ローカル実行」と
+    #    みなして localhost:8080 などを直接叩くが、ここで localhost なのはポートフォワードのためで、
+    #    サービスのポートはクラスタの外に出ない。そのままにすると偽の失敗が 7 件出て
+    #    (最後のコード 000)本当の問題がその間に埋もれる。k8s のプローブがすでに同じことをしている。
     SMOKE_SKIP_DIRECT=1
 }
 
-# 게이트웨이 health 는 관리 포트(9180)에 있다 — 앱 포트(8000)에는 /actuator 가 없다(B-119, docs/57 §25). Service 는 관리 포트를
-# 내지 않으므로 Deployment 로 port-forward 한다. 옛 버전(관리 포트 없음 — 되돌리기 뒤)이면 열리지 않으니 예전처럼 앱 포트의
-# /actuator/health 를 본다(SMOKE_GATEWAY_HEALTH 를 비워 둔다).
-# [JA] ゲートウェイの health は管理ポート(9180)にある。開かなければ(旧バージョン)以前どおりアプリのポートを見る。
+# ゲートウェイの health は管理ポート(9180)にある — アプリポート(8000)には /actuator がない(B-119, docs/57 §25)。Service は管理ポートを
+# 出さないので Deployment に port-forward する。古いバージョン(管理ポートなし — 戻しの後)なら開かないので、以前のようにアプリポートの
+# /actuator/health を見る(SMOKE_GATEWAY_HEALTH を空にしておく)。
 SMOKE_GATEWAY_HEALTH=""
 resolve_gateway_health() {
     SMOKE_GATEWAY_HEALTH=""
@@ -996,10 +793,8 @@ run_smoke() {
     resolve_gateway
     resolve_gateway_health
     log "스모크 테스트  ($SMOKE_TARGET${SMOKE_GATEWAY_HEALTH:+ · health $SMOKE_GATEWAY_HEALTH})"
-    # SKIP_DIRECT 는 빈 값이면 ops/06 이 스스로 판단한다 — 그 자동 판단을 덮어써야 하는
-    # 경우(포트포워드)에만 값이 들어 있다.
-    # [JA] SKIP_DIRECT は空なら ops/06 が自分で判断する — その自動判断を上書きすべき
-    #      場合(ポートフォワード)にだけ値が入っている。
+    # SKIP_DIRECT は空値なら ops/06 が自分で判断する — その自動判断を上書きしなければならない
+    # 場合(ポートフォワード)にだけ値が入っている。
     GATEWAY="$SMOKE_TARGET" \
         GATEWAY_HEALTH="$SMOKE_GATEWAY_HEALTH" \
         INSECURE="${SMOKE_INSECURE:-${INSECURE:-0}}" \
@@ -1010,39 +805,23 @@ run_smoke() {
     return $rc
 }
 
-# ---------------------------------------------------------------- 배포 본체
+# ---------------------------------------------------------------- デプロイ本体
 #
-# ⚠️ user-service 를 gateway-server 보다 먼저 올린다.
-#    게이트웨이가 uid 클레임 없는 토큰을 거부하므로, 게이트웨이가 먼저 새 버전이 되면
-#    아직 옛 user-service 가 발급한 토큰이 전부 401 이 된다(docs/27).
-#    그래서 1단계에서는 게이트웨이만 **현재 버전에 고정**해 두고 나머지를 올린 뒤,
-#    2단계에서 게이트웨이를 올린다. 최초 배포(현재 버전 없음)에서는 단계를 나누지 않는다.
-# [JA] デプロイ本体
-#      ⚠️ user-service を gateway-server より先に上げる。
-#      ゲートウェイは uid クレームのないトークンを拒否するので、ゲートウェイが先に新バージョンになると
-#      まだ旧 user-service が発行したトークンがすべて 401 になる(docs/27)。
-#      だから第 1 段階ではゲートウェイだけを**現在のバージョンに固定**して残りを上げ、
-#      第 2 段階でゲートウェイを上げる。初回デプロイ(現在のバージョンなし)では段階を分けない。
+# ⚠️ user-service を gateway-server より先に上げる。
+#    ゲートウェイは uid クレームのないトークンを拒否するので、ゲートウェイが先に新しいバージョンになると
+#    まだ古い user-service が発行したトークンがすべて 401 になる(docs/27)。
+#    そこで 1 段階目ではゲートウェイだけを**現在のバージョンに固定**しておき、残りを上げた後、
+#    2 段階目でゲートウェイを上げる。最初のデプロイ(現在のバージョンなし)では段階を分けない。
 
-deploy_version() {   # deploy_version <버전> ／ [JA] deploy_version <バージョン>
+deploy_version() {   # deploy_version <バージョン>
     local ver="$1"
 
     if [ -n "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$ver" ]; then
         log "1/2  게이트웨이를 제외한 서비스 → $ver"
         write_overlay "$WORK" "$ver" "$CURRENT_VERSION"
         kubectl apply -k "$WORK" || return 1
-        # 게이트웨이는 아직 $CURRENT_VERSION 에 고정돼 있으므로 여기서 찍지 않는다 —
-        # 실제로 배포된 것과 다른 버전이 이력에 남으면 없느니만 못하다.
-        # [JA] ゲートウェイはまだ $CURRENT_VERSION に固定されているのでここでは記録しない —
-        #      実際にデプロイされたものと違うバージョンが履歴に残るならないほうがましだ。
-        # shellcheck disable=SC2086
-        # shellcheck disable=SC2086
-        # shellcheck disable=SC2086
-        # shellcheck disable=SC2086
-        # shellcheck disable=SC2086
-        # shellcheck disable=SC2086
-        # shellcheck disable=SC2086
-        # shellcheck disable=SC2086
+        # ゲートウェイはまだ $CURRENT_VERSION に固定されているので、ここでは記録しない —
+        # 実際にデプロイされたものと違うバージョンが履歴に残るなら、ないほうがましだ。
         # shellcheck disable=SC2086
         stamp_change_cause "$ver" user-service $OTHER_DEPLOYS
         # shellcheck disable=SC2086
@@ -1063,25 +842,24 @@ deploy_version() {   # deploy_version <버전> ／ [JA] deploy_version <バー�
         wait_rollouts user-service $OTHER_DEPLOYS gateway-server || return 1
     fi
 
-    # HPA·PDB 는 오버레이 밖에 있다(k8s-overlays/prod 주석 참조 — kustomize 는 오버레이
-    # 디렉터리 밖의 낱개 파일을 참조하지 못한다). 버전과 무관하지만 배포마다 같이 맞춰 둔다.
+    # HPA·PDB はオーバーレイの外にある(k8s-overlays/prod のコメント参照 — kustomize はオーバーレイ
+    # ディレクトリ外の単体ファイルを参照できない)。バージョンとは無関係だが、デプロイのたびに一緒に合わせておく。
     #
-    # ⚠️ **prod 에서만 적용한다.** 예전에는 환경과 무관하게 매번 적용했는데, 저장소의 다른
-    #    문서들은 정반대를 말하고 있었다:
-    #      · k8s-overlays/external  "어느 쪽이든 k8s/70-autoscaling.yaml 은 적용하지 않는다"
-    #      · ops/23-oci-ampere      "어느 쪽이든 ... 적용하지 마세요 (HPA min=2 → 5,300m)"
-    #      · k8s-overlays/local.example "단일 노드라면 HPA 를 지울 것"
+    # ⚠️ **prod でだけ適用する。**以前は環境に関係なく毎回適用していたが、リポジトリの他の
+    #    文書はまったく逆のことを言っていた:
+    #      · k8s-overlays/external  「どちらにしても k8s/70-autoscaling.yaml は適用しない」
+    #      · ops/23-oci-ampere      「どちらにしても ... 適用しないでください(HPA min=2 → 5,300m)」
+    #      · k8s-overlays/local.example 「単一ノードなら HPA を消すこと」
     #
-    #    그래서 운영자가 `kubectl delete hpa --all` 로 지워도 **다음 배포가 되살렸다.**
-    #    그 결과가 단일 노드에서 연쇄로 나타났다: 서비스마다 파드가 최소 2개 → 배포 때
-    #    새 파드 2개가 동시에 기동 → startupProbe 예산(300초)을 넘김 → 롤아웃 타임아웃 →
-    #    자동 복귀. "배포했는데 그 서비스만 옛 버전"의 정체였다(실측: gateway-server).
+    #    そのため運用者が `kubectl delete hpa --all` で消しても**次のデプロイが復活させた。**
+    #    その結果が単一ノードで連鎖的に現れた: サービスごとにポッドが最低 2 個 → デプロイ時に
+    #    新しいポッド 2 個が同時に起動 → startupProbe 予算(300 秒)を超える → ロールアウトのタイムアウト →
+    #    自動の戻し。「デプロイしたのにそのサービスだけ古いバージョン」の正体だった(実測: gateway-server)。
     #
-    #    prod 는 replicas 를 Deployment 에서 아예 지우고 HPA 가 소유하는 모델이라 필요하다.
-    #    단일 노드 환경(local·external·oci·dev)에서는 필요하지도, 들어가지도 않는다.
-    #    그래도 켜고 싶으면 APPLY_HPA=1 로 강제한다.
-    # 2026-11-29: ops/68 의 HPA 실험 중(ConfigMap hpa-trial)이면 local 에서도 맞춘다 — 실험 도중 배포가 behavior 를 옛 판으로 두지 않게.
-    # [JA] ops/68 の HPA 実験中(ConfigMap hpa-trial)なら local でも合わせる。
+    #    prod は replicas を Deployment から完全に消して HPA が所有するモデルなので必要である。
+    #    単一ノード環境(local·external·oci·dev)では必要もなく、収まりもしない。
+    #    それでも有効にしたければ APPLY_HPA=1 で強制する。
+    # 2026-11-29: ops/68 の HPA 実験中(ConfigMap hpa-trial)なら local でも合わせる — 実験の途中のデプロイが behavior を古い版のままにしないように。
     if [ "${APPLY_HPA:-auto}" = "1" ] \
             || { [ "${APPLY_HPA:-auto}" = "auto" ] && [ "$ENVIRONMENT" = "prod" ]; } \
             || { [ "${APPLY_HPA:-auto}" = "auto" ] && hpa_trial_on; }; then
@@ -1090,26 +868,17 @@ deploy_version() {   # deploy_version <버전> ／ [JA] deploy_version <バー�
     else
         info "HPA·PDB 건너뜀 (환경=$ENVIRONMENT — 단일 노드에서는 적용하지 않는다. 강제하려면 APPLY_HPA=1)"
 
-        # 적용하지 않는 것과 **없는 것**은 다르다.
+        # 適用しないことと**存在しないこと**は違う。
         #
-        # 이 스크립트가 안 만들어도 HPA 는 다른 경로로 들어올 수 있다 — 손으로 친
-        # `kubectl apply -f k8s/70-autoscaling.yaml`(ops/23 과 k8s/README 의 안내문에
-        # 그대로 적혀 있다), 예전 버전의 이 스크립트, 다른 창에서 돌린 무언가.
-        # 그러면 minReplicas=2 가 여기서 정한 replicas=1 을 15초 안에 되돌리고,
-        # 단일 노드에서는 그것이 곧 기동 경합 → startupProbe 초과 → 롤아웃 실패다.
+        # このスクリプトが作らなくても、HPA は別の経路で入ってきうる — 手で打った
+        # `kubectl apply -f k8s/70-autoscaling.yaml`(ops/23 と k8s/README の案内文に
+        # そのまま書いてある)、以前のバージョンのこのスクリプト、別のウィンドウで回した何か。
+        # すると minReplicas=2 がここで決めた replicas=1 を 15 秒以内に戻し、
+        # 単一ノードではそれがそのまま起動の競合 → startupProbe 超過 → ロールアウト失敗になる。
         #
-        # 지우지는 않는다. 운영자가 일부러 켰을 수도 있고, 배포 스크립트가 남의 리소스를
-        # 조용히 삭제하는 것은 그 자체로 놀라운 동작이다. 대신 **보이게** 한다 —
-        # 이 경고가 없으면 증상이 "배포하면 파드가 자꾸 두 개가 된다"로만 나타난다.
-        # [JA] 適用しないことと**存在しないこと**は違う。
-        #      このスクリプトが作らなくても HPA は別の経路で入りうる — 手で打った
-        #      `kubectl apply -f k8s/70-autoscaling.yaml`(ops/23 と k8s/README の案内文にそのまま書いてある)、
-        #      以前のバージョンのこのスクリプト、別のウィンドウで回した何か。
-        #      すると minReplicas=2 がここで決めた replicas=1 を 15 秒以内に戻し、
-        #      単一ノードではそれがそのまま起動競合 → startupProbe 超過 → ロールアウト失敗になる。
-        #      消しはしない。運用者が意図して有効にした可能性もあり、デプロイスクリプトが他人のリソースを
-        #      黙って削除するのはそれ自体が驚く動作だ。代わりに**見えるように**する —
-        #      この警告がないと症状が「デプロイすると Pod がいつの間にか 2 個になる」としてしか現れない。
+        # 消しはしない。運用者がわざと有効にしたのかもしれないし、デプロイスクリプトが他人のリソースを
+        # 黙って削除するのはそれ自体が驚くべき動作である。代わりに**見えるように**する —
+        # この警告がないと、症状は「デプロイするとポッドがやたら二つになる」としか現れない。
         local hpas
         hpas=$(kubectl -n "$NS" get hpa -o name 2>/dev/null | wc -l | tr -d ' ')
         if [ "${hpas:-0}" -gt 0 ]; then
@@ -1124,13 +893,10 @@ deploy_version() {   # deploy_version <버전> ／ [JA] deploy_version <バー�
     return 0
 }
 
-# ---------------------------------------------------------------- 서비스별 신원 Secret 이 있는가
+# ---------------------------------------------------------------- サービスごとの ID Secret があるか
 #
-# 백엔드 매니페스트(k8s/40~49)는 자기 신원 Secret(tls-id-<서비스>)을 마운트한다(docs/57 §16). 없으면 새 파드가
-# ContainerCreating 에서 멈추고 롤아웃이 시간 초과로 끝난다 — 적용하기 **전에** 막는다.
-# [JA] サービスごとのアイデンティティ Secret があるか
-#      バックエンドマニフェスト(k8s/40~49)は自分のアイデンティティ Secret(tls-id-<サービス>)をマウントする(docs/57 §16)。なければ新しい Pod が
-#      ContainerCreating で止まりロールアウトがタイムアウトで終わる — 適用する**前に**止める。
+# バックエンドのマニフェスト(k8s/40~49)は自分の ID Secret(tls-id-<サービス>)をマウントする(docs/57 §16)。なければ新しいポッドが
+# ContainerCreating で止まり、ロールアウトがタイムアウトで終わる — 適用する**前に**止める。
 check_identity_secrets() {
     local missing="" name
     for name in $(grep -ho 'secretName: tls-id-[a-z-]*' "$ROOT"/k8s/*.yaml 2>/dev/null | awk '{print $2}' | sort -u); do
@@ -1138,10 +904,8 @@ check_identity_secrets() {
     done
     [ -z "$missing" ] || die "서비스별 신원 Secret 이 없습니다:$missing
   먼저 발급하세요: ./ops/38-issue-service-identities.sh   (ops/07 의 CA 로, 값은 출력하지 않는다)"
-    # 신원이 서버 인증서도 된다(B-121) — 지표 에이전트가 확인하는 이름이 없으면 배포 뒤 서비스 지표가 모두 끊긴다(ServiceDown).
-    # 2026-11-20 전에 만든 신원에는 그 이름이 없다. 인증서는 공개 정보라 읽어도 된다 — 키는 읽지 않는다.
-    # [JA] 身元がサーバー証明書にもなる(B-121) — メトリクスエージェントが確認する名前がなければ、デプロイ後にサービス指標が
-    #      すべて途切れる(ServiceDown)。2026-11-20 より前に作った身元にはその名前がない。証明書は公開情報なので読んでよい — 鍵は読まない。
+    # ID はサーバー証明書にもなる(B-121) — 指標エージェントが確認する名前がなければ、デプロイ後にサービス指標がすべて途切れる(ServiceDown)。
+    # 2026-11-20 より前に作った ID にはその名前がない。証明書は公開情報なので読んでよい — 鍵は読まない。
     local noname="" san
     for name in $(grep -ho 'secretName: tls-id-[a-z-]*' "$ROOT"/k8s/*.yaml 2>/dev/null | awk '{print $2}' | sort -u); do
         san=$(kubectl -n "$NS" get secret "$name" -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d 2>/dev/null \
@@ -1153,35 +917,29 @@ check_identity_secrets() {
   손 발급이면:     ./ops/38-issue-service-identities.sh   (그 이름이 없는 신원을 다시 만든다, docs/57 §27)"
 }
 
-# ---------------------------------------------------------------- 측정용 예외가 남아 있는가
+# ---------------------------------------------------------------- 測定用の例外が残っているか
 #
-# ops/53 은 부하 측정 동안 `kubectl set env` 로 게이트웨이 유입 제한(GATEWAY_RATE_LIMIT_*)과 DB 풀(DB_POOL_SIZE)을
-# 바꾼다. 매니페스트에 없는 env 는 apply 가 지우지 않아(3-way 병합) **배포를 지나 남는다.** 유입 제한이 올라간 채면
-# 스모크 3번(동시 70발 → 429)이 통과할 수 없다 — 멀쩡한 배포가 실패로 판정되고 자동 복귀하고, 복귀한 버전도 같은
-# 이유로 실패한다(2026-10-18 데모 a84e4acba5ff: 버스트 4000 이 남아 "429 미발생"). 그래서 적용하기 **전에** 멈춘다.
-# DB 풀은 스모크를 깨지 않으니 남아 있다고 알리기만 한다.
-# [JA] ops/53 の計測用の上書き(kubectl set env)は apply で消えず配備後も残る。流入制限が上がったままだとスモークの 429 確認が
-#      通らず、正常な配備が失敗と判定されて自動復帰する。適用前に止める(DB プール · JVM 計測設定は警告のみ)。
+# ops/53 は負荷測定の間 `kubectl set env` でゲートウェイの流入制限(GATEWAY_RATE_LIMIT_*)と DB プール(DB_POOL_SIZE)を
+# 変える。マニフェストにない env は apply が消さないので(3-way マージ)**デプロイを越えて残る。**流入制限が上がったままだと
+# スモーク 3 番(同時 70 発 → 429)が通過できない — 無事なデプロイが失敗と判定されて自動で戻り、戻したバージョンも同じ
+# 理由で失敗する(2026-10-18 デモ a84e4acba5ff: バースト 4000 が残って「429 未発生」)。だから適用する**前に**止まる。
+# DB プールはスモークを壊さないので、残っていると知らせるだけにする。
 check_load_overrides() {
     local d var jvm found_limit=""
     for d in $MANAGED_DEPLOYS; do
-        # ops/53 jvm load(docs/92 §4-3) — 원래 값을 적어 둔 주석이 있으면 측정용 JVM 설정이 걸려 있다. apply 는 CPU 한도만 매니페스트로
-        # 되돌리고 JAVA_OPTS · JVM_MAX_RAM_PERCENTAGE 는 남긴다(스모크는 깨지지 않으니 알리기만).
-        # [JA] ops/53 jvm load(docs/92 §4-3)— 元の値を記録した注釈があれば計測用の JVM 設定がかかっている。apply は CPU 上限だけをマニフェストに
-        #      戻し、JAVA_OPTS・JVM_MAX_RAM_PERCENTAGE は残す(スモークは壊れないので知らせるだけ)。
+        # ops/53 jvm load(docs/92 §4-3) — 元の値を書いた注釈があれば測定用の JVM 設定がかかっている。apply は CPU の上限だけをマニフェストに
+        # 戻し、JAVA_OPTS · JVM_MAX_RAM_PERCENTAGE は残す(スモークは壊れないので知らせるだけ)。
         jvm="$(kubectl -n "$NS" get deploy "$d" -o jsonpath='{.metadata.annotations.ecommerce\.io/jvm-measure}' 2>/dev/null || true)"
         [ -z "$jvm" ] || warn "$d 에 측정용 JVM 설정이 남아 있습니다(GC · 힙 비율 · GC 로그 — 배포 뒤에도 남습니다) — 되돌리려면: ./ops/53-load-k6.sh jvm default $d"
         for var in $(kubectl -n "$NS" get deploy "$d" \
                 -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\n"}{end}' 2>/dev/null \
                 | grep -E '^(GATEWAY_RATE_LIMIT_[A-Z_]+|GATEWAY_BULKHEAD_MAX_CONCURRENT|DB_POOL_SIZE)$' || true); do
-            # 매니페스트가 선언한 값이면 측정용 예외가 아니다.
-            # [JA] マニフェストが宣言した値なら計測用の例外ではない。
+            # マニフェストが宣言した値なら測定用の例外ではない。
             printf '%s\n' "$RENDERED" | grep -qE "^ *- name: $var\$" && continue
             case "$var" in
                 GATEWAY_RATE_LIMIT_*) found_limit="$found_limit $d/$var" ;;
                 DB_POOL_SIZE) warn "$d 에 측정용 DB_POOL_SIZE 가 남아 있습니다(배포 뒤에도 남습니다) — 되돌리려면: ./ops/53-load-k6.sh pool default $d" ;;
-                # 격벽은 스모크를 깨지 않는다(유입 제한과 달리) — 알리기만. 남으면 운영과 다른 상한으로 손님을 받는다.
-                # [JA] バルクヘッドはスモークを壊さない(流入制限と違って) — 知らせるだけ。残ると本番と違う上限で客を受ける。
+                # バルクヘッドはスモークを壊さない(流入制限と違って) — 知らせるだけ。残ると本番と違う上限で客を受けることになる。
                 GATEWAY_BULKHEAD_MAX_CONCURRENT) warn "$d 에 측정용 격벽 동시 수(GATEWAY_BULKHEAD_MAX_CONCURRENT)가 남아 있습니다(배포 뒤에도 남습니다) — 되돌리려면: ./ops/53-load-k6.sh bulkhead default" ;;
             esac
         done
@@ -1197,20 +955,16 @@ check_load_overrides() {
   (측정을 이어 가려면 배포한 뒤 다시: ./ops/53-load-k6.sh limits load)"
 }
 
-# ---------------------------------------------------------------- 실행
-# [JA] 実行
+# ---------------------------------------------------------------- 実行
 
-# --config-only 는 지금 도는 이미지를 그대로 쓰므로 레지스트리 확인이 필요 없다
-# (태그가 레지스트리에서 지워졌어도 노드에는 남아 있다).
-# [JA] --config-only は今動いているイメージをそのまま使うのでレジストリ確認は不要だ
-#      (タグがレジストリから消えていてもノードには残っている)。
+# --config-only は今動いているイメージをそのまま使うので、レジストリの確認は不要である
+# (タグがレジストリから消されていてもノードには残っている)。
 [ "$CONFIG_ONLY" = "1" ] || verify_images
-# ---------------------------------------------------------------- 운영 Secret 이 암호문과 같은가
+# ---------------------------------------------------------------- 本番 Secret が暗号文と同じか
 #
-# 운영 Secret 의 원본은 암호문 k8s/20-secret.enc.yaml(SOPS + age, docs/57 §24). 누가 클러스터의 Secret 을 손으로 바꾸고 암호문을
-# 고치지 않았으면(또는 그 반대) 다음 apply 가 어느 한쪽 값을 덮는다. 배포를 막지는 않고 알린다 — 값은 보지 않는다(키 이름만).
-# sops · 이 기계의 키 · 암호문이 없으면 조용히 건너뛴다(개발 PC · 아직 암호문을 만들기 전).
-# [JA] 本番 Secret が暗号文と同じか — 配備は止めずに知らせる(キー名だけ)。sops · 鍵 · 暗号文がなければ飛ばす。
+# 本番 Secret の原本は暗号文 k8s/20-secret.enc.yaml(SOPS + age, docs/57 §24)。誰かがクラスタの Secret を手で変えて暗号文を
+# 直していなければ(またはその逆)、次の apply がどちらか一方の値を上書きする。デプロイは止めず知らせる — 値は見ない(キー名だけ)。
+# sops · このマシンの鍵 · 暗号文がなければ黙って飛ばす(開発 PC · まだ暗号文を作る前)。
 check_secret_drift() {
     [ "${SKIP_SECRET_DRIFT:-0}" = "1" ] && return 0
     [ -f k8s/20-secret.enc.yaml ] || return 0
@@ -1225,18 +979,15 @@ check_secret_drift() {
     fi
 }
 
-# ---------------------------------------------------------------- 운영 터널의 게이트웨이 경로가 저장소와 같은가
+# ---------------------------------------------------------------- 本番トンネルのゲートウェイ経路がリポジトリと同じか
 #
-# 터널 설정(ConfigMap cloudflared-config — k8s-overlays/prod/cloudflared.yaml, 터널 ID 는 ops/24 가 클러스터에서만 치환)은 이 배포가
-# 적용하지 않는다. 게이트웨이에 새 접두사가 생기면 저장소의 정규식은 B-82 가 맞춰 주지만 운영 설정은 옛 판 그대로라, 그 경로가
-# traefik → 프론트 nginx 의 index.html 200 으로 간다 — 게이트웨이까지 오지도 않아 서버 로그에 없다.
-# 🐛 2026-12-01 운영: /autocomplete-service/… 가 그렇게 HTML 200 이었다(게이트웨이 직접은 trie · 제안 — docs/105 §15-3 6.).
-# 배포를 막지는 않는다(바깥 경로 하나가 안 닿을 뿐) — 빠진 접두사와 고치는 명령(운영 값의 그 정규식만 바꿈 · 백업 · 재시작)을 알린다.
-# 터널 설정이 없는 클러스터(실습 · 데모)는 조용히 넘어간다. 끄기 SKIP_TUNNEL_CHECK=1. 시험 TunnelPathDriftScriptTest.
-# [JA] 本番トンネルのゲートウェイ経路がリポジトリと同じか。トンネル設定はこのデプロイが適用しない — 新しい接頭辞が本番で
-#      index.html 200 に行っていた(2026-12-01 autocomplete)。止めずに、抜けた接頭辞と直すコマンドを知らせる。
-tunnel_gateway_paths() {   # 표준 입력의 cloudflared 설정 → 게이트웨이로 보내는 규칙의 path 정규식(한 줄에 하나)
-# [JA] 標準入力の cloudflared 設定 → ゲートウェイへ送る規則の path 正規表現(一行に一つ)
+# トンネル設定(ConfigMap cloudflared-config — k8s-overlays/prod/cloudflared.yaml、トンネル ID は ops/24 がクラスタでだけ置換)はこのデプロイが
+# 適用しない。ゲートウェイに新しい接頭辞ができると、リポジトリの正規表現は B-82 が合わせてくれるが本番設定は古い版のままで、その経路が
+# traefik → フロントの nginx の index.html 200 に行く — ゲートウェイまで来もしないのでサーバーログにない。
+# 🐛 2026-12-01 本番: /autocomplete-service/… がそうして HTML 200 だった(ゲートウェイ直接なら trie · 候補 — docs/105 §15-3 6.)。
+# デプロイは止めない(外の経路が一つ届かないだけ) — 抜けた接頭辞と直すコマンド(本番値のその正規表現だけを変える · バックアップ · 再起動)を知らせる。
+# トンネル設定のないクラスタ(実習 · デモ)は黙って通過する。無効化 SKIP_TUNNEL_CHECK=1。試験 TunnelPathDriftScriptTest。
+tunnel_gateway_paths() {   # 標準入力の cloudflared 設定 → ゲートウェイへ送る規則の path 正規表現(1 行に一つ)
     awk '
         /^[[:space:]]*-[[:space:]]*path:/ { sub(/^[[:space:]]*-[[:space:]]*path:[[:space:]]*/, ""); sub(/[[:space:]]+$/, "");
                                             gsub(/^["'\'']|["'\'']$/, ""); path = $0; next }
@@ -1256,8 +1007,7 @@ check_tunnel_paths() {
         info "운영 터널의 게이트웨이 경로 = 저장소(k8s-overlays/prod/cloudflared.yaml)"
         return 0
     fi
-    # 게이트웨이 라우트의 첫 경로 조각 가운데 저장소 정규식은 받는데 운영 정규식은 받지 않는 것
-    # [JA] ゲートウェイのルートの最初のセグメントのうち、リポジトリの正規表現は受けるが本番のものは受けないもの
+    # ゲートウェイのルートの最初のパス片のうち、リポジトリの正規表現は受けるが本番の正規表現は受けないもの
     for prefix in $(grep -ohE 'Path=/[A-Za-z0-9_-]+' gateway-server/src/main/resources/application*.yml 2>/dev/null | sed 's/^Path=//' | sort -u); do
         printf '%s/\n' "$prefix" | grep -qE "$repo" 2>/dev/null || continue
         printf '%s/\n' "$prefix" | grep -qE "${live:-^$}" 2>/dev/null || missing="$missing $prefix"
@@ -1277,8 +1027,7 @@ check_tunnel_paths() {
 check_identity_secrets
 check_secret_drift
 check_tunnel_paths
-# --config-only 는 스모크를 돌리지 않는다.
-# [JA] --config-only はスモークを回さない。
+# --config-only はスモークを回さない。
 [ "$CONFIG_ONLY" = "1" ] || check_load_overrides
 
 if [ "$CONFIG_ONLY" = "1" ]; then
@@ -1323,18 +1072,13 @@ fi
 
 START_EPOCH=$(date -u +%s)
 
-# 지표 에이전트(k8s-overlays/external · demo 의 metrics-agent)는 이 배포가 적용하지 않는다. 관리 포트(B-119)로 바뀐 서비스를
-# 옛 규칙(포트마다 긁기)으로 긁으면 앱 포트의 /actuator/prometheus 가 404 → 서비스 지표 0 · ServiceDown. 옛 규칙이면 알린다.
-# [JA] 指標エージェントはこのデプロイが適用しない。旧規則のままなら知らせる。
+# 指標エージェント(k8s-overlays/external · demo の metrics-agent)はこのデプロイが適用しない。管理ポート(B-119)に変わったサービスを
+# 古い規則(ポートごとにスクレイプ)でスクレイプすると、アプリポートの /actuator/prometheus が 404 → サービス指標 0 · ServiceDown。古い規則なら知らせる。
 #
-# 🐛 2026-11-20 운영(d8922fc53e0c): ConfigMap 은 이미 새 규칙이라 아무 경고도 없었는데 서비스 지표가 21분 끊겼다. 에이전트는
-# 기동할 때 initContainer 가 ConfigMap 을 설정 파일로 만들고 그 뒤로는 다시 읽지 않는다 — ConfigMap 을 고친 뒤 재시작하지 않은
-# 파드는 옛 규칙을 쥐고 있다. 이제 **파드가 뜬 시각 < ConfigMap 이 마지막으로 바뀐 시각** 이면 에이전트를 재시작한다
-# (METRICS_AGENT_RESTART=0 이면 알리기만). 지표만 잠깐 비는 일이라 배포를 막지 않는다.
-# [JA] 2026-11-20 本番: ConfigMap はすでに新しい規則で警告は出なかったが、サービス指標が 21 分途切れた。エージェントは起動時に
-#      initContainer が ConfigMap を設定ファイルにし、その後は読み直さない — ConfigMap を直した後に再起動していない Pod は古い
-#      規則を握っている。今は「Pod の起動時刻 < ConfigMap の最終更新時刻」ならエージェントを再起動する(METRICS_AGENT_RESTART=0
-#      なら知らせるだけ)。指標が少し空くだけなのでデプロイは止めない。
+# 🐛 2026-11-20 本番(d8922fc53e0c): ConfigMap はすでに新しい規則で何の警告もなかったのに、サービス指標が 21 分途切れた。エージェントは
+# 起動時に initContainer が ConfigMap を設定ファイルにし、その後は読み直さない — ConfigMap を直した後に再起動していない
+# ポッドは古い規則を握っている。今は**ポッドが起動した時刻 < ConfigMap が最後に変わった時刻**ならエージェントを再起動する
+# (METRICS_AGENT_RESTART=0 なら知らせるだけ)。指標が少し空くだけなのでデプロイは止めない。
 warn_metrics_agent() {
     kubectl -n "$NS" get configmap metrics-agent-config >/dev/null 2>&1 || return 0
     if ! kubectl -n "$NS" get configmap metrics-agent-config -o yaml 2>/dev/null | grep -q '__meta_kubernetes_pod_container_port_name'; then
@@ -1342,8 +1086,7 @@ warn_metrics_agent() {
         warn "  kubectl apply -f k8s-overlays/external/metrics-agent.yaml && kubectl -n $NS rollout restart deploy/metrics-agent   # 운영(oci)"
         return 0
     fi
-    # ConfigMap 이 마지막으로 바뀐 시각(managedFields 의 가장 늦은 time) · 파드마다 뜬 시각 — 둘 다 RFC 3339 UTC 라 글자 비교로 된다
-    # [JA] ConfigMap の最終更新時刻 · Pod ごとの起動時刻 — どちらも RFC 3339 UTC なので文字列比較でよい
+    # ConfigMap が最後に変わった時刻(managedFields の最も遅い time) · ポッドごとの起動時刻 — どちらも RFC 3339 UTC なので文字比較でよい
     local cm_time stale="" name started
     cm_time=$(kubectl -n "$NS" get configmap metrics-agent-config \
         -o jsonpath='{range .metadata.managedFields[*]}{.time}{"\n"}{end}' 2>/dev/null | grep . | sort | tail -n 1) || true
@@ -1369,10 +1112,9 @@ warn_metrics_agent() {
     fi
 }
 
-# ── 배포 태그(4단계 ②): 운영에서 성공하면 prod/<UTC>-<SHA12> 를 만들어 push 한다 ──────────
-# "지금 운영이 무엇인가 · 언제 무엇이 나갔나" 를 git 이 기억한다 — GHCR 정리가 이 태그의 이미지를 남긴다.
-# 실패해도 배포는 성공이다(경고만). 태그 push 는 CI 를 깨우지 않는다(build.yml 의 push 는 브랜치만).
-# [JA] デプロイタグ: 本番で成功したら prod/<UTC>-<SHA12> を作って push する。失敗してもデプロイは成功(警告だけ)。
+# ── デプロイタグ(4 段階 ②): 本番で成功すると prod/<UTC>-<SHA12> を作って push する ──────────
+# 「今の本番は何か · いつ何が出たか」を git が覚える — GHCR の整理がこのタグのイメージを残す。
+# 失敗してもデプロイは成功である(警告だけ)。タグの push は CI を起こさない(build.yml の push はブランチだけ)。
 is_prod_cluster() {
     local url
     url="$(kubectl -n "$NS" get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null || true)"
@@ -1397,9 +1139,8 @@ tag_deploy() {   # tag_deploy <version>
     fi
 }
 
-# ── 배포 전 백업 정리(4단계 ⑥): 운영에서 성공하면 ops/63 — 최신 2개 · 7일 안 된 것은 남기고 지운다 ────────────────
-# 노드 밖 사본은 보관 기계가 매일 받아 간다(읽기 전용 키). 실패해도 배포는 성공(경고만). 끄기 PREDEPLOY_PRUNE=0.
-# [JA] デプロイ前バックアップの整理: 本番で成功したら ops/63 — 最新 2 個 · 7 日未満は残す。失敗してもデプロイは成功。
+# ── デプロイ前バックアップの整理(4 段階 ⑥): 本番で成功すると ops/63 — 最新 2 個 · 7 日経っていないものは残して消す ────────────────
+# ノード外のコピーは保管マシンが毎日取りに来る(読み取り専用の鍵)。失敗してもデプロイは成功(警告だけ)。無効化 PREDEPLOY_PRUNE=0。
 prune_predeploy_backups() {
     case "${PREDEPLOY_PRUNE:-auto}" in
         0) return 0 ;;
@@ -1426,8 +1167,7 @@ if deploy_version "$VERSION" && run_smoke; then
     exit 0
 fi
 
-# ── 여기부터는 실패 경로 ────────────────────────────────────────────────
-# [JA] ── ここからは失敗経路
+# ── ここからは失敗の経路 ────────────────────────────────────────────────
 
 journal_append "$ENVIRONMENT" "$VERSION" fail
 err "배포 또는 스모크가 실패했습니다: $ENVIRONMENT @ $VERSION"
@@ -1451,39 +1191,26 @@ if [ -n "$UNSAFE" ]; then
     exit 1
 fi
 
-# ⭐ 여기가 책의 처방이 그대로 드러나는 곳이다. 롤백 전용 경로를 타지 않는다 —
-#    **평소 쓰는 배포 함수를 직전 버전으로 다시 호출할 뿐이다.** 그래서 이 경로는
-#    한 번도 따로 테스트할 필요가 없다. 매 배포가 곧 이 경로의 테스트다.
-# [JA] ⭐ ここが書籍の処方がそのまま現れる場所だ。ロールバック専用の経路は通らない —
-#      **普段使うデプロイ関数を直前のバージョンでもう一度呼ぶだけだ。** だからこの経路は
-#      一度も別にテストする必要がない。毎回のデプロイがそのままこの経路のテストになる。
+# ⭐ ここが本の処方がそのまま現れるところだ。ロールバック専用の経路には乗らない —
+#    **いつも使うデプロイ関数を直前のバージョンで呼び直すだけである。**だからこの経路は
+#    一度も別にテストする必要がない。毎回のデプロイがそのままこの経路のテストである。
 log "자동 복귀 — 직전 버전 $CURRENT_VERSION 을 다시 배포합니다"
 
 ROLLBACK_TO="$CURRENT_VERSION"
 
-# 복귀는 **한 번에 전부** 되돌린다(단계를 나누지 않는다).
+# 戻しは**一度にすべて**戻す(段階を分けない)。
 #
-# 2단계 순서(user-service 먼저, gateway 나중)는 앞으로 갈 때만 성립하는 규칙이다.
-# 뒤로 갈 때 같은 순서를 쓰면 오히려 옛 user-service + 새 gateway 조합이 생겨
-# 문제를 키운다. 반대 순서를 새로 만들면 그것이야말로 "배포와 다른 별도 절차" —
-# 거의 실행되지 않아 필요한 날 처음 버그가 드러나는 그 경로다.
+# 2 段階の順序(user-service が先、gateway が後)は前に進むときだけ成り立つ規則である。
+# 後ろに戻るときに同じ順序を使うと、かえって古い user-service + 新しい gateway の組み合わせができて
+# 問題を大きくする。逆の順序を新しく作れば、それこそ「デプロイと違う別の手順」 —
+# ほとんど実行されず、必要な日に初めてバグが露わになるあの経路である。
 #
-# 그래서 복귀는 책이 말하는 그대로 한다: **직전에 잘 돌던 구성 전체를 그대로
-# 다시 배포한다**("redeploy the previous good version from scratch"). 부분적으로
-# 되감지 않으니 조합의 수가 늘지 않는다.
+# そこで戻しは本が言うとおりにする: **直前にうまく動いていた構成全体をそのまま
+# 再デプロイする**("redeploy the previous good version from scratch")。部分的に
+# 巻き戻さないので組み合わせの数が増えない。
 #
-# 근본 해법은 순서가 아니라 호환성이다 — 게이트웨이가 두 형태의 토큰을 모두 받으면
-# 순서 자체가 사라진다(docs/36 §5 의 남은 과제).
-# [JA] 復帰は**一度に全部**戻す(段階を分けない)。
-#      2 段階の順序(user-service が先、gateway が後)は前に進むときだけ成り立つ規則だ。
-#      戻るときに同じ順序を使うとかえって旧 user-service + 新 gateway の組み合わせが生じて
-#      問題を大きくする。逆順を新たに作れば、それこそ「デプロイと異なる別手順」 —
-#      ほとんど実行されず必要な日に初めてバグが露呈するあの経路だ。
-#      だから復帰は書籍の言うとおりにする: **直前に正常に動いていた構成全体をそのまま
-#      もう一度デプロイする**("redeploy the previous good version from scratch")。部分的に
-#      巻き戻さないので組み合わせの数が増えない。
-#      根本的な解決は順序ではなく互換性だ — ゲートウェイが両形式のトークンを受け付ければ
-#      順序そのものがなくなる(docs/36 §5 の残課題)。
+# 根本的な解決は順序ではなく互換性である — ゲートウェイが二つの形のトークンをどちらも受け付ければ
+# 順序そのものがなくなる(docs/36 §5 の残課題)。
 CURRENT_VERSION=""
 
 if deploy_version "$ROLLBACK_TO"; then

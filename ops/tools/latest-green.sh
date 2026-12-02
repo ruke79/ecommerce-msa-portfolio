@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 #
-# 기본 브랜치의 가장 최근 "초록" 커밋 — build.yml 의 push 실행이 성공으로 끝난 것(= 이미지 발행 · 릴리스 후보까지, docs/36) 의 SHA 12자.
-# ops/28 의 `latest` 가 부른다(4단계 ② — 배포할 SHA 를 Actions 화면에서 찾아 옮겨 적는 손일을 없앤다).
-# [JA] 既定ブランチの最も新しい「緑」のコミット — build.yml の push 実行が成功したものの SHA 12 文字。ops/28 の latest が呼ぶ。
+# 既定ブランチの最も新しい「緑」のコミット — build.yml の push 実行が成功で終わったもの(= イメージ発行 · リリース候補まで、docs/36)の SHA 12 文字。
+# ops/28 の `latest` が呼ぶ(4 段階 ② — デプロイする SHA を Actions 画面で探して書き写す手作業をなくす)。
 #
 #   ops/tools/latest-green.sh                 # → a1b2c3d4e5f6
 #   BRANCH=… WORKFLOW=build.yml API=https://api.github.com ops/tools/latest-green.sh
 #
-# 토큰: GITHUB_TOKEN, 없으면 git 자격 증명 저장소(github.com) — 운영 노드는 git fetch 에 쓰는 그 자격. **출력하지 않는다**.
-# 필요한 권한: Actions 읽기(비공개 저장소). 실패하면 종료 코드 1 · 이유는 stderr.
-# [JA] トークン: GITHUB_TOKEN、なければ git の資格情報ストア。出力しない。必要な権限: Actions の読み取り。
+# トークン: GITHUB_TOKEN、なければ git の資格情報ストア(github.com) — 本番ノードは git fetch に使うその資格情報。**出力しない**。
+# 必要な権限: Actions の読み取り(非公開リポジトリ)。失敗すると終了コード 1 · 理由は stderr。
 set -euo pipefail
 
 BRANCH="${BRANCH:-main}"
@@ -33,8 +31,7 @@ fi
 branch_q="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$BRANCH")"
 url="$API/repos/$repo/actions/workflows/$WORKFLOW/runs?branch=$branch_q&event=push&status=success&per_page=1"
 
-# 토큰은 curl 의 설정(표준 입력)으로만 넘긴다 — 명령줄(ps)에 남기지 않는다.
-# [JA] トークンは curl の設定(標準入力)でだけ渡す — コマンドライン(ps)に残さない。
+# トークンは curl の設定(標準入力)でだけ渡す — コマンドライン(ps)に残さない。
 body="$(printf 'header = "Authorization: Bearer %s"\n' "$token" \
     | curl -fsS --max-time 20 -K - -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$url")" \
     || die "GitHub API 호출 실패(권한 · 네트워크) — $API/repos/$repo/actions/workflows/$WORKFLOW"

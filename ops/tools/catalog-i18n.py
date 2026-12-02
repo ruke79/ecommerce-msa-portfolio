@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""상품 이름의 한국어 · 일본어 별칭과 그 자동완성 사전(docs/105 §16).
+"""商品名の韓国語 · 日本語の別名とその自動補完辞書(docs/105 §16)。
 
-생성기(generate-catalog-data.py)의 이름은 '브랜드 형용사 명사 모델[ 긴 이름 꼬리]' 이다. 형용사 · 명사를 낱말 표
-(ops/tools/catalog-i18n.tsv)로 옮겨 — 카테고리마다 대표 상품을 골라 정보를 복사하는 것과 같은 효과를 모든 상품에 정확히:
-같은 낱말 조합이면 같은 번역 —
+生成器(generate-catalog-data.py)の名前は「ブランド 形容詞 名詞 モデル[ 長い名前の尾]」である。形容詞 · 名詞を単語表
+(ops/tools/catalog-i18n.tsv)で訳し — カテゴリごとに代表商品を選んで情報をコピーするのと同じ効果を全商品に正確に:
+同じ単語の組み合わせなら同じ訳 —
 
-  name_ko = '브랜드 형용사 명사 모델'           (띄어 쓴다)
-  name_ja = '브랜드 形容詞名詞 モデル'            (형용사와 명사를 붙인다 — 일본어 검색어는 띄어 쓰지 않는다)
+  name_ko = 'ブランド 形容詞 名詞 モデル'(韓国語)  (分かち書きする)
+  name_ja = 'ブランド 形容詞名詞 モデル'            (形容詞と名詞をつなげる — 日本語の検索語は分かち書きしない)
 
-긴 이름의 꼬리(Premium Edition … · 특징 문장)는 옮기지 않는다 — 별칭은 검색에만 쓴다(응답 · 화면은 영어 이름 그대로).
-읽지 못한 이름(시드 CSV 의 실제 상품 '… #id' 등)은 별칭이 없다(NULL — 영어 이름으로만 찾는다).
+長い名前の尾(Premium Edition … · 特徴の文)は訳さない — 別名は検索にだけ使う(応答 · 画面は英語名のまま)。
+読めない名前(シード CSV の実在商品「… #id」など)は別名がない(NULL — 英語名でだけ検索される)。
 
   names  --products P --categories C --out O   P: product_id<TAB>category_id<TAB>name<TAB>brand  → product_id<TAB>name_ko<TAB>name_ja
-  terms  [--sample S --categories C] --out O   → term<TAB>locale<TAB>weight<TAB>source<TAB>reading(일본어 읽기, 없으면 \\N)
-  phrases                                      → 일본어 낱말열(한 줄에 하나) — esci-data.py seed 가 일본어 ESCI 검색어를 거른다
-  check                                        → 낱말 표 점검: 생성기의 형용사 · 명사가 모두 있나 · 남는 줄 · 한자가 든 일본어에 읽기가 있나 · 읽기는 히라가나
+  terms  [--sample S --categories C] --out O   → term<TAB>locale<TAB>weight<TAB>source<TAB>reading(日本語の読み、なければ \\N)
+  phrases                                      → 日本語の単語列(1 行に 1 つ) — esci-data.py seed が日本語 ESCI 検索語を絞り込む
+  check                                        → 単語表の点検: 生成器の形容詞 · 名詞がすべてあるか · 余る行 · 漢字を含む日本語に読みがあるか · 読みはひらがなか
 
-[JA] 商品名の韓国語 · 日本語の別名と自動補完辞書。形容詞 · 名詞を単語表で訳す — 同じ組み合わせなら同じ訳。日本語は形容詞と名詞を
      つなげる(日本語の検索語は分かち書きしない)。読めない名前は別名なし(NULL)。
 """
 from __future__ import annotations
@@ -39,7 +38,7 @@ def _load(name: str, file: str):
 
 
 def load_vocab(path: Path = VOCAB) -> dict:
-    """(종류, 영어) → (한국어, 일본어, 일본어 읽기 — 없으면 일본어를 히라가나로)."""
+    """(種類, 英語)→(韓国語, 日本語, 日本語の読み — なければ日本語をひらがなに)。"""
     out = {}
     for line in open(path, encoding="utf-8"):
         if line.startswith("#") or not line.strip():
@@ -52,12 +51,12 @@ def load_vocab(path: Path = VOCAB) -> dict:
 
 
 def hiragana(s: str) -> str:
-    """가타카나 → 히라가나(ァ ~ ヶ 를 0x60 내림, ー 와 다른 글자는 그대로) — autocomplete-service PrefixTable.hiragana 와 같다."""
+    """カタカナ → ひらがな(ァ 〜 ヶ を 0x60 下げ、ー と他の文字はそのまま)— autocomplete-service PrefixTable.hiragana と同じ。"""
     return "".join(chr(ord(ch) - 0x60) if "\u30a1" <= ch <= "\u30f6" else ch for ch in s)
 
 
 def translate(tax, vocab, dept: str, name: str, brand: str):
-    """이름 하나 → (name_ko, name_ja). 읽지 못하면 None."""
+    """名前一つ →(name_ko, name_ja)。読めなければ None。"""
     adj, noun = tax.parse(dept, name, brand)
     if not adj or not noun or ("adj", adj) not in vocab or ("noun", noun) not in vocab:
         return None
@@ -99,7 +98,7 @@ def cmd_names(a):
 
 
 def phrases(vocab, tax):
-    """(대분류, 명사)마다 일본어 '명사' · '형용사명사' — (한국어, 일본어, 읽기) 셋."""
+    """(大分類, 名詞)ごとに日本語の「名詞」· 「形容詞名詞」—(韓国語, 日本語, 読み)の三つ。"""
     out = []
     for (dept, noun) in tax.noun_sub:
         if ("noun", noun) not in vocab:
@@ -118,8 +117,7 @@ def cmd_terms(a):
     esci = _load("escidata", "esci-data.py")
     tax = esci.Taxonomy(esci.load_generator())
     vocab = load_vocab()
-    counts = collections.Counter()   # 영어 '명사' · '형용사 명사'(소문자) → 표본 상품 수 — 영어 사전과 같은 무게
-    # [JA] 英語の「名詞」 · 「形容詞 名詞」(小文字) → 標本の商品数 — 英語辞書と同じ重み
+    counts = collections.Counter()   # 英語の「名詞」 · 「形容詞 名詞」(小文字) → 標本商品数 — 英語辞書と同じ重み
     if a.sample:
         cats = _categories(a.categories)
         for line in open(a.sample, encoding="utf-8"):
@@ -137,8 +135,7 @@ def cmd_terms(a):
                 continue
             r = esci.normalize(reading) if reading else None
             if r == hiragana(n):
-                r = None          # 가타카나만인 말 — 서비스가 스스로 바꾼다
-                # [JA] カタカナだけの語 — サービスが自分で変換する
+                r = None          # カタカナだけの語 — サービスが自分で変換する
             key = (n, loc)
             if key not in rows or rows[key][0] < w:
                 rows[key] = (w, r)

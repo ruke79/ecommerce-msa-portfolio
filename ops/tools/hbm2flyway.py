@@ -1,38 +1,38 @@
 #!/usr/bin/env python3
-"""Hibernate 가 생성한 DDL 스크립트를 **멱등한** Flyway 베이스라인 마이그레이션으로 바꾼다.
+"""Hibernate が生成した DDL スクリプトを**冪等な** Flyway ベースラインのマイグレーションに変える。
 
-왜 필요한가
+なぜ必要か
 -----------
-`ddl-auto: update` 를 버리고 `validate` 로 가려면, Flyway 가 **엔티티와 정확히 일치하는**
-스키마를 만들 수 있어야 한다. 그 DDL 을 손으로 옮겨 적으면 반드시 어긋나므로
-(컬럼 하나만 틀려도 기동 시 validate 실패), Hibernate 자신에게 받아 적게 한다:
+`ddl-auto: update` を捨てて `validate` に移るには、Flyway が**エンティティと正確に一致する**
+スキーマを作れなければならない。その DDL を手で書き写すと必ずずれるので
+(カラム一つ違うだけで起動時に validate が失敗する)、Hibernate 自身に書き出させる:
 
     ./gradlew -PexportSchema -PwithContainers :order-service:test --tests '*ApplicationTests*'
     ./ops/tools/hbm2flyway.py build/schema/order-service.sql \\
         -o order-service/src/main/resources/db/migration/V2__baseline_schema.sql
 
-그런데 Hibernate 의 산출물은 그대로 쓸 수 없다. 이 저장소의 DB 는 두 가지 상태로 존재한다:
+ところが Hibernate の出力はそのままでは使えない。このリポジトリの DB は二つの状態で存在する:
 
-  ① 빈 DB (새 환경·Testcontainers) — 마이그레이션이 전부 만들어야 한다
-  ② 이미 `ddl-auto: update` 가 만들어 둔 DB (운영·개발 서버) — 전부 이미 있다
+  ① 空の DB(新しい環境·Testcontainers) — マイグレーションがすべてを作らなければならない
+  ② すでに `ddl-auto: update` が作っておいた DB(本番·開発サーバー) — すべてがすでにある
 
-②에 `create table` 을 그냥 던지면 'relation already exists' 로 기동이 죽는다. 그래서 모든
-문장을 **이미 있으면 넘어가는** 형태로 바꾼다. 그러면 한 파일이 양쪽 모두에서 올바르다.
+②に `create table` をそのまま投げると 'relation already exists' で起動が死ぬ。そこですべての
+文を**すでにあれば飛ばす**形に変える。そうすれば一つのファイルが両方で正しくなる。
 
-변환 규칙
+変換規則
 ---------
   create schema S              → create schema if not exists S
   create sequence S ...        → create sequence if not exists S ...
   create table T (...)         → create table if not exists T (...)
-                                 + 컬럼마다 alter table T add column if not exists
+                                 + カラムごとに alter table T add column if not exists
   create index I on T (...)    → create index if not exists I on T (...)
-  alter table T add constraint → pg_constraint 로 이름 존재를 확인하는 DO 블록
+  alter table T add constraint → pg_constraint で名前の存在を確認する DO ブロック
 
-`add column` 을 덧붙이는 이유: ②의 DB 가 엔티티보다 **뒤처져 있을** 수 있다. create table
-은 이미 있는 테이블을 건드리지 않으므로, 컬럼이 빠진 채로 남으면 validate 가 실패한다.
-이때 컬럼은 반드시 **nullable 로** 추가한다 — 기존 행이 있는 테이블에 NOT NULL 컬럼은
-기본값 없이 붙일 수 없기 때문이다. Hibernate 의 validate 는 널 허용 여부를 보지 않으므로
-이것으로 충분하다(테이블/컬럼 존재와 타입만 본다).
+`add column` を付け足す理由: ②の DB がエンティティより**遅れている**ことがある。create table
+は既存のテーブルに触れないので、カラムが抜けたまま残ると validate が失敗する。
+このときカラムは必ず **nullable で**追加する — 既存行のあるテーブルに NOT NULL カラムは
+既定値なしでは付けられないからである。Hibernate の validate は NULL 許容かどうかを見ないので
+これで十分である(テーブル/カラムの存在と型だけを見る)。
 """
 from __future__ import annotations
 
@@ -42,13 +42,12 @@ import re
 import sys
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 파싱
+# パース
 # ─────────────────────────────────────────────────────────────────────────────
-# [JA] ── 解析 ──
 
 
 def statements(text: str) -> list[str]:
-    """세미콜론으로 문장을 나눈다. Hibernate 산출물에는 문자열 리터럴이 없어 단순 분리로 충분하다."""
+    """セミコロンで文を分ける。Hibernate の出力には文字列リテラルがないので単純な分割で足りる。"""
     out = []
     for raw in text.split(";"):
         s = re.sub(r"\s+", " ", raw.strip())
@@ -58,7 +57,7 @@ def statements(text: str) -> list[str]:
 
 
 def split_table_body(body: str) -> list[str]:
-    """create table 본문을 최상위 콤마로 자른다 (numeric(38,2) 같은 괄호 안 콤마는 무시)."""
+    """create table の本体を最上位のカンマで切る(numeric(38,2) のような括弧内のカンマは無視)。"""
     parts, depth, cur = [], 0, []
     for ch in body:
         if ch == "(":
@@ -75,14 +74,12 @@ def split_table_body(body: str) -> list[str]:
     return parts
 
 
-# 본문에서 컬럼이 아니라 제약인 줄
-# [JA] 本文でカラムではなく制約である行
+# 本文でカラムではなく制約である行
 CONSTRAINT_LEAD = re.compile(
     r"^(primary\s+key|unique|foreign\s+key|constraint|check|exclude)\b", re.I
 )
 
-# serial 계열은 add column 으로 붙일 때 시퀀스를 새로 만들어 버리므로 기본 정수형으로 낮춘다.
-# [JA] serial 系は add column で付けるとシーケンスを新しく作ってしまうので基本の整数型に下げる。
+# serial 系は add column で付けるとシーケンスを新しく作ってしまうので、基本の整数型に下げる。
 SERIAL_TO_PLAIN = {
     "bigserial": "bigint",
     "serial": "integer",
@@ -91,7 +88,7 @@ SERIAL_TO_PLAIN = {
 
 
 def column_for_add(defn: str) -> tuple[str, str] | None:
-    """컬럼 정의를 (이름, add column 에 쓸 타입) 으로. 제약 줄이면 None."""
+    """カラム定義を(名前, add column に使う型)へ。制約の行なら None。"""
     if CONSTRAINT_LEAD.match(defn):
         return None
     m = re.match(r'^("?[\w$]+"?)\s+(.*)$', defn)
@@ -99,8 +96,7 @@ def column_for_add(defn: str) -> tuple[str, str] | None:
         return None
     name, rest = m.group(1), m.group(2)
 
-    # nullable 로만 붙인다 (기존 행이 있는 테이블 때문에). 기본값·생성열도 떼어낸다.
-    # [JA] nullable でだけ付ける(既存行があるテーブルのため)。デフォルト値・生成列も外す。
+    # nullable でだけ付ける(既存行のあるテーブルのため)。既定値·生成列も外す。
     rest = re.sub(r"\bnot\s+null\b", "", rest, flags=re.I)
     rest = re.sub(r"\bdefault\s+.*$", "", rest, flags=re.I)
     rest = re.sub(r"\bgenerated\s+.*$", "", rest, flags=re.I)
@@ -117,13 +113,12 @@ def column_for_add(defn: str) -> tuple[str, str] | None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 변환
+# 変換
 # ─────────────────────────────────────────────────────────────────────────────
-# [JA] ── 変換 ──
 
 
 def guarded_constraint(stmt: str) -> str | None:
-    """alter table ... add constraint NAME ... → 이름이 없을 때만 실행하는 DO 블록."""
+    """alter table ... add constraint NAME ... → 名前がないときだけ実行する DO ブロック。"""
     m = re.match(
         r"^alter\s+table\s+(?:if\s+exists\s+)?(\S+)\s+add\s+constraint\s+(\S+)\s+(.*)$",
         stmt,
@@ -132,8 +127,7 @@ def guarded_constraint(stmt: str) -> str | None:
     if not m:
         return None
     table, name, rest = m.group(1), m.group(2), m.group(3)
-    # 테이블이 아직 없을 수도 있다(다른 마이그레이션이 만드는 경우). 그때는 조용히 넘어간다.
-    # [JA] テーブルがまだないこともある(別のマイグレーションが作る場合)。そのときは黙って通過する。
+    # テーブルがまだないこともある(別のマイグレーションが作る場合)。そのときは黙って飛ばす。
     return (
         "DO $$\nBEGIN\n"
         f"    IF to_regclass('{table}') IS NOT NULL\n"

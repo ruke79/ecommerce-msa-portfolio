@@ -1,39 +1,37 @@
 #!/usr/bin/env bash
-# 운영 액션 65 — PostgreSQL 스탠바이(k8s/91-postgres-standby.yaml): primary 준비 · 적용 · 승격 · 되돌리기
-# [JA] 運用アクション 65 — PostgreSQL スタンバイ: primary の準備 · 適用 · 昇格 · 取り外し
+# 運用アクション 65 — PostgreSQL スタンバイ(k8s/91-postgres-standby.yaml): primary の準備・適用・昇格・取り外し
 #
-# 손으로 하면 순서 · 빠뜨림이 위험한 일을 한곳에 모았다 — 특히 되돌릴 때 슬롯을 지우지 않으면 primary 가 WAL 을 계속 붙잡는다.
-# 모든 단계는 **이미 된 것은 다시 하지 않는다**(Secret · 계정 · 슬롯 · 설정 · 적용 · 승격 · Service 마다 먼저 본다), 바꾸는 동작은
-# 한 번에 하나만 돈다(flock — 두 사람이 동시에 돌리면 두 번째가 멈춘다), 그리고 바꾸기 전에 묻는다(터미널이 없으면 YES=1).
-# [JA] 済んだ段階は二度としない · 変える動作は同時に一つだけ(flock) · 変える前に聞く(端末がなければ YES=1)。
+# 手でやると順序・抜け漏れが危ない作業を一か所に集めた — 特に取り外すときにスロットを消さないと primary が WAL を握り続ける。
+# すべての段階は**すでに済んだことは再実行しない**(Secret・アカウント・スロット・設定・適用・昇格・Service ごとに先に確認する)、変更する動作は
+# 一度に一つだけ回る(flock — 二人が同時に回すと二人目が止まる)、そして変更する前に尋ねる(端末がなければ YES=1)。
 #
-#   ./ops/65-pg-standby.sh check       # 지금 상태 — 읽기만(Secret · 계정 · 슬롯 · WAL 상한 · 데이터 노드 · 스탠바이 · 복제)
-#   ./ops/65-pg-standby.sh prepare     # primary 쪽 준비 — Secret · 복제 계정 · 슬롯 · max_slot_wal_keep_size(재시작 없음, 재적재만)
-#   ./ops/65-pg-standby.sh apply       # 매니페스트 적용 · 첫 받기(약 5.3GB) · 복제 확인 — 이미 있으면 다시 적용하지 않는다
-#   ./ops/65-pg-standby.sh promote     # 승격(primary 를 잃었을 때만) — primary 가 Ready 면 거절(FORCE=1), 옛 primary 0 · Service 를 스탠바이로
-#   ./ops/65-pg-standby.sh remove      # 스탠바이를 뺀다 — Deployment · PVC · **슬롯까지**. 승격된 스탠바이(= 지금의 운영)는 거절
+#   ./ops/65-pg-standby.sh check       # 今の状態 — 読み取りのみ(Secret・アカウント・スロット・WAL 上限・データノード・スタンバイ・複製)
+#   ./ops/65-pg-standby.sh prepare     # primary 側の準備 — Secret・複製アカウント・スロット・max_slot_wal_keep_size(再起動なし、再読み込みのみ)
+#   ./ops/65-pg-standby.sh apply       # マニフェスト適用・初回取得(約 5.3GB)・複製確認 — すでにあれば再適用しない
+#   ./ops/65-pg-standby.sh promote     # 昇格(primary を失ったときだけ) — primary が Ready なら拒否(FORCE=1)、旧 primary 0・Service をスタンバイへ
+#   ./ops/65-pg-standby.sh remove      # スタンバイを外す — Deployment・PVC・**スロットまで**。昇格したスタンバイ(= 今の本番)は拒否
 #
-#   감시(경보 그룹 postgres-standby — observability/alert-rules.yml):
-#   ./ops/65-pg-standby.sh metrics          # 지표 파일 한 번 — <TEXTFILE_DIR>/pg_standby.prom(node-exporter textfile). 읽기만, 원자적으로 바꿔 쓴다
-#   ./ops/65-pg-standby.sh monitor-install  # 운영 노드에 1분 타이머(systemd · root) — 스크립트는 /usr/local/sbin 에 복사(체크아웃 판과 무관). 같으면 할 것 없음
-#   ./ops/65-pg-standby.sh monitor-remove   # 타이머 · 복사본 · 지표 파일을 뺀다(스탠바이를 아주 뺄 때)
-#   질의가 실패하면 지표 파일을 그대로 둔다 — 마지막 성공 시각이 낡아 PgStandbyMetricsStale 이 울린다(말없이 '정상' 으로 보이지 않게).
+#   監視(アラートグループ postgres-standby — observability/alert-rules.yml):
+#   ./ops/65-pg-standby.sh metrics          # 指標ファイルを一回 — <TEXTFILE_DIR>/pg_standby.prom(node-exporter textfile)。読み取りのみ、アトミックに書き換える
+#   ./ops/65-pg-standby.sh monitor-install  # 本番ノードに 1 分タイマー(systemd・root) — スクリプトは /usr/local/sbin にコピー(チェックアウト版とは無関係)。同じならすることなし
+#   ./ops/65-pg-standby.sh monitor-remove   # タイマー・コピー・指標ファイルを外す(スタンバイを完全に外すとき)
+#   問い合わせが失敗したら指標ファイルをそのままにする — 最後の成功時刻が古くなり PgStandbyMetricsStale が鳴る(黙って '正常' に見えないように)。
 #
-# 가드 — 사전에 한 일을 다시 하지 않는다:
-#   · Secret 이 있으면 새로 만들지 않는다(비밀번호를 바꾸면 이미 만든 계정과 어긋난다)
-#   · 계정이 있으면 만들지 않는다. 계정은 있는데 Secret 이 없으면 멈춘다(비밀번호를 모른다 — 손으로 맞춘다)
-#   · 슬롯이 있으면 만들지 않는다(같은 이름의 논리 슬롯이면 멈춘다)
-#   · WAL 상한이 이미 그 값이면 건너뛰고, 누군가 다른 값을 정해 두었으면 덮지 않는다(알리기만)
-#   · 스탠바이 Deployment 가 있으면 apply 하지 않는다 · 이미 승격 + Service 가 스탠바이면 promote 는 할 것 없음
+# ガード — 事前にやったことを再実行しない:
+#   · Secret があれば新しく作らない(パスワードを変えるとすでに作ったアカウントと食い違う)
+#   · アカウントがあれば作らない。アカウントはあるのに Secret がなければ止まる(パスワードがわからない — 手で合わせる)
+#   · スロットがあれば作らない(同じ名前の論理スロットなら止まる)
+#   · WAL 上限がすでにその値なら飛ばし、誰かが別の値を設定していれば上書きしない(知らせるだけ)
+#   · スタンバイ Deployment があれば apply しない・すでに昇格 + Service がスタンバイなら promote はすることなし
 #
-# 비밀번호는 화면 · 명령줄 · 파일에 남기지 않는다 — Secret 은 mktemp(0600, 끝나면 지움)에서, 계정은 psql 표준 입력으로(ps 에 안 보인다).
+# パスワードは画面・コマンドライン・ファイルに残さない — Secret は mktemp(0600、終わったら消す)から、アカウントは psql の標準入力で(ps に見えない)。
 #
-# 환경 변수: NS=postgres · PRIMARY=postgres(Deployment · Service) · STANDBY=postgres-standby · ROLE=replicator · SLOT=standby_oci2 ·
+# 環境変数: NS=postgres · PRIMARY=postgres(Deployment · Service) · STANDBY=postgres-standby · ROLE=replicator · SLOT=standby_oci2 ·
 #            SECRET=pg-replication · WAL_KEEP=10GB · MANIFEST=k8s/91-postgres-standby.yaml · APPLY_TIMEOUT=1800s ·
-#            LOCK_FILE=/tmp/ecommerce-pg-standby.lock · YES=1(묻지 않는다) · FORCE=1(promote — primary 가 Ready 여도) ·
-#            APP_NAME=standby-oci2(primary_conninfo 의 application_name) · TEXTFILE_DIR=/var/lib/node_exporter ·
+#            LOCK_FILE=/tmp/ecommerce-pg-standby.lock · YES=1(尋ねない) · FORCE=1(promote — primary が Ready でも) ·
+#            APP_NAME=standby-oci2(primary_conninfo の application_name) · TEXTFILE_DIR=/var/lib/node_exporter ·
 #            INSTALL_PATH=/usr/local/sbin/ecommerce-pg-standby.sh · SYSTEMD_DIR=/etc/systemd/system · SUDO='sudo -n'
-# 시험: PgStandbyScriptTest
+# 試験: PgStandbyScriptTest
 set -euo pipefail
 
 ACTION="${1:-check}"
@@ -61,8 +59,7 @@ skip() { printf '  ⏭️  %s\n' "$*"; }
 warn() { printf '  ⚠️  %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-# SQL 에 그대로 들어가는 이름 · 값 — 모양을 먼저 본다
-# [JA] SQL にそのまま入る名前 · 値 — 先に形を見る
+# SQL にそのまま入る名前・値 — 先に形を確認する
 [[ "$ROLE" =~ ^[a-z_][a-z0-9_]*$ ]] || die "ROLE 모양이 이상하다: $ROLE"
 [[ "$SLOT" =~ ^[a-z_][a-z0-9_]*$ ]] || die "SLOT 모양이 이상하다: $SLOT"
 [[ "$WAL_KEEP" =~ ^[1-9][0-9]*(MB|GB)$ ]] || die "WAL_KEEP 은 <수>MB · <수>GB: $WAL_KEEP"
@@ -70,8 +67,7 @@ die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 for v in NS PRIMARY STANDBY SECRET; do [[ "${!v}" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "$v 모양이 이상하다: ${!v}"; done
 
 kc() { kubectl -n "$NS" "$@"; }
-# primary · 스탠바이에 질의 하나 — 값만(머리말 없이). 표준 입력은 붙이지 않는다(-i 없음)
-# [JA] primary · スタンバイに問い合わせ一つ — 値だけ(見出しなし)。標準入力は付けない(-i なし)
+# primary・スタンバイに問い合わせ一つ — 値だけ(ヘッダなし)。標準入力はつながない(-i なし)
 sql()         { kc exec "deploy/$PRIMARY" -c postgres -- psql -U postgres -tA -v ON_ERROR_STOP=1 -c "$1"; }
 sql_standby() { kc exec "deploy/$STANDBY" -c postgres -- psql -U postgres -tA -v ON_ERROR_STOP=1 -c "$1"; }
 
@@ -84,12 +80,10 @@ pvc_exists()     { kc get pvc pg-standby-data >/dev/null 2>&1; }
 svc_target()     { kc get svc "$PRIMARY" -o jsonpath='{.spec.selector.app}' 2>/dev/null || true; }
 primary_ready()  { local r; r="$(kc get deploy "$PRIMARY" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true)"; echo "${r:-0}"; }
 data_node()      { kubectl get nodes -l ecommerce.io/data=true --no-headers 2>/dev/null | awk '$2 == "Ready" { print $1; exit }'; }
-# 답하지 않으면 빈 값 — set -e · pipefail 아래에서 말없이 끝나지 않게(받는 중 · 죽음은 부르는 쪽이 판단한다)
-# [JA] 答えなければ空の値 — set -e · pipefail の下で黙って終わらないように(取得中 · 停止は呼ぶ側が判断する)
+# 応答しなければ空の値 — set -e・pipefail の下で黙って終わらないように(取得中・停止は呼ぶ側が判断する)
 in_recovery()    { { sql_standby "select pg_is_in_recovery()" 2>/dev/null || true; } | tr -d '[:space:]'; }   # t | f | ""
 
-confirm() {   # confirm <무엇을>
-    # [JA] confirm <何を>
+confirm() {   # confirm <何を>
     [ "${YES:-}" = "1" ] && return 0
     [ -t 0 ] || die "확인 질문에 답할 터미널이 없다 — 바꾸려면 YES=1 로 명시한다"
     local a
@@ -97,8 +91,7 @@ confirm() {   # confirm <무엇을>
     case "$a" in y|Y) ;; *) die "그만둔다(아무것도 바꾸지 않았다)" ;; esac
 }
 
-# 바꾸는 동작은 한 번에 하나 — 두 셸에서 동시에 prepare 하면 Secret · 계정이 서로 다른 비밀번호로 만들어질 수 있다
-# [JA] 変える動作は一度に一つ — 二つのシェルで同時に prepare すると Secret · アカウントが別々のパスワードで作られうる
+# 変更する動作は一度に一つ — 二つのシェルで同時に prepare すると Secret・アカウントが互いに異なるパスワードで作られうる
 lock() {
     command -v flock >/dev/null 2>&1 || die "flock 이 없다(util-linux) — 동시 실행을 막을 수 없어 멈춘다"
     exec 9>"$LOCK_FILE"
@@ -155,8 +148,7 @@ prepare() {
     ss="$(slot_state)"
     ks="$(keep_setting)"
 
-    # 어긋남 — 바꾸기 전에 멈춘다
-    # [JA] 食い違い — 変える前に止まる
+    # 食い違い — 変更する前に止まる
     if [ -n "$rs" ] && [ "$had_secret" = 0 ]; then
         die "계정 $ROLE 은 있는데 Secret $SECRET 이 없다 — 그 계정의 비밀번호를 모른다. 새 Secret 을 만들고 ALTER ROLE 로 맞추거나(손으로), 계정을 지운 뒤 다시 prepare"
     fi
@@ -197,8 +189,7 @@ prepare() {
                 pw="$(kc get secret "$SECRET" -o jsonpath='{.data.password}' | base64 -d)"
                 [ -n "$pw" ] || die "Secret $SECRET 의 password 가 비었다"
                 [[ "$pw" =~ ^[A-Za-z0-9+/=._-]+$ ]] || die "Secret $SECRET 의 password 에 SQL 에 넣을 수 없는 글자가 있다 — 손으로"
-                # 비밀번호는 표준 입력으로 — 명령줄(ps)에 보이지 않는다
-                # [JA] パスワードは標準入力で — コマンドライン(ps)に見えない
+                # パスワードは標準入力で — コマンドライン(ps)に見えない
                 printf "CREATE ROLE %s WITH REPLICATION LOGIN PASSWORD '%s';\n" "$ROLE" "$pw" \
                     | kc exec -i "deploy/$PRIMARY" -c postgres -- psql -U postgres -v ON_ERROR_STOP=1 -q
                 unset pw
@@ -335,8 +326,7 @@ remove() {
 
 # ---------------------------------------------------------------- metrics · monitor
 
-# 지금 primary(= postgres Service 뒤의 Deployment — 승격 뒤에는 스탠바이)에 한 번만 묻는다. 7개 값 — 한 줄, 공백 구분.
-# [JA] 今の primary(Service の後ろ)に一度だけ聞く。失敗したら指標ファイルを書き換えない — 古くなって警報が鳴る。
+# 今の primary(= postgres Service の後ろの Deployment — 昇格後はスタンバイ)に一回だけ問い合わせる。7 個の値 — 一行、空白区切り。
 metrics() {
     local dep row configured active retained lost streaming lag_s lag_b v
     dep="$(svc_target)"; dep="${dep:-$PRIMARY}"
@@ -418,8 +408,7 @@ WantedBy=timers.target
 EOF
 }
 
-# 같은 판이 이미 깔려 돌고 있으면 할 것 없음 — 다르면(스크립트 · 유닛이 바뀌었으면) 다시 깐다
-# [JA] 同じ版がすでに入って動いていれば何もしない — 違えば(スクリプト · ユニットが変わっていれば)入れ直す
+# 同じ版がすでに入って動いていればすることなし — 違えば(スクリプト・ユニットが変わっていれば)入れ直す
 monitor_install() {
     lock
     local svc="$SYSTEMD_DIR/$UNIT.service" tim="$SYSTEMD_DIR/$UNIT.timer" same=1

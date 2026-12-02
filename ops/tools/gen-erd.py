@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Flyway 마이그레이션에서 **실제 스키마의 ERD** 를 만들어 docs/69 에 써 넣는다(Mermaid).
+"""Flyway マイグレーションから**実際のスキーマの ERD** を作って docs/69 に書き込む(Mermaid)。
 
-왜 필요한가
+なぜ必要か
 -----------
-README 의 ERD 는 GitHub 에 올린 **이미지 첨부**(user-attachments) 한 장이었다 — 저장소 밖에 있어 깨져도
-고칠 방법이 없었고, 2024년 그림이라 그 뒤의 스키마(TSID · 아웃박스 · 재고 예약 · 사이즈 단위 SKU)가 없었다.
-이제 ERD 는 마이그레이션을 **실제로 적용한 DB** 에서 뽑는다. 손으로 그리지 않으므로 어긋나지 않는다.
+README の ERD は GitHub に上げた**画像添付**(user-attachments)一枚だった — リポジトリの外にあって壊れても
+直す方法がなく、2024年の図なのでその後のスキーマ(TSID · アウトボックス · 在庫予約 · サイズ単位 SKU)がなかった。
+今は ERD をマイグレーションを**実際に適用した DB** から抜き出す。手で描かないのでずれない。
 
-    python3 ops/tools/gen-erd.py            # docs/69-erd.md 의 표시 구간을 새로 쓴다
-    python3 ops/tools/gen-erd.py --check    # 문서가 스키마와 다르면 1 로 끝난다(CI 용)
+    python3 ops/tools/gen-erd.py            # docs/69-erd.md の表示区間を書き直す
+    python3 ops/tools/gen-erd.py --check    # 文書がスキーマと違えば 1 で終わる(CI 用)
 
-하는 일
+やること
 -------
-  1. postgres:16-alpine 컨테이너를 띄운다(Docker 필요, 끝나면 지운다).
-  2. 서비스마다 DB 를 만들고 V*.sql 을 버전 순서대로 적용한다.
-  3. pg_catalog 에서 표 · 컬럼 · PK/FK/UK · FK 관계를 읽어 Mermaid erDiagram 으로 만든다.
-     - 월 파티션(_YYYY_MM · _default)과 Spring Batch 메타 표는 뺀다.
-     - 공통 감사 컬럼(created_at/by · updated_at/by · version)은 뺀다 — 키가 아니면.
-  4. 문서의 <!-- erd:KEY --> ... <!-- /erd:KEY --> 구간만 바꾼다. 개요(서비스 사이의 논리 참조)는 손으로 관리한다.
+  1. postgres:16-alpine コンテナを起動する(Docker 必要、終われば消す)。
+  2. サービスごとに DB を作り、V*.sql をバージョン順に適用する。
+  3. pg_catalog から表 · カラム · PK/FK/UK · FK 関係を読み、Mermaid erDiagram にする。
+     - 月パーティション(_YYYY_MM · _default)と Spring Batch のメタ表は除く。
+     - 共通の監査カラム(created_at/by · updated_at/by · version)は除く — キーでなければ。
+  4. 文書の <!-- erd:KEY --> ... <!-- /erd:KEY --> 区間だけを変える。概要(サービス間の論理参照)は手で管理する。
 """
 import json
 import pathlib
@@ -30,8 +30,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCS = [ROOT / "docs/69-erd.md"]
 CONTAINER = "gen-erd-pg"
 
-# (문서 구간 키, 서비스, DB, 스키마들)
-# [JA] (文書区間のキー, サービス, DB, スキーマ群)
+# (文書区間のキー, サービス, DB, スキーマ群)
 SPEC = [
     ("user", "user-service", "userdb", ["users"]),
     ("catalog-product", "catalog-service", "catalogdb", ["product"]),
@@ -77,7 +76,7 @@ def migrate():
         for f in files:
             r = subprocess.run(["docker", "exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", db, "-q"],
                                input=f.read_text(), capture_output=True, text=True)
-            if "ERROR" in r.stderr and "seed_" not in r.stderr:   # 데이터 보정 스크립트의 임시 표 오류는 스키마와 무관 ／ [JA] データ補正スクリプトの一時テーブルのエラーはスキーマと無関係
+            if "ERROR" in r.stderr and "seed_" not in r.stderr:   # データ補正スクリプトの一時表のエラーはスキーマと無関係
                 print(f"경고: {service}/{f.name}: {r.stderr.strip().splitlines()[0]}", file=sys.stderr)
 
 

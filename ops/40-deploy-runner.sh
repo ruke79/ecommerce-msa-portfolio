@@ -1,32 +1,22 @@
 #!/usr/bin/env bash
 #
-# 운영 액션 ㊵ — OCI Ampere(arm64) 인스턴스에 GitHub Actions **셀프호스티드 러너**를 설치한다 (docs/36 §6).
+# 運用アクション ㊵ — OCI Ampere(arm64) インスタンスに GitHub Actions の**セルフホステッドランナー**を入れる(docs/36 §6)。
 #
-# 왜: 클러스터는 인바운드가 SSH 22번(특정 IP) 하나뿐이라 GitHub 호스티드 러너가 kube-apiserver 에 닿지 못한다. 러너는
-# GitHub 쪽으로 **나가는 연결만** 쓴다 — 포트를 더 열지 않는다. 배포 워크플로(.github/workflows/deploy-oci.yml)가 이 러너에서
-# `ops/28-deploy.sh` 를 실행한다(Environment `production` 승인 뒤).
+# なぜ: クラスタのインバウンドは SSH 22 番(特定 IP)一つだけで、GitHub ホステッドランナーは kube-apiserver に届かない。ランナーは
+# GitHub 側への**出ていく接続だけ**を使う — ポートをこれ以上開けない。デプロイワークフロー(.github/workflows/deploy-oci.yml)がこのランナーで
+# `ops/28-deploy.sh` を実行する(Environment `production` の承認の後)。
 #
-# 러너는 **운영자와 같은 사용자**로 돈다 — 그래야 ~/.kube/config(클러스터)·~/.docker/config.json(GHCR)·배포 이력
-# (~/.ecommerce-msa/deploy-journal.tsv)이 손으로 배포할 때와 같다. 별도 사용자를 만들면 이력이 둘로 갈라진다.
+# ランナーは**運用者と同じユーザー**で動く — そうすれば ~/.kube/config(クラスタ)·~/.docker/config.json(GHCR)·デプロイ履歴
+# (~/.ecommerce-msa/deploy-journal.tsv)が手でデプロイするときと同じになる。別ユーザーを作ると履歴が二つに分かれる。
 #
-# 사용:
-#   ./ops/40-deploy-runner.sh check        # 설치 전 점검 — arm64·kubectl·docker·오버레이·저장소 공개 여부
-#   ./ops/40-deploy-runner.sh install      # 받기 → 등록(토큰은 입력으로) → 서비스로 시작
-#   ./ops/40-deploy-runner.sh status       # 서비스 상태
-#   ./ops/40-deploy-runner.sh uninstall    # 서비스 정지·해제 → 등록 해제(토큰 필요)
+# 使い方:
+#   ./ops/40-deploy-runner.sh check        # インストール前の点検 — arm64·kubectl·docker·オーバーレイ·リポジトリ公開の有無
+#   ./ops/40-deploy-runner.sh install      # 取得 → 登録(トークンは入力で) → サービスとして開始
+#   ./ops/40-deploy-runner.sh status       # サービス状態
+#   ./ops/40-deploy-runner.sh uninstall    # サービス停止·解除 → 登録解除(トークンが必要)
 #
-# 등록 토큰: GitHub 저장소 → Settings → Actions → Runners → New self-hosted runner 화면의 `--token` 값(1시간 유효).
-# 🔒 토큰은 **명령줄 인자로 넘기지 않는다**(ps·셸 이력에 남는다) — 화면에서 입력받아 환경 변수로만 config.sh 에 넘긴다.
-# [JA] 運用アクション ㊵ — OCI Ampere(arm64)インスタンスに GitHub Actions の**セルフホステッドランナー**をインストールする(docs/36 §6)。
-#      なぜ: クラスタはインバウンドが SSH 22 番(特定 IP)一つだけなので GitHub ホステッドランナーが kube-apiserver に届かない。ランナーは
-#      GitHub 側への**外向き接続だけ**を使う — ポートを追加で開けない。デプロイワークフロー(.github/workflows/deploy-oci.yml)がこのランナーで
-#      `ops/28-deploy.sh` を実行する(Environment `production` の承認後)。
-#      ランナーは**運用者と同じユーザ**で動く — そうすれば ~/.kube/config(クラスタ)・~/.docker/config.json(GHCR)・デプロイ履歴
-#      (~/.ecommerce-msa/deploy-journal.tsv)が手でデプロイするときと同じになる。別ユーザを作ると履歴が二つに分かれる。
-#      使い方は上記(check = インストール前点検 — arm64・kubectl・docker・オーバーレイ・リポジトリの公開有無、install = 取得 → 登録(トークンは入力で) → サービスとして起動、
-#      status = サービス状態、uninstall = サービス停止・解除 → 登録解除(トークン必要))。
-#      登録トークン: GitHub リポジトリ → Settings → Actions → Runners → New self-hosted runner 画面の `--token` 値(1 時間有効)。
-#      🔒 トークンは**コマンドライン引数で渡さない**(ps・シェル履歴に残る)— 画面で入力を受け環境変数でのみ config.sh に渡す。
+# 登録トークン: GitHub リポジトリ → Settings → Actions → Runners → New self-hosted runner 画面の `--token` の値(1 時間有効)。
+# 🔒 トークンは**コマンドライン引数で渡さない**(ps·シェル履歴に残る) — 画面で入力させ、環境変数でだけ config.sh に渡す。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -90,8 +80,7 @@ install() {
     else
         local tgz="actions-runner-linux-arm64-$ver.tar.gz"
         curl -fsSL -o "$RUNNER_DIR/$tgz" "https://github.com/actions/runner/releases/download/v$ver/$tgz"
-        # 릴리스가 알리는 SHA-256 과 대조한다(받은 파일이 그 파일인가).
-        # [JA] リリースが公表する SHA-256 と照合する(受け取ったファイルが本当にそのファイルか)。
+        # リリースが告げる SHA-256 と照合する(受け取ったファイルがそのファイルか)。
         local want
         want=$(curl -fsSL "https://api.github.com/repos/actions/runner/releases/tags/v$ver" \
             | tr ',' '\n' | grep -A2 "\"name\": *\"$tgz\"" | sed -n 's/.*"digest": *"sha256:\([0-9a-f]*\)".*/\1/p' | head -1) || true
@@ -110,8 +99,7 @@ install() {
     printf '  등록 토큰(Settings → Actions → Runners → New self-hosted runner, 입력은 화면에 보이지 않음): ' >&2
     read -rs token; echo >&2
     [ -n "$token" ] || die "토큰이 비었다"
-    # 🔒 인자가 아니라 환경 변수로 — 러너는 ACTIONS_RUNNER_INPUT_<이름> 을 같은 이름의 인자로 읽는다.
-    # [JA] 🔒 引数ではなく環境変数で — ランナーは ACTIONS_RUNNER_INPUT_<名前> を同名の引数として読む。
+    # 🔒 引数ではなく環境変数で — ランナーは ACTIONS_RUNNER_INPUT_<名前> を同名の引数として読む。
     ( cd "$RUNNER_DIR" && ACTIONS_RUNNER_INPUT_TOKEN="$token" ./config.sh --unattended --replace \
         --url "$REPO_URL" --name "$RUNNER_NAME" --labels "$LABELS" --work _work )
     unset token

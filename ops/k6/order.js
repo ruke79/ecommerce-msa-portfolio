@@ -1,16 +1,15 @@
-// 주문 시나리오 — 로그인한 데모 사용자가 상품을 보고 장바구니에 담아 무통장 입금으로 주문한다. 실행: ./ops/53-load-k6.sh order (docs/83 §2).
-// [JA] 注文シナリオ — ログインしたデモユーザーが商品を見てカートに入れ、銀行振込で注文する。
+// 注文シナリオ — ログインしたデモユーザーが商品を見てカートに入れ、銀行振込で注文する。実行: ./ops/53-load-k6.sh order (docs/83 §2)。
 //
-// 한 반복 = 화면의 한 번 구매:
-//   상품 상세 → 담기 정보(catalog) → 담기(cart) → 체크아웃 저장 → 체크아웃 · 배송지 읽기 → 주문(Idempotency-Key)
-//   → 주문 상세(trackingId) → 무통장 입금 안내 → (기본) 입금 취소 · 줄 빼기
-// 쓰기 경로가 다 지난다 — 재고 예약(gRPC) · 주문 아웃박스 · Kafka · 장바구니 캐시.
+// 1 回の反復 = 画面での 1 回の購入:
+//   商品詳細 → カート投入情報(catalog) → カート投入(cart) → チェックアウト保存 → チェックアウト · 配送先の読み込み → 注文(Idempotency-Key)
+//   → 注文詳細(trackingId) → 銀行振込の案内 → (既定) 振込取消 · 行の削除
+// 書き込み経路をすべて通る — 在庫予約(gRPC) · 注文アウトボックス · Kafka · カートキャッシュ。
 //
-// 끝에 입금을 취소하는 이유: 입금 대기 주문은 손님당 3건까지(bank-transfer.max-pending-per-customer)이고 재고를 49시간 잡는다 —
-// 그대로 두면 같은 계정의 4번째 반복부터 400 이고, 몇 번 돌리면 재고가 바닥난다. KEEP_ORDERS=1 이면 취소하지 않는다(한 번만 볼 때).
+// 最後に振込を取り消す理由: 振込待ちの注文は客ごとに 3 件まで(bank-transfer.max-pending-per-customer)で、在庫を 49 時間押さえる —
+// そのままにすると同じアカウントの 4 回目の反復から 400 になり、何度か回すと在庫が尽きる。KEEP_ORDERS=1 なら取り消さない(一度だけ見るとき)。
 //
-// 로그인은 setup() 에서 한 번씩, 천천히(로그인 유입 제한 초당 1 · 버스트 10 — 바꿀 수 없다). 계정 하나는 VU 하나만 쓴다:
-// 리프레시 토큰이 회전해서 둘이 같이 갱신하면 늦은 쪽이 그 로그인을 끝낸다(RefreshTokenController). 그래서 maxVUs = USERS.
+// ログインは setup() で一つずつ、ゆっくり(ログインの流入制限は毎秒 1 · バースト 10 — 変えられない)。アカウント一つは VU 一つだけが使う:
+// リフレッシュトークンがローテーションするので、二つが同時に更新すると遅いほうがそのログインを終わらせる(RefreshTokenController)。だから maxVUs = USERS。
 import http from 'k6/http';
 import { sleep, fail } from 'k6';
 import exec from 'k6/execution';
@@ -23,8 +22,7 @@ const ID_OFFSET = Number(__ENV.ID_OFFSET || 0);
 const PEAK = rate(Math.min(10, USERS));
 const KEEP = __ENV.KEEP_ORDERS === '1';
 
-// 한 번 구매 전체의 시간 — 요청 하나하나가 아니라 손님이 느끼는 것
-// [JA] 1 回の購入全体の時間 — 個々のリクエストではなく客が感じるもの
+// 1 回の購入全体の時間 — 個々のリクエストではなく客が感じるもの
 const purchase = new Trend('purchase_duration', true);
 
 export const options = {
@@ -64,7 +62,7 @@ export function setup() {
     fail('DEMO_PASSWORD 가 없다 — ops/53 이 PASSWORD_FILE 에서 넘긴다');
   }
   const home = homeOrFail(getWhenReachable('/catalog-service/api/content/home', { tags: { name: 'home' } }));
-  limitsRaisedOrFail();   // 유입 제한을 올리지 않았으면 여기서 멈춘다(smoke 는 건너뜀) ／ [JA] 流入制限を上げていなければここで止まる(smoke は飛ばす)
+  limitsRaisedOrFail();   // 流入制限を上げていなければここで止まる(smoke は飛ばす)
   const products = purchasable(home);
   if (!products.length) {
     fail('담을 수 있는 상품이 없다(SKU 하나 · 재고 5 이상) — 먼저 ops/44 load');
@@ -74,8 +72,7 @@ export function setup() {
   return { products, sessions, categories: categories(home) };
 }
 
-// VU 마다의 세션 — setup 이 돌려준 것의 사본에서 시작해 이 VU 가 갱신한다
-// [JA] VU ごとのセッション — setup が返したもののコピーから始めてこの VU が更新する
+// VU ごとのセッション — setup が返したもののコピーから始めてこの VU が更新する
 let session = null;
 
 function mySession(data) {
@@ -83,8 +80,7 @@ function mySession(data) {
     const idx = (exec.vu.idInTest - 1) % data.sessions.length;
     session = Object.assign({}, data.sessions[idx]);
   }
-  // 액세스 토큰 15분 — 13분이 지나면 갱신(화면은 만료 10초 전)
-  // [JA] アクセストークンは 15 分 — 13 分経ったら更新(画面は期限の 10 秒前)
+  // アクセストークンは 15 分 — 13 分経ったら更新(画面は期限の 10 秒前)
   if (Date.now() - session.at > 13 * 60 * 1000) {
     if (!refresh(session)) {
       fail('토큰 갱신 실패 — 같은 계정을 두 VU 가 쓰고 있지 않은지(USERS ≥ maxVUs)');
@@ -103,8 +99,7 @@ export function order(data) {
   const started = Date.now();
   const p = pick(data.products);
 
-  // 상품 상세 → 담기 정보
-  // [JA] 商品詳細 → カート投入情報
+  // 商品詳細 → カート投入情報
   ok(send('GET', `/catalog-service/api/product/${encodeURIComponent(p.slug)}`, null, 'product'), 'product');
   sleep(Math.random());
   const infoRes = send('GET', `/catalog-service/api/cart/${encodeURIComponent(p.id)}?style=${p.style}&size=${p.size}`, null, 'cart_info');
@@ -114,8 +109,7 @@ export function order(data) {
   const info = json(infoRes);
   const line = Object.assign({}, info, { qty: 1, _uid: `${p.id}_${p.style}_${p.size}` });
 
-  // 담기 — 응답은 장바구니 전체
-  // [JA] カート投入 — 応答はカート全体
+  // カート投入 — 応答はカート全体
   const addRes = send('PUT', '/cart-service/api/cart/items', line, 'cart_add');
   if (!ok(addRes, 'cart_add')) {
     return;
@@ -123,8 +117,7 @@ export function order(data) {
   const cart = json(addRes) || [];
   const mine = cart.filter((l) => String(l.id) === String(p.id) && String(l.size) === String(info.size));
 
-  // 체크아웃 버튼 — 고른 줄만 저장(나머지는 선택 해제)
-  // [JA] チェックアウトボタン — 選んだ行だけ保存(残りは選択解除)
+  // チェックアウトボタン — 選んだ行だけ保存(残りは選択解除)
   ok(send('POST', '/cart-service/api/cart/savecart', { products: mine.length ? mine : [line] }, 'cart_save'), 'cart_save');
   ok(send('GET', '/cart-service/api/cart/checkout', null, 'checkout'), 'checkout');
   const addrRes = send('GET', '/user-service/api/user/profile/address', null, 'address');
@@ -132,8 +125,7 @@ export function order(data) {
   const saved = (json(addrRes) || []).find((a) => a && a.active) || null;
   sleep(Math.random());
 
-  // 주문 — 화면처럼 시도마다 새 멱등 키, 무통장 입금은 paymentMethod "cash"
-  // [JA] 注文 — 画面のように試行ごとに新しい冪等キー、銀行振込は paymentMethod "cash"
+  // 注文 — 画面のように試行ごとに新しい冪等キー、銀行振込は paymentMethod "cash"
   const createRes = send('POST', '/order-service/api/order/create',
     { shippingAddress: saved || FALLBACK_ADDRESS, paymentMethod: 'cash', couponApplied: '' },
     'order_create', { 'Idempotency-Key': idempotencyKey() });
@@ -153,10 +145,9 @@ export function order(data) {
   purchase.add(Date.now() - started);
 
   if (!KEEP) {
-    // 손님이 입금하지 않고 취소 — 재고 예약을 풀고 입금 대기 한도(3건)를 비운다. 담은 줄도 뺀다(장바구니가 끝없이 길어지지 않게).
-    // 취소는 입금 안내가 성공했을 때만 — 실패한 주문은 입금 대기가 아니라 취소도 400 이고, 한 번의 실패가 두 번 세어졌다
-    // (2026-10-18: 상한에 걸린 계정 하나가 start · cancel 을 함께 실패로 올렸다).
-    // [JA] 取消は振込案内が成功したときだけ — 失敗した注文は振込待ちではないので取消も 400 になり、一つの失敗が二回数えられた。
+    // 客が振り込まずに取り消す — 在庫予約を解き、振込待ちの上限(3 件)を空ける。入れた行も抜く(カートが際限なく長くならないように)。
+    // 取消は振込案内が成功したときだけ — 失敗した注文は振込待ちではないので取消も 400 になり、一つの失敗が二回数えられた
+    // (2026-10-18: 上限に掛かったアカウント一つが start · cancel を両方失敗として上げた)。
     if (awaiting) {
       ok(send('POST', '/order-service/api/order/payment/bank-transfer/cancel', { trackingId }, 'bank_transfer_cancel'),
         'bank_transfer_cancel');

@@ -1,28 +1,27 @@
 #!/usr/bin/env bash
-# 운영 액션 54 — 부하 테스트용 주문 이력 대량 생성 · 확인 · 삭제 (docs/83 §2.4)
-# [JA] 運用アクション 54 — 負荷テスト用の注文履歴の大量生成 · 確認 · 削除
+# 運用アクション 54 — 負荷テスト用の注文履歴の大量生成 · 確認 · 削除 (docs/83 §2.4)
 #
-# ops/tools/generate-demo-orders.py 가 낸 SQL 을 PostgreSQL 파드의 psql 로 흘려 넣는다. 데모 사용자(ops/48)마다 끝난 주문을 쌓아,
-# 주문 표가 큰 상태에서 order · contention 시나리오(ops/53)를 잴 수 있게 한다. 결제 · 배송 · 쿠폰 · 재고 · 읽기 모델에는 쓰지 않는다.
+# ops/tools/generate-demo-orders.py が出した SQL を PostgreSQL Pod の psql に流し込む。デモユーザー(ops/48)ごとに完了した注文を積み、
+# 注文表が大きい状態で order · contention シナリオ(ops/53)を測れるようにする。決済 · 配送 · クーポン · 在庫 · 読み取りモデルには書かない。
 #
-# ── 사용 ────────────────────────────────────────────────────────────────
+# ── 使い方 ────────────────────────────────────────────────────────────────
 #
-#   ./ops/54-bulk-orders.sh estimate            # 행 수 · 용량 (기본 손님 10만 × 20 = 주문 200만)
-#   ./ops/54-bulk-orders.sh load                # 확인 → 묶음별 적재(다시 실행하면 이어서) → 결과
-#   ./ops/54-bulk-orders.sh status              # 생성한 주문 · 상태별 · 줄 · 표 크기
-#   ./ops/54-bulk-orders.sh purge               # 생성 범위의 데모 주문만 지운다(tracking_id 'demo-')
+#   ./ops/54-bulk-orders.sh estimate            # 行数 · 容量 (既定は客10万 × 20 = 注文200万)
+#   ./ops/54-bulk-orders.sh load                # 確認 → 塊ごとに投入(再実行すれば続きから) → 結果
+#   ./ops/54-bulk-orders.sh status              # 生成した注文 · 状態別 · 行 · 表のサイズ
+#   ./ops/54-bulk-orders.sh purge               # 生成範囲のデモ注文だけを消す(tracking_id 'demo-')
 #
-#   USERS=10000 ORDERS_PER_USER=100 ./ops/54-bulk-orders.sh load   # 손님 수 · 손님당 주문(purge · status 도 같은 값으로)
+#   USERS=10000 ORDERS_PER_USER=100 ./ops/54-bulk-orders.sh load   # 客の数 · 客あたりの注文(purge · status も同じ値で)
 #
-# 환경 변수(기본값):
-#   USERS=100000  ORDERS_PER_USER=20  CHUNK=1000(손님)   # USERS 는 ops/48 로 만든 데모 사용자 수 이하
-#   PRODUCTS=1000000  PRODUCT_ID_OFFSET=1000000          # 줄의 상품 id 범위 — ops/44 로 넣은 범위
-#   USER_ID_OFFSET=7000000000  ID_OFFSET=8000000000      # 데모 사용자 id(ops/48) · 주문 id 의 시작
+# 環境変数(既定値):
+#   USERS=100000  ORDERS_PER_USER=20  CHUNK=1000(客)   # USERS は ops/48 で作ったデモユーザー数以下
+#   PRODUCTS=1000000  PRODUCT_ID_OFFSET=1000000          # 行の商品 id 範囲 — ops/44 で入れた範囲
+#   USER_ID_OFFSET=7000000000  ID_OFFSET=8000000000      # デモユーザー id(ops/48) · 注文 id の開始
 #   PG_NS=postgres PG_DEPLOY=postgres PG_USER=product ORDER_DB=orderdb USER_DB=userdb
-#   APP_NS=ecommerce   FORCE=1(백업 시간대 02~06 UTC 무시)   YES=1(확인을 묻지 않음)
+#   APP_NS=ecommerce   FORCE=1(バックアップ時間帯 02~06 UTC を無視)   YES=1(確認を求めない)
 #
-# ⚠️ 실습 클러스터에서만 — 가짜 주문이 운영 DB 에 들어가면 매출 · 주문 집계 · 손님의 주문 목록을 더럽힌다. 이 클러스터의
-#    APP_PUBLIC_URL 이 운영 주소면 거절한다(ops/53 과 같은 확인).
+# ⚠️ 実習クラスタでのみ — 偽の注文が本番 DB に入ると売上 · 注文集計 · 客の注文一覧を汚す。このクラスタの
+#    APP_PUBLIC_URL が本番アドレスなら拒否する(ops/53 と同じ確認)。
 set -euo pipefail
 
 USERS="${USERS:-100000}"
@@ -57,7 +56,7 @@ gen() {
         --product-offset "$PRODUCT_ID_OFFSET" --products "$PRODUCTS" "$@"
 }
 
-psql_db() {   # psql_db <db> [psql 인자…] — SQL 은 stdin 또는 -c ／ [JA] psql_db <db> [psql 引数…] — SQL は stdin か -c
+psql_db() {   # psql_db <db> [psql 引数…] — SQL は stdin または -c
     local db="$1"; shift
     kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -- psql -X -q -U "$PG_USER" -d "$db" -v ON_ERROR_STOP=1 "$@"
 }
@@ -80,7 +79,7 @@ confirm() {
     [ "$a" = "y" ] || [ "$a" = "Y" ] || die "그만둡니다"
 }
 
-check_window() {   # 백업 CronJob(03:00 · 04:00 매일, 05:00 월요일 — k8s/85)과 겹치지 않게 — ops/44 와 같은 창 ／ [JA] バックアップ CronJob(毎日 03:00 · 04:00、月曜 05:00 — k8s/85)と重ならないように — ops/44 と同じ窓
+check_window() {   # バックアップ CronJob(03:00 · 04:00 毎日、05:00 月曜 — k8s/85)と重ならないように — ops/44 と同じ窓
     local h; h=$((10#$(date -u +%H)))
     if [ "$h" -ge 2 ] && [ "$h" -lt 6 ]; then
         [ "${FORCE:-0}" = "1" ] || die "백업 시간대 근처다(02~06 UTC) — 그 뒤에, 또는 FORCE=1"
@@ -111,7 +110,7 @@ cmd_load() {
     confirm "주문 $((USERS * ORDERS_PER_USER)) 개를 만든다(실습 클러스터) — 진행할까?"
 
     local chunks=$(( (USERS + CHUNK - 1) / CHUNK ))
-    local first=$(( have / (CHUNK * ORDERS_PER_USER) ))   # 묶음은 한 트랜잭션 — 다 들어간 묶음 다음부터(다시 넣어도 같다) ／ [JA] バッチは 1 トランザクション — 入りきったバッチの次から(入れ直しても同じ)
+    local first=$(( have / (CHUNK * ORDERS_PER_USER) ))   # 塊はひとつのトランザクション — 入りきった塊の次から(入れ直しても同じ)
     local i
     for i in $(seq "$first" $((chunks - 1))); do
         gen --chunk-index "$i" | psql_db "$ORDER_DB" >/dev/null \
