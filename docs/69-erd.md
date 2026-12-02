@@ -1,7 +1,5 @@
 # 69. ERD — 実際のスキーマ
 
-**日本語** | [한국어](69-erd.ko.md)
-
 > 🕰️ **状態(2026-11-14) — §2 のサービス別の図を今のマイグレーションで作り直した**(生成器 `ops/tools/gen-erd.py` の出力と同じ — `--check` は CI に組み込まれておらず、2026-09-28 以降ずれていた)。増えたもの: user `passkey_credential`(V15) · `scheduler_lock`(V17)、cart `processed_event`(V6)、order `create_key` · `payment_attempt` · `payment_attempt_until`(V26 · V27) · `processed_event`(V30 — 2026-11-07、本番 `7ef62043a98f` より後なのでまだデプロイ前)、coupon `used_order_id` · `payment_order_id` · `payment_until`(V6 · V7)。消えたもの(contract リリース、2026-11-03 本番): user `failed_login_attempts` · `lock_expires_at`(V19)、order `order_address.order_id` · `orders.tax_price`(V29)。
 >
 > 作成日: 2026-09-28 · 状態: ✅ · **サービス別の図はマイグレーションから自動生成**(`ops/tools/gen-erd.py`)

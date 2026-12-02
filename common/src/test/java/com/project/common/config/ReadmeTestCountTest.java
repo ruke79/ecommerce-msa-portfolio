@@ -44,14 +44,6 @@ class ReadmeTestCountTest {
     }
 
     @Test
-    @DisplayName("한국어 README — 표의 '백엔드 **N개**' 와 본문의 '**백엔드 N개**'")
-    void korean() throws IOException {
-        List<String> c = counts("README.ko.md", "백엔드 \\*\\*([0-9,]+)개\\*\\*", "\\*\\*백엔드 ([0-9,]+)개\\*\\*");
-        assertThat(c).as("두 표기를 모두 찾지 못했다 — 형식이 바뀌었으면 이 테스트를 고친다").hasSize(2);
-        assertThat(c.get(1)).as("본문의 수가 표와 다르다").isEqualTo(c.get(0));
-    }
-
-    @Test
     @DisplayName("일본어 README — 표의 'バックエンド **N 件**' 와 본문의 '**バックエンド N 件**'")
     void japanese() throws IOException {
         List<String> c = counts("README.md", "バックエンド \\*\\*([0-9,]+) 件\\*\\*", "\\*\\*バックエンド ([0-9,]+) 件\\*\\*");

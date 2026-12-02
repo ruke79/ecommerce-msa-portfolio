@@ -1,7 +1,5 @@
 # 改善着手前の問題分析
 
-**日本語** | [한국어](01-branch-issues.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 過去の記録。** 改善に着手する前の診断です。ここに書かれた問題の大半は [02](02-improvements.md) · [11](11-observability-and-kafka-reliability.md) · [12](12-dlq-rollout-idempotency-alerts.md) · [18](18-certificates.md) で修正しました。現在の状態は [docs/54](54-improvements-vs-practice.md)。
 
 > 作成日: 2026-07-24

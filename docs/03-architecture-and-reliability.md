@@ -1,7 +1,5 @@
 # システムアーキテクチャ & 信頼性設計文書
 
-**日本語** | [한국어](03-architecture-and-reliability.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 一部古い。** 状態表の P3・P4・P5・P7・P11 と R-5（mTLS）はその後適用されました。構造と障害シナリオの説明は有効です。最新の状態は [docs/54](54-improvements-vs-practice.md)。
 
 > 対象: `ecommerce-msa`（Spring Cloud ベースの e-commerce マイクロサービス）

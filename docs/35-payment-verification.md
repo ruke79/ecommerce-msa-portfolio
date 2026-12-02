@@ -1,7 +1,5 @@
 # 35. 決済をサーバーが確認していなかった
 
-**日本語** | [한국어](35-payment-verification.ko.md)
-
 > 🕰️ **状態(2026-11-14) — 2026-08 の記録です。** 再利用は `paypal_order_id`(§2 の V3)の代わりに `(payment_provider, provider_payment_id)` の部分ユニーク `uk_order_provider_payment`(order V4)が防ぎ、V17 が古い値を移したあと V18 が `paypal_order_id` 列とそのインデックスを消しました。請求通貨は注文に保存します(V6 `currency` · `charged_amount` · `fx_rate`)。決済手段(Stripe · ポートワン · 銀行振込)の拡張と返金は [docs/49](49-payment-providers.md) — §5 の表の一部はその後変わった。
 
 ## どうやって見つけたか

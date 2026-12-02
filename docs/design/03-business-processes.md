@@ -1,7 +1,5 @@
 # 設計 03. 業務プロセス
 
-**日本語** | [한국어](03-business-processes.ko.md)
-
 > 作成日: 2026-11-29 · 状態: ✅ · 根拠: order · pay · catalog · cart · coupon · delivery · user サービスのコード(サガ · アウトボックス · リスナー · `@Scheduled`) — コードから読み取った
 >
 > 関連: [01 ユースケース](01-use-cases.md) · [02 クラス図](02-class-diagrams.md) · [04 シーケンス · 状態](04-sequence-and-state.md) · [03(本編) アーキテクチャと信頼性](../03-architecture-and-reliability.md) · [76 注文状態の読み取りモデル](../76-order-status-read-model.md)

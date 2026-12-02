@@ -1,7 +1,5 @@
 # 21. 水平スケーリング — レプリカを増やしても安全か
 
-**日本語** | [한국어](21-horizontal-scaling.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 一部古い。** §5 の決済リスナーの `Authorization` ヘッダー要求はなくなりました（Saga メッセージからトークンを除きました）。notification · delivery · saga-projection も `replicas: 2` です（§6 の 🕰️）。chat は 2026-11-01 に Redis のファンアウトで増やせるようになり（§2-1）、本番は chat 1 個のままです。
 
 > 背景: [docs/00 §10](00-before-after.md) が「全サービス `replicas: 1` — 再起動・ノード交換のたびに

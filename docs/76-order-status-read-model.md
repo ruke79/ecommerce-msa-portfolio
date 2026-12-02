@@ -1,7 +1,5 @@
 # 76. 注文状態イベントと進行タイムラインの読み取りモデル — CQRS を注文進行の照会へ広げる
 
-**日本語** | [한국어](76-order-status-read-model.ko.md)
-
 > 🕰️ **状態(2026-11-14) — 本番に入った(2026-10-24 `4415e498565c` のまとめリリース — デプロイ前に `ops/02` で `order-timeline` のコンパクショントピック、[docs/85](85-release-deploy-runbook.md))。** その後直したこと: Kafka が止まっている間に `order-status` 行が FAILED で固まっていたこと(B-100、§3-2 の 🕰️)。真実は今も order の DB。
 >
 > **状態(2026-10-07)** — 実装完了、本番デプロイ待ち。順序は [docs/72](72-model-refactor-deploy-runbook.md) → [docs/74](74-feature-flags.md) → これ。

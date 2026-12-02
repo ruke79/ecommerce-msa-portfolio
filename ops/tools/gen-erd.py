@@ -7,7 +7,7 @@ README 의 ERD 는 GitHub 에 올린 **이미지 첨부**(user-attachments) 한 
 고칠 방법이 없었고, 2024년 그림이라 그 뒤의 스키마(TSID · 아웃박스 · 재고 예약 · 사이즈 단위 SKU)가 없었다.
 이제 ERD 는 마이그레이션을 **실제로 적용한 DB** 에서 뽑는다. 손으로 그리지 않으므로 어긋나지 않는다.
 
-    python3 ops/tools/gen-erd.py            # docs/69-erd.md · docs/69-erd.ko.md 의 표시 구간을 새로 쓴다
+    python3 ops/tools/gen-erd.py            # docs/69-erd.md 의 표시 구간을 새로 쓴다
     python3 ops/tools/gen-erd.py --check    # 문서가 스키마와 다르면 1 로 끝난다(CI 용)
 
 하는 일
@@ -27,7 +27,7 @@ import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-DOCS = [ROOT / "docs/69-erd.md", ROOT / "docs/69-erd.ko.md"]
+DOCS = [ROOT / "docs/69-erd.md"]
 CONTAINER = "gen-erd-pg"
 
 # (문서 구간 키, 서비스, DB, 스키마들)

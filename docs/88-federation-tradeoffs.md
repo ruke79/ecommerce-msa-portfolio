@@ -1,7 +1,5 @@
 # 88. フェデレーション(機能分割)の四つの欠点 — ecommerce-msa で読む
 
-**日本語** | [한국어](88-federation-tradeoffs.ko.md)
-
 > 📝 **状態(2026-11-01)— 分析の記録。** システム設計でよく挙げられるフェデレーションの欠点四つが、このリポジトリのどこに実際に現れるかを根拠(2026-11-01 `6455c20f`)で集めました。別セッションの分析を原文と突き合わせて直した版です(§6)。同じ日に古い文書三か所も直しました — docs/09(DB 10 個 · metadb · catalog のパーティショニングの根拠)、docs/32(接続数 140 · 150)。
 
 **フェデレーション**は DB 一つを機能ごとに分けることです(ユーザー DB · 商品 DB · 注文 DB …)。ecommerce-msa の「サービスごとに DB 一つ」がまさにこれで、リポジトリもそう呼んでいます —「これは既に**シャーディングの第 1 段階(機能的分割)**」([docs/09](09-postgresql-partitioning-sharding.md) §1.1)。DB は 10 個です(`userdb productdb metadb cartdb orderdb paydb coupondb chatdb notificationdb deliverydb` — k8s/90 の pg-init)。ただし**物理的には PostgreSQL 一台**です(docs/09 §1.2)。つまり**論理的なフェデレーションは済み、物理的な分離はまだ**の状態で、欠点 2 · 3 は既に経験しており、4 はサーバーを分けた瞬間に本格的に経験します。

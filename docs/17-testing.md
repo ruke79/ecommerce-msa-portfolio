@@ -1,7 +1,5 @@
 # テスト戦略 — 単体テスト + Testcontainers
 
-**日本語** | [한국어](17-testing.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 2026-07-28 の記録。** テスト数 · ガード数 · CI ジョブ構成は執筆当時の値です。現在はバックエンド 2,654 · フロント 1,076 · ガード B-1 〜 B-110（欠番と一覧は [README](../README.md)）、CI は commit · secrets → integration · acceptance → release-candidate ＋ 週次の restore-drill（[docs/36](36-deployment-pipeline.md)）。
 
 > 作成日: 2026-07-28

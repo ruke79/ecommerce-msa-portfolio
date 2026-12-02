@@ -1,7 +1,5 @@
 # 105. 検索語のオートコンプリート — ecommerce-msa に載せる道筋
 
-**日本語** | [한국어](105-autocomplete.ko.md)
-
 > ✅ **2026-11-29 実装 — §15**(autocomplete-service · Trie 専用 Redis · ES · catalog V26 · ESCI 辞書 · 画面)。下の §1 〜 §14 は設計の記録である。
 > 🗓️ 2026-11-28 作成 — **設計文書である。** 原本は別リポジトリ `search-autocomplete-system`(Trie · 世代ポインター · 集計の分離)で、この文書はそれをこのシステムの規則(ガード · デプロイ · 観測 · 個人情報)の中へ持ち込む道筋を記す。
 > 🔀 **§14 — 二つのエンジンを両方作って比べる(2026-11-28)**: 同じ入力(検索ログの候補 + コールドスタート辞書) · 同じ入口(`autocomplete-service` · フラグ `autocomplete.engine`)、Trie はデータノードの**専用 Redis**(noeviction · 永続化なし) — 品質 · 障害 · 運用の手間で決め、負けた方を消す。

@@ -1,7 +1,5 @@
 # シークレットの整理（G1） · PostgreSQL レプリケーション／HA（G17） · 検索の ES 移行（G19）
 
-**日本語** | [한국어](13-secrets-dbha-es-search.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 2026-07-27 の記録。** 漏えいした DB パスワードは、2026-09-25 に「どこでも通用しない」ことを確認してクローズしました（[docs/30 §6](30-git-history-secret-exposure.md)）。§3 の ES 検索は今、起動設定 `search.engine=es`（ES がこのデプロイにあるか）＋ 機能フラグ `catalog.search-engine` の比率で選びます（[docs/74](74-feature-flags.md)）。DB → ES は商品の保存ごとのリアルタイム索引（`ProductIndexService`）です。本番（OCI）は ES がないので PostgreSQL 検索のままです。
 
 > 作成日: 2026-07-27 · 最終点検で残った最後の 🔴 の塊 3 件の適用記録

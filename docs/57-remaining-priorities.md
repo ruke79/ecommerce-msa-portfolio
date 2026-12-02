@@ -1,7 +1,5 @@
 # 57. 残りの優先事項 — docs/54 §10.1 のオープン項目を順番に
 
-**日本語** | [한국어](57-remaining-priorities.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 各節はその時の記録で、その後の本番適用は次のとおりです。** §11 の「サービス間の mTLS は依然としてない」は §16 · §18 で解決した。§16 の判定 4 つ — `INTERNAL_AUTH_MODE` · `_RULES_MODE` · `_IDENTITY_MODE` · `EUREKA_WRITE_AUTH_MODE` — はリポジトリの既定値（`k8s/10-configmap.yaml`）も本番も **enforce**（身元ヘッダー 2026-10-26 `d68f0307e979`、Eureka 書き込み 2026-10-30）。ストアのパスワード交換（ops/59）は 2026-10-25 に本番適用 · 10-26 にコピーを整理。§18 の Certificate は 10 → **12**（gateway-server · config-server の身元）。残りの作業は [docs/85 §8](85-release-deploy-runbook.md)。
 
 > 最初の優先事項リスト（過剰販売・通貨表示・Saga の遅延）を終えた後、docs/54 §10.1 に「オープン項目」として残っていた

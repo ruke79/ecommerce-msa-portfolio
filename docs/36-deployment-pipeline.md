@@ -1,7 +1,5 @@
 # 36. デプロイパイプライン — テストしたものとデプロイするものを同じ物に
 
-**日本語** | [한국어](36-deployment-pipeline.ko.md)
-
 > 🕰️ **状態(2026-11-14) — §1 〜 §5 は 2026-08 のパイプライン改編の記録です。** B-54 ガード（ROLLBACK-UNSAFE）と `deploy-oci.yml` が入り、§5.2 と「デプロイステージがない」は解消されました。2026-10-05 からデプロイは手動実行だけで始まります（実行 = 承認、§6・B-75）。現在: 本番デプロイランナー(`oci-ampere`)はまだ登録していないので Actions → deploy はデプロイジョブで止まる — 実際のデプロイはインスタンスで対象コミットを `git switch --detach` してから `./ops/28-deploy.sh local <SHA12>`(本番バージョン `7ef62043a98f`、2026-11-03 — [docs/85](85-release-deploy-runbook.md))。§4 の「まだ確認できていない」二つはその後確認された。イメージは今 14 個(サービス 13 + frontend)。
 
 > 根拠文献: Jez Humble · David Farley, *Continuous Delivery: Reliable Software Releases

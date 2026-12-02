@@ -1,7 +1,5 @@
 # catalog-service 改善内容（What Changed）
 
-**日本語** | [한국어](07-catalog-search-improvements.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 過去の記録。** R-C1〜3 · R-C6 はその後適用されました。R-C4（フィルターの正規表現 · `addTrustedPackages("*")`）は残っています。
 
 > 対象: `catalog-service` · 関連: [問題点分析](06-catalog-search-issues.md)

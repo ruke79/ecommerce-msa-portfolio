@@ -1,7 +1,5 @@
 # PostgreSQL パーティショニング & シャーディング設計
 
-**日本語** | [한국어](09-postgresql-partitioning-sharding.ko.md)
-
 > 🕰️ **状態（2026-11-14）— ロードマップ（§6）では P0 · P1 完了、P1.5 は別の方法で、P2 からは [docs/89](89-scale-out-migration-plan.md) の段階に移りました。** `ddl-auto` は `validate`（[docs/20](20-schema-ownership.md)）。未来の月の作成（2026-09-27）と古い月の整理（2026-11-14）は、pg_partman の代わりにアプリケーションのジョブ `OutboxPartitionMaintainer` が行います（§4.6、[docs/62 §3](62-engineering-casebook.md)）。§1 · §2 · §4 · §5 は 2026-07 の設計当時の文章です — 今の状態は §1.2 の右の列 · §3.1 · §6。2026-11-01 の訂正三か所 — DB は今 10 個(§1.1 · §1.2)、`metadb` は使われていない(§1.1)、catalog をパーティショニングから外した根拠「商品 250 件」は古い — 2026-11-14 に本番の商品 200 万を基準に書き直した(§4.1 · §4.8 · §5.1 · §5.3)— フェデレーションの観点での整理は [docs/88](88-federation-tradeoffs.md)。
 
 > 作成日: 2026-07-25

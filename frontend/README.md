@@ -1,7 +1,5 @@
 # フロントエンド
 
-**日本語** | [한국어](README.ko.md)
-
 React 18 の SPA です。ビルドは **webpack 5** を直接使います（Create React App は取り除きました）。
 
 ## コマンド

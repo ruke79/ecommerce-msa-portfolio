@@ -1,7 +1,5 @@
 # 品質ハードニングラウンド（テスト・OpenAPI・オートスケール・フロントビルド検証）
 
-**日本語** | [한국어](10-quality-hardening.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 過去の記録。** Testcontainers・NetworkPolicy・HPA はその後導入しました（[17](17-testing.md) · [57](57-remaining-priorities.md) · [21](21-horizontal-scaling.md)）。
 
 > 作成日: 2026-07-27 · 背景: MSA 最終点検で確認された空白（G11〜G13、G18）のうち、当時の検証環境で安全に対処できる項目の適用記録

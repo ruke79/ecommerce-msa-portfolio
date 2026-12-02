@@ -1,7 +1,5 @@
 # 33. デプロイ Runbook — Mac · Linux · OCI Ampere 1 台
 
-**日本語** | [한국어](33-deploy-runbook.ko.md)
-
 > 🕰️ **状態(2026-11-14) — 最初から立ち上げる手順の記録(2026-08 〜 09)です。** フロントエンドは CRA ではなく webpack 5 です（`REACT_APP_*` という名前はそのまま）。本番(www.ysyproject.com)はこのランブックで立ち上げた後に変わった — PostgreSQL は Neon(§2)ではなくクラスタ内の PG(PVC · ssl、バックアップ CronJob 有効)、MongoDB は Atlas、オーバーレイは `local`(← external ← prod、§8)。2 回目のデプロイからは `ops/28-deploy.sh local <SHA12>` 一つで、デプロイは手動実行だけ(実行 = 承認、B-75)— 本番デプロイランナー(`oci-ampere`)をまだ登録していないので、今はインスタンスで対象コミットを `git switch --detach` してから手で回す([docs/36 §6](36-deployment-pipeline.md)、まとめリリースの手順は [docs/85](85-release-deploy-runbook.md))。§12 の「§9 以降はまだ」はその後すべて終わった。
 
 docs/31（オーバーレイ・ブートストラップ・トンネル）と docs/32（インフラの外部化）が**何を、なぜ作ったのか**を
