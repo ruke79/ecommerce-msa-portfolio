@@ -43,8 +43,7 @@ class OrderSagaProcessTest {
         orderRepository = mock(OrderRepository.class);
         OrderProductRepository orderProductRepository = mock(OrderProductRepository.class);
         outbox = mock(com.project.order_service.outbox.PaymentOutboxHelper.class);
-        saga = new OrderSaga(orderRepository, orderProductRepository, outbox, mock(CouponRollbackKafkaPublisher.class), mock(CartRollbackKafkaPublisher.class),
-                mock(com.project.order_service.service.OrderCacheEvictor.class));
+        saga = new OrderSaga(orderRepository, orderProductRepository, outbox, mock(CouponRollbackKafkaPublisher.class), mock(CartRollbackKafkaPublisher.class));
         when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
         when(orderProductRepository.findByOrder_OrderId(1L)).thenReturn(Optional.of(List.of(
                 OrderProduct.builder().orderProductId(101L).productId(10L).qty(2).size("M").colorId(5L).build())));

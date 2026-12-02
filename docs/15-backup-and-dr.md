@@ -1,7 +1,5 @@
 # バックアップ・災害復旧（DR）設計
 
-**日本語** | [한국어](15-backup-and-dr.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 2026-07-27 の設計 · 2026-07-28 の実測の記録。** 本番はクラスター内の CronJob（`k8s/85-backup-cronjobs.yaml`、マニフェストの既定は `suspend: true`）で動く — 2026-10-13 に `ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh` で `postgres-backup`（毎日 03:00 UTC）· `restore-drill`（月 05:00）を有効にし、`mongo-backup`（04:00、Atlas の `chat`）はもとから毎日動く。ノード外の保管は別の機械が毎日読み取り専用で受け取り、30 日置く（2026-10-13 から、2026-11-05 に保管用の機械を移した — docs/22 §2）。**PITR（WAL アーカイブ）は本番でまだ有効にしていない。** 今の手順は [docs/22 §2](22-alerting-and-backup-automation.md) · [docs/72 §3](72-model-refactor-deploy-runbook.md)。
 
 > 作成日: 2026-07-27

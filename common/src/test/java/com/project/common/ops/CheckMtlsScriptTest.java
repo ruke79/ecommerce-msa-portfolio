@@ -113,11 +113,11 @@ class CheckMtlsScriptTest {
     void enforceExpectsForgedIdentityRejected() throws Exception {
         Run good = run("enforce", "403", "");
         assertThat(good.code()).as(good.out()).isZero();
-        assertThat(good.out()).contains("신원 헤더: enforce", "게이트웨이를 거치지 않은 신원 헤더는 버린다(403)");
+        assertThat(good.out()).contains("アイデンティティヘッダー: enforce", "ゲートウェイを経由しないアイデンティティヘッダーは捨てる(403)");
 
         Run bad = run("enforce", "200", "");
         assertThat(bad.code()).as(bad.out()).isEqualTo(1);
-        assertThat(bad.out()).contains("identity enforce 인데 200");
+        assertThat(bad.out()).contains("identity enforce なのに 200");
     }
 
     @Test
@@ -125,12 +125,12 @@ class CheckMtlsScriptTest {
     void observeCountsUntrustedIdentity() throws Exception {
         Run clean = run("observe", "200", "");
         assertThat(clean.code()).as(clean.out()).isZero();
-        assertThat(clean.out()).contains("INTERNAL_AUTH_IDENTITY_MODE: \"enforce\" 로 올린다");
+        assertThat(clean.out()).contains("INTERNAL_AUTH_IDENTITY_MODE: \"enforce\" に上げる");
 
         Run dirty = run("observe", "200",
                 "WARN [mTLS identity] 내부 인증서 없이 신원 헤더 — caller=(인증서 없음) GET /api/cart (observe)\\n");
         assertThat(dirty.code()).as(dirty.out()).isEqualTo(1);
-        assertThat(dirty.out()).contains("①-3 신원 헤더").doesNotContain("INTERNAL_AUTH_IDENTITY_MODE: \"enforce\" 로 올린다");
+        assertThat(dirty.out()).contains("①-3 アイデンティティヘッダー").doesNotContain("INTERNAL_AUTH_IDENTITY_MODE: \"enforce\" に上げる");
     }
 
     @Test
@@ -138,7 +138,7 @@ class CheckMtlsScriptTest {
     void missingConfigMapIsNotSilentlyOff() throws Exception {
         Run r = run("observe", "200", "", Map.of("FAKE_NO_CM", "1"), "--callers");
         assertThat(r.code()).as(r.out()).isEqualTo(2);
-        assertThat(r.out()).contains("클러스터: staging-1", "ConfigMap 이 없습니다").doesNotContain("모드: off");
+        assertThat(r.out()).contains("クラスター: staging-1", "ConfigMap がありません").doesNotContain("モード: off");
     }
 
     @Test
@@ -148,10 +148,10 @@ class CheckMtlsScriptTest {
                 "INFO [mTLS caller] caller=user-service path=/api/order/internal/purchase-stats\\n", Map.of(), "--callers");
         assertThat(some.code()).as(some.out()).isZero();
         assertThat(some.out()).contains("order-service ← caller=user-service path=/api/order/internal/purchase-stats")
-                .doesNotContain("기록 없음");
+                .doesNotContain("記録なし");
 
         Run none = run("observe", "200", "", Map.of(), "--callers");
         assertThat(none.code()).as(none.out()).isZero();
-        assertThat(none.out()).contains("기록 없음");
+        assertThat(none.out()).contains("記録なし");
     }
 }

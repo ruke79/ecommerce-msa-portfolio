@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-# k6 를 클러스터 안의 Job 으로 돌린다 — k6 와 같은 인자를 받는 대역(ops/53 의 K6= 로 꽂는다, docs/91 §4-2)
-# [JA] k6 をクラスター内の Job として動かす — k6 と同じ引数を受ける代役(ops/53 の K6= に差す)
+# k6 をクラスター内の Job として動かす — k6 と同じ引数を受ける代役(ops/53 の K6= に差す、docs/91 §4-2)
 #
-#   K6=ops/tools/k6-job.sh ./ops/53-load-k6.sh browse …        # ops/53 이 부르는 그대로
+#   K6=ops/tools/k6-job.sh ./ops/53-load-k6.sh browse …        # ops/53 が呼ぶそのまま
 #   ops/tools/k6-job.sh run --summary-export out/summary.json -e GATEWAY=… ops/k6/browse.js
 #
-# 왜: 운영 노드의 게이트웨이를 Cloudflare 를 거치지 않고 재려면 부하기가 클러스터 안에 있어야 한다(노드에서는 클러스터 DNS 가
-# 풀리지 않는다). 시나리오(ops/k6/*.js 전부 — 서로 import 한다)를 ConfigMap 으로 싣고 grafana/k6 Job 을 한 번 띄운 뒤, 출력은
-# 그대로 흘리고 요약(summary.json)은 로그의 표지 사이에서 꺼내 요청한 경로에 쓴다. 종료 코드는 k6 의 것(임계값을 넘으면 99).
+# なぜ: 本番ノードのゲートウェイを Cloudflare を経由せずに測るには負荷生成器がクラスター内にある必要がある(ノードではクラスター DNS が
+# 引けない)。シナリオ(ops/k6/*.js すべて — 互いに import する)を ConfigMap に載せて grafana/k6 Job を 1 回起動し、出力は
+# そのまま流し、要約(summary.json)はログの目印の間から取り出して要求されたパスに書く。終了コードは k6 のもの(閾値を超えると 99)。
 #
-# 🔒 TLS 는 검증한다 — tls-keystore 의 공개 CA(ca.crt)만 마운트해 SSL_CERT_FILE 로 믿는다(키스토어 · 비밀번호는 싣지 않는다).
-#    게이트웨이 인증서의 SAN 에 *.ecommerce.svc.cluster.local 이 있다(ops/07). 비밀번호 같은 비밀은 넘기지 않는다 —
-#    -e DEMO_PASSWORD 가 오면 거절한다(Job 명세 · 이벤트에 남는다). 로그인 시나리오는 이 대역으로 돌리지 않는다.
+# 🔒 TLS は検証する — tls-keystore の公開 CA(ca.crt)だけをマウントして SSL_CERT_FILE で信頼する(キーストア · パスワードは載せない)。
+#    ゲートウェイ証明書の SAN に *.ecommerce.svc.cluster.local がある(ops/07)。パスワードのような秘密は渡さない —
+#    -e DEMO_PASSWORD が来たら拒否する(Job の仕様 · イベントに残る)。ログインシナリオはこの代役では動かさない。
 #
-# 환경 변수: APP_NS=ecommerce  K6_IMAGE=grafana/k6:0.54.0  K6_CPU=1  K6_MEMORY=1Gi  K6_TIMEOUT_SECONDS=3600  KEEP_JOB=0
+# 環境変数: APP_NS=ecommerce  K6_IMAGE=grafana/k6:0.54.0  K6_CPU=1  K6_MEMORY=1Gi  K6_TIMEOUT_SECONDS=3600  KEEP_JOB=0
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,27 +27,26 @@ END_MARK="=====K6-SUMMARY-END====="
 
 die() { echo "ERROR(k6-job): $1" >&2; exit 2; }
 
-[ "${1:-}" = "run" ] || die "k6-job.sh run [k6 인자…] <ops/k6 의 시나리오.js> — k6 run 만 대신한다"
+[ "${1:-}" = "run" ] || die "k6-job.sh run [k6 の引数…] <ops/k6 のシナリオ.js> — k6 run だけを代行する"
 shift
-command -v kubectl >/dev/null 2>&1 || die "kubectl 이 필요하다"
-[[ "$K6_IMAGE" =~ ^[a-z0-9./-]+:[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "K6_IMAGE 는 정확한 판(예 grafana/k6:0.54.0)"
-[[ "$K6_CPU" =~ ^[0-9]+(\.[0-9]+|m)?$ ]] && [[ "$K6_MEMORY" =~ ^[0-9]+(Mi|Gi)$ ]] || die "K6_CPU · K6_MEMORY 형식(예 1 · 1Gi)"
+command -v kubectl >/dev/null 2>&1 || die "kubectl が必要"
+[[ "$K6_IMAGE" =~ ^[a-z0-9./-]+:[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "K6_IMAGE は正確な版(例 grafana/k6:0.54.0)"
+[[ "$K6_CPU" =~ ^[0-9]+(\.[0-9]+|m)?$ ]] && [[ "$K6_MEMORY" =~ ^[0-9]+(Mi|Gi)$ ]] || die "K6_CPU · K6_MEMORY の形式(例 1 · 1Gi)"
 
-# 인자 — 요약 경로와 시나리오만 바꾸고 나머지는 그대로 넘긴다
-# [JA] 引数 — 要約のパスとシナリオだけ変えて残りはそのまま渡す
+# 引数 — 要約のパスとシナリオだけ変えて残りはそのまま渡す
 summary=""; script=""; args=(); prev=""
 for a in "$@"; do
     if [ "$prev" = "--summary-export" ]; then
         summary="$a"; args+=("/out/summary.json"); prev=""; continue
     fi
     case "$a" in
-        DEMO_PASSWORD=*) die "비밀(DEMO_PASSWORD)은 Job 명세에 싣지 않는다 — 로그인 시나리오는 이 대역으로 돌리지 않는다" ;;
+        DEMO_PASSWORD=*) die "秘密(DEMO_PASSWORD)は Job の仕様に載せない — ログインのシナリオはこの代行で回さない" ;;
         *.js) script="$a"; args+=("/scripts/$(basename "$a")"); prev=""; continue ;;
     esac
     args+=("$a"); prev="$a"
 done
-[ -n "$script" ] && [ -f "$K6_DIR/$(basename "$script")" ] || die "시나리오가 ops/k6 에 없다: ${script:-없음}"
-[ -n "${DEMO_PASSWORD:-}" ] && die "DEMO_PASSWORD 가 환경에 있다 — 이 대역은 비밀을 넘기지 않는다(로그인 시나리오는 로컬 k6 로)"
+[ -n "$script" ] && [ -f "$K6_DIR/$(basename "$script")" ] || die "シナリオが ops/k6 にない: ${script:-なし}"
+[ -n "${DEMO_PASSWORD:-}" ] && die "DEMO_PASSWORD が環境にある — この代行は秘密を渡さない(ログインのシナリオはローカルの k6 で)"
 
 stamp="$(date -u +%Y%m%d%H%M%S)-$$"
 job="k6-load-$stamp"
@@ -61,20 +59,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 시나리오 전부를 ConfigMap 으로(서로 import 한다) — 고정 목록(*.txt — autocomplete · daily 가 open() 한다)도 함께.
-# 🐛 2026-11-29 전에는 *.js 만 실어 autocomplete.js 가 Job 안에서 접두사 파일을 못 열었다(실습은 로컬 k6 로만 돌려 드러나지 않았다).
-# [JA] シナリオと固定リスト(*.txt)を ConfigMap に。以前は *.js だけで、Job の中で open() が失敗した。
+# シナリオすべてを ConfigMap に(互いに import する) — 固定リスト(*.txt — autocomplete · daily が open() する)も一緒に。
+# 🐛 2026-11-29 以前は *.js だけを載せ、autocomplete.js が Job の中で接頭辞ファイルを開けなかった(実習はローカル k6 でだけ動かしていて表面化しなかった)。
 files=()
 for f in "$K6_DIR"/*.js "$K6_DIR"/*.txt; do if [ -f "$f" ]; then files+=("--from-file=$(basename "$f")=$f"); fi; done
 kubectl -n "$APP_NS" create configmap "$cm" "${files[@]}" >/dev/null
 
-# 컨테이너 인자 — sh -c 의 스크립트, $0, 그다음 k6 run 의 인자. JSON 배열로(따옴표 · 공백이 섞여도 그대로)
-# [JA] コンテナ引数 — sh -c のスクリプト、$0、その次に k6 run の引数。JSON 配列で(引用符 · 空白が混ざってもそのまま)
+# コンテナ引数 — sh -c のスクリプト、$0、その次に k6 run の引数。JSON 配列で(引用符 · 空白が混ざってもそのまま)
 runner="k6 \"\$@\"; rc=\$?; echo $BEGIN_MARK; cat /out/summary.json 2>/dev/null; echo; echo $END_MARK; exit \$rc"
 args_json="$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$runner" k6 run "${args[@]}")"
 
-# Job — 한 번만(backoffLimit 0), 끝나면 지운다. 같은 네임스페이스라 NetworkPolicy(k8s/95)가 게이트웨이로 가는 길을 연다.
-# [JA] Job — 1 回だけ(backoffLimit 0)、終われば消す。同じネームスペースなので NetworkPolicy(k8s/95)がゲートウェイへの道を開く。
+# Job — 1 回だけ(backoffLimit 0)、終われば消す。同じネームスペースなので NetworkPolicy(k8s/95)がゲートウェイへの道を開く。
 kubectl -n "$APP_NS" apply -f - >/dev/null <<EOF
 apiVersion: batch/v1
 kind: Job
@@ -110,8 +105,7 @@ spec:
       volumes:
         - name: scripts
           configMap: { name: $cm }
-        # 공개 인증서(ca.crt)만 — tls-keystore 의 키스토어 · 비밀번호는 싣지 않는다
-        # [JA] 公開証明書(ca.crt)だけ — tls-keystore のキーストア・パスワードは載せない
+        # 公開証明書(ca.crt)だけ — tls-keystore のキーストア · パスワードは載せない
         - name: ca
           secret: { secretName: tls-keystore, items: [ { key: ca.crt, path: ca.crt } ] }
         - name: out
@@ -120,8 +114,7 @@ EOF
 
 echo ">>> k6 Job $job ($K6_IMAGE · cpu $K6_CPU · $K6_MEMORY) — $(basename "$script")"
 
-# 파드가 뜰 때까지
-# [JA] Pod が起動するまで
+# Pod が起動するまで
 pod=""
 for _ in $(seq 1 120); do
     pod="$(kubectl -n "$APP_NS" get pods -l job-name="$job" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
@@ -129,17 +122,16 @@ for _ in $(seq 1 120); do
     case "${phase:-}" in Running|Succeeded|Failed) break ;; esac
     sleep 2
 done
-[ -n "$pod" ] || die "Job 파드가 뜨지 않았다 — kubectl -n $APP_NS describe job $job"
+[ -n "$pod" ] || die "Job の Pod が立ち上がらなかった — kubectl -n $APP_NS describe job $job"
 
 log="$(mktemp)"
 kubectl -n "$APP_NS" logs -f "$pod" 2>&1 | tee "$log" | sed "/$BEGIN_MARK/,/$END_MARK/d" || true
 
-# 요약 — 표지 사이
-# [JA] 要約 — 目印の間
+# 要約 — 目印の間
 if [ -n "$summary" ]; then
     mkdir -p "$(dirname "$summary")"
     sed -n "/$BEGIN_MARK/,/$END_MARK/p" "$log" | sed '1d;$d' > "$summary"
-    [ -s "$summary" ] || echo "  ⚠️  요약을 받지 못했다(k6 가 요약 전에 끝났다)" >&2
+    [ -s "$summary" ] || echo "  ⚠️  要約を受け取れなかった(k6 が要約の前に終わった)" >&2
 fi
 rm -f "$log"
 

@@ -1,7 +1,6 @@
-// 점검 — 조회 한 번 · 주문 한 번(데모 계정 하나). 본 측정 전에 경로 · 계정 · 데이터 · 인증서가 맞는지 본다. 실행: ./ops/53-load-k6.sh smoke
-// [JA] 点検 — 閲覧一回 · 注文一回。本測定の前に経路 · アカウント · データ · 証明書を確かめる。
+// 点検 — 閲覧 1 回 · 注文 1 回(デモアカウント 1 つ)。本測定の前に経路 · アカウント · データ · 証明書が正しいかを見る。実行: ./ops/53-load-k6.sh smoke
 //
-// 하나라도 실패하면 종료 코드가 0 이 아니다(임계값 checks == 100%). 측정 결과로 쓰지 않는다.
+// 1 つでも失敗すれば終了コードは 0 でない(閾値 checks == 100%)。測定結果としては使わない。
 import { browse } from './browse.js';
 import { order, setup as orderSetup } from './order.js';
 
@@ -18,8 +17,7 @@ export const options = {
   },
 };
 
-// order 의 setup 이 홈(상품 · 카테고리)과 로그인을 함께 준비한다 — USERS 는 ops/53 이 smoke 에서 1 로 넘긴다
-// [JA] order の setup がホーム(商品 · カテゴリ)とログインを一緒に準備する — USERS は ops/53 が smoke で 1 として渡す
+// order の setup がホーム(商品 · カテゴリ)とログインを一緒に準備する — USERS は ops/53 が smoke で 1 として渡す
 export const setup = orderSetup;
 
 export function browseOnce(data) {

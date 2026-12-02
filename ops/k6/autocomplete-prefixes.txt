@@ -1,4 +1,4 @@
-# ops/k6/autocomplete.js 의 접두사 — 사전(ops/69 seed) 상위 400 검색어의 1 ~ 4글자, 고정(바꾸면 새 기준선).
+# ops/k6/autocomplete.js の接頭辞 — 辞書(ops/69 seed)上位 400 検索語の 1 ~ 4 文字、固定(変えると新しい基準線)。
 l
 la
 lap

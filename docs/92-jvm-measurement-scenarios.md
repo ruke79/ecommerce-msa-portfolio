@@ -1,7 +1,5 @@
 # 92. JVM 測定シナリオ — 性能書二冊をこのシステムに
 
-**日本語** | [한국어](92-jvm-measurement-scenarios.ko.md)
-
 > 📝 **状態（2026-11-17）— 準備、測定前。** 性能書二冊の章別測定シナリオを、このシステム（バックエンド 13 個 · k3s · JDK 17 JRE イメージ）のサービス · ツール · コマンド · 判定に移した。負荷なしですぐ見る事実表 `ops/60-jvm-facts.sh`（§2）を足し、残りは既存の `ops/53` · `ops/58` · Prometheus で測る（§3 · §4）。**結果はまだ一つもない** — §5 の表は空である。
 >
 > ⚠️ **正直な告知**: この文書を書くにあたって測定はしていない。元になった二冊の「測定シナリオ」文書（別リポジトリ — 名前と番号だけで指す）も測定結果ではなく**計画**である。§2 の「予想」はマニフェストの上限と JDK の規則で計算した値で、1 コア · 768Mi → Serial · 384MB と 1Gi → 512MB だけが docs/91 §4-3 で同じ条件で確認されている。コードについての断定は grep で確かめたものだけを書き、見つけられなかったものは「確認できず」と書いた。判定は絶対値ではなく**方向 · 比率**で行う（docs/19 §0 · docs/83 §1 — 実習クラスターの数値はコアを分け合った値である）。
@@ -126,7 +124,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 別の窓 �
 | X-8 | JP S10-1 の延長 | catalog | DB プール 5 → 10 | `./ops/53-load-k6.sh pool load 10` → `ceiling browse` → `pool default`（DB 接続の予算はスクリプトが先に数える） | `hikaricp_connections_pending` が 0 になり天井が上がればプールがボトルネック。CPU が先に埋まれば（2026-10-18 のように）プールではない |
 | X-10 | OC B-3 | catalog | データの形 · 流入の形 | `SKEW=0.5` · `LONG_NAMES=1` で `ops/44` を入れ直す（docs/83 §2.5）/ `spike` | 同じ商品数の既定の形の回と比べる。先に折れる場所（件数カウント · フィルターメニュー · 深いページ · 応答の大きさ）が変わるか |
 | X-2 | JP S5-2、OC 5-1 — docs/91 ロードマップ ③ | gateway · catalog | 1 コアでの GC: Serial（今）· Parallel · G1 | `./ops/53-load-k6.sh jvm load gateway-server catalog-service gc=parallel`（次の回は `gc=g1`、基準は `gc=serial`）→ §4-1 の固定負荷 → 終わったら `jvm default` | 書籍: 1 コア · CPU を使い切る仕事は Serial が最速で、G1 はバックグラウンドスレッドが計算を奪う。応答型（CPU 50%）では G1 の p99 が低かった。ここでは 80% 負荷なのでスループットは Serial ≥ 他、p99 は未定 — それを測る。ヒープは固定（同じ `MaxRAMPercentage`） |
-| X-3 | JP S6-3 · S6-2、OC 5-2 | gateway · catalog | CPU 上限 1 → 2 コア（G1 になる）、そして 2 コアで ZGC · Shenandoah | `jvm load gateway-server catalog-service cpu=2`（JVM が自分で G1）· `cpu=2 gc=z` · `cpu=2 gc=shenandoah`、比較対象の「1 コア二つ」は `replicas load 2`。上限だけを変えるので要求の予算はそのまま — ノードの実際の CPU は `kubectl top nodes`。G1 の巨大オブジェクトは `gclog=1` のログで | 問いは「1 コアの Pod 二つ vs 2 コアの Pod 一つ」— 同じ総コアで天井 · p99 · 停止の最大。G1 なら `-Xlog:gc+humongous` で巨大オブジェクト（リージョン 1MB なら 512KB 以上）· IHOP の並行モード失敗もいっしょに見る |
+| X-3 | JP S6-3 · S6-2、OC 5-2 | gateway · catalog | CPU 上限 1 → 2 コア（⚠️ 768Mi · 1Gi の上限では 2 コアでも Serial — G1 は 2 コア**かつ**メモリー 1792MB 以上、2026-12-01 確認 · docs/75 §7-1）、そして 2 コアで ZGC · Shenandoah | `jvm load gateway-server catalog-service cpu=2 gc=g1`（今の上限では `gc=g1` を書かないと G1 にならない）· `cpu=2 gc=z` · `cpu=2 gc=shenandoah`、比較対象の「1 コア二つ」は `replicas load 2`。上限だけを変えるので要求の予算はそのまま — ノードの実際の CPU は `kubectl top nodes`。G1 の巨大オブジェクトは `gclog=1` のログで | 問いは「1 コアの Pod 二つ vs 2 コアの Pod 一つ」— 同じ総コアで天井 · p99 · 停止の最大。G1 なら `-Xlog:gc+humongous` で巨大オブジェクト（リージョン 1MB なら 512KB 以上）· IHOP の並行モード失敗もいっしょに見る |
 | X-4 | OC 8-2、JP S7-2 | catalog（1Gi）· 768Mi のサービス一つ | ヒープ比率 50 · 60 · 70% | `jvm load catalog-service heap=60` · `heap=70`（65 以上ならスクリプトが警告）— メモリ上限はそのまま | GC 負担 · GC 後ヒープが下がり `OOMKilled`（`kubectl get pods` の lastState）が 0 なら上げる根拠。イメージのコメントは「65% 以上なら 768Mi のサービスはコンテナー上限に先に届く」— 測定はない、これで確かめる。データは 100 万（2026-10-19 に 25% で catalog がヒープ不足を繰り返した条件、docs/83 §5）。ヒープの OOM はそのスレッドだけを終わらせ JVM は生きる（JP S7-2）— 今は `ExitOnOutOfMemoryError` がなく、liveness が殺した |
 | X-5 | JP S5-3、OC 10-3 · 5-3 | gateway（GC 負担が跳ねた Pod、docs/83） | GC ログを有効に | `jvm load gateway-server gclog=1` — `-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:…`（一つのファイル、3 個 × 10MB でローテーション）→ `kubectl -n ecommerce cp <Pod>:/var/log/jvm/gc.log ./gc.log`（emptyDir — Pod を消す前に） | 指標（5 分窓 · 最大）とログの停止イベントを同じ時刻に並べ、窓が隠した偏り（毎分 1 件 vs 最後の 0.1 秒に 60 件）があるか。セーフポイントへの到達時間が GC 停止より長ければ GC ではなく止まるのが遅いスレッド |
 | X-15 | (本の外 — docs/95 §5-2 ① · docs/91 §4-1-1) | gateway | バルクヘッドの同時数 25 → 50(待ち 0 のまま) | `./ops/53-load-k6.sh bulkhead load 50` → `ceiling browse` → `bulkhead default`、25 と交互に — 順序は §4-2-2 | 25 の天井の階段 · 5xx(バルクヘッド満杯)が 50 で消えて天井が上がればバルクヘッドが最初の限界。代わりに catalog の CPU · 接続待ち · p99 が上がれば次の限界はそれ。10-18 の実習では 100 が 25 より悪かった(catalog CPU 飽和 — docs/83 §5) |
@@ -150,7 +148,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 別の窓 �
 | 1 | Serial（今 · 基準）— `gclog=1` だけ | 基準値 |
 | 2 | `gc=parallel`（1 コア） | 1 コアでは Serial とほぼ同じはず — 確認 |
 | 3 | `gc=g1`（1 コア） | バックグラウンドスレッドが CPU を奪いスループットが下がり停止が短くなるか |
-| 4 | `cpu=2`（JVM が自ら G1、Pod 3）— X-3 | コアを足すと p99 · CPU 待ちがどれだけ — ノードのコアの余裕は `kubectl top nodes` |
+| 4 | `cpu=2 gc=g1`（Pod 3 — `cpu=2` だけなら 768Mi では Serial のまま、docs/75 §7-1）— X-3 | コアを足すと p99 · CPU 待ちがどれだけ — ノードのコアの余裕は `kubectl top nodes` |
 | 5 | Serial もう一度 | 1 と同じならその間の差を信じる |
 
 見るもの: order_create p99 · p99.9 · 5xx · リクエスト/秒、catalog の CPU · 接続待ち · GC 負担 · 停止最大 · 割り当て MB/s · GC 後ヒープ、GC ログ（`kubectl -n ecommerce cp <Pod>:/var/log/jvm/gc.log` — Pod を消す前に）の維持 5 分の全体 GC 回数 · 停止分布（指標の最大一つが隠す集中、X-5）。

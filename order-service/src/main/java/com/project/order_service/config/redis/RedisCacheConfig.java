@@ -5,8 +5,10 @@ import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.data.redis.cache.BatchStrategies;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.RedisPassword;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
@@ -162,14 +164,16 @@ public class RedisCacheConfig {
         //    프로듀서 초기화로 그 틈이 몇 초라 거의 매번 걸렸다.
         //    transactionAware: 트랜잭션 안의 비우기·넣기를 **커밋 뒤로** 미룬다. 트랜잭션 밖에서는
         //    예전처럼 바로 한다(docs/25 §11.12).
-        // [JA] 🐛 決済されたのに詳細がしばらく NOT_PROCESSED だった。サーガは状態を変えた **トランザクションの中で**
-        //         キャッシュを消し、コミットはその後(在庫・カートの発行と Kafka トランザクションのコミットまで終わった後)だった。
-        //         その隙に確定を待つ画面の照会が入ると、まだコミット前の古い状態を DB から読んで
-        //         **再びキャッシュに入れる** — 消した直後なのでそのまま 30 分残る。デプロイ直後の最初の注文はトランザクション
-        //         プロデューサーの初期化でその隙が数秒あり、ほぼ毎回引っかかった。
-        //         transactionAware: トランザクション内の削除・投入を **コミットの後に** 遅らせる。トランザクション外では
-        //         以前どおりすぐ行う(docs/25 §11.12)。
-        return RedisCacheManager.builder(redisConnectionFactory)
+        //
+        // 🐛 allEntries 비우기는 SCAN 으로(2026-11-30, docs/91 §4-1-1) — 기본 작성기는 KEYS 였다. 주문 생성 · 입금 안내 · 취소 · 결제 한 건마다
+        //    캐시 다섯 개에 `KEYS <이름>::*` 가 돌았고, KEYS 는 공유 Redis(로그인 · 유입 제한 · 장바구니와 같이 쓴다)의 키 **전체**를
+        //    훑는 동안 Redis 를 막는다. 실습에서 키 4만 7천 개 · KEYS 223만 번 · 평균 1.5ms(부하 중 11 ~ 14ms) — Redis 시간 3,459초로
+        //    GET 4,700만 번(147초)의 23배, 주문 요청 스레드는 그 응답을 기다렸다. 키가 쌓일수록(부하 계정의 로그인 기록) 회차마다 느려졌다.
+        //    catalog 는 같은 일을 먼저 고쳤다(그 RedisCacheConfig). 잠그지 않는 작성기는 기본 빌더와 같다.
+        // [JA] allEntries の消去は SCAN で — 既定のライターは KEYS だった。注文一件ごとにキャッシュ五つで KEYS が走り、共有 Redis の
+        //      全キーを走査する間 Redis を止めていた。キーが溜まるほど回ごとに遅くなった。catalog は先に同じ修正をした。
+        return RedisCacheManager.builder(
+                RedisCacheWriter.nonLockingRedisCacheWriter(redisConnectionFactory, BatchStrategies.scan(500)))
             .initialCacheNames(cacheConfigurations.keySet())
             .withInitialCacheConfigurations(cacheConfigurations)
             .cacheDefaults(redisCacheConfiguration(Duration.ofMinutes(30)).disableCachingNullValues())
@@ -190,9 +194,6 @@ public class RedisCacheConfig {
      * <p>[JA] キャッシュ値のシリアライザー — 既定の {@link GenericJackson2JsonRedisSerializer}(型情報 {@code @class} そのまま)に <b>日付・時刻</b> を足す。
      * 🐛 既定のシリアライザーは {@code LocalDateTime} を書けない("Java 8 date/time type not supported by default")。注文 DTO には
      * 決済・配送・購入確定の時刻、入金期限、在庫の仮押さえの期限があり、値が <b>ある</b> 注文をキャッシュに入れた瞬間に例外が出て注文照会が
-     * 400("요청을 처리하지 못했습니다")になった。在庫の仮押さえが正しく取れ始めると(docs/59 §10)新しい注文ごとに {@code stockHoldUntil}
-     * が埋まり、すべての新しい注文の詳細が開かなかった。
-     * 知らないフィールドは無視する — DTO からフィールドを消したデプロイの直後、キャッシュに残った古い値がデシリアライズ失敗で同じ 400 を出さないように。
      */
     static GenericJackson2JsonRedisSerializer cacheValueSerializer() {
         return new GenericJackson2JsonRedisSerializer().configure(mapper -> mapper

@@ -31,8 +31,7 @@ class OrderSagaStockReleaseTest {
     OrderRepository orders = mock(OrderRepository.class);
     OrderStockHold stockHold = mock(OrderStockHold.class);
     CouponRollbackKafkaPublisher couponRollback = mock(CouponRollbackKafkaPublisher.class);
-    OrderSaga saga = new OrderSaga(orders, mock(OrderProductRepository.class), mock(com.project.order_service.outbox.PaymentOutboxHelper.class), couponRollback, mock(CartRollbackKafkaPublisher.class),
-            mock(com.project.order_service.service.OrderCacheEvictor.class));
+    OrderSaga saga = new OrderSaga(orders, mock(OrderProductRepository.class), mock(com.project.order_service.outbox.PaymentOutboxHelper.class), couponRollback, mock(CartRollbackKafkaPublisher.class));
 
     {
         saga.setStockHold(stockHold);

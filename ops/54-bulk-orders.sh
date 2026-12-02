@@ -1,28 +1,27 @@
 #!/usr/bin/env bash
-# 운영 액션 54 — 부하 테스트용 주문 이력 대량 생성 · 확인 · 삭제 (docs/83 §2.4)
-# [JA] 運用アクション 54 — 負荷テスト用の注文履歴の大量生成 · 確認 · 削除
+# 運用アクション 54 — 負荷テスト用の注文履歴の大量生成 · 確認 · 削除 (docs/83 §2.4)
 #
-# ops/tools/generate-demo-orders.py 가 낸 SQL 을 PostgreSQL 파드의 psql 로 흘려 넣는다. 데모 사용자(ops/48)마다 끝난 주문을 쌓아,
-# 주문 표가 큰 상태에서 order · contention 시나리오(ops/53)를 잴 수 있게 한다. 결제 · 배송 · 쿠폰 · 재고 · 읽기 모델에는 쓰지 않는다.
+# ops/tools/generate-demo-orders.py が出した SQL を PostgreSQL Pod の psql に流し込む。デモユーザー(ops/48)ごとに完了した注文を積み、
+# 注文表が大きい状態で order · contention シナリオ(ops/53)を測れるようにする。決済 · 配送 · クーポン · 在庫 · 読み取りモデルには書かない。
 #
-# ── 사용 ────────────────────────────────────────────────────────────────
+# ── 使い方 ────────────────────────────────────────────────────────────────
 #
-#   ./ops/54-bulk-orders.sh estimate            # 행 수 · 용량 (기본 손님 10만 × 20 = 주문 200만)
-#   ./ops/54-bulk-orders.sh load                # 확인 → 묶음별 적재(다시 실행하면 이어서) → 결과
-#   ./ops/54-bulk-orders.sh status              # 생성한 주문 · 상태별 · 줄 · 표 크기
-#   ./ops/54-bulk-orders.sh purge               # 생성 범위의 데모 주문만 지운다(tracking_id 'demo-')
+#   ./ops/54-bulk-orders.sh estimate            # 行数 · 容量 (既定は客10万 × 20 = 注文200万)
+#   ./ops/54-bulk-orders.sh load                # 確認 → 塊ごとに投入(再実行すれば続きから) → 結果
+#   ./ops/54-bulk-orders.sh status              # 生成した注文 · 状態別 · 行 · 表のサイズ
+#   ./ops/54-bulk-orders.sh purge               # 生成範囲のデモ注文だけを消す(tracking_id 'demo-')
 #
-#   USERS=10000 ORDERS_PER_USER=100 ./ops/54-bulk-orders.sh load   # 손님 수 · 손님당 주문(purge · status 도 같은 값으로)
+#   USERS=10000 ORDERS_PER_USER=100 ./ops/54-bulk-orders.sh load   # 客の数 · 客あたりの注文(purge · status も同じ値で)
 #
-# 환경 변수(기본값):
-#   USERS=100000  ORDERS_PER_USER=20  CHUNK=1000(손님)   # USERS 는 ops/48 로 만든 데모 사용자 수 이하
-#   PRODUCTS=1000000  PRODUCT_ID_OFFSET=1000000          # 줄의 상품 id 범위 — ops/44 로 넣은 범위
-#   USER_ID_OFFSET=7000000000  ID_OFFSET=8000000000      # 데모 사용자 id(ops/48) · 주문 id 의 시작
+# 環境変数(既定値):
+#   USERS=100000  ORDERS_PER_USER=20  CHUNK=1000(客)   # USERS は ops/48 で作ったデモユーザー数以下
+#   PRODUCTS=1000000  PRODUCT_ID_OFFSET=1000000          # 行の商品 id 範囲 — ops/44 で入れた範囲
+#   USER_ID_OFFSET=7000000000  ID_OFFSET=8000000000      # デモユーザー id(ops/48) · 注文 id の開始
 #   PG_NS=postgres PG_DEPLOY=postgres PG_USER=product ORDER_DB=orderdb USER_DB=userdb
-#   APP_NS=ecommerce   FORCE=1(백업 시간대 02~06 UTC 무시)   YES=1(확인을 묻지 않음)
+#   APP_NS=ecommerce   FORCE=1(バックアップ時間帯 02~06 UTC を無視)   YES=1(確認を求めない)
 #
-# ⚠️ 실습 클러스터에서만 — 가짜 주문이 운영 DB 에 들어가면 매출 · 주문 집계 · 손님의 주문 목록을 더럽힌다. 이 클러스터의
-#    APP_PUBLIC_URL 이 운영 주소면 거절한다(ops/53 과 같은 확인).
+# ⚠️ 実習クラスタでのみ — 偽の注文が本番 DB に入ると売上 · 注文集計 · 客の注文一覧を汚す。このクラスタの
+#    APP_PUBLIC_URL が本番アドレスなら拒否する(ops/53 と同じ確認)。
 set -euo pipefail
 
 USERS="${USERS:-100000}"
@@ -45,10 +44,10 @@ GEN="$HERE/tools/generate-demo-orders.py"
 die()  { echo "ERROR: $1" >&2; exit 1; }
 info() { echo ">>> $*"; }
 warn() { echo "  ⚠️  $*" >&2; }
-need() { command -v "$1" >/dev/null || die "$1 이 필요합니다"; }
+need() { command -v "$1" >/dev/null || die "$1 が必要です"; }
 
 for v in USERS ORDERS_PER_USER CHUNK PRODUCTS PRODUCT_ID_OFFSET USER_ID_OFFSET ID_OFFSET; do
-    [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v 는 0 이상의 정수"
+    [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v は 0 以上の整数"
 done
 
 gen() {
@@ -57,7 +56,7 @@ gen() {
         --product-offset "$PRODUCT_ID_OFFSET" --products "$PRODUCTS" "$@"
 }
 
-psql_db() {   # psql_db <db> [psql 인자…] — SQL 은 stdin 또는 -c ／ [JA] psql_db <db> [psql 引数…] — SQL は stdin か -c
+psql_db() {   # psql_db <db> [psql 引数…] — SQL は stdin または -c
     local db="$1"; shift
     kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -- psql -X -q -U "$PG_USER" -d "$db" -v ON_ERROR_STOP=1 "$@"
 }
@@ -66,10 +65,10 @@ lab_cluster_or_die() {
     need kubectl
     local url
     url="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null)" \
-        || die "ecommerce-config 를 읽지 못했다 — kubectl 컨텍스트가 실습 클러스터인지"
+        || die "ecommerce-config を読めなかった — kubectl のコンテキストが実習クラスタか"
     case "$url" in
-        *ysyproject.com*) die "운영 클러스터다(APP_PUBLIC_URL=$url) — 가짜 주문 이력은 넣지 않는다" ;;
-        "") die "APP_PUBLIC_URL 이 비어 있다 — 실습 클러스터(데모 오버레이)인지 확인할 수 없다" ;;
+        *ysyproject.com*) die "本番クラスタだ(APP_PUBLIC_URL=$url) — 偽の注文履歴は入れない" ;;
+        "") die "APP_PUBLIC_URL が空だ — 実習クラスタ(デモオーバーレイ)か確認できない" ;;
     esac
 }
 
@@ -77,14 +76,14 @@ confirm() {
     [ "${YES:-0}" = "1" ] && return 0
     printf '  %s [y/N] ' "$1" >&2
     local a; read -r a
-    [ "$a" = "y" ] || [ "$a" = "Y" ] || die "그만둡니다"
+    [ "$a" = "y" ] || [ "$a" = "Y" ] || die "やめます"
 }
 
-check_window() {   # 백업 CronJob(03:00 · 04:00 매일, 05:00 월요일 — k8s/85)과 겹치지 않게 — ops/44 와 같은 창 ／ [JA] バックアップ CronJob(毎日 03:00 · 04:00、月曜 05:00 — k8s/85)と重ならないように — ops/44 と同じ窓
+check_window() {   # バックアップ CronJob(03:00 · 04:00 毎日、05:00 月曜 — k8s/85)と重ならないように — ops/44 と同じ窓
     local h; h=$((10#$(date -u +%H)))
     if [ "$h" -ge 2 ] && [ "$h" -lt 6 ]; then
-        [ "${FORCE:-0}" = "1" ] || die "백업 시간대 근처다(02~06 UTC) — 그 뒤에, 또는 FORCE=1"
-        warn "백업 시간대지만 FORCE=1 — 그대로 간다"
+        [ "${FORCE:-0}" = "1" ] || die "バックアップ時間帯の近くだ(02~06 UTC) — その後に、または FORCE=1"
+        warn "バックアップ時間帯だが FORCE=1 — そのまま進む"
     fi
 }
 
@@ -96,27 +95,27 @@ existing() {
 
 cmd_load() {
     need python3
-    [ -f "$GEN" ] || die "$GEN 이 없다"
+    [ -f "$GEN" ] || die "$GEN がない"
     lab_cluster_or_die
     check_window
-    info "대상: $(kubectl config current-context 2>/dev/null || echo '?') · $PG_NS/$PG_DEPLOY · $ORDER_DB"
+    info "対象: $(kubectl config current-context 2>/dev/null || echo '?') · $PG_NS/$PG_DEPLOY · $ORDER_DB"
     gen --estimate | sed 's/^/    /'
     local users
     users="$(psql_db "$USER_DB" -At -c "SELECT count(*) FROM users.users WHERE user_id BETWEEN $USER_ID_OFFSET AND $((USER_ID_OFFSET + USERS - 1)) AND email LIKE '%@demo.invalid'" 2>/dev/null | tr -d '[:space:]' || true)"
     if [ "${users:-0}" != "$USERS" ]; then
-        warn "데모 사용자가 ${users:-?}명 — USERS=$USERS 보다 적으면 없는 손님의 주문이 생긴다(먼저 USERS=$USERS ./ops/48-bulk-users.sh load)"
+        warn "デモユーザーが ${users:-?} 人 — USERS=$USERS より少ないと存在しない客の注文ができる(先に USERS=$USERS ./ops/48-bulk-users.sh load)"
     fi
-    local have; have="$(existing)" || die "orders.orders 를 읽지 못했다 — PG_NS · PG_DEPLOY · ORDER_DB 확인"
-    info "이 범위에 이미 있는 데모 주문: $have 개"
-    confirm "주문 $((USERS * ORDERS_PER_USER)) 개를 만든다(실습 클러스터) — 진행할까?"
+    local have; have="$(existing)" || die "orders.orders を読めなかった — PG_NS · PG_DEPLOY · ORDER_DB を確認"
+    info "この範囲にすでにあるデモ注文: $have 個"
+    confirm "注文 $((USERS * ORDERS_PER_USER)) 個を作る(実習クラスタ) — 進めますか?"
 
     local chunks=$(( (USERS + CHUNK - 1) / CHUNK ))
-    local first=$(( have / (CHUNK * ORDERS_PER_USER) ))   # 묶음은 한 트랜잭션 — 다 들어간 묶음 다음부터(다시 넣어도 같다) ／ [JA] バッチは 1 トランザクション — 入りきったバッチの次から(入れ直しても同じ)
+    local first=$(( have / (CHUNK * ORDERS_PER_USER) ))   # 塊はひとつのトランザクション — 入りきった塊の次から(入れ直しても同じ)
     local i
     for i in $(seq "$first" $((chunks - 1))); do
         gen --chunk-index "$i" | psql_db "$ORDER_DB" >/dev/null \
-            || die "묶음 $i 실패 — 같은 명령으로 다시 실행하면 이어서 넣는다"
-        printf '\r    묶음 %d/%d' $((i + 1)) "$chunks"
+            || die "バッチ $i 失敗 — 同じコマンドで再実行すれば続きから入れる"
+        printf '\r    バッチ %d/%d' $((i + 1)) "$chunks"
     done
     echo
     psql_db "$ORDER_DB" -c "ANALYZE orders.orders; ANALYZE orders.order_product; ANALYZE orders.order_address;" >/dev/null
@@ -125,21 +124,21 @@ cmd_load() {
 
 cmd_status() {
     need kubectl
-    info "데모 주문 (id $ID_OFFSET … $((ID_OFFSET + USERS * ORDERS_PER_USER - 1)), tracking_id 'demo-')"
+    info "デモ注文 (id $ID_OFFSET … $((ID_OFFSET + USERS * ORDERS_PER_USER - 1)), tracking_id 'demo-')"
     psql_db "$ORDER_DB" <<SQL
-SELECT order_status AS "상태", count(*) FROM orders.orders WHERE $(range_sql) GROUP BY 1 ORDER BY 2 DESC;
-SELECT (SELECT count(*) FROM orders.orders) AS "주문 전체",
-       (SELECT count(*) FROM orders.order_product) AS "줄 전체",
+SELECT order_status AS "状態", count(*) FROM orders.orders WHERE $(range_sql) GROUP BY 1 ORDER BY 2 DESC;
+SELECT (SELECT count(*) FROM orders.orders) AS "注文 全体",
+       (SELECT count(*) FROM orders.order_product) AS "行 全体",
        pg_size_pretty(pg_total_relation_size('orders.orders') + pg_total_relation_size('orders.order_product')
-                      + pg_total_relation_size('orders.order_address')) AS "주문 · 줄 · 배송지 + 인덱스";
+                      + pg_total_relation_size('orders.order_address')) AS "注文 · 行 · 配送先 + インデックス";
 SQL
 }
 
 cmd_purge() {
     need python3
     lab_cluster_or_die
-    info "지울 것: $(existing) 개(tracking_id 'demo-' 이고 id 가 범위 안인 주문과 그 줄 · 배송지만)"
-    confirm "지울까?"
+    info "消すもの: $(existing) 個(tracking_id 'demo-' で id が範囲内の注文とその行 · 配送先だけ)"
+    confirm "消しますか?"
     gen --purge | psql_db "$ORDER_DB"
     cmd_status
 }

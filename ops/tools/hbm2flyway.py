@@ -1,38 +1,38 @@
 #!/usr/bin/env python3
-"""Hibernate 가 생성한 DDL 스크립트를 **멱등한** Flyway 베이스라인 마이그레이션으로 바꾼다.
+"""Hibernate が生成した DDL スクリプトを**冪等な** Flyway ベースラインのマイグレーションに変える。
 
-왜 필요한가
+なぜ必要か
 -----------
-`ddl-auto: update` 를 버리고 `validate` 로 가려면, Flyway 가 **엔티티와 정확히 일치하는**
-스키마를 만들 수 있어야 한다. 그 DDL 을 손으로 옮겨 적으면 반드시 어긋나므로
-(컬럼 하나만 틀려도 기동 시 validate 실패), Hibernate 자신에게 받아 적게 한다:
+`ddl-auto: update` を捨てて `validate` に移るには、Flyway が**エンティティと正確に一致する**
+スキーマを作れなければならない。その DDL を手で書き写すと必ずずれるので
+(カラム一つ違うだけで起動時に validate が失敗する)、Hibernate 自身に書き出させる:
 
     ./gradlew -PexportSchema -PwithContainers :order-service:test --tests '*ApplicationTests*'
     ./ops/tools/hbm2flyway.py build/schema/order-service.sql \\
         -o order-service/src/main/resources/db/migration/V2__baseline_schema.sql
 
-그런데 Hibernate 의 산출물은 그대로 쓸 수 없다. 이 저장소의 DB 는 두 가지 상태로 존재한다:
+ところが Hibernate の出力はそのままでは使えない。このリポジトリの DB は二つの状態で存在する:
 
-  ① 빈 DB (새 환경·Testcontainers) — 마이그레이션이 전부 만들어야 한다
-  ② 이미 `ddl-auto: update` 가 만들어 둔 DB (운영·개발 서버) — 전부 이미 있다
+  ① 空の DB(新しい環境·Testcontainers) — マイグレーションがすべてを作らなければならない
+  ② すでに `ddl-auto: update` が作っておいた DB(本番·開発サーバー) — すべてがすでにある
 
-②에 `create table` 을 그냥 던지면 'relation already exists' 로 기동이 죽는다. 그래서 모든
-문장을 **이미 있으면 넘어가는** 형태로 바꾼다. 그러면 한 파일이 양쪽 모두에서 올바르다.
+②に `create table` をそのまま投げると 'relation already exists' で起動が死ぬ。そこですべての
+文を**すでにあれば飛ばす**形に変える。そうすれば一つのファイルが両方で正しくなる。
 
-변환 규칙
+変換規則
 ---------
   create schema S              → create schema if not exists S
   create sequence S ...        → create sequence if not exists S ...
   create table T (...)         → create table if not exists T (...)
-                                 + 컬럼마다 alter table T add column if not exists
+                                 + カラムごとに alter table T add column if not exists
   create index I on T (...)    → create index if not exists I on T (...)
-  alter table T add constraint → pg_constraint 로 이름 존재를 확인하는 DO 블록
+  alter table T add constraint → pg_constraint で名前の存在を確認する DO ブロック
 
-`add column` 을 덧붙이는 이유: ②의 DB 가 엔티티보다 **뒤처져 있을** 수 있다. create table
-은 이미 있는 테이블을 건드리지 않으므로, 컬럼이 빠진 채로 남으면 validate 가 실패한다.
-이때 컬럼은 반드시 **nullable 로** 추가한다 — 기존 행이 있는 테이블에 NOT NULL 컬럼은
-기본값 없이 붙일 수 없기 때문이다. Hibernate 의 validate 는 널 허용 여부를 보지 않으므로
-이것으로 충분하다(테이블/컬럼 존재와 타입만 본다).
+`add column` を付け足す理由: ②の DB がエンティティより**遅れている**ことがある。create table
+は既存のテーブルに触れないので、カラムが抜けたまま残ると validate が失敗する。
+このときカラムは必ず **nullable で**追加する — 既存行のあるテーブルに NOT NULL カラムは
+既定値なしでは付けられないからである。Hibernate の validate は NULL 許容かどうかを見ないので
+これで十分である(テーブル/カラムの存在と型だけを見る)。
 """
 from __future__ import annotations
 
@@ -42,13 +42,12 @@ import re
 import sys
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 파싱
+# パース
 # ─────────────────────────────────────────────────────────────────────────────
-# [JA] ── 解析 ──
 
 
 def statements(text: str) -> list[str]:
-    """세미콜론으로 문장을 나눈다. Hibernate 산출물에는 문자열 리터럴이 없어 단순 분리로 충분하다."""
+    """セミコロンで文を分ける。Hibernate の出力には文字列リテラルがないので単純な分割で足りる。"""
     out = []
     for raw in text.split(";"):
         s = re.sub(r"\s+", " ", raw.strip())
@@ -58,7 +57,7 @@ def statements(text: str) -> list[str]:
 
 
 def split_table_body(body: str) -> list[str]:
-    """create table 본문을 최상위 콤마로 자른다 (numeric(38,2) 같은 괄호 안 콤마는 무시)."""
+    """create table の本体を最上位のカンマで切る(numeric(38,2) のような括弧内のカンマは無視)。"""
     parts, depth, cur = [], 0, []
     for ch in body:
         if ch == "(":
@@ -75,14 +74,12 @@ def split_table_body(body: str) -> list[str]:
     return parts
 
 
-# 본문에서 컬럼이 아니라 제약인 줄
-# [JA] 本文でカラムではなく制約である行
+# 本文でカラムではなく制約である行
 CONSTRAINT_LEAD = re.compile(
     r"^(primary\s+key|unique|foreign\s+key|constraint|check|exclude)\b", re.I
 )
 
-# serial 계열은 add column 으로 붙일 때 시퀀스를 새로 만들어 버리므로 기본 정수형으로 낮춘다.
-# [JA] serial 系は add column で付けるとシーケンスを新しく作ってしまうので基本の整数型に下げる。
+# serial 系は add column で付けるとシーケンスを新しく作ってしまうので、基本の整数型に下げる。
 SERIAL_TO_PLAIN = {
     "bigserial": "bigint",
     "serial": "integer",
@@ -91,7 +88,7 @@ SERIAL_TO_PLAIN = {
 
 
 def column_for_add(defn: str) -> tuple[str, str] | None:
-    """컬럼 정의를 (이름, add column 에 쓸 타입) 으로. 제약 줄이면 None."""
+    """カラム定義を(名前, add column に使う型)へ。制約の行なら None。"""
     if CONSTRAINT_LEAD.match(defn):
         return None
     m = re.match(r'^("?[\w$]+"?)\s+(.*)$', defn)
@@ -99,8 +96,7 @@ def column_for_add(defn: str) -> tuple[str, str] | None:
         return None
     name, rest = m.group(1), m.group(2)
 
-    # nullable 로만 붙인다 (기존 행이 있는 테이블 때문에). 기본값·생성열도 떼어낸다.
-    # [JA] nullable でだけ付ける(既存行があるテーブルのため)。デフォルト値・生成列も外す。
+    # nullable でだけ付ける(既存行のあるテーブルのため)。既定値·生成列も外す。
     rest = re.sub(r"\bnot\s+null\b", "", rest, flags=re.I)
     rest = re.sub(r"\bdefault\s+.*$", "", rest, flags=re.I)
     rest = re.sub(r"\bgenerated\s+.*$", "", rest, flags=re.I)
@@ -117,13 +113,12 @@ def column_for_add(defn: str) -> tuple[str, str] | None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 변환
+# 変換
 # ─────────────────────────────────────────────────────────────────────────────
-# [JA] ── 変換 ──
 
 
 def guarded_constraint(stmt: str) -> str | None:
-    """alter table ... add constraint NAME ... → 이름이 없을 때만 실행하는 DO 블록."""
+    """alter table ... add constraint NAME ... → 名前がないときだけ実行する DO ブロック。"""
     m = re.match(
         r"^alter\s+table\s+(?:if\s+exists\s+)?(\S+)\s+add\s+constraint\s+(\S+)\s+(.*)$",
         stmt,
@@ -132,8 +127,7 @@ def guarded_constraint(stmt: str) -> str | None:
     if not m:
         return None
     table, name, rest = m.group(1), m.group(2), m.group(3)
-    # 테이블이 아직 없을 수도 있다(다른 마이그레이션이 만드는 경우). 그때는 조용히 넘어간다.
-    # [JA] テーブルがまだないこともある(別のマイグレーションが作る場合)。そのときは黙って通過する。
+    # テーブルがまだないこともある(別のマイグレーションが作る場合)。そのときは黙って飛ばす。
     return (
         "DO $$\nBEGIN\n"
         f"    IF to_regclass('{table}') IS NOT NULL\n"
@@ -165,7 +159,7 @@ def convert(text: str, service: str) -> str:
         elif low.startswith("create table"):
             m = re.match(r"^create\s+table\s+(\S+)\s*\((.*)\)$", stmt, re.I | re.S)
             if not m:
-                sys.exit(f"ERROR: create table 을 해석하지 못했습니다:\n{stmt[:200]}")
+                sys.exit(f"ERROR: create table を解釈できませんでした:\n{stmt[:200]}")
             table, body = m.group(1), m.group(2)
             defns = split_table_body(body)
             pretty = ",\n".join(f"    {d}" for d in defns)
@@ -189,52 +183,52 @@ def convert(text: str, service: str) -> str:
                 out.append(guarded)
                 counts["constraint"] += 1
             else:
-                out.append(f"-- 변환하지 못한 문장 (검토 필요): {stmt};")
+                out.append(f"-- 変換できなかった文 (要確認): {stmt};")
                 counts["other"] += 1
 
         else:
-            out.append(f"-- 변환하지 못한 문장 (검토 필요): {stmt};")
+            out.append(f"-- 変換できなかった文 (要確認): {stmt};")
             counts["other"] += 1
 
-    header = f"""-- {service} 스키마 베이스라인 — Flyway 가 스키마를 소유한다 (docs/20).
+    header = f"""-- {service} スキーマベースライン — Flyway がスキーマを所有する (docs/20)。
 --
--- ⚠️ 손으로 쓰지 말 것. Hibernate 가 엔티티에서 생성한 DDL 을 기계 변환한 것이다:
+-- ⚠️ 手で書かないこと。Hibernate がエンティティから生成した DDL を機械変換したものだ:
 --     ./gradlew -PexportSchema -PwithContainers :{service}:test --tests '*ApplicationTests*'
---     ./ops/tools/hbm2flyway.py build/schema/{service}.sql -o <이 파일>
+--     ./ops/tools/hbm2flyway.py build/schema/{service}.sql -o <このファイル>
 --
--- 왜 베이스라인이 필요한가: 예전에는 `ddl-auto: update` 가 스키마를 만들었다. 그래서
---   · 스키마 변경이 이력에 남지 않고 (무엇이 언제 왜 바뀌었는지 아무도 모른다)
---   · 운영 DB 에 예고 없는 DDL 이 나가며
---   · 제약을 **지우지는 않아** 잘못된 제약이 영원히 남는다 (V4 가 그 뒤처리였다)
--- 이제 Flyway 가 소유하고 Hibernate 는 `validate` 로 검증만 한다.
+-- なぜベースラインが必要か: 以前は `ddl-auto: update` がスキーマを作っていた。そのため
+--   · スキーマ変更が履歴に残らず (何がいつなぜ変わったのか誰も知らない)
+--   · 本番 DB に予告なしの DDL が流れ
+--   · 制約を**消しはしない**ので誤った制約が永遠に残る (V4 がその後始末だった)
+-- 今は Flyway が所有し、Hibernate は `validate` で検証だけをする。
 --
--- 모든 문장이 멱등이다. 빈 DB 에서는 전부 만들고, `ddl-auto` 가 이미 만들어 둔 DB 에서는
--- 전부 건너뛴다. 그래서 기존 환경도 이 마이그레이션을 그대로 통과한다.
+-- すべての文は冪等だ。空の DB ではすべて作り、`ddl-auto` がすでに作ってある DB では
+-- すべてスキップする。だから既存の環境もこのマイグレーションをそのまま通過する。
 --
--- 파일 끝의 `add column if not exists` 묶음은 기존 DB 가 엔티티보다 **뒤처진** 경우를 메운다.
--- "그건 ddl-auto 랑 뭐가 다르냐"에 대한 답: ddl-auto 는 매 기동마다 그때의 코드에서 DDL 을
--- 새로 유추해 **검토 없이** 실행한다. 이건 커밋된 파일에 적힌 고정된 문장 목록이고, 리뷰를
--- 거치며, Flyway 가 기록하므로 **딱 한 번만** 실행된다. 뒤에 스키마를 또 바꾸려면 새 마이그
--- 레이션을 써야 한다. 컬럼은 반드시 널 허용으로 추가한다 — 기존 행이 있는 테이블에 기본값
--- 없는 NOT NULL 은 붙지 않기 때문이고, validate 는 널 여부가 아니라 존재와 타입만 본다.
+-- ファイル末尾の `add column if not exists` のまとまりは、既存 DB がエンティティより**遅れている**場合を埋める。
+-- 「それは ddl-auto と何が違うのか」への答え: ddl-auto は起動のたびにその時のコードから DDL を
+-- 新たに推測して**レビューなしで**実行する。これはコミットされたファイルに書かれた固定の文の一覧で、レビューを
+-- 経て、Flyway が記録するので**ちょうど一度だけ**実行される。後でスキーマをまた変えるには新しいマイグ
+-- レーションを書かなければならない。カラムは必ず NULL 許容で追加する — 既存の行があるテーブルに既定値
+-- なしの NOT NULL は付けられないからで、validate は NULL かどうかではなく存在と型だけを見る。
 --
--- 스키마 {counts['schema']} · 시퀀스 {counts['sequence']} · 테이블 {counts['table']} · 인덱스 {counts['index']} · 제약 {counts['constraint']}
+-- スキーマ {counts['schema']} · シーケンス {counts['sequence']} · テーブル {counts['table']} · インデックス {counts['index']} · 制約 {counts['constraint']}
 """
 
     body = "\n\n".join(out)
     if add_columns:
         body += (
-            "\n\n-- ── 기존 DB 가 엔티티보다 뒤처진 경우를 메운다 ──────────────────────────\n"
-            "-- 빈 DB 에서는 위 create table 이 이미 만들었으므로 전부 무동작이다.\n\n"
+            "\n\n-- ── 既存 DB がエンティティより遅れている場合を埋める ──────────────────────────\n"
+            "-- 空の DB では上の create table がすでに作ったので、すべて何もしない。\n\n"
             + "\n".join(add_columns)
         )
 
     unresolved = counts["other"]
     if unresolved:
-        print(f"  ⚠️  변환하지 못한 문장 {unresolved}건 — 출력 파일에서 '검토 필요' 를 확인하세요",
+        print(f"  ⚠️  変換できなかった文 {unresolved}件 — 出力ファイルで '要確認' を確認してください",
               file=sys.stderr)
-    print(f"  {service}: 스키마 {counts['schema']}, 시퀀스 {counts['sequence']}, "
-          f"테이블 {counts['table']}, 인덱스 {counts['index']}, 제약 {counts['constraint']}, "
+    print(f"  {service}: スキーマ {counts['schema']}, シーケンス {counts['sequence']}, "
+          f"テーブル {counts['table']}, インデックス {counts['index']}, 制約 {counts['constraint']}, "
           f"add column {len(add_columns)}")
     return header + "\n" + body + "\n"
 
@@ -242,13 +236,13 @@ def convert(text: str, service: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("input", type=pathlib.Path, help="Hibernate 가 생성한 DDL 스크립트")
-    ap.add_argument("-o", "--out", type=pathlib.Path, required=True, help="출력 마이그레이션 파일")
-    ap.add_argument("--service", help="헤더에 적을 서비스 이름 (기본: 입력 파일명)")
+    ap.add_argument("input", type=pathlib.Path, help="Hibernate が生成した DDL スクリプト")
+    ap.add_argument("-o", "--out", type=pathlib.Path, required=True, help="出力マイグレーションファイル")
+    ap.add_argument("--service", help="ヘッダーに書くサービス名 (既定: 入力ファイル名)")
     args = ap.parse_args()
 
     if not args.input.exists():
-        sys.exit(f"ERROR: {args.input} 가 없습니다. 먼저 -PexportSchema 로 뽑으세요.")
+        sys.exit(f"ERROR: {args.input} がありません。先に -PexportSchema で出力してください。")
     service = args.service or args.input.stem
     sql = convert(args.input.read_text(encoding="utf-8"), service)
     args.out.parent.mkdir(parents=True, exist_ok=True)

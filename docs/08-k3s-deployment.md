@@ -1,7 +1,5 @@
 # k3s デプロイマニフェストの追加
 
-**日本語** | [한국어](08-k3s-deployment.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 過去の記録。** 最初のマニフェストを作ったときの記録です。現在のデプロイは kustomize オーバーレイ · Cloudflare Tunnel · `ops/28` です（[31](31-kustomize-oci-tunnel.md) · [33](33-deploy-runbook.md) · [36](36-deployment-pipeline.md)）。
 
 > 作成日: 2026-07-24 · 関連成果物: [`k8s/`](../k8s/README.md)

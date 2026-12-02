@@ -1,7 +1,5 @@
 # 20. スキーマの所有権 — `ddl-auto` を切って Flyway に任せる
 
-**日本語** | [한국어](20-schema-ownership.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 切り替え当時の記録。** `validate` の既定値は今 PostgreSQL を使う 9 サービス（cart · catalog · chat · coupon · delivery · notification · order · pay · user）にあり、B-33 が守る。本番はこの設定で動いている — 残りの今は §7 の 🕰️。
 
 > この文書は、「誰がスキーマを作るのか」を Hibernate から Flyway に移した作業の記録である。

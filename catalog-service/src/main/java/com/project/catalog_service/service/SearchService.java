@@ -151,6 +151,9 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -345,6 +348,9 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
     static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -380,6 +386,19 @@ public class SearchService {
         return com.querydsl.core.types.dsl.Expressions.booleanTemplate(
                 "search_key({0}) like concat('%', search_key({1}), '%') escape '!'",
                 name, likeLiteral(search));
+    }
+
+    /**
+     * 이름 · 한국어 별칭 · 일본어 별칭 중 하나에 검색어가 들어 있는가(catalog V27, docs/105 §16) — 셋 모두 같은 search_key 비교라
+     * 각자의 식 인덱스(별칭 둘은 부분 인덱스)를 BitmapOr 로 함께 쓴다. 별칭이 없는(NULL) 상품은 이름으로만 맞는다.
+     * 부분 인덱스의 조건(name_ko IS NOT NULL)은 플래너가 STRICT 인 LIKE · search_key 에서 스스로 증명한다(SearchNameI18nTest 의 계획).
+     * [JA] 名前 · 韓国語の別名 · 日本語の別名のどれかに検索語が含まれるか — それぞれの式インデックスを BitmapOr で使う。
+     */
+    static com.querydsl.core.types.Predicate nameMatchesAnyLocale(QProduct product, String search) {
+        return com.querydsl.core.types.dsl.Expressions.anyOf(
+                (com.querydsl.core.types.dsl.BooleanExpression) nameMatches(product.name, search),
+                (com.querydsl.core.types.dsl.BooleanExpression) nameMatches(product.nameKo, search),
+                (com.querydsl.core.types.dsl.BooleanExpression) nameMatches(product.nameJa, search));
     }
 
     /** 값 중 하나라도 포함하면 참. 값이 없으면 null(조건 없음). */
@@ -782,7 +801,7 @@ public class SearchService {
                 // ES 비활성 또는 실패 → 선행 와일드카드 LIKE. 양쪽을 product.search_key(NFKC + 소문자, V23)로 비교한다 —
                 // 전각 · 반각으로 친 검색어가 원문 그대로 저장된 이름을 찾는다(검색어는 SearchParamsRequest 가 이미 NFKC).
                 // [JA] 両側を product.search_key(NFKC + 小文字)で比較 — 全角 · 半角の検索語が原文の名前を見つける。
-                builder.and(nameMatches(product.name, params.getSearch()));
+                builder.and(nameMatchesAnyLocale(product, params.getSearch()));
             } else if (esIds.isEmpty()) {
                 // ES 가 "매칭 없음"이라고 답함 → 빈 결과 (IN () 는 SQL 오류이므로 불가능 조건 사용)
                 // [JA] ES が「一致なし」と答えた → 空の結果(IN () は SQL エラーなので不可能な条件を使う)

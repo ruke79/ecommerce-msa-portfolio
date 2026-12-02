@@ -169,6 +169,8 @@ metadata:
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 # [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
+# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
+#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -405,6 +407,68 @@ metadata:
   namespace: redis
 spec:
   selector: { app: redis }
+  ports: [ { port: 6379, targetPort: 6379 } ]
+---
+# ── 유입 제한 전용 Redis(docs/107 §7, 게이트웨이 RateLimiterRedisConfig) ──────────────────────────
+# 게이트웨이 RequestRateLimiter 의 토큰 버킷만 — 몇 초 사는 버려도 되는 값이라 **영속화 없음**(save "" · appendonly no · PVC 없음).
+# 🐛 2026-11-30 운영 소크 두 번: 위 공용 Redis(AOF — 세션 · cutoff 때문에 켬)의 AOF write() 가 노드 디스크에 최대 0.7초 막힌 순간
+#    게이트웨이 유입 제한(EVALSHA 776ms)이 함께 멈춰, 줄 선 요청이 한꺼번에 catalog 격벽(25)을 넘겨 503. 버킷이 요청마다 AOF 에
+#    쓰였다(부하 중 초당 ~500, RDB 도 매분). 여기는 디스크를 쓰지 않는다.
+#   · 공용 Redis 와 같은 네임스페이스 · 같은 Secret(redis-auth) — 게이트웨이의 기존 비밀번호 · k8s/95 · k8s/97 규칙을 그대로 쓴다
+#   · 데이터 노드를 **선호**(필수 아님) — 운영 노드 디스크 · CPU 와 떨어뜨리되, 데이터 노드가 없거나 꺼지면(2026-11-30 A1 재시작 실패
+#     14시간) Ampere 로 온다. 옮겨 가는 동안(노드 장애 감지 ~5분)은 유입 제한이 fail-open(통과) — 공용 Redis 장애 때와 같다
+#   · maxmemory 64mb + allkeys-lru — 버킷 하나 수십 바이트(손님 IP 수 × 2). 밀려나면 그 손님 버킷이 가득 찬 채 다시 시작할 뿐
+#   · 켜기: kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=ratelimit-redis → Ready → ConfigMap
+#     GATEWAY_RATE_LIMITER_REDIS_HOST 를 이 Service 로 → ops/28 --config-only --restart gateway-server. 끄기는 그 값을 비우고 같은 명령
+# [JA] 流入制限専用 Redis — 永続化なし。共用 Redis の AOF がディスクで止まった瞬間にゲートウェイが止まった(2026-11-30)。
+#      同じ名前空間 · 同じ Secret、データノードを優先(必須ではない)。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ratelimit-redis
+  namespace: redis
+  labels: { ecommerce.io/infra: ratelimit-redis }
+spec:
+  replicas: 1
+  # 둘이 뜨면 손님마다 버킷이 둘로 갈린다(제한이 두 배) — 하나씩만
+  # [JA] 二つ起動すると客ごとのバケットが二つに分かれる(制限が二倍) — 一つずつだけ
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: ratelimit-redis } }
+  template:
+    metadata: { labels: { app: ratelimit-redis } }
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions: [ { key: ecommerce.io/data, operator: In, values: [ "true" ] } ]
+      tolerations:
+        - { key: ecommerce.io/data, operator: Equal, value: "true", effect: NoSchedule }
+      containers:
+        - name: redis
+          image: mirror.gcr.io/redis:7-alpine
+          args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--save", "", "--appendonly", "no",
+                 "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: redis-auth, key: password } }
+          ports: [ { containerPort: 6379 } ]
+          readinessProbe:
+            exec: { command: ["sh", "-c", "redis-cli --no-auth-warning -a \"$REDIS_PASSWORD\" ping | grep -q PONG"] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ratelimit-redis
+  namespace: redis
+  labels: { ecommerce.io/infra: ratelimit-redis }
+spec:
+  selector: { app: ratelimit-redis }
   ports: [ { port: 6379, targetPort: 6379 } ]
 ---
 # ── 자동완성 Trie 전용 Redis(docs/105 §14-2) ─────────────────────────────────────

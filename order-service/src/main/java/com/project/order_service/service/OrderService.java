@@ -257,6 +257,8 @@ public class OrderService {
      * <p>[JA] 以前は見ていなかった — カートの {@code qty=-5} の行がそのまま注文行になり、注文金額が他の行の値を削り(価格 ×
      * 負数)、在庫予約の拒否も「届かない」と読まれてそのまま決済まで進んだ。カートも今は防ぐが(checkedQty)古いカート ·
      * キャッシュのコピーが残っている。
+     *
+     * <p>[JA] カートの行数量は 1〜1000 — 金額を決める前に見る。以前は負の数量がそのまま注文行になり金額を減らした。
      */
     static void requireOrderableQuantities(CartDto cart) {
         for (com.project.common.dto.CartProductDto p : cart.getProducts()) {
@@ -306,6 +308,7 @@ public class OrderService {
      *
      * <p>クーポンがあればこの注文に確保する({@link OrderCouponClaim})—
      * 同じクーポンで別の注文が決済中なら投げる(fail-closed)。
+     *
      *
      * @return {@code stockHoldUntil}(잡았으면) 을 담은 맵. 주문이 없거나 남의 것이면 null
      *        [JA] {@code stockHoldUntil}(確保した場合)を入れたマップ。注文がない・他人のものなら null
@@ -396,9 +399,8 @@ public class OrderService {
     }
 
 
-    // @Cacheable: orderId와 email을 키로 사용하여 주문 상세 정보를 캐시합니다.    
-    // [JA] @Cacheable: orderId と email をキーに注文詳細をキャッシュする。
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 ／ [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만
+    // [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中でのみ
     public OrderDto getOrder(Long orderId, Long requesterId, String filter) {
         log.debug("Fetching order details for order ID: {}, filter: {}", orderId, filter);
         return cahcedOrderService.getOrder(orderId, requesterId, filter);
@@ -441,6 +443,7 @@ public class OrderService {
     // --- 점진적 로딩(커서 기반 페이징) 메서드 추가 ---
     // [JA] --- 段階的ロード(カーソルベースのページング)メソッド追加 ---
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      *
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで取得する(段階的ロード)。
@@ -464,6 +467,7 @@ public class OrderService {
    
     // 결제 완료 처리 메서드    
     // [JA] 決済完了処理メソッド
+    /**
     /**
      * 확인된 결제를 주문에 반영한다 — PayPal · Stripe 공통.
      *

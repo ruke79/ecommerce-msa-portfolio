@@ -1,7 +1,5 @@
 # 104. Spring Boot 4 へのバージョンアップ計画
 
-**日本語** | [한국어](104-spring-boot-4-upgrade-plan.ko.md)
-
 > 🗓️ 2026-11-28 作成 — **計画のドキュメント。コードはまだない。** 順序は [docs/93 §0-3](93-remaining-work.md)。関連: [docs/75](75-jdk21.md)(JDK 21 — 第 1 段階完了)· [docs/92](92-jvm-measurement-scenarios.md)(GC 測定 — Boot 4 の上でもう一度)· [docs/91 §2-5](91-slo-and-capacity.md)(スループット目標)。
 
 ## 0. 一行の要約

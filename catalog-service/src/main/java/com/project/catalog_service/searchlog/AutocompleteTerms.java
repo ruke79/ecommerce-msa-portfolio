@@ -37,8 +37,14 @@ public class AutocompleteTerms {
     static final int CANDIDATE_WEIGHT_PER_ORIGIN = 100;
     static final int MAX_TERMS = 200_000;
 
-    /** 한 줄. [JA] 一行。 */
-    public record Term(String term, String locale, int weight, String source) {
+    /**
+     * 한 줄 — {@code reading} 은 일본어 읽기(히라가나, catalog V27 — 없으면 null). autocomplete-service 가 그 접두사로도 찾게 한다(docs/105 §16).
+     * [JA] 一行 — reading は日本語の読み(ひらがな、なければ null)。
+     */
+    public record Term(String term, String locale, int weight, String source, String reading) {
+        public Term(String term, String locale, int weight, String source) {
+            this(term, locale, weight, source, null);
+        }
     }
 
     /** 응답. [JA] 応答。 */
@@ -70,8 +76,8 @@ public class AutocompleteTerms {
     static Supplier<List<Term>> tableReader(DataSource dataSource) {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.setQueryTimeout(30);
-        return () -> jdbc.query("SELECT term, locale, weight, source FROM product.autocomplete_term ORDER BY weight DESC, term LIMIT ?",
-                (rs, i) -> new Term(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getString(4)), MAX_TERMS);
+        return () -> jdbc.query("SELECT term, locale, weight, source, reading FROM product.autocomplete_term ORDER BY weight DESC, term LIMIT ?",
+                (rs, i) -> new Term(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getString(5)), MAX_TERMS);
     }
 
     public Snapshot snapshot() {
@@ -93,7 +99,8 @@ public class AutocompleteTerms {
         if (n == null || SearchTerms.personalDataShaped(n) || blocklist.blocks(n)) {
             return;
         }
-        Term norm = new Term(n, t.locale(), t.weight(), t.source());
+        String reading = t.reading() == null ? null : SearchTerms.normalize(t.reading());
+        Term norm = new Term(n, t.locale(), t.weight(), t.source(), reading);
         merged.merge(n, norm, (a, b) -> a.weight() >= b.weight() ? a : b);
     }
 
@@ -101,7 +108,10 @@ public class AutocompleteTerms {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             for (Term t : terms) {
-                md.update((t.term() + '\t' + t.weight() + '\n').getBytes(StandardCharsets.UTF_8));
+                // 읽기가 바뀌어도 세대를 다시 만든다(읽기가 없는 줄은 예전과 같은 지문 — 배포만으로 세대가 바뀌지 않게)
+                // [JA] 読みが変わっても世代を作り直す(読みのない行は以前と同じ指紋 — デプロイだけで世代が変わらないように)
+                String line = t.reading() == null ? t.term() + '\t' + t.weight() + '\n' : t.term() + '\t' + t.weight() + '\t' + t.reading() + '\n';
+                md.update(line.getBytes(StandardCharsets.UTF_8));
             }
             return HexFormat.of().formatHex(md.digest(), 0, 12);
         } catch (NoSuchAlgorithmException e) {

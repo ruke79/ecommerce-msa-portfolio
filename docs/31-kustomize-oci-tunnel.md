@@ -1,7 +1,5 @@
 # 31. 環境分離 · OCI Ampere · Cloudflare Tunnel
 
-**日本語** | [한국어](31-kustomize-oci-tunnel.ko.md)
-
 > 🕰️ **状態(2026-11-14) — 本文は 2026-07 〜 09 の設計記録です。OCI の本番は Cloudflare Tunnel の背後で動いており(§5 の「未検証」二つはその後実際に動いた)、デプロイは `ops/28-deploy.sh local <バージョン>` 一つです([docs/36](36-deployment-pipeline.md))。** 変わったこと: オーバーレイの連鎖の末尾にコミットされない `local`(← `external` ← `prod`、見本 `k8s-overlays/local.example`)が付き、実習用の上書きもできた(§2)。初回デプロイ後はオーバーレイに `kubectl apply -k` を直接しない — 手書きの `newTag` で全サービスが巻き戻る(§6)。HPA は `ops/28` が `prod` か `APPLY_HPA=1` のときだけ適用し、chat-service にも 2026-11-01 から HPA(1 〜 3)がある(§3)。
 
 三つを一つのまとまりとして作った。三つとも「ノートパソコンでしか動いていなかったものを実際にどこかで立ち上げる」という

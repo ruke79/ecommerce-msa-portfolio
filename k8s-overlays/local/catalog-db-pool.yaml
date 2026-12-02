@@ -1,0 +1,22 @@
+# catalog 만 DB 풀 3 → 5(docs/106 §9 ② — 매일 시험 B 회차).
+#
+# 풀 크기는 external 의 ConfigMap(DB_POOL_SIZE "3" — 무료 티어 DB 의 연결 한도 몫, 모든 서비스가 읽는다)에서 온다. 그 값을 올리면
+# 열 서비스가 함께 는다 — 그래서 catalog Deployment 에만 env 로 덮는다(env 가 envFrom 보다 앞선다). 풀이 5 면 검색 격벽 자리는
+# min(3, 5 − 2) = 3(SearchBulkhead.limitForPool — home · 상품 · 필터 메뉴 몫 둘을 남긴다). catalog 는 데이터소스가 둘(읽기 · 쓰기)이라
+# 파드마다 연결이 6 → 10, 레플리카 1 이면 +4 — 운영 PostgreSQL max_connections 여유를 먼저 본다(docs/106 §9).
+# 되돌리기: kustomization 의 이 줄을 빼고 ops/28 local --config-only(catalog 재시작).
+# [JA] catalog だけ DB プール 3 → 5。ConfigMap の値を上げると全サービスが増えるので catalog の Deployment に env で上書きする。
+#      プール 5 なら検索の席は min(3, 5 − 2) = 3。データソースが二つで Pod あたり接続 6 → 10。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-service
+  namespace: ecommerce
+spec:
+  template:
+    spec:
+      containers:
+        - name: catalog-service
+          env:
+            - name: DB_POOL_SIZE
+              value: "5"

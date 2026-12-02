@@ -1,34 +1,33 @@
 #!/usr/bin/env python3
-"""부하 테스트용 주문 이력 대량 생성기 — 데모 사용자(ops/48)마다 지난 주문을 쌓는다(docs/83 §2.4).
+"""負荷テスト用の注文履歴の大量生成器 — デモユーザー(ops/48)ごとに過去の注文を積む(docs/83 §2.4)。
 
-왜: order 시나리오(docs/83 §2)는 주문 표가 비어 있는 채로 쟀다 — 주문 · 주문 줄 · 배송지가 수백만 줄이 된 뒤의 주문 생성 ·
-상세 · 내 주문 목록은 재지 않았다(상품 쪽은 ops/44 로 1,000만까지 쟀다). 이 생성기는 그 이력만 만든다 — 결제 · 배송 · 쿠폰 ·
-재고 · 읽기 모델(saga-projection)에는 아무것도 쓰지 않는다. 지난 주문이라 아웃박스 이벤트도 없다.
+なぜ: order シナリオ(docs/83 §2)は注文テーブルが空のまま測った — 注文 · 注文行 · 配送先が数百万行になった後の注文作成 ·
+詳細 · 自分の注文一覧は測っていなかった(商品側は ops/44 で 1,000 万まで測った)。この生成器はその履歴だけを作る — 決済 · 配送 · クーポン ·
+在庫 · 読み取りモデル(saga-projection)には何も書かない。過去の注文なのでアウトボックスイベントもない。
 
-무엇을 만드나(주문 하나당):
+何を作るか(注文一つあたり):
 
-  orders.order_address   배송지 사본 하나 — 주문이 가리킨다(V25: orders.order_address_id — 옛 열 order_id 는 V29 에서 지웠다)
-  orders.orders          끝난 주문 — 상태는 구매 확정 · 배송 완료 · 취소 · 환불 · 결제 완료(입금 대기 · 결제 전은 만들지 않는다:
-                         입금 대기 한도(3건)와 재고 예약에 걸린다)
-  orders.order_product   줄 1 ~ 3개 — 상품 id 는 ops/44 의 생성 범위(--product-offset, --products)에서
+  orders.order_address   配送先のコピー一つ — 注文が指す(V25: orders.order_address_id — 古い列 order_id は V29 で消した)
+  orders.orders          終わった注文 — 状態は購入確定 · 配送完了 · 取消 · 返金 · 決済完了(入金待ち · 決済前は作らない:
+                         入金待ちの上限(3 件)と在庫予約に引っかかる)
+  orders.order_product   行 1 ~ 3 個 — 商品 id は ops/44 の生成範囲(--product-offset, --products)から
 
-외부 라이브러리가 없다. **psql 스크립트를 stdout 으로 낸다** — ops/54-bulk-orders.sh 가 PostgreSQL 파드의 psql 로 흘려 넣는다.
+外部ライブラリがない。**psql スクリプトを stdout に出す** — ops/54-bulk-orders.sh が PostgreSQL Pod の psql に流し込む。
 
-규칙:
+規則:
 
-  · id      주문 · 배송지는 예약 범위 [--id-offset, …) 의 같은 번호, 주문 줄은 주문 id × 4 + 줄 번호(1 ~ 3)의 범위(--line-offset).
-            앱의 TSID(약 10^18)와 겹치지 않는다. purge 는 이 범위 **그리고** tracking_id 'demo-' 인 행만 지운다.
-  · 손님    customer_id = --user-offset + 사용자 번호(ops/48 의 demo<번호>@demo.invalid 와 같은 번호).
-  · 날짜    2년 안에 흩되 손님마다 주문 id 가 커지는 순서로 — 내 주문 목록(주문 id 내림차순)이 시간 순과 같다.
-  · 다시 실행해도 같다 — 스테이징 표에 COPY 한 뒤 ON CONFLICT DO NOTHING. 묶음마다 시드가 고정이라 같은 번호는 같은 주문이다.
+  · id      注文 · 配送先は予約範囲 [--id-offset, …) の同じ番号、注文行は注文 id × 4 + 行番号(1 ~ 3)の範囲(--line-offset)。
+            アプリの TSID(約 10^18)と重ならない。purge はこの範囲 **かつ** tracking_id が 'demo-' の行だけを消す。
+  · 客      customer_id = --user-offset + ユーザー番号(ops/48 の demo<番号>@demo.invalid と同じ番号)。
+  · 日付    2 年以内に散らすが客ごとに注文 id が大きくなる順に — 自分の注文一覧(注文 id 降順)が時間順と同じになる。
+  · 再実行しても同じ — ステージングテーブルに COPY してから ON CONFLICT DO NOTHING。束ごとにシードが固定なので同じ番号は同じ注文だ。
 
-사용(보통은 ops/54-bulk-orders.sh 가 부른다):
+使い方(普通は ops/54-bulk-orders.sh が呼ぶ):
 
     ./ops/tools/generate-demo-orders.py --users 100000 --orders-per-user 20 --chunk-index 0 > chunk0.sql
     ./ops/tools/generate-demo-orders.py --users 100000 --orders-per-user 20 --estimate
     ./ops/tools/generate-demo-orders.py --users 100000 --orders-per-user 20 --purge
 
-[JA] 負荷テスト用の注文履歴の大量生成器 — デモユーザーごとに過去の注文を積む。決済 · 配送 · クーポン · 在庫 · 読みモデルには何も書かない。
 psql スクリプトを stdout に出し、ops/54 が PostgreSQL Pod の psql に流し込む。
 """
 from __future__ import annotations
@@ -40,17 +39,15 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 DEFAULT_ORDER_OFFSET = 8_000_000_000
-DEFAULT_USER_OFFSET = 7_000_000_000   # generate-demo-users.py 의 DEFAULT_OFFSET ／ [JA] generate-demo-users.py の DEFAULT_OFFSET
-DEFAULT_PRODUCT_OFFSET = 1_000_000    # generate-catalog-data.py · ops/44 의 기본 ID_OFFSET ／ [JA] generate-catalog-data.py · ops/44 の既定の ID_OFFSET
+DEFAULT_USER_OFFSET = 7_000_000_000   # generate-demo-users.py の DEFAULT_OFFSET
+DEFAULT_PRODUCT_OFFSET = 1_000_000    # generate-catalog-data.py · ops/44 の既定の ID_OFFSET
 TSID_FLOOR = 1 << 40
 LINES_MAX = 3
 MAX_AGE_DAYS = 730
-# 실측(PG16, 주문 20만 · 줄 40만 — 2026-10-20 로컬 컨테이너, 209MB): 주문 + 배송지 + 줄(평균 2) + 인덱스. estimate 가 쓴다.
-# [JA] 実測(PG16、注文 20 万 · 行 40 万 — 2026-10-20 ローカルコンテナ、209MB): 注文 + 配送先 + 行(平均 2) + インデックス。estimate が使う。
+# 実測(PG16、注文 20 万 · 行 40 万 — 2026-10-20 ローカルコンテナ、209MB): 注文 + 配送先 + 行(平均 2) + インデックス。estimate が使う。
 BYTES_PER_ORDER = 1100
 
-# 끝난 주문의 상태 — (상태, 비율). 결제 전(NOT_PROCESSED) · 입금 대기는 만들지 않는다.
-# [JA] 終わった注文の状態 — (状態, 比率)。決済前(NOT_PROCESSED) · 入金待ちは作らない。
+# 終わった注文の状態 — (状態, 比率)。決済前(NOT_PROCESSED) · 入金待ちは作らない。
 STATUSES = [("COMPLETED", 0.62), ("DELIVERED", 0.12), ("CANCELED", 0.12), ("REFUNDED", 0.06),
             ("PAID", 0.04), ("PROCESSING", 0.02), ("DISPATCHED", 0.02)]
 PAID_STATES = {"PAID", "PROCESSING", "DISPATCHED", "DELIVERED", "COMPLETED", "REFUNDED"}
@@ -67,7 +64,7 @@ LINE_COLS = "order_product_id, order_id, product_id, color_id, name, size, image
 
 
 def csv_field(v) -> str:
-    """COPY … (FORMAT csv) 한 칸 — None 은 빈 칸(NULL), 문자열은 따옴표로."""
+    """COPY … (FORMAT csv) の一欄 — None は空欄(NULL)、文字列は引用符で。"""
     if v is None:
         return ""
     if isinstance(v, bool):
@@ -85,25 +82,25 @@ def csv_line(values) -> str:
 
 def check_args(a) -> None:
     if a.users <= 0 or a.orders_per_user <= 0:
-        sys.exit("--users · --orders-per-user 는 1 이상")
+        sys.exit("--users · --orders-per-user は 1 以上")
     if a.chunk <= 0:
-        sys.exit("--chunk 는 1 이상")
+        sys.exit("--chunk は 1 以上")
     total = a.users * a.orders_per_user
     a.total = total
     for name, lo, hi in (("--id-offset", a.id_offset, a.id_offset + total),
                          ("--line-offset", a.line_offset, a.line_offset + (total + 1) * (LINES_MAX + 1)),
                          ("--user-offset", a.user_offset, a.user_offset + a.users)):
         if lo <= 0 or hi >= TSID_FLOOR:
-            sys.exit(f"{name} 범위가 앱의 TSID 와 겹칠 수 있다: [{lo}, {hi}) — {TSID_FLOOR} 아래여야 한다")
+            sys.exit(f"{name} の範囲がアプリの TSID と重なり得る: [{lo}, {hi}) — {TSID_FLOOR} 未満でなければならない")
     if a.products <= 0:
-        sys.exit("--products 는 1 이상(ops/44 로 넣은 상품 수)")
+        sys.exit("--products は 1 以上(ops/44 で入れた商品数)")
 
 
 def chunk_range(a) -> tuple[int, int]:
-    """이 묶음의 사용자 번호 [start, end)."""
+    """このバッチのユーザー番号 [start, end)。"""
     start = a.chunk_index * a.chunk
     if start >= a.users:
-        sys.exit(f"--chunk-index {a.chunk_index} 는 범위 밖이다(묶음 수 {(a.users + a.chunk - 1) // a.chunk})")
+        sys.exit(f"--chunk-index {a.chunk_index} は範囲外だ(バッチ数 {(a.users + a.chunk - 1) // a.chunk})")
     return start, min(start + a.chunk, a.users)
 
 
@@ -121,14 +118,13 @@ def money(x: float) -> Decimal:
 
 
 def build_chunk(a, now: datetime):
-    """이 묶음의 (배송지, 주문, 줄) 행 — 순수 함수(시험이 돌려 본다)."""
+    """このバッチの(配送先, 注文, 行)の行 — 純粋関数(試験が動かしてみる)。"""
     start, end = chunk_range(a)
     rng = random.Random(a.seed * 1_000_003 + a.chunk_index)
     addrs, orders, lines = [], [], []
     for u in range(start, end):
         customer = a.user_offset + u
-        # 손님마다 날짜를 정렬해 주문 id 와 같은 순서로
-        # [JA] 客ごとに日付をソートし注文 id と同じ順序に
+        # 客ごとに日付をソートし注文 id と同じ順序に
         ages = sorted((rng.uniform(1, MAX_AGE_DAYS) for _ in range(a.orders_per_user)), reverse=True)
         for j, age in enumerate(ages):
             g = u * a.orders_per_user + j
@@ -165,7 +161,7 @@ def emit_chunk(a, out) -> None:
     addrs, orders, lines = build_chunk(a, now)
     start, end = chunk_range(a)
     w = out.write
-    w(f"-- generate-demo-orders: 묶음 {a.chunk_index} — 손님 {a.user_offset + start} … {a.user_offset + end - 1}, 주문 {len(orders)}\n")
+    w(f"-- generate-demo-orders: バッチ {a.chunk_index} — 客 {a.user_offset + start} … {a.user_offset + end - 1}, 注文 {len(orders)}\n")
     w("\\set ON_ERROR_STOP on\nBEGIN;\nSET LOCAL synchronous_commit = off;\n")
     w("CREATE TEMP TABLE demo_addr_stage (LIKE orders.order_address INCLUDING DEFAULTS) ON COMMIT DROP;\n")
     w("CREATE TEMP TABLE demo_order_stage (LIKE orders.orders INCLUDING DEFAULTS) ON COMMIT DROP;\n")
@@ -176,8 +172,7 @@ def emit_chunk(a, out) -> None:
         for r in rows:
             w(csv_line(r) + "\n")
         w("\\.\n")
-    # 배송지가 먼저(주문이 가리킨다 — V25), 주문, 줄. 이미 있는 주문(다시 실행)은 건너뛰고 그 줄도 넣지 않는다.
-    # [JA] 配送先が先(注文が指す — V25)、注文、行。すでにある注文(再実行)は飛ばし、その行も入れない。
+    # 配送先が先(注文が指す — V25)、注文、行。すでにある注文(再実行)は飛ばし、その行も入れない。
     w(f"INSERT INTO orders.order_address ({ADDR_COLS}) SELECT {ADDR_COLS} FROM demo_addr_stage ON CONFLICT DO NOTHING;\n")
     w(f"INSERT INTO orders.orders ({ORDER_COLS}) SELECT {ORDER_COLS} FROM demo_order_stage ON CONFLICT DO NOTHING;\n")
     w(f"INSERT INTO orders.order_product ({LINE_COLS})\n"
@@ -187,11 +182,11 @@ def emit_chunk(a, out) -> None:
 
 
 def emit_purge(a, out) -> None:
-    """생성 범위만 — 묶음마다 커밋(긴 트랜잭션 하나로 WAL 이 폭증하지 않게). 줄 → 주문 → 배송지(주문이 배송지를 가리킨다)."""
+    """生成範囲だけ — バッチごとにコミット(長いトランザクション一つで WAL が爆発しないように)。行 → 注文 → 配送先(注文が配送先を指す)。"""
     lo, hi = a.id_offset, a.id_offset + a.total - 1
     step = 200_000
     w = out.write
-    w(f"-- generate-demo-orders: 삭제 — 주문 {lo} … {hi} 중 tracking_id 'demo-' 인 것만\n\\set ON_ERROR_STOP on\n")
+    w(f"-- generate-demo-orders: 削除 — 注文 {lo} … {hi} のうち tracking_id が 'demo-' のものだけ\n\\set ON_ERROR_STOP on\n")
     for b in range(lo, hi + 1, step):
         e = min(hi, b + step - 1)
         cond = f"order_id BETWEEN {b} AND {e} AND tracking_id LIKE 'demo-%'"
@@ -201,31 +196,31 @@ def emit_purge(a, out) -> None:
         w("DELETE FROM orders.order_refund WHERE order_id IN (SELECT order_id FROM demo_purge);\n")
         w("DELETE FROM orders.orders WHERE order_id IN (SELECT order_id FROM demo_purge);\n")
         w("DELETE FROM orders.order_address WHERE order_address_id IN (SELECT order_address_id FROM demo_purge);\n")
-        w(f"COMMIT;\n\\echo '  주문 {b} … {e} 지움'\n")
+        w(f"COMMIT;\n\\echo '  注文 {b} … {e} 削除'\n")
     w("ANALYZE orders.orders;\nANALYZE orders.order_product;\nANALYZE orders.order_address;\n")
 
 
 def estimate(a) -> None:
     chunks = (a.users + a.chunk - 1) // a.chunk
-    print(f"손님 {a.users:,} 명 × {a.orders_per_user} = 주문 {a.total:,} 개(줄 약 {a.total * 2:,}) · 묶음 {chunks} 개(묶음당 손님 {a.chunk:,})")
-    print(f"주문 id {a.id_offset} … {a.id_offset + a.total - 1} · 손님 id {a.user_offset} … · 상품 id {a.product_offset + 1} … {a.product_offset + a.products}")
-    print(f"용량(실측 {BYTES_PER_ORDER} B/주문, 줄 · 배송지 · 인덱스 포함) ≈ {a.total * BYTES_PER_ORDER / 1e9:.2f} GB — WAL 은 적재 중 잠깐 그만큼 더")
+    print(f"客 {a.users:,} 人 × {a.orders_per_user} = 注文 {a.total:,} 件(明細 約 {a.total * 2:,}) · バッチ {chunks} 個(バッチあたり客 {a.chunk:,})")
+    print(f"注文 id {a.id_offset} … {a.id_offset + a.total - 1} · 客 id {a.user_offset} … · 商品 id {a.product_offset + 1} … {a.product_offset + a.products}")
+    print(f"容量(実測 {BYTES_PER_ORDER} B/注文、明細 · 配送先 · インデックス込み) ≈ {a.total * BYTES_PER_ORDER / 1e9:.2f} GB — WAL は投入中に一時的にその分さらに")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--users", type=int, required=True, help="주문을 쌓을 데모 사용자 수(ops/48 의 USERS 이하)")
-    ap.add_argument("--orders-per-user", type=int, default=20, help="손님당 주문 수 (기본 20)")
-    ap.add_argument("--user-offset", type=int, default=DEFAULT_USER_OFFSET, help=f"데모 사용자 id 의 시작 (기본 {DEFAULT_USER_OFFSET})")
-    ap.add_argument("--id-offset", type=int, default=DEFAULT_ORDER_OFFSET, help=f"주문 · 배송지 id 의 시작 (기본 {DEFAULT_ORDER_OFFSET})")
-    ap.add_argument("--line-offset", type=int, default=DEFAULT_ORDER_OFFSET * 4, help="주문 줄 id 의 시작 (기본 주문 시작 × 4)")
-    ap.add_argument("--product-offset", type=int, default=DEFAULT_PRODUCT_OFFSET, help="상품 id 의 시작(ops/44 의 ID_OFFSET)")
-    ap.add_argument("--products", type=int, default=1_000_000, help="상품 수(ops/44 의 PRODUCTS) — 줄의 상품은 이 범위에서")
-    ap.add_argument("--chunk", type=int, default=1000, help="한 트랜잭션의 손님 수 (기본 1000)")
-    ap.add_argument("--chunk-index", type=int, help="이 묶음의 SQL 을 낸다(0 부터)")
-    ap.add_argument("--seed", type=int, default=83, help="난수 시드 — 같은 번호는 언제나 같은 주문")
-    ap.add_argument("--estimate", action="store_true", help="행 수 · 용량만")
-    ap.add_argument("--purge", action="store_true", help="orders DB 의 삭제 SQL")
+    ap.add_argument("--users", type=int, required=True, help="注文を積むデモユーザー数(ops/48 の USERS 以下)")
+    ap.add_argument("--orders-per-user", type=int, default=20, help="客あたりの注文数 (既定 20)")
+    ap.add_argument("--user-offset", type=int, default=DEFAULT_USER_OFFSET, help=f"デモユーザー id の開始 (既定 {DEFAULT_USER_OFFSET})")
+    ap.add_argument("--id-offset", type=int, default=DEFAULT_ORDER_OFFSET, help=f"注文 · 配送先 id の開始 (既定 {DEFAULT_ORDER_OFFSET})")
+    ap.add_argument("--line-offset", type=int, default=DEFAULT_ORDER_OFFSET * 4, help="注文明細 id の開始 (既定 注文の開始 × 4)")
+    ap.add_argument("--product-offset", type=int, default=DEFAULT_PRODUCT_OFFSET, help="商品 id の開始(ops/44 の ID_OFFSET)")
+    ap.add_argument("--products", type=int, default=1_000_000, help="商品数(ops/44 の PRODUCTS) — 明細の商品はこの範囲から")
+    ap.add_argument("--chunk", type=int, default=1000, help="一トランザクションの客数 (既定 1000)")
+    ap.add_argument("--chunk-index", type=int, help="このバッチの SQL を出す(0 から)")
+    ap.add_argument("--seed", type=int, default=83, help="乱数シード — 同じ番号はいつも同じ注文")
+    ap.add_argument("--estimate", action="store_true", help="行数 · 容量だけ")
+    ap.add_argument("--purge", action="store_true", help="orders DB の削除 SQL")
     a = ap.parse_args()
     check_args(a)
     if a.estimate:
@@ -235,7 +230,7 @@ def main() -> None:
     elif a.chunk_index is not None:
         emit_chunk(a, sys.stdout)
     else:
-        sys.exit("--chunk-index · --estimate · --purge 중 하나")
+        sys.exit("--chunk-index · --estimate · --purge のいずれか")
 
 
 if __name__ == "__main__":

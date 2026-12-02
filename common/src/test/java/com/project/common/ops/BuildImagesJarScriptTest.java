@@ -104,7 +104,7 @@ class BuildImagesJarScriptTest {
         Files.write(jar, Arrays.copyOf(whole, whole.length / 2));
         Run r = pick();
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("zip 으로 읽히지 않는다").contains("실행할 수 없습니다")
+        assertThat(r.out()).contains("zip として読めない").contains("実行できません")
                 .doesNotContain("saga-projection/build/libs/saga-projection-1.0.0.jar\n");
     }
 

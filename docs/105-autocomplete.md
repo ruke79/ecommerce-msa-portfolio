@@ -1,7 +1,5 @@
 # 105. 検索語のオートコンプリート — ecommerce-msa に載せる道筋
 
-**日本語** | [한국어](105-autocomplete.ko.md)
-
 > ✅ **2026-11-29 実装 — §15**(autocomplete-service · Trie 専用 Redis · ES · catalog V26 · ESCI 辞書 · 画面)。下の §1 〜 §14 は設計の記録である。
 > 🗓️ 2026-11-28 作成 — **設計文書である。** 原本は別リポジトリ `search-autocomplete-system`(Trie · 世代ポインター · 集計の分離)で、この文書はそれをこのシステムの規則(ガード · デプロイ · 観測 · 個人情報)の中へ持ち込む道筋を記す。
 > 🔀 **§14 — 二つのエンジンを両方作って比べる(2026-11-28)**: 同じ入力(検索ログの候補 + コールドスタート辞書) · 同じ入口(`autocomplete-service` · フラグ `autocomplete.engine`)、Trie はデータノードの**専用 Redis**(noeviction · 永続化なし) — 品質 · 障害 · 運用の手間で決め、負けた方を消す。
@@ -388,6 +386,9 @@ ESCI(us)の**同じ商品種類**(生成器の名詞 — 「Rain Jacket」)の�
 3. デプロイ(`ops/28`) — 入る方 · 出る方の方針(`egress-apply`)に autocomplete-service が入っている
 4. `ALLOW_PROD=1 ESCI=… ./ops/69-autocomplete-data.sh prepare` → `seed`(辞書) — 本番の商品も同じ生成器なので同じ規則。説明(`describe`)は任意(WAL が数 GB — 客の少ない時間 · デプロイ前のバックアップの後)
 5. 10 分以内に世代 — `curl …/autocomplete-service/api/suggest?q=lap` の `X-Suggest-Engine: trie` · 提案。観測スタックにアラートを載せるのは次(§15-6)
+6. ⚠️ **本番トンネル(`cloudflared-config`)に経路を足す** — `ops/28` はトンネルの ConfigMap に触れない。リポジトリ `k8s-overlays/prod/cloudflared.yaml` の正規表現には `autocomplete` があるが(B-82)本番の設定は古い版で、`/autocomplete-service/…` がフロント nginx の `index.html` 200 に行った。本番の値(トンネル ID 置換済み)を取ってその単語だけ足して apply → `rollout restart deploy/cloudflared`(リポジトリのファイルを丸ごと apply すると `REPLACE_ME_TUNNEL_ID` で上書きされる)。2026-12-01 から `ops/28` がデプロイ前に本番トンネルのゲートウェイ正規表現をリポジトリと比べ、違えば抜けた接頭辞とこの直すコマンドを知らせる(止めない、`TunnelPathDriftScriptTest`)。
+
+**本番適用済み(2026-12-01、イメージ `59476f71a` — ユーザー)**: サービスはその前のデプロイで起動していたが(1/1)専用 Redis なし · 辞書が空 · トンネル経路なしで、毎日の試験が「自動補完が応答しないので外して回る」だった。`redis-secret` → `redis-apply` → `ops/35 apply` · `egress-apply`(許可の流れはすべて ✅ — 適用済みの方針を掛け直すと遮断を判定するものがなく最後に ⚠️ · 終了 2、欠陥ではない)→ `prepare`(標本 1,551,811 · カテゴリー 20)→ `seed`(6,145 = catalog 5,644 · esci 501、実習と同じ)→ ゲートウェイ直接で `X-Suggest-Engine: trie` · `["laptop"]` → トンネル経路(6.)→ 外から `https://www.ysyproject.com/autocomplete-service/api/suggest?q=lap` 200 · trie · 画面の検索欄の提案(最大 8 件)。説明(`describe`)は入れなかった(ディスク 82% · WAL)。
 
 ### 15-4. 試験
 
@@ -416,7 +417,45 @@ ES が本番に載ったら §14-5 段階 5 の 50 · 50 で同じ表を本番�
 
 ### 15-6. 残り
 
-- 日本語の読み(よみがな) — 今は商品名が英語なので日本語の検索語が辞書にない。日本語の名前 · 別名ができたら §8 · §13-3 のとおり kuromoji の読みを二つのエンジンに同じ辞書で
+- ✅ 2026-12-02 §16(名前の別名 · 読み) — 日本語の読み(よみがな) — 今は商品名が英語なので日本語の検索語が辞書にない。日本語の名前 · 別名ができたら §8 · §13-3 のとおり kuromoji の読みを二つのエンジンに同じ辞書で
 - アラート — `autocomplete_generation_age_seconds` が 26 時間 · `autocomplete_build_total{result="failed"}` の増加(promtool の試験と一緒に)、SLO `autocomplete` の記録規則
 - §14-4 の ⑤ 品質(ゴールデン接頭辞集)· ⑥ 失敗シナリオ · 本番の二週間比較(§14-5 段階 5)
 - 提案を押して入った検索の `source=autocomplete` の表示(§8 の終わり) — 検索ビーコンにフィールド一つ
+
+## 16. 韓国語 · 日本語 — 名前の別名 · 日本語の読み (2026-12-02)
+
+**なぜ**: 辞書 · 商品名がすべて英語で、韓国語 · 日本語で打つと提案も検索結果も 0 だった。実習で辞書に手で(`manual`)語を入れてみると(2026-12-02)ハングル · カタカナ · 漢字 · 半角は前方一致でそのまま出て、**ひらがな(変換前)の入力は出なかった** — 読みがないため(§8)。
+
+**決めたこと(ユーザー、2026-12-02)**: 商品表に列二つ(`name_ko` · `name_ja`)· **検索 · 自動補完用の別名だけ**(応答 · 画面は英語名のまま)· 翻訳は手作業の語彙表で作る · 1,000 万件は作らない — 代表商品の情報を 200 万件にコピーするやり方で。
+
+**どうやって — 単語を訳す**: 生成器の名前は `ブランド 形容詞 名詞 モデル`(形容詞はカテゴリーごとに 8 · 名詞はサブカテゴリーごとに 3 〜 7、計 566 語)。単語表 `ops/tools/catalog-i18n.tsv`(英語 · 韓国語 · 日本語 · 日本語の読み)で訳すと、同じ単語の組み合わせの商品はすべて同じ別名になる — 「カテゴリーごとに代表商品を選んでコピー」と同じ効果を全商品に正確に。
+
+| | 韓国語 `name_ko` | 日本語 `name_ja` |
+|---|---|---|
+| 形 | `Arbel Co. 경량 러닝화 A123`(分かち書き) | `Arbel Co. 軽量ランニングシューズ A123`(形容詞と名詞をつなげる — 日本語の検索語は分かち書きしない) |
+| 長い名前の尾(Premium Edition … · 特徴の文) | 捨てる | 捨てる |
+| 読めない名前(シード CSV の実商品 `… #id`) | NULL — 英語でだけ探す | NULL |
+
+**変えたもの**
+
+- catalog V27(列三つ — `name_ko` · `name_ja` · `autocomplete_term.reading`、NULL 可の追加だけ · 別名ごとの `search_key` trigram 部分インデックス — 通常の `CREATE INDEX`: 最初の版の `CONCURRENTLY` は Flyway の別接続(idle in transaction)を待って起動が止まった、試験で発見)。名前検索は名前 · 別名のどれかに含まれれば一致(`SearchService.nameMatchesAnyLocale` — 三つの OR、それぞれのインデックスを BitmapOr)。検索ログの提案候補も別名で商品があるかを見る。
+- 自動補完: 辞書の行に読み(`reading`)。autocomplete-service の表は検索語 · 読み · **カタカナをひらがなにした形**の三つの接頭辞でその語を出す(`PrefixTable.keysOf` — カタカナだけの語は読みを書かなくてよい、漢字を含む語は単語表の読み)。ES エンジンも同じ三つを completion の入力に。
+- ツール: `ops/tools/catalog-i18n.py`(`names` · `terms` · `phrases` · `check`)、`ops/69 names`(生きている全商品を書き出して訳し、待機表 → id 幅ごとに変わったものだけ UPDATE · ANALYZE · キャッシュ削除)、`ops/69 seed` が韓国語 · 日本語の辞書も入れる(重みは英語と同じ標本数)。ESCI の**日本の Amazon の検索語**が日本語の別名に含まれていれば残る(以前はすべて捨てていた — `esci-data.py seed`)。
+- 試験: `SearchNameI18nTest`(コンテナ — 実際の SearchService · インデックス三つ · 提案候補)· `PrefixTableTest` +2 · `AutocompleteTermsTest` +1 · `CatalogI18nToolTest` 4 · `AutocompleteDataScriptTest` +2。
+
+**本番の順序(ユーザー)**
+
+1. イメージのデプロイ(`ops/28 local latest` — catalog V27 · autocomplete-service)。別名インデックスは空の部分インデックスなので商品表を一度なめて終わる(その間は商品の書き込みだけ待つ)。
+2. デプロイ前バックアップの後、客の少ない時間(バックアップ窓 02:45 〜 05:15 UTC の外): `df -h /` の余裕確認 → `ALLOW_PROD=1 ./ops/69-autocomplete-data.sh names` — 200 万なら書き出し · 別名ファイル数百 MB(終われば消す)、WAL 数 GB(説明の投入と同じ規模)。最後に `status` の `name_ko N / 生きている商品 M`。
+3. `ALLOW_PROD=1 ESCI=~/esci-data ./ops/69-autocomplete-data.sh seed` — 単語表が変わったので辞書ファイルを作り直す(ESCI がなければ古い辞書ファイル + 韓国語 · 日本語の単語だけ — 日本語の ESCI 検索語は抜ける)。10 分以内に世代。
+4. 確認: `…/catalog-service/api/search?search=러닝화` · `…?search=ランニングシューズ` に商品、`…/autocomplete-service/api/suggest?q=きゃ` · `?q=러닝` に提案。
+
+**実習(2026-12-02、商品 1,000 万)**: V27 33 秒。最初の `names`(50 万行ずつ · VACUUM なし)は 250 万行の後に DB ノードのディスク 92% — 表 · GIN が膨らみ(変えた行ごとに死んだ行 + 新しいインデックス項目)WAL アーカイブ(PITR)が 24G 溜まって kubelet が PostgreSQL Pod を追い出した(disk-pressure — 新しい Pod も起動できず、ノードのディスクを 96 → 160G に増やして復旧)。今の `names` は開始前の DB ボリュームの余裕 ≥ `NAMES_MIN_FREE_GB`(10)· 10 万行ごとに `VACUUM` · バッチの間で余裕 < `NAMES_STOP_FREE_GB`(6)**または** < `NAMES_STOP_FREE_PCT`(15%)なら止まる(再実行で変えた行は飛ばす、`AutocompleteDataScriptTest` +1 · 変異三つ)。🐛 二回目(10 万行 · VACUUM)は表は 12G のままだったが PITR アーカイブがさらに 55G 溜まり、160G ノードの余裕 12G(7%)で再び追い出された — 最初の版の停止線は GB(6)だけで、kubelet は比率で追い出す(ディスクが大きいほど GB の線が遅れる)。その実行のアーカイブ断片 10,285 個を消して(ユーザーの決定)復旧 — 実習の時点復旧は 12-01 17 時 UTC まで、新しいベースバックアップは次の `ops/29 ACTION=drill`(今の DB がその 15GiB 上限を超える)。本番は PITR が無効でアーカイブは溜まらないがディスクが 82% なので同じ版で。
+
+**限界**
+
+- 翻訳は人が検収していない(生成器の単語の組み合わせなので `焦げ付かないロボット掃除機` のようなぎこちない組み合わせも英語のまま訳す)。
+- 韓国語は分かち書きをそのまま合わせる — `노트북가방` は `노트북 가방` を見つけない(ES エンジンは見つける)。初声(`ㄴㅌㅂ`)はない。
+- 二文字の検索語(`가방` · `財布`)は trigram インデックスが絞れない — 英語の短い検索語と同じ経路(時間上限 · 検索バルクヘッドの中、`SearchService.shortNameTerm`)。韓国語 · 日本語は二文字の語が多くこの経路が増える — ES(nori · kuromoji)が根本。
+- 読みは単語表の語だけ — 検索ログから来た漢字の検索語は読みがなく変換後にだけ出る(カタカナは自分で変換する)。
+- ES の商品インデックスには別名がない — 名前検索のエンジンが ES のリクエスト(実習 50 · 50)は韓国語 · 日本語で見つけられない(本番は ES なし)。

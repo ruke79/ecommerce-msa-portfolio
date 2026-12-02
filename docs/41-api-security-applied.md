@@ -1,7 +1,5 @@
 # 41. API セキュリティ点検 — www-security デモをこのシステムに照らし合わせる
 
-**日本語** | [한국어](41-api-security-applied.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 一部古い。** クーポン · カートの身元は `User-Email` ではなく `User-Id` ヘッダ、注文金額はサーバーが決め（86010e1 — シナリオ 10 の末尾の「10 番はまだ開いている」は終わった）、サービス間 mTLS は適用されました（サービスごとの証明書 + 身元ヘッダの enforce、2026-10-26 — [docs/57 §16](57-remaining-priorities.md)）。`RedisSessionManager` は今は実際の Redis です（第 9 章の残りを参照）。
 
 `ruke79/www-security`（『API Security in Action』の章別デモ + 脆弱性ラボ 17 種）の

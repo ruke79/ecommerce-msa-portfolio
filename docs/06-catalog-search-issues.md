@@ -1,7 +1,5 @@
 # catalog-service（商品登録/検索 · Elasticsearch）問題点分析
 
-**日本語** | [한국어](06-catalog-search-issues.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 過去の記録。** ES 検索 · リアルタイム索引 · `ddl-auto` はその後修正しました（[07](07-catalog-search-improvements.md) · [13](13-secrets-dbha-es-search.md) · [16](16-saga-e2e-and-observability-verification.md) · [20](20-schema-ownership.md)）。
 
 > 作成日: 2026-07-24

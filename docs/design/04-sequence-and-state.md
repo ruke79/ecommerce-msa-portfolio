@@ -1,7 +1,5 @@
 # 設計 04. シーケンス図 · 状態図
 
-**日本語** | [한국어](04-sequence-and-state.ko.md)
-
 > 作成日: 2026-11-29 · 状態: ✅ · 根拠: `OrderService` · `OrderDataService` · `OrderSaga` · `OrderStatusChanger` · `OrderDeliveryStatusService` · pay `PaymentService` · catalog `StockReservation` · delivery `DeliveryStatus` · `Delivery.overallStatus` · coupon `CouponService` · chat `SupportThread` · gateway `JwtAuthorizationGatewayFilterFactory` — コードから読み取った
 >
 > 関連: [01 ユースケース](01-use-cases.md) · [02 クラス図](02-class-diagrams.md) · [03 業務プロセス](03-business-processes.md) · [76 注文状態の読み取りモデル](../76-order-status-read-model.md) · [59 決済前の在庫引当](../59-stock-reservation.md)

@@ -15,7 +15,11 @@ public interface CatalogTermsClient {
     @GetMapping("/api/internal/autocomplete/terms")
     Snapshot terms();
 
-    record Term(String term, String locale, int weight, String source) {
+    /** {@code reading} 은 일본어 읽기(catalog V27 — 옛 catalog 는 보내지 않아 null). [JA] {@code reading} は日本語の読み(catalog V27 — 古い catalog は送らないので null)。 */
+    record Term(String term, String locale, int weight, String source, String reading) {
+        public Term(String term, String locale, int weight, String source) {
+            this(term, locale, weight, source, null);
+        }
     }
 
     record Snapshot(String version, List<Term> terms) {

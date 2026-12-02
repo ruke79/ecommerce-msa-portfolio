@@ -1,7 +1,5 @@
 # 46. 多重ログイン判定 — 名前が Redis だった HashMap
 
-**日本語** | [한국어](46-multiple-login-detection.ko.md)
-
 自分一人で使っているアカウントでログインしたところ、こんな案内が表示された:
 
 > User attempted to log in multiply, logging out from previous logged in state

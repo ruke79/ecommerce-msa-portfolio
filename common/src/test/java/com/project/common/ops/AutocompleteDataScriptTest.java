@@ -62,9 +62,26 @@ class AutocompleteDataScriptTest {
                 "    *'create secret generic'*) f=$(echo \"$*\" | sed -n 's/.*--from-file=password=\\([^ ]*\\).*/\\1/p'); "
                         + "printf 'data:\\n  password: %s\\n' \"$(base64 -w0 < \"$f\")\" ;;",
                 "    *'get ns'*) exit 0 ;;",
+                // catalog V27 열 점검 — COLS=0 이면 열이 없는 옛 DB
+                // [JA] catalog V27 の列点検 — COLS=0 なら列のない古い DB
+                "    *\"column_name = 'reading'\"*) echo ${COLS:-1} ;;",
+                "    *\"IN ('name_ko', 'name_ja')\"*) [ \"${COLS:-1}\" = 0 ] && echo 0 || echo 2 ;;",
+                // names — 내보내기 · 카테고리 · id 범위
+                // [JA] names — エクスポート · カテゴリ · id 範囲
+                "    *'copy (SELECT product_id, category_id, name'*) printf '10\\t1\\tArbel Co. Lightweight Running Shoes A123\\tArbel Co.\\n"
+                        + "11\\t1\\tReal Seed Product #11\\tAcme\\n' ;;",
+                "    *\"category_id || '|'\"*) echo '1|fashion' ;;",
+                "    *'min(product_id)'*|*'max(product_id)'*) echo 10 ;;",
+                // DB 볼륨 여유 'GB %' — FREE 가 둘이면 첫 번째는 시작 점검, 두 번째부터 묶음 점검(값은 'GB:%')
+                // [JA] DB ボリュームの空き『GB %』— FREE が二つなら一つ目は開始時の点検、二つ目からはバッチごとの点検（値は 'GB:%'）
+                "    *'df -Pk'*) n=$(cat '" + "%FREECALLS%" + "' 2>/dev/null || echo 0); echo $((n+1)) > '" + "%FREECALLS%" + "'; "
+                        + "set -- ${FREE:-50:40}; v=$1; [ \"$n\" -ge 1 ] && [ -n \"$2\" ] && v=$2; echo \"$v\" | tr ':' ' ' ;;",
+                "    *'SHOW archive_mode'*) echo ${ARCHIVE:-off} ;;",
+                "    *'WITH u AS (UPDATE'*) echo 1 ;;",
                 "    *count*) echo 0 ;;",
                 "esac",
                 "exit 0") + "\n", StandardCharsets.UTF_8);
+        Files.writeString(bin.resolve("kubectl"), Files.readString(bin.resolve("kubectl")).replace("%FREECALLS%", tmp.resolve("free.calls").toString()));
         Files.setPosixFilePermissions(bin.resolve("kubectl"), PosixFilePermissions.fromString("rwxr-xr-x"));
     }
 
@@ -96,10 +113,70 @@ class AutocompleteDataScriptTest {
         Run r = run("seed", Map.of("NODES", "node/server-node node/data-node"));
         assertThat(r.code()).as(r.out()).isZero();
         String sent = Files.readString(stdin);
-        assertThat(sent).startsWith("BEGIN;").contains("COPY s FROM STDIN;\nlaptop\ten\t2940\tesci\ntent\ten\t12\tcatalog\n\\.\n")
+        assertThat(sent).startsWith("BEGIN;").contains("COPY s (term, locale, weight, source) FROM STDIN;\nlaptop\ten\t2940\tesci\ntent\ten\t12\tcatalog\n\\.\n")
+                // 한국어 · 일본어(이름 별칭과 같은 낱말 — 일본어는 읽기, 가타카나만이면 \N: 서비스가 바꾼다), docs/105 §16
+                // [JA] 韓国語 · 日本語(名前の別名と同じ語 — 日本語は読み、カタカナだけなら \N: サービスが変換する)、docs/105 §16
+                .contains("COPY s (term, locale, weight, source, reading) FROM STDIN;\n")
+                .contains("\n러닝화\tko\t1\tcatalog\t\\N\n")
+                .contains("\n軽量ランニングシューズ\tja\t1\tcatalog\tけいりょうらんにんぐしゅーず\n")
+                .contains("\nランニングシューズ\tja\t1\tcatalog\t\\N\n")
+                .contains("reading = EXCLUDED.reading")
                 .contains("WHERE t.source IN ('catalog', 'esci')")
                 .contains("WHERE product.autocomplete_term.source <> 'manual'")
                 .endsWith("COMMIT;\n");
+    }
+
+    @Test
+    @DisplayName("🔴 catalog V27 전(reading · name_ko 열 없음)이면 seed · names 는 DB 에 아무것도 보내지 않는다")
+    void refusesBeforeV27() throws Exception {
+        Path work = Files.createDirectories(tmp.resolve("work"));
+        Files.writeString(work.resolve("seed.tsv"), "tent\ten\t12\tcatalog\n");
+        Run seed = run("seed", Map.of("NODES", "node/server-node", "COLS", "0"));
+        assertThat(seed.code()).as(seed.out()).isNotZero();
+        assertThat(seed.out()).contains("V27");
+        Run names = run("names", Map.of("NODES", "node/server-node", "COLS", "0", "FORCE", "1"));
+        assertThat(names.code()).as(names.out()).isNotZero();
+        assertThat(names.out()).contains("V27");
+        assertThat(Files.readString(stdin)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("🔴 names — 모든 살아 있는 상품을 낱말 표로 옮겨 대기 표에 COPY → id 폭마다 바뀐 것만 UPDATE · 읽지 못한 이름은 빼고 · 임시 파일은 지운다")
+    void namesTranslatesEveryProductInBatches() throws Exception {
+        Run r = run("names", Map.of("NODES", "node/server-node", "FORCE", "1"));
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(Files.readString(stdin)).isEqualTo("COPY product.name_i18n_stage FROM STDIN;\n"
+                + "10\tArbel Co. 경량 러닝화 A123\tArbel Co. 軽量ランニングシューズ A123\n\\.\n");
+        String log = Files.readString(calls);
+        assertThat(log).as("묶음마다 VACUUM — 죽은 줄 자리를 다음 묶음이 다시 쓴다(2026-12-02 실습 디스크 92%)").contains("VACUUM product.product");
+        // 내보내기(\\copy)는 가짜 kubectl 의 echo 가 \\c 를 끊어 기록에 온전히 남지 않는다 — 위 COPY 내용이 그 결과다
+        // [JA] エクスポート(\\copy)は偽の kubectl の echo が \\c で切るため記録に完全には残らない — 上の COPY 内容がその結果だ
+        assertThat(log).contains("SET name_ko = s.name_ko, name_ja = s.name_ja")
+                .contains("IS DISTINCT FROM s.name_ko OR p.name_ja IS DISTINCT FROM s.name_ja")
+                .contains("DROP TABLE product.name_i18n_stage");
+        assertThat(tmp.resolve("work/products-all.tsv")).doesNotExist();
+        assertThat(tmp.resolve("work/names.tsv")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("🔴 names — DB 볼륨 여유가 모자라면 시작하지 않고(DB 에 아무것도 보내지 않음), 묶음 사이에 모자라면 멈춘다(다시 돌리면 이어서) — 2026-12-02 실습 PostgreSQL 축출")
+    void namesGuardsDiskSpace() throws Exception {
+        Run low = run("names", Map.of("NODES", "node/server-node", "FORCE", "0", "FREE", "8:40", "NAMES_MIN_FREE_GB", "10"));
+        assertThat(low.code()).as(low.out()).isNotZero();
+        assertThat(low.out()).contains("DB ボリュームの空き 8G(40%) < 10G");
+        // 🐛 2026-12-02 두 번째 축출 — GB 는 넉넉해도 비율이 낮으면(큰 디스크) 시작하지 않는다
+        // [JA] 🐛 2026-12-02 二度目の退去 — GB に余裕があっても割合が低ければ（大きいディスク）開始しない
+        Run lowPct = run("names", Map.of("NODES", "node/server-node", "FORCE", "0", "FREE", "30:9"));
+        assertThat(lowPct.code()).as(lowPct.out()).isNotZero();
+        assertThat(lowPct.out()).contains("DB ボリュームの空き 30G(9%)");
+        assertThat(Files.readString(stdin)).isEmpty();
+        assertThat(Files.readString(calls)).doesNotContain("UPDATE");
+
+        Files.deleteIfExists(tmp.resolve("free.calls"));
+        Run mid = run("names", Map.of("NODES", "node/server-node", "FREE", "50:40 12:7"));
+        assertThat(mid.code()).as(mid.out()).isNotZero();
+        assertThat(mid.out()).contains("DB ボリュームの空き 12G(7%) < 6G · 15% — 止まる(id 10 から残り)");
+        assertThat(Files.readString(calls)).doesNotContain("WITH u AS (UPDATE");
     }
 
     @Test
@@ -107,7 +184,7 @@ class AutocompleteDataScriptTest {
     void redisSecretNeverPrintsThePassword() throws Exception {
         Run r = run("redis-secret", Map.of("NODES", "node/server-node"));
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("길이 40");
+        assertThat(r.out()).contains("長さ 40");
         Matcher m = Pattern.compile("password: (\\S+)").matcher(Files.readString(stdin));
         assertThat(m.find()).isTrue();
         String first = m.group(1);

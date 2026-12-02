@@ -124,10 +124,10 @@ class CatalogGeneratorShapeTest {
 
         Run none = gen("n", "--skew", "0.5", "--skew-category", "nope");
         assertThat(none.code()).isNotZero();
-        assertThat(none.out()).contains("--skew-category 'nope' 가 없다");
+        assertThat(none.out()).contains("--skew-category 'nope' がない");
         Run over = gen("o", "--skew", "1.5");
         assertThat(over.code()).isNotZero();
-        assertThat(over.out()).contains("--skew 는 0 ~ 1");
+        assertThat(over.out()).contains("--skew は 0 ~ 1");
     }
 
     @Test

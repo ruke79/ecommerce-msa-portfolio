@@ -1,7 +1,5 @@
 # 29. トランザクションメール — 送信パイプラインを notification-service に集約する
 
-**日本語** | [한국어](29-transactional-email.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 一部古い。** user-service の Outbox は現在動作しています(`UserOutboxScheduler`)。ただしメールの発行はまだ Outbox を経由しません — §5.1 の窓はそのままです。バウンス処理(§5.2) · 受信拒否の画面(§5.4)もまだありません。`RedisSessionManager` は今は本当に Redis で、`users.email_verified` は読まれるカラムになりました(§7-2 · §7-3 の 🕰️)。
 
 分散メールサービス(別リポジトリ、System Design Interview Ch.23 の実装)の**送信側の半分**を

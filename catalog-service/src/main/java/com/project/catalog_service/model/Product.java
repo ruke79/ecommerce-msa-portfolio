@@ -65,6 +65,18 @@ public class Product extends BaseEntity {
 
     private String name;
 
+    /**
+     * 이름의 한국어 · 일본어 별칭(catalog V27, docs/105 §16) — 이름 검색({@code SearchService.nameMatchesAnyLocale}) · 자동완성 사전만 쓴다.
+     * 응답에는 내지 않는다(화면은 지금처럼 {@link #name}). 채우기는 ops/69 names. [JA] 名前の韓国語 · 日本語の別名 — 検索だけが使い、応答には出さない。
+     */
+    @JsonIgnore
+    @Column(name = "name_ko")
+    private String nameKo;
+
+    @JsonIgnore
+    @Column(name = "name_ja")
+    private String nameJa;
+
     @Column(length = 1000)
     private String description;
 

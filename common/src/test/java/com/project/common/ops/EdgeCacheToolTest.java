@@ -213,9 +213,9 @@ class EdgeCacheToolTest {
 
         Run model = run(tmp, "python3", repoRoot().resolve("ops/tools/edge-cache-model.py").toString(),
                 "--measured", "edge-cache-summary.json", "--pops", "1", "--zipf", "1.0");
-        assertThat(model.out()).contains("잰 값(데이터센터 한 곳) vs 모델(P=1)", "product_tail", "판정:");
+        assertThat(model.out()).contains("実測値(データセンター 1 か所) vs モデル(P=1)", "product_tail", "判定:");
         assertThat(model.out()).as("요약의 우주(카테고리 2 · 인기 3 · 꼬리 100)로 5,000 을 계산한다")
-                .contains("카테고리 2 · 인기 상품 3 · 긴 꼬리 100 ");
+                .contains("カテゴリ 2 · 人気商品 3 · ロングテール 100 ");
     }
 
     @Test

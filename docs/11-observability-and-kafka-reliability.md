@@ -1,7 +1,5 @@
 # 可観測性スタック · 分散トレーシング · Kafka DLQ の適用
 
-**日本語** | [한국어](11-observability-and-kafka-reliability.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 2026-07-27 の記録。ここに書かれた「残り」はすべて完了し、トレーシングは Zipkin から OpenTelemetry + Jaeger に変わりました。** 本文（§1 〜 §4）は当時の文章のまま残し、節ごとに 🕰️ で今を書きました。今の構成は [docs/63](63-opentelemetry.md)（トレース）· [docs/51](51-logging.md)（ログ）· [docs/12](12-dlq-rollout-idempotency-alerts.md)（DLQ · 冪等 · 警報）· [docs/22](22-alerting-and-backup-automation.md)（警報の配送）· [docs/91](91-slo-and-capacity.md)（SLO · コンシューマー遅延）を見てください。
 
 | 2026-07 のこの文書 | 今（2026-11-14） | どこ |

@@ -1,7 +1,5 @@
 # Saga E2E · 可観測性スタックの実地検証
 
-**日本語** | [한국어](16-saga-e2e-and-observability-verification.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 2026-07-27 の記録。** アラートの受信チャネル（Discord、B-96）· チャットの保存 · バッチのメタスキーマはその後解決されました — §6 の表は当時の文章で、今はその表の下の 🕰️ を見てください。トレーシングは Zipkin から OpenTelemetry + Jaeger に変わりました（[docs/63](63-opentelemetry.md)）。
 
 > 作成日: 2026-07-27

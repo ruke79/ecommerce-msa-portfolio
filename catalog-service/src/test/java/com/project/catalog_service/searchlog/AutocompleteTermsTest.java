@@ -57,4 +57,28 @@ class AutocompleteTermsTest {
         String c = terms(List.of(new AutocompleteTerms.Term("tent", "en", 2, "catalog")), List.of()).snapshot().version();
         assertThat(a).isEqualTo(b).isNotEqualTo(c).hasSize(24);
     }
+
+    @Test
+    @DisplayName("🔴 일본어 읽기(V27)를 정규화해 넘기고, 읽기만 바뀌어도 지문이 바뀐다 · 읽기가 없으면 예전과 같은 지문(배포만으로 세대를 다시 만들지 않는다)")
+    void readingIsPassedAndFingerprinted() {
+        AutocompleteTerms.Snapshot s = terms(List.of(new AutocompleteTerms.Term("掃除機", "ja", 5, "catalog", " ソウジキ ")), List.of()).snapshot();
+        assertThat(s.terms()).extracting(AutocompleteTerms.Term::term, AutocompleteTerms.Term::reading)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("掃除機", "ソウジキ".toLowerCase()));
+
+        String none = terms(List.of(new AutocompleteTerms.Term("tent", "en", 1, "catalog")), List.of()).snapshot().version();
+        String nullReading = terms(List.of(new AutocompleteTerms.Term("tent", "en", 1, "catalog", null)), List.of()).snapshot().version();
+        String r1 = terms(List.of(new AutocompleteTerms.Term("掃除機", "ja", 5, "catalog", "そうじき")), List.of()).snapshot().version();
+        String r2 = terms(List.of(new AutocompleteTerms.Term("掃除機", "ja", 5, "catalog", "そうじ")), List.of()).snapshot().version();
+        // 읽기 없는 줄의 지문 = V27 전 공식(검색어 TAB 무게 줄바꿈의 SHA-256 앞 12바이트)
+        // [JA] 読みのない行の指紋 = V27 以前の式(検索語 TAB 重み 改行の SHA-256 先頭 12 バイト)
+        String before;
+        try {
+            before = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest("tent\t1\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)), 0, 12);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        assertThat(none).isEqualTo(nullReading).isEqualTo(before);
+        assertThat(r1).isNotEqualTo(r2);
+    }
 }

@@ -153,7 +153,7 @@ class EgressPolicyScriptTest {
         Run r = run("egress-apply", "", ENFORCED, IN_CLUSTER);
 
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("✅ egress 1 · 2단계 적용");
+        assertThat(r.out()).contains("✅ egress 1 · 2 段階適用");
         String rendered = Files.readString(state.resolve("rendered.yaml"));
         assertThat(rendered).contains("cidr: 10.0.0.5/32", "cidr: 10.0.0.6/32").doesNotContain("__NODE_IP__");
         for (String policy : List.of("egress-smtp", "egress-mongo-atlas", "egress-metrics-agent", "egress-cloudflared",
@@ -169,7 +169,7 @@ class EgressPolicyScriptTest {
         Run r = run("egress-apply", "", ENFORCED + " internal:dns:kafka.kafka.svc.cluster.local", IN_CLUSTER);
 
         assertThat(r.code()).as(r.out()).isEqualTo(1);
-        assertThat(r.out()).contains("막혔다 — 되돌린다");
+        assertThat(r.out()).contains("ふさがれた — 戻す");
         assertThat(Files.readString(state.resolve("deleted"))).contains("egress-cluster-only", "egress-public-no-private",
                 "egress-smtp", "egress-mongo-atlas", "egress-metrics-agent", "egress-cloudflared", "egress-backup-postgres");
     }
@@ -180,7 +180,7 @@ class EgressPolicyScriptTest {
         Run r = run("egress-apply", "", ENFORCED, "ep-REPLACE.example.neon.tech");
 
         assertThat(r.code()).isEqualTo(1);
-        assertThat(r.out()).contains("클러스터 밖이다", "적용하지 않는다");
+        assertThat(r.out()).contains("クラスター外だ", "適用しない");
         assertThat(state.resolve("rendered.yaml")).doesNotExist();
     }
 
@@ -193,11 +193,11 @@ class EgressPolicyScriptTest {
     void precheckExplainsWhyItCouldNotRead() throws Exception {
         Run unreachable = run("egress-apply", "", ENFORCED, IN_CLUSTER, "unreachable");
         assertThat(unreachable.code()).isEqualTo(1);
-        assertThat(unreachable.out()).contains("kubectl 이 클러스터에 닿지 못한다", "registry-vm-local", "connection to the server");
+        assertThat(unreachable.out()).contains("kubectl がクラスターに届かない", "registry-vm-local", "connection to the server");
 
         Run missing = run("egress-apply", "", ENFORCED, IN_CLUSTER, "no-configmap");
         assertThat(missing.code()).isEqualTo(1);
-        assertThat(missing.out()).contains("ConfigMap ecommerce-config 가 없다").doesNotContain("닿지 못한다");
+        assertThat(missing.out()).contains("ConfigMap ecommerce-config がない").doesNotContain("クラスターに届かない");
         assertThat(state.resolve("rendered.yaml")).doesNotExist();
     }
 
@@ -207,7 +207,7 @@ class EgressPolicyScriptTest {
         Run r = run("egress-apply", "", "", IN_CLUSTER);
 
         assertThat(r.code()).isEqualTo(2);
-        assertThat(r.out()).contains("집행하지 않거나");
+        assertThat(r.out()).contains("執行しないか");
         assertThat(state.resolve("deleted")).doesNotExist();
     }
 
@@ -217,7 +217,7 @@ class EgressPolicyScriptTest {
         Run r = run("egress-apply", "", ENFORCED.replace("internal:1.1.1.1:443 ", ""), IN_CLUSTER);
 
         assertThat(r.code()).as(r.out()).isEqualTo(2);
-        assertThat(r.out()).contains("⚠️  1.1.1.1:443 — 열려 있다");
+        assertThat(r.out()).contains("⚠️  1.1.1.1:443 — 開いている");
     }
 
     @Test
@@ -228,7 +228,7 @@ class EgressPolicyScriptTest {
         Run r = run("egress-apply", closedBefore, ENFORCED + " public:1.1.1.1:443 public:api.stripe.com:443", IN_CLUSTER);
 
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("정책 전에도 그랬다");
+        assertThat(r.out()).contains("ポリシー前からそうだった");
     }
 
     @Test
@@ -237,7 +237,7 @@ class EgressPolicyScriptTest {
         Run r = run("egress-apply", "", ENFORCED.replace("public:1.1.1.1:80 ", ""), IN_CLUSTER);
 
         assertThat(r.code()).as(r.out()).isEqualTo(2);
-        assertThat(r.out()).contains("▶ public 그룹 — 막혀야 할 흐름", "⚠️  1.1.1.1:80 — 열려 있다");
+        assertThat(r.out()).contains("▶ public グループ — ふさがれるべき流れ", "⚠️  1.1.1.1:80 — 開いている");
     }
 
     @Test
@@ -245,15 +245,15 @@ class EgressPolicyScriptTest {
     void stage2PrecheckRefusesPortsOutsideThePolicy() throws Exception {
         Run mail = run("egress-apply", "", ENFORCED, IN_CLUSTER, "", Map.of("NETPOL_MAIL_PORT", "2525"));
         assertThat(mail.code()).isEqualTo(1);
-        assertThat(mail.out()).contains("메일 포트(Secret MAIL_PORT)가 465 · 587 이 아니다").doesNotContain("2525");
+        assertThat(mail.out()).contains("メールポート(Secret MAIL_PORT)が 465 · 587 ではない").doesNotContain("2525");
 
         Run git = run("egress-apply", "", ENFORCED, IN_CLUSTER, "", Map.of("NETPOL_GIT_URI", "git@github.com:org/config.git"));
         assertThat(git.code()).isEqualTo(1);
-        assertThat(git.out()).contains("ssh/git 프로토콜").doesNotContain("org/config");
+        assertThat(git.out()).contains("ssh/git プロトコル").doesNotContain("org/config");
 
         Run backup = run("egress-apply", "", ENFORCED, IN_CLUSTER, "", Map.of("NETPOL_BACKUP_PGHOST", "db.example.neon.tech"));
         assertThat(backup.code()).isEqualTo(1);
-        assertThat(backup.out()).contains("백업 PGHOST");
+        assertThat(backup.out()).contains("バックアップ PGHOST");
         assertThat(state.resolve("rendered.yaml")).doesNotExist();
 
         Run ok = run("egress-apply", "", ENFORCED, IN_CLUSTER, "", Map.of("NETPOL_MAIL_PORT", "587",
@@ -266,12 +266,12 @@ class EgressPolicyScriptTest {
     void localhostMailIsNotUsed() throws Exception {
         Run demo = run("egress-apply", "", ENFORCED, IN_CLUSTER, "", Map.of("NETPOL_MAIL_HOST", "localhost", "NETPOL_MAIL_PORT", "25"));
         assertThat(demo.code()).as(demo.out()).isZero();
-        assertThat(demo.out()).contains("메일 포트 — 465 · 587 이거나 쓰지 않는다");
+        assertThat(demo.out()).contains("メールポート — 465 · 587 か使っていない");
 
         Files.deleteIfExists(state.resolve("applied"));
         Run real = run("egress-apply", "", ENFORCED, IN_CLUSTER, "", Map.of("NETPOL_MAIL_HOST", "smtp.example.com", "NETPOL_MAIL_PORT", "25"));
         assertThat(real.code()).isEqualTo(1);
-        assertThat(real.out()).contains("메일 포트(Secret MAIL_PORT)가 465 · 587 이 아니다").doesNotContain("smtp.example.com");
+        assertThat(real.out()).contains("メールポート(Secret MAIL_PORT)が 465 · 587 ではない").doesNotContain("smtp.example.com");
     }
 
     @Test

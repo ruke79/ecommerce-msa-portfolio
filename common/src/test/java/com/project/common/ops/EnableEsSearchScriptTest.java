@@ -126,7 +126,7 @@ class EnableEsSearchScriptTest {
         Files.deleteIfExists(tmp.resolve("curl.log"));
         Run noToken = run(Map.of("GATEWAY", "https://shop.lab"));
         assertThat(noToken.code()).as(noToken.out()).isEqualTo(2);
-        assertThat(noToken.out()).contains("ADMIN_TOKEN", "관리자");
+        assertThat(noToken.out()).contains("ADMIN_TOKEN", "管理者");
         assertThat(curlLog()).isEmpty();
     }
 
@@ -192,8 +192,8 @@ class EnableEsSearchScriptTest {
         slow.put("TIMEOUT", "12");
         Run r = run(slow);
         assertThat(r.code()).as(r.out()).isEqualTo(1);
-        assertThat(r.out()).contains("색인은 **돌고 있다**", "TIMEOUT", "409")
-                .doesNotContain("배치 잡이 죽었습니다");
+        assertThat(r.out()).contains("インデックス作成は **回っている**", "TIMEOUT", "409")
+                .doesNotContain("バッチジョブが死にました");
         assertThat(curlLog()).as("기다리는 동안 진행(문서 수)을 묻는다").contains("_cat/indices/products-*-products");
 
         Files.deleteIfExists(tmp.resolve("curl.log"));
@@ -203,8 +203,8 @@ class EnableEsSearchScriptTest {
         dead.put("TIMEOUT", "12");
         Run d = run(dead);
         assertThat(d.code()).as(d.out()).isEqualTo(1);
-        assertThat(d.out()).contains("배치 잡이 죽었습니다", "logs deploy/catalog-service")
-                .doesNotContain("돌고 있다");
+        assertThat(d.out()).contains("バッチジョブが死にました", "logs deploy/catalog-service")
+                .doesNotContain("回っている");
     }
 
     @Test

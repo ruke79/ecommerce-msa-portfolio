@@ -55,8 +55,7 @@ class OrderSagaRestockTest {
         orderProductRepository = mock(OrderProductRepository.class);
         outbox = mock(com.project.order_service.outbox.PaymentOutboxHelper.class);
         couponPublisher = mock(CouponRollbackKafkaPublisher.class);
-        saga = new OrderSaga(orderRepository, orderProductRepository, outbox, couponPublisher, mock(CartRollbackKafkaPublisher.class),
-                mock(com.project.order_service.service.OrderCacheEvictor.class));
+        saga = new OrderSaga(orderRepository, orderProductRepository, outbox, couponPublisher, mock(CartRollbackKafkaPublisher.class));
 
         // 발송 전 전액 환불 뒤의 모습: 전 수량이 환불됐고 "돌아온 것" 으로 세어져 있다.
         // [JA] 発送前の全額返金後の姿: 全数量が返金され「戻ったもの」として数えられている。

@@ -1,6 +1,6 @@
 # 98. 注文 · 配送 · 返品の処理の流れ — 画面ガイド
 
-**日本語** | [한국어](98-order-delivery-return-screens.ko.md) · ページ版: [日本語](98-order-delivery-return-screens.html) · [한국어](98-order-delivery-return-screens.ko.html)
+ページ版: [日本語](98-order-delivery-return-screens.html)
 
 > 📝 **状態(2026-11-21)** — 実習クラスタ(`https://shop.lab`、イメージ `fe8c80336435`)で 10:51 〜 11:08 に実際に操作した画面 27 枚を流れの順にまとめました。画面の文言は日本語(JA)版です。説明はその時点のリポジトリ(`fe8c8033`)の動作に基づきます。関連: [25 配送サービス設計](25-delivery-service-design.md) · [49 決済手段の拡張](49-payment-providers.md) · [59 決済前の在庫予約](59-stock-reservation.md) · [76 注文ステータスイベント](76-order-status-read-model.md)。
 

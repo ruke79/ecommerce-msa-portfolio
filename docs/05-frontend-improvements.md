@@ -1,7 +1,5 @@
 # フロントエンド改善内容（What Changed）
 
-**日本語** | [한국어](05-frontend-improvements.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 過去の記録。** ロードマップとして残した FE-6 · FE-9 もその後修正しました（24d06b4）。フロントのテストは [docs/28](28-frontend-test-suite.md) から — 現在 930 件。
 
 > 対象: `frontend/` · 関連: [問題点分析](04-frontend-issues.md)

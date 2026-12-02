@@ -1,7 +1,5 @@
 # 40. フロントエンドの欠陥リスト — 優先度順
 
-**日本語** | [한국어](40-frontend-bug-list.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 過去の記録。** P0〜P2 はすべて修正しました（進捗表）。当時残っていた chat ルートのヘッダーの順序（§バックエンドに引き渡すもの）も直りました — 今は `JwtAuthorization` が `RemoveRequestHeader=Cookie` の前で、`RateLimiterPlacementTest` がその順序を守ります。
 
 2026-09-14、`frontend/src` 全体（約 18,000 行）を洗い出した結果である。デプロイされたサイトが初めて

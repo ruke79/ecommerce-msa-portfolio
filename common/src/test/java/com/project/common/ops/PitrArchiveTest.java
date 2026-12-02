@@ -118,7 +118,7 @@ class PitrArchiveTest {
         Run r = run("setup", Map.of("MOUNT_VOL", "", "CLAIM", ""));
 
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("PVC 가 마운트되어 있지 않습니다");
+        assertThat(r.out()).contains("PVC がマウントされていません");
         assertThat(kubectlCalls()).noneMatch(l -> l.contains("ALTER SYSTEM") || l.contains("rollout restart"));
     }
 
@@ -130,7 +130,7 @@ class PitrArchiveTest {
         Run r = run("setup", Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-wal-archive", "PG_UP", "0"));
 
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("PostgreSQL 이 답하지 않습니다");
+        assertThat(r.out()).contains("PostgreSQL が応答しません");
         assertThat(kubectlCalls()).noneMatch(l -> l.contains("ALTER SYSTEM") || l.contains("rollout restart"));
     }
 
@@ -237,7 +237,7 @@ class PitrArchiveTest {
         // [JA] アーカイブ PVC がテイント付きのデータノードにあると、整理 CronJob · 復旧 Pod が許容しない限り Pending
         String prune = infra.substring(infra.indexOf("name: wal-archive-prune"));
         assertThat(prune.substring(0, prune.indexOf("\n---"))).contains("- { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }");
-        assertThat(script).contains("  tolerations:   # 아카이브 PVC 가 있는 노드").contains("    - { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }");
+        assertThat(script).contains("  tolerations:   # アーカイブ PVC のあるノード").contains("    - { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }");
         assertThat(script).contains("restore_command = 'gunzip -c $ARCHIVE_DIR/%f.gz > %p'");
         // 복구 파드는 아카이브 PVC 를 같은 경로에 붙이고 거기서 base backup 을 푼다
         // [JA] 復旧 Pod はアーカイブ PVC を同じパスにマウントし、そこで base backup を展開する

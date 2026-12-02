@@ -133,7 +133,7 @@ class CpuProfileScriptTest {
             Files.deleteIfExists(tmp.resolve("calls"));
             Run r = run(Map.of("FAKE_URL", url, "WHEN", "now"));
             assertThat(r.code()).as(r.out()).isNotZero();
-            assertThat(r.out()).contains(url.isEmpty() ? "APP_PUBLIC_URL 이 비어 있다" : "운영 클러스터다");
+            assertThat(r.out()).contains(url.isEmpty() ? "APP_PUBLIC_URL が空だ" : "本番クラスタだ");
             assertThat(calls()).doesNotContain(" cp ").doesNotContain(" exec ");
         }
     }
@@ -163,18 +163,18 @@ class CpuProfileScriptTest {
         String table = Files.readString(tmp.resolve("out/catalog-service.txt"));
         // 묶음: 잎에서 가장 가까운 아는 묶음 — 암호 잎은 TLS, String.charAt 은 부른 Jackson, 자바 클래스 이름의 Markup 은 GC 가 아니다
         // [JA] まとまり: リーフに最も近い既知のまとまり — 暗号のリーフは TLS、String.charAt は呼び出し元の Jackson、Java クラス名の Markup は GC ではない
-        assertThat(table).startsWith("표본 100")
-                .containsPattern("50 +50\\.00%  TLS · 암호")
+        assertThat(table).startsWith("標本 100")
+                .containsPattern("50 +50\\.00%  TLS · 暗号")
                 .containsPattern("30 +30\\.00%  JSON")
-                .containsPattern("10 +10\\.00%  앱")
+                .containsPattern("10 +10\\.00%  アプリ")
                 .containsPattern("7 +7\\.00%  GC")
                 .containsPattern("3 +3\\.00%  JIT")
                 .contains("com.sun.crypto.provider.GaloisCounterMode.doFinal")
                 .containsPattern("90 +90\\.00%  java.lang.Thread.run");
         assertThat(Files.readString(tmp.resolve("out/meta.txt")))
-                .contains("load_start=gateway-server 950/초")
+                .contains("load_start=gateway-server 950/秒")
                 .contains("catalog-service pod=catalog-service-pod-1 node=agent1 restarts_before=0 restarts_after=0");
-        assertThat(r.out()).contains("✓ catalog-service: 표본 100").contains("✓ gateway-server: 표본 100");
+        assertThat(r.out()).contains("✓ catalog-service: 標本 100").contains("✓ gateway-server: 標本 100");
     }
 
     @Test
@@ -185,7 +185,7 @@ class CpuProfileScriptTest {
         Files.writeString(tmp.resolve("out/gateway-server.txt"), "옛 결과");
         Run r = run(Map.of("WHEN", "now", "FAKE_MISSING", "gateway-server"));
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("✗ gateway-server: 파드 안에 결과가 없다").contains("✓ catalog-service");
+        assertThat(r.out()).contains("✗ gateway-server: Pod の中に結果がない").contains("✓ catalog-service");
         assertThat(tmp.resolve("out/gateway-server.txt")).doesNotExist();
     }
 
@@ -195,11 +195,11 @@ class CpuProfileScriptTest {
         assumeTrue(posix());
         Run r = run(Map.of("WHEN", "rps:gateway-server:900", "FAKE_RPS", "100", "POLL", "1", "WAIT_MAX", "2"));
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("조건에 닿지 않았다(gateway-server 마지막 100/초)");
+        assertThat(r.out()).contains("条件に届かなかった(gateway-server 最後 100/秒)");
         assertThat(calls()).doesNotContain("nohup");
 
         Run noProm = run(Map.of("PROM", ""));
         assertThat(noProm.code()).isNotZero();
-        assertThat(noProm.out()).contains("PROM(http://<obs-vm>:9090)이 필요하다");
+        assertThat(noProm.out()).contains("PROM(http://<obs-vm>:9090)が必要だ");
     }
 }

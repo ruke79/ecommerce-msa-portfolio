@@ -1,7 +1,5 @@
 # Before/After 総括 — 何がなぜ問題で、どう直したか
 
-**日本語** | [한국어](00-before-after.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 一部古い。** §0 の数値（テスト 126 件・CI 3 ジョブ・ガード 15 種）は執筆当時の値です。現在はバックエンド 1,637・フロント 930・ガード B-1〜69、CI は [docs/36](36-deployment-pipeline.md)。最新の未解決項目は [docs/54 §10](54-improvements-vs-practice.md)、事例ごとの限界は [docs/62](62-engineering-casebook.md)。
 
 > 作成日: 2026-07-28

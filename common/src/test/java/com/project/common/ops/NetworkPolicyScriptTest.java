@@ -96,7 +96,7 @@ class NetworkPolicyScriptTest {
         Run r = run(ENFORCED);
 
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("✅ metrics-agent → 관리 포트", "✅ 다른 파드(ecommerce) → 관리 포트 — 막혔다", "✅ 적용 완료");
+        assertThat(r.out()).contains("✅ metrics-agent → 管理ポート", "✅ 他の Pod(ecommerce) → 管理ポート — ふさがれた", "✅ 適用完了");
         assertThat(state.resolve("deleted")).doesNotExist();
     }
 
@@ -106,7 +106,7 @@ class NetworkPolicyScriptTest {
         Run r = run(ENFORCED + " ecommerce/netpol-probe-metrics:10.42.0.9:9180");
 
         assertThat(r.code()).as(r.out()).isEqualTo(1);
-        assertThat(r.out()).contains("🔴 metrics-agent → 관리 포트 — 막혔다", "되돌린다");
+        assertThat(r.out()).contains("🔴 metrics-agent → 管理ポート — ふさがれた", "戻す");
         assertThat(Files.readString(state.resolve("deleted"))).contains("delete -f k8s/95");
     }
 
@@ -116,7 +116,7 @@ class NetworkPolicyScriptTest {
         Run r = run(ENFORCED.replace("ecommerce/netpol-probe:10.42.0.9:9180", ""));
 
         assertThat(r.code()).as(r.out()).isEqualTo(2);
-        assertThat(r.out()).contains("⚠️  다른 파드(ecommerce) → 관리 포트 — 열려 있다");
+        assertThat(r.out()).contains("⚠️  他の Pod(ecommerce) → 管理ポート — 開いている");
         assertThat(state.resolve("deleted")).doesNotExist();
     }
 }

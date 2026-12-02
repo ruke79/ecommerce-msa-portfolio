@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
-# 운영 액션 61 — 평시 GC 기준값: Prometheus 에서 서비스마다 며칠 동안의 GC 를 한 표로 (docs/91 §4-3 · docs/92 F-6)
-# [JA] 運用アクション 61 — 平常時の GC 基準値: Prometheus からサービスごとに数日分の GC を一つの表に
+# 運用アクション 61 — 平時の GC 基準値: Prometheus からサービスごとに数日間の GC を一つの表に(docs/91 §4-3 · docs/92 F-6)
 #
-# ops/60(JVM 이 고른 것 — 파드 안에 JVM 을 하나 더 띄운다)의 짝이다. 이 스크립트는 **Prometheus 를 읽기만** 한다 — 파드 · 클러스터에
-# 아무것도 하지 않으므로 운영 노드에서 그대로 돌린다(관측 포트는 공개하지 않는다 — 노드 안에서 PROM=http://localhost:9090).
-# 지표는 Spring Boot(Micrometer)가 원래 내는 것이라 이미지와 상관없이 지금 운영에 쌓여 있다.
+# ops/60(JVM が選んだもの — ポッド内に JVM をもう一つ立ち上げる)の対である。このスクリプトは **Prometheus を読むだけ** — ポッド · クラスタに
+# 何もしないので本番ノードでそのまま回す(観測ポートは公開しない — ノード内で PROM=http://localhost:9090)。
+# 指標は Spring Boot(Micrometer)が元から出すものなので、イメージに関係なく今の本番に溜まっている。
 #
-# 왜 창(WINDOW)인가: jvm_gc_overhead 는 "지난 5분 중 GC 정지 비율" 이라 한 번 찍은 값은 평시가 아니다. 며칠의 평균 · 최대를 본다.
-# 창은 운영 Prometheus 보존(15일) 안이어야 한다 — 기본 7d, 최대 14d.
+# なぜ窓(WINDOW)か: jvm_gc_overhead は「直近 5 分のうち GC 停止の割合」なので、一度取った値は平時ではない。数日の平均 · 最大を見る。
+# 窓は本番 Prometheus の保持(15 日)以内でなければならない — 既定 7d、最大 14d。
 #
-# 표의 열: 서비스 · 파드(지금) · GC(gc 라벨 → Serial · G1 · Parallel · ZGC — 파드마다 다르면 '섞임') · 최대 힙 · GC 부담 평균 / 최대 ·
-#          GC 정지 최대 · 파드당 GC 횟수/분 · 파드당 할당 MB/s · 요청당 할당 KB · GC 뒤 힙 최대(오래 사는 영역) · 눈여겨볼 것
-# 결과: OUT/gc-baseline.md(표 + 읽는 법) · OUT/raw/<열>.json(Prometheus 응답 그대로)
+# 表の列: サービス · ポッド(現在) · GC(gc ラベル → Serial · G1 · Parallel · ZGC — ポッドごとに違えば「混在」) · 最大ヒープ · GC 負担 平均 / 最大 ·
+#          GC 停止 最大 · ポッドあたり GC 回数/分 · ポッドあたり割り当て MB/s · リクエストあたり割り当て KB · GC 後ヒープ最大(長寿命領域) · 注目点
+# 結果: OUT/gc-baseline.md(表 + 読み方) · OUT/raw/<列>.json(Prometheus の応答そのまま)
 #
-# ── 사용 ────────────────────────────────────────────────────────────────
+# ── 使い方 ────────────────────────────────────────────────────────────────
 #
-#   PROM=http://localhost:9090 ./ops/61-gc-baseline.sh                 # 운영 노드에서 — 지난 7일
-#   PROM=http://localhost:9090 WINDOW=24h ./ops/61-gc-baseline.sh      # 지난 하루
-#   PROM=$PROM MATCH='environment="demo"' ./ops/61-gc-baseline.sh      # 실습(데모) 지표
+#   PROM=http://localhost:9090 ./ops/61-gc-baseline.sh                 # 本番ノードで — 直近 7 日
+#   PROM=http://localhost:9090 WINDOW=24h ./ops/61-gc-baseline.sh      # 直近 1 日
+#   PROM=$PROM MATCH='environment="demo"' ./ops/61-gc-baseline.sh      # 実習(デモ)の指標
 #
-# 환경 변수(기본값): PROM(필수)  WINDOW=7d(1h ~ 14d)  MATCH='job="spring-actuator"'(라벨="값" 하나 — ops/53 의 PROM_MATCH 와 같다)
-#                    OUT=~/.ecommerce-msa/gc-baseline/<UTC 시각>  CURL=curl(테스트가 바꿔 끼운다)
+# 環境変数(既定値): PROM(必須)  WINDOW=7d(1h ~ 14d)  MATCH='job="spring-actuator"'(ラベル="値" 一つ — ops/53 の PROM_MATCH と同じ)
+#                    OUT=~/.ecommerce-msa/gc-baseline/<UTC 時刻>  CURL=curl(テストが差し替える)
 set -euo pipefail
 
 die() { echo "✖ $*" >&2; exit 1; }
@@ -31,21 +30,20 @@ MATCH="${MATCH:-job=\"spring-actuator\"}"
 OUT="${OUT:-$HOME/.ecommerce-msa/gc-baseline/$(date -u +%Y%m%dT%H%M%SZ)}"
 CURL="${CURL:-curl}"
 
-[ -n "$PROM" ] || die "PROM 이 필요하다 — 운영 노드에서는 PROM=http://localhost:9090 (관측 포트는 밖에 열지 않는다)"
-[[ "$PROM" =~ ^https?://[A-Za-z0-9.:_-]+/?$ ]] || die "PROM 은 http(s)://호스트[:포트] 만: $PROM"
-[[ "$MATCH" =~ ^[a-z_]+=\"[a-z0-9_.-]+\"$ ]] || die "MATCH 는 라벨=\"값\" 하나(예 job=\"spring-actuator\")"
-[[ "$WINDOW" =~ ^([1-9][0-9]*)([hd])$ ]] || die "WINDOW 는 숫자 + h|d (예 24h · 7d)"
+[ -n "$PROM" ] || die "PROM が必要だ — 本番ノードでは PROM=http://localhost:9090 (観測ポートは外に開けない)"
+[[ "$PROM" =~ ^https?://[A-Za-z0-9.:_-]+/?$ ]] || die "PROM は http(s)://ホスト[:ポート] のみ: $PROM"
+[[ "$MATCH" =~ ^[a-z_]+=\"[a-z0-9_.-]+\"$ ]] || die "MATCH はラベル=\"値\" 一つ(例 job=\"spring-actuator\")"
+[[ "$WINDOW" =~ ^([1-9][0-9]*)([hd])$ ]] || die "WINDOW は数字 + h|d (例 24h · 7d)"
 n="${BASH_REMATCH[1]}"; unit="${BASH_REMATCH[2]}"
 if [ "$unit" = "d" ]; then hours=$(( n * 24 )); else hours="$n"; fi
-[ "$hours" -le 336 ] || die "WINDOW 는 14d 까지 — 운영 Prometheus 보존이 15일이라 그보다 길면 앞부분이 비어 평균이 틀린다(docs/91 §2-4)"
+[ "$hours" -le 336 ] || die "WINDOW は 14d まで — 本番 Prometheus の保持が 15 日なので、それより長いと前の部分が空になり平均がずれる(docs/91 §2-4)"
 PROM="${PROM%/}"
 sel="$MATCH"
 
-"$CURL" -fsS --max-time 10 "$PROM/-/ready" >/dev/null 2>&1 || die "Prometheus($PROM)가 답하지 않는다 — 운영 노드에서 localhost:9090 인지 확인한다"
-mkdir -p "$OUT/raw" || die "결과 폴더를 만들지 못했다: $OUT"
+"$CURL" -fsS --max-time 10 "$PROM/-/ready" >/dev/null 2>&1 || die "Prometheus($PROM)が応答しない — 本番ノードで localhost:9090 か確認する"
+mkdir -p "$OUT/raw" || die "結果フォルダを作れなかった: $OUT"
 
-# 열 이름 | PromQL — 모두 그 순간(now)의 즉시 질의, 창은 [WINDOW]
-# [JA] 列名 | PromQL — すべてその瞬間(now)の即時クエリ、窓は [WINDOW]
+# 列名 | PromQL — すべてその瞬間(now)の即時クエリ、窓は [WINDOW]
 QUERIES=(
   "pods|count by (service) (up{$sel} == 1)"
   "gctype|count by (service, gc) (jvm_gc_pause_seconds_count{$sel})"
@@ -89,7 +87,7 @@ for key in ("pods", "gctype", "heap", "gc_avg", "gc_max", "pause_max", "gc_per_m
                 kinds.append(kind)
             continue
         v = float(x["value"][1])
-        if v == v:   # NaN 은 버린다 ／ [JA] NaN は捨てる
+        if v == v:   # NaN は捨てる
             srv.setdefault(name, {})[key] = v
 
 f = lambda v, fmt: (fmt % v) if v is not None else "-"
@@ -98,19 +96,19 @@ for name in sorted(srv):
     v = srv[name]
     pods = v.get("pods")
     kinds = v.get("kinds") or []
-    gc = kinds[0] if len(kinds) == 1 else ("섞임: " + " · ".join(kinds) if kinds else "-")
+    gc = kinds[0] if len(kinds) == 1 else ("混在: " + " · ".join(kinds) if kinds else "-")
     per_pod = lambda k: v[k] / pods if v.get(k) is not None and pods else None
     alloc_pod = per_pod("alloc")
     per_req = v["alloc"] / v["rps"] / 1024 if v.get("alloc") is not None and v.get("rps") else None
     note = []
     if len(kinds) > 1:
-        note.append("파드마다 GC 가 다르다 — 한도 · JAVA_OPTS 를 본다(ops/60)")
+        note.append("Pod ごとに GC が違う — 上限 · JAVA_OPTS を見る(ops/60)")
     if (v.get("gc_max") or 0) >= 0.10:
-        note.append(f"GC 부담 최대 {v['gc_max']:.0%} — 경보 문턱(10%) 이상이던 때가 있다")
+        note.append(f"GC 負担 最大 {v['gc_max']:.0%} — 警報の閾値(10%)以上だったときがある")
     if (v.get("oldgen") or 0) >= 0.9:
-        note.append(f"GC 뒤 힙 {v['oldgen']:.0%} — 힙이 작거나 오래 사는 객체가 많다")
+        note.append(f"GC 後ヒープ {v['oldgen']:.0%} — ヒープが小さいか長生きするオブジェクトが多い")
     if (v.get("pause_max") or 0) >= 0.5:
-        note.append(f"정지 최대 {v['pause_max'] * 1000:.0f}ms — 그대로 꼬리 지연")
+        note.append(f"停止 最大 {v['pause_max'] * 1000:.0f}ms — そのまま裾の遅延")
     rows.append(f"| {name} | {f(pods, '%.0f')} | {gc} | {f(v['heap'] / 1048576 if v.get('heap') else None, '%.0fM')} | "
                 f"{f(v['gc_avg'] * 100 if v.get('gc_avg') is not None else None, '%.2f%%')} | "
                 f"{f(v['gc_max'] * 100 if v.get('gc_max') is not None else None, '%.1f%%')} | "
@@ -120,20 +118,20 @@ for name in sorted(srv):
                 f"{' · '.join(note) or '-'} |")
 
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-lines = [f"# 평시 GC 기준값 — 지난 {window} · {match} · {now}", "",
-         f"- Prometheus `{prom}` · 질의 실패: {', '.join(failed) if failed else '없음'}", "",
-         "| 서비스 | 파드(지금) | GC | 최대 힙 | GC 부담 평균 | GC 부담 최대 | GC 정지 최대 ms | 파드당 GC 횟수/분 | 파드당 할당 MB/s | 요청당 할당 KB | GC 뒤 힙 최대 | 눈여겨볼 것 |",
+lines = [f"# 平常時 GC 基準値 — 過去 {window} · {match} · {now}", "",
+         f"- Prometheus `{prom}` · クエリ失敗: {', '.join(failed) if failed else 'なし'}", "",
+         "| サービス | Pod(現在) | GC | 最大ヒープ | GC 負担 平均 | GC 負担 最大 | GC 停止 最大 ms | Pod あたり GC 回数/分 | Pod あたり割り当て MB/s | 要求あたり割り当て KB | GC 後ヒープ 最大 | 注目点 |",
          "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
-lines += rows or ["| (지표 없음 — MATCH 와 서비스 지표를 확인한다) | | | | | | | | | | | |"]
+lines += rows or ["| (指標なし — MATCH とサービス指標を確認する) | | | | | | | | | | | |"]
 lines += ["",
-          "읽는 법(docs/91 §4-3): GC 부담은 JVM 의 지난 5분 중 GC 정지 비율(jvm_gc_overhead)을 창 전체로 평균 · 최대한 값이다 — 평균이 평시,",
-          "최대는 그 창에서 가장 나빴던 5분이다. 요청당 할당 = 할당 속도 ÷ http 요청/초(Kafka · 스케줄 작업의 할당도 섞인다 — 요청이 적은 서비스는 크게 나온다).",
-          "GC 뒤 힙은 오래 사는 영역이 GC 를 마친 뒤 찬 비율 — 늘기만 하면 누수다. GC 종류는 ops/60 의 사실 표와 같아야 한다(docs/92 F-4 · F-6).",
-          "이 표를 docs/91 §4-3 의 '운영 기준값' 과 docs/92 §5-1 에 옮긴다."]
+          "読み方(docs/91 §4-3): GC 負担は JVM の直近 5 分のうち GC 停止の割合(jvm_gc_overhead)を窓全体で平均 · 最大した値だ — 平均が平常時、",
+          "最大はその窓で最も悪かった 5 分だ。要求あたり割り当て = 割り当て速度 ÷ http 要求/秒(Kafka · スケジュール処理の割り当ても混じる — 要求の少ないサービスは大きく出る)。",
+          "GC 後ヒープは長生き領域が GC を終えた後に埋まっている割合 — 増える一方ならリークだ。GC の種類は ops/60 の事実表と同じはずだ(docs/92 F-4 · F-6)。",
+          "この表を docs/91 §4-3 の '本番基準値' と docs/92 §5-1 に移す。"]
 open(f"{out}/gc-baseline.md", "w", encoding="utf-8").write("\n".join(lines) + "\n")
 print("\n".join(lines))
 sys.exit(2 if len(failed) == 10 else 0)
 PY
 echo
-echo ">>> $OUT/gc-baseline.md · raw/<열>.json"
+echo ">>> $OUT/gc-baseline.md · raw/<列>.json"
 exit "$rc"

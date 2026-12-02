@@ -123,7 +123,7 @@ class EnableBackupCronJobsTest {
         Run r = run(Map.of("HBA_EXIT", "1"));
 
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("원격 replication 항목이 없습니다");
+        assertThat(r.out()).contains("リモート replication の項目がありません");
         assertThat(kubectlCalls()).noneMatch(l -> l.contains(" apply ") || l.contains(" patch "));
     }
 }

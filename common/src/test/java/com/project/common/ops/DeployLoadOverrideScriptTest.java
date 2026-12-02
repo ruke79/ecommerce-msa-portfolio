@@ -120,7 +120,7 @@ class DeployLoadOverrideScriptTest {
                 .doesNotContain("unexpected:");
 
         Run declared = run("GATEWAY_RATE_LIMIT_BURST\\n", "", RENDERED + "            - name: GATEWAY_RATE_LIMIT_BURST\n", false);
-        assertThat(declared.out()).as(declared.out()).contains("continue rc=0").doesNotContain("남아 있습니다");
+        assertThat(declared.out()).as(declared.out()).contains("continue rc=0").doesNotContain("残っています");
 
         Run noSmoke = run("GATEWAY_RATE_LIMIT_BURST\\n", "", RENDERED, true);
         assertThat(noSmoke.out()).as(noSmoke.out()).contains("NO_SMOKE=1").contains("continue rc=0");

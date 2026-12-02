@@ -30,7 +30,7 @@
 
 ## 3. 最初に一度 — アプリノードを作る · 付ける
 
-1. OCI コンソール: データノードと**同じ VCN · サブネット · セキュリティリスト**(ノード間通信 · kubelet 10250 · WireGuard 51820 がすでに開いている)に A1.Flex 4 OCPU / 24GB、Ubuntu arm64、ブートボリュームは小さく(合計 200GB の内)。
+1. OCI コンソール: データノードと**同じ VCN · サブネット · セキュリティリスト**(ノード間通信 · kubelet 10250 · WireGuard 51820 がすでに開いている)に A1.Flex 4 OCPU / 24GB、Ubuntu arm64、ブートボリュームは小さく(合計 200GB の内)。A1 が取れなければ §3-1(x86 E5.Flex)。⚠️ セキュリティリストだけでは開かない — アプリノード · Ampere の**インスタンス内の iptables** も開ける(§3-2、join の前に)。
 2. Ampere(サーバー)で参加ファイル — トークンは画面に出ない(0600 ファイル):
    ```bash
    ./ops/45-multinode.sh join-file --server-url https://<Ampere のプライベート IP>:6443 --node-ip <アプリノードのプライベート IP> --role app --out /tmp/join-app.sh
@@ -45,6 +45,107 @@
 4. (任意) 外向き通信のポリシーを展開し直す — `ops/35` は適用時のノード IP で `__NODE_IP__` を展開する: `./ops/35-network-policy.sh egress-apply`。
    ⚠️ それでもアプリノードの Pod の**トレースは抜ける** — Pod は自分のノード(HOST_IP)の 4318 に送るが、コレクター(観測スタック)は Ampere にしかない。データノード · 自宅ノードと同じ限界(リクエストの失敗ではない — エクスポートを捨てるだけ)。
 
+### 3-1. A1 が取れない時 — x86 `VM.Standard.E5.Flex` 2 OCPU / 24GB (2026-11-30)
+
+- 2026-11-30 東京(AD 一つ)で A1 4 / 24 を `ops/26` で 109 回叩いたが「容量なし」で、一度受理された要求(42 回目)は VM の準備が失敗した — コンソール "A problem occurred while provisioning the virtual machine"、インスタンス TERMINATED · ブートボリュームは外れたまま残った。今は `ops/26` はこの場合に再試行せず止まる(そのままだと成功時にインスタンスが二つになり、残るブートボリュームが溜まる)。
+- **x86 でもよい**: CI のイメージは `linux/amd64,linux/arm64` の二アーキテクチャ(`build.yml`)で、自宅ノードがすでに x86 なのでクラスターは今も二アーキテクチャ(`ops/45 check` のアーキテクチャ行)。
+- **大きさ**: k8s は vCPU で数える — A1 は 1 OCPU = 1 vCPU、AMD(E5)は 1 OCPU = 2 vCPU。なので **E5.Flex 2 OCPU / 24GB** が A1 4 / 24 とほぼ同じ席(allocatable)。
+- **費用**: A1 より高い(おおよそ時間あたり $0.1 前後 — 単価は Cost Estimator で確認)。停止すれば OCPU · メモリは請求されないので、実験時だけ点ける方式(§2)はそのまま。ブートボリュームは停止 · 取り外しに関係なく請求される — 小さく(50GB) · 合計 200GB の内。
+- **作る**: イメージは x86_64 Ubuntu 24.04(`OCI_SHAPE=VM.Standard.E5.Flex ./ops/26-oci-launch-retry.sh --list-images` — aarch64 は付かない):
+  ```bash
+  OCI_SHAPE=VM.Standard.E5.Flex OCI_OCPUS=2 OCI_MEMORY_GB=24 OCI_BOOT_GB=50 \
+  OCI_IMAGE_OCID=<x86_64 イメージ> OCI_DISPLAY_NAME=app-node ./ops/26-oci-launch-retry.sh
+  ```
+  E5 もなければ `VM.Standard.E4.Flex`(同じ大きさ)。付ける手順(上の 2 ~ 4)は同じ。
+- 準備失敗が残したもの: TERMINATED インスタンスは消せない(コンソールで灰色) — 一覧から自然に消える。外れたブートボリュームは Block Storage → Boot Volumes で名前 · 作成時刻を確かめて Terminate — 一覧は `./ops/26-oci-launch-retry.sh --list-orphan-volumes`(どこにも付いていないものだけ · 合計 GB · 削除はせず削除コマンドだけ示す)。
+
+### 3-2. ファイアウォールは二重 — セキュリティリスト + インスタンスの iptables (2026-11-30)
+
+OCI コンソールのセキュリティリスト(①)が開いていても、OCI の Ubuntu イメージが**インスタンスの中に入れてある iptables(②)** が 22 番以外をすべて `REJECT --reject-with icmp-host-prohibited` で弾く(docs/31 §4)。①だけ開けると join がサーバーに届かないか、Ready でも `kubectl top` が `<unknown>` · ノード間の Pod 通信不可 · `kubectl logs` · `exec` が止まる。2026-11-30 アプリノードを付けるとき、アプリノード · Ampere の**両方**が塞がっていた。**参加ファイルを実行する前に**両方を手で開ける。
+
+表記: `<サブネット CIDR>` · `<アプリノードのプライベート IP>` · `<データノードのプライベート IP>` · `<自宅のグローバル IP>` — 実際の値はこの文書 · 会話に書かない(コンソール · `ip -4 -br addr` で確かめる)。
+
+**(ア) アプリノード — 入ってくるもの二行**
+
+| 規則 | 誰のため |
+|---|---|
+| `-s <サブネット CIDR> -j ACCEPT` | 同じサブネットの Ampere(サーバー) · データノード → kubelet 10250 · WireGuard 51820 · Pod の通信 |
+| `-p udp -s <自宅のグローバル IP> --dport 51820 -j ACCEPT` | 自宅ノード → WireGuard。flannel wireguard は**すべてのノードが互いに直接トンネル**を張るので、自宅ノードもこのノードに直接入ってくる |
+
+```bash
+sudo iptables -S INPUT     # REJECT が何行目か — OCI の既定は 5 行目(一番上の -P 行は数えない)
+sudo iptables -I INPUT 5 -s <サブネット CIDR> -j ACCEPT
+sudo iptables -I INPUT 6 -p udp -s <自宅のグローバル IP> --dport 51820 -j ACCEPT
+sudo iptables -S INPUT     # 二行が REJECT のすぐ上
+```
+
+- `-A` で付けると REJECT の**後ろ**になり、決して届かない死んだ規則になる(docs/71-2 の落とし穴) — 常に `-I <REJECT の位置>`。
+- 自宅側は 51820/udp 一つだけ開ける — インターネットのアドレスなので丸ごと開けるとノードが露出する。サブネットは OCI 内のプライベート帯域なので丸ごと。
+
+**(イ) Ampere(サーバー) — アプリノードのアドレス三行**
+
+サーバーはノードのアドレスごとにポートを別々に開ける(データノード · 自宅ノードと同じ形 — 10250 · 51820 · 6443)。2026-11-30 の Ampere にはデータノードの三行 · 自宅ノードの二行だけで、アプリノードはなかった。データノードの行のすぐ後ろに同じ形で:
+
+```bash
+sudo iptables -S INPUT | grep -nE "6443|10250|51820|REJECT"
+#  grep の番号は -S 出力の行番号なので、一番上の -P 行の分だけ一つ大きい — grep が 3 〜 5 なら実際の規則番号は 2 〜 4
+sudo iptables -I INPUT 5 -s <アプリノードのプライベート IP>/32 -p tcp -m tcp --dport 6443  -j ACCEPT
+sudo iptables -I INPUT 5 -s <アプリノードのプライベート IP>/32 -p udp -m udp --dport 51820 -j ACCEPT
+sudo iptables -I INPUT 5 -s <アプリノードのプライベート IP>/32 -p tcp -m tcp --dport 10250 -j ACCEPT
+sudo iptables -S INPUT | grep -nE "<アプリノードのプライベート IP>|REJECT"    # 三つが REJECT より上
+```
+
+- 同じ位置(5)に逆順で入れるので、結果は 10250 · 51820 · 6443 の順になる。
+- 6443 がないとアプリノードの join がサーバーに届かない。
+
+**(ウ) 再起動後も — 保存ファイルにその行だけ**
+
+`netfilter-persistent save` は使わない — 今のメモリの規則を丸ごと保存し、k3s · flannel がその都度作る規則(`KUBE-*` · `FLANNEL-*`)まで固定されてしまう。バックアップしてからその行だけ入れる:
+
+```bash
+# アプリノード — INPUT の REJECT 行の前に(FORWARD の REJECT 行はそのまま)
+sudo cp /etc/iptables/rules.v4 /etc/iptables/rules.v4.bak-$(date +%Y%m%d)
+sudo sed -i "/^-A INPUT -j REJECT --reject-with icmp-host-prohibited/i -A INPUT -s <サブネット CIDR> -j ACCEPT\n-A INPUT -p udp -s <自宅のグローバル IP> --dport 51820 -j ACCEPT" /etc/iptables/rules.v4
+sudo grep -n -B3 "INPUT -j REJECT" /etc/iptables/rules.v4
+
+# Ampere — データノードの最後の行(6443)の後ろに。先にその行がファイルにあるか見る
+sudo grep -n "<データノードのプライベート IP>" /etc/iptables/rules.v4
+sudo cp /etc/iptables/rules.v4 /etc/iptables/rules.v4.bak-$(date +%Y%m%d)
+sudo sed -i '/^-A INPUT -s <データノードのプライベート IP>\/32 -p tcp -m tcp --dport 6443 -j ACCEPT/a -A INPUT -s <アプリノードのプライベート IP>/32 -p tcp -m tcp --dport 10250 -j ACCEPT\n-A INPUT -s <アプリノードのプライベート IP>/32 -p udp -m udp --dport 51820 -j ACCEPT\n-A INPUT -s <アプリノードのプライベート IP>/32 -p tcp -m tcp --dport 6443 -j ACCEPT' /etc/iptables/rules.v4
+sudo grep -n "<アプリノードのプライベート IP>" /etc/iptables/rules.v4      # 三行
+```
+
+- sed は合う行がなければ**何も入れずに黙って終わる** — 入れた後 grep で行数を見る(`rules.v4` は root しか読めない — `sudo grep`)。データノードの行がファイルになければ(別の方法で保たれているなら)、先にその方法を探す。
+- sed のアドレス内の `/` は `\/` と書く。
+
+**(エ) セキュリティリスト — 送信元ポートは All**
+
+Ampere → アプリノード 10250 の受信規則は**送信元ポート All · 宛先ポート 10250**。送信元ポートに 10250 を書くと kubelet への接続(送信元ポートは任意)と合わず、`kubectl top` · `ops/68 check` で止まる(2026-11-30 その場で直した)。
+
+**(オ) 確認 — 入れて 1 分ほど後、Ampere で**
+
+```bash
+kubectl get nodes -L ecommerce.io/role          # アプリノード Ready
+./ops/45-multinode.sh prepare <アプリノード> --role app
+./ops/68-hpa-trial.sh check                     # アプリノードの行にそのノードだけ
+kubectl top node                                # アプリノードに数字
+```
+
+アプリノードで二つの規則にパケットがかかっているか: `sudo iptables -L INPUT -n -v --line-numbers | head -10`(その行の `pkts` が 0 でない)。
+
+**`ops/68 check` が「指標がない」で止まる時**(2026-11-30 — アプリノードは Ready · テイントなしまで通った): Ampere → アプリノードの kubelet(10250)の方向である。まず Ampere から届くか:
+
+```bash
+timeout 5 bash -c "</dev/tcp/<アプリノードのプライベート IP>/10250" && echo 10250-OK || echo 10250-FAIL
+```
+
+- **FAIL** なら塞がる場所は二つ — ① セキュリティリストの 10250 規則(送信元ポートが 10250 なら (エ) のとおり All に) ② アプリノードの iptables に `-s <サブネット CIDR> -j ACCEPT` が REJECT より上にない((ア))。直してから上のコマンドをもう一度。
+- **OK** なのに指標がなければ、付いてから 1 〜 2 分以内かもしれない — 少し後で `kubectl top node`、それでも `<unknown>` なら metrics-server のログを見る。
+- ⚠️ **保存ファイルは位置だけ見て入れ忘れやすい** — 2026-11-30 Ampere で `grep` でデータノードの行の位置だけ確かめ、(ウ) の `cp` + `sed` を抜かした。メモリの規則だけだと、Ampere を再起動した瞬間にアプリノードがまた切れる。`sudo grep -n "<アプリノードのプライベート IP>" /etc/iptables/rules.v4` が三行(データノードの行のすぐ後ろ)かまで見る。
+
+- **自宅のグローバル IP が変わったら**、アプリノードの 51820 の行をメモリ · ファイルの両方で新しいアドレスに(Ampere の自宅ノードの行も — docs/71-2「自宅のグローバル IP が変わったら」)。
+- **アプリノードを作り直してプライベート IP が変わったら**、Ampere の三行も新しいアドレスに、古い行はメモリ(`sudo iptables -D INPUT …` — 入れた時と同じ引数)とファイルから消す。
+
 ## 4. 実験一回 — 点ける → 測る → 消す
 
 ```bash
@@ -57,7 +158,9 @@
 - `kubectl -n ecommerce get hpa -w` で見ながらクラスター内の負荷 — `PROD_READONLY=1 K6=ops/tools/k6-job.sh … ./ops/53-load-k6.sh ceiling browse`(docs/91 §4-2、02:45 〜 05:15 UTC は拒否 · 到着率の上限)。
 - 増える時点(behavior: 60 秒見てから一つずつ) · 減る時点(5 分後に 2 分に一つずつ) · 増えた Pod のノード(topologySpread — `../multinode`)。
 - PDB: 実際に一度 drain — 2 個のものは一つずつしか退避されないか、サイトの 200 が続くか(`ops/28` のスモークの形 · 外部プローブ)。
-- 結果は docs/91 §4-1(天井表)に「アプリノード + HPA」の行で。
+- PDB が本当に止めるか(⑥ の drain では見えない — アプリノードに同じ Deployment の Pod が一つずつしかない、§7): 2 個のものを一つ選び、2 Pod に順に eviction — 1 つ目 201 · 2 つ目 429(`Cannot evict pod as it would violate the pod's disruption budget`)。1 つ目だけ再起動するので途切れない。
+  `for p in $(kubectl -n ecommerce get pods -l app=catalog-service -o name | cut -d/ -f2); do printf '{"apiVersion":"policy/v1","kind":"Eviction","metadata":{"name":"%s","namespace":"ecommerce"}}' "$p" | kubectl create --raw /api/v1/namespaces/ecommerce/pods/$p/eviction -f - && echo "$p 退避" || echo "$p 拒否"; done`
+- 結果は docs/91 §4-1(天井表)に「アプリノード + HPA」の行で — 最初の実験は §7。
 
 実験中のデプロイは **`ops/28` そのまま** — 印(ConfigMap `hpa-trial`)を見て k8s/70 を合わせ直し、HPA 対象の replicas を**今の値に固定**する。local overlay の `replicas: 1` をそのまま書くとデプロイのたびに増えた Pod が消えてまた立ち上がり、prod overlay のように replicas を消すと `kubectl apply` が前回の適用記録と比べてそのフィールドを消し、最初の一回は 1 になる — どちらも避ける。
 
@@ -73,7 +176,7 @@
 | ① cordon | アプリノードに新しい Pod が行かないように | 下の再配置がまたアプリノードに行く |
 | ② HPA 削除(PDB は残す) | 減らしても戻さないように | 減らすと 15 秒後に HPA が戻す |
 | ③ アプリノードの Pod に `pod-deletion-cost=-1000` → overlay の数に減らす | 増えた Pod(たいていアプリノード)から消す | Ampere 側が消えてアプリノード側が残る |
-| ④ それでもアプリノードに残る Deployment は `rollout restart` | 実験中の再起動で移った 1 個のもの(eureka など)を切らずに Ampere へ | drain の退避が 1 個のものを切る(JVM 起動の間) |
+| ④ それでもアプリノードに残る Deployment は `rollout restart`(③ が消したばかりの — 削除中の Pod は除く、2026-11-30) | 実験中の再起動で移った 1 個のもの(eureka など)を切らずに Ampere へ | drain の退避が 1 個のものを切る(JVM 起動の間) |
 | ⑤ drain | 残り(DaemonSet 以外)を空ける | 止めると 5 分間 NotReady の Pod へのリクエストが失敗 |
 | ⑥ PDB · 印の削除 | 実験前の状態(本番 local には HPA · PDB がない) | 印が残ると次の `ops/28` が HPA を戻す |
 
@@ -89,5 +192,32 @@
 ## 6. 戻す · やめる
 
 - 一回の実験を終える: `ops/68 down` → Stop。
-- アプリノードをなくす: `ops/68 down` → `./ops/45-multinode.sh remove <アプリノード>` → OCI で Terminate(ブートボリュームも削除を選ぶ)。
+- アプリノードをなくす: `ops/68 down` → `./ops/45-multinode.sh remove <アプリノード>` → OCI で Terminate(ブートボリュームも削除を選ぶ) → Ampere のアプリノードの三行をメモリ · `rules.v4` から消す(§3-2 (イ) · (ウ))。
 - 残りの確認: `kubectl -n ecommerce get hpa,pdb`(空であること) · `kubectl -n ecommerce get configmap hpa-trial`(ないこと)。
+
+## 7. 最初の実験(2026-11-30、本番 · アプリノード x86 E5 2 OCPU)
+
+条件: Ampere(A1 4 OCPU) + アプリノード(E5 2 OCPU = 物理 2 コア × HT → allocatable 4000m)、`ops/68 up` の後 HPA 最小 2 · 最大 3 · 目標 requests 250m の 70%。負荷はすべてクラスター内の k6 Job · `ceiling browse`(docs/91 §4-2)。
+
+| 回 | 条件 | 結果 |
+|---|---|---|
+| ① 基準 | アプリノードなし · Pod 1 | 天井 **段 20(94.5 リクエスト/秒)** — 段 50 で 5xx 0.217%、ゲートウェイの `BulkheadFullException` 174 件(catalog バルクヘッド 25) |
+| ③ アプリノード + HPA | gateway · catalog 3 | **段 200 まですべて通過** — 945.6 リクエスト/秒 · p99 122ms · 5xx 0.068% · catalog 接続待ち 17 |
+| ⑤ 長時間 | 段 100 · 60 分 | ゲートウェイ 177 万リクエスト(毎秒 ~500) · **5xx 0.017%(295 件)** · 300ms 以内 99.986% · 再起動 0 · gateway CPU 最大 50% · catalog 34% |
+| ⑥ drain | アプリノードを drain(HPA を点けたまま) | 外形監視 131 回すべて 200 · 追い出した Pod 10 個は Ampere の複製が受けている間に再起動 |
+| ⑦ down | `ops/68 down` | HPA · PDB · 印なし · 個数は元通り(frontend 2 · 他 1) · サイト 200 |
+
+読み取ったこと:
+- **増えたのは CPU ではなくバルクヘッドの席。** ゲートウェイのバルクヘッドは Pod ごとに同時 25 なので Pod 3 で 75 — 天井が 10 倍になった分の大半はこれ。⑤ でも CPU は半分以下だった。
+- **HPA は 1 時間ずっと最大 3 に張り付いた。** 目標が requests 250m の 70%(175m)なので、実際の余裕(CPU 50% 以下)よりずっと早く「足りない」と見る — 正式に点けるときは requests か目標を実測で決め直す。
+- **後から起きたゲートウェイ Pod はほとんど遊んでいた。** ⑤ の Pod ごとのリクエスト/秒: 261 · 236 · **4**。k6 の keep-alive 接続は、Service が接続を張るときにだけ Pod を選ぶので、HPA が増やした Pod に新しい接続が行かない(catalog はゲートウェイがリクエストごとに選ぶので 162 〜 169 と均等)。本番の客は cloudflared の接続を通るので同じ偏りがありうる。
+- **⑤ の 5xx は 2 つの瞬間(12:45:23 · 27、13:21:18)に集中** — 残り 58 分は 0。原因の連鎖: 共用 Redis が 0.3 〜 0.6 秒止まる(ゲートウェイのレート制限 `EVALSHA` 最大 0.32 · 0.62 秒 — 3 つのゲートウェイ Pod が同じ瞬間 · Redis と同じノードの Pod も) → その間に並んだリクエストが一斉に catalog へ → ゲートウェイごとにバルクヘッド 25 を超える → 503。catalog は 5xx 0 · GC 停止 10 〜 30ms · 接続待ち 0(その瞬間)、ノード間経路でもない。Redis が止まった理由は残った — 2 秒未満なので SLOWLOG · fsync 警告 · `aof_delayed_fsync` のどこにも残らない。次の測定は `CONFIG SET latency-monitor-threshold 100` を掛けて `LATENCY LATEST` で種類を見る。同じことは HPA なしでも客が多ければ本番で起きる。
+- 共用 Redis は AOF と RDB を両方点けていて、レート制限キーの書き込み(毎秒 ~500)が「60 秒 1 万件」を満たす間、RDB スナップショットが毎分走った(今回の原因ではない — 保存時刻が事象と 9 · 29 秒ずれる)。処方の候補: レート制限専用 · 永続化なしの Redis(`autocomplete-redis` の形 — `auth:cutoff` は user と同じ Redis でなければならないので、レート制限にだけ別の接続) · 共用 Redis の `--save ""` · バルクヘッドの短い待ち(最後 — 本当の過負荷も隠す)。
+- **2 回目(16:14 〜 17:15 UTC — 同じ日にもう一度 `up`、段 100 · 60 分 · `K6_TIMEOUT_SECONDS=4500`)**: 5xx **0.102%(k6 1,183 件) — SLO を少し超えた**。分単位で三つの塊:
+  - **開始の集中(16:15 〜 16:16、5xx の ~55%)** — HPA 最小 2 のまま、いきなり毎秒 100(~500 リクエスト/秒)で始め、catalog の一つは PDB 確認で起き直したばかりの Pod だった: バルクヘッド 2 × 25 · 温まっていない catalog(接続待ち 31 · GC 451ms)。gateway · catalog が 3 になったのは 16:16:00(`up` 基準 — 負荷開始 ~16:14:15 から約 1 分 45 秒: behavior 60 秒の観察 + Pod 起動)。1 回目は ③ の直後ですでに 3 から始まったのでこの集中がなかった。**客が急に増えると HPA が追いつくまでの 1 〜 2 分は壊れる** — 最小個数 · 反応時間が急増を受け止める限界。
+  - **Redis のディスク停止 2 回(16:20 〜 16:23 · 16:46)** — レイテンシモニター(`latency-monitor-threshold 100`)が捉えた: `aof-write` 100 〜 230ms が 16:19 〜 16:22 に約 70 回 · 16:45:00 〜 18 に最大 **734ms**(`aof-write-alone` — Redis 自身の fsync ではないのに `write()` が止まった = 別の何かがディスクを握っていた)。同じ分のゲートウェイ `EVALSHA` 最大 220 〜 240 · **776ms**、5xx ~310 · 585。1 回目の原因連鎖の再現。ディスクを握った側は見つかっていない — PostgreSQL の checkpoint(5 分ごとに数バッファ · 0.6 秒) · Prometheus · Loki の圧縮 · フィルタメニュー(キャッシュ — 0 秒)はその時刻になかった。次はノードの 1 秒間隔 `/proc/diskstats` · `pidstat -d`。
+  - catalog の GC 停止 477ms(16:25)では 5xx 0 — GC は原因ではない。開始の集中を除くと ~0.05% で 1 回目と同じ絵。
+- **処方(コード — 本番適用待ち)**: 流入制限だけを**永続化なしの専用 Redis** へ — `k8s/90` `ratelimit-redis`(名前空間 redis · 同じ Secret · データノード優先 · `--save "" --appendonly no` · 64mb LRU)、ゲートウェイ `RateLimiterRedisConfig`(ConfigMap `GATEWAY_RATE_LIMITER_REDIS_HOST` があるときだけ — 空なら今まで通り共用、タイムアウト · スクリプト · Lettuce 指標は共用と同じ、ログイン解除確認は常に共用)。順序: gateway イメージを配備 → `kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=ratelimit-redis` → Ready → ConfigMap の値 `ratelimit-redis.redis.svc.cluster.local` → `ops/28 --config-only --restart gateway-server` → ゲートウェイのログ `유입 제한은 전용 Redis(…)` · 共用 Redis に `request_rate_limiter.*` キーが新しくできないこと。戻すには値を空にして同じコマンド。試験 `RateLimiterRedisConfigTest` · `RateLimiterDedicatedRedisTest`(コンテナ — 二つの Redis でキーの位置、変異確認)。
+- **PDB の確認(2 回目の前)**: catalog の 2 Pod に eviction を順に — 1 つ目は退避 · 2 つ目は `TooManyRequests: Cannot evict pod as it would violate the pod's disruption budget`、`ALLOWED DISRUPTIONS 0` → 新しい Pod の Ready 後に 1。selector · `maxUnavailable: 1` が実際の Pod で動く。
+- **⑥ は PDB が「止める」場面を見ていない**(→ 上の 2 回目の前の確認で埋めた)。 Deployment ごとにアプリノードの Pod が一つだけだったので、同時に追い出しても `maxUnavailable: 1` を超えなかった(拒否イベント 0)。確かめたのは「ノード一つを空けても別ノードの複製が受けて無停止」まで。PDB 自体は次の実験で、2 個のものの 2 Pod に eviction API を順に送り、2 つ目が 429 になるかを見る(§4)。
+- ツール: 60 分の維持は k6 Job の時間上限(既定 3600 秒)で切れて要約なしに終わった(負荷は最後まで回った — 数字は Prometheus から)。`ops/53 ceiling` は今、段の長さ + 10 分(最小 3600)を渡す。アプリノードの Pod のトレースは抜ける(コレクター `10.0.0.206:4318` 接続拒否 — §3 で述べた通り)。

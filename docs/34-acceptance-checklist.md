@@ -1,7 +1,5 @@
 # 34. 受け入れチェックリスト — デプロイしたものを手で確認する
 
-**日本語** | [한국어](34-acceptance-checklist.ko.md)
-
 > 🕰️ **状態(2026-11-14) — 2026-08 にソースから抜き出した巡回経路です。エンドポイントの一部が変わりました。** カートの行の変更 · 削除は `PUT/PATCH/DELETE /api/cart/items`(`deleteItem/{id}` はない)、`/api/pay/confirm` は存在せず、決済の確定は order-service の `/api/order/payment/{paypal|stripe/confirm|portone/confirm}` · 銀行振込は `bank-transfer`、`/api/csrf-token` はない(user-service は CSRF を切っている — Cookie で身元を運ぶ要求はすべて POST · Cookie は `SameSite=Lax`、`SecurityConfig` のコメント)。トレースは Zipkin ではなく Jaeger([docs/63](63-opentelemetry.md))、chat は 2026-11-01 から複数 Pod に増やせる(§7)。§4 の SQL は今のテーブル · 列名に直した。テスト数は README を見る。
 
 このリポジトリには単体・統合テストが268個あり、その大部分は **実際に経験した障害を回帰テストとして

@@ -7,8 +7,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -45,6 +43,20 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 
+/**
+ * 주문 읽기 · 쓰기의 얇은 겹 — 이름은 예전 그대로다. <b>Redis 캐시는 2026-11-30 에 걷어 냈다</b>(docs/91 §4-1-1).
+ *
+ * <p>🐛 주문 쓰기(생성 · 입금 안내 · 취소 · 결제 · 배송 · 구매 확정)마다 캐시 다섯 개를 {@code allEntries} 로 비웠다. 지울 키는 몇 개인데
+ * 비우기는 공유 Redis 의 키 <b>전체</b>를 훑는다 — 기본 작성기의 KEYS 는 그동안 Redis 를 막았고(실습 KEYS 223만 번 · 부하 중 한 번
+ * 11 ~ 14ms, 키가 쌓일수록 회차마다 주문 경로가 느려졌다), SCAN 으로 바꾸니 쓰기 한 번이 왕복 약 500번이라 주문 p99 가 9초로 더
+ * 나빠졌다. 그런데 비우기가 누구의 쓰기든 모든 손님의 캐시를 지워 적중할 틈이 거의 없었다(목록 캐시 넷은 하루 동안 읽힘 0).
+ * 상세 캐시가 옛 상태를 보여 준 사고도 있었다(결제됐는데 NOT_PROCESSED — docs/25 §11.12). 조회는 인덱스(주문 id · 고객 id)로 DB 에서 바로 한다.
+ * 캐시를 다시 넣으려면 그 손님의 키만 지울 수 있는 모양(예: 손님마다 세대 번호)으로 — {@code allEntries} 는 order-service 가드가 막는다.
+ *
+ * <p>[JA] Redis キャッシュは 2026-11-30 に外した。注文の書き込みごとにキャッシュ五つを allEntries で消し、共有 Redis の全キーを走査していた
+ * (KEYS は Redis を止め、SCAN では書き込み一回で往復約 500 回)。誰の書き込みでも全員のキャッシュを消すのでほとんど当たらなかった。
+ * 照会はインデックスで DB から直接。戻すならその客のキーだけを消せる形で。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -53,9 +65,7 @@ public class OrderCacheService {
     private final OrderDataService orderDataService;
     /**
      * 조회 화면의 색상 — <b>트랜잭션 밖에서만</b> 부른다(아래 조회들은 @Transactional 이 없다). 🐛 예전에는 OrderDataService 가 읽기
-     * 트랜잭션 안에서 불러, catalog 가 느리면 그동안 DB 커넥션(풀 5개)을 쥐고 기다렸다.
-     * [JA] 照会画面の色 — <b>トランザクションの外でだけ</b>呼ぶ(下の照会には @Transactional がない)。🐛 以前は OrderDataService が
-     * 読み取りトランザクションの中で呼んでいたので、catalog が遅いとその間 DB コネクション(プール 5 個)を握って待っていた。
+     * 트랜잭션 안에서 불러, catalog 가 느리면 그동안 DB 커넥션(풀 5개)을 쥐고 기다렸다. [JA] 色は必ずトランザクションの外で呼ぶ。
      */
     private final CatalogServiceClient catalogServiceClient;
 
@@ -68,9 +78,6 @@ public class OrderCacheService {
         return page.map(order -> OrderService.convertToOrderDto(order, colors));
     }
     
-    // @Cacheable: customerId를 키로 사용하여 주문 목록을 캐시합니다.
-    // [JA] @Cacheable: customerId をキーとして注文一覧をキャッシュする。
-    @Cacheable(value = "orders", key = "#customerId")
     @Transactional(readOnly = true)
     public List<Order> getOrdersByCustomerId(Long customerId) {
        return orderDataService.getOrdersByCustomerId(customerId);
@@ -89,7 +96,6 @@ public class OrderCacheService {
      * この場所に Feign 呼び出しを再び入れると、DB コネクションを握ったまま他のサービスを待つことになる。
      */
     @Transactional
-    @CacheEvict(value = {"orders"}, allEntries = true)
     public Order createOrder(OrderRequest request, CartDto latestCart, OrderPricing.Amounts amounts,
             Long customerId) {
         return orderDataService.createOrder(request, latestCart, amounts, customerId);
@@ -98,7 +104,6 @@ public class OrderCacheService {
     /** 멱등 키를 실은 주문 생성(V26). 같은 고객 · 같은 키가 동시에 오면 늦은 쪽의 커밋이 유니크 제약으로 실패한다. */
     // [JA] 冪等キーを載せた注文作成(V26)。同じ顧客 · 同じキーが同時に来ると、遅い側のコミットがユニーク制約で失敗する。
     @Transactional
-    @CacheEvict(value = {"orders"}, allEntries = true)
     public Order createOrder(OrderRequest request, CartDto latestCart, OrderPricing.Amounts amounts,
             Long customerId, String createKey) {
         return orderDataService.createOrder(request, latestCart, amounts, customerId, createKey);
@@ -110,15 +115,12 @@ public class OrderCacheService {
     }
 
     // 키에 요청자 id 가 들어가는 이유: 소유권 검사가 결과를 가른다 — 남의 요청이 내 캐시 항목을 받으면 안 된다.
-    // [JA] キーに要求者 id が入る理由: 所有権チェックが結果を分ける — 他人のリクエストが自分のキャッシュ項目を受け取ってはならない。
-    @Cacheable(value = "order", key = "{#orderId, #requesterId, #filter}")
+    // [JA] キーに要求者 id が入る理由: 所有権の検査が結果を分ける — 他人の要求が自分のキャッシュ項目を受け取ってはならない。
     public OrderDto getOrder(Long orderId, Long requesterId, String filter) {
        return toView(orderDataService.loadOrder(orderId, requesterId, filter));
     }
 
-    /** 색상은 목록 전체에 한 번 — 예전에는 주문마다 catalog 를 불렀다(트랜잭션 안에서 N 번). */
-    // [JA] 色は一覧全体で一度 — 以前は注文ごとに catalog を呼んでいた(トランザクションの中で N 回)。
-    @Cacheable(value = "orderList", key = "{#customerId, #filter}")
+    /** 색상은 목록 전체에 한 번 — 예전에는 주문마다 catalog 를 불렀다(트랜잭션 안에서 N 번). [JA] 色は一覧全体で一度 — 以前は注文ごとに catalog を呼んでいた(トランザクション内で N 回)。 */
     public List<OrderDto> getOrders(Long customerId, String filter) {
         List<Order> orders = orderDataService.loadOrders(customerId, filter);
         if (orders == null) {
@@ -136,30 +138,22 @@ public class OrderCacheService {
     /**
      * 주문 목록 — 커서 페이징.
      *
-     * <p><b>여기만 @Cacheable 이 없다.</b> 커서와 필터 조합마다 키가 갈려 적중률이 거의
-     * 없고(스크롤 한 번에 새 키가 하나씩 생긴다), 주문 목록은 방금 한 주문이 보여야 하는
-     * 화면이다. 바로 위 {@code orderList} 캐시가 {@code {email, filter}} 하나로 <b>전체
-     * 목록</b>을 담고 있던 것이 원래 문제의 일부이기도 하다.
-     *
-     * <p>[JA] 注文一覧 — カーソルページング。
-     * <b>ここだけ @Cacheable がない。</b>カーソルとフィルタの組み合わせごとにキーが分かれてヒット率がほとんど
-     * なく(スクロール一回ごとに新しいキーが一つずつできる)、注文一覧は今した注文が見えなければならない
-     * 画面である。すぐ上の {@code orderList} キャッシュが {@code {email, filter}} 一つで<b>一覧全体</b>を
-     * 抱えていたことが元の問題の一部でもある。
+     * <p>주문 목록은 방금 한 주문이 보여야 하는 화면이다 — 이 클래스에는 이제 캐시가 없다(클래스 주석).
+     * [JA] 注文一覧 — カーソルページング。注文一覧はたった今の注文が見えるべき画面だ — このクラスにはもうキャッシュがない(クラスコメント)。
      */
     public Page<OrderDto> getOrdersPage(Long customerId, String filter, Long cursor, int size) {
         return toView(orderDataService.loadOrdersPage(customerId, filter, cursor, size));
     }
 
          // 페이지별로 주문 목록을 조회하는 새로운 메서드
-         // [JA] ページごとに注文一覧を照会する新しいメソッド
-    @Cacheable(value = "ordersPage", key = "{#customerId, #page, #size}")
+         // [JA] ページごとに注文一覧を取得する新しいメソッド
     public Page<OrderDto> getOrdersByCustomerIdWithPagination(Long customerId, int page, int size) {
         return toView(orderDataService.loadOrdersByCustomerIdWithPagination(customerId, page, size));
     }
 
         // --- 점진적 로딩(커서 기반 페이징) 메서드 추가 ---
         // [JA] --- 段階的ロード(カーソルベースのページング)メソッド追加 ---
+    /**
     /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      *
@@ -174,31 +168,19 @@ public class OrderCacheService {
      * @return OrderDto 목록과 다음 커서 ID
      *         [JA] OrderDto 一覧と次のカーソル ID
      */
-    @Cacheable(value = "ordersCursor", key = "{#customerId, #cursorId, #size}")
     public Page<OrderDto> getOrdersByCustomerIdWithCursor(Long customerId, Long cursorId, int size) {
         return toView(orderDataService.loadOrdersByCustomerIdWithCursor(customerId, cursorId, size));
     }
     
 
     // 결제 완료 처리 메서드
-    // @CacheEvict: 결제 완료 시, 관련 캐시(orders, orderList)를 무효화합니다.
-    // [JA] 決済完了処理メソッド
-    //      @CacheEvict: 決済完了時、関連キャッシュ(orders, orderList)を無効化する。
+    // [JA] 決済完了処理のメソッド
     /**
      * 확인된 결제를 반영한다 — 제공자와 무관하게. 규칙은 OrderDataService 가 갖는다.
+     * [JA] 確認済みの決済を反映する — 決済代行会社に関係なく。ルールは OrderDataService が持つ。
      *
-     * <p>캐시를 비우는 범위가 넓은 이유: 결제가 반영되면 주문 상태가 바뀌고, 목록·상세·
-     * 페이지 캐시가 모두 옛 상태를 들고 있다. 결제했는데 화면이 미결제로 보이면
-     * 사용자는 다시 결제한다.
-     *
-     * <p>[JA] 確認された決済を反映する — プロバイダに関係なく。ルールは OrderDataService が持つ。
-     * キャッシュを空にする範囲が広い理由: 決済が反映されると注文状態が変わり、一覧・詳細・
-     * ページキャッシュがすべて古い状態を持っている。決済したのに画面が未決済に見えると
-     * ユーザーは再び決済する。
      */
     @Transactional
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"},
-            allEntries = true)
     public void recordPayment(String trackingId, PaymentProvider provider, String providerPaymentId,
             Long requesterId) {
         orderDataService.recordPayment(trackingId, provider, providerPaymentId, requesterId);
@@ -213,9 +195,7 @@ public class OrderCacheService {
         return orderDataService.getOrderByTrackingId(trackingId);
     }
 
-    /** 재고가 모자라 성립하지 않은 주문을 지운다(docs/59). */
-    // [JA] 在庫が足りず成立しなかった注文を消す(docs/59)。
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
+    /** 재고가 모자라 성립하지 않은 주문을 지운다(docs/59). [JA] 在庫不足で成立しなかった注文を消す(docs/59)。 */
     public boolean discardUnplaced(Long orderId) {
         return orderDataService.discardUnplaced(orderId);
     }
@@ -226,21 +206,16 @@ public class OrderCacheService {
         orderDataService.startPaymentAttempt(trackingId, attempt, window);
     }
 
-    /** 재고 예약의 만료 시각(docs/59). */
-    // [JA] 在庫予約の期限時刻(docs/59)。
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
+    /** 재고 예약의 만료 시각(docs/59). [JA] 在庫引当の期限時刻(docs/59)。 */
     public void recordStockHold(Long orderId, java.time.LocalDateTime holdUntil) {
         orderDataService.recordStockHold(orderId, holdUntil);
     }
 
-    /** 같은 고객의 앞선 결제 전 주문의 예약을 새 주문에 넘긴다(docs/59 §4). */
-    // [JA] 同じ顧客の先行する決済前注文の予約を新しい注文に引き継ぐ(docs/59 §4)。
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
+    /** 같은 고객의 앞선 결제 전 주문의 예약을 새 주문에 넘긴다(docs/59 §4). [JA] 同じ顧客の先行する決済前注文の引当を新しい注文へ引き継ぐ(docs/59 §4)。 */
     public java.util.List<Long> supersedeStockHolds(Long customerId, Long keepOrderId, java.time.LocalDateTime now) {
         return orderDataService.supersedeStockHolds(customerId, keepOrderId, now);
     }
 
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
     public void cancelPaypalPayment(PaypalPaymentRequest request, Long requesterId) {
         orderDataService.cancelPaypalPayment(request, requesterId);
     }
@@ -261,7 +236,6 @@ public class OrderCacheService {
     /** 환불. 규칙은 OrderDataService 가 갖는다. 캐시를 비우는 이유는 결제 반영과 같다. */
     // [JA] 返金。ルールは OrderDataService が持つ。キャッシュを空にする理由は決済反映と同じ。
     @Transactional
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
     public com.project.order_service.model.Order refundOrder(String trackingId, Long requesterId,
             boolean admin, String reason,
             java.util.List<com.project.common.dto.request.OrderItemQtyRequest> items) {
@@ -272,33 +246,28 @@ public class OrderCacheService {
     // [JA] ── 銀行振込 (docs/49 §11) — 状態が変わるので決済反映と同じ範囲を空にする ──
 
     @Transactional
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
     public com.project.order_service.model.Order startBankTransfer(String trackingId, Long requesterId,
             String depositorName, int deadlineHours) {
         return orderDataService.startBankTransfer(trackingId, requesterId, depositorName, deadlineHours);
     }
 
     @Transactional
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
     public com.project.order_service.model.Order registerVirtualAccount(String trackingId, String paymentRef,
             com.project.order_service.payment.portone.VirtualAccount va, Long requesterId, int fallbackDeadlineHours) {
         return orderDataService.registerVirtualAccount(trackingId, paymentRef, va, requesterId, fallbackDeadlineHours);
     }
 
     @Transactional
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
     public com.project.order_service.model.Order confirmDeposit(String trackingId, String depositReference) {
         return orderDataService.confirmDeposit(trackingId, depositReference);
     }
 
     @Transactional
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
     public com.project.order_service.model.Order cancelUnpaid(String trackingId, Long requesterId, boolean admin) {
         return orderDataService.cancelUnpaid(trackingId, requesterId, admin);
     }
 
     @Transactional
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
     public List<com.project.order_service.model.Order> expireUnpaid(LocalDateTime now) {
         return orderDataService.expireUnpaid(now);
     }
@@ -306,7 +275,6 @@ public class OrderCacheService {
     /** 반품 입고. 고객 상세가 "반품 접수 중" 을 보여 주므로 상세 캐시를 비운다. */
     // [JA] 返品入庫。顧客の詳細が「返品受付中」を見せるので詳細キャッシュを空にする。
     @Transactional
-    @CacheEvict(value = {"orders", "orderList", "order", "ordersPage", "ordersCursor"}, allEntries = true)
     public com.project.order_service.model.Order receiveReturn(String trackingId, boolean restock,
             java.util.List<com.project.common.dto.request.OrderItemQtyRequest> items) {
         return orderDataService.receiveReturn(trackingId, restock, items);

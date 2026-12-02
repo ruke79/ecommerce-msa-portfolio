@@ -1,7 +1,5 @@
 # 32. インフラをクラスターの外へ — マネージドの無料ティア
 
-**日本語** | [한국어](32-external-managed-infra.ko.md)
-
 > 🕰️ **状態(2026-11-14) — 検討の記録です。本番(OCI)は結局 MongoDB だけが外(Atlas — クラスタ内の mongodb は 0/0)で、PostgreSQL · Redis · Kafka はクラスタ内です。** PostgreSQL はもう `emptyDir` ではなく PVC(`pg-data`、local-path)· ssl(B-93)で、バックアップは `k8s/85` の CronJob(`postgres-backup` · `restore-drill`、[docs/22 §2](22-alerting-and-backup-automation.md))なので、§2 · §6 の「外部化する本当の理由(emptyDir)」はクラスタ内で解消した。`CREATE EXTENSION` は今は 1 件(catalog V21 `pg_trgm`、§1)。デプロイはオーバーレイへの直接の `apply -k` ではなく `ops/28-deploy.sh`(§5 · §8 のコマンドは初回 1 回用 — [docs/31](31-kustomize-oci-tunnel.md) §6)。
 
 背景: クラスターを軽くするため、OCI の無料 PostgreSQL（HeatWave/Autonomous）、Upstash Redis、

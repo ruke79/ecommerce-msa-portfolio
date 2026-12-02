@@ -3,7 +3,6 @@ package com.project.order_service.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -49,16 +48,14 @@ class OrderPurchaseConfirmationServiceTest {
     private static final Long INTRUDER = 200L;
 
     private OrderRepository orderRepository;
-    private OrderCacheEvictor evictor;
     private OrderCompletedKafkaPublisher publisher;
     private OrderPurchaseConfirmationService service;
 
     @BeforeEach
     void setUp() {
         orderRepository = mock(OrderRepository.class);
-        evictor = mock(OrderCacheEvictor.class);
         publisher = mock(OrderCompletedKafkaPublisher.class);
-        service = new OrderPurchaseConfirmationService(orderRepository, evictor, publisher,
+        service = new OrderPurchaseConfirmationService(orderRepository, publisher,
                 true, 7, 200);
 
         when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
@@ -83,7 +80,6 @@ class OrderPurchaseConfirmationServiceTest {
         assertThat(result.getCompletedAt()).isNotNull();
         assertThat(result.isAutoCompleted()).isFalse();
         verify(orderRepository).save(order);
-        verify(evictor).evictOrderCaches(eq(1L), anyString());
         verify(publisher).publish(order);
     }
 
@@ -156,7 +152,6 @@ class OrderPurchaseConfirmationServiceTest {
             assertThat(o.isAutoCompleted()).isTrue();
             assertThat(o.getCompletedAt()).isEqualTo(now);
             verify(publisher).publish(o);
-            verify(evictor).evictOrderCaches(eq(o.getOrderId()), anyString());
         }
 
         // 기준선은 now − days 다. 하루라도 덜 지난 주문은 다음 주기에 다시 본다.
@@ -170,7 +165,7 @@ class OrderPurchaseConfirmationServiceTest {
     @Test
     @DisplayName("자동 확정을 끄면 아무것도 훑지 않는다")
     void disabledSweepDoesNothing() {
-        service = new OrderPurchaseConfirmationService(orderRepository, evictor, publisher,
+        service = new OrderPurchaseConfirmationService(orderRepository, publisher,
                 false, 7, 200);
 
         assertThat(service.autoConfirmDue(LocalDateTime.now(ZoneOffset.UTC))).isZero();
@@ -183,7 +178,7 @@ class OrderPurchaseConfirmationServiceTest {
     @Test
     @DisplayName("days=0 이면 기준선이 지금이다 — 시험용")
     void zeroDaysMeansImmediately() {
-        service = new OrderPurchaseConfirmationService(orderRepository, evictor, publisher,
+        service = new OrderPurchaseConfirmationService(orderRepository, publisher,
                 true, 0, 200);
         LocalDateTime now = LocalDateTime.of(2026, 9, 20, 12, 0);
         when(orderRepository.findByOrderStatusAndDeliveredCreatedAtBefore(any(), any(), any())).thenReturn(List.of());

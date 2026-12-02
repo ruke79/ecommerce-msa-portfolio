@@ -1,7 +1,5 @@
 # 23. 本番インフラの選択 — 決定に必要なことだけ
 
-**日本語** | [한국어](23-infrastructure-decision.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 決定のための資料（記録）。** 本番（OCI 単一ノードの k3s）は結局 **MongoDB だけがマネージド（Atlas — クラスター内の mongodb は 0/0）で、PostgreSQL · Redis · Kafka はクラスター内**、Elasticsearch は本番に置きませんでした（[docs/32](32-external-managed-infra.md)）。PostgreSQL のバックアップ · 復元訓練はクラスター内の CronJob（`k8s/85`、[docs/22 §2](22-alerting-and-backup-automation.md)）が担い、PITR はまだ有効にしていません。
 
 > このドキュメントは勧誘ではなく **決定のための資料** である。PostgreSQL・Kafka・Redis・MongoDB・Elasticsearch を

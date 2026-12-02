@@ -1,7 +1,5 @@
 # 改善内容 (What Changed)
 
-**日本語** | [한국어](02-improvements.ko.md)
-
 > 🕰️ **状態（2026-09-27）— 過去の記録。** ロードマップに回した項目のうち、DLQ・コンシューマー冪等性・分散トレーシング・TLS 検証はその後適用しました（[11](11-observability-and-kafka-reliability.md) · [12](12-dlq-rollout-idempotency-alerts.md) · [18](18-certificates.md)）。Feign サーキットブレーカーだけがまだありません。
 
 > [`docs/01-branch-issues.md`](01-branch-issues.md) で導き出した問題を根拠とした、実際の変更一覧である。

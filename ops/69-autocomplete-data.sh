@@ -1,33 +1,34 @@
 #!/usr/bin/env bash
-# 운영 액션 69 — 자동완성 사전 · 상품 설명을 Amazon ESCI 에서 넣는다 + Trie 전용 Redis (docs/105 §15)
+# 運用アクション 69 — 自動補完の辞書 · 商品説明を Amazon ESCI から入れる + Trie 専用 Redis (docs/105 §15)
 #
-# ESCI(Shopping Queries Dataset, Apache-2.0 — github.com/amazon-science/esci-data, parquet 은 git-lfs)에서 둘을 뽑아 넣는다.
-# 뽑기는 ops/tools/esci-data.py(외부 패키지 없음 — parquet_lite), 이 스크립트는 클러스터 쪽만 한다.
+# ESCI(Shopping Queries Dataset、Apache-2.0 — github.com/amazon-science/esci-data、parquet は git-lfs)から二つを抽出して入れる。
+# 抽出は ops/tools/esci-data.py(外部パッケージなし — parquet_lite)、このスクリプトはクラスター側だけを行う。
 #
-#   ① 자동완성 사전 → product.autocomplete_term(catalog V26). ESCI 의 실제 검색어 가운데 **상품 이름에 그대로 들어 있는 것**
-#      (이름 검색이 상품을 찾는 것)과 카탈로그 낱말(명사 · '형용사 명사' · 브랜드). autocomplete-service 가 10분 안에 지문이
-#      바뀐 것을 보고 Trie · ES 세대를 다시 만든다.
-#   ② 상품 설명 → product.product.description. 카테고리마다 같은 수(기본 200만 / 20 = 10만)를 고른 표본에 ESCI 의 같은 상품 종류의
-#      실제 설명 · 글머리(브랜드는 이 상품의 브랜드로 바꾼다), 없으면 파이썬이 만든 설명. 묶음마다 한 트랜잭션.
+#   ① 自動補完の辞書 → product.autocomplete_term(catalog V26)。ESCI の実際の検索語のうち **商品名にそのまま含まれるもの**
+#      (名前検索が商品を見つけるもの)とカタログの語(名詞 · '形容詞 名詞' · ブランド)。autocomplete-service が 10 分以内に指紋が
+#      変わったのを見て Trie · ES の世代を作り直す。
+#   ② 商品説明 → product.product.description。カテゴリごとに同じ数(既定 200 万 / 20 = 10 万)を選んだ標本に ESCI の同じ商品種類の
+#      実際の説明 · 箇条書き(ブランドはこの商品のブランドに置き換える)、なければ Python が作った説明。バッチごとに一トランザクション。
 #
-# ── 사용 ────────────────────────────────────────────────────────────────
-#   ESCI=~/Documents/esci-data ./ops/69-autocomplete-data.sh prepare   # 표본(카테고리마다 같은 수) · 카테고리 이름을 WORK 에
-#   ./ops/69-autocomplete-data.sh seed          # 사전을 만들고(없으면) 넣는다 — catalog · esci 출처만 바꾼다(manual 은 그대로)
-#   ./ops/69-autocomplete-data.sh describe      # 설명을 만들고(없으면) 묶음으로 넣는다 → 카탈로그 캐시 비우기(ops/44, 메뉴는 남김)
-#   ./ops/69-autocomplete-data.sh redis-secret  # Trie 전용 Redis 비밀번호(autocomplete · ecommerce 두 네임스페이스에 같은 값) — 길이만 출력
-#   ./ops/69-autocomplete-data.sh redis-apply   # k8s/90 의 autocomplete-redis 블록만 apply(-l) → 롤아웃 대기
-#   ./ops/69-autocomplete-data.sh status        # 사전 줄 수(출처별) · 설명이 ESCI 인 상품 수 · Redis · 세대
+# ── 使い方 ────────────────────────────────────────────────────────────────
+#   ESCI=~/Documents/esci-data ./ops/69-autocomplete-data.sh prepare   # 標本(カテゴリごとに同じ数) · カテゴリ名を WORK に
+#   ./ops/69-autocomplete-data.sh seed          # 辞書を作って(なければ)入れる — catalog · esci 由来だけを置き換える(manual はそのまま)
+#   ./ops/69-autocomplete-data.sh describe      # 説明を作って(なければ)バッチで入れる → カタログキャッシュ削除(ops/44、メニューは残す)
+#   ./ops/69-autocomplete-data.sh names         # 商品名の韓国語 · 日本語の別名(name_ko · name_ja、catalog V27)を全商品に — 語の表
+#                                               #   ops/tools/catalog-i18n.tsv で「ブランド 形容詞 名詞 モデル」を訳す(ESCI 不要、docs/105 §16)
+#   ./ops/69-autocomplete-data.sh redis-secret  # Trie 専用 Redis のパスワード(autocomplete · ecommerce の二つのネームスペースに同じ値) — 長さだけ出力
+#   ./ops/69-autocomplete-data.sh redis-apply   # k8s/90 の autocomplete-redis ブロックだけ apply(-l) → ロールアウト待ち
+#   ./ops/69-autocomplete-data.sh status        # 辞書の行数(由来別) · 説明が ESCI の商品数 · Redis · 世代
 #
-# 환경 변수(기본값):
-#   ESCI=~/Documents/esci-data   WORK=~/esci-work   TOTAL=2000000(설명 표본 수)   BATCH_IDS=500000(한 트랜잭션의 id 폭)
+# 環境変数(既定値):
+#   ESCI=~/Documents/esci-data   WORK=~/esci-work   TOTAL=2000000(説明の標本数)   BATCH_IDS=500000(一トランザクションの id 幅)
 #   PG_NS=postgres PG_DEPLOY=postgres PG_CONTAINER=postgres PG_SUPERUSER=postgres PG_DB=productdb
-#   ALLOW_PROD=1  실습(server-node 노드)이 아닌 클러스터에서도 — 운영은 손님이 적은 시간, 배포 전 백업 뒤(설명은 수 GB 의 WAL)
-#   ROTATE=1      redis-secret 이 있는 비밀번호를 바꾼다(바꾸면 autocomplete-redis · autocomplete-service 를 재시작)
-#   FORCE=1       백업 창(02:45 ~ 05:15 UTC)에도
+#   ALLOW_PROD=1  実習(server-node ノード)でないクラスターでも — 本番は客の少ない時間、デプロイ前のバックアップの後(説明は数 GB の WAL)
+#   NAMES_BATCH_IDS=100000 · NAMES_MIN_FREE_GB=10 · NAMES_STOP_FREE_GB=6 · NAMES_STOP_FREE_PCT=15   names のバッチ幅 · 開始時の空き · 停止する空き（DB ボリューム — GB と %）
+#   ROTATE=1      redis-secret が既存のパスワードを変える(変えたら autocomplete-redis · autocomplete-service を再起動)
+#   FORCE=1       バックアップ時間帯(02:45 ~ 05:15 UTC)でも
 #
-# 🔒 비밀번호는 출력하지 않는다(길이만) · 명령줄에 싣지 않는다(파일로 kubectl 에). 🔴 운영 DB 에 쓰는 것은 사용자가 한다(ALLOW_PROD=1).
-# [JA] 自動補完の辞書 · 商品説明を ESCI から入れる + Trie 専用 Redis。抽出は ops/tools/esci-data.py、ここはクラスタ側だけ。
-#      実習以外は ALLOW_PROD=1。パスワードは長さだけを出す。
+# 🔒 パスワードは出力しない(長さだけ) · コマンドラインに載せない(ファイルで kubectl に)。🔴 本番 DB に書くのはユーザーが行う(ALLOW_PROD=1)。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,6 +37,10 @@ ESCI="${ESCI:-$HOME/Documents/esci-data}"
 WORK="${WORK:-$HOME/esci-work}"
 TOTAL="${TOTAL:-2000000}"
 BATCH_IDS="${BATCH_IDS:-500000}"
+NAMES_BATCH_IDS="${NAMES_BATCH_IDS:-100000}"   # names のバッチ — バッチごとに VACUUM して死んだ行の領域を次のバッチが再利用する
+NAMES_MIN_FREE_GB="${NAMES_MIN_FREE_GB:-10}"   # names を始める DB ボリュームの余裕(GB)
+NAMES_STOP_FREE_GB="${NAMES_STOP_FREE_GB:-6}"  # バッチの間にこれを下回ると止まる（再実行すると続きから）
+NAMES_STOP_FREE_PCT="${NAMES_STOP_FREE_PCT:-15}" # 空き率（%）がこれを下回っても止まる — kubelet はノードディスクの割合（k3s 既定 nodefs 5% · イメージ GC 85%）で退去させる
 PG_NS="${PG_NS:-postgres}"
 PG_DEPLOY="${PG_DEPLOY:-postgres}"
 PG_CONTAINER="${PG_CONTAINER:-postgres}"
@@ -47,8 +52,7 @@ FORCE="${FORCE:-0}"
 AC_NS=autocomplete
 APP_NS=ecommerce
 SECRET=autocomplete-redis-auth
-PER_CATEGORY_MAX=$(( TOTAL / 19 + 1 ))   # 가장 작은 카테고리가 모자라면 나머지가 더 낸다 — 넉넉히 뽑고 도구가 정확히 TOTAL 로 맞춘다
-# [JA] 最小のカテゴリが足りなければ残りが多めに出す — 余裕をもって抽出し、ツールが正確に TOTAL に合わせる
+PER_CATEGORY_MAX=$(( TOTAL / 19 + 1 ))   # 最小のカテゴリが足りなければ残りが多めに出す — 余裕をもって抽出し、ツールが正確に TOTAL に合わせる
 
 pass=0; fail=0
 ok()   { echo "  ✅ $1"; pass=$((pass+1)); }
@@ -56,87 +60,107 @@ bad()  { echo "  ❌ $1"; fail=$((fail+1)); }
 info() { echo "  ℹ️  $1"; }
 die()  { echo "ERROR: $1" >&2; exit 1; }
 
-command -v kubectl >/dev/null || die "kubectl 이 필요합니다"
+command -v kubectl >/dev/null || die "kubectl が必要です"
 psql_in() { kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -c "$PG_CONTAINER" -- \
                 psql -U "$PG_SUPERUSER" -d "$PG_DB" -At -v ON_ERROR_STOP=1 "$@"; }
-# 한 문장 — 표준 입력을 넘기지 않는다(-i 없이). 위 psql_in 은 COPY 처럼 입력을 흘릴 때만.
-# [JA] 一文だけ — 標準入力を渡さない(-i なし)。上の psql_in は COPY のように入力を流すときだけ。
+# 一文だけ — 標準入力を渡さない(-i なし)。上の psql_in は COPY のように入力を流すときだけ。
 q() { kubectl -n "$PG_NS" exec "deploy/$PG_DEPLOY" -c "$PG_CONTAINER" -- \
           psql -U "$PG_SUPERUSER" -d "$PG_DB" -At -v ON_ERROR_STOP=1 -c "$1"; }
 
 lab_or_allowed() {
     [ "$ALLOW_PROD" = "1" ] && return 0
     kubectl get nodes -o name 2>/dev/null | grep -q 'server-node' \
-        || die "실습 클러스터(server-node)가 아닙니다 — 운영에서 하려면 ALLOW_PROD=1(손님이 적은 시간, 배포 전 백업 뒤)"
+        || die "実習クラスタ(server-node)ではありません — 本番で行うなら ALLOW_PROD=1(客の少ない時間、デプロイ前バックアップの後)"
 }
 
 outside_backup_window() {
     [ "$FORCE" = "1" ] && return 0
     local hm; hm=$((10#$(date -u +%H%M)))
     if [ "$hm" -ge 245 ] && [ "$hm" -lt 515 ]; then
-        die "백업 창(02:45 ~ 05:15 UTC)입니다 — 끝난 뒤에(FORCE=1 이면 무시)"
+        die "バックアップ窓(02:45 ~ 05:15 UTC)です — 終わった後に(FORCE=1 なら無視)"
     fi
 }
 
 tool() { python3 -I "$ROOT/ops/tools/esci-data.py" "$@"; }
+tool_i18n() { python3 -I "$ROOT/ops/tools/catalog-i18n.py" "$@"; }
 
 need_esci() {
     local f="$ESCI/shopping_queries_dataset/shopping_queries_dataset_products.parquet"
-    [ -f "$f" ] || die "ESCI 가 없습니다: $f (ESCI=<esci-data 경로>)"
-    [ "$(head -c 4 "$f")" = "PAR1" ] || die "$f 가 git-lfs 포인터입니다 — 'git lfs pull' 로 실제 parquet 를 받는다(약 1.1GB)"
+    [ -f "$f" ] || die "ESCI がありません: $f (ESCI=<esci-data のパス>)"
+    [ "$(head -c 4 "$f")" = "PAR1" ] || die "$f は git-lfs ポインタです — 'git lfs pull' で実際の parquet を取得する(約 1.1GB)"
 }
 
 # ── prepare ─────────────────────────────────────────────────────────────
 prepare() {
-    echo "════ 표본 · 카테고리 ($PG_NS/$PG_DEPLOY → $WORK) ════"
+    echo "════ 標本 · カテゴリ ($PG_NS/$PG_DEPLOY → $WORK) ════"
     lab_or_allowed
     mkdir -p "$WORK"
-    # 카테고리마다 같은 순서의 해시로 고른다 — 같은 DB 면 다시 해도 같은 표본(곱셈 해시 · 상품 id)
-    # [JA] カテゴリごとに同じ順序のハッシュで選ぶ — 同じ DB ならやり直しても同じ標本(乗算ハッシュ · 商品 id)
+    # カテゴリごとに同じ順序のハッシュで選ぶ — 同じ DB ならやり直しても同じ標本(乗算ハッシュ · 商品 id)
     q "\copy (SELECT product_id, category_id, name, brand FROM (SELECT product_id, category_id, name, brand,
               row_number() OVER (PARTITION BY category_id ORDER BY (product_id * 2654435761) % 4294967296) rn
               FROM product.product WHERE status <> 'DELETED') t WHERE rn <= $PER_CATEGORY_MAX ORDER BY category_id, rn) TO STDOUT" \
-        > "$WORK/sample.tsv" || die "표본을 뽑지 못했습니다"
+        > "$WORK/sample.tsv" || die "標本を抽出できませんでした"
     q "SELECT category_id || '|' || category_name FROM product.category ORDER BY 1" > "$WORK/categories.tsv"
-    ok "표본 $(wc -l < "$WORK/sample.tsv") 줄 · 카테고리 $(wc -l < "$WORK/categories.tsv")개"
+    ok "標本 $(wc -l < "$WORK/sample.tsv") 行 · カテゴリ $(wc -l < "$WORK/categories.tsv") 個"
 }
 
 # ── seed ────────────────────────────────────────────────────────────────
 seed() {
-    echo "════ 자동완성 사전 → product.autocomplete_term ════"
+    echo "════ 自動補完辞書 → product.autocomplete_term ════"
     lab_or_allowed
     [ "$(q "SELECT to_regclass('product.autocomplete_term') IS NOT NULL")" = "t" ] \
-        || die "product.autocomplete_term 이 없습니다 — catalog V26 이 든 이미지를 먼저 배포한다"
+        || die "product.autocomplete_term がありません — catalog V26 を含むイメージを先にデプロイする"
+    [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'autocomplete_term' AND column_name = 'reading'")" = "1" ] \
+        || die "product.autocomplete_term.reading がありません — catalog V27 を含むイメージを先にデプロイする(docs/105 §16)"
+    # ツール · 語の表が辞書ファイルより新しければ作り直す(日本語の ESCI 検索語は語の表の日本語別名に含まれていないと残らない)
+    local f
+    for f in "$ROOT/ops/tools/esci-data.py" "$ROOT/ops/tools/catalog-i18n.py" "$ROOT/ops/tools/catalog-i18n.tsv"; do
+        [ -s "$WORK/seed.tsv" ] && [ "$f" -nt "$WORK/seed.tsv" ] || continue
+        if [ -f "$ESCI/shopping_queries_dataset/shopping_queries_dataset_examples.parquet" ]; then
+            info "$(basename "$f") が変わったので辞書ファイルを作り直す"; rm -f "$WORK/seed.tsv"; break
+        fi
+        info "$(basename "$f") が変わったが ESCI がないので古い辞書ファイルを使う — 日本語 ESCI の検索語は抜ける(ESCI=<パス> でもう一度)"; break
+    done
     if [ ! -s "$WORK/seed.tsv" ]; then
         need_esci
         [ -s "$WORK/sample.tsv" ] || prepare
         tool seed --esci "$ESCI" --sample "$WORK/sample.tsv" --categories "$WORK/categories.tsv" --out "$WORK/seed.tsv"
     fi
+    # 韓国語 · 日本語(name_ko · name_ja の語 — 日本語は読みとともに)。標本があれば英語と同じ重み
+    if [ -s "$WORK/sample.tsv" ]; then
+        tool_i18n terms --sample "$WORK/sample.tsv" --categories "$WORK/categories.tsv" --out "$WORK/seed-i18n.tsv"
+    else
+        tool_i18n terms --out "$WORK/seed-i18n.tsv"
+    fi
     local n; n="$(wc -l < "$WORK/seed.tsv")"
-    [ "$n" -gt 0 ] || die "사전이 비었습니다"
-    # 한 트랜잭션: 받은 줄로 바꾸고, catalog · esci 출처인데 이번에 없는 줄은 지운다(manual · search-log 는 건드리지 않는다)
-    # [JA] 一トランザクション: 受け取った行で置き換え、catalog · esci 由来で今回ない行は消す(manual · search-log には触れない)
+    [ "$n" -gt 0 ] || die "辞書が空です"
+    n=$(( n + $(wc -l < "$WORK/seed-i18n.tsv") ))
+    # 一トランザクション: 受け取った行で置き換え、catalog · esci 由来で今回ない行は消す(manual · search-log には触れない)
     {
         echo "BEGIN;"
-        echo "CREATE TEMP TABLE s (term varchar(100), locale varchar(8), weight integer, source varchar(16)) ON COMMIT DROP;"
-        echo "COPY s FROM STDIN;"
+        echo "CREATE TEMP TABLE s (term varchar(100), locale varchar(8), weight integer, source varchar(16), reading varchar(100)) ON COMMIT DROP;"
+        echo "COPY s (term, locale, weight, source) FROM STDIN;"
         cat "$WORK/seed.tsv"
+        echo '\.'
+        echo "COPY s (term, locale, weight, source, reading) FROM STDIN;"
+        cat "$WORK/seed-i18n.tsv"
         echo '\.'
         echo "DELETE FROM product.autocomplete_term t WHERE t.source IN ('catalog', 'esci')
                 AND NOT EXISTS (SELECT 1 FROM s WHERE s.term = t.term AND s.locale = t.locale);"
-        echo "INSERT INTO product.autocomplete_term(term, locale, weight, source)
-                SELECT DISTINCT ON (term, locale) term, locale, weight, source FROM s ORDER BY term, locale, weight DESC
-              ON CONFLICT (term, locale) DO UPDATE SET weight = EXCLUDED.weight, source = EXCLUDED.source, updated_at = now()
+        echo "INSERT INTO product.autocomplete_term(term, locale, weight, source, reading)
+                SELECT DISTINCT ON (term, locale) term, locale, weight, source, reading FROM s ORDER BY term, locale, weight DESC
+              ON CONFLICT (term, locale) DO UPDATE SET weight = EXCLUDED.weight, source = EXCLUDED.source, reading = EXCLUDED.reading,
+                updated_at = now()
                 WHERE product.autocomplete_term.source <> 'manual';"
         echo "COMMIT;"
-    } | psql_in >/dev/null || die "사전을 넣지 못했습니다(트랜잭션 — 바뀐 것 없음)"
-    ok "사전 $n 줄 → $(q "SELECT string_agg(source || ' ' || c, ' · ' ORDER BY source) FROM (SELECT source, count(*) c FROM product.autocomplete_term GROUP BY 1) x")"
-    info "autocomplete-service 가 10분 안에 지문이 바뀐 것을 보고 다시 만든다(백업 창 밖) — 바로 보려면 그 파드를 재시작"
+    } | psql_in >/dev/null || die "辞書を入れられませんでした(トランザクション — 変更なし)"
+    ok "辞書 $n 行 → $(q "SELECT string_agg(source || ' ' || c, ' · ' ORDER BY source) FROM (SELECT source, count(*) c FROM product.autocomplete_term GROUP BY 1) x")"
+    info "autocomplete-service が 10 分以内に指紋の変化を見て作り直す(バックアップ窓の外) — すぐ見るならその Pod を再起動"
 }
 
 # ── describe ────────────────────────────────────────────────────────────
 describe() {
-    echo "════ 상품 설명 → product.product.description (표본 $TOTAL) ════"
+    echo "════ 商品説明 → product.product.description (標本 $TOTAL) ════"
     lab_or_allowed
     outside_backup_window
     if [ ! -s "$WORK/desc.tsv" ]; then
@@ -146,96 +170,167 @@ describe() {
             --total "$TOTAL" --out "$WORK/desc.tsv"
     fi
     local n; n="$(wc -l < "$WORK/desc.tsv")"
-    info "설명 $n 줄 — 대기 테이블에 싣는다"
+    info "説明 $n 行 — 待機テーブルに載せる"
     q "DROP TABLE IF EXISTS product.esci_description_stage;
        CREATE UNLOGGED TABLE product.esci_description_stage (product_id bigint PRIMARY KEY, description varchar(1000) NOT NULL)" >/dev/null
     { echo "COPY product.esci_description_stage FROM STDIN;"; cat "$WORK/desc.tsv"; echo '\.'; } | psql_in >/dev/null \
-        || die "대기 테이블에 싣지 못했습니다"
+        || die "待機テーブルに載せられませんでした"
     local lo hi max done_rows=0 r
     lo="$(q "SELECT min(product_id) FROM product.esci_description_stage")"
     max="$(q "SELECT max(product_id) FROM product.esci_description_stage")"
-    # id 폭마다 한 트랜잭션 — 긴 트랜잭션 하나로 표 전체를 잠그지 않는다. 끊겨도 다시 돌리면 같은 값으로 덮을 뿐(멱등)
-    # [JA] id の幅ごとに一トランザクション — 長いトランザクション一つで表全体をロックしない。途切れてもやり直せば同じ値で上書きするだけ(冪等)
+    # id の幅ごとに一トランザクション — 長いトランザクション一つで表全体をロックしない。途切れてもやり直せば同じ値で上書きするだけ(冪等)
     while [ "$lo" -le "$max" ]; do
         hi=$(( lo + BATCH_IDS - 1 ))
         r="$(q "WITH u AS (UPDATE product.product p SET description = s.description FROM product.esci_description_stage s
                  WHERE s.product_id = p.product_id AND s.product_id BETWEEN $lo AND $hi
                    AND p.description IS DISTINCT FROM s.description RETURNING 1) SELECT count(*) FROM u")" \
-            || die "묶음 $lo ~ $hi 실패 — 다시 실행하면 이어서(같은 값은 건너뛴다)"
+            || die "バッチ $lo ~ $hi 失敗 — 再実行すれば続きから(同じ値は飛ばす)"
         done_rows=$(( done_rows + r ))
-        printf '  … id %s ~ %s : %s 줄 (누적 %s)\n' "$lo" "$hi" "$r" "$done_rows"
+        printf '  … id %s ~ %s : %s 行 (累計 %s)\n' "$lo" "$hi" "$r" "$done_rows"
         lo=$(( hi + 1 ))
     done
     q "DROP TABLE product.esci_description_stage" >/dev/null
-    ok "설명 $done_rows 줄 바꿈(같은 값은 건너뜀)"
+    ok "説明 $done_rows 行を変更(同じ値は飛ばした)"
     q "ANALYZE product.product" >/dev/null && info "ANALYZE product.product"
     if KEEP_FACETS=1 "$ROOT/ops/44-bulk-catalog.sh" flush-cache >/dev/null 2>&1; then
-        ok "카탈로그 캐시 비움(필터 메뉴는 남김 — ops/44 KEEP_FACETS=1)"
+        ok "カタログキャッシュを空にした(フィルタメニューは残す — ops/44 KEEP_FACETS=1)"
     else
-        bad "캐시를 비우지 못했습니다 — KEEP_FACETS=1 ./ops/44-bulk-catalog.sh flush-cache"
+        bad "キャッシュを空にできませんでした — KEEP_FACETS=1 ./ops/44-bulk-catalog.sh flush-cache"
     fi
-    info "ES 상품 색인의 설명은 다음 재색인에서 바뀐다(이름 검색 · 자동완성은 설명을 쓰지 않는다)"
+    info "ES 商品インデックスの説明は次の再インデックスで変わる(名前検索 · 自動補完は説明を使わない)"
 }
 
-# ── Trie 전용 Redis ───────────────────────────────────────────────────────
-# [JA] ── Trie 専用 Redis
+# ── names ───────────────────────────────────────────────────────────────
+# すべての生きている商品の名前を語の表で訳して name_ko · name_ja に(catalog V27 — インデックス含む)。標本ではなく全部 — 200 万なら
+# エクスポート約 150MB · 別名ファイル約 200MB(WORK、終われば消す)、バッチ UPDATE の WAL は数 GB(説明と同じ — デプロイ前のバックアップの後 · 客の少ない時間)。
+# 読めなかった名前はそのまま NULL。再実行すると同じ値は飛ばす(冪等)。
+# 🐛 2026-12-02 実習(1,000 万): 50 万行のバッチを VACUUM なしで続けて置き換えると表 · GIN が膨らみ続け(死んだ行 + 新しいインデックス項目)WAL アーカイブ(PITR)まで
+#   溜まって DB ノードのディスクが 92% → kubelet が PostgreSQL Pod を追い出した(disk-pressure — 新しい Pod も起動できない)。今はバッチは 10 万 · バッチごとに VACUUM
+#   (死んだ行の領域を次のバッチが再利用する) · 開始前とバッチごとに DB ボリュームの余裕を見る(足りなければ止まる — 再実行で続きから)。
+db_free_gb() {   # PGDATA があるファイルシステムの『空きGB 空き%』（切り捨て）— local-path ならノードのディスク
+    kubectl -n "$PG_NS" exec "deploy/$PG_DEPLOY" -c "$PG_CONTAINER" -- sh -c 'df -Pk "${PGDATA:-/var/lib/postgresql/data}" | awk "NR==2 {print int(\$4/1048576), int(\$4*100/\$2)}"'
+}
+# 🐛 2026-12-02 実習 2 回目: GB（6G）だけを見ていた — 160G のノードで空き 12G（7%）のとき kubelet が先に PostgreSQL を退去させた（PITR アーカイブ 55G）。
+#    ノードの退去ラインは割合なので、ディスクが大きいほど GB の線は遅れる — 両方を見る。
+
+names() {
+    echo "════ 商品名の別名 → product.product.name_ko · name_ja ════"
+    lab_or_allowed
+    outside_backup_window
+    [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name IN ('name_ko', 'name_ja')")" = "2" ] \
+        || die "product.product.name_ko · name_ja がありません — catalog V27 を含むイメージを先にデプロイする(docs/105 §16)"
+    local free pct; read -r free pct <<<"$(db_free_gb)" || die "DB ボリュームの空きを測れませんでした(df)"
+    [ -n "$pct" ] || die "DB ボリュームの空きを測れませんでした(df)"
+    { [ "$free" -ge "$NAMES_MIN_FREE_GB" ] && [ "$pct" -ge "$NAMES_STOP_FREE_PCT" ]; } || [ "$FORCE" = "1" ] \
+        || die "DB ボリュームの空き ${free}G(${pct}%) < ${NAMES_MIN_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — バッチ UPDATE の WAL · 死んだ行がディスクを埋めると kubelet が PostgreSQL を退去させる(ディスクを増やすか NAMES_MIN_FREE_GB)"
+    [ "$(q "SHOW archive_mode")" = "on" ] && info "WAL アーカイブ(PITR)が有効 — 変えた行の分だけアーカイブも増える(整理 CronJob · ボリュームの空きを見る)"
+    info "DB ボリュームの空き ${free}G(${pct}%) — バッチ ${NAMES_BATCH_IDS} · バッチごとに VACUUM · ${NAMES_STOP_FREE_GB}G か ${NAMES_STOP_FREE_PCT}% を下回れば止まる"
+    mkdir -p "$WORK"
+    q "\copy (SELECT product_id, category_id, name, coalesce(brand, '') FROM product.product WHERE status <> 'DELETED' ORDER BY product_id) TO STDOUT" \
+        > "$WORK/products-all.tsv" || die "商品を書き出せませんでした"
+    q "SELECT category_id || '|' || category_name FROM product.category ORDER BY 1" > "$WORK/categories.tsv"
+    tool_i18n names --products "$WORK/products-all.tsv" --categories "$WORK/categories.tsv" --out "$WORK/names.tsv"
+    rm -f "$WORK/products-all.tsv"
+    local n; n="$(wc -l < "$WORK/names.tsv")"
+    [ "$n" -gt 0 ] || die "移した名前がありません — 生成器の形('ブランド 形容詞 名詞 モデル')の商品がない"
+    info "別名 $n 行 — 待機テーブルに載せる"
+    q "DROP TABLE IF EXISTS product.name_i18n_stage;
+       CREATE UNLOGGED TABLE product.name_i18n_stage (product_id bigint PRIMARY KEY, name_ko varchar(255) NOT NULL, name_ja varchar(255) NOT NULL)" >/dev/null
+    { echo "COPY product.name_i18n_stage FROM STDIN;"; cat "$WORK/names.tsv"; echo '\.'; } | psql_in >/dev/null \
+        || die "待機テーブルに載せられませんでした"
+    local lo max hi done_rows=0 r
+    lo="$(q "SELECT min(product_id) FROM product.name_i18n_stage")"
+    max="$(q "SELECT max(product_id) FROM product.name_i18n_stage")"
+    # id 幅ごとに一トランザクション · 変わった行があれば VACUUM — 途切れたり止まった後に再実行すると最初からエクスポートするが、既に変わった行は飛ばす
+    while [ "$lo" -le "$max" ]; do
+        read -r free pct <<<"$(db_free_gb)" || die "DB ボリュームの空きを測れませんでした(df) — 再実行すれば続きから"
+        { [ "$free" -ge "$NAMES_STOP_FREE_GB" ] && [ "${pct:-0}" -ge "$NAMES_STOP_FREE_PCT" ]; } \
+            || die "DB ボリュームの空き ${free}G(${pct}%) < ${NAMES_STOP_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — 止まる(id $lo から残り)。ディスクを増やすか WAL アーカイブを整理した後に再実行すれば続きから"
+        hi=$(( lo + NAMES_BATCH_IDS - 1 ))
+        r="$(q "WITH u AS (UPDATE product.product p SET name_ko = s.name_ko, name_ja = s.name_ja FROM product.name_i18n_stage s
+                 WHERE s.product_id = p.product_id AND s.product_id BETWEEN $lo AND $hi
+                   AND (p.name_ko IS DISTINCT FROM s.name_ko OR p.name_ja IS DISTINCT FROM s.name_ja) RETURNING 1) SELECT count(*) FROM u")" \
+            || die "バッチ $lo ~ $hi 失敗 — 再実行すれば続きから(同じ値は飛ばす)"
+        done_rows=$(( done_rows + r ))
+        [ "$r" -gt 0 ] && { q "VACUUM product.product" >/dev/null || die "VACUUM 失敗 — 再実行すれば続きから"; }
+        printf '  … id %s ~ %s : %s 行 (累計 %s · 空き %sG %s%%)\n' "$lo" "$hi" "$r" "$done_rows" "$free" "$pct"
+        lo=$(( hi + 1 ))
+    done
+    q "DROP TABLE product.name_i18n_stage" >/dev/null
+    rm -f "$WORK/names.tsv"
+    ok "別名 $done_rows 行を変更(同じ値は飛ばした) — 生きている商品 $(q "SELECT count(*) FROM product.product WHERE status <> 'DELETED'") 中 name_ko $(q "SELECT count(name_ko) FROM product.product WHERE status <> 'DELETED'")"
+    q "ANALYZE product.product" >/dev/null && info "ANALYZE product.product"
+    # 以前 0 件でキャッシュされた韓国語 · 日本語の検索結果を消す(フィルターメニューは残す)
+    if KEEP_FACETS=1 "$ROOT/ops/44-bulk-catalog.sh" flush-cache >/dev/null 2>&1; then
+        ok "カタログキャッシュを空にした(フィルタメニューは残す — ops/44 KEEP_FACETS=1)"
+    else
+        bad "キャッシュを空にできませんでした — KEEP_FACETS=1 ./ops/44-bulk-catalog.sh flush-cache"
+    fi
+    info "自動補完辞書の韓国語 · 日本語は seed が入れる(名前と同じ語 — ./ops/69-autocomplete-data.sh seed)"
+}
+
+# ── Trie 専用 Redis ───────────────────────────────────────────────────────
 redis_secret() {
-    echo "════ Trie 전용 Redis 비밀번호 ($AC_NS · $APP_NS / $SECRET) ════"
+    echo "════ Trie 専用 Redis パスワード ($AC_NS · $APP_NS / $SECRET) ════"
     lab_or_allowed
     kubectl get ns "$AC_NS" >/dev/null 2>&1 || kubectl create ns "$AC_NS" >/dev/null
     local have; have="$(kubectl -n "$AC_NS" get secret "$SECRET" -o jsonpath='{.data.password}' 2>/dev/null || true)"
     if [ -n "$have" ] && [ "$ROTATE" != "1" ]; then
-        # 이미 있다 — ecommerce 쪽 사본만 맞춘다(같은 값)
-        # [JA] すでにある — ecommerce 側のコピーだけ合わせる(同じ値)
+        # すでにある — ecommerce 側のコピーだけ合わせる(同じ値)
         local copy; copy="$(kubectl -n "$APP_NS" get secret "$SECRET" -o jsonpath='{.data.password}' 2>/dev/null || true)"
-        if [ "$copy" = "$have" ]; then ok "이미 있다 · 두 네임스페이스가 같다(길이 $(printf '%s' "$have" | base64 -d | wc -c))"; return; fi
+        if [ "$copy" = "$have" ]; then ok "すでにある · 二つの名前空間が同じ(長さ $(printf '%s' "$have" | base64 -d | wc -c))"; return; fi
     fi
     local tmp; tmp="$(mktemp)"; chmod 600 "$tmp"
     if [ -n "$have" ] && [ "$ROTATE" != "1" ]; then
         printf '%s' "$have" | base64 -d > "$tmp"
     else
-        head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40 > "$tmp"
+        # 48 バイト → base64 64 文字 — '+ / =' を除いても 40 文字が残る(32 バイトだと 44 文字で、2,000 回中 68 回が 39 文字以下だった、2026-12-01)
+        head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40 > "$tmp"
     fi
     local ns
     for ns in "$AC_NS" "$APP_NS"; do
         kubectl -n "$ns" create secret generic "$SECRET" --from-file=password="$tmp" --dry-run=client -o yaml \
-            | kubectl apply -f - >/dev/null || { shred -u "$tmp" 2>/dev/null || rm -f "$tmp"; die "$ns/$SECRET 를 만들지 못했습니다"; }
+            | kubectl apply -f - >/dev/null || { shred -u "$tmp" 2>/dev/null || rm -f "$tmp"; die "$ns/$SECRET を作れませんでした"; }
     done
-    ok "$SECRET — $AC_NS · $APP_NS 에 같은 값(길이 $(wc -c < "$tmp"))"
+    ok "$SECRET — $AC_NS · $APP_NS に同じ値(長さ $(wc -c < "$tmp"))"
     shred -u "$tmp" 2>/dev/null || rm -f "$tmp"
     if [ "$ROTATE" = "1" ]; then
-        info "바꿨다 — kubectl -n $AC_NS rollout restart deploy/autocomplete-redis && kubectl -n $APP_NS rollout restart deploy/autocomplete-service"
+        info "変えた — kubectl -n $AC_NS rollout restart deploy/autocomplete-redis && kubectl -n $APP_NS rollout restart deploy/autocomplete-service"
     fi
 }
 
 redis_apply() {
-    echo "════ Trie 전용 Redis (k8s/90 의 ecommerce.io/infra=autocomplete-redis 만) ════"
+    echo "════ Trie 専用 Redis (k8s/90 の ecommerce.io/infra=autocomplete-redis だけ) ════"
     lab_or_allowed
-    kubectl -n "$AC_NS" get secret "$SECRET" >/dev/null 2>&1 || die "$AC_NS/$SECRET 가 없습니다 — 먼저 redis-secret"
-    kubectl get nodes -l ecommerce.io/data=true -o name | grep -q . || die "데이터 노드(ecommerce.io/data=true)가 없습니다 — 파드가 Pending 으로 멈춘다"
-    # -l 로 이 블록만 — 노드 배치(nodeSelector · tolerations)가 블록 안에 있다.
-    # 🔴 다른 인프라(postgres 등)는 이렇게 apply 하지 않는다(2026-11-29 사고 — 다른 블록의 노드 배치를 지운다).
-    # [JA] -l でこのブロックだけ。他のインフラ(postgres など)はこうして apply しない(2026-11-29 の事故 — 他ブロックのノード配置を消す)。
-    kubectl apply -f "$ROOT/k8s/90-dev-infra.yaml" -l ecommerce.io/infra=autocomplete-redis >/dev/null || die "apply 실패"
+    kubectl -n "$AC_NS" get secret "$SECRET" >/dev/null 2>&1 || die "$AC_NS/$SECRET がありません — 先に redis-secret"
+    kubectl get nodes -l ecommerce.io/data=true -o name | grep -q . || die "データノード(ecommerce.io/data=true)がありません — Pod が Pending で止まる"
+    # -l でこのブロックだけ — ノード配置(nodeSelector · tolerations)がブロックの中にある。
+    # 🔴 他のインフラ(postgres など)はこうして apply しない(2026-11-29 の事故 — 他ブロックのノード配置を消す)。
+    kubectl apply -f "$ROOT/k8s/90-dev-infra.yaml" -l ecommerce.io/infra=autocomplete-redis >/dev/null || die "apply 失敗"
     kubectl -n "$AC_NS" rollout status deploy/autocomplete-redis --timeout=180s >/dev/null \
         && ok "autocomplete-redis Ready ($(kubectl -n "$AC_NS" get pod -l app=autocomplete-redis -o jsonpath='{.items[0].spec.nodeName}'))" \
-        || bad "롤아웃 실패 — kubectl -n $AC_NS describe pod -l app=autocomplete-redis"
-    info "들어오는 연결 정책(k8s/95 allow-autocomplete-service-only)은 ./ops/35-network-policy.sh apply 로"
+        || bad "ロールアウト失敗 — kubectl -n $AC_NS describe pod -l app=autocomplete-redis"
+    info "入ってくる接続のポリシー(k8s/95 allow-autocomplete-service-only)は ./ops/35-network-policy.sh apply で"
 }
 
 # ── status ──────────────────────────────────────────────────────────────
 status() {
-    echo "════ 자동완성 데이터 ════"
+    echo "════ 自動補完データ ════"
     if [ "$(q "SELECT to_regclass('product.autocomplete_term') IS NOT NULL" 2>/dev/null)" = "t" ]; then
-        info "사전: $(q "SELECT coalesce(string_agg(source || ' ' || c, ' · ' ORDER BY source), '비었음') FROM (SELECT source, count(*) c FROM product.autocomplete_term GROUP BY 1) x")"
+        info "辞書: $(q "SELECT coalesce(string_agg(source || ' ' || c, ' · ' ORDER BY source), '空') FROM (SELECT source, count(*) c FROM product.autocomplete_term GROUP BY 1) x")"
     else
-        info "사전 표 없음(catalog V26 전)"
+        info "辞書テーブルなし(catalog V26 以前)"
     fi
-    info "설명: ESCI 모양(브랜드 뒤 글머리 •)인 상품 $(q "SELECT count(*) FROM product.product WHERE description LIKE '%•%'")개"
+    info "説明: ESCI 形(ブランドの後に箇条書き •)の商品 $(q "SELECT count(*) FROM product.product WHERE description LIKE '%•%'") 個"
+    if [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name = 'name_ko'" 2>/dev/null)" = "1" ]; then
+        info "名前の別名: $(q "SELECT 'name_ko ' || count(name_ko) || ' · name_ja ' || count(name_ja) || ' / 生きている商品 ' || count(*) FROM product.product WHERE status <> 'DELETED'")"
+    else
+        info "名前の別名の列なし(catalog V27 以前)"
+    fi
     if kubectl -n "$AC_NS" get deploy autocomplete-redis >/dev/null 2>&1; then
         info "Redis: $(kubectl -n "$AC_NS" get deploy autocomplete-redis -o jsonpath='{.status.readyReplicas}/{.spec.replicas}') Ready"
     else
-        info "Redis: 없음(redis-secret → redis-apply)"
+        info "Redis: なし(redis-secret → redis-apply)"
     fi
 }
 
@@ -243,11 +338,12 @@ case "$ACTION" in
     prepare)      prepare ;;
     seed)         seed ;;
     describe)     describe ;;
+    names)        names ;;
     redis-secret) redis_secret ;;
     redis-apply)  redis_apply ;;
     status)       status ;;
-    *)            die "ACTION 은 prepare · seed · describe · redis-secret · redis-apply · status 입니다 (받은 값: $ACTION)" ;;
+    *)            die "ACTION は prepare · seed · describe · names · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
 esac
 echo
-echo "  통과 $pass · 실패 $fail"
+echo "  合格 $pass · 失敗 $fail"
 [ "$fail" -eq 0 ]

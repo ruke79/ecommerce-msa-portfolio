@@ -1,7 +1,5 @@
 # 28. フロントエンドテストの導入 — そしてすぐに捕まったバグたち
 
-**日本語** | [한국어](28-frontend-test-suite.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 過去の記録。** CRA を取り除いたので jest(27.5.1) · babel-jest · jest-environment-jsdom は `package.json` の直接の devDependency です。テストは現在 1,076 件(README)で、CI のコミットステージで `npm test -- --ci` として実行されます。§6 の残りの作業のうち `AddShipping` · `LoginInput` は終わりました(§6 の 🕰️)。
 
 docs/26 の最後の節で「フロントエンドのテストが一つもない」ことを最優先課題に挙げた。このドキュメントは

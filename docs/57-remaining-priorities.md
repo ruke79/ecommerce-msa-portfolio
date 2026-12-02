@@ -1,7 +1,5 @@
 # 57. 残りの優先事項 — docs/54 §10.1 のオープン項目を順番に
 
-**日本語** | [한국어](57-remaining-priorities.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 各節はその時の記録で、その後の本番適用は次のとおりです。** §11 の「サービス間の mTLS は依然としてない」は §16 · §18 で解決した。§16 の判定 4 つ — `INTERNAL_AUTH_MODE` · `_RULES_MODE` · `_IDENTITY_MODE` · `EUREKA_WRITE_AUTH_MODE` — はリポジトリの既定値（`k8s/10-configmap.yaml`）も本番も **enforce**（身元ヘッダー 2026-10-26 `d68f0307e979`、Eureka 書き込み 2026-10-30）。ストアのパスワード交換（ops/59）は 2026-10-25 に本番適用 · 10-26 にコピーを整理。§18 の Certificate は 10 → **12**（gateway-server · config-server の身元）。残りの作業は [docs/85 §8](85-release-deploy-runbook.md)。
 
 > 最初の優先事項リスト（過剰販売・通貨表示・Saga の遅延）を終えた後、docs/54 §10.1 に「オープン項目」として残っていた
@@ -850,6 +848,8 @@ Spring Boot は循環を拒否する。サポート機能が今回初めて本�
 3. ガード **B-113**: JRE が修正版より前ならエントリーポイントにそのオプション（JAVA_OPTS の前）、マニフェスト · オーバーレイ · スクリプトのどこにも `+UseBASE64Intrinsics` がない。修正版に上げればオプションを求めない。
 
 **残り**: ① デプロイ — イメージは CI が作る → リリース候補が緑 → Actions → deploy（docs/85）。デプロイ後 `kubectl -n ecommerce exec deploy/catalog-service -- sh -c 'java -version 2>&1 | grep -v JAVA_TOOL_OPTIONS'` が 17.0.21 · `ps` のコマンドラインに `-XX:-UseBASE64Intrinsics`。② Temurin 17.0.21.1 が出たら JRE の行をその版に · オプション削除（B-113 が許す）· 再デプロイ — CVE-2026-91403（JSSE）はそれでしか閉じない。③ jdk21-build ブランチは 21 の版（修正版 21.0.13.1）で同じこと。④ CI ランナー · 開発 PC の JDK は外部入力を受けないので急がない。
+
+**2026-12-01 — 修正版へ(コード済み · 本番デプロイ待ち)**: その間に JDK 21 へ上げた(2026-11-28 `82c1c75e228b`、21.0.13_9 + このオプション)。Temurin `21.0.13.1_2-jre-jammy` は 11-30 に amd64 · ppc64le · s390x だけが先に出て(本番 Ampere は arm64 なのでその日は使えなかった — 浮動タグ `21-jre-jammy` の arm64 もまだ 21.0.13+9)、12-01 に arm64 が一覧に加わりダイジェストが `a1f29068…` に変わった(4 アーキテクチャとも `JAVA_VERSION=jdk-21.0.13.1+2`)。`ops/Dockerfile.runtime` の JRE をその版に · エントリーポイントの `-XX:-UseBASE64Intrinsics` を削除 · e2e の既定 JRE も同じに · B-113 は修正版ならオプションが**残っていないこと**も見る(変異: オプションを残す · 古い版に戻すと失敗)。CVE-2026-91403(JSSE)もこの版で閉じる。デプロイ後 `java -version` が `21.0.13.1`、`/proc/1/cmdline` に `UseBASE64Intrinsics` がない。17 の ②(17.0.21.1)はもう不要 — すでに 21。
 
 ---
 

@@ -1,7 +1,5 @@
 # DLQ の全面展開 · コンシューマ冪等性（G8） · アラートルール · ダッシュボードのコード化
 
-**日本語** | [한국어](12-dlq-rollout-idempotency-alerts.ko.md)
-
 > 🕰️ **状態（2026-11-14）— 2026-07-27 の記録。** 本文は当時の文章のまま残し、節ごとに 🕰️ で今を書きました。アラートは今 `observability/alert-rules.yml` に 44 個 · グループ 13 個で、Discord に届きます（B-96、[docs/22](22-alerting-and-backup-automation.md)）。order は `user-created` の購読をやめました（[docs/48](48-user-replication-debt.md)）。
 
 | 2026-07 のこの文書 | 今（2026-11-14） | どこ |

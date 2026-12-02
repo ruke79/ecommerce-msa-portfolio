@@ -1,8 +1,7 @@
-// 급증 시나리오 — 조회를 짧게 몰아 HPA(k8s/70, 최소 2 · 최대 3)가 늘어나는 동안 오류가 나는지 본다. 실행: ./ops/53-load-k6.sh spike (docs/83 §2).
-// [JA] 急増シナリオ — 閲覧を短く集中させ、HPA が増える間にエラーが出るかを見る。
+// 急増シナリオ — 閲覧を短く集中させ、HPA(k8s/70、最小 2 · 最大 3)が増える間にエラーが出るかを見る。実行: ./ops/53-load-k6.sh spike (docs/83 §2).
 //
-// 볼 것: 새 파드가 Ready 가 되기 전(readiness)에 트래픽을 받지 않는가, 커넥션 풀 총합이 DB 한도를 넘지 않는가(docs/19 §3 —
-// 예전에는 스케일아웃하는 순간 파드가 DB 연결을 못 얻어 기동에 실패했다). 같은 시간에 `kubectl -n ecommerce get hpa -w`.
+// 見るもの: 新しい Pod が Ready になる前(readiness)にトラフィックを受けないか、コネクションプールの合計が DB の上限を超えないか(docs/19 §3 —
+// 以前はスケールアウトした瞬間に Pod が DB 接続を得られず起動に失敗した)。同じ時間に `kubectl -n ecommerce get hpa -w`。
 import { browse, setup as browseSetup } from './browse.js';
 import { rate, stages, errorThresholds } from './lib.js';
 
@@ -18,11 +17,11 @@ export const options = {
       preAllocatedVUs: Math.max(20, PEAK),
       maxVUs: Math.max(100, PEAK * 4),
       stages: stages([
-        { duration: '2m', target: BASE },     // 평소 ／ [JA] 平常
-        { duration: '20s', target: PEAK },    // 몰림 ／ [JA] 集中
-        { duration: '3m', target: PEAK },     // HPA 가 따라오는 동안 ／ [JA] HPA が追いつく間
-        { duration: '20s', target: BASE },    // 빠짐 ／ [JA] 引き
-        { duration: '3m', target: BASE },     // 줄어드는 동안(scale-in 안정화 창) ／ [JA] 縮小する間(scale-in の安定化ウィンドウ)
+        { duration: '2m', target: BASE },     // 平常
+        { duration: '20s', target: PEAK },    // 集中
+        { duration: '3m', target: PEAK },     // HPA が追いつく間
+        { duration: '20s', target: BASE },    // 引き
+        { duration: '3m', target: BASE },     // 縮小する間(scale-in の安定化ウィンドウ)
       ]),
     },
   },

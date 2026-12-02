@@ -1,7 +1,5 @@
 # 設計 01. ユースケース
 
-**日本語** | [한국어](01-use-cases.ko.md)
-
 > 作成日: 2026-11-29 · 状態: ✅ · 根拠: 各サービスのコントローラー · ゲートウェイのルート(`gateway-server/src/main/resources/application-local.yml`) · フロントのルート(`frontend/src/App.jsx`) · `@Scheduled` ジョブ — コードから読み取った
 >
 > 関連: [02 クラス図](02-class-diagrams.md) · [03 業務プロセス](03-business-processes.md) · [04 シーケンス · 状態](04-sequence-and-state.md)

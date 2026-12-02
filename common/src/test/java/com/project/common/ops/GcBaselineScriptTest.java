@@ -155,11 +155,11 @@ class GcBaselineScriptTest {
         String md = Files.readString(tmp.resolve("out/gc-baseline.md"), StandardCharsets.UTF_8);
         assertThat(md).as("catalog — 512M · 평균 0.40% · 최대 12.0% · 250ms · 3/2 = 1.50 · 4MiB/2 = 2.00 · 4MiB/20/1KiB = 205 · 93%")
                 .contains("| catalog-service | 2 | Serial | 512M | 0.40% | 12.0% | 250 | 1.50 | 2.00 | 205 | 93% |")
-                .contains("GC 부담 최대 12% — 경보 문턱(10%)", "GC 뒤 힙 93%");
+                .contains("GC 負担 最大 12% — 警報の閾値(10%)", "GC 後ヒープ 93%");
         assertThat(md).as("gateway — 파드마다 GC 가 다르면 섞임 · 정지 600ms")
-                .contains("| gateway-server | 2 | 섞임: Serial · G1 | 384M |")
-                .contains("파드마다 GC 가 다르다", "정지 최대 600ms");
-        assertThat(md).contains("질의 실패: 없음", "# 평시 GC 기준값 — 지난 7d");
+                .contains("| gateway-server | 2 | 混在: Serial · G1 | 384M |")
+                .contains("Pod ごとに GC が違う", "停止 最大 600ms");
+        assertThat(md).contains("クエリ失敗: なし", "# 平常時 GC 基準値 — 過去 7d");
     }
 
     @Test
@@ -185,14 +185,14 @@ class GcBaselineScriptTest {
         bad.put("WINDOW", "15d");
         Run tooLong = run(sample(), bad);
         assertThat(tooLong.code()).isNotZero();
-        assertThat(tooLong.out()).contains("WINDOW 는 14d 까지");
+        assertThat(tooLong.out()).contains("WINDOW は 14d まで");
         Run shape = run(sample(), Map.of("WINDOW", "7x"));
-        assertThat(shape.out()).contains("WINDOW 는 숫자 + h|d");
+        assertThat(shape.out()).contains("WINDOW は数字 + h|d");
         Run inject = run(sample(), Map.of("MATCH", "job=\"x\"} or vector(1) #"));
         assertThat(inject.code()).isNotZero();
-        assertThat(inject.out()).contains("MATCH 는 라벨=\"값\" 하나");
+        assertThat(inject.out()).contains("MATCH はラベル=\"値\" 一つ");
         Run noProm = run(sample(), Map.of("PROM", ""));
-        assertThat(noProm.out()).contains("PROM 이 필요하다");
+        assertThat(noProm.out()).contains("PROM が必要だ");
         assertThat(Files.exists(tmp.resolve("curl.log"))).as("어느 경우도 Prometheus 에 묻지 않았다").isFalse();
     }
 
@@ -201,7 +201,7 @@ class GcBaselineScriptTest {
     void failuresAreVisible() throws Exception {
         Run down = run(sample(), Map.of("FAKE_DOWN", "1"));
         assertThat(down.code()).isNotZero();
-        assertThat(down.out()).contains("Prometheus(http://localhost:9090)가 답하지 않는다");
+        assertThat(down.out()).contains("Prometheus(http://localhost:9090)が応答しない");
 
         Run none = run(Map.of(), Map.of());
         assertThat(none.code()).as("모든 질의 실패").isEqualTo(2);
@@ -213,7 +213,7 @@ class GcBaselineScriptTest {
         Run some = run(partial, Map.of());
         assertThat(some.code()).as(some.out()).isZero();
         assertThat(Files.readString(tmp.resolve("out/gc-baseline.md"), StandardCharsets.UTF_8))
-                .contains("질의 실패: rps, oldgen")
+                .contains("クエリ失敗: rps, oldgen")
                 .as("요청당 할당 · GC 뒤 힙은 '-'").contains("| 2.00 | - | - |");
     }
 }

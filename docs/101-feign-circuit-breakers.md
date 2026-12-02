@@ -1,7 +1,6 @@
 # 101. サービス間 Feign 呼び出し — サーキットブレーカーの方針
 
 > 2026-11-21 · 第 4 段階 ④ 第 1 次 — cart→catalog · order→catalog · order→coupon に適用(次のデプロイで — cart · order イメージ)。
-> 韓国語版: [101-feign-circuit-breakers.ko.md](101-feign-circuit-breakers.ko.md)
 
 ## 0. なぜ
 

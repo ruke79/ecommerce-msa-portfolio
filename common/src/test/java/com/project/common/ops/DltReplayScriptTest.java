@@ -163,7 +163,7 @@ class DltReplayScriptTest {
         Run r = script(Map.of("APPLY", "1"), "replay", t + ".DLT", "0", "0");
 
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("보냄").contains("다시 넣음: 1건").doesNotContain("ADDR-SEOUL");
+        assertThat(r.out()).contains("送信済み").contains("再投入: 1件").doesNotContain("ADDR-SEOUL");
         List<ConsumerRecord<byte[], byte[]>> got = readAll(t, 3);
         assertThat(got).as("원래 토픽에 한 건").hasSize(1);
         ConsumerRecord<byte[], byte[]> back = got.get(0);
@@ -189,7 +189,7 @@ class DltReplayScriptTest {
         Run r = script(Map.of(), "replay", t + ".DLT", "0", "0");
 
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("[보내지 않음]").contains(t + ":2").contains("APPLY=1");
+        assertThat(r.out()).contains("[送信しない]").contains(t + ":2").contains("APPLY=1");
         assertThat(readAll(t, 3)).isEmpty();
     }
 
@@ -203,10 +203,10 @@ class DltReplayScriptTest {
         Run r = script(Map.of(), "list", t + ".DLT");
 
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("레코드 1건").contains("0:0").contains("키=order-7").contains("값=" + value.length + "바이트")
-                .contains("원래=" + t + "-2-7").contains("그룹=payment-request").contains("Unknown magic byte")
-                .contains("원인 feign.RetryableException")
-                .contains("사슬 org.springframework.kafka.listener.BatchListenerFailedException → feign.RetryableException")
+        assertThat(r.out()).contains("レコード 1件").contains("0:0").contains("キー=order-7").contains("値=" + value.length + "バイト")
+                .contains("元=" + t + "-2-7").contains("グループ=payment-request").contains("Unknown magic byte")
+                .contains("原因 feign.RetryableException")
+                .contains("連鎖 org.springframework.kafka.listener.BatchListenerFailedException → feign.RetryableException")
                 .doesNotContain("buyer@example.com")
                 .doesNotContain("ADDR-SEOUL");
     }
@@ -219,7 +219,7 @@ class DltReplayScriptTest {
 
         Run noDest = script(Map.of("APPLY", "1"), "replay", t + ".DLT", "0", "0");
         assertThat(noDest.code()).as(noDest.out()).isEqualTo(2);
-        assertThat(noDest.out()).contains("TO=<토픽>");
+        assertThat(noDest.out()).contains("TO=<トピック>");
         assertThat(readAll(t, 3)).isEmpty();
 
         Run missing = script(Map.of("APPLY", "1"), "replay", t + ".DLT", "0", "5");

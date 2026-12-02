@@ -1,4 +1,4 @@
-# ops/k6/daily.js 의 이름 검색어 — 자동완성 사전(ops/69 seed, docs/105 §15) 무게 상위 200(3글자 이상), 고정(바꾸면 그날부터 새 기준선 — docs/106 §1).
+# ops/k6/daily.js の名前検索語 — 自動補完辞書(ops/69 seed, docs/105 §15)の重み上位 200(3 文字以上)、固定(変えるとその日から新しい基準線 — docs/106 §1)。
 laptop
 shoes
 wireless earbuds

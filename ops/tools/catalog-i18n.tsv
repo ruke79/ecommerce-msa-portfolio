@@ -1,0 +1,571 @@
+# 상품 이름 낱말의 한국어 · 일본어(docs/105 §16) — generate-catalog-data.py 의 TAXONOMY 형용사 · 명사. 이름 '브랜드 형용사 명사 모델' 을
+# 'name_ko = 브랜드 형용사 명사 모델' · 'name_ja = 브랜드 形容詞名詞 モデル'(일본어는 형용사와 명사를 붙인다 — 일본어 검색어는 띄어 쓰지 않는다)로 옮긴다.
+# 열: 종류(adj|noun) · 영어(생성기 그대로) · 한국어 · 일본어 · 일본어 읽기(히라가나 — 한자가 든 말만, 가타카나만이면 비운다: 코드가 바꾼다).
+# 같은 영어는 카테고리가 달라도 한 줄(같은 번역). 생성기에 낱말을 더하면 여기도 — CatalogI18nVocabularyTest 가 빠진 줄을 잡는다.
+# [JA] 商品名の単語の韓国語 · 日本語。列: 種類 · 英語 · 韓国語 · 日本語 · 読み(漢字を含む語だけ、カタカナだけなら空 — コードが変換)。
+adj	Classic	클래식	クラシック
+adj	Slim-Fit	슬림핏	スリムフィット
+adj	Relaxed	릴랙스핏	リラックスフィット
+adj	Lightweight	경량	軽量	けいりょう
+adj	Organic Cotton	오가닉 코튼	オーガニックコットン
+adj	Everyday	데일리	デイリー
+adj	Vintage	빈티지	ヴィンテージ
+adj	Stretch	스트레치	ストレッチ
+adj	Wireless	무선	ワイヤレス
+adj	Portable	휴대용	ポータブル
+adj	Ultra-Slim	초슬림	超薄型	ちょううすがた
+adj	Noise-Cancelling	노이즈캔슬링	ノイズキャンセリング
+adj	Smart	스마트	スマート
+adj	High-Resolution	고해상도	高解像度	こうかいぞうど
+adj	Compact	소형	コンパクト
+adj	Pro	프로	プロ
+adj	Bestselling	베스트셀러	ベストセラー
+adj	Illustrated	삽화	イラスト入り	いらすといり
+adj	Annotated	주석판	注釈付き	ちゅうしゃくつき
+adj	Award-Winning	수상작	受賞作	じゅしょうさく
+adj	Revised	개정판	改訂版	かいていばん
+adj	Collected	선집	選集	せんしゅう
+adj	Complete	완전판	完全版	かんぜんばん
+adj	Essential	필수	必携	ひっけい
+adj	Organic	유기농	オーガニック
+adj	Artisan	수제	職人仕込み	しょくにんじこみ
+adj	Gluten-Free	글루텐프리	グルテンフリー
+adj	Single-Origin	싱글오리진	シングルオリジン
+adj	Cold-Pressed	콜드프레스	コールドプレス
+adj	Small-Batch	소량생산	少量生産	しょうりょうせいさん
+adj	Roasted	로스팅	焙煎	ばいせん
+adj	Premium	프리미엄	プレミアム
+adj	Mid-Century	미드센추리	ミッドセンチュリー
+adj	Solid Wood	원목	無垢材	むくざい
+adj	Modern	모던	モダン
+adj	Scandinavian	북유럽	北欧	ほくおう
+adj	Industrial	인더스트리얼	インダストリアル
+adj	Upholstered	패브릭	布張り	ぬのばり
+adj	Minimalist	미니멀	ミニマル
+adj	Rustic	러스틱	ラスティック
+adj	Non-Stick	논스틱	焦げ付かない	こげつかない
+adj	Stainless Steel	스테인리스	ステンレス
+adj	Stackable	적층형	スタッキング
+adj	Dishwasher-Safe	식기세척기 사용 가능	食洗機対応	しょくせんきたいおう
+adj	Ceramic	세라믹	セラミック
+adj	Eco-Friendly	친환경	エコ
+adj	Space-Saving	공간절약	省スペース	しょうすぺーす
+adj	Heavy-Duty	헤비듀티	頑丈	がんじょう
+adj	Hydrating	수분	保湿	ほしつ
+adj	Fragrance-Free	무향	無香料	むこうりょう
+adj	Vegan	비건	ヴィーガン
+adj	Long-Lasting	롱래스팅	長持ち	ながもち
+adj	Brightening	브라이트닝	ブライトニング
+adj	Gentle	순한	低刺激	ていしげき
+adj	Clinical-Strength	고기능	高機能	こうきのう
+adj	Natural	내추럴	ナチュラル
+adj	Daily	데일리	毎日の	まいにちの
+adj	Extra-Strength	고함량	高配合	こうはいごう
+adj	Unscented	무향료	無香	むこう
+adj	Family-Size	대용량	大容量	だいようりょう
+adj	Plant-Based	식물성	植物由来	しょくぶつゆらい
+adj	Sugar-Free	무설탕	シュガーフリー
+adj	Advanced	어드밴스드	アドバンスト
+adj	Value	가성비	お徳用	おとくよう
+adj	Educational	교육용	知育	ちいく
+adj	Collectible	컬렉터블	コレクター向け	これくたーむけ
+adj	Interactive	인터랙티브	インタラクティブ
+adj	Wooden	원목	木製	もくせい
+adj	Deluxe	디럭스	デラックス
+adj	Family	가족용	ファミリー
+adj	STEM	STEM	STEM
+adj	Waterproof	방수	防水	ぼうすい
+adj	Ergonomic	인체공학	人間工学	にんげんこうがく
+adj	Adjustable	조절식	調節可能	ちょうせつかのう
+adj	Breathable	통기성	通気性	つうきせい
+adj	Insulated	보온	保温	ほおん
+adj	Foldable	접이식	折りたたみ	おりたたみ
+adj	Rugged	튼튼한	タフ
+adj	Universal	유니버설	汎用	はんよう
+adj	All-Weather	사계절용	全天候	ぜんてんこう
+adj	Quick-Install	간편설치	簡単取付	かんたんとりつけ
+adj	OEM-Grade	순정급	純正同等	じゅんせいどうとう
+adj	Rust-Proof	방청	防錆	ぼうせい
+adj	Grain-Free	그레인프리	グレインフリー
+adj	Durable	내구성	耐久	たいきゅう
+adj	Orthopedic	관절케어	関節ケア	かんせつけあ
+adj	Washable	세탁 가능	洗える	あらえる
+adj	Calming	진정	リラックス
+adj	Veterinarian-Approved	수의사 추천	獣医師推奨	じゅういしすいしょう
+adj	Soft	부드러운	やわらか
+adj	BPA-Free	BPA 프리	BPAフリー
+adj	Hypoallergenic	저자극	低アレルギー	ていあれるぎー
+adj	Convertible	변신형	2WAY
+adj	Travel	여행용	トラベル
+adj	Recycled	재생지	再生紙	さいせいし
+adj	Refillable	리필형	詰め替え	つめかえ
+adj	Quick-Dry	속건	速乾	そっかん
+adj	Professional	프로용	プロ仕様	ぷろしよう
+adj	Archival	보존용	保存用	ほぞんよう
+adj	Cordless	무선	コードレス
+adj	Brushless	브러시리스	ブラシレス
+adj	Precision	정밀	精密	せいみつ
+adj	Magnetic	자석	マグネット
+adj	Weatherproof	방수형	防滴	ぼうてき
+adj	Weather-Resistant	내후성	耐候性	たいこうせい
+adj	Solar-Powered	태양광	ソーラー
+adj	Raised	높은	レイズド
+adj	Self-Watering	자동급수	自動給水	じどうきゅうすい
+adj	Galvanized	아연도금	亜鉛メッキ	あえんめっき
+adj	Collapsible	접이식	折りたたみ式	おりたたみしき
+adj	Native	토종	在来種	ざいらいしゅ
+adj	Beginner	입문용	初心者向け	しょしんしゃむけ
+adj	Handcrafted	수제	ハンドメイド
+adj	Studio	스튜디오	スタジオ
+adj	Vintage-Style	빈티지 스타일	ヴィンテージ風	ゔぃんてーじふう
+adj	Weighted	웨이티드	ウェイテッド
+adj	Acoustic	어쿠스틱	アコースティック
+adj	Limited Edition	한정판	限定版	げんていばん
+adj	RGB	RGB	RGB
+adj	Rechargeable	충전식	充電式	じゅうでんしき
+adj	Low-Latency	저지연	低遅延	ていちえん
+adj	Non-Toxic	무독성	無毒性	むどくせい
+adj	Acid-Free	무산성	中性紙	ちゅうせいし
+adj	Assorted	모듬	アソート
+adj	Water-Based	수성	水性	すいせい
+adj	Lab-Grade	실험실용	研究用	けんきゅうよう
+adj	Calibrated	교정된	校正済み	こうせいずみ
+adj	ESD-Safe	정전기 방지	静電気対策	せいでんきたいさく
+adj	Chemical-Resistant	내화학성	耐薬品	たいやくひん
+adj	Digital	디지털	デジタル
+adj	Certified	인증	認証済み	にんしょうずみ
+noun	T-Shirt	티셔츠	Tシャツ
+noun	Oxford Shirt	옥스퍼드 셔츠	オックスフォードシャツ
+noun	Chino Pants	치노 팬츠	チノパンツ
+noun	Hoodie	후드티	パーカー
+noun	Denim Jacket	데님 재킷	デニムジャケット
+noun	Polo Shirt	폴로 셔츠	ポロシャツ
+noun	Cargo Shorts	카고 반바지	カーゴショーツ
+noun	Blouse	블라우스	ブラウス
+noun	Midi Dress	미디 원피스	ミディワンピース
+noun	Cardigan	카디건	カーディガン
+noun	Wide-Leg Pants	와이드 팬츠	ワイドパンツ
+noun	Knit Sweater	니트 스웨터	ニットセーター
+noun	Pleated Skirt	플리츠 스커트	プリーツスカート
+noun	Trench Coat	트렌치코트	トレンチコート
+noun	Leather Belt	가죽 벨트	レザーベルト
+noun	Wool Scarf	울 머플러	ウールマフラー
+noun	Baseball Cap	야구모자	キャップ
+noun	Bucket Hat	버킷햇	バケットハット
+noun	Sunglasses	선글라스	サングラス
+noun	Card Wallet	카드지갑	カードケース
+noun	Running Shoes	러닝화	ランニングシューズ
+noun	Leather Loafers	가죽 로퍼	レザーローファー
+noun	Canvas Sneakers	캔버스 운동화	キャンバススニーカー
+noun	Chelsea Boots	첼시 부츠	チェルシーブーツ
+noun	Sandals	샌들	サンダル
+noun	Hiking Boots	등산화	登山靴	とざんぐつ
+noun	Pendant Necklace	펜던트 목걸이	ペンダントネックレス
+noun	Hoop Earrings	링 귀걸이	フープピアス
+noun	Charm Bracelet	참 팔찌	チャームブレスレット
+noun	Signet Ring	시그넷 반지	シグネットリング
+noun	Stud Earrings	스터드 귀걸이	スタッドピアス
+noun	Tote Bag	토트백	トートバッグ
+noun	Crossbody Bag	크로스백	ショルダーバッグ
+noun	Backpack	백팩	リュック
+noun	Clutch	클러치백	クラッチバッグ
+noun	Shoulder Bag	숄더백	ワンショルダーバッグ
+noun	Graphic Tee	그래픽 티셔츠	プリントTシャツ
+noun	Jogger Pants	조거 팬츠	ジョガーパンツ
+noun	Rain Jacket	레인 재킷	レインジャケット
+noun	Pajama Set	잠옷 세트	パジャマセット
+noun	Fleece Hoodie	플리스 후드티	フリースパーカー
+noun	Carry-On Spinner	기내용 캐리어	機内持ち込みスーツケース	きないもちこみすーつけーす
+noun	Checked Suitcase	수하물용 캐리어	預け入れスーツケース	あずけいれすーつけーす
+noun	Duffel Bag	더플백	ダッフルバッグ
+noun	Garment Bag	양복 커버	ガーメントバッグ
+noun	Smartphone	스마트폰	スマートフォン
+noun	5G Phone	5G 폰	5Gスマホ
+noun	Foldable Phone	폴더블폰	折りたたみスマホ	おりたたみすまほ
+noun	Laptop	노트북	ノートパソコン
+noun	Ultrabook	울트라북	ウルトラブック
+noun	2-in-1 Laptop	투인원 노트북	2in1ノートパソコン
+noun	Gaming Laptop	게이밍 노트북	ゲーミングノートパソコン
+noun	Smartwatch	스마트워치	スマートウォッチ
+noun	Fitness Tracker	피트니스 트래커	活動量計	かつどうりょうけい
+noun	Smart Ring	스마트링	スマートリング
+noun	GPS Watch	GPS 시계	GPSウォッチ
+noun	Over-Ear Headphones	오버이어 헤드폰	オーバーイヤーヘッドホン
+noun	Earbuds	이어폰	イヤホン
+noun	Gaming Headset	게이밍 헤드셋	ゲーミングヘッドセット
+noun	Bone Conduction Headphones	골전도 헤드폰	骨伝導ヘッドホン	こつでんどうへっどほん
+noun	Mirrorless Camera	미러리스 카메라	ミラーレスカメラ
+noun	Action Camera	액션캠	アクションカメラ
+noun	Instant Camera	즉석카메라	インスタントカメラ
+noun	Camera Lens	카메라 렌즈	カメラレンズ
+noun	Dash Cam	블랙박스	ドライブレコーダー
+noun	Tablet	태블릿	タブレット
+noun	E-Reader	전자책 단말기	電子書籍リーダー	でんししょせきりーだー
+noun	Drawing Tablet	드로잉 태블릿	ペンタブレット
+noun	4K TV	4K TV	4Kテレビ
+noun	Projector	프로젝터	プロジェクター
+noun	Streaming Stick	스트리밍 스틱	ストリーミングスティック
+noun	Soundbar	사운드바	サウンドバー
+noun	Mechanical Keyboard	기계식 키보드	メカニカルキーボード
+noun	Wireless Mouse	무선 마우스	ワイヤレスマウス
+noun	USB-C Hub	USB-C 허브	USB-Cハブ
+noun	Webcam	웹캠	ウェブカメラ
+noun	Monitor Stand	모니터 받침대	モニター台	もにたーだい
+noun	Portable SSD	외장 SSD	ポータブルSSD
+noun	Novel	소설	小説	しょうせつ
+noun	Mystery	추리소설	ミステリー
+noun	Thriller	스릴러	スリラー
+noun	Short Story Collection	단편집	短編集	たんぺんしゅう
+noun	Historical Novel	역사소설	歴史小説	れきししょうせつ
+noun	Biography	전기	伝記	でんき
+noun	Memoir	회고록	回想録	かいそうろく
+noun	History	역사서	歴史書	れきししょ
+noun	Essay Collection	에세이집	エッセイ集	えっせいしゅう
+noun	Travel Guide	여행 가이드북	旅行ガイドブック	りょこうがいどぶっく
+noun	Picture Book	그림책	絵本	えほん
+noun	Bedtime Stories	잠자리 동화	おやすみ絵本	おやすみえほん
+noun	Activity Book	놀이책	ワークブック
+noun	First Reader	첫 읽기책	はじめての読み物	はじめてのよみもの
+noun	Space Opera	스페이스 오페라	スペースオペラ
+noun	Epic Fantasy	판타지 소설	ファンタジー小説	ふぁんたじーしょうせつ
+noun	Dystopian Novel	디스토피아 소설	ディストピア小説	でぃすとぴあしょうせつ
+noun	Time Travel Novel	시간여행 소설	タイムトラベル小説	たいむとらべるしょうせつ
+noun	Leadership Guide	리더십 가이드	リーダーシップ本	りーだーしっぷぼん
+noun	Investing Handbook	투자 핸드북	投資ハンドブック	とうしはんどぶっく
+noun	Startup Playbook	스타트업 플레이북	スタートアップ実践書	すたーとあっぷじっせんしょ
+noun	Negotiation Guide	협상 가이드	交渉術	こうしょうじゅつ
+noun	Cookbook	요리책	料理本	りょうりぼん
+noun	Baking Book	베이킹 책	お菓子作りの本	おかしづくりのほん
+noun	Meal Prep Guide	밀프렙 가이드	作り置きレシピ本	つくりおきれしぴぼん
+noun	Vegetarian Cookbook	채식 요리책	ベジタリアン料理本	べじたりあんりょうりぼん
+noun	Programming Guide	프로그래밍 가이드	プログラミング入門	ぷろぐらみんぐにゅうもん
+noun	System Design Handbook	시스템 설계 핸드북	システム設計ハンドブック	しすてむせっけいはんどぶっく
+noun	Data Science Primer	데이터 과학 입문	データサイエンス入門	でーたさいえんすにゅうもん
+noun	Cloud Architecture Book	클라우드 아키텍처 책	クラウド設計の本	くらうどせっけいのほん
+noun	Graphic Novel	그래픽 노블	グラフィックノベル
+noun	Manga Volume	만화책	漫画	まんが
+noun	Comic Anthology	만화 선집	コミックアンソロジー
+noun	Trail Mix	트레일 믹스	トレイルミックス
+noun	Kettle Chips	감자칩	ポテトチップス
+noun	Granola Bars	그래놀라 바	グラノーラバー
+noun	Dried Mango	건망고	ドライマンゴー
+noun	Rice Crackers	쌀과자	せんべい
+noun	Sparkling Water	탄산수	炭酸水	たんさんすい
+noun	Cold Brew Coffee	콜드브루 커피	水出しコーヒー	みずだしこーひー
+noun	Green Tea	녹차	緑茶	りょくちゃ
+noun	Kombucha	콤부차	コンブチャ
+noun	Electrolyte Drink	이온음료	スポーツドリンク
+noun	Aged Cheddar	숙성 체다치즈	熟成チェダーチーズ	じゅくせいちぇだーちーず
+noun	Greek Yogurt	그릭요거트	ギリシャヨーグルト
+noun	Butter	버터	バター
+noun	Parmesan	파마산 치즈	パルメザンチーズ
+noun	Olive Oil	올리브유	オリーブオイル
+noun	Basmati Rice	바스마티 쌀	バスマティライス
+noun	Pasta	파스타	パスタ
+noun	Honey	꿀	はちみつ
+noun	Maple Syrup	메이플 시럽	メープルシロップ
+noun	Sea Salt	천일염	海塩	かいえん
+noun	Whole Bean Coffee	원두커피	コーヒー豆	こーひーまめ
+noun	Ground Coffee	분쇄 원두	コーヒー粉	こーひーこ
+noun	Matcha Powder	말차 가루	抹茶パウダー	まっちゃぱうだー
+noun	Loose Leaf Tea	잎차	茶葉	ちゃば
+noun	Sofa	소파	ソファ
+noun	Coffee Table	커피 테이블	ローテーブル
+noun	TV Stand	TV 거실장	テレビ台	てれびだい
+noun	Accent Chair	안락의자	アクセントチェア
+noun	Bookshelf	책장	本棚	ほんだな
+noun	Bed Frame	침대 프레임	ベッドフレーム
+noun	Nightstand	협탁	ナイトテーブル
+noun	Dresser	서랍장	チェスト
+noun	Wardrobe	옷장	ワードローブ
+noun	Mattress	매트리스	マットレス
+noun	Standing Desk	스탠딩 책상	スタンディングデスク
+noun	Office Chair	사무용 의자	オフィスチェア
+noun	Filing Cabinet	파일 캐비닛	ファイルキャビネット
+noun	Desk Organizer	책상 정리함	デスクオーガナイザー
+noun	Patio Set	야외 테이블 세트	ガーデンテーブルセット
+noun	Hammock	해먹	ハンモック
+noun	Adirondack Chair	아디론닥 체어	アディロンダックチェア
+noun	Garden Bench	정원 벤치	ガーデンベンチ
+noun	Dining Table	식탁	ダイニングテーブル
+noun	Bar Stool	바 스툴	カウンタースツール
+noun	Kitchen Cart	주방 카트	キッチンワゴン
+noun	Dining Chair Set	식탁 의자 세트	ダイニングチェアセット
+noun	Frying Pan	프라이팬	フライパン
+noun	Dutch Oven	무쇠 냄비	ダッチオーブン
+noun	Saucepan Set	냄비 세트	片手鍋セット	かたてなべせっと
+noun	Wok	웍	中華鍋	ちゅうかなべ
+noun	Stock Pot	곰솥	寸胴鍋	ずんどうなべ
+noun	Air Fryer	에어프라이어	エアフライヤー
+noun	Blender	블렌더	ミキサー
+noun	Espresso Machine	에스프레소 머신	エスプレッソマシン
+noun	Rice Cooker	전기밥솥	炊飯器	すいはんき
+noun	Toaster Oven	토스터 오븐	オーブントースター
+noun	Electric Kettle	전기포트	電気ケトル	でんきけとる
+noun	Duvet Cover	이불 커버	掛け布団カバー	かけぶとんかばー
+noun	Sheet Set	침대 시트 세트	シーツセット
+noun	Pillow	베개	枕	まくら
+noun	Weighted Blanket	중량 담요	加重ブランケット	かじゅうぶらんけっと
+noun	Mattress Topper	매트리스 토퍼	マットレストッパー
+noun	Bath Towel Set	목욕 수건 세트	バスタオルセット
+noun	Shower Curtain	샤워 커튼	シャワーカーテン
+noun	Bath Mat	욕실 매트	バスマット
+noun	Bathrobe	샤워 가운	バスローブ
+noun	Storage Bin	수납함	収納ボックス	しゅうのうぼっくす
+noun	Closet Organizer	옷장 정리함	クローゼット収納	くろーぜっとしゅうのう
+noun	Drawer Divider	서랍 칸막이	引き出し仕切り	ひきだししきり
+noun	Shoe Rack	신발장	シューズラック
+noun	Wall Clock	벽시계	掛け時計	かけどけい
+noun	Table Lamp	스탠드 조명	テーブルランプ
+noun	Throw Pillow	쿠션	クッション
+noun	Area Rug	러그	ラグ
+noun	Picture Frame	액자	フォトフレーム
+noun	Scented Candle	향초	アロマキャンドル
+noun	Robot Vacuum	로봇청소기	ロボット掃除機	ろぼっとそうじき
+noun	Cordless Vacuum	무선청소기	コードレス掃除機	こーどれすそうじき
+noun	Steam Mop	스팀 걸레	スチームモップ
+noun	Carpet Cleaner	카펫 청소기	カーペットクリーナー
+noun	Moisturizer	보습 크림	保湿クリーム	ほしつくりーむ
+noun	Serum	세럼	美容液	びようえき
+noun	Sunscreen	선크림	日焼け止め	ひやけどめ
+noun	Cleanser	클렌저	洗顔料	せんがんりょう
+noun	Eye Cream	아이크림	アイクリーム
+noun	Toner	토너	化粧水	けしょうすい
+noun	Shampoo	샴푸	シャンプー
+noun	Conditioner	컨디셔너	コンディショナー
+noun	Hair Oil	헤어 오일	ヘアオイル
+noun	Styling Cream	스타일링 크림	スタイリングクリーム
+noun	Hair Mask	헤어 마스크	ヘアマスク
+noun	Lipstick	립스틱	口紅	くちべに
+noun	Foundation	파운데이션	ファンデーション
+noun	Mascara	마스카라	マスカラ
+noun	Eyeshadow Palette	아이섀도 팔레트	アイシャドウパレット
+noun	Concealer	컨실러	コンシーラー
+noun	Eau de Parfum	오드퍼퓸	オードパルファム
+noun	Body Mist	바디 미스트	ボディミスト
+noun	Cologne	코롱	コロン
+noun	Solid Perfume	고체 향수	練り香水	ねりこうすい
+noun	Beard Trimmer	수염 트리머	ヒゲトリマー
+noun	Shaving Cream	면도 크림	シェービングクリーム
+noun	Electric Razor	전기면도기	電気シェーバー	でんきしぇーばー
+noun	Aftershave Balm	애프터셰이브	アフターシェーブ
+noun	Multivitamin	종합비타민	マルチビタミン
+noun	Vitamin D3	비타민 D3	ビタミンD3
+noun	Omega-3	오메가3	オメガ3
+noun	Probiotic	유산균	乳酸菌	にゅうさんきん
+noun	Magnesium	마그네슘	マグネシウム
+noun	Laundry Detergent	세탁세제	洗濯洗剤	せんたくせんざい
+noun	Dish Soap	주방세제	食器用洗剤	しょっきようせんざい
+noun	Paper Towels	키친타월	キッチンペーパー
+noun	Trash Bags	쓰레기봉투	ゴミ袋	ごみぶくろ
+noun	All-Purpose Cleaner	다목적 세정제	マルチクリーナー
+noun	Thermometer	체온계	体温計	たいおんけい
+noun	Blood Pressure Monitor	혈압계	血圧計	けつあつけい
+noun	First Aid Kit	구급상자	救急箱	きゅうきゅうばこ
+noun	Knee Brace	무릎 보호대	膝サポーター	ひざさぽーたー
+noun	Electric Toothbrush	전동칫솔	電動歯ブラシ	でんどうはぶらし
+noun	Whitening Toothpaste	미백 치약	ホワイトニング歯磨き粉	ほわいとにんぐはみがきこ
+noun	Water Flosser	구강세정기	口腔洗浄器	こうくうせんじょうき
+noun	Mouthwash	가글	マウスウォッシュ
+noun	Building Set	블록 세트	ブロックセット
+noun	Magnetic Tiles	자석 블록	マグネットブロック
+noun	Marble Run	구슬 레일	ビー玉コースター	びーだまこーすたー
+noun	Construction Kit	조립 키트	組み立てキット	くみたてきっと
+noun	Strategy Game	전략 게임	戦略ゲーム	せんりゃくげーむ
+noun	Party Game	파티 게임	パーティーゲーム
+noun	Cooperative Game	협력 게임	協力ゲーム	きょうりょくげーむ
+noun	Card Game	카드 게임	カードゲーム
+noun	Puzzle 1000 Pieces	1000피스 퍼즐	1000ピースパズル
+noun	Action Figure	액션 피규어	アクションフィギュア
+noun	Fashion Doll	패션 인형	着せ替え人形	きせかえにんぎょう
+noun	Plush Toy	봉제인형	ぬいぐるみ
+noun	Dollhouse	인형의 집	ドールハウス
+noun	Scooter	킥보드	キックボード
+noun	Water Blaster	물총	水鉄砲	みずでっぽう
+noun	Trampoline	트램펄린	トランポリン
+noun	Kids Bike	어린이 자전거	子供用自転車	こどもようじてんしゃ
+noun	Stacking Rings	링 쌓기	リングタワー
+noun	Activity Cube	액티비티 큐브	アクティビティキューブ
+noun	Teething Toy	치발기	歯固め	はがため
+noun	Musical Toy	소리 장난감	音の出るおもちゃ	おとのでるおもちゃ
+noun	Yoga Mat	요가 매트	ヨガマット
+noun	Adjustable Dumbbells	무게조절 덤벨	可変式ダンベル	かへんしきだんべる
+noun	Resistance Bands	저항 밴드	トレーニングチューブ
+noun	Exercise Bike	실내 자전거	エアロバイク
+noun	Kettlebell	케틀벨	ケトルベル
+noun	Tent	텐트	テント
+noun	Sleeping Bag	침낭	寝袋	ねぶくろ
+noun	Hiking Backpack	등산 배낭	登山リュック	とざんりゅっく
+noun	Camping Stove	캠핑 버너	キャンプ用バーナー	きゃんぷようばーなー
+noun	Headlamp	헤드랜턴	ヘッドライト
+noun	Road Bike	로드 자전거	ロードバイク
+noun	Bike Helmet	자전거 헬멧	自転車ヘルメット	じてんしゃへるめっと
+noun	Bike Lock	자전거 자물쇠	自転車ロック	じてんしゃろっく
+noun	Cycling Gloves	사이클 장갑	サイクルグローブ
+noun	Bike Light	자전거 라이트	自転車ライト	じてんしゃらいと
+noun	Soccer Ball	축구공	サッカーボール
+noun	Basketball	농구공	バスケットボール
+noun	Baseball Glove	야구 글러브	野球グローブ	やきゅうぐろーぶ
+noun	Tennis Racket	테니스 라켓	テニスラケット
+noun	Paddle Board	패들보드	パドルボード
+noun	Snorkel Set	스노클 세트	シュノーケルセット
+noun	Wetsuit	잠수복	ウェットスーツ
+noun	Swim Goggles	수경	スイムゴーグル
+noun	Running Shorts	러닝 반바지	ランニングショーツ
+noun	Compression Leggings	압박 레깅스	コンプレッションタイツ
+noun	Training Jacket	트레이닝 재킷	トレーニングジャケット
+noun	Sports Bra	스포츠 브라	スポーツブラ
+noun	Car Stereo	카오디오	カーオーディオ
+noun	Backup Camera	후방카메라	バックカメラ
+noun	Phone Mount	차량용 거치대	スマホホルダー
+noun	Jump Starter	점프 스타터	ジャンプスターター
+noun	Car Wax	카 왁스	カーワックス
+noun	Interior Cleaner	실내 세정제	車内クリーナー	しゃないくりーなー
+noun	Microfiber Towels	극세사 타월	マイクロファイバータオル
+noun	Tire Shine	타이어 광택제	タイヤワックス
+noun	Tire Inflator	타이어 공기주입기	タイヤ空気入れ	たいやくうきいれ
+noun	Socket Set	소켓 렌치 세트	ソケットレンチセット
+noun	Car Jack	차량용 잭	カージャッキ
+noun	OBD2 Scanner	OBD2 스캐너	OBD2スキャナー
+noun	Seat Cover	시트 커버	シートカバー
+noun	Floor Mats	바닥 매트	フロアマット
+noun	Trunk Organizer	트렁크 정리함	トランク収納	とらんくしゅうのう
+noun	Steering Wheel Cover	핸들 커버	ハンドルカバー
+noun	Dry Dog Food	강아지 사료	ドッグフード
+noun	Dog Bed	강아지 방석	犬用ベッド	いぬようべっど
+noun	Chew Toy	개껌 장난감	噛むおもちゃ	かむおもちゃ
+noun	Dog Leash	강아지 목줄	犬用リード	いぬようりーど
+noun	Dog Treats	강아지 간식	犬のおやつ	いぬのおやつ
+noun	Cat Litter	고양이 모래	猫砂	ねこずな
+noun	Cat Tree	캣타워	キャットタワー
+noun	Wet Cat Food	고양이 습식사료	ウェットキャットフード
+noun	Scratching Post	스크래처	爪とぎ	つめとぎ
+noun	Cat Toy	고양이 장난감	猫用おもちゃ	ねこようおもちゃ
+noun	Aquarium Kit	어항 세트	水槽セット	すいそうせっと
+noun	Fish Food	물고기 사료	熱帯魚のエサ	ねったいぎょのえさ
+noun	Water Filter	어항 여과기	水槽フィルター	すいそうふぃるたー
+noun	Aquarium Heater	어항 히터	水槽ヒーター	すいそうひーたー
+noun	Hamster Cage	햄스터 케이지	ハムスターケージ
+noun	Rabbit Hay	토끼 건초	うさぎの牧草	うさぎのぼくそう
+noun	Guinea Pig Bedding	기니피그 깔짚	モルモット用床材	もるもっとようゆかざい
+noun	Diapers	기저귀	おむつ
+noun	Baby Wipes	물티슈	おしりふき
+noun	Diaper Bag	기저귀 가방	マザーズバッグ
+noun	Changing Pad	기저귀 매트	おむつ替えマット	おむつがえまっと
+noun	Crib	아기 침대	ベビーベッド
+noun	Baby Monitor	베이비 모니터	ベビーモニター
+noun	Rocking Chair	흔들의자	ロッキングチェア
+noun	Nursery Dresser	아기 서랍장	ベビーチェスト
+noun	Baby Bottle	젖병	哺乳瓶	ほにゅうびん
+noun	High Chair	아기 식탁 의자	ベビーチェア
+noun	Bottle Warmer	젖병 워머	ボトルウォーマー
+noun	Bib Set	턱받이 세트	スタイセット
+noun	Stroller	유모차	ベビーカー
+noun	Car Seat	카시트	チャイルドシート
+noun	Baby Carrier	아기띠	抱っこ紐	だっこひも
+noun	Travel System	트래블 시스템	トラベルシステム
+noun	Gel Pens	젤펜	ゲルインクペン
+noun	Fountain Pen	만년필	万年筆	まんねんひつ
+noun	Highlighters	형광펜	蛍光ペン	けいこうぺん
+noun	Mechanical Pencils	샤프	シャーペン
+noun	Notebook	공책	ノート
+noun	Sticky Notes	포스트잇	付箋	ふせん
+noun	Printer Paper	복사용지	コピー用紙	こぴーようし
+noun	Planner	다이어리	手帳	てちょう
+noun	Laser Printer	레이저 프린터	レーザープリンター
+noun	Document Scanner	문서 스캐너	ドキュメントスキャナー
+noun	Label Maker	라벨 프린터	ラベルライター
+noun	Paper Shredder	문서 세단기	シュレッダー
+noun	Desk Lamp	책상 스탠드	デスクライト
+noun	Monitor Riser	모니터 선반	モニター台	もにたーだい
+noun	Desk Mat	데스크 매트	デスクマット
+noun	Cable Organizer	케이블 정리함	ケーブル収納	けーぶるしゅうのう
+noun	Cordless Drill	무선 드릴	電動ドリル	でんどうどりる
+noun	Circular Saw	원형톱	丸ノコ	まるのこ
+noun	Impact Driver	임팩트 드라이버	インパクトドライバー
+noun	Angle Grinder	그라인더	ディスクグラインダー
+noun	Jigsaw	직소	ジグソー
+noun	Screwdriver Set	드라이버 세트	ドライバーセット
+noun	Claw Hammer	장도리	金槌	かなづち
+noun	Wrench Set	렌치 세트	スパナセット
+noun	Utility Knife	커터칼	カッターナイフ
+noun	Tape Measure	줄자	メジャー
+noun	LED Bulbs	LED 전구	LED電球	ledでんきゅう
+noun	Ceiling Fan	실링팬	シーリングファン
+noun	Pendant Light	펜던트 조명	ペンダントライト
+noun	Motion Sensor Light	센서등	人感センサーライト	じんかんせんさーらいと
+noun	Smart Plug	스마트 플러그	スマートプラグ
+noun	Extension Cord	멀티탭	延長コード	えんちょうこーど
+noun	Surge Protector	과부하 차단 멀티탭	雷ガードタップ	かみなりがーどたっぷ
+noun	Light Switch	전등 스위치	照明スイッチ	しょうめいすいっち
+noun	Wall Anchors	벽 앵커	壁アンカー	かべあんかー
+noun	Cabinet Hinges	경첩	蝶番	ちょうつがい
+noun	Door Handle	문손잡이	ドアノブ
+noun	Shelf Brackets	선반 받침대	棚受け	たなうけ
+noun	Raised Garden Bed	텃밭 상자	レイズドベッド
+noun	Pruning Shears	전정가위	剪定ばさみ	せんていばさみ
+noun	Garden Hose	정원 호스	ガーデンホース
+noun	Seed Starter Kit	씨앗 키우기 세트	育苗キット	いくびょうきっと
+noun	Planter	화분	プランター
+noun	Gas Grill	가스 그릴	ガスグリル
+noun	Pellet Smoker	펠릿 훈연기	ペレットスモーカー
+noun	Pizza Oven	피자 오븐	ピザ窯	ぴざがま
+noun	Grill Tool Set	바비큐 도구 세트	BBQツールセット
+noun	String Lights	줄조명	ストリングライト
+noun	Outdoor Rug	야외 러그	アウトドアラグ
+noun	Fire Pit	화로대	焚き火台	たきびだい
+noun	Bird Feeder	새 모이통	バードフィーダー
+noun	Lawn Mower	잔디깎이	芝刈り機	しばかりき
+noun	Leaf Blower	낙엽 송풍기	ブロワー
+noun	String Trimmer	예초기	草刈り機	くさかりき
+noun	Sprinkler	스프링클러	スプリンクラー
+noun	Acoustic Guitar	통기타	アコースティックギター
+noun	Electric Guitar	일렉기타	エレキギター
+noun	Bass Guitar	베이스 기타	ベースギター
+noun	Ukulele	우쿨렐레	ウクレレ
+noun	Digital Piano	디지털 피아노	電子ピアノ	でんしぴあの
+noun	MIDI Keyboard	미디 키보드	MIDIキーボード
+noun	Synthesizer	신시사이저	シンセサイザー
+noun	Electronic Drum Kit	전자드럼	電子ドラム	でんしどらむ
+noun	Cajon	카혼	カホン
+noun	Snare Drum	스네어 드럼	スネアドラム
+noun	Practice Pad	연습용 패드	練習パッド	れんしゅうぱっど
+noun	Audio Interface	오디오 인터페이스	オーディオインターフェース
+noun	Condenser Microphone	콘덴서 마이크	コンデンサーマイク
+noun	Studio Monitors	모니터 스피커	モニタースピーカー
+noun	Pop Filter	팝 필터	ポップガード
+noun	Game Console	게임기	ゲーム機	げーむき
+noun	Handheld Console	휴대용 게임기	携帯ゲーム機	けいたいげーむき
+noun	Retro Console	레트로 게임기	レトロゲーム機	れとろげーむき
+noun	Action Game	액션 게임	アクションゲーム
+noun	Racing Game	레이싱 게임	レースゲーム
+noun	RPG	RPG	RPG
+noun	Puzzle Game	퍼즐 게임	パズルゲーム
+noun	Sports Game	스포츠 게임	スポーツゲーム
+noun	Controller	컨트롤러	コントローラー
+noun	Charging Dock	충전 거치대	充電スタンド	じゅうでんすたんど
+noun	Gaming Mouse	게이밍 마우스	ゲーミングマウス
+noun	Capture Card	캡처 보드	キャプチャーボード
+noun	Acrylic Paint Set	아크릴 물감 세트	アクリル絵の具セット	あくりるえのぐせっと
+noun	Watercolor Set	수채화 물감 세트	水彩絵の具セット	すいさいえのぐせっと
+noun	Paint Brushes	붓 세트	絵筆	えふで
+noun	Canvas Panels	캔버스 보드	キャンバスボード
+noun	Sewing Machine	재봉틀	ミシン
+noun	Yarn Bundle	털실 세트	毛糸セット	けいとせっと
+noun	Knitting Needles	뜨개바늘	編み針	あみばり
+noun	Fabric Bundle	원단 세트	生地セット	きじせっと
+noun	Sticker Set	스티커 세트	ステッカーセット
+noun	Washi Tape	마스킹 테이프	マスキングテープ
+noun	Scrapbook Album	스크랩북	スクラップブック
+noun	Craft Punch	모양 펀치	クラフトパンチ
+noun	Digital Scale	전자저울	デジタルスケール
+noun	Microscope	현미경	顕微鏡	けんびきょう
+noun	Magnetic Stirrer	자석 교반기	マグネチックスターラー
+noun	Pipette Set	피펫 세트	ピペットセット
+noun	Safety Glasses	보안경	保護メガネ	ほごめがね
+noun	Work Gloves	작업 장갑	作業用手袋	さぎょうようてぶくろ
+noun	Respirator Mask	방진 마스크	防塵マスク	ぼうじんますく
+noun	Ear Protection	귀마개	耳栓	みみせん
+noun	Digital Multimeter	디지털 멀티미터	デジタルテスター
+noun	Infrared Thermometer	적외선 온도계	赤外線温度計	せきがいせんおんどけい
+noun	Laser Distance Meter	레이저 거리측정기	レーザー距離計	れーざーきょりけい

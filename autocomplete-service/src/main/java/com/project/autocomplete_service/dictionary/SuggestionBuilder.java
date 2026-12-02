@@ -129,7 +129,7 @@ public class SuggestionBuilder {
             CatalogTermsClient.Snapshot snap = source.get();
             List<PrefixTable.Entry> entries = new ArrayList<>(snap.terms().size());
             for (CatalogTermsClient.Term t : snap.terms()) {
-                entries.add(new PrefixTable.Entry(t.term(), t.weight()));
+                entries.add(new PrefixTable.Entry(t.term(), t.weight(), t.reading()));
             }
             PrefixTable table = null;
             for (SuggestEngine e : due) {
