@@ -305,6 +305,8 @@ flowchart TB
 | **SMS 2단계 인증 켜기** | 코드 · 화면은 있고, 공급자 연결 대기([docs/24 §9](docs/24-sms-notifications.ko.md)) |
 | **공개 데모 계정** — 누구나 만져 볼 수 있는 계정. 쓰기는 게이트웨이에서 제한하고 매일 초기화 | 구현 끝, 운영에서는 아직 꺼 둠([docs/100](docs/100-demo-accounts.ko.md)) |
 | **Spring Boot 4 로 올리기** | 영향 범위 조사까지([docs/104](docs/104-spring-boot-4-upgrade-plan.ko.md)) |
+| **운영에서 매일 읽기 전용 부하를 건다** — 배포 중 · 경보가 울리는 동안 · 손님이 많은 시간 · 백업 창은 스스로 피한다. 5xx 나 p99 가 기준을 넘으면 그 자리에서 멈춘다 | 실행하는 쪽은 되어 있고, 운영 첫 설정이 남았습니다([docs/106](docs/106-daily-prod-traffic-test.ko.md)) |
+| **HPA(수평 오토스케일) 실험** — 지금 운영 노드는 CPU 여유가 없어, 실험할 때만 앱 노드를 붙여 시험한다 | 올리고 내리는 스크립트와 가드까지([docs/107](docs/107-hpa-trial-app-node.ko.md)) |
 
 ---
 
