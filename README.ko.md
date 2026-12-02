@@ -9,6 +9,41 @@ Spring Cloud 기반 마이크로서비스 이커머스입니다. **실제로 운
 
 ---
 
+## 왜 만들었나
+
+클라우드 기술로 **상용화 가능한 수준의 웹 서비스**를 만든다.
+그 과정을 기록으로 남겨 개발자로서 성장한다. 이것이 시작한 동기입니다.
+
+"만들 수 있다"와 "운영할 수 있다"는 다르다고 생각합니다.
+그래서 만드는 데서 멈추지 않고, **운영에 올리고, 깨지고, 고치고, 다시 올리는 데까지**
+혼자 합니다.
+
+기록을 무겁게 보는 데는 이유가 있습니다.
+한국의 공공기관에서 11년간 사양서가 남아 있지 않은 시스템의 소스를 읽어내는 쪽에 있었습니다.
+넘겨받는 쪽에서 보면 남아 있어야 하는 것은 기능 목록이 아니라
+**왜 그렇게 고쳤는가** 쪽입니다.
+
+### 진행 방식
+
+```
+만든다  →  깨진 것을 찾는다  →  원인을 짚는다  →  고친다
+              (리뷰 · 부하시험 · 장애주입)                  ↓
+                                            되돌리면 실패하는 시험을 붙인다
+                                                        ↓
+기록에 남긴다  ←  측정한다  ←  운영에 올린다  ←──────────┘
+```
+
+- **"고쳤다"고 하기 전에 되돌려서 실패하는지 확인합니다.** 고친 줄 알았던 수정이
+  실은 아무것도 바꾸지 않았던 적이 여러 번 있습니다
+- **측정하지 않은 것은 "미검증"이라고 적습니다.** 추측과 측정 결과를 같은 문체로 쓰지 않습니다
+- **측정 자체를 의심합니다.** 제 계측을 100배 잘못 읽은 일, CI와 시간이 겹친 측정을
+  무효로 하고 다시 잰 일이 기록에 남아 있습니다
+
+측정한 것과, 측정 방법을 틀렸던 것은 기사로 공개하고 있습니다
+（[Zenn](https://zenn.dev/ruke79)）。
+
+---
+
 ## 한눈에 보기
 
 | | |
@@ -183,6 +218,22 @@ flowchart TB
 
 ---
 
+## 기능 — EC 사이트로서 무엇을 할 수 있나
+
+| 영역 | 할 수 있는 것 |
+|---|---|
+| **찾기** | 카테고리 · 하위 카테고리 계층 · 좁히기(가격대 · 색 · 사이즈 · 브랜드 · 스타일) · 형태소 분석 이름 검색(nori) · 기획전 · 재입고 알림 · 리뷰와 평점 · 찜 |
+| **장바구니** | 서버 기준이라 기기가 바뀌어도 같은 내용. 체크아웃 시점에 **가격과 재고를 다시 가져오므로**, 담을 때의 값으로 결제되지 않습니다 |
+| **주문** | Saga 오케스트레이션으로 재고 예약 · 쿠폰 · 결제 · 배송을 조율하고, 실패하면 보상. **멱등 키**로 이중 주문을 막고, **주문당 결제창은 하나**(다른 탭에서 다시 열어도 이중 결제가 되지 않습니다) · 쿠폰은 결제를 시작한 주문이 배타적으로 잡습니다 |
+| **결제** | PayPal · Stripe · PortOne V1/V2 · 무통장 입금 · 가상계좌. 부분 환불 · 반품 · 구매 확정. 이중 결제는 거절한 뒤 **경보**를 냅니다(돈은 사람이 확인하고 되돌립니다) |
+| **배송** | 분할 배송(상자별 상태) · 국제 배송(통관) · 택배사 어댑터 · 상태별 폴링 · **품절 일부 취소**(있는 것만 보내고 나머지는 환불) |
+| **회원** | 메일 인증 · 소셜 로그인 · 2단계 인증(TOTP · SMS) · 복구 코드 · 패스키(WebAuthn) · 다중 로그인 감지 · 유출 비밀번호 변경 권고 · **로그아웃한 순간부터 액세스 토큰이 401** |
+| **접객** | 친구 채팅과 1:1 상담(STOMP). 파드를 늘려도 모두에게 닿도록 Redis 로 전달합니다 |
+| **관리** | 상품 일괄 등록(CSV + 이미지, 중간에 실패해도 멈추지 않고 계속) · 배너 · 기획전 · 주문과 환불 관리 · 재고 |
+| **다국어** | 한국어 · 일본어. 화면 문구뿐 아니라 서버 응답까지. 일본어 입력은 NFKC 로 정규화합니다(검색 · 메일 · 전화번호) |
+
+---
+
 ## 기술 스택
 
 - **Back End** — Java 21(Temurin 21.0.13 — 2026-11-28 17 에서, docs/75) · Spring Boot 3.5 · Spring Cloud 2025.0(Gateway · OpenFeign · Eureka · Config) ·
@@ -242,6 +293,20 @@ flowchart TB
 
 ---
 
+## 앞으로
+
+| 진행 중 · 계획 | 지금 상태 |
+|---|---|
+| **검색어 자동완성** — Trie(전용 Redis)와 Elasticsearch completion 을 바꿔 가며 비교. 사전은 Amazon ESCI(Apache-2.0) | 실습 클러스터에서 동작. 운영 투입 절차까지 준비([docs/105](docs/105-autocomplete.ko.md)) |
+| **검색 기록에서 제안 만들기** — 0건 검색어를 모아 후보를 낸다. IP 는 주간 키로 HMAC 해 원문을 남기지 않는다 | 수집은 운영에 들어간 참([docs/103](docs/103-ai-search-plan.ko.md)) |
+| **Elasticsearch 운영 도입** — 지금 운영은 PostgreSQL 전문 검색. 기능 플래그로 비율을 바꿔 전환 | 플래그와 구현은 있고, 운영에는 아직 ES 를 두지 않았습니다([docs/13](docs/13-secrets-dbha-es-search.ko.md)) |
+| **PITR(WAL 아카이빙)** — 임의 시점 복구 | 스크립트와 복구 훈련까지 준비, 운영 적용은 재기동을 수반해 대기([docs/15 §2.4](docs/15-backup-and-dr.ko.md)) |
+| **SMS 2단계 인증 켜기** | 코드 · 화면은 있고, 공급자 연결 대기([docs/24 §9](docs/24-sms-notifications.ko.md)) |
+| **공개 데모 계정** — 누구나 만져 볼 수 있는 계정. 쓰기는 게이트웨이에서 제한하고 매일 초기화 | 구현 끝, 운영에서는 아직 꺼 둠([docs/100](docs/100-demo-accounts.ko.md)) |
+| **Spring Boot 4 로 올리기** | 영향 범위 조사까지([docs/104](docs/104-spring-boot-4-upgrade-plan.ko.md)) |
+
+---
+
 ## 문서 읽는 순서
 
 1. [**docs/62 — 기술 사례집**](docs/62-engineering-casebook.ko.md): 중요한 사례 23개를 문제 · 처리 · 한계 · 개선할 점과 참고한 오라일리 책으로 정리했습니다.
@@ -252,8 +317,7 @@ flowchart TB
    보안 [27](docs/27-security-review.ko.md)·[30](docs/30-git-history-secret-exposure.ko.md) ·
    관측 [11](docs/11-observability-and-kafka-reliability.ko.md)·[51](docs/51-logging.ko.md)·[63](docs/63-opentelemetry.ko.md) ·
    부하 측정 [83](docs/83-load-test.ko.md) · 운영 릴리스 [85](docs/85-release-deploy-runbook.ko.md) ·
-   SLO · 용량 [91](docs/91-slo-and-capacity.ko.md) · 보안 남은 일 [57](docs/57-remaining-priorities.ko.md) · 운영 스크립트(상황별) [96](docs/96-ops-scripts-by-scenario.ko.md) ·
-   남은 일 총정리 [93](docs/93-remaining-work.ko.md)
+   SLO · 용량 [91](docs/91-slo-and-capacity.ko.md) · 보안 남은 일 [57](docs/57-remaining-priorities.ko.md) · 운영 스크립트(상황별) [96](docs/96-ops-scripts-by-scenario.ko.md)
 5. 전체 목록 — [docs/README.ko.md](docs/README.ko.md)
 6. **코드를 읽는다면** — 코드 주석은 한국어로 썼고, **모든 한국어 주석 바로 아래에 `[JA]` 로 시작하는
    일본어 번역을 붙였습니다**(Java · JS · 셸 · YAML · Dockerfile 모두). 입구로는 아웃박스와 Kafka 를 건너는 추적(`common/.../outbox/OutboxTraceContext.java`),
@@ -293,7 +357,7 @@ cd frontend && npm ci && npm test && npm start
 | 2025.08 ~ 2025.10 | Elasticsearch 도입, mTLS, 멀티 스테이지 빌드 |
 | 2025.10 ~ 2026.09 | **신뢰성 · 보안 · 운영 · 품질** — 위의 핵심 사례들. 배송 · 알림 · 고객센터 · 재고 예약 · 다국어 · 결제수단 확장, OCI 운영 배포와 CI/CD |
 | 2026.10 | **규모 · 운영** — 실습 클러스터에서 상품 100만 · 1,000만 부하 측정과 게임데이([docs/83](docs/83-load-test.ko.md)), 서비스별 리뷰 수정을 모은 운영 묶음 릴리스([docs/85](docs/85-release-deploy-runbook.ko.md)), 일본어 입력 NFKC · 일본결제, CSP 강제, 스토어 비밀번호 교체 도구(ops/59) |
-| 2026.11 | **SLO · 보안 강화** — SLO 다섯과 오류 예산 · 바깥 탐침([docs/91](docs/91-slo-and-capacity.ko.md)), JVM · GC 측정 시나리오([docs/92](docs/92-jvm-measurement-scenarios.ko.md)), JRE · nginx 보안 수정, 액세스 토큰 즉시 폐기 · 2단계 인증 복구 코드 · SMS 2단계 인증, Kafka 역직렬화 신뢰 패키지 제한, actuator 관리 포트 분리, 나가는 연결 NetworkPolicy, SOPS 암호문 Secret, 코드 주석 일본어 병기. 하순: PostgreSQL 스탠바이(RPO 수 초) · 집 원격 노드 하이브리드 · 나가는 연결 운영 적용 · 공개 데모 계정([docs/100](docs/100-demo-accounts.ko.md)) · Feign 서킷 브레이커([docs/101](docs/101-feign-circuit-breakers.ko.md)) · 필터 메뉴 미리 채우기 · 운영 읽기 천장 측정([docs/95](docs/95-prod-read-ceiling-hybrid.ko.md)) |
+| 2026.11 | **SLO · 보안 강화** — SLO 다섯과 오류 예산 · 바깥 탐침([docs/91](docs/91-slo-and-capacity.ko.md)), JVM · GC 측정 시나리오([docs/92](docs/92-jvm-measurement-scenarios.ko.md)), JRE · nginx 보안 수정, 액세스 토큰 즉시 폐기 · 2단계 인증 복구 코드 · SMS 2단계 인증, Kafka 역직렬화 신뢰 패키지 제한, actuator 관리 포트 분리, 나가는 연결 NetworkPolicy, SOPS 암호문 Secret, 코드 주석 일본어 병기. 하순: PostgreSQL 스탠바이(RPO 수 초) · 집 원격 노드 하이브리드 · 나가는 연결 운영 적용 · 공개 데모 계정([docs/100](docs/100-demo-accounts.ko.md)) · Feign 서킷 브레이커([docs/101](docs/101-feign-circuit-breakers.ko.md)) · 필터 메뉴 미리 채우기 · 운영 읽기 천장 측정 |
 
 ## ERD
 
