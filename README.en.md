@@ -1,0 +1,393 @@
+# ecommerce-msa
+
+[日本語](README.md) | **English**
+
+A microservice e-commerce site built on Spring Cloud. **It runs in production.**
+Rather than a log of features built, the focus is on recording **how broken things were found, why they were fixed the way they were, and how recurrence was prevented**.
+
+🌐 **Production site** — https://www.ysyproject.com (OCI Ampere arm64 · k3s · Cloudflare Tunnel)
+
+---
+
+## At a glance
+
+| | |
+|---|---|
+| Architecture | **13** Spring Boot apps (10 domain services + Gateway · Eureka · Config) + React 18 SPA |
+| Operations | 3-node k3s — OCI Ampere (arm64 · server · all state) · a data node in the same VCN (PostgreSQL standby) · a remote node at home (frontend only, k3s built-in WireGuard) · **zero inbound ports** (Cloudflare Tunnel) · service-to-service **mTLS** (per-service certificates, auto-renewed by cert-manager) |
+| Security | Service-to-service mTLS · identity headers enforced · **immediate access-token revocation** (401 right after logout or password change) · two-factor authentication (TOTP · SMS) with recovery codes · actuator **on a separate management port** · egress NetworkPolicy · production Secrets stored in the repo as **SOPS ciphertext** |
+| Observability | **5 SLOs** (availability · latency) with 14-day error-budget alerts · monitoring from outside the site · RED dashboard built from traces · GC and consumer-lag metrics |
+| Tests | Backend **3,064 tests** · Frontend **1,151 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-121** (regression guards, each confirmed to fail when the fix is reverted) |
+| Deployment | GitHub Actions — images tagged with the commit SHA are built **once** (amd64 · arm64) → integration and acceptance tests → **approval** → a runner on the production node deploys. **Automatic rollback** on smoke-test failure |
+| Payments | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts, partial refunds |
+| i18n | Korean · Japanese (1,091 UI strings, about 290 server response messages) |
+| Documentation | design and incident write-ups **93** ([docs/](docs/README.md)) · design specifications **4** (use cases · classes · business processes · sequence/state — [docs/design/](docs/design/01-use-cases.md)) · operations scripts **58** ([ops/](ops/README.md)) |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    B["Browser"] -->|HTTPS| CF["Cloudflare Tunnel<br/>zero inbound ports"]
+    CF --> FE["React 18 SPA<br/>(nginx)"]
+    CF --> GW["API Gateway<br/>JWT verification · identity header rewrite · Rate Limit · Circuit Breaker"]
+
+    subgraph Platform[" "]
+        EUREKA["Eureka"]
+        CONFIG["Config Server"]
+    end
+
+    subgraph Services["Domain services — mutual mTLS (per-service certificates · per-path allow lists)"]
+        USER["user<br/>auth · 2FA · reviews"]
+        CATALOG["catalog<br/>products · search · stock reservation"]
+        CART["cart"]
+        ORDER["order<br/>Saga orchestrator · refunds"]
+        PAY["pay"]
+        COUPON["coupon"]
+        CHAT["chat<br/>STOMP · customer support"]
+        NOTI["notification<br/>SMS · email"]
+        DELIVERY["delivery<br/>shipment tracking"]
+        PROJ["saga-projection<br/>Kafka Streams"]
+    end
+
+    GW --> USER & CATALOG & CART & ORDER & PAY & COUPON & CHAT & NOTI & DELIVERY & PROJ
+
+    KAFKA{{"Kafka<br/>Transactional Outbox · DLT"}}
+    USER & CATALOG & CART & ORDER & PAY & COUPON & CHAT & NOTI & DELIVERY <--> KAFKA
+    KAFKA --> PROJ
+
+    PG[("PostgreSQL<br/>DB per service · Flyway")]
+    ES[("Elasticsearch<br/>nori")]
+    MONGO[("MongoDB")]
+    REDIS[("Redis")]
+    USER & CATALOG & CART & ORDER & PAY & COUPON & CHAT & NOTI & DELIVERY --> PG
+    CATALOG --> ES
+    CHAT --> MONGO
+    GW & USER & CATALOG & CART --> REDIS
+
+    ORDER -->|"payment verification · refunds"| PSP["PayPal · Stripe · PortOne"]
+    DELIVERY --> CARRIER["Carrier APIs"]
+    NOTI --> SMTP["SMS · SMTP"]
+```
+
+- **Synchronous queries use OpenFeign, state changes go through Kafka.** Payments that span multiple services are coordinated by order as a Saga,
+  and events go through a Transactional Outbox (`FOR UPDATE SKIP LOCKED` + a relay right after commit) to prevent
+  "written to the DB, but the event never went out".
+- **Identity comes only from the token the gateway verified.** Headers such as `User-Id` sent by the client are stripped and rewritten.
+  The id and email in a request body are never used as identity.
+- **Observability** — OpenTelemetry (OTLP → OTel Collector → Jaeger · span_metrics) · Prometheus · Grafana · Alertmanager · Loki. Same layout as the OpenTelemetry demo: you can jump from a log's traceId or a point on a latency graph (exemplar) to the trace, and from a trace back to logs and RED metrics. Credentials that end up in traces (URL query strings · JWTs · email addresses) are removed by the Collector before storage ([docs/63](docs/63-opentelemetry.md)).
+
+---
+
+## Observability — RED dashboard built from traces
+
+![Grafana — ecommerce-msa Tracing RED(span_metrics)](docs/images/tracing-red-dashboard.webp)
+
+Six hours of a long-running load (~210 requests per second, 2026-10-22) on the lab cluster. Instead of instrumenting metrics in each service, **request rate · error rate · latency (RED) are derived
+from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs/63](docs/63-opentelemetry.md)).
+
+- **Request rate** — gateway and catalog are flat at 211 per second; write-side services (orders · payments · coupons …) sit around 0.5 per second
+- **Error rate** — at most 0.03% on server spans (warm-up right after the start), near 0 afterwards
+- **p95 latency** — clicking a point (exemplar) opens that request's trace in Jaeger. All error traces, slow traces and traces where money moved are kept (tail sampling)
+- **Kafka publish · consume** — the event flow is visible on the same screen
+
+---
+
+## Key cases — problem → cause → fix → verification
+
+### 1. 💳 Any logged-in user could complete an order without paying
+
+- **Cause:** The server trusted the browser's "I paid" as-is.
+- **Fix:** The server re-queries the payment provider's API and checks it against the **amount stored in the DB** and the currency. A unique constraint on the payment id prevents reuse. If configuration is empty, payment is refused (fail closed).
+- **Extension:** Payment methods were factored out behind a single port, carrying PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts. Partial refunds reconcile against the provider-side balance (`checksum` / `currentCancellableAmount`) so that **the same refund is never issued twice**.
+- **Verification:** Stripe was verified in production through payment and refund.
+- → [docs/35](docs/35-payment-verification.md) · [docs/49](docs/49-payment-providers.md)
+
+### 2. 📦 Two people could pay for the last item
+
+- **Cause:** Nothing held the stock between payment and stock allocation.
+- **Prevention:** Stock is reserved for 30 minutes when the order is created.
+  - Either everything is held or nothing is. SKUs are sorted before locking to avoid deadlocks.
+  - The reservation is confirmed **in the same transaction** as the payment allocation.
+  - For bank transfers, the reservation is extended until the payment deadline.
+- **Compensation:** If stock still runs short, only the shortfall is refunded automatically and an alert is sent. Bank transfers go to manual refund.
+- → [docs/59](docs/59-stock-reservation.md) · [docs/53](docs/53-restock-and-sold-out.md)
+
+### 3. 🔁 With two replicas, 100% of events were published twice
+
+- **Cause:** Each replica's Outbox poller read the same rows. Reproduced with a concurrent-transaction test.
+- **Fix:** `FOR UPDATE SKIP LOCKED` so replicas no longer compete for rows.
+- **Found afterwards:** It took about 12 seconds from payment to `PAID`. The Saga was not slow; the flow was crossing **two cycles of a 10-second poller**.
+  - Instead of shortening the interval, the relay now runs once right after commit, and the poller stays as a safety net.
+- → [docs/21](docs/21-horizontal-scaling.md) · [docs/56](docs/56-saga-latency.md)
+
+### 4. 🧯 On a fresh clone, not a single service started (0 / 8)
+
+- **Cause:** 29 defects that passed compilation and review but crashed on startup.
+  - PostgreSQL DDL was generated with the MySQL dialect.
+  - A path on the original author's PC (`file:E:/…`) was hard-coded.
+  - The partition key's time zone was pinned to `Asia/Seoul`.
+- **Fix:** Fixed them all and built **configuration guardrail tests**. They now go up to B-121, and each one is confirmed to fail when the fix is reverted.
+- **The most common defect was "looks configured, but actually has no effect."**
+  - Feign timeouts were **not applied** because of a prefix that changed in Spring Cloud 4, so the defaults (10 s connect · 60 s read) were in effect.
+  - Alert receivers were still placeholders, so alerts went nowhere.
+- → [docs/14](docs/14-boot-test-findings.md) · [docs/37](docs/37-transaction-boundary-audit.md) · [docs/22](docs/22-alerting-and-backup-automation.md)
+
+### 5. 🔒 IDOR in 4 services, header spoofing, credentials left in git history
+
+- **Cause:** Values the client could choose were used as identity, amounts and rate-limit keys. IDOR, free orders and limit bypasses all came from this single root.
+- **Fix:**
+  - Authorization decisions were consolidated in one place, and "refuse requests for someone else's resources" was pinned down with tests.
+  - Credentials in git history are not fixed by rewriting history. They were **revoked, and an actual login attempt was confirmed to fail**.
+  - Service-to-service calls are authorized by **per-service certificates (CN = service name)**. They ran in observe mode before switching to enforce mode. The per-path allow list that decides "which service may call which internal path" and the identity headers were also switched to enforce only after observe mode showed zero violations (2026-10-26).
+  - NetworkPolicy denies ingress by default and opens egress only to the destinations each service needs (applied to production 2026-11-23).
+- → [docs/27](docs/27-security-review.md) · [docs/30](docs/30-git-history-secret-exposure.md) · [docs/54](docs/54-improvements-vs-practice.md)
+
+### 6. 🚚 The tested binary and the deployed binary were different
+
+- **Cause:** Images were built separately for testing and for deployment.
+- **Fix:** Build **once** in the commit stage and run integration and acceptance tests on that same image.
+  - The tag is the commit SHA.
+  - Deployment is done by a single script (`ops/28-deploy.sh`) with the environment passed as an argument. A manual deploy and a CI deploy take the same path.
+  - Rollback is refused when an irreversible migration is in between.
+  - Schema changes are split across multiple releases with expand-contract and applied without downtime.
+- → [docs/36](docs/36-deployment-pipeline.md) · [docs/55](docs/55-zero-downtime-migrations.md)
+
+### 7. 🧪 Mock-based tests passed, but production broke
+
+- **Symptoms:**
+  - Adding to the cart did not save. PERSIST cascade does not apply to `merge`.
+  - Reviews could be saved but not read back. The entity had no default constructor.
+  - Likes went from 1 back to 0. JS rounded off the tail of 19-digit TSIDs and requested non-existent ids.
+- **Fix:** Added **real JPA tests** that open a separate transaction per request, pinned default constructors with a guard (B-69), and serialized ids sent to the browser as strings.
+- → [docs/61](docs/61-adding-a-service.md) §1
+
+---
+
+## Services
+
+| Service | Role | Storage |
+|---|---|---|
+| gateway-server | JWT verification, **immediate rejection of logged-out tokens**, identity header rewrite, rate limiting, circuit breakers, blocking internal endpoints (actuator · API specs) | Redis |
+| user-service | Sign-up (email verification), login (account lockout · 2FA (TOTP · SMS) · recovery codes · refresh-token rotation · concurrent-login detection · change recommendation for leaked passwords), reviews | PostgreSQL · Redis |
+| catalog-service | Products, search (nori morphological analysis), stock reservation, restock notifications | PostgreSQL · Elasticsearch · Redis |
+| cart-service | Server-side cart (synced across devices) | PostgreSQL · Redis |
+| order-service | Orders, **Saga orchestrator**, payment verification, refunds and returns, purchase confirmation | PostgreSQL |
+| pay-service | Payment records, Outbox | PostgreSQL |
+| coupon-service | Coupon issuance, quotes, redemption | PostgreSQL |
+| chat-service | Friend chat, customer support (STOMP) | PostgreSQL · MongoDB |
+| notification-service | SMS (Korean and Japanese numbers · two-factor codes), transactional email, notifications | PostgreSQL |
+| delivery-service | Split shipments, international shipping (customs), carrier adapters, per-status polling | PostgreSQL |
+| saga-projection | Collects Saga events with Kafka Streams and serves order progress queries | Kafka Streams state store |
+| autocomplete-service | Search-term autocomplete — compares two engines, Trie (dedicated Redis) and ES (completion), behind a flag; the dictionary comes from catalog (ESCI search terms · catalog terms · search-log candidates) | Dedicated Redis · Elasticsearch (derived data only) |
+| eureka-server · config-server | Service discovery · configuration | — |
+
+---
+
+## Tech stack
+
+- **Back End** — Java 21 (Temurin 21.0.13 — moved from 17 on 2026-11-28, docs/75) · Spring Boot 3.5 · Spring Cloud 2025.0 (Gateway · OpenFeign · Eureka · Config) ·
+  Spring Security · Spring Batch · Kafka · Kafka Streams · PostgreSQL · Flyway · Elasticsearch (nori) ·
+  MongoDB · Redis (Redisson) · Testcontainers
+- **Front End** — React 18 · React Query v5 · Redux Toolkit · Tailwind CSS · Material UI · Webpack 5 ·
+  Jest + Testing Library
+- **Infra** — k3s · kustomize · cert-manager · Cloudflare Tunnel · GitHub Actions · GHCR (amd64 · arm64) ·
+  OpenTelemetry (Collector · Jaeger) · Prometheus · Grafana · Alertmanager · Loki · blackbox-exporter ·
+  NetworkPolicy (ingress · egress) · SOPS + age · k6
+
+---
+
+## Testing and quality mechanisms
+
+- **Backend 3,064 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
+- **Frontend 1,151 tests** — besides UI behavior tests, there are guards that inspect code structure.
+  - No hard-coded strings in the UI (searched via the syntax tree)
+  - Import paths resolve the same way in webpack and jest
+- **Configuration guardrails (B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-121)** — read configuration files and code to catch "defects you only discover at startup" at build time. Examples:
+  - An irreversible migration without a `ROLLBACK-UNSAFE` declaration
+  - An internal path called by Feign that is missing from the mTLS allow rules
+  - A missing annotation that restarts a service after its certificate is renewed
+  - An external address appearing in the code of a service that needs no external access · a Pod not covered by any egress policy (B-117)
+  - Plaintext values mixed into a committed Secret ciphertext (B-118) · actuator exposed on the application port (B-119)
+- **SLO rule tests** — alerting and recording rules are tested with promtool, and a guard checks that histogram buckets and the rules' `le` stay in sync.
+- **Secret scanning in CI** — searches per commit range, including secrets that were added and later removed.
+
+---
+
+## Security review — 5 areas from an external attacker's view
+
+The only public path is Cloudflare Tunnel → gateway (ClusterIP). Code and configuration were reviewed for exploitable paths from that entry point, split into 5 areas. **No critical or high-risk externally exploitable path was found.** The main defenses in each area:
+
+- **① Edge (gateway)** — JWT signatures are actually verified (`alg=none` and HS/RS confusion are rejected), and anything other than an access token (e.g. a refresh token) is rejected as a Bearer. Spoofed `User-*` headers from the client are stripped twice before only verified values are written; `/internal/` · actuator · swagger are unreachable from outside (management port 9180 · route filters). CORS has no wildcard, and rate-limit keys cannot be spoofed.
+- **② Authorization · IDOR** — identity comes only from the gateway's `User-Id`, never the id or email in the body; other users' resources return 404, not 403; admin checks use the **decoded path** (`%61dmin` and `;x=1` bypasses are closed). Using a refresh token as an access token and spoofing role claims are blocked, and roles are read from the DB.
+- **③ Injection · deserialization · SSRF** — all SQL is bound (QueryDSL · named parameters, zero string concatenation), Kafka JSON uses a trusted-package allow list (`*` forbidden · guard B-115), and every outbound destination is fixed configuration, with no URLs taken from request bodies. Link and image URLs are scheme-checked (`javascript:` and internal hosts rejected). No SpEL or template-injection paths.
+- **④ Secrets · infrastructure exposure** — the SOPS + age ciphertext is the source of truth for Secrets (plaintext is never committed), there is a single external entry via ClusterIP and `LoadBalancer` · `NodePort` · `hostPort` are forbidden by a guard (B-85), secrets are never put in JVM options (so they are not printed to stderr), and services talk over mTLS. config-server refuses its config and decryption APIs without a password.
+- **⑤ Payments · webhooks** — amounts, discounts and shipping fees are computed by the server from its own DB; amounts and prices in the body are not read. Webhook HMAC signatures are compared in **constant time** (Stripe · PortOne V2), confirmation re-queries the provider to verify amount, currency, owner and order, and pessimistic locks prevent double use of coupons.
+
+What remained after the review were all **minor hardening items** (known issues limited to the cluster interior · app-layer auth for the observability stack · deduplication of webhook retries, etc.), none externally exploitable. Code comments record each defense and its history with Japanese annotations ([docs/27](docs/27-security-review.md) · [docs/57](docs/57-remaining-priorities.md)).
+
+---
+
+## Honestly — what is still missing
+
+- **State still lives on one node.** The control plane, PostgreSQL primary, Kafka and Redis are all on a single Ampere. On 2026-11-23 a PostgreSQL standby was added on a data node in the same VCN, cutting RPO from 24 hours to seconds, but promotion is manual. If Ampere goes down, writes stop until promotion, and Kafka and Redis stop with it. The remote node at home serves only the frontend. This was a cost-first decision ([docs/23](docs/23-infrastructure-decision.md) · `k8s/91`).
+- **Backups run daily, but PITR is not there yet.** PostgreSQL and MongoDB backup CronJobs run daily and restore drills weekly; another machine pulls an off-node copy every day (30 days). The weekly copy to Google Drive (age-encrypted) has its tooling but still needs first-time setup. PITR (WAL archiving) and object-storage retention are not done yet ([docs/22 §2](docs/22-alerting-and-backup-automation.md) · [docs/15](docs/15-backup-and-dr.md)).
+- **PortOne does not reach the payment screen.** Stripe, PayPal (sandbox) and bank transfer were checked end to end in production. PortOne (KG Inicis Japan payments) cannot connect to Inicis's test server (IP allow list — inquiry in progress), so it is hidden at checkout ([docs/49 §6](docs/49-payment-providers.md)). Inspecting the actual API responses revealed and fixed a defect where `customData` was double-wrapped. Because it fails closed, a wrong integration cannot leak money.
+- **Secret-management operating procedures are still ahead.** The SOPS ciphertext became the source of truth for production Secrets (2026-11-19), but the quarterly recovery drill for archived keys and the rotation checks have not completed a full cycle yet ([docs/57 §24](docs/57-remaining-priorities.md)). Egress policies went into production on 2026-11-23 (§23 · §26); manual checks of payments, email and social login remain.
+- **SMS two-factor authentication cannot be enabled yet.** The code and UI exist, but production SMS sending is still a log-only implementation, so it will be used once a provider is connected ([docs/24 §9 · §10](docs/24-sms-notifications.md)). Until then, TOTP and recovery codes.
+- **The production DB holds 2 million products (demo data).** Filter-search counts were removed, but conditions that match very few products still make the listing scan the whole category and return 503 ([docs/62 §20](docs/62-engineering-casebook.md)).
+- **Remaining observability work:** TLS trust settings on the observability path and tuning the trace sampling rate (currently 1.0).
+- **config-server is not connected to a configuration repository.** Its config and decryption APIs now refuse requests without a password. Management endpoints are excluded from the external path.
+
+The full list and the evidence for closed items are in [docs/54 §10](docs/54-improvements-vs-practice.md).
+
+---
+
+## How to read the docs
+
+1. [**docs/62 — Engineering casebook**](docs/62-engineering-casebook.md): 23 key cases, each with problem · response · limits · improvements and the O'Reilly books used as references.
+2. [**docs/54 — Improvements vs. industry practice**](docs/54-improvements-vs-practice.md): what was lacking in each area and where it stands now, plus 10 lessons learned.
+3. [**docs/00 — Before/after master index**](docs/00-before-after.md): a history index of what was fixed and how since the hand-over (it includes figures as of 2026-07).
+4. Topics of interest — payments [35](docs/35-payment-verification.md) · [49](docs/49-payment-providers.md) ·
+   stock [59](docs/59-stock-reservation.md) · deployment [36](docs/36-deployment-pipeline.md) · [55](docs/55-zero-downtime-migrations.md) ·
+   security [27](docs/27-security-review.md) · [30](docs/30-git-history-secret-exposure.md) ·
+   observability [11](docs/11-observability-and-kafka-reliability.md) · [51](docs/51-logging.md) · [63](docs/63-opentelemetry.md) ·
+   load testing [83](docs/83-load-test.md) · production releases [85](docs/85-release-deploy-runbook.md) ·
+   SLO · capacity [91](docs/91-slo-and-capacity.md) · remaining security work [57](docs/57-remaining-priorities.md) · operations scripts (by scenario) [96](docs/96-ops-scripts-by-scenario.md) ·
+   summary of remaining work [93](docs/93-remaining-work.md)
+5. Full list — [docs/README.md](docs/README.md)
+6. **If you read the code** — code comments are written in Korean, but **every Korean comment is immediately followed by
+   a Japanese translation starting with `[JA]`** (Java · JS · shell · YAML · Dockerfile alike). Recommended entry points: tracing across the outbox and Kafka
+   (`common/.../outbox/OutboxTraceContext.java`), the service-to-service mTLS decision (`common/.../security/InternalCallerFilter.java`),
+   the payment Saga (`order-service/.../saga/OrderSaga.java`), webhook signature verification (`.../payment/stripe/StripeWebhookVerifier.java`),
+   stock holds (`catalog-service/.../service/StockReservationService.java`), and the trace Collector configuration (`observability/otel-collector.yml`).
+
+---
+
+## Running
+
+```bash
+# 0. Certificates — required first, since every service starts with HTTPS (local CA, offline)
+./ops/07-issue-certificates.sh
+set -a; source ./certs/certs.env; set +a
+
+# 1. Backend (Java 21)
+./gradlew test                    # unit tests
+./gradlew test -PwithContainers   # also run Testcontainers integration tests (requires Docker)
+
+# 2. Frontend
+cd frontend && npm ci && npm test && npm start
+```
+
+- **Production deployment (k3s) follows the [docs/33 deploy runbook](docs/33-deploy-runbook.md).** Deployment is a single `./ops/28-deploy.sh <environment> <version>` (image check → migration check → smoke test → rollback on failure).
+- **Secrets are not in the repository.** Copy `k8s/20-secret.example.yaml` and fill in the values (`20-secret.yaml` is gitignored).
+- **When adding a new service**, follow the [docs/61 checklist](docs/61-adding-a-service.md).
+
+---
+
+## Development history
+
+| Period | Work |
+|---|---|
+| 2024.07 ~ 2024.09 | Initial development, core features. The frontend was forked from [full-amazon-clone](https://github.com/no2ehi/full-amazon-clone) and migrated from Next.js to React |
+| 2025.01 ~ 2025.03 | Migration to microservices |
+| 2025.08 ~ 2025.10 | Elasticsearch adoption, mTLS, multi-stage builds |
+| 2025.10 ~ 2026.09 | **Reliability · security · operations · quality** — the key cases above. Shipping · notifications · customer support · stock reservation · i18n · more payment methods, production deployment on OCI and CI/CD |
+| 2026.10 | **Scale · operations** — load testing with 1 million and 10 million products and game days on the lab cluster ([docs/83](docs/83-load-test.md)), a bundled production release collecting per-service review fixes ([docs/85](docs/85-release-deploy-runbook.md)), NFKC for Japanese input · Japanese payments, CSP enforcement, a store-password rotation tool (ops/59) |
+| 2026.11 | **SLOs · security hardening** — 5 SLOs with error budgets · external monitoring ([docs/91](docs/91-slo-and-capacity.md)), JVM and GC measurement scenarios ([docs/92](docs/92-jvm-measurement-scenarios.md)), JRE and nginx security fixes, immediate access-token revocation · two-factor recovery codes · SMS two-factor authentication, trusted-package restriction for Kafka deserialization, actuator moved to a management port, egress NetworkPolicy, Secrets as SOPS ciphertext, Japanese annotations in code comments. Late month: PostgreSQL standby (RPO of seconds) · hybrid with a remote node at home · egress applied to production · public demo accounts ([docs/100](docs/100-demo-accounts.md)) · Feign circuit breakers ([docs/101](docs/101-feign-circuit-breakers.md)) · precomputed filter menus · measuring the production read ceiling ([docs/95](docs/95-prod-read-ceiling-hybrid.md)) |
+
+## ERD
+
+References between services in the core e-commerce domain. Solid lines are FKs within the same DB; dotted lines are logical references between services (separate DBs, so no FKs).
+
+```mermaid
+erDiagram
+    USERS {
+        bigint user_id PK
+        varchar email UK
+    }
+    REVIEW {
+        bigint review_id PK
+        bigint user_id FK
+        bigint product_id
+    }
+    WISHLIST {
+        bigint wish_item_id PK
+        bigint user_id FK
+        bigint product_id
+    }
+    PRODUCT {
+        bigint product_id PK
+        bigint category_id FK
+    }
+    PRODUCT_SKU {
+        bigint skuproduct_id PK
+        bigint product_id FK
+        bigint color_id FK
+    }
+    PRODUCT_SIZE {
+        bigint size_id PK
+        bigint skuproduct_id FK
+        varchar sku_code
+        int quantity
+    }
+    STOCK_RESERVATION {
+        bigint reservation_id PK
+        bigint order_id
+        bigint product_id
+        int qty
+    }
+    CART {
+        bigint cart_id PK
+        bigint user_id
+    }
+    CART_PRODUCT {
+        bigint cartproduct_id PK
+        bigint cart_id FK
+        bigint product_id
+        varchar sku_code
+    }
+    ORDERS {
+        bigint order_id PK
+        bigint customer_id
+        varchar order_status
+    }
+    ORDER_PRODUCT {
+        bigint order_product_id PK
+        bigint order_id FK
+        bigint product_id
+        varchar sku_code
+    }
+    PAYMENT {
+        bigint payment_id PK
+        bigint order_id UK
+        bigint customer_id
+    }
+    USERS ||--o{ REVIEW : "user_id"
+    USERS ||--o{ WISHLIST : "user_id"
+    PRODUCT ||--o{ PRODUCT_SKU : "product_id"
+    PRODUCT_SKU ||--o{ PRODUCT_SIZE : "skuproduct_id"
+    CART ||--o{ CART_PRODUCT : "cart_id"
+    ORDERS ||--o{ ORDER_PRODUCT : "order_id"
+    USERS ||..o{ CART : "user_id"
+    USERS ||..o{ ORDERS : "customer_id"
+    USERS ||..o{ PAYMENT : "customer_id"
+    PRODUCT ||..o{ REVIEW : "product_id"
+    PRODUCT ||..o{ WISHLIST : "product_id"
+    PRODUCT ||..o{ CART_PRODUCT : "product_id"
+    PRODUCT ||..o{ ORDER_PRODUCT : "product_id"
+    PRODUCT_SIZE ||..o{ ORDER_PRODUCT : "sku_code"
+    PRODUCT ||..o{ STOCK_RESERVATION : "product_id"
+    ORDERS ||..o{ STOCK_RESERVATION : "order_id"
+    ORDERS ||..o| PAYMENT : "order_id"
+```
+
+> All tables and columns per service are in [docs/69 ERD](docs/69-erd.md). It is generated with `ops/tools/gen-erd.py` from a DB
+> with the Flyway migrations actually applied, so it never drifts from the schema.
+
+## Related projects
+
+[**distributed-email-service**](https://github.com/ruke79/distributed-email-service) —
+a separate repository implementing Chapter 23 of *System Design Interview* Vol. 2 (Cassandra · Elasticsearch · MinIO · k6).
+Only **the sending-pipeline patterns** were ported into this repository, without adding new infrastructure ([docs/29](docs/29-transactional-email.md)).
