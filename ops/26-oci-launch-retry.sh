@@ -13,6 +13,8 @@
 #
 #   · 이미지를 Ubuntu 에서 Oracle Linux 로 바꾸기   — 용량은 이미지와 무관하다
 #   · shape 를 A1 이 아닌 것으로 바꾸기            — 그러면 Always Free 가 아니다
+#                                                    (PAYG 앱 노드처럼 무료가 아니어도 되면 x86 E5.Flex 가 대안 —
+#                                                     OCI_SHAPE · x86_64 이미지, docs/107 §3-1)
 #   · 다른 리전 고르기                             — ⚠️ Always Free 는 **홈 리전에서만** 된다
 #   · 다른 AD/FD 고르기                            — ⚠️ 도쿄·오사카·서울은 **AD 가 하나뿐**이다.
 #                                                    FD 를 지정하면 오히려 범위만 좁아진다
@@ -45,6 +47,7 @@
 #   ops/26-oci-launch-retry.sh --list-ads
 #   ops/26-oci-launch-retry.sh --list-images
 #   ops/26-oci-launch-retry.sh --list-subnets
+#   ops/26-oci-launch-retry.sh --list-orphan-volumes   # 어디에도 안 붙은 부트 볼륨(요금이 나온다) — 보여 주기만
 #
 #   # 1) 값을 넣고 점검
 #   export OCI_COMPARTMENT_OCID=ocid1.compartment.oc1..xxxx
@@ -106,6 +109,7 @@ while [ $# -gt 0 ]; do
         --list-ads)     ACTION="list-ads";     shift ;;
         --list-images)  ACTION="list-images";  shift ;;
         --list-subnets) ACTION="list-subnets"; shift ;;
+        --list-orphan-volumes) ACTION="list-orphan-volumes"; shift ;;
         --check-network) ACTION="check-network"; shift ;;
         --dry-run)      ACTION="dry-run";      shift ;;
         --name)         DISPLAY_NAME="$2";     shift 2 ;;
@@ -142,7 +146,10 @@ if [ "$ACTION" = "list-images" ]; then
         --operating-system "Canonical Ubuntu" --shape "$SHAPE" \
         --sort-by TIMECREATED --sort-order DESC \
         | jq -r '.data[] | "  \(.["display-name"])\n    \(.id)"' | head -20
-    printf '\n  ⚠️ aarch64(ARM) 이미지인지 이름으로 확인하세요. x86 이미지는 A1 에 붙지 않습니다.\n'
+    case "$SHAPE" in
+        *A1*|*A2*) printf '\n  ⚠️ aarch64(ARM) 이미지인지 이름으로 확인하세요. x86 이미지는 A1 에 붙지 않습니다.\n' ;;
+        *)         printf '\n  ⚠️ %s 는 x86 — aarch64 가 아닌 이미지를 고르세요(ARM 이미지는 붙지 않습니다).\n' "$SHAPE" ;;
+    esac
     exit 0
 fi
 
@@ -153,6 +160,46 @@ if [ "$ACTION" = "list-subnets" ]; then
         | jq -r '.data[] | "  \(.["display-name"])  (public=\(.["prohibit-public-ip-on-vnic"] | not))\n    \(.id)"'
     printf '\n  ⚠️ 공인 IP 가 붙는 서브넷이어야 합니다(public=true). SSH 로 들어가야 하니까요.\n'
     printf '  경로 전체를 보려면: %s --check-network\n' "$0"
+    exit 0
+fi
+
+# 떨어진 부트 볼륨 — 인스턴스가 준비 중 실패하거나(2026-11-30 앱 노드, docs/107 §3-1) '부트 볼륨 보존' 으로 종료하면 남는다.
+# 떨어져 있어도 청구된다(무료 블록 스토리지는 부트 + 블록 합계 200GB). **지우지 않는다** — 목록과 지우는 명령만 보여 준다.
+# 판정: 상태 AVAILABLE 이고 ATTACHED · ATTACHING 인 부트 볼륨 연결에 그 id 가 없다.
+# [JA] 外れたブートボリューム — 外れていても課金される。削除はしない — 一覧と削除コマンドだけ示す。
+if [ "$ACTION" = "list-orphan-volumes" ]; then
+    log "떨어진 부트 볼륨 (어느 인스턴스에도 붙지 않음)"
+    [ -n "$COMPARTMENT" ] || die "OCI_COMPARTMENT_OCID 가 필요합니다"
+    mapfile -t _ads < <(oci iam availability-domain list --compartment-id "${TENANCY:-$COMPARTMENT}" | jq -r '.data[].name')
+    [ "${#_ads[@]}" -gt 0 ] || die "가용성 도메인을 조회하지 못했습니다 — oci CLI 인증을 확인하세요"
+    _orphans=0; _total=0; _orphan_gb=0
+    for _ad in "${_ads[@]}"; do
+        _vols="$(oci bv boot-volume list --compartment-id "$COMPARTMENT" --availability-domain "$_ad" --all)" \
+            || die "부트 볼륨 목록을 읽지 못했습니다 ($_ad)"
+        _att="$(oci compute boot-volume-attachment list --compartment-id "$COMPARTMENT" --availability-domain "$_ad" --all)" \
+            || die "부트 볼륨 연결 목록을 읽지 못했습니다 ($_ad) — 연결을 모르면 붙은 볼륨도 떨어진 것으로 보이므로 멈춥니다"
+        # 빈 목록이면 oci 는 아무것도 찍지 않는다 / [JA] 空の一覧では oci は何も出力しない
+        [ -n "$_vols" ] || _vols='{"data":[]}'
+        [ -n "$_att" ]  || _att='{"data":[]}'
+        _rows="$(jq -r --argjson att "$_att" '
+            [ ($att.data // [])[] | select(.["lifecycle-state"] == "ATTACHED" or .["lifecycle-state"] == "ATTACHING") | .["boot-volume-id"] ] as $used
+            | (.data // [])[] | select(.["lifecycle-state"] != "TERMINATED" and .["lifecycle-state"] != "TERMINATING")
+            | [ (if (.["lifecycle-state"] == "AVAILABLE" and ((.id as $i | $used | index($i)) | not)) then "ORPHAN" else "USED" end),
+                .id, (.["display-name"] // "-"), (.["size-in-gbs"] // 0 | tostring), (.["time-created"] // "-") ] | @tsv' <<<"$_vols")"
+        while IFS=$'\t' read -r _kind _id _name _gb _created; do
+            [ -n "$_kind" ] || continue
+            _total=$((_total + ${_gb%.*}))
+            if [ "$_kind" = ORPHAN ]; then
+                _orphans=$((_orphans + 1)); _orphan_gb=$((_orphan_gb + ${_gb%.*}))
+                printf '  %s  %sGB  %s\n    %s\n' "$_name" "$_gb" "$_created" "$_id"
+            fi
+        done <<<"$_rows"
+    done
+    printf '\n  부트 볼륨 합계 %sGB (무료 블록 스토리지는 부트 + 블록 합계 200GB) · 떨어진 것 %s개 %sGB\n' "$_total" "$_orphans" "$_orphan_gb"
+    if [ "$_orphans" -gt 0 ]; then
+        printf '\n  이름 · 생성 시각으로 지울 것인지 확인한 뒤 하나씩(확인을 묻는다 — 되돌릴 수 없다):\n'
+        printf '    oci bv boot-volume delete --boot-volume-id <위 id>\n'
+    fi
     exit 0
 fi
 
@@ -437,6 +484,28 @@ EOF
     # [JA] ── 失敗の分類 — リトライすべきものとしてはいけないものを分ける
     #      ここで区別しないと「永遠に通らない要求」を何日も叩き続けることになる。
     case "$ERR" in
+        # 🐛 2026-11-30 앱 노드(docs/107): 42회차에 생성 요청은 받아들여졌는데 VM 준비가 실패했다 — 콘솔은
+        # "A problem occurred while provisioning the virtual machine", 인스턴스는 TERMINATED · 부트 볼륨은
+        # 떨어진 채 남았다. 예전에는 이것도 '예상치 못한 오류' 로 재시도해 67번을 더 두드렸다 — 그 사이 성공하면
+        # 인스턴스가 둘이 되고, 실패마다 남는 부트 볼륨이 무료 200GB 를 넘어 청구된다. 멈추고 남은 것을 알린다.
+        # [JA] 作成要求は受理されたが VM の準備が失敗した。再試行せず止め、残ったインスタンス · ブートボリュームを知らせる。
+        *"Failed to wait until the resource entered the specified state"*|*"Waiting until the resource has entered state"*)
+            ID=$(jq -r '.data.id // empty' /tmp/oci-launch-$$.json 2>/dev/null || true)
+            STATE=$(jq -r '.data["lifecycle-state"] // empty' /tmp/oci-launch-$$.json 2>/dev/null || true)
+            rm -f /tmp/oci-launch-$$.json
+            die "생성 요청은 받아들여졌지만 VM 이 RUNNING 이 되지 못했습니다 (${attempt}회차) — **재시도하지 않습니다.**
+
+    인스턴스: ${ID:-'(응답에 id 없음 — 콘솔 Compute → Instances 에서 이름 $DISPLAY_NAME)'}
+    마지막 상태: ${STATE:-?}
+
+    1) 콘솔에서 그 인스턴스의 상태를 봅니다. PROVISIONING 이면 몇 분 더 기다려 보고,
+       TERMINATED 면 지울 수 없습니다(회색) — 목록에서 저절로 사라집니다.
+    2) Block Storage → Boot Volumes 에 떨어진(Available) 부트 볼륨이 남았는지 봅니다.
+       떨어져 있어도 요금이 나옵니다(무료 블록 스토리지는 합계 200GB) — 이름 · 생성 시각으로
+       그 인스턴스의 것인지 확인한 뒤 Terminate.
+    3) 다시 돌리려면 같은 명령. A1 이 계속 안 잡히면 x86 대안(docs/107 §3-1):
+         OCI_SHAPE=VM.Standard.E5.Flex OCI_OCPUS=2 OCI_MEMORY_GB=24 OCI_IMAGE_OCID=<x86_64 이미지> $0"
+            ;;
         *"Out of host capacity"*|*OutOfCapacity*|*"out of capacity"*)
             printf '\r  [%3d회] %s  용량 없음 — %s 후 재시도   ' \
                 "$attempt" "$(date +%H:%M:%S)" "${INTERVAL}s"

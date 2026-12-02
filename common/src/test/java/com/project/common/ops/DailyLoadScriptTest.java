@@ -234,6 +234,21 @@ class DailyLoadScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 ② 14일 예산 절반(SloErrorBudgetHalfSpent)은 막지 않는다 · 다 쓴 것(Exhausted)은 막는다 — 2026-11-29 첫 실행이 절반 경보로 건너뜀")
+    void budgetHalfSpentDoesNotSkipButExhaustedDoes() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run half = run(prod("FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"SloErrorBudgetHalfSpent\",\"severity\":\"warning\"}}]"));
+        assertThat(half.code()).as(half.out()).isZero();
+        assertThat(half.out()).contains("점검 다섯 통과");
+        assertThat(tmp.resolve("ops53.calls")).exists();
+        Files.delete(tmp.resolve("ops53.calls"));
+        Run spent = run(prod("NOW_EPOCH", "1795982400",
+                "FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"SloErrorBudgetExhausted\",\"severity\":\"critical\"}}]"));
+        assertThat(spent.out()).contains("울리는 경보 — SloErrorBudgetExhausted");
+        assertThat(tmp.resolve("ops53.calls")).doesNotExist();
+    }
+
+    @Test
     @DisplayName("🔴 멈춤(k6 99) — 까닭(오류율 · p99) · 지표의 숫자는 마지막 성공 값 그대로 · 두 번 이어지면 다음은 건너뜀 · ack 뒤 다시")
     void twoAbortsHoldUntilAck() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
