@@ -252,15 +252,19 @@ status() {
 
 # ---------------------------------------------------------------- down
 
-# 앱 노드에 남은 Deployment 파드 — "네임스페이스 Deployment" 줄(DaemonSet · 독립 파드는 drain 이 다룬다)
-# [JA] アプリノードに残った Deployment の Pod — 「ネームスペース Deployment」の行(DaemonSet · 単独 Pod は drain が扱う)
+# 앱 노드에 남은 Deployment 파드 — "네임스페이스 Deployment" 줄(DaemonSet · 독립 파드는 drain 이 다룬다).
+# 지워지는 중인 파드(deletionTimestamp — ③ 의 줄이기가 막 지운 것, 종료 유예 동안 phase 는 Running)는 뺀다.
+# 🐛 2026-11-30 운영 2회차 down: ③ 이 앱 노드 파드 9개를 지운 직후라 그 9개가 아직 목록에 있어 ④ 가 Ampere 의 Deployment 9개를
+#    이유 없이 롤링 재시작했다(끊김은 없었지만 JVM 9개 기동 · 캐시 데우기를 다시).
+# [JA] 削除中の Pod(deletionTimestamp — ③ が消した直後で猶予中は Running のまま)は除く。2026-11-30 に ④ が 9 個を無駄に再起動した。
 app_node_deployments() {
-    local n ns kind owner
+    local n ns kind owner deleting
     for n in "$@"; do
         kubectl get pods -A --field-selector "spec.nodeName=$n,status.phase!=Succeeded,status.phase!=Failed" \
-            -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.ownerReferences[0].kind}{" "}{.metadata.ownerReferences[0].name}{"\n"}{end}' 2>/dev/null \
-            | while read -r ns kind owner; do
+            -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.ownerReferences[0].kind}{" "}{.metadata.ownerReferences[0].name}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null \
+            | while read -r ns kind owner deleting; do
                 [ "$kind" = "ReplicaSet" ] || continue
+                [ -z "$deleting" ] || continue
                 echo "$ns ${owner%-*}"         # ReplicaSet 이름 = <Deployment>-<해시>
                 # [JA] ReplicaSet 名 = <Deployment>-<ハッシュ>
             done

@@ -57,6 +57,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -667,7 +669,7 @@ class LoadK6ScriptTest {
         Path bin = Files.createDirectories(tmp.resolve("bin"));
         exe(bin.resolve("k6"), """
                 printf '%s\\n' "$@" > "$FAKE/k6.args"
-                { echo "DEMO_PASSWORD=${DEMO_PASSWORD:-}"; echo "SSL_CERT_FILE=${SSL_CERT_FILE:-}"; } > "$FAKE/k6.env"
+                { echo "DEMO_PASSWORD=${DEMO_PASSWORD:-}"; echo "SSL_CERT_FILE=${SSL_CERT_FILE:-}"; echo "K6_TIMEOUT_SECONDS=${K6_TIMEOUT_SECONDS:-}"; } > "$FAKE/k6.env"
                 echo "$*" >> "$FAKE/k6.calls"
                 # FAKE_SUMMARY=1 이면 요약을 쓴다(ceiling 시험) — p99 = 도착률 × FAKE_MS_PER_RATE, order_create 는 그 세 배,
                 # FAKE_5XX_FROM · FAKE_DROP_FROM 이상의 도착률에서 5xx 50건 · 버린 반복 500
@@ -1666,6 +1668,23 @@ class LoadK6ScriptTest {
         assertThat(r.code()).as(r.out()).isNotZero();
         assertThat(r.out()).contains("계단 10 — k6 가 107 로 끝났다(부하가 돌지 않았다, 측정 무효)").doesNotContain("→ 통과");
         assertThat(Files.readAllLines(tmp.resolve("k6.calls"))).as("첫 계단에서 멈춘다").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("🔴 ceiling — k6 Job 시간 상한은 계단 길이 + 여유(최소 3600) · 직접 준 값은 그대로(2026-11-30 운영 60분 소크가 3600초에 끊김)")
+    void ceilingJobTimeoutCoversTheStep() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run r = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "10", "CEILING_HOLD", "60m"), "ceiling", "browse");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("k6.env"))).as("30s + 3600 + 10 + 600").contains("K6_TIMEOUT_SECONDS=4240");
+
+        r = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "10"), "ceiling", "browse");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("k6.env"))).as("기본 3m 은 최소값").contains("K6_TIMEOUT_SECONDS=3600");
+
+        r = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "10", "CEILING_HOLD", "60m", "K6_TIMEOUT_SECONDS", "9000"), "ceiling", "browse");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("k6.env"))).as("직접 준 값").contains("K6_TIMEOUT_SECONDS=9000");
     }
 
     /** catalog 의 GC 종류 — jvm_gc_pause 의 gc 라벨 둘(SerialGC: 젊은 세대 Copy · 늙은 세대 MarkSweepCompact). */

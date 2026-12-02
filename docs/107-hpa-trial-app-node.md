@@ -158,7 +158,9 @@ timeout 5 bash -c "</dev/tcp/<アプリノードのプライベート IP>/10250"
 - `kubectl -n ecommerce get hpa -w` で見ながらクラスター内の負荷 — `PROD_READONLY=1 K6=ops/tools/k6-job.sh … ./ops/53-load-k6.sh ceiling browse`(docs/91 §4-2、02:45 〜 05:15 UTC は拒否 · 到着率の上限)。
 - 増える時点(behavior: 60 秒見てから一つずつ) · 減る時点(5 分後に 2 分に一つずつ) · 増えた Pod のノード(topologySpread — `../multinode`)。
 - PDB: 実際に一度 drain — 2 個のものは一つずつしか退避されないか、サイトの 200 が続くか(`ops/28` のスモークの形 · 外部プローブ)。
-- 結果は docs/91 §4-1(天井表)に「アプリノード + HPA」の行で。
+- PDB が本当に止めるか(⑥ の drain では見えない — アプリノードに同じ Deployment の Pod が一つずつしかない、§7): 2 個のものを一つ選び、2 Pod に順に eviction — 1 つ目 201 · 2 つ目 429(`Cannot evict pod as it would violate the pod's disruption budget`)。1 つ目だけ再起動するので途切れない。
+  `for p in $(kubectl -n ecommerce get pods -l app=catalog-service -o name | cut -d/ -f2); do printf '{"apiVersion":"policy/v1","kind":"Eviction","metadata":{"name":"%s","namespace":"ecommerce"}}' "$p" | kubectl create --raw /api/v1/namespaces/ecommerce/pods/$p/eviction -f - && echo "$p 退避" || echo "$p 拒否"; done`
+- 結果は docs/91 §4-1(天井表)に「アプリノード + HPA」の行で — 最初の実験は §7。
 
 実験中のデプロイは **`ops/28` そのまま** — 印(ConfigMap `hpa-trial`)を見て k8s/70 を合わせ直し、HPA 対象の replicas を**今の値に固定**する。local overlay の `replicas: 1` をそのまま書くとデプロイのたびに増えた Pod が消えてまた立ち上がり、prod overlay のように replicas を消すと `kubectl apply` が前回の適用記録と比べてそのフィールドを消し、最初の一回は 1 になる — どちらも避ける。
 
@@ -174,7 +176,7 @@ timeout 5 bash -c "</dev/tcp/<アプリノードのプライベート IP>/10250"
 | ① cordon | アプリノードに新しい Pod が行かないように | 下の再配置がまたアプリノードに行く |
 | ② HPA 削除(PDB は残す) | 減らしても戻さないように | 減らすと 15 秒後に HPA が戻す |
 | ③ アプリノードの Pod に `pod-deletion-cost=-1000` → overlay の数に減らす | 増えた Pod(たいていアプリノード)から消す | Ampere 側が消えてアプリノード側が残る |
-| ④ それでもアプリノードに残る Deployment は `rollout restart` | 実験中の再起動で移った 1 個のもの(eureka など)を切らずに Ampere へ | drain の退避が 1 個のものを切る(JVM 起動の間) |
+| ④ それでもアプリノードに残る Deployment は `rollout restart`(③ が消したばかりの — 削除中の Pod は除く、2026-11-30) | 実験中の再起動で移った 1 個のもの(eureka など)を切らずに Ampere へ | drain の退避が 1 個のものを切る(JVM 起動の間) |
 | ⑤ drain | 残り(DaemonSet 以外)を空ける | 止めると 5 分間 NotReady の Pod へのリクエストが失敗 |
 | ⑥ PDB · 印の削除 | 実験前の状態(本番 local には HPA · PDB がない) | 印が残ると次の `ops/28` が HPA を戻す |
 
@@ -192,3 +194,30 @@ timeout 5 bash -c "</dev/tcp/<アプリノードのプライベート IP>/10250"
 - 一回の実験を終える: `ops/68 down` → Stop。
 - アプリノードをなくす: `ops/68 down` → `./ops/45-multinode.sh remove <アプリノード>` → OCI で Terminate(ブートボリュームも削除を選ぶ) → Ampere のアプリノードの三行をメモリ · `rules.v4` から消す(§3-2 (イ) · (ウ))。
 - 残りの確認: `kubectl -n ecommerce get hpa,pdb`(空であること) · `kubectl -n ecommerce get configmap hpa-trial`(ないこと)。
+
+## 7. 最初の実験(2026-11-30、本番 · アプリノード x86 E5 2 OCPU)
+
+条件: Ampere(A1 4 OCPU) + アプリノード(E5 2 OCPU = 物理 2 コア × HT → allocatable 4000m)、`ops/68 up` の後 HPA 最小 2 · 最大 3 · 目標 requests 250m の 70%。負荷はすべてクラスター内の k6 Job · `ceiling browse`(docs/91 §4-2)。
+
+| 回 | 条件 | 結果 |
+|---|---|---|
+| ① 基準 | アプリノードなし · Pod 1 | 天井 **段 20(94.5 リクエスト/秒)** — 段 50 で 5xx 0.217%、ゲートウェイの `BulkheadFullException` 174 件(catalog バルクヘッド 25) |
+| ③ アプリノード + HPA | gateway · catalog 3 | **段 200 まですべて通過** — 945.6 リクエスト/秒 · p99 122ms · 5xx 0.068% · catalog 接続待ち 17 |
+| ⑤ 長時間 | 段 100 · 60 分 | ゲートウェイ 177 万リクエスト(毎秒 ~500) · **5xx 0.017%(295 件)** · 300ms 以内 99.986% · 再起動 0 · gateway CPU 最大 50% · catalog 34% |
+| ⑥ drain | アプリノードを drain(HPA を点けたまま) | 外形監視 131 回すべて 200 · 追い出した Pod 10 個は Ampere の複製が受けている間に再起動 |
+| ⑦ down | `ops/68 down` | HPA · PDB · 印なし · 個数は元通り(frontend 2 · 他 1) · サイト 200 |
+
+読み取ったこと:
+- **増えたのは CPU ではなくバルクヘッドの席。** ゲートウェイのバルクヘッドは Pod ごとに同時 25 なので Pod 3 で 75 — 天井が 10 倍になった分の大半はこれ。⑤ でも CPU は半分以下だった。
+- **HPA は 1 時間ずっと最大 3 に張り付いた。** 目標が requests 250m の 70%(175m)なので、実際の余裕(CPU 50% 以下)よりずっと早く「足りない」と見る — 正式に点けるときは requests か目標を実測で決め直す。
+- **後から起きたゲートウェイ Pod はほとんど遊んでいた。** ⑤ の Pod ごとのリクエスト/秒: 261 · 236 · **4**。k6 の keep-alive 接続は、Service が接続を張るときにだけ Pod を選ぶので、HPA が増やした Pod に新しい接続が行かない(catalog はゲートウェイがリクエストごとに選ぶので 162 〜 169 と均等)。本番の客は cloudflared の接続を通るので同じ偏りがありうる。
+- **⑤ の 5xx は 2 つの瞬間(12:45:23 · 27、13:21:18)に集中** — 残り 58 分は 0。原因の連鎖: 共用 Redis が 0.3 〜 0.6 秒止まる(ゲートウェイのレート制限 `EVALSHA` 最大 0.32 · 0.62 秒 — 3 つのゲートウェイ Pod が同じ瞬間 · Redis と同じノードの Pod も) → その間に並んだリクエストが一斉に catalog へ → ゲートウェイごとにバルクヘッド 25 を超える → 503。catalog は 5xx 0 · GC 停止 10 〜 30ms · 接続待ち 0(その瞬間)、ノード間経路でもない。Redis が止まった理由は残った — 2 秒未満なので SLOWLOG · fsync 警告 · `aof_delayed_fsync` のどこにも残らない。次の測定は `CONFIG SET latency-monitor-threshold 100` を掛けて `LATENCY LATEST` で種類を見る。同じことは HPA なしでも客が多ければ本番で起きる。
+- 共用 Redis は AOF と RDB を両方点けていて、レート制限キーの書き込み(毎秒 ~500)が「60 秒 1 万件」を満たす間、RDB スナップショットが毎分走った(今回の原因ではない — 保存時刻が事象と 9 · 29 秒ずれる)。処方の候補: レート制限専用 · 永続化なしの Redis(`autocomplete-redis` の形 — `auth:cutoff` は user と同じ Redis でなければならないので、レート制限にだけ別の接続) · 共用 Redis の `--save ""` · バルクヘッドの短い待ち(最後 — 本当の過負荷も隠す)。
+- **2 回目(16:14 〜 17:15 UTC — 同じ日にもう一度 `up`、段 100 · 60 分 · `K6_TIMEOUT_SECONDS=4500`)**: 5xx **0.102%(k6 1,183 件) — SLO を少し超えた**。分単位で三つの塊:
+  - **開始の集中(16:15 〜 16:16、5xx の ~55%)** — HPA 最小 2 のまま、いきなり毎秒 100(~500 リクエスト/秒)で始め、catalog の一つは PDB 確認で起き直したばかりの Pod だった: バルクヘッド 2 × 25 · 温まっていない catalog(接続待ち 31 · GC 451ms)。gateway · catalog が 3 になったのは 16:16:00(`up` 基準 — 負荷開始 ~16:14:15 から約 1 分 45 秒: behavior 60 秒の観察 + Pod 起動)。1 回目は ③ の直後ですでに 3 から始まったのでこの集中がなかった。**客が急に増えると HPA が追いつくまでの 1 〜 2 分は壊れる** — 最小個数 · 反応時間が急増を受け止める限界。
+  - **Redis のディスク停止 2 回(16:20 〜 16:23 · 16:46)** — レイテンシモニター(`latency-monitor-threshold 100`)が捉えた: `aof-write` 100 〜 230ms が 16:19 〜 16:22 に約 70 回 · 16:45:00 〜 18 に最大 **734ms**(`aof-write-alone` — Redis 自身の fsync ではないのに `write()` が止まった = 別の何かがディスクを握っていた)。同じ分のゲートウェイ `EVALSHA` 最大 220 〜 240 · **776ms**、5xx ~310 · 585。1 回目の原因連鎖の再現。ディスクを握った側は見つかっていない — PostgreSQL の checkpoint(5 分ごとに数バッファ · 0.6 秒) · Prometheus · Loki の圧縮 · フィルタメニュー(キャッシュ — 0 秒)はその時刻になかった。次はノードの 1 秒間隔 `/proc/diskstats` · `pidstat -d`。
+  - catalog の GC 停止 477ms(16:25)では 5xx 0 — GC は原因ではない。開始の集中を除くと ~0.05% で 1 回目と同じ絵。
+- **処方(コード — 本番適用待ち)**: 流入制限だけを**永続化なしの専用 Redis** へ — `k8s/90` `ratelimit-redis`(名前空間 redis · 同じ Secret · データノード優先 · `--save "" --appendonly no` · 64mb LRU)、ゲートウェイ `RateLimiterRedisConfig`(ConfigMap `GATEWAY_RATE_LIMITER_REDIS_HOST` があるときだけ — 空なら今まで通り共用、タイムアウト · スクリプト · Lettuce 指標は共用と同じ、ログイン解除確認は常に共用)。順序: gateway イメージを配備 → `kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=ratelimit-redis` → Ready → ConfigMap の値 `ratelimit-redis.redis.svc.cluster.local` → `ops/28 --config-only --restart gateway-server` → ゲートウェイのログ `유입 제한은 전용 Redis(…)` · 共用 Redis に `request_rate_limiter.*` キーが新しくできないこと。戻すには値を空にして同じコマンド。試験 `RateLimiterRedisConfigTest` · `RateLimiterDedicatedRedisTest`(コンテナ — 二つの Redis でキーの位置、変異確認)。
+- **PDB の確認(2 回目の前)**: catalog の 2 Pod に eviction を順に — 1 つ目は退避 · 2 つ目は `TooManyRequests: Cannot evict pod as it would violate the pod's disruption budget`、`ALLOWED DISRUPTIONS 0` → 新しい Pod の Ready 後に 1。selector · `maxUnavailable: 1` が実際の Pod で動く。
+- **⑥ は PDB が「止める」場面を見ていない**(→ 上の 2 回目の前の確認で埋めた)。 Deployment ごとにアプリノードの Pod が一つだけだったので、同時に追い出しても `maxUnavailable: 1` を超えなかった(拒否イベント 0)。確かめたのは「ノード一つを空けても別ノードの複製が受けて無停止」まで。PDB 自体は次の実験で、2 個のものの 2 Pod に eviction API を順に送り、2 つ目が 429 になるかを見る(§4)。
+- ツール: 60 分の維持は k6 Job の時間上限(既定 3600 秒)で切れて要約なしに終わった(負荷は最後まで回った — 数字は Prometheus から)。`ops/53 ceiling` は今、段の長さ + 10 分(最小 3600)を渡す。アプリノードの Pod のトレースは抜ける(コレクター `10.0.0.206:4318` 接続拒否 — §3 で述べた通り)。

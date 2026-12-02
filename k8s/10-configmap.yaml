@@ -84,6 +84,11 @@ data:
   # ---- Redis (spring.data.redis.*) ----
   SPRING_DATA_REDIS_HOST: "redis.redis.svc.cluster.local"
   SPRING_DATA_REDIS_PORT: "6379"
+  # 게이트웨이 유입 제한만 전용 Redis 로(k8s/90 ratelimit-redis — 영속화 없음, docs/107 §7). 빈 값 = 공용 Redis(위).
+  # 켜기: ratelimit-redis 를 먼저 띄운 뒤 "ratelimit-redis.redis.svc.cluster.local" → ops/28 --config-only --restart gateway-server
+  # (먼저 바꾸면 닿지 못해 유입 제한이 fail-open). 로그인 해제 확인(auth:cutoff)은 늘 공용 Redis.
+  # [JA] ゲートウェイの流入制限だけを専用 Redis へ(k8s/90 ratelimit-redis — 永続化なし)。空値 = 共用 Redis。先に ratelimit-redis を起動してから設定 → ops/28 --config-only --restart gateway-server(先に変えると届かず fail-open)。ログイン解除の確認(auth:cutoff)は常に共用 Redis。
+  GATEWAY_RATE_LIMITER_REDIS_HOST: ""
 
   # ---- 서비스 간 mTLS (docs/57 §16) ----
   # 백엔드 서비스(k8s/40~49)는 클라이언트 인증서를 **요청**하고(SERVER_SSL_CLIENT_AUTH=want — 각 Deployment 에만. config·

@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
@@ -45,6 +46,10 @@ import org.springframework.data.redis.core.script.RedisScript;
  * <p>[JA] {@link ApplicationRunner} は準備状態(readiness)が ACCEPTING_TRAFFIC になる<b>前</b>に動く。ここで流入制限と同じスクリプトを
  * 客のキーと重ならないキーで一度実行する — 接続が開きスクリプトが Redis に載った後で初めてプローブが通る。
  * Redis に届かなければ警告だけ残して起動する(以前と同じ fail-open — ゲートウェイが Redis のせいで起動できない方が悪い)。
+ *
+ * <p>[JA] 流入制限の Redis 経路を起動時に一度温める。タイムアウト 500ms を超えると制限は通過(fail-open)になり、起動直後の最初の
+ * コマンド(接続 · AUTH · スクリプト読み込み)が上限を超えて、2026-10-24 の本番スモークで 429 が一つも出ず自動復帰した。
+ * ApplicationRunner は readiness より前に動く。Redis に届かなければ警告だけで起動する。
  */
 @Configuration(proxyBeanMethods = false)
 public class RateLimiterWarmup {
@@ -57,11 +62,18 @@ public class RateLimiterWarmup {
             "request_rate_limiter.{gateway-warmup}.tokens",
             "request_rate_limiter.{gateway-warmup}.timestamp");
 
+    /** 유입 제한이 쓰는 Redis 를 데운다 — 전용 Redis 가 있으면 그것(RateLimiterRedisConfig), 없으면 공용. [JA] 専用があればそれを温める。 */
     @Bean
     ApplicationRunner rateLimiterRedisWarmup(ReactiveStringRedisTemplate redis,
+            ObjectProvider<RateLimiterRedisConfig.DedicatedRedis> dedicated,
             @Qualifier(RateLimiterScriptConfig.SCRIPT_BEAN) RedisScript<List<Long>> script,
             @Value("${gateway.rate-limiter.warmup-timeout:15s}") Duration timeout) {
-        return args -> warm(redis, script, timeout);
+        RateLimiterRedisConfig.DedicatedRedis own = dedicated.getIfAvailable();
+        if (own != null) {
+            log.info("유입 제한은 전용 Redis({}) — 로그인 해제 확인은 공용 Redis", own.host());
+        }
+        ReactiveStringRedisTemplate target = own != null ? own.template() : redis;
+        return args -> warm(target, script, timeout);
     }
 
     static boolean warm(ReactiveStringRedisTemplate redis, RedisScript<List<Long>> script, Duration timeout) {

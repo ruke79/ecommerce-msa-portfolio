@@ -104,7 +104,7 @@ class HpaTrialScriptTest {
               "top node "*) [ "$TOP_OK" = 1 ] && echo "app-1 120m 3% 2Gi 9%" || echo "app-1 <unknown> <unknown>" ;;
               *"get pods -A --field-selector spec.nodeName=ampere"*"requests.cpu"*) echo "250m 250m 1 100m" ;;
               *"get pods -A --field-selector spec.nodeName=app-1"*"requests.cpu"*) echo "" ;;
-              *"get pods -A --field-selector spec.nodeName=app-1"*"ownerReferences"*) printf 'ecommerce ReplicaSet eureka-server-5d4f7\\npostgres ReplicaSet postgres-6b9\\nkube-system DaemonSet svclb-x\\n' ;;
+              *"get pods -A --field-selector spec.nodeName=app-1"*"ownerReferences"*) printf 'ecommerce ReplicaSet eureka-server-5d4f7 \\necommerce ReplicaSet cart-service-7c9 2026-11-30T17:20:00Z\\npostgres ReplicaSet postgres-6b9 \\nkube-system DaemonSet svclb-x \\n' ;;
               *"get hpa -o jsonpath"*) printf 'Deployment gateway-server\\nDeployment frontend\\n' ;;
               *"get deploy gateway-server -o jsonpath={.spec.replicas}"*) echo 3 ;;
               *"get deploy frontend -o jsonpath={.spec.replicas}"*) echo 2 ;;
@@ -221,6 +221,10 @@ class HpaTrialScriptTest {
         // Recreate(postgres)는 재시작하지 않는다 — 재시작이 곧 끊김
         // [JA] Recreate(postgres)は再起動しない — 再起動すなわち切断
         assertThat(c).noneMatch(l -> l.contains("rollout restart deploy/postgres"));
+        // 🐛 2026-11-30: ③ 이 막 지운(Terminating — deletionTimestamp) 앱 노드 파드는 ④ 의 재시작 대상이 아니다
+        // [JA] 🐛 2026-11-30: ③ が消したばかりの(Terminating — deletionTimestamp)アプリノードの Pod は ④ の再起動対象ではない
+        assertThat(c).as("지워지는 중인 cart 파드로 Ampere 의 cart 를 재시작하지 않는다")
+                .noneMatch(l -> l.contains("rollout restart deploy/cart-service"));
         assertThat(r.out()).contains("Stop");
     }
 
