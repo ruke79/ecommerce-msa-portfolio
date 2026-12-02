@@ -23,8 +23,15 @@ import com.project.common.search.SearchTerms;
  */
 public final class PrefixTable {
 
-    /** 사전 한 줄. [JA] 辞書の一行。 */
-    public record Entry(String term, int weight) {
+    /**
+     * 사전 한 줄 — {@code reading} 은 일본어 읽기(히라가나, 없으면 null). 표는 검색어의 접두사에 더해 읽기 · 가타카나를 히라가나로 바꾼
+     * 꼴의 접두사로도 그 검색어를 낸다 — 일본 손님은 변환 전(きゃ · そうじ)에 친다(docs/105 §8 · §16).
+     * [JA] 辞書の一行 — reading は日本語の読み(ひらがな)。読み · カタカナをひらがなにした形の接頭辞でもその語を出す。
+     */
+    public record Entry(String term, int weight, String reading) {
+        public Entry(String term, int weight) {
+            this(term, weight, null);
+        }
     }
 
     private static final Comparator<Entry> ORDER = Comparator.comparingInt(Entry::weight).reversed()
@@ -47,26 +54,64 @@ public final class PrefixTable {
             if (n == null || e.weight() <= 0 || SearchTerms.personalDataShaped(n)) {
                 continue;
             }
-            merged.merge(n, new Entry(n, e.weight()), (a, b) -> a.weight() >= b.weight() ? a : b);
+            String reading = e.reading() == null ? null : SearchTerms.normalize(e.reading());
+            merged.merge(n, new Entry(n, e.weight(), reading), (a, b) -> a.weight() >= b.weight() ? a : b);
         }
         List<Entry> sorted = new ArrayList<>(merged.values());
         sorted.sort(ORDER);
         Map<String, List<String>> prefixes = new HashMap<>();
         for (Entry e : sorted) {
             String t = e.term();
-            int cps = t.codePointCount(0, t.length());
-            for (int n = 1; n <= Math.min(cps, maxPrefix); n++) {
-                String p = t.substring(0, t.offsetByCodePoints(0, n));
-                if (p.endsWith(" ")) {
-                    continue;
-                }
-                List<String> top = prefixes.computeIfAbsent(p, k -> new ArrayList<>(2));
-                if (top.size() < topK) {
-                    top.add(t);
+            for (String key : keysOf(e)) {
+                int cps = key.codePointCount(0, key.length());
+                for (int n = 1; n <= Math.min(cps, maxPrefix); n++) {
+                    String p = key.substring(0, key.offsetByCodePoints(0, n));
+                    if (p.endsWith(" ")) {
+                        continue;
+                    }
+                    List<String> top = prefixes.computeIfAbsent(p, k -> new ArrayList<>(2));
+                    // 검색어와 그 읽기가 같은 접두사로 시작하면(가나 · 숫자) 한 번만
+                    // [JA] 検索語とその読みが同じ接頭辞で始まるなら(かな · 数字)一度だけ
+                    if (top.size() < topK && !top.contains(t)) {
+                        top.add(t);
+                    }
                 }
             }
         }
         return new PrefixTable(Collections.unmodifiableList(sorted), prefixes);
+    }
+
+    /** 그 검색어를 찾게 할 꼴 — 검색어 · 읽기 · 가타카나를 히라가나로 바꾼 검색어(같으면 하나). [JA] その検索語を見つけさせる形 — 検索語 · 読み · カタカナをひらがなにした検索語(同じなら一つ)。 */
+    static List<String> keysOf(Entry e) {
+        List<String> keys = new ArrayList<>(3);
+        keys.add(e.term());
+        for (String k : new String[] {e.reading(), hiragana(e.term())}) {
+            if (k != null && !k.isEmpty() && !keys.contains(k)) {
+                keys.add(k);
+            }
+        }
+        return keys;
+    }
+
+    /**
+     * 가타카나 → 히라가나(ァ U+30A1 ~ ヶ U+30F6 을 0x60 내림, 장음 ー · 그 밖의 글자는 그대로). 한자는 바꾸지 못한다 — 그 읽기는 사전의
+     * reading 이 준다. [JA] カタカナ → ひらがな(長音 ー · ほかの文字はそのまま)。漢字の読みは辞書の reading。
+     */
+    public static String hiragana(String s) {
+        if (s == null) {
+            return null;
+        }
+        StringBuilder b = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '\u30A1' && c <= '\u30F6') {
+                if (b == null) {
+                    b = new StringBuilder(s);
+                }
+                b.setCharAt(i, (char) (c - 0x60));
+            }
+        }
+        return b == null ? s : b.toString();
     }
 
     /** 무게 순서의 사전. [JA] 重み順の辞書。 */
@@ -85,7 +130,7 @@ public final class PrefixTable {
      */
     public static List<String> lookup(Map<String, List<String>> prefixes, String prefix, int limit, int maxPrefix) {
         List<String> top = prefixes.getOrDefault(keyOf(prefix, maxPrefix), List.of());
-        return filter(top, prefix, limit);
+        return filter(top, prefix, limit, maxPrefix);
     }
 
     static String keyOf(String prefix, int maxPrefix) {
@@ -93,10 +138,16 @@ public final class PrefixTable {
         return cps <= maxPrefix ? prefix : prefix.substring(0, prefix.offsetByCodePoints(0, maxPrefix));
     }
 
-    static List<String> filter(List<String> top, String prefix, int limit) {
+    /**
+     * 키의 목록에서 접두사에 맞는 것만 — 접두사가 키 길이(maxPrefix) 안이면 키가 곧 접두사라 모두 맞는다(읽기로 들어온 검색어는 글자가
+     * 접두사로 시작하지 않는다). 더 길면 검색어 · 그 히라가나 꼴의 앞을 본다(읽기는 Trie 값에 없어 30 글자 넘는 읽기 접두사는 놓친다).
+     * [JA] キーのリストから接頭辞に合うものだけ — 接頭辞がキー長(maxPrefix)以内ならキーがそのまま接頭辞なので全部合う(読みで入った検索語は文字が接頭辞で始まらない)。長ければ検索語 · そのひらがな形の先頭を見る(読みは Trie の値にないので 30 文字を超える読みの接頭辞は取りこぼす)。
+     */
+    public static List<String> filter(List<String> top, String prefix, int limit, int maxPrefix) {
+        boolean exactKey = prefix.codePointCount(0, prefix.length()) <= maxPrefix;
         List<String> out = new ArrayList<>(Math.min(limit, top.size()));
         for (String t : top) {
-            if (t.startsWith(prefix)) {
+            if (exactKey || t.startsWith(prefix) || hiragana(t).startsWith(prefix)) {
                 out.add(t);
                 if (out.size() >= limit) {
                     break;

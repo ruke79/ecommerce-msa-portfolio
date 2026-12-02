@@ -54,6 +54,32 @@ class PrefixTableTest {
     }
 
     @Test
+    @DisplayName("🔴 일본어 읽기 — 한자 검색어는 사전의 읽기(히라가나) 접두사로, 가타카나 검색어는 히라가나 꼴로도 나온다(변환 전 입력, docs/105 §16)")
+    void japaneseReadingPrefixes() {
+        PrefixTable t = PrefixTable.build(List.of(new PrefixTable.Entry("掃除機", 70, "そうじき"), e("キャンプ", 80),
+                new PrefixTable.Entry("軽量ランニングシューズ", 30, "けいりょうらんにんぐしゅーず"), e("노트북", 90)), 10, 30);
+
+        assertThat(PrefixTable.lookup(t.prefixes(), "そう", 8, 30)).containsExactly("掃除機");
+        assertThat(PrefixTable.lookup(t.prefixes(), "掃", 8, 30)).containsExactly("掃除機");
+        assertThat(PrefixTable.lookup(t.prefixes(), "きゃ", 8, 30)).containsExactly("キャンプ");
+        assertThat(PrefixTable.lookup(t.prefixes(), "キャ", 8, 30)).containsExactly("キャンプ");
+        assertThat(PrefixTable.lookup(t.prefixes(), "けいりょう", 8, 30)).containsExactly("軽量ランニングシューズ");
+        assertThat(PrefixTable.lookup(t.prefixes(), "노트", 8, 30)).containsExactly("노트북");
+        assertThat(t.terms()).as("사전 자체는 검색어 하나씩 — 읽기는 키만 늘린다").hasSize(4);
+    }
+
+    @Test
+    @DisplayName("읽기 · 히라가나 꼴이 검색어와 같은 접두사를 만들어도 한 번만 · maxPrefix 보다 긴 히라가나 입력도 히라가나 꼴로 거른다")
+    void readingKeysDoNotDuplicateAndLongKanaFilters() {
+        PrefixTable t = PrefixTable.build(List.of(new PrefixTable.Entry("おむつ", 5, "おむつ"), e("ノートパソコン", 9), e("ノート", 3)), 10, 3);
+
+        assertThat(t.prefixes().get("お")).containsExactly("おむつ");
+        assertThat(PrefixTable.lookup(t.prefixes(), "のーとぱ", 8, 3)).containsExactly("ノートパソコン");
+        assertThat(PrefixTable.lookup(t.prefixes(), "のー", 8, 3)).containsExactly("ノートパソコン", "ノート");
+        assertThat(PrefixTable.hiragana("Tシャツ ヴィンテージ")).isEqualTo("Tしゃつ ゔぃんてーじ");
+    }
+
+    @Test
     @DisplayName("같은 입력이면 같은 표 — 다시 만들어도 제안이 흔들리지 않는다")
     void deterministic() {
         List<PrefixTable.Entry> in = List.of(e("b", 1), e("a", 1), e("c", 1));

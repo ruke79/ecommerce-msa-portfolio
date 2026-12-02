@@ -375,6 +375,13 @@ def cmd_seed(a):
             brands[brand] += 1
     top_brands = [b for b, _n in brands.most_common(a.brands)]
     grams = name_grams(tax, top_brands)
+    # 일본어 이름 별칭(catalog V27 name_ja — catalog-i18n.py, docs/105 §16)은 형용사와 명사를 붙여 쓴다 — 낱말열이 아니라 부분 문자열로 본다
+    # (이름 검색도 search_key(name_ja) LIKE '%검색어%'). 별칭이 없던 때는 일본어 검색어가 모두 빠졌다.
+    # [JA] 日本語の名前別名(catalog V27 name_ja — catalog-i18n.py、docs/105 §16)は形容詞と名詞を続けて書く — 語の列ではなく部分文字列として見る(名前検索も search_key(name_ja) LIKE '%検索語%')。別名がなかった頃は日本語の検索語がすべて落ちた。
+    spec = importlib.util.spec_from_file_location("catalogi18n", HERE / "catalog-i18n.py")
+    i18n = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(i18n)
+    ja_names = "\0".join(normalize(ja) for _en, _ko, ja, _rd in i18n.phrases(i18n.load_vocab(), tax))
     kept = {}
     reasons = collections.Counter()
     for (loc, q) in total:
@@ -382,9 +389,9 @@ def cmd_seed(a):
             reasons["personal"] += 1
         elif sum(c.isalnum() for c in q) < 3:
             reasons["short"] += 1
-        elif q not in grams:
-            # 일본어 검색어는 여기서 모두 빠진다 — 상품 이름이 영어다(docs/105 §15)
-            # [JA] 日本語の検索語はここですべて落ちる — 商品名が英語である(docs/105 §15)
+        elif q not in grams and not (loc == "ja" and q in ja_names):
+            # 일본어 검색어는 일본어 별칭(name_ja)에 들어 있을 때만 남는다(docs/105 §16)
+            # [JA] 日本語の検索語は日本語別名(name_ja)に含まれるときだけ残る(docs/105 §16)
             reasons["no-product-name-contains-it"] += 1
         else:
             kept[(loc, q)] = 20 * max(1, judged[(loc, q)])

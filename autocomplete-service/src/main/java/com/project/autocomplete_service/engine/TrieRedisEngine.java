@@ -111,7 +111,7 @@ public class TrieRedisEngine implements SuggestEngine, AutoCloseable {
         if (v == null || v.isEmpty()) {
             return List.of();
         }
-        return PrefixTable.filter(Arrays.asList(v.split("\n")), prefix, limit);
+        return PrefixTable.filter(Arrays.asList(v.split("\n")), prefix, limit, props.maxPrefix());
     }
 
     private String currentId() {

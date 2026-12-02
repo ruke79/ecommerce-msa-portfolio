@@ -163,7 +163,12 @@ public class EsSuggestEngine implements SuggestEngine {
             for (PrefixTable.Entry e : table.terms()) {
                 bulk.append("{\"index\":{}}\n");
                 ObjectNode doc = json.createObjectNode().put("term", e.term());
-                doc.putObject("suggest").put("weight", e.weight()).putArray("input").add(e.term());
+                // 입력은 검색어 · 읽기 · 히라가나 꼴(Trie 와 같은 키 — PrefixTable.keysOf), 돌려주는 것은 _source 의 term
+                // [JA] input は検索語 · 読み · ひらがなの形(Trie と同じキー — PrefixTable.keysOf)、返すのは _source の term
+                com.fasterxml.jackson.databind.node.ArrayNode input = doc.putObject("suggest").put("weight", e.weight()).putArray("input");
+                for (String k : PrefixTable.keysOf(e)) {
+                    input.add(k);
+                }
                 bulk.append(doc).append('\n');
                 if (++n % BULK == 0) {
                     bulk(index, bulk);

@@ -78,16 +78,23 @@ public class SearchSuggestionCandidates {
         return out;
     }
 
-    /** 이름 검색과 같은 비교(product.search_key, catalog V23)로 살아 있는 상품이 하나라도 있는가 — 2초 상한. [JA] 名前検索と同じ比較(product.search_key、catalog V23)で生きた商品が一つでもあるか — 2 秒の上限。 */
+    /**
+     * 이름 검색과 같은 비교(product.search_key — 이름 · 한국어 · 일본어 별칭, catalog V23 · V27)로 살아 있는 상품이 하나라도 있는가 — 2초 상한.
+     * 별칭을 보지 않으면 한국어 · 일본어 검색어는 상품이 있어도 후보에서 빠진다(docs/105 §16).
+     * [JA] 名前検索と同じ比較(product.search_key — 名前 · 韓国語 · 日本語の別名、catalog V23 · V27)で生きている商品が一つでもあるか — 上限 2 秒。別名を見ないと韓国語 · 日本語の検索語は商品があっても候補から落ちる(docs/105 §16)。
+     */
     static Predicate<String> productMatcher(DataSource dataSource) {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.setQueryTimeout(2);
         return term -> {
             try {
+                String like = SearchService.likeLiteral(term);
                 return Boolean.TRUE.equals(jdbc.queryForObject("""
                         SELECT EXISTS (SELECT 1 FROM product.product WHERE status <> 'DELETED'
-                                       AND product.search_key(name) LIKE '%' || product.search_key(?) || '%' ESCAPE '!')
-                        """, Boolean.class, SearchService.likeLiteral(term)));
+                                       AND (product.search_key(name) LIKE '%' || product.search_key(?) || '%' ESCAPE '!'
+                                            OR product.search_key(name_ko) LIKE '%' || product.search_key(?) || '%' ESCAPE '!'
+                                            OR product.search_key(name_ja) LIKE '%' || product.search_key(?) || '%' ESCAPE '!'))
+                        """, Boolean.class, like, like, like));
             } catch (DataAccessException e) {
                 log.debug("제안 후보 상품 확인 실패 — 뺀다: {}", e.getClass().getSimpleName());
                 return false;
