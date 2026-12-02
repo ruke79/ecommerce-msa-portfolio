@@ -37,20 +37,20 @@ if [ "$#" -gt 0 ]; then SERVICES=("$@"); else SERVICES=("${DEFAULT_SERVICES[@]}"
 die() { echo "ERROR(60): $1" >&2; exit 2; }
 k() { "$KUBECTL" -n "$NS" "$@"; }
 
-for s in "${SERVICES[@]}"; do [[ "$s" =~ ^[a-z][a-z0-9-]*$ ]] || die "서비스 이름은 영소문자 · 숫자 · - 만: $s"; done
-[[ "$NS" =~ ^[a-z0-9-]+$ ]] || die "NS 는 영소문자 · 숫자 · - 만: $NS"
-command -v "$KUBECTL" >/dev/null 2>&1 || die "kubectl 이 필요하다 — kubectl 이 있는 호스트에서 돌린다"
+for s in "${SERVICES[@]}"; do [[ "$s" =~ ^[a-z][a-z0-9-]*$ ]] || die "サービス名は英小文字 · 数字 · - のみ: $s"; done
+[[ "$NS" =~ ^[a-z0-9-]+$ ]] || die "NS は英小文字 · 数字 · - のみ: $NS"
+command -v "$KUBECTL" >/dev/null 2>&1 || die "kubectl が必要 — kubectl のあるホストで回す"
 
 # ── どのクラスタか ─────────────────────────────────────────────────────
 url="$(k get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null)" \
-    || die "ecommerce-config 를 읽지 못했다 — kubectl 컨텍스트 · NS 를 확인한다"
+    || die "ecommerce-config を読めなかった — kubectl のコンテキスト · NS を確認する"
 case "$url" in
     *ysyproject.com*)
-        [ "$ALLOW_PROD" = "1" ] || die "운영 클러스터다(APP_PUBLIC_URL=$url) — 파드 안에 JVM 을 하나 더 띄우므로 ALLOW_PROD=1 일 때만"
-        where="운영" ;;
-    *) where="실습" ;;
+        [ "$ALLOW_PROD" = "1" ] || die "本番クラスタだ(APP_PUBLIC_URL=$url) — Pod の中に JVM をもう一つ立ち上げるので ALLOW_PROD=1 のときだけ"
+        where="本番クラスタ" ;;
+    *) where="実習クラスタ" ;;
 esac
-mkdir -p "$OUT/raw" || die "결과 폴더를 만들지 못했다: $OUT"
+mkdir -p "$OUT/raw" || die "結果フォルダを作れなかった: $OUT"
 
 pick() {   # 最も古い Running Pod(HPA が増やしても残る — ops/58 と同じ)
     k get pods -l "app=$1" --field-selector=status.phase=Running \
@@ -76,19 +76,19 @@ setting() { sed -n "s/^ *$2: *//p" "$1" | head -1; }
 rows=()
 for s in "${SERVICES[@]}"; do
     p="$(pick "$s")"
-    if [ -z "$p" ]; then rows+=("| $s | 파드 없음 | | | | | | | | | | | | | | |"); continue; fi
+    if [ -z "$p" ]; then rows+=("| $s | Pod なし | | | | | | | | | | | | | | |"); continue; fi
     node="$(k get pod "$p" -o jsonpath='{.spec.nodeName}' 2>/dev/null)"
     cpu="$(limit "$p" cpu)"; mem="$(limit "$p" memory)"
     raw="$OUT/raw/$s.txt"
     if ! k exec "$p" -- sh -c "$PROBE" > "$raw" 2>&1 || ! grep -q "MaxHeapSize" "$raw"; then
-        rows+=("| $s | $p | ${node:-?} | ${cpu:-없음} / ${mem:-없음} | JVM 을 띄우지 못했다 — raw/$s.txt | | | | | | | | | | | |")
+        rows+=("| $s | $p | ${node:-?} | ${cpu:-なし} / ${mem:-なし} | JVM を立ち上げられなかった — raw/$s.txt | | | | | | | | | | | |")
         continue
     fi
     gc="?"
     for g in UseSerialGC:Serial UseParallelGC:Parallel UseG1GC:G1 UseZGC:ZGC UseShenandoahGC:Shenandoah UseEpsilonGC:Epsilon; do
         [ "$(flag "$raw" "${g%%:*}")" = "true" ] && { gc="${g#*:}"; break; }
     done
-    [ "$gc" = "ZGC" ] && [ "$(flag "$raw" ZGenerational)" = "true" ] && gc="ZGC(세대)"
+    [ "$gc" = "ZGC" ] && [ "$(flag "$raw" ZGenerational)" = "true" ] && gc="ZGC(世代別)"
     seen_cpu="$(setting "$raw" "Effective CPU Count")"
     # cgroup 指標がない所(コンテナの外など)では -XshowSettings:system が CPU 数を書かない — 明示した ActiveProcessorCount があればそれ
     if ! [[ "$seen_cpu" =~ ^[0-9]+$ ]]; then apc="$(flag "$raw" ActiveProcessorCount)"; [[ "$apc" =~ ^[1-9][0-9]*$ ]] && seen_cpu="$apc"; fi
@@ -96,22 +96,22 @@ for s in "${SERVICES[@]}"; do
     provider="$(setting "$raw" "Provider")"
     if [[ "$seen_cpu" =~ ^[0-9]+$ ]]; then fj=$(( seen_cpu > 1 ? seen_cpu - 1 : 1 )); else fj="?"; fi
     ver="$(sed -n 's/^.*version "\([^"]*\)".*$/\1/p' "$raw" | head -1)"
-    rows+=("| $s | $p | ${node:-?} | ${cpu:-없음} / ${mem:-없음} | ${seen_cpu:-?} | ${seen_mem:-?} | ${provider:-?} | $gc | $(mib "$(flag "$raw" MaxHeapSize)") | $(mib "$(flag "$raw" InitialHeapSize)") | $(flag "$raw" ParallelGCThreads)/$(flag "$raw" ConcGCThreads) | $(flag "$raw" CICompilerCount) | $(mib "$(flag "$raw" ReservedCodeCacheSize)") | $(flag "$raw" UseCompressedOops) | $fj | ${ver:-?} |")
+    rows+=("| $s | $p | ${node:-?} | ${cpu:-なし} / ${mem:-なし} | ${seen_cpu:-?} | ${seen_mem:-?} | ${provider:-?} | $gc | $(mib "$(flag "$raw" MaxHeapSize)") | $(mib "$(flag "$raw" InitialHeapSize)") | $(flag "$raw" ParallelGCThreads)/$(flag "$raw" ConcGCThreads) | $(flag "$raw" CICompilerCount) | $(mib "$(flag "$raw" ReservedCodeCacheSize)") | $(flag "$raw" UseCompressedOops) | $fj | ${ver:-?} |")
 done
 
 {
-    echo "# JVM 사실 표 — $where 클러스터 · NS $NS · $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "# JVM 事実表 — $where · NS $NS · $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo
-    echo "| 서비스 | 파드 | 노드 | 한도 CPU / 메모리 | 본 CPU | 본 메모리 | cgroup | GC | 최대 힙 | 첫 힙 | GC 스레드 병렬/동시 | JIT 스레드 | 코드 캐시 | 압축 oop | ForkJoin 병렬도 | JDK |"
+    echo "| サービス | Pod | ノード | 上限 CPU / メモリ | 見えた CPU | 見えたメモリ | cgroup | GC | 最大ヒープ | 初期ヒープ | GC スレッド 並列/並行 | JIT スレッド | コードキャッシュ | 圧縮 oop | ForkJoin 並列度 | JDK |"
     echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
     printf '%s\n' "${rows[@]}"
     echo
-    echo "읽는 법(docs/92 §2): **본 CPU < 2 면 GC 는 Serial** — 정지 동안 한 스레드가 전부 치운다(꼬리 지연, docs/91 §4-3). 최대 힙은"
-    echo "메모리 한도 × MaxRAMPercentage(이미지 기본 50%). ForkJoin 병렬도는 parallelStream · CompletableFuture 기본 실행기의 폭이다 —"
-    echo "1 이면 병렬이 아니다. 같은 한도 · 같은 옵션으로 띄운 두 번째 JVM 의 값이다(돌고 있는 JVM 과 같다고 본다 —"
-    echo "GC 종류는 Prometheus 의 \`count by (service, gc) (jvm_gc_pause_seconds_count)\` 로 맞춰 볼 수 있다)."
+    echo "読み方(docs/92 §2): **見えた CPU < 2 なら GC は Serial** — 停止中は一つのスレッドがすべて片付ける(テール遅延, docs/91 §4-3)。最大ヒープは"
+    echo "メモリ上限 × MaxRAMPercentage(イメージ既定 50%)。ForkJoin 並列度は parallelStream · CompletableFuture の既定実行器の幅だ —"
+    echo "1 なら並列ではない。同じ上限 · 同じオプションで立ち上げた二つ目の JVM の値だ(回っている JVM と同じとみなす —"
+    echo "GC の種類は Prometheus の \`count by (service, gc) (jvm_gc_pause_seconds_count)\` で突き合わせられる)。"
 } > "$OUT/jvm-facts.md"
 
 cat "$OUT/jvm-facts.md"
 echo
-echo ">>> $OUT/jvm-facts.md · raw/<서비스>.txt"
+echo ">>> $OUT/jvm-facts.md · raw/<サービス>.txt"

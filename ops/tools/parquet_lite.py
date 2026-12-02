@@ -75,7 +75,7 @@ class _Thrift:
             return {self.value(kv >> 4): self.value(kv & 0x0F) for _ in range(size)}
         if t == 12:
             return self.struct()
-        raise ValueError(f"thrift 형 {t}")
+        raise ValueError(f"thrift 型 {t}")
 
     def struct(self):
         out = {}
@@ -143,7 +143,7 @@ def snappy_decompress(src):
                 ln -= len(take)
                 pat = out[start:]
     if len(out) != n:
-        raise ValueError(f"snappy 길이 {len(out)} != {n}")
+        raise ValueError(f"snappy 長さ {len(out)} != {n}")
     return bytes(out)
 
 
@@ -154,7 +154,7 @@ def _decompress(codec, data, size):
         return snappy_decompress(data)
     if codec == 2:
         return zlib.decompress(data, 31)
-    raise ValueError(f"압축 {codec} 은 지원하지 않는다(UNCOMPRESSED · SNAPPY · GZIP 만)")
+    raise ValueError(f"圧縮 {codec} はサポートしない(UNCOMPRESSED · SNAPPY · GZIP のみ)")
 
 
 # ── RLE / ビットパッキング混合 ─────────────────────────────────────────────────────
@@ -205,7 +205,7 @@ def _plain(ptype, buf, pos, count):
     elif ptype == 0:
         out = [(buf[pos + i // 8] >> (i % 8)) & 1 == 1 for i in range(count)]
     else:
-        raise ValueError(f"물리 형 {ptype}")
+        raise ValueError(f"物理型 {ptype}")
     return out
 
 
@@ -216,7 +216,7 @@ def _footer(f):
     f.seek(-8, 2)
     n, magic = struct.unpack("<i4s", f.read(8))
     if magic != b"PAR1":
-        raise ValueError("Parquet 파일이 아니다(git-lfs 포인터인가?)")
+        raise ValueError("Parquet ファイルではない(git-lfs のポインターか?)")
     f.seek(-8 - n, 2)
     return _Thrift(f.read(n)).struct()
 
@@ -228,7 +228,7 @@ def schema(path):
     cols = {}
     for el in meta[2][1:]:
         if 5 in el and el[5]:   # 子を持つグループ — 平らな表ではない
-            raise ValueError("중첩 열은 지원하지 않는다")
+            raise ValueError("ネストした列はサポートしない")
         cols[el[4].decode()] = (el.get(1), el.get(3, 0) == 1)
     return cols
 
@@ -257,7 +257,7 @@ def _column(f, chunk, ptype, optional):
             dictionary = _plain(ptype, page, 0, ph[7][1])
             continue
         if ph[1] != 0:
-            raise ValueError(f"페이지 형 {ph[1]}(데이터 페이지 v2 는 지원하지 않는다)")
+            raise ValueError(f"ページ型 {ph[1]}(データページ v2 はサポートしない)")
         dh = ph[5]
         n = dh[1]
         q = 0
@@ -275,7 +275,7 @@ def _column(f, chunk, ptype, optional):
         elif dh[2] == 0:
             vals = _plain(ptype, page, q, present)
         else:
-            raise ValueError(f"인코딩 {dh[2]}")
+            raise ValueError(f"エンコーディング {dh[2]}")
         it = iter(vals)
         values.extend(next(it) if d else None for d in defs)
         seen += n
@@ -287,7 +287,7 @@ def read_rows(path, columns):
     cols = schema(path)
     for c in columns:
         if c not in cols:
-            raise KeyError(f"열 {c} 가 없다 — 있는 열: {sorted(cols)}")
+            raise KeyError(f"列 {c} がない — ある列: {sorted(cols)}")
     with open(path, "rb") as f:
         meta = _footer(f)
         for rg in meta[4]:

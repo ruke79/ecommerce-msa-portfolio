@@ -63,7 +63,7 @@ class CatalogPlaceholderImageArgTest {
         assumeTrue(python(), "python3 가 없다");
         Run r = gen(bad);
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("--placeholder-image 는");
+        assertThat(r.out()).contains("--placeholder-image は");
     }
 
     @Test
@@ -72,9 +72,9 @@ class CatalogPlaceholderImageArgTest {
         assumeTrue(python(), "python3 가 없다");
         Run tooLong = gen("/" + "a".repeat(255));
         assertThat(tooLong.code()).isNotZero();
-        assertThat(tooLong.out()).contains("255자 이하");
+        assertThat(tooLong.out()).contains("255文字以下");
 
         Run ok = gen("/logo512.png");
-        assertThat(ok.out()).as("검사는 통과하고 그 다음(연결)에서 멈춘다").doesNotContain("--placeholder-image 는");
+        assertThat(ok.out()).as("검사는 통과하고 그 다음(연결)에서 멈춘다").doesNotContain("--placeholder-image は");
     }
 }

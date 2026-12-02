@@ -258,9 +258,9 @@ class StorePasswordRotationScriptTest {
         Run r = run("check");
 
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("tls-keystore/keystore.p12 (PKCS12) — 지금 비밀번호로 열린다",
+        assertThat(r.out()).contains("tls-keystore/keystore.p12 (PKCS12) — 今のパスワードで開ける",
                 "tls-keystore/truststore.jks (JKS)", "tls-id-order-service/keystore.p12",
-                "LOCAL_KEY_PASSWORD — 같은 값(바꾼다)", "KAFKA_SSL_KEY_STORE_PASSWORD — 다른 값(그대로 둔다)", "order-service");
+                "LOCAL_KEY_PASSWORD — 同じ値(変える)", "KAFKA_SSL_KEY_STORE_PASSWORD — 別の値(そのまま残す)", "order-service");
         assertThat(r.out()).doesNotContain("redis-auth/", OLD);
         assertThat(data("tls-keystore", "keystore.p12")).isEqualTo(before);
     }
@@ -329,7 +329,7 @@ class StorePasswordRotationScriptTest {
 
         // 🔒 출력에 비밀번호가 없다
         // [JA] 🔒 出力にパスワードがない
-        assertThat(r.out()).doesNotContain(OLD, fresh).contains("32자");
+        assertThat(r.out()).doesNotContain(OLD, fresh).contains("32文字");
     }
 
     @Test
@@ -372,7 +372,7 @@ class StorePasswordRotationScriptTest {
         Run r = run("apply");
 
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("tls-id-cart-service/keystore.p12 가 지금 비밀번호로 열리지 않습니다", "아무것도 바꾸지 않았습니다");
+        assertThat(r.out()).contains("tls-id-cart-service/keystore.p12 が今のパスワードで開けません", "何も変えていません");
         assertThat(value("ecommerce-secrets", "LOCAL_KEY_STORE_PASSWORD")).isEqualTo(OLD);
         assertThat(opens(data("tls-keystore", "keystore.p12"), "PKCS12", OLD)).isTrue();
         assertThat(secretNames()).noneMatch(n -> n.endsWith("-prerotate"));
@@ -388,7 +388,7 @@ class StorePasswordRotationScriptTest {
         Run again = run("apply");
 
         assertThat(again.code()).isNotZero();
-        assertThat(again.out()).contains("지난 교체의 사본");
+        assertThat(again.out()).contains("前回の交換のコピー");
         assertThat(value("ecommerce-secrets", "LOCAL_KEY_STORE_PASSWORD")).isEqualTo(afterFirst);
     }
 }

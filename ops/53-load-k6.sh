@@ -166,13 +166,13 @@ esac
 # 変えられない。本番クラスターにはしない: このクラスターの APP_PUBLIC_URL が本番アドレスなら拒否する。
 # 実習クラスターか — 測定用の例外(kubectl set env)を本番にかけない。このクラスターの APP_PUBLIC_URL が本番アドレスか空なら止まる。
 lab_cluster_or_die() {   # lab_cluster_or_die <何を変えようとしているか>
-    command -v kubectl >/dev/null 2>&1 || die "kubectl 이 필요하다"
+    command -v kubectl >/dev/null 2>&1 || die "kubectl が必要"
     local url
     url="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null)" \
-        || die "ecommerce-config 를 읽지 못했다 — kubectl 컨텍스트가 실습 클러스터인지"
+        || die "ecommerce-config を読めなかった — kubectl のコンテキストが実習クラスタか"
     case "$url" in
-        *ysyproject.com*) die "운영 클러스터다(APP_PUBLIC_URL=$url) — $1 은 바꾸지 않는다" ;;
-        "") die "APP_PUBLIC_URL 이 비어 있다 — 실습 클러스터(데모 오버레이)인지 확인할 수 없다" ;;
+        *ysyproject.com*) die "本番クラスタだ(APP_PUBLIC_URL=$url) — $1 は変えない" ;;
+        "") die "APP_PUBLIC_URL が空だ — 実習クラスタ(デモオーバーレイ)か確認できない" ;;
     esac
     PUBLIC_URL="$url"
 }
@@ -191,25 +191,25 @@ is_prod_url() { case "${1:-}" in *ysyproject.com*) return 0 ;; esac; return 1; }
 
 prod_readonly_guard() {   # prod_readonly_guard <シナリオ> <今回かける最高到着率>
     local scenario="$1" rate="$2" host hhmm
-    [ "${PROD_READONLY:-}" = "1" ] || die "운영 클러스터다 — 부하는 PROD_READONLY=1 의 읽기 천장으로만(docs/91 §4-2)"
+    [ "${PROD_READONLY:-}" = "1" ] || die "本番クラスタだ — 負荷は PROD_READONLY=1 の読み取り天井でのみ(docs/91 §4-2)"
     case "$scenario" in
         browse) ;;
-        daily) [ -z "${DURATION:-}" ] && [ -z "${WARMUP:-}" ] || die "운영의 daily 는 길이가 고정이다(데움 1분 + 측정 9분 — docs/106 §2) — DURATION · WARMUP 을 빼고" ;;
-        *) die "운영에서는 browse · daily(읽기)만 — $scenario 는 운영 데이터(주문 · 재고 · 쿠폰 · 리뷰)를 남긴다" ;;
+        daily) [ -z "${DURATION:-}" ] && [ -z "${WARMUP:-}" ] || die "本番の daily は長さが固定だ(ウォームアップ 1分 + 測定 9分 — docs/106 §2) — DURATION · WARMUP を外して" ;;
+        *) die "本番では browse · daily(読み取り)のみ — $scenario は本番データ(注文 · 在庫 · クーポン · レビュー)を残す" ;;
     esac
     host="$(printf '%s' "$GATEWAY" | sed -E 's#^[a-zA-Z]+://##; s#[/:].*$##' | tr 'A-Z' 'a-z')"
     case "$host" in
         gateway-server|gateway-server.*.svc|gateway-server.*.svc.cluster.local) ;;
-        *) die "운영 읽기는 클러스터 안 게이트웨이로만(GATEWAY=https://gateway-server.$APP_NS.svc.cluster.local:8000) — 지금 $host. Cloudflare 를 거치면 한 IP 의 유입 제한만 잰다" ;;
+        *) die "本番の読み取りはクラスタ内ゲートウェイへのみ(GATEWAY=https://gateway-server.$APP_NS.svc.cluster.local:8000) — 今 $host。Cloudflare を通すと IP 1 つの流入制限だけを測る" ;;
     esac
-    [ "$(basename "$K6")" = "k6-job.sh" ] || die "운영 읽기는 클러스터 안 Job 으로(K6=ops/tools/k6-job.sh) — 노드에서는 클러스터 주소가 풀리지 않고, 노드의 k6 는 서버와 CPU 를 다툰다"
+    [ "$(basename "$K6")" = "k6-job.sh" ] || die "本番の読み取りはクラスタ内 Job で(K6=ops/tools/k6-job.sh) — ノードではクラスタのアドレスが解決できず、ノードの k6 はサーバーと CPU を奪い合う"
     [[ "${CLIENT_IPS:-0}" =~ ^[0-9]+$ ]] && [ "${CLIENT_IPS:-0}" -ge 100 ] \
-        || die "운영 읽기는 손님 IP 흉내로(CLIENT_IPS ≥ 100) — 운영 유입 제한(초당 20 / IP)을 바꾸지 않는다"
-    [[ "$rate" =~ ^[1-9][0-9]*$ ]] || die "운영 읽기는 도착률을 정수로 정한다(RATE 또는 CEILING_RATES)"
-    [ "$rate" -le "${PROD_MAX_RATE:-200}" ] || die "도착률 $rate > PROD_MAX_RATE(${PROD_MAX_RATE:-200}) — 운영은 한 대다, 상한을 올리려면 PROD_MAX_RATE 로 명시"
+        || die "本番の読み取りは客 IP の模擬で(CLIENT_IPS ≥ 100) — 本番の流入制限(毎秒 20 / IP)を変えない"
+    [[ "$rate" =~ ^[1-9][0-9]*$ ]] || die "本番の読み取りは到着率を整数で決める(RATE または CEILING_RATES)"
+    [ "$rate" -le "${PROD_MAX_RATE:-200}" ] || die "到着率 $rate > PROD_MAX_RATE(${PROD_MAX_RATE:-200}) — 本番は 1 台だ, 上限を上げるなら PROD_MAX_RATE で明示"
     hhmm="${UTC_HHMM:-$(date -u +%H%M)}"
     if [ "$((10#$hhmm))" -ge 245 ] && [ "$((10#$hhmm))" -le 515 ]; then
-        die "백업 · 정리 시간대(02:45 ~ 05:15 UTC — postgres-backup 03:00 · mongo 04:00 · 원장 정리 04:40 ~)다 — 피해서 다시"
+        die "バックアップ · 整理の時間帯(02:45 ~ 05:15 UTC — postgres-backup 03:00 · mongo 04:00 · 台帳整理 04:40 ~)だ — 避けて再度"
     fi
 }
 
@@ -221,7 +221,7 @@ SILENCE_CEILING='Slo.*|SiteProbeDown|High5xxRate|HighP99Latency|KafkaConsumerLag
 SILENCE_DAILY='HighP99Latency|SloLatencyBudgetBurnFast|SloLatencyBudgetBurnSlow'
 prod_silence_start() {   # prod_silence_start <分> [アラート名の正規表現]
     local minutes="$1" matcher="${2:-$SILENCE_CEILING}" am="${ALERTMANAGER:-http://localhost:9093}" body comment
-    if [ "$matcher" = "$SILENCE_DAILY" ]; then comment="매일 트래픽 시험(docs/106) — 지연 경보만"; else comment="운영 읽기 천장 측정(docs/91 §4-2)"; fi
+    if [ "$matcher" = "$SILENCE_DAILY" ]; then comment="毎日のトラフィック試験(docs/106) — 遅延アラートのみ"; else comment="本番の読み取り天井の測定(docs/91 §4-2)"; fi
     body="$(python3 -I -c '
 import json, sys, datetime
 m = int(sys.argv[1]); now = datetime.datetime.now(datetime.timezone.utc)
@@ -231,18 +231,18 @@ print(json.dumps({"matchers": [{"name": "alertname", "isRegex": True, "isEqual":
     PROD_SILENCE_ID="$(curl -fsS --max-time 10 -X POST -H 'Content-Type: application/json' -d "$body" "$am/api/v2/silences" 2>/dev/null \
         | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("silenceID",""))' 2>/dev/null || true)"
     if [ -n "$PROD_SILENCE_ID" ]; then
-        info "Alertmanager 묵음 $PROD_SILENCE_ID — ${minutes}분($matcher), 끝나면 푼다"
+        info "Alertmanager サイレンス $PROD_SILENCE_ID — ${minutes}分($matcher), 終わったら解く"
         trap prod_silence_end EXIT
     elif [ "${SILENCED:-}" = "1" ]; then
-        warn "Alertmanager($am)에 묵음을 만들지 못했다 — SILENCED=1(손으로 걸었다)로 진행"
+        warn "Alertmanager($am)にサイレンスを作れなかった — SILENCED=1(手でかけた)で進める"
     else
-        die "Alertmanager($am)에 묵음을 만들지 못했다 — 운영 노드에서 ALERTMANAGER=http://localhost:9093, 또는 손으로 걸고 SILENCED=1"
+        die "Alertmanager($am)にサイレンスを作れなかった — 本番ノードで ALERTMANAGER=http://localhost:9093, または手でかけて SILENCED=1"
     fi
 }
 prod_silence_end() {
     [ -n "$PROD_SILENCE_ID" ] || return 0
     curl -fsS --max-time 10 -X DELETE "${ALERTMANAGER:-http://localhost:9093}/api/v2/silence/$PROD_SILENCE_ID" >/dev/null 2>&1 \
-        && info "묵음 $PROD_SILENCE_ID 를 풀었다" || warn "묵음 $PROD_SILENCE_ID 를 풀지 못했다 — Alertmanager 화면에서 Expire"
+        && info "サイレンス $PROD_SILENCE_ID を解いた" || warn "サイレンス $PROD_SILENCE_ID を解けなかった — Alertmanager の画面で Expire"
     PROD_SILENCE_ID=""
 }
 
@@ -251,14 +251,14 @@ prom_match() {
     if [ -z "${PROM_MATCH:-}" ]; then
         if [ "${PROD_READONLY:-}" = "1" ]; then PROM_MATCH='job="spring-actuator"'; else PROM_MATCH="environment=\"${PROM_ENV:-demo}\""; fi
     fi
-    [[ "$PROM_MATCH" =~ ^[a-z_]+=\"[a-z0-9_.-]+\"$ ]] || die "PROM_MATCH 는 라벨=\"값\" 하나(예 job=\"spring-actuator\")"
+    [[ "$PROM_MATCH" =~ ^[a-z_]+=\"[a-z0-9_.-]+\"$ ]] || die "PROM_MATCH は ラベル=\"値\" 一つ(例 job=\"spring-actuator\")"
 }
 
 prod_confirm() {   # 本番だ — YES=1 でなければ尋ねる
     [ "${YES:-}" = "1" ] && return 0
-    [ -t 0 ] || die "운영 부하 — 확인할 터미널이 없다. YES=1 로 명시"
-    local a; read -r -p "  운영 클러스터에 읽기 부하를 건다($1). 진행할까? [y/N] " a
-    [[ "$a" =~ ^[yY]$ ]] || die "그만둔다"
+    [ -t 0 ] || die "本番の負荷 — 確認する端末がない。YES=1 で明示"
+    local a; read -r -p "  本番クラスタに読み取り負荷をかける($1)。進めますか? [y/N] " a
+    [[ "$a" =~ ^[yY]$ ]] || die "やめる"
 }
 
 # ── ゲートウェイのログ — Pod が入れ替わる前に ─────────────────────────────────
@@ -273,7 +273,7 @@ save_gateway_logs() {   # save_gateway_logs <理由>
     local pods p dir f old
     pods="$(kubectl -n "$APP_NS" get pods -l app=gateway-server -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)"
     if [ -z "$pods" ]; then
-        warn "게이트웨이 파드가 없다 — 로그를 남기지 않는다"
+        warn "ゲートウェイの Pod がない — ログを残さない"
         return 0
     fi
     dir="$GATEWAY_LOG_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$1"
@@ -289,20 +289,20 @@ save_gateway_logs() {   # save_gateway_logs <理由>
         echo "reason=$1 saved_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ) pods=$(echo $pods)"
         for f in "$dir"/*.log.gz; do
             [ -e "$f" ] || continue
-            echo "== $(basename "$f" .log.gz) 줄 $(gzip -dc "$f" | wc -l | tr -d ' ') · 폴백 $(gzip -dc "$f" | grep -c 'Fallback triggered' || true)"
+            echo "== $(basename "$f" .log.gz) 行 $(gzip -dc "$f" | wc -l | tr -d ' ') · フォールバック $(gzip -dc "$f" | grep -c 'Fallback triggered' || true)"
             gzip -dc "$f" | grep -o 'Fallback triggered\. Exception: [A-Za-z0-9_.$]*' | sed 's/.*Exception: //' | sort | uniq -c | sort -rn | sed 's/^/   /' || true
         done
-        echo "== 모든 파드 — 폴백 예외별"
+        echo "== すべての Pod — フォールバックの例外別"
         for f in "$dir"/*.log.gz; do [ -e "$f" ] && gzip -dc "$f"; done | grep -o 'Fallback triggered\. Exception: [A-Za-z0-9_.$]*' \
             | sed 's/.*Exception: //' | sort | uniq -c | sort -rn | sed 's/^/   /' || true
     } > "$dir/summary.txt"
     umask "$old"
-    info "게이트웨이 로그를 남겼다($1, 파드 $(echo $pods | wc -w | tr -d ' ')개): $dir"
-    sed -n '/^== 모든 파드/,$p' "$dir/summary.txt"
+    info "ゲートウェイのログを残した($1, Pod $(echo $pods | wc -w | tr -d ' ')個): $dir"
+    sed -n '/^== すべての Pod/,$p' "$dir/summary.txt"
 }
 
 cmd_limits() {
-    lab_cluster_or_die "유입 제한"
+    lab_cluster_or_die "流入制限"
     local url="$PUBLIC_URL"
     case "${2:-status}" in
         load|default) save_gateway_logs "limits-${2}" ;;
@@ -311,14 +311,14 @@ cmd_limits() {
         load)
             local r="${3:-2000}" b="${4:-}"
             [ -n "$b" ] || b=$(( r * 2 ))
-            [[ "$r" =~ ^[1-9][0-9]*$ && "$b" =~ ^[1-9][0-9]*$ ]] || die "초당 · 버스트는 1 이상의 정수"
-            [ "$b" -ge "$r" ] || die "버스트는 초당 이상"
-            info "게이트웨이 기본 유입 제한 → 초당 $r · 버스트 $b ($url) — 끝나면 ./ops/53-load-k6.sh limits default"
+            [[ "$r" =~ ^[1-9][0-9]*$ && "$b" =~ ^[1-9][0-9]*$ ]] || die "毎秒 · バーストは 1 以上の整数"
+            [ "$b" -ge "$r" ] || die "バーストは毎秒以上"
+            info "ゲートウェイの既定の流入制限 → 毎秒 $r · バースト $b ($url) — 終わったら ./ops/53-load-k6.sh limits default"
             kubectl -n "$APP_NS" set env deploy/gateway-server GATEWAY_RATE_LIMIT_REPLENISH="$r" GATEWAY_RATE_LIMIT_BURST="$b" >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/gateway-server --timeout=300s
             ;;
         default)
-            info "게이트웨이 기본 유입 제한 → 기본값(초당 20 · 버스트 40)"
+            info "ゲートウェイの既定の流入制限 → 既定値(毎秒 20 · バースト 40)"
             kubectl -n "$APP_NS" set env deploy/gateway-server GATEWAY_RATE_LIMIT_REPLENISH- GATEWAY_RATE_LIMIT_BURST- >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/gateway-server --timeout=300s
             ;;
@@ -326,7 +326,7 @@ cmd_limits() {
             local cur
             cur="$(kubectl -n "$APP_NS" get deploy gateway-server -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' \
                 | grep '^GATEWAY_RATE_LIMIT_' || true)"
-            if [ -n "$cur" ]; then echo "$cur"; else echo "기본값(초당 20 · 버스트 40)"; fi
+            if [ -n "$cur" ]; then echo "$cur"; else echo "既定値(毎秒 20 · バースト 40)"; fi
             ;;
         *) usage ;;
     esac
@@ -344,30 +344,30 @@ fi
 # スレッド(Netty · Lettuce のイベントループ)を塞ぐ。本番クラスターは拒否する。ゲートウェイ Pod が再起動するのでその前のログを残す(limits と同じ)。
 BULKHEAD_DEFAULT=25   # gateway-server application-local.yml の ${GATEWAY_BULKHEAD_MAX_CONCURRENT:25}(ガード LoadK6ScriptTest)
 cmd_bulkhead() {
-    lab_cluster_or_die "게이트웨이 격벽"
+    lab_cluster_or_die "ゲートウェイの隔壁"
     local action="${2:-status}" n cur
     case "$action" in
         load)
             n="${3:-50}"
             [[ "$n" =~ ^[1-9][0-9]*$ ]] && [ "$n" -ge 5 ] && [ "$n" -le 200 ] \
-                || die "동시 수는 5 ~ 200 — 그보다 크면 하류(catalog 1 코어) 안에 줄만 선다(docs/83 §5: 100 이 25 보다 나빴다)"
+                || die "同時数は 5 ~ 200 — それより大きいと下流(catalog 1 コア)の中で列に並ぶだけ(docs/83 §5: 100 が 25 より悪かった)"
             save_gateway_logs "bulkhead-load"
-            info "게이트웨이 격벽 → 동시 $n (기본 $BULKHEAD_DEFAULT · 대기 0 그대로, $PUBLIC_URL) — 게이트웨이 파드가 다시 뜬다"
+            info "ゲートウェイの隔壁 → 同時 $n (既定 $BULKHEAD_DEFAULT · 待ち 0 のまま, $PUBLIC_URL) — ゲートウェイの Pod が再び立ち上がる"
             kubectl -n "$APP_NS" set env deploy/gateway-server GATEWAY_BULKHEAD_MAX_CONCURRENT="$n" >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/gateway-server --timeout=300s
-            echo "  확인:   max(resilience4j_bulkhead_max_allowed_concurrent_calls{service=\"gateway-server\"}) = $n"
-            echo "  끝나면: ./ops/53-load-k6.sh bulkhead default — 기준($BULKHEAD_DEFAULT)과 번갈아 잰다(docs/92 §4-1)"
+            echo "  確認:   max(resilience4j_bulkhead_max_allowed_concurrent_calls{service=\"gateway-server\"}) = $n"
+            echo "  終わったら: ./ops/53-load-k6.sh bulkhead default — 基準($BULKHEAD_DEFAULT)と交互に測る(docs/92 §4-1)"
             ;;
         default)
             save_gateway_logs "bulkhead-default"
-            info "게이트웨이 격벽 → 기본값(동시 $BULKHEAD_DEFAULT) — 게이트웨이 파드가 다시 뜬다"
+            info "ゲートウェイの隔壁 → 既定値(同時 $BULKHEAD_DEFAULT) — ゲートウェイの Pod が再び立ち上がる"
             kubectl -n "$APP_NS" set env deploy/gateway-server GATEWAY_BULKHEAD_MAX_CONCURRENT- >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/gateway-server --timeout=300s
             ;;
         status)
             cur="$(kubectl -n "$APP_NS" get deploy gateway-server -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' \
                 | sed -n 's/^GATEWAY_BULKHEAD_MAX_CONCURRENT=//p' || true)"
-            if [ -n "$cur" ]; then echo "격벽 동시 $cur (측정용 — 되돌리기: ./ops/53-load-k6.sh bulkhead default)"; else echo "기본값(동시 $BULKHEAD_DEFAULT)"; fi
+            if [ -n "$cur" ]; then echo "隔壁 同時 $cur (測定用 — 戻し方: ./ops/53-load-k6.sh bulkhead default)"; else echo "既定値(同時 $BULKHEAD_DEFAULT)"; fi
             ;;
         *) usage ;;
     esac
@@ -382,15 +382,15 @@ fi
 # レビューは受け取った商品にだけ書ける(review.require-purchase、既定で有効 — docs/57 §13)。デモアカウントは受け取った商品がないので mixed のレビューはすべて 403 だ。
 # 測定する間だけ切る(REVIEW_REQUIRE_PURCHASE=false — デモ環境のために置いたスイッチ)。user-service が再起動する。本番クラスターは拒否する。
 cmd_reviews() {
-    lab_cluster_or_die "리뷰 자격"
+    lab_cluster_or_die "レビュー資格"
     case "${2:-status}" in
         open)
-            info "리뷰 자격 확인 끔 — 데모 계정이 아무 상품에나 리뷰를 쓴다($PUBLIC_URL). 끝나면 ./ops/53-load-k6.sh reviews default"
+            info "レビュー資格の確認オフ — デモアカウントがどの商品にもレビューを書く($PUBLIC_URL)。終わったら ./ops/53-load-k6.sh reviews default"
             kubectl -n "$APP_NS" set env deploy/user-service REVIEW_REQUIRE_PURCHASE=false >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/user-service --timeout=300s
             ;;
         default)
-            info "리뷰 자격 확인 → 기본값(받은 상품만)"
+            info "レビュー資格の確認 → 既定値(受け取った商品のみ)"
             kubectl -n "$APP_NS" set env deploy/user-service REVIEW_REQUIRE_PURCHASE- >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/user-service --timeout=300s
             ;;
@@ -398,7 +398,7 @@ cmd_reviews() {
             local cur
             cur="$(kubectl -n "$APP_NS" get deploy user-service -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' \
                 | grep '^REVIEW_REQUIRE_PURCHASE=' || true)"
-            if [ -n "$cur" ]; then echo "$cur"; else echo "기본값(받은 상품만)"; fi
+            if [ -n "$cur" ]; then echo "$cur"; else echo "既定値(受け取った商品のみ)"; fi
             ;;
         *) usage ;;
     esac
@@ -422,27 +422,27 @@ pg() {   # pg <SQL> — 値だけ(見出しなし)
     kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -- psql -U "$PG_USER" -d "$PG_DB" -v ON_ERROR_STOP=1 -tA -c "$1"
 }
 stock_show() {   # stock_show <商品 id>
-    pg "SELECT 'size ' || s.size_id || ' (' || coalesce(nullif(s.size, ''), '-') || ') 수량 ' || s.quantity
-          || ' · 예약 ' || coalesce((SELECT sum(r.qty) FROM product.stock_reservation r WHERE r.product_id = k.product_id
+    pg "SELECT 'size ' || s.size_id || ' (' || coalesce(nullif(s.size, ''), '-') || ') 数量 ' || s.quantity
+          || ' · 予約 ' || coalesce((SELECT sum(r.qty) FROM product.stock_reservation r WHERE r.product_id = k.product_id
                AND r.color_id = k.color_id AND r.size = s.size AND r.status = 'HELD' AND r.expires_at > now()), 0)
           FROM product.product_size s JOIN product.product_sku k ON k.skuproduct_id = s.skuproduct_id
          WHERE k.product_id = $1 ORDER BY s.size_id"
 }
 cmd_stock() {
-    lab_cluster_or_die "재고"
+    lab_cluster_or_die "在庫"
     local n pid skus held saved
     case "${2:-}" in
         set)
             n="${3:-}"; pid="${4:-}"
-            [[ "$n" =~ ^[1-9][0-9]{0,3}$ ]] || die "수는 1 ~ 9999"
+            [[ "$n" =~ ^[1-9][0-9]{0,3}$ ]] || die "数は 1 ~ 9999"
             if [ -z "$pid" ]; then
                 pid="$(pg "SELECT p.product_id FROM product.product p JOIN product.product_sku k ON k.product_id = p.product_id
                             WHERE p.status = 'ACTIVE' GROUP BY p.product_id HAVING count(*) = 1 ORDER BY p.product_id LIMIT 1")"
-                [ -n "$pid" ] || die "SKU 하나인 상품이 없다 — 상품 id 를 직접"
+                [ -n "$pid" ] || die "SKU が一つの商品がない — 商品 id を直接"
             fi
-            [[ "$pid" =~ ^[1-9][0-9]*$ ]] || die "상품 id 는 숫자"
+            [[ "$pid" =~ ^[1-9][0-9]*$ ]] || die "商品 id は数字"
             skus="$(pg "SELECT count(*) FROM product.product_sku WHERE product_id = $pid")"
-            [ "$skus" = "1" ] || die "상품 $pid 의 SKU 가 ${skus:-0}개 — 하나인 상품만(담기 · 장바구니가 같은 SKU 를 고르는 것이 확실하다)"
+            [ "$skus" = "1" ] || die "商品 $pid の SKU が ${skus:-0}個 — 一つの商品のみ(カート投入 · カートが同じ SKU を選ぶのが確実だ)"
             mkdir -p "$STOCK_DIR"; chmod 700 "$STOCK_DIR"
             saved="$STOCK_DIR/$pid.saved"
             if [ ! -f "$saved" ]; then   # 二回 set しても最初の値を守る
@@ -457,35 +457,35 @@ cmd_stock() {
                 if [ "${RELEASE_HELD:-0}" = "1" ]; then
                     pg "UPDATE product.stock_reservation SET status = 'RELEASED', updated_at = now()
                          WHERE product_id = $pid AND status = 'HELD'" >/dev/null
-                    info "살아 있는 예약 ${held}개를 풀었다(RELEASE_HELD=1)"
+                    info "生きている予約 ${held}個を解いた(RELEASE_HELD=1)"
                 else
-                    warn "살아 있는 예약이 ${held}개 — 남은 수는 $n − $held. 풀려면 RELEASE_HELD=1 로 다시"
+                    warn "生きている予約が ${held}個 — 残りの数は $n − $held。解くには RELEASE_HELD=1 で再度"
                 fi
             fi
-            "$HERE/44-bulk-catalog.sh" flush-cache >/dev/null 2>&1 || warn "캐시를 비우지 못했다 — ./ops/44-bulk-catalog.sh flush-cache"
-            info "상품 $pid 의 재고 → $n (원래 값: $saved)"
+            "$HERE/44-bulk-catalog.sh" flush-cache >/dev/null 2>&1 || warn "キャッシュをクリアできなかった — ./ops/44-bulk-catalog.sh flush-cache"
+            info "商品 $pid の在庫 → $n (元の値: $saved)"
             stock_show "$pid"
             echo
-            echo "  부하 VM 에서:  CONTENTION_PRODUCT=$pid STOCK=$n USERS=50 ./ops/53-load-k6.sh contention"
-            echo "  끝나면:        ./ops/53-load-k6.sh stock restore $pid"
+            echo "  負荷 VM で:  CONTENTION_PRODUCT=$pid STOCK=$n USERS=50 ./ops/53-load-k6.sh contention"
+            echo "  終わったら:    ./ops/53-load-k6.sh stock restore $pid"
             ;;
         show)
-            pid="${3:-}"; [[ "$pid" =~ ^[1-9][0-9]*$ ]] || die "상품 id 는 숫자"
+            pid="${3:-}"; [[ "$pid" =~ ^[1-9][0-9]*$ ]] || die "商品 id は数字"
             stock_show "$pid"
             ;;
         restore)
-            pid="${3:-}"; [[ "$pid" =~ ^[1-9][0-9]*$ ]] || die "상품 id 는 숫자"
+            pid="${3:-}"; [[ "$pid" =~ ^[1-9][0-9]*$ ]] || die "商品 id は数字"
             saved="$STOCK_DIR/$pid.saved"
-            [ -f "$saved" ] || die "$saved 가 없다 — stock set 을 하지 않았거나 이미 되돌렸다"
+            [ -f "$saved" ] || die "$saved がない — stock set をしていないか、すでに戻した"
             local kv sid q
             while IFS= read -r kv; do
                 sid="${kv%%=*}"; q="${kv#*=}"
-                [[ "$sid" =~ ^[0-9]+$ && "$q" =~ ^-?[0-9]+$ ]] || die "$saved 의 줄이 이상하다: $kv"
+                [[ "$sid" =~ ^[0-9]+$ && "$q" =~ ^-?[0-9]+$ ]] || die "$saved の行がおかしい: $kv"
                 pg "UPDATE product.product_size SET quantity = $q WHERE size_id = $sid" >/dev/null
             done < "$saved"
             rm -f "$saved"
-            "$HERE/44-bulk-catalog.sh" flush-cache >/dev/null 2>&1 || warn "캐시를 비우지 못했다 — ./ops/44-bulk-catalog.sh flush-cache"
-            info "상품 $pid 의 재고를 되돌렸다"
+            "$HERE/44-bulk-catalog.sh" flush-cache >/dev/null 2>&1 || warn "キャッシュをクリアできなかった — ./ops/44-bulk-catalog.sh flush-cache"
+            info "商品 $pid の在庫を戻した"
             stock_show "$pid"
             ;;
         *) usage ;;
@@ -515,45 +515,45 @@ outbox_backlog() {   # 溜まった user-created — 「状態 件数」の行(�
         2>/dev/null || true
 }
 cmd_outbox() {
-    lab_cluster_or_die "아웃박스 폴러"
+    lab_cluster_or_die "アウトボックスのポーラー"
     local action="${2:-status}" delay batch reps
     case "$action" in
         load)
             delay="${3:-1000}"; batch="${4:-$OUTBOX_DEFAULT_BATCH}"
             [[ "$delay" =~ ^[1-9][0-9]*$ ]] && [ "$delay" -ge 200 ] && [ "$delay" -le "$OUTBOX_DEFAULT_DELAY_MS" ] \
-                || die "간격은 200 ~ $OUTBOX_DEFAULT_DELAY_MS ms — 더 짧으면 빈 조회만 는다"
+                || die "間隔は 200 ~ $OUTBOX_DEFAULT_DELAY_MS ms — より短いと空の照会が増えるだけ"
             [[ "$batch" =~ ^[1-9][0-9]*$ ]] && [ "$batch" -le 1000 ] \
-                || die "묶음은 1 ~ 1000 — 묶음 하나가 트랜잭션 하나의 잠금 · 메모리 · 실패 범위다(브로커가 죽으면 그 묶음 전체가 FAILED). 빨리 하려면 간격을 줄인다"
+                || die "バッチは 1 ~ 1000 — バッチ一つがトランザクション一つのロック · メモリ · 失敗範囲だ(ブローカーが死ぬとそのバッチ全体が FAILED)。速くするなら間隔を縮める"
             reps="$(kubectl -n "$APP_NS" get deploy user-service -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
             [[ "$reps" =~ ^[0-9]+$ ]] || reps=1
-            info "user-service 아웃박스 폴러: ${delay}ms 마다 묶음 $batch (기본 ${OUTBOX_DEFAULT_DELAY_MS}ms · $OUTBOX_DEFAULT_BATCH, $PUBLIC_URL) — 파드가 다시 뜬다"
-            info "  최대 속도 ≈ 레플리카 $reps × $batch 건 / (${delay}ms + 묶음 왕복) — 묶음을 모두 보낸 뒤 ack 를 함께 기다린다"
+            info "user-service のアウトボックスのポーラー: ${delay}ms ごとにバッチ $batch (既定 ${OUTBOX_DEFAULT_DELAY_MS}ms · $OUTBOX_DEFAULT_BATCH, $PUBLIC_URL) — Pod が再び立ち上がる"
+            info "  最大速度 ≈ レプリカ $reps × $batch 件 / (${delay}ms + バッチ往復) — バッチをすべて送った後 ack をまとめて待つ"
             kubectl -n "$APP_NS" set env deploy/user-service APP_OUTBOX_FIXED_DELAY_MS="$delay" APP_OUTBOX_BATCH_SIZE="$batch" >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/user-service --timeout=300s
-            echo "  다 나갔는지:  ./ops/53-load-k6.sh outbox status   (또는 ./ops/48-bulk-users.sh status — 쿠폰 · 채팅 회원 수 = 사용자 수)"
-            echo "  끝나면:       ./ops/53-load-k6.sh outbox default   — 흘리는 동안은 측정하지 않는다(coupon · chat 컨슈머도 같이 바쁘다)"
+            echo "  全部出たか:  ./ops/53-load-k6.sh outbox status   (または ./ops/48-bulk-users.sh status — クーポン · チャットの会員数 = ユーザー数)"
+            echo "  終わったら:   ./ops/53-load-k6.sh outbox default   — 流している間は測定しない(coupon · chat のコンシューマーも一緒に忙しい)"
             ;;
         default)
-            info "user-service 아웃박스 폴러 → 기본값(${OUTBOX_DEFAULT_DELAY_MS}ms · 묶음 $OUTBOX_DEFAULT_BATCH) — 파드가 다시 뜬다"
+            info "user-service のアウトボックスのポーラー → 既定値(${OUTBOX_DEFAULT_DELAY_MS}ms · バッチ $OUTBOX_DEFAULT_BATCH) — Pod が再び立ち上がる"
             kubectl -n "$APP_NS" set env deploy/user-service APP_OUTBOX_FIXED_DELAY_MS- APP_OUTBOX_BATCH_SIZE- >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/user-service --timeout=300s
             ;;
         status)
             local d b started=0 failed=0 st n
             d="$(outbox_env APP_OUTBOX_FIXED_DELAY_MS)"; b="$(outbox_env APP_OUTBOX_BATCH_SIZE)"
-            echo "폴러: 간격 ${d:-$OUTBOX_DEFAULT_DELAY_MS}ms$([ -n "$d" ] || echo '(기본)') · 묶음 ${b:-$OUTBOX_DEFAULT_BATCH}$([ -n "$b" ] || echo '(기본)')"
+            echo "ポーラー: 間隔 ${d:-$OUTBOX_DEFAULT_DELAY_MS}ms$([ -n "$d" ] || echo '(既定)') · バッチ ${b:-$OUTBOX_DEFAULT_BATCH}$([ -n "$b" ] || echo '(既定)')"
             while read -r st n; do
                 case "$st" in STARTED) started="$n" ;; FAILED) failed="$n" ;; esac
             done < <(outbox_backlog)
             reps="$(kubectl -n "$APP_NS" get deploy user-service -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
             [[ "$reps" =~ ^[1-9][0-9]*$ ]] || reps=1
-            echo "밀린 user-created: STARTED $started · FAILED $failed"
+            echo "滞留中の user-created: STARTED $started · FAILED $failed"
             if [ "$started" -gt 0 ] 2>/dev/null; then
                 # 休む間隔だけを数えた下限 — バッチごとの往復(ack)は含まれていない
-                echo "  지금 설정으로 남은 시간 ≥ 약 $(( started * ${d:-$OUTBOX_DEFAULT_DELAY_MS} / (${b:-$OUTBOX_DEFAULT_BATCH} * reps) / 60000 ))분(레플리카 $reps, 발행 시간 제외)"
+                echo "  今の設定での残り時間 ≥ 約 $(( started * ${d:-$OUTBOX_DEFAULT_DELAY_MS} / (${b:-$OUTBOX_DEFAULT_BATCH} * reps) / 60000 ))分(レプリカ $reps, 発行時間を除く)"
             fi
-            [ "$failed" -gt 0 ] 2>/dev/null && echo "  FAILED 는 다시 보내지 않는다 — 데모 범위는 ./ops/48-bulk-users.sh retry-failed"
-            [ -n "$d$b" ] && echo "  측정 전에 되돌린다: ./ops/53-load-k6.sh outbox default"
+            [ "$failed" -gt 0 ] 2>/dev/null && echo "  FAILED は再送しない — デモの範囲は ./ops/48-bulk-users.sh retry-failed"
+            [ -n "$d$b" ] && echo "  測定前に戻す: ./ops/53-load-k6.sh outbox default"
             return 0
             ;;
         *) usage ;;
@@ -628,46 +628,46 @@ ceiling_es_guard() {   # browse · mixed の ceiling の前に — 名前検索�
     local share count
     share="$(name_search_share)"
     python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)' "$share" 2>/dev/null || return 0
-    command -v kubectl >/dev/null 2>&1 || { warn "kubectl 이 없다 — ES 색인(product-alias)을 확인하지 못했다(loadgen 이면 호스트에서 ./ops/53-load-k6.sh search status)"; return 0; }
+    command -v kubectl >/dev/null 2>&1 || { warn "kubectl がない — ES インデックス(product-alias)を確認できなかった(loadgen ならホストで ./ops/53-load-k6.sh search status)"; return 0; }
     name_search_uses_es || return 0
     count="$(es_count)"
     if [ -z "$count" ] || [ "$count" = "0" ]; then
-        die "이름 검색(NAME_SEARCH=$share)이 ES 로 가는데 색인 product-alias 가 비었다(문서 ${count:-없음}) — 이대로면 catalog 가 PostgreSQL LIKE 로 폴백해 그 지연을 천장으로 잰다.
-       재색인: ./ops/03-enable-es-search.sh(docs/13 §3) — 끝나면 product-alias/_count 가 상품 수와 같아야 한다.
-       이름 검색 없이 재려면 NAME_SEARCH=0 · 확인을 건너뛰려면 CEILING_ES_CHECK=0"
+        die "名前検索(NAME_SEARCH=$share)が ES へ行くのにインデックス product-alias が空だ(文書 ${count:-なし}) — このままだと catalog が PostgreSQL LIKE にフォールバックし、その遅延を天井として測る。
+       再インデックス: ./ops/03-enable-es-search.sh(docs/13 §3) — 終わったら product-alias/_count が商品数と同じでなければならない。
+       名前検索なしで測るなら NAME_SEARCH=0 · 確認を飛ばすなら CEILING_ES_CHECK=0"
     fi
     if [ "${PRODUCTS:-0}" -gt 0 ] 2>/dev/null && [ "$count" -lt "$PRODUCTS" ] 2>/dev/null; then
-        warn "색인 문서 $count < PRODUCTS $PRODUCTS — 색인 밖 상품은 이름 검색에 나오지 않는다(재색인 뒤 상품을 더 넣었나)"
+        warn "インデックス文書 $count < PRODUCTS $PRODUCTS — インデックス外の商品は名前検索に出ない(再インデックスの後に商品を足したか)"
     fi
-    info "ES 색인 product-alias: 문서 $count (이름 검색 비율 $share)"
+    info "ES インデックス product-alias: 文書 $count (名前検索の比率 $share)"
 }
 cmd_search() {
-    lab_cluster_or_die "검색 엔진"
+    lab_cluster_or_die "検索エンジン"
     local ready count
     case "${2:-status}" in
         es)
             ready="$(es_ready)"
-            [ "${ready:-0}" -ge 1 ] 2>/dev/null || die "Elasticsearch 가 떠 있지 않다($ES_NS/elasticsearch ready=${ready:-0}) — 데모 인프라의 ES(k8s/90 · 데모 인프라의 ES 덧씌우기)부터"
-            info "이름 검색 → Elasticsearch 100%(catalog 재시작) — 끝나면 ./ops/53-load-k6.sh search default"
+            [ "${ready:-0}" -ge 1 ] 2>/dev/null || die "Elasticsearch が立ち上がっていない($ES_NS/elasticsearch ready=${ready:-0}) — デモインフラの ES(k8s/90 · デモインフラの ES オーバーレイ)から"
+            info "名前検索 → Elasticsearch 100%(catalog 再起動) — 終わったら ./ops/53-load-k6.sh search default"
             kubectl -n "$APP_NS" set env deploy/catalog-service SEARCH_ENGINE=es FEATURE_FLAGS_FILE= >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/catalog-service --timeout=600s
             count="$(es_count)"
             if [ -z "$count" ] || [ "$count" = "0" ]; then
-                warn "색인(product-alias)이 비었다 — 관리자 계정으로 POST /catalog-service/api/products/sync 를 한 번(docs/13 §3, ops/03 의 1 ~ 4단계 · RUN_K8S_PATCH 는 쓰지 않는다). 비어 있으면 ES 검색이 0건이다"
+                warn "インデックス(product-alias)が空だ — 管理者アカウントで POST /catalog-service/api/products/sync を一度(docs/13 §3, ops/03 の 1 ~ 4段階 · RUN_K8S_PATCH は使わない)。空なら ES 検索は 0件だ"
             else
-                info "색인 문서 수: $count — 상품 수와 견준다(PRODUCTS=… ./ops/44-bulk-catalog.sh status)"
+                info "インデックス文書数: $count — 商品数と比べる(PRODUCTS=… ./ops/44-bulk-catalog.sh status)"
             fi
-            echo "  부하 VM 에서: ENGINE=es NAME_SEARCH=0.5 PRODUCTS=… ./ops/53-load-k6.sh browse   (ES 는 검색어가 있는 검색만)"
+            echo "  負荷 VM で: ENGINE=es NAME_SEARCH=0.5 PRODUCTS=… ./ops/53-load-k6.sh browse   (ES は検索語のある検索のみ)"
             ;;
         default)
-            info "검색 엔진 → 기본값(SEARCH_ENGINE = ConfigMap, 플래그 파일 $FLAGS_FILE_DEFAULT)"
+            info "検索エンジン → 既定値(SEARCH_ENGINE = ConfigMap, フラグファイル $FLAGS_FILE_DEFAULT)"
             kubectl -n "$APP_NS" set env deploy/catalog-service SEARCH_ENGINE- FEATURE_FLAGS_FILE="$FLAGS_FILE_DEFAULT" >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/catalog-service --timeout=600s
             ;;
         status)
             kubectl -n "$APP_NS" get deploy catalog-service -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' \
                 | grep -E '^(SEARCH_ENGINE|FEATURE_FLAGS_FILE)=' || true
-            echo "elasticsearch ready=$(es_ready) · 색인 문서 수=$(es_count)"
+            echo "elasticsearch ready=$(es_ready) · インデックス文書数=$(es_count)"
             ;;
         *) usage ;;
     esac
@@ -707,18 +707,18 @@ warm_notice() {
     done
     now="$(date -u +%s)"
     if [ "$latest" -eq 0 ]; then
-        info "데움: 파드 기동 시각을 읽지 못했다 — 새 파드면 catalog 는 6분(FacetWarmer 첫 회차 뒤), 다른 서비스는 1분 뒤에 잰다"
+        info "ウォームアップ: Pod の起動時刻を読めなかった — 新しい Pod なら catalog は 6分(FacetWarmer の初回の後), 他のサービスは 1分後に測る"
     elif [ "$latest" -le "$now" ]; then
-        info "데움: 가장 늦은 파드도 이미 데워졌다($(date -u -d "@$latest" +%H:%M:%S) UTC 지남) — smoke 한 번(경로 확인) 뒤 바로 잴 수 있다"
+        info "ウォームアップ: いちばん遅い Pod もすでに温まった($(date -u -d "@$latest" +%H:%M:%S) UTC 経過) — smoke 1 回(経路確認)の後すぐ測れる"
     else
         until_s=$(( latest - now ))
-        info "데움: 새 파드($latest_svc)는 $(date -u -d "@$latest" +%H:%M:%S) UTC 이후에 잰다 — 남은 $(( until_s / 60 ))분 $(( until_s % 60 ))초" \
-             "(catalog 는 기동 5분 뒤 '필터 메뉴 미리 채우기' 줄이 나온 뒤 · smoke 는 경로 확인일 뿐 데우지 않는다)"
+        info "ウォームアップ: 新しい Pod($latest_svc)は $(date -u -d "@$latest" +%H:%M:%S) UTC 以降に測る — 残り $(( until_s / 60 ))分 $(( until_s % 60 ))秒" \
+             "(catalog は起動 5分後に '필터 메뉴 미리 채우기' の行が出た後 · smoke は経路確認にすぎず温めない)"
     fi
 }
 
 cmd_pool() {
-    lab_cluster_or_die "DB 커넥션 풀"
+    lab_cluster_or_die "DB コネクションプール"
     local action="${2:-status}" size svc
     case "$action" in
         load)    size="${3:-10}"; svc="${4:-catalog-service}" ;;
@@ -732,23 +732,23 @@ cmd_pool() {
             v="$(kubectl -n "$APP_NS" get deploy "$d" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="DB_POOL_SIZE")].value}' 2>/dev/null)"
             [ -n "$v" ] && echo "$d DB_POOL_SIZE=$v"
         done
-        echo "(목록에 없는 서비스는 기본값 $POOL_DEFAULT)"
+        echo "(リストにないサービスは既定値 $POOL_DEFAULT)"
         return 0
     fi
-    [[ "$svc" =~ ^[a-z]+(-[a-z]+)*$ ]] || die "서비스 이름이 이상하다: $svc"
-    kubectl -n "$APP_NS" get deploy "$svc" >/dev/null 2>&1 || die "그런 Deployment 가 없다: $svc"
+    [[ "$svc" =~ ^[a-z]+(-[a-z]+)*$ ]] || die "サービス名がおかしい: $svc"
+    kubectl -n "$APP_NS" get deploy "$svc" >/dev/null 2>&1 || die "そんな Deployment はない: $svc"
     if [ "$action" = "default" ]; then
-        info "$svc DB 커넥션 풀 → 기본값($POOL_DEFAULT) — 파드가 다시 뜬다"
+        info "$svc DB コネクションプール → 既定値($POOL_DEFAULT) — Pod が再び立ち上がる"
         kubectl -n "$APP_NS" set env "deploy/$svc" DB_POOL_SIZE- >/dev/null
         kubectl -n "$APP_NS" rollout status "deploy/$svc" --timeout=600s
         return 0
     fi
-    [[ "$size" =~ ^[1-9][0-9]?$ ]] || die "크기는 1 ~ 99"
+    [[ "$size" =~ ^[1-9][0-9]?$ ]] || die "サイズは 1 ~ 99"
 
     # 予算 — データソース数はそのサービス設定の maximum-pool-size の行数(catalog は 2)、レプリカは HPA の最大(なければ今の数)
     local yml="$HERE/../$svc/src/main/resources/application-local.yml" pools maxrep now add max used
     pools="$(grep -c 'maximum-pool-size: ${DB_POOL_SIZE' "$yml" 2>/dev/null || true)"
-    [ "${pools:-0}" -ge 1 ] || die "$svc 의 설정에 DB_POOL_SIZE 를 쓰는 풀이 없다($yml) — DB 를 쓰지 않는 서비스다"
+    [ "${pools:-0}" -ge 1 ] || die "$svc の設定に DB_POOL_SIZE を使うプールがない($yml) — DB を使わないサービスだ"
     maxrep="$(kubectl -n "$APP_NS" get hpa "$svc" -o jsonpath='{.spec.maxReplicas}' 2>/dev/null || true)"
     [ -n "$maxrep" ] || maxrep="$(kubectl -n "$APP_NS" get deploy "$svc" -o jsonpath='{.spec.replicas}')"
     now="$(pool_now "$svc")"
@@ -756,12 +756,12 @@ cmd_pool() {
     max="$(kubectl -n "${PG_NS:-postgres}" exec deploy/postgres -- psql -U postgres -tAc 'show max_connections' 2>/dev/null | tr -d '[:space:]' || true)"
     used="$(kubectl -n "${PG_NS:-postgres}" exec deploy/postgres -- psql -U postgres -tAc 'select count(*) from pg_stat_activity' 2>/dev/null | tr -d '[:space:]' || true)"
     [[ "$max" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ ]] \
-        || die "PostgreSQL 에서 max_connections · 지금 연결 수를 읽지 못했다(kubectl -n ${PG_NS:-postgres} exec deploy/postgres -- psql …) — 예산을 모르면 바꾸지 않는다"
-    info "예산: 지금 연결 $used / max_connections $max · 늘 수 있는 연결 $pools 풀 × ($size − $now) × 최대 레플리카 $maxrep = $add"
+        || die "PostgreSQL から max_connections · 今の接続数を読めなかった(kubectl -n ${PG_NS:-postgres} exec deploy/postgres -- psql …) — 予算がわからなければ変えない"
+    info "予算: 今の接続 $used / max_connections $max · 増えうる接続 $pools プール × ($size − $now) × 最大レプリカ $maxrep = $add"
     [ $(( used + add )) -le $(( max - 20 )) ] \
-        || die "모자란다 — $used + $add > $max − 20(여유: 운영 도구 · 생성기 · superuser 예약). 크기를 줄이거나 max_connections 를 올린다(데모 인프라의 postgres 덧씌우기)"
+        || die "足りない — $used + $add > $max − 20(余裕: 運用ツール · 生成器 · superuser 予約)。サイズを減らすか max_connections を上げる(デモインフラの postgres オーバーレイ)"
 
-    info "$svc DB 커넥션 풀 $now → $size ($PUBLIC_URL) — 파드가 다시 뜬다. 끝나면 ./ops/53-load-k6.sh pool default $svc"
+    info "$svc DB コネクションプール $now → $size ($PUBLIC_URL) — Pod が再び立ち上がる。終わったら ./ops/53-load-k6.sh pool default $svc"
     kubectl -n "$APP_NS" set env "deploy/$svc" DB_POOL_SIZE="$size" >/dev/null
     kubectl -n "$APP_NS" rollout status "deploy/$svc" --timeout=600s
     warm_notice "$svc"
@@ -794,7 +794,7 @@ overlay_replicas() {   # overlay_replicas <deploy> → demo オーバーレイ�
     echo "${n:-1}"
 }
 cmd_replicas() {
-    lab_cluster_or_die "레플리카"
+    lab_cluster_or_die "レプリカ"
     local action="${2:-status}" n svcs d
     case "$action" in
         load)    n="${3:-3}"; shift $(( $# < 3 ? $# : 3 )); svcs="${*:-$REPLICA_DEFAULT_SVCS}" ;;
@@ -804,8 +804,8 @@ cmd_replicas() {
         *) usage ;;
     esac
     for d in $svcs; do
-        [[ "$d" =~ ^[a-z]+(-[a-z]+)*$ ]] || die "서비스 이름이 이상하다: $d"
-        kubectl -n "$APP_NS" get deploy "$d" >/dev/null 2>&1 || die "그런 Deployment 가 없다: $d"
+        [[ "$d" =~ ^[a-z]+(-[a-z]+)*$ ]] || die "サービス名がおかしい: $d"
+        kubectl -n "$APP_NS" get deploy "$d" >/dev/null 2>&1 || die "そんな Deployment はない: $d"
     done
     # 減らすと Pod が消される(default は HPA が数分後に) — ゲートウェイならその前にログを残す
     if [ "$action" != "status" ] && [ "$action" != "max" ] && [[ " $svcs " == *" gateway-server "* ]]; then
@@ -813,7 +813,7 @@ cmd_replicas() {
     fi
     if [ "$action" = "status" ]; then
         for d in $svcs; do
-            echo "$d 레플리카 $(kubectl -n "$APP_NS" get deploy "$d" -o jsonpath='{.spec.replicas}') · 준비 $(kubectl -n "$APP_NS" get deploy "$d" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true) · HPA(최소 최대) $(kubectl -n "$APP_NS" get hpa "$d" -o jsonpath='{.spec.minReplicas} {.spec.maxReplicas}' 2>/dev/null || echo 없음)"
+            echo "$d レプリカ $(kubectl -n "$APP_NS" get deploy "$d" -o jsonpath='{.spec.replicas}') · 準備 $(kubectl -n "$APP_NS" get deploy "$d" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true) · HPA(最小 最大) $(kubectl -n "$APP_NS" get hpa "$d" -o jsonpath='{.spec.minReplicas} {.spec.maxReplicas}' 2>/dev/null || echo なし)"
         done
         return 0
     fi
@@ -822,23 +822,23 @@ cmd_replicas() {
             local mm
             mm="$(hpa_manifest "$d")"
             if [ -n "$mm" ] && kubectl -n "$APP_NS" get hpa "$d" >/dev/null 2>&1; then
-                info "$d HPA → 최소 ${mm% *} · 최대 ${mm#* }(k8s/70) — 부하가 없으면 HPA 가 몇 분 안에 줄인다"
+                info "$d HPA → 最小 ${mm% *} · 最大 ${mm#* }(k8s/70) — 負荷がなければ HPA が数分で減らす"
                 kubectl -n "$APP_NS" patch hpa "$d" --type merge -p "{\"spec\":{\"minReplicas\":${mm% *},\"maxReplicas\":${mm#* }}}" >/dev/null
             else
-                info "$d 레플리카 → $(overlay_replicas "$d")(demo 오버레이)"
+                info "$d レプリカ → $(overlay_replicas "$d")(demo オーバーレイ)"
                 kubectl -n "$APP_NS" scale "deploy/$d" --replicas="$(overlay_replicas "$d")" >/dev/null
             fi
         done
         return 0
     fi
-    [[ "$n" =~ ^[1-9]$ ]] || die "레플리카 수는 1 ~ 9"
+    [[ "$n" =~ ^[1-9]$ ]] || die "レプリカ数は 1 ~ 9"
     if [ "$action" = "max" ]; then
         # 最大だけ — HPA がなければ増やす主体がなく、最小より小さい最大は HPA が拒否する
         for d in $svcs; do
             local mm
             mm="$(kubectl -n "$APP_NS" get hpa "$d" -o jsonpath='{.spec.minReplicas} {.spec.maxReplicas}' 2>/dev/null || true)"
-            [ -n "$mm" ] || die "$d 에 HPA 가 없다 — max 는 HPA 의 최대만 바꾼다(레플리카를 정하려면 replicas load)"
-            [ "$n" -ge "${mm% *}" ] || die "$d 최대 $n 이 HPA 최소 ${mm% *} 보다 작다"
+            [ -n "$mm" ] || die "$d に HPA がない — max は HPA の最大だけを変える(レプリカを決めるなら replicas load)"
+            [ "$n" -ge "${mm% *}" ] || die "$d 最大 $n が HPA の最小 ${mm% *} より小さい"
         done
     fi
 
@@ -875,15 +875,15 @@ for o in items:
         nodes[o["spec"]["nodeName"]][0] -= cpu(r.get("cpu")); nodes[o["spec"]["nodeName"]][1] -= mem(r.get("memory"))
 free_c = sum(v[0] for v in nodes.values()); free_m = sum(v[1] for v in nodes.values())
 add_c = sum(max(0, n - int(cur)) * cpu(c) for cur, c, m in need); add_m = sum(max(0, n - int(cur)) * mem(m) for cur, c, m in need)
-print(f">>> 예산: 스케줄 가능한 노드 {len(nodes)}대의 요청 여유 CPU {free_c:.0f}m · 메모리 {free_m:.0f}Mi / 더할 요청 CPU {add_c:.0f}m · 메모리 {add_m:.0f}Mi")
+print(f">>> 予算: スケジュール可能なノード {len(nodes)}台の requests の空き CPU {free_c:.0f}m · メモリ {free_m:.0f}Mi / 足す requests CPU {add_c:.0f}m · メモリ {add_m:.0f}Mi")
 sys.exit(0 if nodes and add_c <= free_c and add_m <= free_m else 3)
-' "$n" "$need" || die "노드의 요청 여유가 모자라거나 읽지 못했다 — 늘린 파드가 Pending 으로 남는다(kubectl describe node 의 Allocated resources)"
+' "$n" "$need" || die "ノードの requests の空きが足りないか読めなかった — 増やした Pod が Pending で残る(kubectl describe node の Allocated resources)"
     kubectl top nodes 2>/dev/null | sed 's/^/    /' || true
-    echo "    (요청 여유와 별개로 노드의 실제 CPU 가 이미 높으면 늘려도 같은 코어를 나눠 쓴다 — 위 top 을 함께 본다)"
+    echo "    (requests の空きとは別にノードの実際の CPU がすでに高ければ、増やしても同じコアを分け合う — 上の top を一緒に見る)"
 
     if [ "$action" = "max" ]; then
         for d in $svcs; do
-            info "$d HPA 최대 → $n (최소 · 지금 레플리카 그대로 — 늘리는 것은 HPA, $PUBLIC_URL) — 끝나면 ./ops/53-load-k6.sh replicas default"
+            info "$d HPA 最大 → $n (最小 · 今のレプリカはそのまま — 増やすのは HPA, $PUBLIC_URL) — 終わったら ./ops/53-load-k6.sh replicas default"
             kubectl -n "$APP_NS" patch hpa "$d" --type merge -p "{\"spec\":{\"maxReplicas\":$n}}" >/dev/null
         done
         return 0
@@ -896,10 +896,10 @@ sys.exit(0 if nodes and add_c <= free_c and add_m <= free_m else 3)
             # 🐛 2026-11-24 実習: 以前は最大が n より大きければそのままにしていた — 5 → 'load 3' が最小 3 · 最大 5 になり、天井測定の
             #    最初の段で HPA が 3 → 5 に増やした(新しい Pod 二つ · 測定無効)。load は「その数に固定」(最小 = 最大 = n)、HPA が追いつく
             #    間を測るなら replicas max。
-            info "$d HPA 최소 · 최대 ${mm% *} · ${mm#* } → $n · $n (고정) · 레플리카 → $n ($PUBLIC_URL) — 끝나면 ./ops/53-load-k6.sh replicas default"
+            info "$d HPA 最小 · 最大 ${mm% *} · ${mm#* } → $n · $n (固定) · レプリカ → $n ($PUBLIC_URL) — 終わったら ./ops/53-load-k6.sh replicas default"
             kubectl -n "$APP_NS" patch hpa "$d" --type merge -p "{\"spec\":{\"minReplicas\":$n,\"maxReplicas\":$n}}" >/dev/null
         else
-            info "$d 레플리카 → $n (HPA 없음)"
+            info "$d レプリカ → $n (HPA なし)"
         fi
         kubectl -n "$APP_NS" scale "deploy/$d" --replicas="$n" >/dev/null
     done
@@ -957,7 +957,7 @@ jvm_apply() {   # jvm_apply <deploy> <JAVA_OPTS|""> <ヒープ|-> <cpu|-> <仮�
 # Pod の startTime ではなくコンテナの startedAt — イメージ取得 · スケジュール待ちを除き JVM 起動 + ウォームアップ(RateLimiterWarmup など readiness 前の仕事)だけ。
 jvm_startup() {
     local d p
-    printf '%-44s %-10s %8s %10s  %s\n' "파드" "JRE" "→Ready" "Spring" "노드"
+    printf '%-44s %-10s %8s %10s  %s\n' "Pod" "JRE" "→Ready" "Spring" "ノード"
     for d in "$@"; do
         kubectl -n "$APP_NS" get pods -l "app=$d" -o json 2>/dev/null | python3 -I -c '
 import json, sys
@@ -986,7 +986,7 @@ cmd_jvm() {
         jvm_startup ${*:-$REPLICA_DEFAULT_SVCS}
         return 0
     fi
-    lab_cluster_or_die "JVM 설정"
+    lab_cluster_or_die "JVM 設定"
     case "$action" in load|default|status) ;; *) usage ;; esac
     shift $(( $# < 2 ? $# : 2 ))
     for a in "$@"; do
@@ -1000,7 +1000,7 @@ cmd_jvm() {
             pinning=*) pinning="${a#pinning=}" ;;
             coh=*)   coh="${a#coh=}" ;;
             jfr=*)   jfr="${a#jfr=}" ;;
-            *=*)     die "모르는 설정: $a (gc= · heap= · cpu= · gclog= · xms= · vt= · pinning= · coh= · jfr=)" ;;
+            *=*)     die "未知の設定: $a (gc= · heap= · cpu= · gclog= · xms= · vt= · pinning= · coh= · jfr=)" ;;
             *)       svcs="$svcs $a" ;;
         esac
     done
@@ -1009,48 +1009,48 @@ cmd_jvm() {
             local st ann
             st="$(jvm_state "$d")"; ann="$(sed -n 5p <<<"$st")"
             [ "$ann" = "-" ] && continue
-            echo "$d 측정용 JVM 설정: JAVA_OPTS='$(b64d "$(sed -n 1p <<<"$st")")' JVM_MAX_RAM_PERCENTAGE=$(sed -n 2p <<<"$st") cpu=$(sed -n 3p <<<"$st") VIRTUAL_THREADS_ENABLED=$(sed -n 4p <<<"$st") (원래: heap=$(jvm_field "$ann" heap) cpu=$(jvm_field "$ann" cpu) vt=$(jvm_field "$ann" vt))"
+            echo "$d 測定用 JVM 設定: JAVA_OPTS='$(b64d "$(sed -n 1p <<<"$st")")' JVM_MAX_RAM_PERCENTAGE=$(sed -n 2p <<<"$st") cpu=$(sed -n 3p <<<"$st") VIRTUAL_THREADS_ENABLED=$(sed -n 4p <<<"$st") (元: heap=$(jvm_field "$ann" heap) cpu=$(jvm_field "$ann" cpu) vt=$(jvm_field "$ann" vt))"
         done
-        echo "(목록에 없는 서비스는 매니페스트 값 — 되돌리기: ./ops/53-load-k6.sh jvm default <서비스>)"
+        echo "(リストにないサービスはマニフェストの値 — 戻し方: ./ops/53-load-k6.sh jvm default <サービス>)"
         return 0
     fi
     svcs="${svcs# }"; svcs="${svcs:-$REPLICA_DEFAULT_SVCS}"
     for d in $svcs; do
-        [[ "$d" =~ ^[a-z]+(-[a-z]+)*$ ]] || die "서비스 이름이 이상하다: $d"
-        kubectl -n "$APP_NS" get deploy "$d" >/dev/null 2>&1 || die "그런 Deployment 가 없다: $d"
+        [[ "$d" =~ ^[a-z]+(-[a-z]+)*$ ]] || die "サービス名がおかしい: $d"
+        kubectl -n "$APP_NS" get deploy "$d" >/dev/null 2>&1 || die "そんな Deployment はない: $d"
     done
     if [ "$action" = "load" ]; then
-        [ -n "$gc$heap$cpu$gclog$xms$vt$pinning$coh$jfr" ] || die "바꿀 것이 없다 — gc= · heap= · cpu= · gclog=1 · xms=1 · vt= · pinning=1 · coh=1 · jfr=1 중 하나 이상"
-        [ -z "$jfr" ] || [[ "$jfr" =~ ^[01]$ ]] || die "jfr 은 0 · 1"
-        [ -z "$gc" ] || [[ "$gc" =~ ^(serial|parallel|g1|z|shenandoah)$ ]] || die "gc 는 serial · parallel · g1 · z · shenandoah"
-        [ -z "$heap" ] || { [[ "$heap" =~ ^[0-9]+$ ]] && [ "$heap" -ge 25 ] && [ "$heap" -le 75 ]; } || die "heap 은 25 ~ 75(%)"
-        [ -z "$cpu" ] || [[ "$cpu" =~ ^([1-4]|[1-9][0-9]{2,3}m)$ ]] || die "cpu 는 1 ~ 4 또는 밀리코어(예 1500m)"
-        [ -z "$gclog" ] || [[ "$gclog" =~ ^[01]$ ]] || die "gclog 는 0 · 1"
-        [ -z "$xms" ] || [[ "$xms" =~ ^[01]$ ]] || die "xms 는 0 · 1(1 = 첫 힙 = 최대 힙)"
-        [ -z "$vt" ] || [[ "$vt" =~ ^[01]$ ]] || die "vt 는 0 · 1(가상 스레드 끔 · 켬)"
-        [ -z "$pinning" ] || [[ "$pinning" =~ ^[01]$ ]] || die "pinning 은 0 · 1"
-        [ -z "$coh" ] || [[ "$coh" =~ ^[01]$ ]] || die "coh 는 0 · 1(Compact Object Headers)"
+        [ -n "$gc$heap$cpu$gclog$xms$vt$pinning$coh$jfr" ] || die "変えるものがない — gc= · heap= · cpu= · gclog=1 · xms=1 · vt= · pinning=1 · coh=1 · jfr=1 のうち一つ以上"
+        [ -z "$jfr" ] || [[ "$jfr" =~ ^[01]$ ]] || die "jfr は 0 · 1"
+        [ -z "$gc" ] || [[ "$gc" =~ ^(serial|parallel|g1|z|shenandoah)$ ]] || die "gc は serial · parallel · g1 · z · shenandoah"
+        [ -z "$heap" ] || { [[ "$heap" =~ ^[0-9]+$ ]] && [ "$heap" -ge 25 ] && [ "$heap" -le 75 ]; } || die "heap は 25 ~ 75(%)"
+        [ -z "$cpu" ] || [[ "$cpu" =~ ^([1-4]|[1-9][0-9]{2,3}m)$ ]] || die "cpu は 1 ~ 4 またはミリコア(例 1500m)"
+        [ -z "$gclog" ] || [[ "$gclog" =~ ^[01]$ ]] || die "gclog は 0 · 1"
+        [ -z "$xms" ] || [[ "$xms" =~ ^[01]$ ]] || die "xms は 0 · 1(1 = 初期ヒープ = 最大ヒープ)"
+        [ -z "$vt" ] || [[ "$vt" =~ ^[01]$ ]] || die "vt は 0 · 1(仮想スレッド オフ · オン)"
+        [ -z "$pinning" ] || [[ "$pinning" =~ ^[01]$ ]] || die "pinning は 0 · 1"
+        [ -z "$coh" ] || [[ "$coh" =~ ^[01]$ ]] || die "coh は 0 · 1(Compact Object Headers)"
         # Compact Object Headers は JDK 25 の製品機能 — 21 は知らないオプションなので JVM が起動しない(ロールアウトが止まる)。変える前に Pod の版を見る。
         if [ "$coh" = "1" ]; then
             for d in $svcs; do
                 local jv
                 jv="$(kubectl -n "$APP_NS" exec "deploy/$d" -- java -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -1)"
                 [ "${jv:-0}" -ge 25 ] 2>/dev/null \
-                    || die "$d 의 JRE 가 ${jv:-?} 이다 — Compact Object Headers(coh=1)는 JRE 25 부터(21 은 모르는 옵션으로 JVM 이 뜨지 않는다). JRE 25 이미지로 먼저 배포한다(docs/75 §7)"
+                    || die "$d の JRE が ${jv:-?} だ — Compact Object Headers(coh=1)は JRE 25 から(21 は未知のオプションで JVM が立ち上がらない)。JRE 25 イメージで先にデプロイする(docs/75 §7)"
             done
         fi
-        [ -z "$heap" ] || [ "$heap" -lt 65 ] || warn "heap=$heap — 이미지 주석: 65% 이상이면 768Mi 서비스는 컨테이너 한도(OOMKilled)에 먼저 닿을 수 있다. 측정 뒤 kubectl get pods 의 재시작 · lastState 를 본다"
+        [ -z "$heap" ] || [ "$heap" -lt 65 ] || warn "heap=$heap — イメージのコメント: 65% 以上だと 768Mi のサービスはコンテナ上限(OOMKilled)に先に届きうる。測定後に kubectl get pods の再起動 · lastState を見る"
     fi
     [[ " $svcs " == *" gateway-server "* ]] && save_gateway_logs "jvm-$action"
     for d in $svcs; do
         local st ann o_opts o_heap o_cpu o_vt opts new_vt
-        st="$(jvm_state "$d")" || die "$d 의 지금 설정을 읽지 못했다"
-        [ "$(wc -l <<<"$st")" -ge 5 ] || die "$d 의 지금 설정을 읽지 못했다"
+        st="$(jvm_state "$d")" || die "$d の今の設定を読めなかった"
+        [ "$(wc -l <<<"$st")" -ge 5 ] || die "$d の今の設定を読めなかった"
         ann="$(sed -n 5p <<<"$st")"
         if [ "$action" = "default" ]; then
-            if [ "$ann" = "-" ]; then info "$d 측정용 JVM 설정 없음 — 그대로"; continue; fi
+            if [ "$ann" = "-" ]; then info "$d 測定用 JVM 設定なし — そのまま"; continue; fi
             o_opts="$(b64d "$(jvm_field "$ann" java_opts)")"; o_heap="$(jvm_field "$ann" heap)"; o_cpu="$(jvm_field "$ann" cpu)"; o_vt="$(jvm_field "$ann" vt)"
-            info "$d JVM 설정 → 원래 값(JAVA_OPTS='${o_opts}' heap=$o_heap cpu=$o_cpu vt=${o_vt:--}) — 파드가 다시 뜬다"
+            info "$d JVM 設定 → 元の値(JAVA_OPTS='${o_opts}' heap=$o_heap cpu=$o_cpu vt=${o_vt:--}) — Pod が再び立ち上がる"
             jvm_apply "$d" "$o_opts" "${o_heap:--}" "${o_cpu:--}" "${o_vt:--}"
             kubectl -n "$APP_NS" annotate "deploy/$d" "$JVM_ANNOTATION-" >/dev/null
             continue
@@ -1081,17 +1081,17 @@ cmd_jvm() {
         [ "$jfr" = "1" ] && opts="$opts $JVM_JFR"
         opts="$(sed -E 's/^ +| +$//g; s/ +/ /g' <<<"$opts")"
         kubectl -n "$APP_NS" annotate --overwrite "deploy/$d" "$JVM_ANNOTATION=$ann" >/dev/null
-        info "$d JVM 측정 설정: JAVA_OPTS='$opts' heap=${heap:-$o_heap} cpu=${cpu:-$o_cpu} vt=$new_vt ($PUBLIC_URL) — 끝나면 ./ops/53-load-k6.sh jvm default $d"
+        info "$d JVM 測定設定: JAVA_OPTS='$opts' heap=${heap:-$o_heap} cpu=${cpu:-$o_cpu} vt=$new_vt ($PUBLIC_URL) — 終わったら ./ops/53-load-k6.sh jvm default $d"
         jvm_apply "$d" "$opts" "${heap:-$o_heap}" "${cpu:-$o_cpu}" "$new_vt"
     done
     for d in $svcs; do kubectl -n "$APP_NS" rollout status "deploy/$d" --timeout=600s; done
     if [ "$action" = "load" ]; then
-        [ -z "$cpu" ] || info "CPU 한도만 바뀐다(요청은 그대로 — 스케줄 예산은 그대로다). 노드의 실제 CPU 는 kubectl top nodes 로 함께 본다"
-        [ "$gclog" != "1" ] || info "GC 로그: kubectl -n $APP_NS cp <파드>:/var/log/jvm/gc.log ./gc.log (emptyDir — 파드를 지우기 전에)"
-        [ -z "$vt" ] || info "가상 스레드 vt=$vt — JDK 21 이미지(jdk21-build)만 읽는다. JDK 17 이미지에서는 아무 일도 없다(이미지 판: ./ops/60-jvm-facts.sh 의 JDK 열)"
-        [ "$jfr" != "1" ] || info "JFR 기록: kubectl -n $APP_NS exec <파드> -- tar -C /tmp/jfr -cf - . > rec.tar — 닫힌 조각(*.jfr)만 읽힌다(4MB 마다 닫힌다)"
-        [ "$pinning" != "1" ] || info "pinning 기록: kubectl -n $APP_NS logs <파드> | grep -B2 -A12 'monitors:' (캐리어를 붙잡은 채 막힌 가상 스레드의 스택)"
-        info "JVM 이 정말 그렇게 골랐는지: ./ops/60-jvm-facts.sh $svcs"
+        [ -z "$cpu" ] || info "CPU 上限だけが変わる(requests はそのまま — スケジュール予算はそのままだ)。ノードの実際の CPU は kubectl top nodes で一緒に見る"
+        [ "$gclog" != "1" ] || info "GC ログ: kubectl -n $APP_NS cp <Pod>:/var/log/jvm/gc.log ./gc.log (emptyDir — Pod を消す前に)"
+        [ -z "$vt" ] || info "仮想スレッド vt=$vt — JDK 21 イメージ(jdk21-build)だけが読む。JDK 17 イメージでは何も起きない(イメージの版: ./ops/60-jvm-facts.sh の JDK 列)"
+        [ "$jfr" != "1" ] || info "JFR 記録: kubectl -n $APP_NS exec <Pod> -- tar -C /tmp/jfr -cf - . > rec.tar — 閉じた断片(*.jfr)だけが読める(4MB ごとに閉じる)"
+        [ "$pinning" != "1" ] || info "pinning 記録: kubectl -n $APP_NS logs <Pod> | grep -B2 -A12 'monitors:' (キャリアを掴んだまま詰まった仮想スレッドのスタック)"
+        info "JVM が本当にそう選んだか: ./ops/60-jvm-facts.sh $svcs"
         # shellcheck disable=SC2086
         warm_notice $svcs
     fi
@@ -1101,7 +1101,7 @@ if [ "$SCENARIO" = "jvm" ]; then
     exit 0
 fi
 if [ "$SCENARIO" = "logs" ]; then
-    lab_cluster_or_die "게이트웨이 로그"
+    lab_cluster_or_die "ゲートウェイのログ"
     save_gateway_logs manual
     exit 0
 fi
@@ -1111,8 +1111,8 @@ fi
 # 回ごとの summary.txt(k6 の画面そのまま — 進捗バーまで長い) · meta.txt を別々に開かなくて済むように summary.json · meta.txt から
 # 記録に使う値だけを抜き出す(docs/83 §5)。エンドポイント別の応答時間は閾値をかけた名前だけが summary.json にある(k6 --summary-export)。
 cmd_report() {
-    command -v python3 >/dev/null 2>&1 || die "python3 가 필요하다"
-    [ -d "$OUT" ] || die "결과 폴더가 없다: $OUT (OUT=<폴더> 로 바꿀 수 있다)"
+    command -v python3 >/dev/null 2>&1 || die "python3 が必要"
+    [ -d "$OUT" ] || die "結果フォルダがない: $OUT (OUT=<フォルダ> で変えられる)"
     shift
     python3 -I - "$OUT" "$@" <<'PY'
 import json, os, re, sys, unicodedata
@@ -1123,7 +1123,7 @@ runs = sorted((d for d in os.listdir(out)
                if os.path.isdir(os.path.join(out, d)) and os.path.exists(os.path.join(out, d, "meta.txt"))),
               key=lambda d: (d.rsplit("-", 1)[-1], d))
 if not runs:
-    sys.exit(f"{out} 에 회차가 없다")
+    sys.exit(f"{out} に回がない")
 
 def meta(d):
     m, extra = {}, []
@@ -1171,7 +1171,7 @@ def counts(v):
     return dict(x.split("=", 1) for x in (v or "").split() if "=" in x)
 
 def replicas(m, extra):
-    """서비스 → (시작, 최대, 끝). Prometheus(replicas_*) 가 없으면 kubectl 의 deploy 줄(시작만)."""
+    """サービス → (開始, 最大, 終了)。Prometheus(replicas_*) がなければ kubectl の deploy 行(開始のみ)。"""
     st, mx, en = (counts(m.get(k)) for k in ("replicas_start", "replicas_max", "replicas_end"))
     if st or mx or en:
         return "Prometheus", {s: (st.get(s, "?"), mx.get(s, "?"), en.get(s, "?")) for s in sorted({*st, *mx, *en})}
@@ -1189,15 +1189,15 @@ def key_max(m, extra):   # 一行の表の "catalog·gateway" の最大(なけ�
 def products(m):   # 検索の組み合わせを広げた回(SPREAD=1) · 比重の回(BROWSE_MIX)は別に見えるように — 同じ商品数でも比べられない
     p = m.get("products", "?")
     if m.get("spread") == "1":
-        p = f"{p}·넓힘"
-    return f"{p}·비중" if m.get("browse_mix") else p
+        p = f"{p}·拡散"
+    return f"{p}·比重" if m.get("browse_mix") else p
 
 def verdict(m):
-    return {"0": "통과", "99": "넘음"}.get(m.get("exit"), f"exit={m.get('exit', '?')}")
+    return {"0": "通過", "99": "超過"}.get(m.get("exit"), f"exit={m.get('exit', '?')}")
 
 def overview():
-    print(" ".join([L("회차", 34), L("커밋", 9), R("도착률", 6), R("상품", 10), R("요청/초", 8), R("실패", 7),
-                    R("p95", 7), R("p99", 7), R("레플리카", 8)]) + "  임계값")
+    print(" ".join([L("回", 34), L("コミット", 9), R("到着率", 6), R("商品", 10), R("リクエスト/秒", 8), R("失敗", 7),
+                    R("p95", 7), R("p99", 7), R("レプリカ", 8)]) + "  閾値")
     for d in runs:
         m, extra = meta(d)
         s = summary(d)
@@ -1210,64 +1210,64 @@ def detail(d):
     m, extra = meta(d)
     s = summary(d)
     print(f"\n── {d} " + "─" * max(4, 60 - len(d)))
-    print(f"  커밋 {m.get('git', '?')} · 도착률 {m.get('rate', '?')} · 단계 {m.get('stages', '?')} · 사용자 {m.get('users', '?')}"
-          f" · 상품 {m.get('products', '?')} · 임계값 {verdict(m)}")
+    print(f"  コミット {m.get('git', '?')} · 到着率 {m.get('rate', '?')} · 段階 {m.get('stages', '?')} · ユーザー {m.get('users', '?')}"
+          f" · 商品 {m.get('products', '?')} · 閾値 {verdict(m)}")
     if "review_rate" in m:
-        print(f"  리뷰 쓰기: 초당 {m['review_rate']} — 리뷰마다 catalog 의 별점 갱신(updateRating — 그 상품의 캐시만)")
+        print(f"  レビュー書き込み: 毎秒 {m['review_rate']} — レビューごとに catalog の評価を更新(updateRating — その商品のキャッシュのみ)")
     if "contention_product" in m:
         contention(m, summary(d))
     if m.get("engine"):
-        print(f"  검색 엔진: {m['engine']}(ENGINE 으로 적음 — 이름 검색만 이 엔진, 카테고리 목록 · 필터는 PostgreSQL)")
+        print(f"  検索エンジン: {m['engine']}(ENGINE で記録 — 名前検索だけがこのエンジン, カテゴリ一覧 · フィルターは PostgreSQL)")
     if m.get("client_ips"):
-        print(f"  손님 IP 흉내: {m['client_ips']}개(CF-Connecting-IP 198.18.0.0/15, 시작 번호 {m.get('client_ip_offset', '0')}) — 유입 제한은 손님마다")
+        print(f"  客 IP の模擬: {m['client_ips']}個(CF-Connecting-IP 198.18.0.0/15, 開始番号 {m.get('client_ip_offset', '0')}) — 流入制限は客ごと")
     if m.get("split"):
-        print(f"  부하 VM 나눔: {m['split']} — 전체 도착률 {m.get('total_rate', '?')} 중 이 VM {m.get('rate', '?')}"
-              + (f" · 시작 {m['start_at']}" if m.get("start_at") else "") + " (report merge 로 합친다)")
+        print(f"  負荷 VM の分担: {m['split']} — 全体の到着率 {m.get('total_rate', '?')} のうちこの VM {m.get('rate', '?')}"
+              + (f" · 開始 {m['start_at']}" if m.get("start_at") else "") + " (report merge でまとめる)")
     if m.get("spread") == "1" or m.get("filter_search", "0") not in ("0", ""):
-        print(f"  검색 조합: 넓힘={m.get('spread', '0')} · 깊은 쪽 {m.get('deep_pages', '?')} · 이름 검색 쪽 {m.get('name_pages', '?')}"
-              f" · 필터 검색 비율 {m.get('filter_search', '0')}")
+        print(f"  検索の組み合わせ: 拡散={m.get('spread', '0')} · 深いページ {m.get('deep_pages', '?')} · 名前検索のページ {m.get('name_pages', '?')}"
+              f" · フィルター検索の比率 {m.get('filter_search', '0')}")
     # 🐛 loadgen には kubectl がないのでこの行が meta.txt にない — ないものを「既定値」と読んではいけない
     if "db_pool" in m:
-        print("  DB 커넥션 풀: " + (m["db_pool"] or "모두 기본값(5)"))
+        print("  DB コネクションプール: " + (m["db_pool"] or "すべて既定値(5)"))
     if "gateway_limits" not in m:
-        print("  게이트웨이 유입 제한: 기록 없음(이 기계에 kubectl 이 없다 — 429 가 0 이면 올라가 있었다)")
+        print("  ゲートウェイの流入制限: 記録なし(このマシンに kubectl がない — 429 が 0 なら上がっていた)")
     else:
-        print(f"  게이트웨이 유입 제한: {m['gateway_limits'] or '기본값(20 · 40)'}")
+        print(f"  ゲートウェイの流入制限: {m['gateway_limits'] or '既定値(20 · 40)'}")
     src, r = replicas(m, extra)
     if src == "Prometheus":
         shown = [s for s, v in r.items() if s in KEY or any(x != "1" for x in v)]
         rest = len(r) - len(shown)
-        print("  레플리카(시작 → 측정 중 최대 → 끝): " + " · ".join(f"{s} {' → '.join(r[s])}" for s in shown)
-              + (f" · 나머지 {rest}개는 1" if rest else ""))
+        print("  レプリカ(開始 → 測定中の最大 → 終了): " + " · ".join(f"{s} {' → '.join(r[s])}" for s in shown)
+              + (f" · 残り {rest}個は 1" if rest else ""))
     elif src == "kubectl":
         shown = [s for s, v in r.items() if s in KEY or v[0] != "1"]
-        print("  레플리카(시작, kubectl — 측정 중 HPA 가 늘린 것은 모른다): " + " · ".join(f"{s} {r[s][0]}" for s in shown))
+        print("  レプリカ(開始, kubectl — 測定中に HPA が増やした分はわからない): " + " · ".join(f"{s} {r[s][0]}" for s in shown))
     for k, v in m.items():
         if k == "replicas_note":
-            print(f"  레플리카: {v}")
+            print(f"  レプリカ: {v}")
     if src is None and "replicas_note" not in m:
-        print("  레플리카: 기록 없음(PROM=http://<obs-vm>:9090 을 주면 Prometheus 에서 읽는다)")
+        print("  レプリカ: 記録なし(PROM=http://<obs-vm>:9090 を渡せば Prometheus から読む)")
     if not s:
-        print("  summary.json 이 없다 — k6 가 끝까지 돌지 못했다(summary.txt 를 본다)")
+        print("  summary.json がない — k6 が最後まで回れなかった(summary.txt を見る)")
         return
     c = lambda k, f="count": s.get(k, {}).get(f)
-    print(f"  요청 {num(c('http_reqs'))} (초당 {num(c('http_reqs', 'rate'), 1)}) · 실패 {pct(c('http_req_failed', 'value'))}"
-          f" · 검사 {pct(c('checks', 'value'))} · 429 {num(c('rate_limited') or 0)} · HTML {num(c('not_json') or 0)}"
-          f" · 못 보낸 반복 {num(c('dropped_iterations') or 0)} · 최대 VU {num(c('vus_max', 'value'))}")
-    e = {"5xx": c("errors_5xx") or 0, "4xx": c("errors_4xx") or 0, "응답 없음": c("errors_no_response") or 0}
-    print("  오류(429 제외): " + " · ".join(f"{k} {num(v)}" for k, v in e.items()))
+    print(f"  リクエスト {num(c('http_reqs'))} (毎秒 {num(c('http_reqs', 'rate'), 1)}) · 失敗 {pct(c('http_req_failed', 'value'))}"
+          f" · 検査 {pct(c('checks', 'value'))} · 429 {num(c('rate_limited') or 0)} · HTML {num(c('not_json') or 0)}"
+          f" · 送れなかった反復 {num(c('dropped_iterations') or 0)} · 最大 VU {num(c('vus_max', 'value'))}")
+    e = {"5xx": c("errors_5xx") or 0, "4xx": c("errors_4xx") or 0, "応答なし": c("errors_no_response") or 0}
+    print("  エラー(429 除く): " + " · ".join(f"{k} {num(v)}" for k, v in e.items()))
     per = []
     for k, v in sorted(s.items()):
         mm = re.match(r"errors_(5xx|4xx)\{name:(.+)\}$", k)
         if mm and (v.get("count") or 0) > 0:
             per.append(f"{mm.group(2)} {mm.group(1)} {num(v['count'])}")
     if per:
-        print("    엔드포인트별: " + " · ".join(per))
-    rows = [("전체", s.get("http_req_duration"))]
+        print("    エンドポイント別: " + " · ".join(per))
+    rows = [("全体", s.get("http_req_duration"))]
     rows += sorted((k[len("http_req_duration{name:"):-1], v) for k, v in s.items() if k.startswith("http_req_duration{name:"))
     if "purchase_duration" in s:
-        rows.append(("구매 한 번(purchase)", s["purchase_duration"]))
-    print("  " + L("응답 시간(ms)", 22) + " " + " ".join(R(h, 8) for h in ("avg", "p50", "p95", "p99", "max")))
+        rows.append(("購入 1 回(purchase)", s["purchase_duration"]))
+    print("  " + L("応答時間(ms)", 22) + " " + " ".join(R(h, 8) for h in ("avg", "p50", "p95", "p99", "max")))
     for name, v in rows:
         if v and (v.get("max") or 0) > 0:   # サンプルのない名前(データ規模モード外の search_deep など)は 0 だけだ
             print("    " + L(name, 20) + " " + " ".join(R(num(v.get(k)), 8) for k in ("avg", "p(50)", "p(95)", "p(99)", "max")))
@@ -1276,54 +1276,54 @@ def detail(d):
             print(f"  {line}")
 
 def contention(m, s):
-    """재고 경합 — 회차마다 받아진 주문 · 재고 부족 거절 · 늦음, 받아진 것이 재고를 넘으면 초과 판매."""
+    """在庫の競合 — 回ごとに受け付けた注文 · 在庫不足の拒否 · 遅れ, 受け付けが在庫を超えれば過剰販売。"""
     stock = int(m["stock"]) if m.get("stock", "").isdigit() else None
-    print(f"  재고 경합: 상품 {m.get('contention_product', '?')} · 재고 {m.get('stock', '?')} · 사용자 {m.get('users', '?')}"
-          f" · 회차 {m.get('rounds', '?')} · 붙잡는 시간 {m.get('hold_seconds', '?')}초")
+    print(f"  在庫の競合: 商品 {m.get('contention_product', '?')} · 在庫 {m.get('stock', '?')} · ユーザー {m.get('users', '?')}"
+          f" · 回 {m.get('rounds', '?')} · 保持時間 {m.get('hold_seconds', '?')}秒")
     cnt = lambda k: int((s.get(k) or {}).get("count") or 0)
     for r in range(int(m["rounds"]) if m.get("rounds", "").isdigit() else 0):
         a = cnt(f"contention_accepted{{round:{r}}}")
-        flag = "" if stock is None else (f" ← 초과 판매 {a - stock}" if a > stock else (f" (덜 팔림 {stock - a})" if a < stock else " = 재고"))
-        print(f"    회차 {r}: 받아짐 {a}{flag} · 재고 부족 거절 {cnt(f'contention_short_create{{round:{r}}}')}"
-              f" · 늦음 {cnt(f'contention_late{{round:{r}}}')}")
-    print(f"    입금 안내에서의 재고 부족 {cnt('contention_short_start')} · 그 밖의 거절 {cnt('contention_refused')} · 오류 {cnt('contention_errors')}"
-          "  (덜 팔리거나 초과면 order 의 order_stock_hold_total{result=\"unavailable\"} 를 본다 — 예약 없이 간 주문)")
+        flag = "" if stock is None else (f" ← 過剰販売 {a - stock}" if a > stock else (f" (売れ残り {stock - a})" if a < stock else " = 在庫"))
+        print(f"    回 {r}: 受付 {a}{flag} · 在庫不足の拒否 {cnt(f'contention_short_create{{round:{r}}}')}"
+              f" · 遅れ {cnt(f'contention_late{{round:{r}}}')}")
+    print(f"    入金案内での在庫不足 {cnt('contention_short_start')} · その他の拒否 {cnt('contention_refused')} · エラー {cnt('contention_errors')}"
+          "  (売れ残りか過剰なら order の order_stock_hold_total{result=\"unavailable\"} を見る — 予約なしで行った注文)")
 
 def resolve(x):
     name = os.path.basename(os.path.normpath(x))
     if name not in runs:
-        sys.exit(f"그런 회차가 없다: {x} ({out})")
+        sys.exit(f"そんな回はない: {x} ({out})")
     return name
 
 def merge(names):
-    """부하 VM 여러 대의 같은 회차 — 횟수는 더하고, 실패율은 요청 수로 가중, 백분위는 합칠 수 없어 VM 마다 · 가장 나쁜 값."""
+    """負荷 VM 複数台の同じ回 — 回数は足し, 失敗率はリクエスト数で加重, パーセンタイルはまとめられないので VM ごと · 最悪値。"""
     if len(names) < 2:
-        sys.exit("report merge 에는 회차 폴더가 둘 이상 필요하다(다른 VM 의 폴더를 OUT 아래로 복사해 와서)")
+        sys.exit("report merge には回のフォルダが二つ以上必要(他の VM のフォルダを OUT の下にコピーしてきて)")
     rows = []
     for d in names:
         m, _ = meta(d)
         rows.append((d, m, summary(d)))
-    print(" ".join([L("회차(VM)", 34), L("나눔", 6), R("요청", 9), R("요청/초", 8), R("실패", 7), R("p95", 7), R("p99", 7)]) + "  임계값")
+    print(" ".join([L("回(VM)", 34), L("分担", 6), R("リクエスト", 9), R("リクエスト/秒", 8), R("失敗", 7), R("p95", 7), R("p99", 7)]) + "  閾値")
     reqs = rate = failed = 0
-    errs = {"5xx": 0, "4xx": 0, "응답 없음": 0, "429": 0}
+    errs = {"5xx": 0, "4xx": 0, "応答なし": 0, "429": 0}
     for d, m, s in rows:
         n = (s.get("http_reqs") or {}).get("count") or 0
         f = ((s.get("http_req_failed") or {}).get("value") or 0) * n
         reqs += n
         rate += (s.get("http_reqs") or {}).get("rate") or 0
         failed += f
-        for k, key in (("5xx", "errors_5xx"), ("4xx", "errors_4xx"), ("응답 없음", "errors_no_response"), ("429", "rate_limited")):
+        for k, key in (("5xx", "errors_5xx"), ("4xx", "errors_4xx"), ("応答なし", "errors_no_response"), ("429", "rate_limited")):
             errs[k] += (s.get(key) or {}).get("count") or 0
         dur = s.get("http_req_duration") or {}
         print(" ".join([L(d, 34), L(m.get("split", "-"), 6), R(num(n), 9), R(num((s.get("http_reqs") or {}).get("rate"), 1), 8),
                         R(pct(f / n if n else None), 7), R(num(dur.get("p(95)")), 7), R(num(dur.get("p(99)")), 7)]) + f"  {verdict(m)}")
     worst = lambda k: max(((s.get("http_req_duration") or {}).get(k) or 0) for _, _, s in rows)
     splits = sorted({m.get("split", "-") for _, m, _ in rows})
-    print(f"\n  합계: 요청 {num(reqs)} (초당 {num(rate, 1)} — 같은 시간에 돈 VM 의 합) · 실패 {pct(failed / reqs if reqs else None)}"
-          f" · 오류 " + " · ".join(f"{k} {num(v)}" for k, v in errs.items()))
-    print(f"  p95 · p99(VM 중 가장 나쁜 값 — 백분위는 요약에서 합칠 수 없다): {num(worst('p(95)'))} · {num(worst('p(99)'))}ms")
+    print(f"\n  合計: リクエスト {num(reqs)} (毎秒 {num(rate, 1)} — 同じ時間に回った VM の合計) · 失敗 {pct(failed / reqs if reqs else None)}"
+          f" · エラー " + " · ".join(f"{k} {num(v)}" for k, v in errs.items()))
+    print(f"  p95 · p99(VM のうち最悪の値 — パーセンタイルは要約からまとめられない): {num(worst('p(95)'))} · {num(worst('p(99)'))}ms")
     if len(splits) != len(rows) or "-" in splits:
-        print("  ⚠️  나눔 값(split)이 겹치거나 없다 — 같은 회차의 VM 들인지 확인(SPLIT=1/2 · 2/2 …)")
+        print("  ⚠️  分担の値(split)が重なるかない — 同じ回の VM たちか確認(SPLIT=1/2 · 2/2 …)")
 
 if picks[:1] == ["merge"]:
     merge([resolve(x) for x in picks[1:]])
@@ -1362,36 +1362,36 @@ cmd_ceiling() {
     case "$scenario" in
         browse|mixed) : "${CEILING_P99_MS:=300}"; CEILING_METRIC="http_req_duration"; : "${CEILING_TARGET_RPS:=1000}" ;;
         order)        : "${CEILING_P99_MS:=1000}"; CEILING_METRIC="http_req_duration{name:order_create}" ;;
-        *) die "ceiling <browse|order|mixed> — 천장을 잴 시나리오" ;;
+        *) die "ceiling <browse|order|mixed> — 天井を測るシナリオ" ;;
     esac
-    [ -z "${STAGES:-}" ] || die "ceiling 은 STAGES 를 직접 만든다 — CEILING_RATES · CEILING_HOLD · CEILING_RAMP 로"
-    [ -z "${SPLIT:-}" ] || die "ceiling 은 SPLIT 과 함께 쓰지 않는다 — 계단마다 판정하려면 한 부하기의 요약이 전부여야 한다"
+    [ -z "${STAGES:-}" ] || die "ceiling は STAGES を自分で作る — CEILING_RATES · CEILING_HOLD · CEILING_RAMP で"
+    [ -z "${SPLIT:-}" ] || die "ceiling は SPLIT と一緒に使わない — 段ごとに判定するには負荷機 1 台の要約がすべてでなければならない"
     # 本番にはかけない — 段ごとに呼び直す側でも拒否するが、フォルダーを作る前に
     case "$(printf '%s' "$GATEWAY" | sed -E 's#^[a-zA-Z]+://##; s#[/:].*$##' | tr 'A-Z' 'a-z')" in
-        ysyproject.com|*.ysyproject.com) die "운영 주소에는 부하를 걸지 않는다 — 실습 클러스터(GATEWAY=https://shop.lab)에서 잰다(docs/71 §1 · docs/91 §4)" ;;
+        ysyproject.com|*.ysyproject.com) die "本番のアドレスには負荷をかけない — 実習クラスタ(GATEWAY=https://shop.lab)で測る(docs/71 §1 · docs/91 §4)" ;;
     esac
     local rates="${CEILING_RATES:-10,20,50,100,200,400}" hold="${CEILING_HOLD:-3m}" ramp="${CEILING_RAMP:-30s}"
     local max5xx="${CEILING_MAX_5XX:-0.001}"
     # 🐛 2026-11-25 実習: コマンドの前の打ち間違い(`epdnPROM=…`)で PROM が抜け、order の天井の回が警告一行とともにサーバー側の数字なしで終わった
     #    (30 分の測定 — 後で手で問い直した)。今はなければ始めない — 復旧は `ceiling rejudge`。
     [ -n "${PROM:-${PROM_RW:-}}" ] || [ "${CEILING_NO_PROM:-}" = "1" ] \
-        || die "PROM 이 없다 — 서버 쪽 숫자(CPU · 커넥션 대기 · GC)가 천장의 '막힌 곳' 이다. PROM=http://<obs-vm>:9090 을 주거나, k6 쪽만이면 CEILING_NO_PROM=1"
-    [[ "$rates" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]] || die "CEILING_RATES 는 쉼표로 나눈 양의 정수(예 10,20,50)"
+        || die "PROM がない — サーバー側の数字(CPU · コネクション待ち · GC)が天井の '詰まった箇所' だ。PROM=http://<obs-vm>:9090 を渡すか, k6 側だけなら CEILING_NO_PROM=1"
+    [[ "$rates" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]] || die "CEILING_RATES はカンマで区切った正の整数(例 10,20,50)"
     # 本番のサイレンスをかける前に — ここで止まるとかけたサイレンスが残る
     case "$scenario" in browse|mixed) ceiling_es_guard ;; esac
     local prod_url; prod_url="$(cluster_public_url)"
     if is_prod_url "$prod_url" || [ "${PROD_READONLY:-}" = "1" ]; then
         prod_readonly_guard "$scenario" "${rates##*,}"
         local n_steps; n_steps="$(tr ',' '\n' <<< "$rates" | wc -l)"
-        prod_confirm "ceiling $scenario · 계단 $rates"
+        prod_confirm "ceiling $scenario · 段 $rates"
         prod_silence_start $(( n_steps * 5 + 30 ))
     fi
-    [[ "$hold" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$ramp" =~ ^[1-9][0-9]*[sm]$ ]] || die "CEILING_HOLD · CEILING_RAMP 는 30s · 3m 모양"
-    [[ "$CEILING_P99_MS" =~ ^[1-9][0-9]*$ ]] || die "CEILING_P99_MS 는 양의 정수(ms)"
-    [[ "$max5xx" =~ ^0(\.[0-9]+)?$ ]] || die "CEILING_MAX_5XX 는 0 ~ 1 미만의 비율(예 0.001)"
-    [ -z "${CEILING_TARGET_RPS:-}" ] || [[ "$CEILING_TARGET_RPS" =~ ^[1-9][0-9]*$ ]] || die "CEILING_TARGET_RPS 는 양의 정수(요청/초)"
-    [[ "${CEILING_GC_OVERHEAD:-0.10}" =~ ^0\.[0-9]*[1-9][0-9]*$ ]] || die "CEILING_GC_OVERHEAD 는 0 과 1 사이 소수(예 0.10)"
-    command -v python3 >/dev/null 2>&1 || die "python3 가 필요하다"
+    [[ "$hold" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$ramp" =~ ^[1-9][0-9]*[sm]$ ]] || die "CEILING_HOLD · CEILING_RAMP は 30s · 3m の形"
+    [[ "$CEILING_P99_MS" =~ ^[1-9][0-9]*$ ]] || die "CEILING_P99_MS は正の整数(ms)"
+    [[ "$max5xx" =~ ^0(\.[0-9]+)?$ ]] || die "CEILING_MAX_5XX は 0 ~ 1 未満の比率(例 0.001)"
+    [ -z "${CEILING_TARGET_RPS:-}" ] || [[ "$CEILING_TARGET_RPS" =~ ^[1-9][0-9]*$ ]] || die "CEILING_TARGET_RPS は正の整数(リクエスト/秒)"
+    [[ "${CEILING_GC_OVERHEAD:-0.10}" =~ ^0\.[0-9]*[1-9][0-9]*$ ]] || die "CEILING_GC_OVERHEAD は 0 と 1 の間の小数(例 0.10)"
+    command -v python3 >/dev/null 2>&1 || die "python3 が必要"
 
     local stamp dir prev="" r t0 t1 step
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -1400,9 +1400,9 @@ cmd_ceiling() {
     local prom="${PROM:-${PROM_RW:-}}"; prom="${prom%/api/v1/write}"
     { echo "scenario=$scenario rates=$rates hold=$hold ramp=$ramp"
       echo "slo_p99_ms=$CEILING_P99_MS slo_metric=$CEILING_METRIC slo_max_5xx=$max5xx target_rps=${CEILING_TARGET_RPS:-}"
-      echo "git=$(git -C "$HERE/.." rev-parse --short HEAD 2>/dev/null || echo '?') prom=${prom:-없음} prom_env=${PROM_ENV:-demo}"; } > "$dir/ceiling.meta"
-    info "천장 찾기 $scenario — 계단 $rates (계단마다 $ramp 올리고 $hold 유지) · SLO p99 ≤ ${CEILING_P99_MS}ms · 5xx ≤ $max5xx (결과: $dir)"
-    [ -n "$prom" ] || warn "PROM 이 없다 — 서버 쪽 숫자(파드당 요청/초 · CPU · 커넥션 대기 · Kafka 지연) 없이 k6 쪽만 남긴다"
+      echo "git=$(git -C "$HERE/.." rev-parse --short HEAD 2>/dev/null || echo '?') prom=${prom:-なし} prom_env=${PROM_ENV:-demo}"; } > "$dir/ceiling.meta"
+    info "天井探し $scenario — 段 $rates (段ごとに $ramp 上げて $hold 維持) · SLO p99 ≤ ${CEILING_P99_MS}ms · 5xx ≤ $max5xx (結果: $dir)"
+    [ -n "$prom" ] || warn "PROM がない — サーバー側の数字(Pod あたりリクエスト/秒 · CPU · コネクション待ち · Kafka 遅延)なしで k6 側だけを残す"
 
     # k6 Job(ops/tools/k6-job.sh)の時間上限 — 段一つ(上げ + 維持 + 下げ 10 秒) + 余裕 10 分(Pod 起動 · setup · 後処理)、最小 3600。
     # 🐛 2026-11-30 本番 HPA ソーク(CEILING_HOLD=60m): 上限が既定 3600 秒なので維持 60 分 + 上げ · 後処理で Job が切れ(要約なし · exit 1)
@@ -1415,7 +1415,7 @@ cmd_ceiling() {
 
     IFS=',' read -r -a steps <<< "$rates"
     for r in "${steps[@]}"; do
-        if [ -n "$prev" ] && [ "$r" -le "$prev" ]; then die "CEILING_RATES 는 커지는 순서여야 한다($prev → $r)"; fi
+        if [ -n "$prev" ] && [ "$r" -le "$prev" ]; then die "CEILING_RATES は大きくなる順でなければならない($prev → $r)"; fi
         prev="$r"
         t0="$(date -u +%s)"
         set +e
@@ -1426,7 +1426,7 @@ cmd_ceiling() {
         step="$(ls -d "$dir/steps/$r/$scenario"-* 2>/dev/null | tail -1 || true)"
         if [ -z "$step" ] || [ ! -f "$step/summary.json" ]; then
             tail -5 "$dir/steps/$r.log" >&2 || true
-            die "계단 $r 이 요약 없이 끝났다(exit $rc) — $dir/steps/$r.log"
+            die "段 $r が要約なしで終わった(exit $rc) — $dir/steps/$r.log"
         fi
         echo "$r $t0 $t1 $rc $step" >> "$dir/steps.txt"
         # 🔴 負荷が実際に回らなかった段は「通過」ではない — k6 の 0(閾値通過) · 99(閾値超過)だけが測定だ。2026-11-21 本番の最初の測定で
@@ -1434,10 +1434,10 @@ cmd_ceiling() {
         case "$rc" in
             0|99) ;;
             *) tail -5 "$dir/steps/$r.log" >&2 || true
-               die "계단 $r — k6 가 $rc 로 끝났다(부하가 돌지 않았다, 측정 무효) — $dir/steps/$r.log" ;;
+               die "段 $r — k6 が $rc で終わった(負荷が回らなかった, 測定無効) — $dir/steps/$r.log" ;;
         esac
         if [ "$(python3 -I -c 'import json,sys; print(int((json.load(open(sys.argv[1])).get("metrics",{}).get("iterations") or {}).get("count") or 0))' "$step/summary.json" 2>/dev/null || echo 0)" = "0" ]; then
-            die "계단 $r — 반복이 0 이다(부하가 돌지 않았다, 측정 무효) — $dir/steps/$r.log"
+            die "段 $r — 反復が 0 だ(負荷が回らなかった, 測定無効) — $dir/steps/$r.log"
         fi
         if ! ceiling_judge "$dir" "$r" "$step" "$t0" "$t1" "$prom" "$max5xx" "$(duration_seconds "$hold")" \
                 "$(( $(duration_seconds "$ramp") + $(duration_seconds "$hold") + 10 ))"; then
@@ -1546,7 +1546,7 @@ except FileNotFoundError:
 why = []
 p99_bad = p99 is not None and p99 > float(p99max)
 if p99 is None:
-    why.append(f"{metric} 의 p(99) 가 요약에 없다")
+    why.append(f"{metric} の p(99) が要約にない")
 elif p99_bad:
     why.append(f"p99 {p99:.0f}ms > {p99max}ms")
 e5_bad = ratio5 > float(max5xx)
@@ -1558,10 +1558,10 @@ short = iters and dropped / (iters + dropped) > 0.01
 need = int(r) * iter_ms / 1000.0
 vu_cap = bool(short) and vmax > 0 and need >= 0.95 * vmax
 if short and vu_cap:
-    why.append(f"VU 상한에 걸렸다(dropped {dropped:.0f} · 최대 VU {vmax:.0f} 모두 사용 · 반복 평균 {iter_ms / 1000:.1f}s × {r}/초 = 필요 {need:.0f})"
-               " — 부하 VM 이 아니라 반복이 느려졌다: VU 상한(order · mixed 는 USERS)을 올리거나 서버를 본다")
+    why.append(f"VU 上限にかかった(dropped {dropped:.0f} · 最大 VU {vmax:.0f} すべて使用 · 反復の平均 {iter_ms / 1000:.1f}s × {r}/秒 = 必要 {need:.0f})"
+               " — 負荷 VM ではなく反復が遅くなった: VU 上限(order · mixed は USERS)を上げるかサーバーを見る")
 elif short:
-    why.append(f"부하기가 도착률을 못 맞췄다(dropped {dropped:.0f}) — 부하 VM 을 늘린다")
+    why.append(f"負荷機が到着率を満たせなかった(dropped {dropped:.0f}) — 負荷 VM を増やす")
 # サーバーの天井とみなすもの: 5xx は常にサーバー側、p99 は VU 上限のときだけ(負荷器自体が足りないと k6 側の遅延が混ざる)
 server_bad = e5_bad or (p99_bad and (vu_cap or not short))
 # 詰まった箇所の候補 — CPU 0.8 以上 · コネクション待ち > 0 · Kafka 遅延 > 1000 · GC 負担 ≥ CEILING_GC_OVERHEAD(0.10) · GC 後のヒープ ≥ 90%
@@ -1569,29 +1569,29 @@ server_bad = e5_bad or (p99_bad and (vu_cap or not short))
 hints = []
 for route, n in sorted(gw5xx.items()):
     if n >= 1:
-        hints.append(f"게이트웨이 → {route} 5xx {n:.0f}건")
+        hints.append(f"ゲートウェイ → {route} 5xx {n:.0f}件")
 for name, lo in sorted(bhmin.items()):
     hi = bhmax.get(name) or 0
     if hi > 0 and lo <= hi * 0.1:
-        hints.append(f"게이트웨이 격벽 {name} 남은 자리 최소 {lo:.0f}/{hi:.0f}")
+        hints.append(f"ゲートウェイの隔壁 {name} 残りの席 最小 {lo:.0f}/{hi:.0f}")
 for name, v in sorted(srv.items()):
     if v.get("cpu", 0) >= 0.8:
         hints.append(f"{name} CPU {v['cpu']:.0%}")
     if v.get("pending", 0) > 0:
-        hints.append(f"{name} 커넥션 대기 {v['pending']:.0f}")
+        hints.append(f"{name} コネクション待ち {v['pending']:.0f}")
     if v.get("lag", 0) > 1000:
-        hints.append(f"{name} Kafka 지연 {v['lag']:.0f}")
+        hints.append(f"{name} Kafka 遅延 {v['lag']:.0f}")
     if v.get("gc", 0) >= float(gcmax):
-        hints.append(f"{name} GC 부담 {v['gc']:.0%}")
+        hints.append(f"{name} GC 負担 {v['gc']:.0%}")
     if v.get("oldgen", 0) >= 0.9:
-        hints.append(f"{name} GC 뒤 힙 {v['oldgen']:.0%}")
+        hints.append(f"{name} GC 後ヒープ {v['oldgen']:.0%}")
 row = {"rate": int(r), "rps": rps, "p99": p99, "e5": ratio5, "ok": not why, "why": why, "hints": hints, "srv": srv,
        "step": step.rsplit("/", 1)[-1], "short": bool(short), "vu_cap": vu_cap, "server_bad": bool(server_bad),
        "gw5xx": gw5xx, "bulkhead": {k: [bhmin[k], bhmax.get(k)] for k in bhmin}}
 with open(f"{d}/ceiling.jsonl", "a", encoding="utf-8") as f:
     f.write(json.dumps(row, ensure_ascii=False) + "\n")
-print(f">>> 계단 {r}: 요청/초 {rps:.1f} · p99 {('%.0f' % p99) if p99 is not None else '?'}ms · 5xx {ratio5:.3%} → "
-      + ("통과" if not why else "멈춤 — " + " · ".join(why)) + (("  (후보: " + ", ".join(hints) + ")") if hints else ""))
+print(f">>> 段 {r}: リクエスト/秒 {rps:.1f} · p99 {('%.0f' % p99) if p99 is not None else '?'}ms · 5xx {ratio5:.3%} → "
+      + ("通過" if not why else "停止 — " + " · ".join(why)) + (("  (候補: " + ", ".join(hints) + ")") if hints else ""))
 sys.exit(0 if not why else 1)
 PY
 }
@@ -1602,10 +1602,10 @@ PY
 cmd_ceiling_rejudge() {
     local dir="${1%/}"
     [ -n "$dir" ] && [ -f "$dir/steps.txt" ] && [ -f "$dir/ceiling.meta" ] \
-        || die "ceiling rejudge <결과 폴더> — steps.txt · ceiling.meta 가 있는 ceiling 결과 폴더(예 ./load-results/ceiling-order-…)"
+        || die "ceiling rejudge <結果フォルダ> — steps.txt · ceiling.meta がある ceiling の結果フォルダ(例 ./load-results/ceiling-order-…)"
     local prom="${PROM:-${PROM_RW:-}}"; prom="${prom%/api/v1/write}"
-    [ -n "$prom" ] || die "PROM 이 필요하다 — 그 시각의 지표가 남아 있는 Prometheus(PROM=http://<obs-vm>:9090)"
-    command -v python3 >/dev/null 2>&1 || die "python3 가 필요하다"
+    [ -n "$prom" ] || die "PROM が必要 — その時刻の指標が残っている Prometheus(PROM=http://<obs-vm>:9090)"
+    command -v python3 >/dev/null 2>&1 || die "python3 が必要"
     local meta="$dir/ceiling.meta" hold ramp max5xx r t0 t1 rc step st
     hold="$(sed -n 's/.* hold=\([^ ]*\).*/\1/p' "$meta" | head -1)"; ramp="$(sed -n 's/.* ramp=\([^ ]*\).*/\1/p' "$meta" | head -1)"
     CEILING_P99_MS="$(sed -n 's/^slo_p99_ms=\([0-9]*\).*/\1/p' "$meta")"
@@ -1613,17 +1613,17 @@ cmd_ceiling_rejudge() {
     max5xx="$(sed -n 's/.* slo_max_5xx=\([^ ]*\).*/\1/p' "$meta")"
     : "${PROM_ENV:=$(sed -n 's/.* prom_env=\([^ ]*\).*/\1/p' "$meta")}"
     [[ "$hold" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$ramp" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$CEILING_P99_MS" =~ ^[1-9][0-9]*$ ]] && [ -n "$CEILING_METRIC" ] \
-        && [[ "$max5xx" =~ ^0(\.[0-9]+)?$ ]] || die "$meta 를 읽지 못했다(hold · ramp · slo_p99_ms · slo_metric · slo_max_5xx)"
+        && [[ "$max5xx" =~ ^0(\.[0-9]+)?$ ]] || die "$meta を読めなかった(hold · ramp · slo_p99_ms · slo_metric · slo_max_5xx)"
     local f; for f in ceiling.md ceiling.jsonl; do
         [ -f "$dir/$f" ] && [ ! -f "$dir/$f.orig" ] && cp "$dir/$f" "$dir/$f.orig"
     done
     : > "$dir/ceiling.jsonl"
     sed -i -E "s#^(git=[^ ]*) prom=.*#\1 prom=$prom prom_env=${PROM_ENV:-demo} rejudged=$(date -u +%Y%m%dT%H%M%SZ)#" "$meta"
-    info "다시 묻기 — $dir (유지 $hold · Prometheus $prom)"
+    info "問い直し — $dir (維持 $hold · Prometheus $prom)"
     while read -r r t0 t1 rc step; do
         [ -n "$r" ] || continue
         st="$dir/steps/$r/$(basename "$step")"   # steps.txt のパスは当時の作業フォルダー基準 — フォルダーの中で探し直す
-        [ -f "$st/summary.json" ] || die "계단 $r 의 요약이 없다 — $st/summary.json"
+        [ -f "$st/summary.json" ] || die "段 $r の要約がない — $st/summary.json"
         ceiling_judge "$dir" "$r" "$st" "$t0" "$t1" "$prom" "$max5xx" "$(duration_seconds "$hold")" \
             "$(( $(duration_seconds "$ramp") + $(duration_seconds "$hold") + 10 ))" || true
     done < "$dir/steps.txt"
@@ -1640,40 +1640,40 @@ rows = [json.loads(l) for l in open(f"{d}/ceiling.jsonl", encoding="utf-8")] if 
 passed = [x for x in rows if x["ok"]]
 last = rows[-1] if rows else None
 if not rows:
-    head = "계단을 하나도 돌리지 못했다"
+    head = "段を一つも回せなかった"
 elif last["ok"]:
-    head = f"모든 계단 통과 — 천장은 {last['rate']} 보다 위다(CEILING_RATES 를 더 올린다)"
+    head = f"すべての段を通過 — 天井は {last['rate']} より上だ(CEILING_RATES をさらに上げる)"
 elif last.get("short") and not last.get("server_bad") and last.get("vu_cap"):
-    head = f"VU 상한에 먼저 걸렸다 — 계단 {last['rate']} (VU 를 올려 다시 · 서버 천장은 아직 모른다)"
+    head = f"VU 上限に先にかかった — 段 {last['rate']} (VU を上げて再度 · サーバーの天井はまだわからない)"
 elif last.get("short") and not last.get("server_bad"):
-    head = f"부하기가 먼저 모자랐다 — 계단 {last['rate']} (서버 천장은 아직 모른다)"
+    head = f"負荷機が先に足りなくなった — 段 {last['rate']} (サーバーの天井はまだわからない)"
 elif passed:
-    head = f"천장: 계단 {passed[-1]['rate']} 통과 · {last['rate']} 에서 SLO 깨짐 — 요청/초 {passed[-1]['rps']:.1f}"
+    head = f"天井: 段 {passed[-1]['rate']} 通過 · {last['rate']} で SLO 破れ — リクエスト/秒 {passed[-1]['rps']:.1f}"
 else:
-    head = f"첫 계단 {last['rate']} 부터 SLO 깨짐 — 더 낮은 계단부터(CEILING_RATES)"
-out = [f"# 천장 — {meta.get('scenario')} ({d.rsplit('/', 1)[-1]})", "",
-       f"- 커밋 `{meta.get('git')}` · 계단 {meta.get('rates')} · 계단마다 {meta.get('ramp')} 올림 + {meta.get('hold')} 유지",
+    head = f"最初の段 {last['rate']} から SLO 破れ — もっと低い段から(CEILING_RATES)"
+out = [f"# 天井 — {meta.get('scenario')} ({d.rsplit('/', 1)[-1]})", "",
+       f"- コミット `{meta.get('git')}` · 段 {meta.get('rates')} · 段ごとに {meta.get('ramp')} 上げ + {meta.get('hold')} 維持",
        f"- SLO: `{meta.get('slo_metric')}` p99 ≤ {meta.get('slo_p99_ms')}ms · 5xx ≤ {float(meta.get('slo_max_5xx', 0)):.2%} (docs/91 §2)",
        f"- **{head}**"]
 target = meta.get("target_rps")
 if target and rows:
     best = passed[-1]["rps"] if passed else 0
     if last["ok"]:
-        out.append(f"- 처리량 목표 {int(target):,} 요청/초(docs/91 §2-5): 마지막 계단까지 {best:.1f} — " + ("넘는다" if best >= int(target) else "아직 모른다(계단을 더 올린다)"))
+        out.append(f"- 処理量の目標 {int(target):,} リクエスト/秒(docs/91 §2-5): 最後の段まで {best:.1f} — " + ("超える" if best >= int(target) else "まだわからない(段をさらに上げる)"))
     elif last.get("short") and not last.get("server_bad"):
-        out.append(f"- 처리량 목표 {int(target):,} 요청/초(docs/91 §2-5): 부하기가 먼저 모자라 견줄 수 없다")
+        out.append(f"- 処理量の目標 {int(target):,} リクエスト/秒(docs/91 §2-5): 負荷機が先に足りず比べられない")
     else:
-        out.append(f"- 처리량 목표 {int(target):,} 요청/초(docs/91 §2-5): 천장 {best:.1f} — " + ("넘는다" if best >= int(target) else f"못 미친다(목표의 {best / int(target):.0%})"))
+        out.append(f"- 処理量の目標 {int(target):,} リクエスト/秒(docs/91 §2-5): 天井 {best:.1f} — " + ("超える" if best >= int(target) else f"届かない(目標の {best / int(target):.0%})"))
 out += ["",
-       "| 계단(초당 반복) | 요청/초 | p99 ms | 5xx | 판정 | 막힌 곳 후보 |", "|---:|---:|---:|---:|---|---|"]
+       "| 段(毎秒の反復) | リクエスト/秒 | p99 ms | 5xx | 判定 | 詰まった箇所の候補 |", "|---:|---:|---:|---:|---|---|"]
 for x in rows:
     out.append(f"| {x['rate']} | {x['rps']:.1f} | {('%.0f' % x['p99']) if x['p99'] is not None else '?'} | {x['e5']:.3%} | "
-               + ("통과" if x["ok"] else "❌ " + " · ".join(x["why"])) + f" | {', '.join(x['hints']) or '-'} |")
+               + ("通過" if x["ok"] else "❌ " + " · ".join(x["why"])) + f" | {', '.join(x['hints']) or '-'} |")
 svc = sorted({s for x in rows for s in x["srv"]})
 if svc:
-    out += ["", "## 서비스별(계단마다 — 그 계단의 유지 구간 동안 평균 · 최대, setup · 올림 · 내림 제외)", "",
-            "| 계단 | 서비스 | 파드 | 요청/초 | 파드당 요청/초 | CPU(평균) | 커넥션 대기(최대) | Kafka 지연(최대) "
-            "| GC | GC 부담(최대) | GC 정지(최대 ms) | 파드당 할당 MB/s | GC 뒤 힙(최대) |",
+    out += ["", "## サービス別(段ごと — その段の維持区間の平均 · 最大, setup · 上げ · 下げ除く)", "",
+            "| 段 | サービス | Pod | リクエスト/秒 | Pod あたりリクエスト/秒 | CPU(平均) | コネクション待ち(最大) | Kafka 遅延(最大) "
+            "| GC | GC 負担(最大) | GC 停止(最大 ms) | Pod あたり割り当て MB/s | GC 後ヒープ(最大) |",
             "|---:|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|"]
     f = lambda v, fmt: (fmt % v) if v is not None else "-"
     for x in rows:
@@ -1689,7 +1689,7 @@ if svc:
                        f"{f(pct('cpu'), '%.0f%%')} | {f(v.get('pending'), '%.0f')} | {f(v.get('lag'), '%.0f')} | "
                        f"{' · '.join(v.get('gctype') or []) or '-'} | {f(pct('gc'), '%.1f%%')} | "
                        f"{f(v['pause'] * 1000 if v.get('pause') is not None else None, '%.0f')} | {f(alloc, '%.1f')} | {f(pct('oldgen'), '%.0f%%')} |")
-out += ["", "> 실습 클러스터 기준 — 코어를 나눠 쓴 값이라 절대값으로 쓰지 않는다(docs/83). 표는 docs/91 §4 의 천장 표로 옮긴다."]
+out += ["", "> 実習クラスタ基準 — コアを分け合った値なので絶対値として使わない(docs/83)。表は docs/91 §4 の天井表へ移す。"]
 open(f"{d}/ceiling.md", "w", encoding="utf-8").write("\n".join(out) + "\n")
 print("\n".join(out))
 PY
@@ -1702,35 +1702,35 @@ fi
 # 本番にはかけない — トンネル · インターネットの遅延が混ざりコードではなく回線を測り、実際の客のサイトを遅くする。
 host="$(printf '%s' "$GATEWAY" | sed -E 's#^[a-zA-Z]+://##; s#[/:].*$##' | tr 'A-Z' 'a-z')"
 case "$host" in
-    ysyproject.com|*.ysyproject.com) die "운영 주소($host)에는 부하를 걸지 않는다 — 실습 클러스터(GATEWAY=https://shop.lab)에서 잰다(docs/83)" ;;
-    "") die "GATEWAY 에서 호스트를 읽지 못했다: $GATEWAY" ;;
+    ysyproject.com|*.ysyproject.com) die "本番のアドレス($host)には負荷をかけない — 実習クラスタ(GATEWAY=https://shop.lab)で測る(docs/83)" ;;
+    "") die "GATEWAY からホストを読めなかった: $GATEWAY" ;;
 esac
-[[ "$GATEWAY" == https://* ]] || die "GATEWAY 는 https:// 여야 한다(게이트웨이는 TLS 만 받는다)"
+[[ "$GATEWAY" == https://* ]] || die "GATEWAY は https:// でなければならない(ゲートウェイは TLS のみ受ける)"
 
-command -v "$K6" >/dev/null 2>&1 || die "k6 가 없다 — 설치(root 없이, 판 고정):
+command -v "$K6" >/dev/null 2>&1 || die "k6 がない — インストール(root なし, 版固定):
     mkdir -p ~/.local/bin && curl -fsSL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz \\
       | tar xz -C ~/.local/bin --strip-components=1 k6-v0.54.0-linux-amd64/k6 && export PATH=~/.local/bin:\$PATH
-  (또는 K6=<경로>, 패키지는 https://grafana.com/docs/k6/latest/set-up/install-k6/)"
-[ -f "$K6_DIR/$SCENARIO.js" ] || die "$K6_DIR/$SCENARIO.js 가 없다"
-[[ "$USERS" =~ ^[1-9][0-9]*$ ]] || die "USERS 는 1 이상의 정수"
-[[ "$ID_OFFSET" =~ ^[0-9]+$ ]] || die "ID_OFFSET 은 0 이상의 정수"
+  (または K6=<パス>, パッケージは https://grafana.com/docs/k6/latest/set-up/install-k6/)"
+[ -f "$K6_DIR/$SCENARIO.js" ] || die "$K6_DIR/$SCENARIO.js がない"
+[[ "$USERS" =~ ^[1-9][0-9]*$ ]] || die "USERS は 1 以上の整数"
+[[ "$ID_OFFSET" =~ ^[0-9]+$ ]] || die "ID_OFFSET は 0 以上の整数"
 
 # 客の IP の模倣 · 負荷 VM の分割(docs/83 §2.6) — 計算は ops/k6/clients.js と同じ
-[ -z "${ENGINE:-}" ] || [[ "$ENGINE" =~ ^(es|postgres)$ ]] || die "ENGINE 은 es 또는 postgres(회차 기록용 이름표)"
+[ -z "${ENGINE:-}" ] || [[ "$ENGINE" =~ ^(es|postgres)$ ]] || die "ENGINE は es または postgres(回の記録用の名札)"
 CLIENT_IPS="${CLIENT_IPS:-0}"
-[[ "$CLIENT_IPS" =~ ^[0-9]+$ ]] && [ "$CLIENT_IPS" -le 65536 ] || die "CLIENT_IPS 는 0 ~ 65536"
+[[ "$CLIENT_IPS" =~ ^[0-9]+$ ]] && [ "$CLIENT_IPS" -le 65536 ] || die "CLIENT_IPS は 0 ~ 65536"
 # daily はどこでも客の IP の模倣で — IP 一つなら毎秒 20 が流入制限(IP ごとに毎秒 20)と同じで 429 を測る。実習 · 本番が同じ形でないと基準線を比べられない。
-[ "$SCENARIO" != "daily" ] || [ "$CLIENT_IPS" -ge 100 ] || die "daily 는 손님 IP 흉내로(CLIENT_IPS ≥ 100, 보통 2000) — 한 IP 면 유입 제한(초당 20)을 잰다"
-[ "$SCENARIO" != "daily" ] || [ -z "${STAGES:-}" ] || die "daily 는 STAGES 를 받지 않는다 — 도착률은 RATE(기본 20)"
+[ "$SCENARIO" != "daily" ] || [ "$CLIENT_IPS" -ge 100 ] || die "daily は客 IP の模擬で(CLIENT_IPS ≥ 100, 普通 2000) — IP 1 つだと流入制限(毎秒 20)を測る"
+[ "$SCENARIO" != "daily" ] || [ -z "${STAGES:-}" ] || die "daily は STAGES を受けない — 到着率は RATE(既定 20)"
 
 SPLIT_PART=1; SPLIT_OF=1; TOTAL_RATE="${RATE:-}"
 if [ -n "${SPLIT:-}" ]; then
-    [[ "$SPLIT" =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || die "SPLIT 은 i/n (예 1/2)"
+    [[ "$SPLIT" =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || die "SPLIT は i/n (例 1/2)"
     SPLIT_PART="${BASH_REMATCH[1]}"; SPLIT_OF="${BASH_REMATCH[2]}"
-    [ "$SPLIT_PART" -le "$SPLIT_OF" ] && [ "$SPLIT_OF" -le 16 ] || die "SPLIT 은 1 ≤ i ≤ n ≤ 16"
-    [ -z "${STAGES:-}" ] || die "SPLIT 은 STAGES 와 함께 쓰지 않는다 — 전체 RATE 로(VM 마다 RATE/n)"
-    [[ "${RATE:-}" =~ ^[1-9][0-9]*$ ]] || die "SPLIT 에는 전체 RATE(정수)가 필요하다 — VM 마다 RATE/n"
-    [ $(( RATE % SPLIT_OF )) -eq 0 ] || die "SPLIT 의 RATE($RATE)는 n($SPLIT_OF)으로 나누어떨어져야 한다"
+    [ "$SPLIT_PART" -le "$SPLIT_OF" ] && [ "$SPLIT_OF" -le 16 ] || die "SPLIT は 1 ≤ i ≤ n ≤ 16"
+    [ -z "${STAGES:-}" ] || die "SPLIT は STAGES と一緒に使わない — 全体の RATE で(VM ごとに RATE/n)"
+    [[ "${RATE:-}" =~ ^[1-9][0-9]*$ ]] || die "SPLIT には全体の RATE(整数)が必要 — VM ごとに RATE/n"
+    [ $(( RATE % SPLIT_OF )) -eq 0 ] || die "SPLIT の RATE($RATE)は n($SPLIT_OF)で割り切れなければならない"
     RATE=$(( RATE / SPLIT_OF ))
     ID_OFFSET=$(( ID_OFFSET + (SPLIT_PART - 1) * USERS ))   # デモアカウントを VM ごとに別々に(リフレッシュトークンがローテーションする)
 fi
@@ -1738,12 +1738,12 @@ fi
 RUN_PUBLIC_URL="$(cluster_public_url)"
 if is_prod_url "$RUN_PUBLIC_URL" || [ "${PROD_READONLY:-}" = "1" ]; then
     if [ "${CEILING_STEP:-}" != "1" ]; then
-        [ -z "${STAGES:-}" ] || die "운영 읽기는 STAGES 를 받지 않는다 — RATE 로(또는 ceiling 으로)"
-        [ -z "${SPLIT:-}" ] || die "운영 읽기는 SPLIT 과 함께 쓰지 않는다"
+        [ -z "${STAGES:-}" ] || die "本番の読み取りは STAGES を受けない — RATE で(または ceiling で)"
+        [ -z "${SPLIT:-}" ] || die "本番の読み取りは SPLIT と一緒に使わない"
     fi
     prod_readonly_guard "$SCENARIO" "${RATE:-}"
     if [ "${CEILING_STEP:-}" != "1" ]; then
-        prod_confirm "$SCENARIO · 도착률 $RATE"
+        prod_confirm "$SCENARIO · 到着率 $RATE"
         if [ "$SCENARIO" = "daily" ]; then
             prod_silence_start 30 "$SILENCE_DAILY"   # 10 分 + 消費率の窓が落ち着くまで
         else
@@ -1752,17 +1752,17 @@ if is_prod_url "$RUN_PUBLIC_URL" || [ "${PROD_READONLY:-}" = "1" ]; then
     fi
 fi
 CLIENT_IP_OFFSET=$(( (SPLIT_PART - 1) * CLIENT_IPS ))
-[ $(( CLIENT_IP_OFFSET + CLIENT_IPS )) -le 65536 ] || die "CLIENT_IPS × n 이 65536 을 넘는다"
+[ $(( CLIENT_IP_OFFSET + CLIENT_IPS )) -le 65536 ] || die "CLIENT_IPS × n が 65536 を超える"
 if [ -n "${START_AT:-}" ]; then
-    START_EPOCH="$(date -u -d "$START_AT" +%s 2>/dev/null)" || die "START_AT 을 읽지 못했다 — 예 2026-10-20T11:00:00Z"
-    [ "$START_EPOCH" -gt "$(date -u +%s)" ] || die "START_AT($START_AT)이 이미 지났다"
+    START_EPOCH="$(date -u -d "$START_AT" +%s 2>/dev/null)" || die "START_AT を読めなかった — 例 2026-10-20T11:00:00Z"
+    [ "$START_EPOCH" -gt "$(date -u +%s)" ] || die "START_AT($START_AT)がすでに過ぎた"
 fi
 
 # 証明書 — 検証を切らない。デモ CA があればそれを信頼させる(k6 は Go — SSL_CERT_FILE を読む)。
 if [ -f "$CA_FILE" ]; then
     export SSL_CERT_FILE="$CA_FILE"
 else
-    warn "CA_FILE($CA_FILE)이 없다 — 시스템 신뢰 저장소로 검증한다(데모 CA 면 인증서 오류로 멈춘다)"
+    warn "CA_FILE($CA_FILE)がない — システムの信頼ストアで検証する(デモ CA なら証明書エラーで止まる)"
 fi
 
 # smoke はアカウント一つで一回
@@ -1771,11 +1771,11 @@ fi
 # デモのパスワード — ログインするシナリオだけ。長さだけを知らせる。
 if [ "$SCENARIO" = "order" ] || [ "$SCENARIO" = "smoke" ] || [ "$SCENARIO" = "mixed" ] || [ "$SCENARIO" = "contention" ] \
    || [ "$SCENARIO" = "connections" ]; then
-    [ -f "$PASSWORD_FILE" ] || die "$PASSWORD_FILE 이 없다 — 먼저 USERS=$USERS ./ops/48-bulk-users.sh load"
+    [ -f "$PASSWORD_FILE" ] || die "$PASSWORD_FILE がない — 先に USERS=$USERS ./ops/48-bulk-users.sh load"
     DEMO_PASSWORD="$(cat "$PASSWORD_FILE")"
-    [ -n "$DEMO_PASSWORD" ] || die "$PASSWORD_FILE 이 비어 있다"
+    [ -n "$DEMO_PASSWORD" ] || die "$PASSWORD_FILE が空だ"
     export DEMO_PASSWORD
-    info "데모 계정 demo$(printf '%07d' "$ID_OFFSET") ~ demo$(printf '%07d' $((ID_OFFSET + USERS - 1))) · 비밀번호 ${#DEMO_PASSWORD}자"
+    info "デモアカウント demo$(printf '%07d' "$ID_OFFSET") ~ demo$(printf '%07d' $((ID_OFFSET + USERS - 1))) · パスワード ${#DEMO_PASSWORD}文字"
 fi
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -1788,7 +1788,7 @@ mkdir -p "$dir"
 PROM="${PROM:-${PROM_RW:-}}"
 PROM="${PROM%/api/v1/write}"
 PROM_ENV="${PROM_ENV:-demo}"
-[[ "$PROM_ENV" =~ ^[a-z0-9-]+$ ]] || die "PROM_ENV 는 영소문자 · 숫자 · - 만"
+[[ "$PROM_ENV" =~ ^[a-z0-9-]+$ ]] || die "PROM_ENV は英小文字 · 数字 · - のみ"
 prom_match   # PROM_MATCH
 UP="count by (service) (up{$PROM_MATCH} == 1)"
 prom_counts() {   # prom_counts <PromQL> → "サービス=数 …" (応答がないか結果が空なら失敗)
@@ -1805,8 +1805,8 @@ replicas_line() {   # replicas_line <キー> <PromQL> → meta.txt の一行
     if v="$(prom_counts "$2")"; then
         echo "$1=$v"
     else
-        warn "레플리카를 Prometheus($PROM)에서 읽지 못했다 — up{$PROM_MATCH} 가 있는지"
-        echo "replicas_note=Prometheus($PROM)에서 읽지 못했다($1)"
+        warn "レプリカを Prometheus($PROM)から読めなかった — up{$PROM_MATCH} があるか"
+        echo "replicas_note=Prometheus($PROM)から読めなかった($1)"
     fi
 }
 
@@ -1817,7 +1817,7 @@ replicas_line() {   # replicas_line <キー> <PromQL> → meta.txt の一行
     echo "started_utc=$stamp"
     echo "git=$(git -C "$HERE/.." rev-parse --short HEAD 2>/dev/null || echo '?')"
     echo "users=$USERS id_offset=$ID_OFFSET rate=${RATE:-default} stages=${STAGES:-default} duration=${DURATION:-default}"
-    echo "products=${PRODUCTS:-홈 상품만} product_id_offset=${PRODUCT_ID_OFFSET:-1000000} deep_pages=${DEEP_PAGES:-default} name_search=${NAME_SEARCH:-default}"
+    echo "products=${PRODUCTS:-ホームの商品のみ} product_id_offset=${PRODUCT_ID_OFFSET:-1000000} deep_pages=${DEEP_PAGES:-default} name_search=${NAME_SEARCH:-default}"
     echo "spread=${SPREAD:-0} name_pages=${NAME_PAGES:-default} filter_search=${FILTER_SEARCH:-0}"
     echo "browse_mix=${BROWSE_MIX:-}"
     [ "$SCENARIO" != "connections" ] || echo "connections=$USERS ramp=${RAMP:-2m} hold=${HOLD:-5m} probe_rate=${PROBE_RATE:-5} probe_p99_ms=${PROBE_P99_MS:-300}"
@@ -1838,7 +1838,7 @@ replicas_line() {   # replicas_line <キー> <PromQL> → meta.txt の一行
             | tr ' ' '\n' | grep -F '|java_opts=' | cut -d'|' -f1 | tr '\n' ' ' || true)"
         kubectl -n "$APP_NS" get hpa --no-headers 2>/dev/null | awk '{print "hpa", $1, $3, $4, $5, $6}' || true
     else
-        echo "kubectl=없음(클러스터 정보 없이)"
+        echo "kubectl=なし(クラスタ情報なしで)"
     fi
     [ -z "$PROM" ] || replicas_line replicas_start "$UP"
 } > "$dir/meta.txt"
@@ -1852,31 +1852,31 @@ args=(run --summary-export "$dir/summary.json"
 [ "$CLIENT_IPS" -gt 0 ] && args+=(-e CLIENT_IPS="$CLIENT_IPS" -e CLIENT_IP_OFFSET="$CLIENT_IP_OFFSET")
 # ログインだけアカウントごとに別の客 IP — ログイン後のリクエストはユーザーのキーなので測定条件は同じ(clients.js loginPlan)。
 LOGIN_IPS="${LOGIN_IPS:-$USERS}"
-[[ "$LOGIN_IPS" =~ ^[0-9]+$ ]] && [ "$LOGIN_IPS" -le 32768 ] || die "LOGIN_IPS 는 0 ~ 32768"
+[[ "$LOGIN_IPS" =~ ^[0-9]+$ ]] && [ "$LOGIN_IPS" -le 32768 ] || die "LOGIN_IPS は 0 ~ 32768"
 args+=(-e LOGIN_IPS="$LOGIN_IPS")
 [ "$SPLIT_OF" -gt 1 ] && args+=(-e SPLIT="$SPLIT_PART/$SPLIT_OF")
 # connections(接続上限、docs/91 §4-1-3) — 増やす · 保持する長さとプローブ。意味 · 上限は k6 が見る(connections-plan.js)。
 for v in RAMP HOLD WARMUP; do
     if [ -n "${!v:-}" ]; then
-        [[ "${!v}" =~ ^[0-9]+[sm]?$ ]] || die "$v 는 '90s' · '5m' 꼴"
+        [[ "${!v}" =~ ^[0-9]+[sm]?$ ]] || die "$v は '90s' · '5m' の形"
         args+=(-e "$v=${!v}")
     fi
 done
 for v in PROBE_RATE PROBE_P99_MS; do
     if [ -n "${!v:-}" ]; then
-        [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v 는 정수"
+        [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v は整数"
         args+=(-e "$v=${!v}")
     fi
 done
 if [ -n "${BROWSE_MIX:-}" ]; then
     # 名前一つか '種類:比重,…' だけ — 種類 · 比重の意味は k6 が見る(browse-mix.js)。
-    [[ "$BROWSE_MIX" =~ ^[a-z_]+(:[0-9]+(\.[0-9]+)?)?(,[a-z_]+:[0-9]+(\.[0-9]+)?)*$ ]] || die "BROWSE_MIX 는 origin 또는 '종류:비중,…'"
+    [[ "$BROWSE_MIX" =~ ^[a-z_]+(:[0-9]+(\.[0-9]+)?)?(,[a-z_]+:[0-9]+(\.[0-9]+)?)*$ ]] || die "BROWSE_MIX は origin または '種類:比重,…'"
     args+=(-e "BROWSE_MIX=$BROWSE_MIX")
 fi
 for v in PRODUCTS PRODUCT_ID_OFFSET DEEP_PAGES NAME_SEARCH SPREAD NAME_PAGES FILTER_SEARCH REVIEW_RATE \
          CONTENTION_PRODUCT STOCK ROUNDS HOLD_SECONDS ROUND_GAP_SECONDS; do
     if [ -n "${!v:-}" ]; then
-        [[ "${!v}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "$v 는 숫자"
+        [[ "${!v}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "$v は数字"
         args+=(-e "$v=${!v}")
     fi
 done
@@ -1889,9 +1889,9 @@ fi
 if [ "$SCENARIO" = "daily" ]; then args+=(--quiet); fi
 args+=("$K6_DIR/$SCENARIO.js")
 
-info "시나리오 $SCENARIO → $GATEWAY  (결과: $dir)"
+info "シナリオ $SCENARIO → $GATEWAY  (結果: $dir)"
 if [ -n "${START_EPOCH:-}" ]; then
-    info "START_AT $START_AT 까지 기다린다($(( START_EPOCH - $(date -u +%s) ))초) — 다른 부하 VM 과 함께 시작"
+    info "START_AT $START_AT まで待つ($(( START_EPOCH - $(date -u +%s) ))秒) — 他の負荷 VM と一緒に開始"
     sleep $(( START_EPOCH - $(date -u +%s) ))
 fi
 # 終了コードは tee ではなく k6 のもの — 閾値(thresholds)を超えると 99
@@ -1908,8 +1908,8 @@ if [ -n "$PROM" ]; then
 fi
 echo "exit=$rc" >> "$dir/meta.txt"
 case "$rc" in
-    0)  info "임계값 통과 — $dir" ;;
-    99) warn "임계값을 넘었다(오류율 · p95) — 그 단계의 서버 지표를 본다(docs/83 §4). 결과: $dir" ;;
-    *)  warn "k6 가 $rc 로 끝났다 — $dir/summary.txt" ;;
+    0)  info "閾値通過 — $dir" ;;
+    99) warn "閾値を超えた(エラー率 · p95) — その段階のサーバー指標を見る(docs/83 §4)。結果: $dir" ;;
+    *)  warn "k6 が $rc で終わった — $dir/summary.txt" ;;
 esac
 exit "$rc"

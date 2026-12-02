@@ -139,7 +139,7 @@ class DeployLatestTagScriptTest {
         Run r = sh(dir, Map.of("GITHUB_TOKEN", TOKEN), functions() + "ROOT='" + dir + "'; resolve_latest; echo \" rc=$?\"");
 
         assertThat(r.code()).isEqualTo(1);
-        assertThat(r.out()).contains("성공한 build.yml push 실행이 없다");
+        assertThat(r.out()).contains("成功した build.yml push 実行がない");
     }
 
     /** 운영 주소를 돌려주는(또는 아닌) 가짜 kubectl. [JA] 本番アドレスを返す(または返さない)偽の kubectl。 */
@@ -170,7 +170,7 @@ class DeployLatestTagScriptTest {
 
         fakeKubectl("https://www.ysyproject.com");
         Run prod = sh(dir, Map.of(), functions() + "ROOT='" + dir + "'; tag_deploy " + v + "; echo \" rc=$?\"");
-        assertThat(prod.out()).as(prod.out()).contains("배포 태그 prod/").contains(" rc=0");
+        assertThat(prod.out()).as(prod.out()).contains("デプロイタグ prod/").contains(" rc=0");
         assertThat(remoteTags(bare)).singleElement().asString().matches("prod/\\d{8}-\\d{4}-" + v);
         assertThat(sh(bare, Map.of(), "git rev-list -n1 " + remoteTags(bare).get(0)).out().strip()).isEqualTo(head);
     }
@@ -194,14 +194,14 @@ class DeployLatestTagScriptTest {
         assertThat(remoteTags(bare)).hasSize(1);
 
         Run missing = sh(dir, Map.of("DEPLOY_TAG", "1"), functions() + "ROOT='" + dir + "'; tag_deploy ffffffffffff; echo \" rc=$?\"");
-        assertThat(missing.out()).contains("건너뛴다").contains(" rc=0");
+        assertThat(missing.out()).contains("飛ばす").contains(" rc=0");
     }
 
     /** ROOT/ops/63 자리에 부른 방식을 적는 가짜. [JA] ROOT/ops/63 の位置に呼ばれ方を記録する偽物。 */
     private Path stub63(Path dir) throws Exception {
         Path log = tmp.resolve("ops63.log");
         exe(dir.resolve("ops/63-predeploy-backups.sh"), "#!/usr/bin/env bash\necho \"APPLY=${APPLY:-} $*\" >> '" + log + "'\n"
-                + "echo '배포 전 백업 정리: 지움 1 · 남김 2'\n");
+                + "echo 'デプロイ前バックアップ整理: 削除 1 · 保持 2'\n");
         return log;
     }
 
@@ -222,7 +222,7 @@ class DeployLatestTagScriptTest {
         assertThat(log).as("PREDEPLOY_PRUNE=0").doesNotExist();
 
         Run prod = sh(dir, Map.of(), functions() + "ROOT='" + dir + "'; prune_predeploy_backups; echo \" rc=$?\"");
-        assertThat(prod.out()).as(prod.out()).contains("지움 1 · 남김 2").contains(" rc=0");
+        assertThat(prod.out()).as(prod.out()).contains("削除 1 · 保持 2").contains(" rc=0");
         assertThat(Files.readString(log)).isEqualTo("APPLY=1 prune\n");
     }
 }

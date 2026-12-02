@@ -82,7 +82,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-need() { command -v "$1" >/dev/null || die "$1 이 필요합니다"; }
+need() { command -v "$1" >/dev/null || die "$1 が必要です"; }
 
 psql_in() {
     kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -- psql -U "$PG_USER" -d "$PG_DB" -v ON_ERROR_STOP=1 "$@"
@@ -97,15 +97,15 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 # DB を一時的に開く。終われば trap が閉じる。
 open_db() {
     need kubectl
-    port_open "$LOCAL_PORT" && die "127.0.0.1:$LOCAL_PORT 를 이미 누가 쓰고 있다 — LOCAL_PORT 를 바꿔 다시"
+    port_open "$LOCAL_PORT" && die "127.0.0.1:$LOCAL_PORT はすでに誰かが使っている — LOCAL_PORT を変えて再度"
     kubectl -n "$PG_NS" port-forward "svc/$PG_SVC" "$LOCAL_PORT:5432" >/dev/null 2>&1 &
     PF_PID=$!
     for _ in $(seq 1 30); do
         port_open "$LOCAL_PORT" && return 0
-        kill -0 "$PF_PID" 2>/dev/null || die "port-forward 가 바로 끝났다 — kubectl -n $PG_NS get svc $PG_SVC 확인"
+        kill -0 "$PF_PID" 2>/dev/null || die "port-forward がすぐに終わった — kubectl -n $PG_NS get svc $PG_SVC を確認"
         sleep 0.5
     done
-    die "port-forward 가 15초 안에 열리지 않았다"
+    die "port-forward が 15秒以内に開かなかった"
 }
 
 dsn() { echo "host=127.0.0.1 port=$LOCAL_PORT dbname=$PG_DB user=$PG_USER sslmode=require"; }
@@ -117,16 +117,16 @@ db_password() {
 
 run_gen_db() {
     local pw
-    pw="$(db_password)" || die "Secret $APP_NS/$SECRET 의 $SECRET_KEY 를 읽지 못했다"
-    [ -n "$pw" ] || die "Secret $APP_NS/$SECRET 의 $SECRET_KEY 가 비어 있다"
+    pw="$(db_password)" || die "Secret $APP_NS/$SECRET の $SECRET_KEY を読めなかった"
+    [ -n "$pw" ] || die "Secret $APP_NS/$SECRET の $SECRET_KEY が空だ"
     PGPASSWORD="$pw" gen --copy "$(dsn)" "$@"
 }
 
 check_python() {
     need python3
-    [ -f "$GEN" ] || die "$GEN 이 없다"
+    [ -f "$GEN" ] || die "$GEN がない"
     python3 -c 'import psycopg2' 2>/dev/null \
-        || die "psycopg2 가 없다 — Ubuntu 는 sudo apt-get install -y python3-psycopg2 (pip --user 는 24.04 에서 externally-managed 로 막힌다), 그 밖은 pip install --user psycopg2-binary"
+        || die "psycopg2 がない — Ubuntu は sudo apt-get install -y python3-psycopg2 (pip --user は 24.04 では externally-managed で止められる), それ以外は pip install --user psycopg2-binary"
 }
 
 check_window() {
@@ -134,8 +134,8 @@ check_window() {
     h=$(date -u +%H)
     # バックアップ CronJob: 03:00 · 04:00 毎日、05:00 月曜(k8s/85)。投入と重なると両方遅くなり、ダンプが半分埋まったテーブルを取り込む。
     if [ "$h" -ge 2 ] && [ "$h" -lt 6 ]; then
-        [ "${FORCE:-0}" = "1" ] && { warn "백업 시간대(02~06 UTC)지만 FORCE=1 — 진행"; return; }
-        die "지금은 백업 시간대 근처다(02~06 UTC, 한국 11~15시). 그 뒤에 다시, 또는 FORCE=1"
+        [ "${FORCE:-0}" = "1" ] && { warn "バックアップ時間帯(02~06 UTC)だが FORCE=1 — 進める"; return; }
+        die "今はバックアップ時間帯の近くだ(02~06 UTC, 韓国 11~15時)。その後に再度, または FORCE=1"
     fi
 }
 
@@ -145,17 +145,17 @@ check_disk() {
     # テーブル + インデックス × 1.5(投入中の WAL · チェックポイントの余裕)
     need_kb=$(( PRODUCTS * BYTES_PER_PRODUCT * 3 / 2 / 1024 ))
     free_kb=$(df -Pk "$dir" | awk 'NR==2 {print $4}')
-    echo "  디스크($dir): 남은 $(( free_kb / 1024 / 1024 )) GiB · 필요 약 $(( need_kb / 1024 / 1024 + 1 )) GiB"
+    echo "  ディスク($dir): 残り $(( free_kb / 1024 / 1024 )) GiB · 必要 約 $(( need_kb / 1024 / 1024 + 1 )) GiB"
     if [ "$free_kb" -lt "$need_kb" ]; then
-        [ "${FORCE:-0}" = "1" ] && { warn "디스크가 모자랄 수 있지만 FORCE=1 — 진행"; return; }
-        die "디스크가 모자란다 — PRODUCTS 를 줄이거나 공간을 비운 뒤 다시"
+        [ "${FORCE:-0}" = "1" ] && { warn "ディスクが足りないかもしれないが FORCE=1 — 進める"; return; }
+        die "ディスクが足りない — PRODUCTS を減らすか空きを作ってから再度"
     fi
     # 使い切った後も 10% は残そう — 満杯のノードは kubelet が Pod を追い出す(ディスク圧迫による退避)
     local total_kb
     total_kb=$(df -Pk "$dir" | awk 'NR==2 {print $2}')
     if [ $(( free_kb - need_kb )) -lt $(( total_kb / 10 )) ]; then
-        [ "${FORCE:-0}" = "1" ] || die "적재 뒤 디스크 여유가 10% 아래로 떨어진다 — 노드가 파드를 축출할 수 있다. FORCE=1 로 무시"
-        warn "적재 뒤 디스크 여유가 10% 아래 — FORCE=1"
+        [ "${FORCE:-0}" = "1" ] || die "投入後のディスクの空きが 10% を下回る — ノードが Pod を退去させうる。FORCE=1 で無視"
+        warn "投入後のディスクの空きが 10% 未満 — FORCE=1"
     fi
 }
 
@@ -164,9 +164,9 @@ flush_cache() {
     if [ "${KEEP_FACETS:-0}" = "1" ]; then
         caches=""
         for c in $CACHES; do case " $FACET_CACHES " in *" $c "*) ;; *) caches="$caches${caches:+ }$c" ;; esac; done
-        info "필터 메뉴 캐시는 남긴다(KEEP_FACETS=1 — $FACET_CACHES)"
+        info "フィルターメニューのキャッシュは残す(KEEP_FACETS=1 — $FACET_CACHES)"
     fi
-    info "카탈로그 캐시 비우기 ($caches)"
+    info "カタログキャッシュのクリア ($caches)"
     # パスワードは Pod 内の環境変数(REDIS_PASSWORD)をそのまま使う — 外に取り出さない。
     # 🐛 2026-11-24 実習: 検索結果のキーには空白がある("search_cache::SimpleKey [SearchParamsRequest(search=…, …)]")。
     #    以前は `xargs -n 500 redis-cli del` が空白でキーを切って消せず、「消したキャッシュキー」は見つけた数だった — 天井の回の間に
@@ -183,23 +183,23 @@ flush_cache() {
             left=$((left + $(redis-cli --scan --pattern "$c::*" | wc -l)))
         done
         rm -f /tmp/keys.$$
-        echo "  지운 캐시 키: $deleted · 남은 키: $left"
-        [ "$left" -eq 0 ] || { echo "  남은 캐시 키가 있다 — 그 사이 요청이 다시 채웠거나 지우지 못했다" >&2; exit 3; }'
+        echo "  消したキャッシュキー: $deleted · 残ったキー: $left"
+        [ "$left" -eq 0 ] || { echo "  残ったキャッシュキーがある — その間にリクエストが再び埋めたか消せなかった" >&2; exit 3; }'
 }
 
 status() {
     local lo=$(( ID_OFFSET + 1 )) hi=$(( ID_OFFSET + PRODUCTS ))
-    info "생성 범위 id $lo ~ $hi ($PG_DB)"
+    info "生成範囲 id $lo ~ $hi ($PG_DB)"
     psql_in -v lo="$lo" -v hi="$hi" <<'SQL'
-SELECT count(*) AS "들어간 상품", min(product_id) AS "처음 id", max(product_id) AS "마지막 id"
+SELECT count(*) AS "入った商品", min(product_id) AS "最初の id", max(product_id) AS "最後の id"
   FROM product.product WHERE product_id BETWEEN :lo AND :hi;
-SELECT c.relname AS "표",
-       to_char(c.reltuples::bigint, 'FM999,999,999') AS "행(추정)",
-       pg_size_pretty(pg_total_relation_size(c.oid)) AS "표 + 인덱스"
+SELECT c.relname AS "表",
+       to_char(c.reltuples::bigint, 'FM999,999,999') AS "行(推定)",
+       pg_size_pretty(pg_total_relation_size(c.oid)) AS "表 + インデックス"
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname = 'product' AND c.relname IN ('product', 'product_sku', 'product_size', 'product_subcategory')
  ORDER BY pg_total_relation_size(c.oid) DESC;
-SELECT pg_size_pretty(pg_database_size(current_database())) AS "productdb 전체";
+SELECT pg_size_pretty(pg_database_size(current_database())) AS "productdb 全体";
 SQL
 }
 
@@ -209,17 +209,17 @@ cmd_estimate() {
 }
 
 cmd_load() {
-    info "점검 — 상품 $PRODUCTS 개, 분류 $TAXONOMY"
+    info "点検 — 商品 $PRODUCTS 件, 分類 $TAXONOMY"
     check_python
     need kubectl
     check_window
     check_disk
     open_db
-    info "적재 — 끊기면 같은 명령을 다시 실행하면 이어서 넣는다"
+    info "投入 — 途切れたら同じコマンドを再実行すれば続きから入れる"
     local extra=()
     [ -n "$PLACEHOLDER_IMAGE" ] && extra+=(--placeholder-image "$PLACEHOLDER_IMAGE")
     if [ -n "${SKEW:-}" ] && [ "$SKEW" != "0" ]; then
-        [[ "$SKEW" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] || die "SKEW 는 0 ~ 1 의 수"
+        [[ "$SKEW" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] || die "SKEW は 0 ~ 1 の数"
         extra+=(--skew "$SKEW")
         [ -n "${SKEW_CATEGORY:-}" ] && extra+=(--skew-category "$SKEW_CATEGORY")
     fi
@@ -228,8 +228,8 @@ cmd_load() {
     flush_cache
     status
     echo
-    echo "  다음: 부하 측정  ./ops/14-load-test.sh"
-    echo "        끝나면    PRODUCTS=$PRODUCTS ./ops/44-bulk-catalog.sh purge"
+    echo "  次: 負荷測定  ./ops/14-load-test.sh"
+    echo "        終わったら    PRODUCTS=$PRODUCTS ./ops/44-bulk-catalog.sh purge"
 }
 
 cmd_purge() {
@@ -237,14 +237,14 @@ cmd_purge() {
     check_python
     need kubectl
     if [ "${YES:-0}" != "1" ]; then
-        echo "상품 id $lo ~ $hi 와 그 SKU · 사이즈 · 분류 연결을 지운다(원래 상품은 남는다)."
+        echo "商品 id $lo ~ $hi とその SKU · サイズ · 分類の紐付けを消す(元の商品は残る)。"
         local answer=""
-        read -r -p "계속하려면 yes 를 입력: " answer || true
-        [ "$answer" = "yes" ] || die "취소했다"
+        read -r -p "続けるには yes を入力: " answer || true
+        [ "$answer" = "yes" ] || die "取り消した"
     fi
     open_db
     run_gen_db --purge --yes
-    info "VACUUM ANALYZE — 지운 공간을 재사용할 수 있게(디스크로 돌려받으려면 VACUUM FULL — 표를 잠근다)"
+    info "VACUUM ANALYZE — 消した領域を再利用できるように(ディスクに返してもらうには VACUUM FULL — 表をロックする)"
     psql_in -c "VACUUM ANALYZE product.product, product.product_sku, product.product_size, product.product_subcategory"
     flush_cache
     status

@@ -132,7 +132,7 @@ class OciLaunchRetryScriptTest {
         assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();
         assertThat(p.exitValue()).as(out).isZero();
         assertThat(out).contains("ocid1.bootvolume.orphan").doesNotContain("ocid1.bootvolume.used")
-                .doesNotContain("ocid1.bootvolume.gone").contains("합계 150GB").contains("떨어진 것 1개 50GB");
+                .doesNotContain("ocid1.bootvolume.gone").contains("合計 150GB").contains("切り離されたもの 1 個 50GB");
         assertThat(Files.readString(bin.resolve("oci"))).doesNotContain("delete");
     }
 

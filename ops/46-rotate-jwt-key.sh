@@ -34,7 +34,7 @@ ABSOLUTE_SEC="${ABSOLUTE_SEC:-2592000}"
 
 die()  { echo "ERROR: $1" >&2; exit 1; }
 step() { echo; echo "▶ $*"; }
-need() { command -v "$1" >/dev/null || die "$1 이 필요합니다"; }
+need() { command -v "$1" >/dev/null || die "$1 が必要です"; }
 
 DRY=0; FORCE=0; ARGS=()
 for a in "$@"; do
@@ -65,8 +65,8 @@ patch_secret() {   # patch_secret KEY VALUE — 値は stdin でだけ
 }
 
 sync_file() {      # sync_file KEY VALUE — ローカルの 20-secret.yaml も同じ値に(なければ飛ばす)
-    [ -f "$SECRET_FILE" ] || { echo "  · $SECRET_FILE 이 없다 — 클러스터만 바꿨다"; return 0; }
-    command -v python3 >/dev/null || { echo "  ⚠️ python3 가 없어 $SECRET_FILE 은 손으로 맞춰야 한다($1)"; return 0; }
+    [ -f "$SECRET_FILE" ] || { echo "  · $SECRET_FILE がない — クラスタだけ変えた"; return 0; }
+    command -v python3 >/dev/null || { echo "  ⚠️ python3 がないので $SECRET_FILE は手で合わせる必要がある($1)"; return 0; }
     K="$1" V="$2" F="$SECRET_FILE" python3 - <<'EOF'
 import os, re
 k, v, f = os.environ["K"], os.environ["V"], os.environ["F"]
@@ -78,19 +78,19 @@ if pat.search(s):
 elif re.search(r'^stringData:\s*$', s, re.M):
     s = re.sub(r'^(stringData:\s*\n)', lambda m: m.group(1) + line + "\n", s, count=1, flags=re.M)
 else:
-    raise SystemExit(f"{f} 에 stringData: 가 없다 — {k} 를 손으로 넣어야 한다")
+    raise SystemExit(f"{f} に stringData: がない — {k} を手で入れる必要がある")
 open(f, "w", encoding="utf-8").write(s)
 EOF
-    echo "  · $SECRET_FILE 의 $1 도 맞췄다(값은 출력하지 않음)"
+    echo "  · $SECRET_FILE の $1 も合わせた(値は出力しない)"
 }
 
 restart_all() {
     for d in $DEPLOYS; do
-        kubectl -n "$NS" rollout restart "deploy/$d" >/dev/null || die "deploy/$d 가 없다"
+        kubectl -n "$NS" rollout restart "deploy/$d" >/dev/null || die "deploy/$d がない"
     done
     for d in $DEPLOYS; do
         kubectl -n "$NS" rollout status "deploy/$d" --timeout=300s >/dev/null 2>&1 \
-            || die "$d 롤아웃이 끝나지 않았다 — 키 설정이 틀리면 기동이 멈춘다(로그의 [jwt] · JwtKeyRing 문구). 다음 단계로 가지 말 것"
+            || die "$d のロールアウトが終わらなかった — 鍵の設定が間違っていると起動が止まる(ログの [jwt] · JwtKeyRing の文言)。次の段階に進まないこと"
         echo "  ✅ $d"
     done
 }
@@ -118,79 +118,79 @@ LEGACY_OK="$(secret_value JWT_ACCEPT_LEGACY)"; LEGACY_OK="${LEGACY_OK:-true}"
 
 case "$CMD" in
 status)
-    echo "서명 키(active): $ACTIVE"
-    echo "아는 키: legacy$( [ "$LEGACY_OK" = false ] && echo '(은퇴)') $(kids_of "$KEYS" | tr '\n' ' ')"
+    echo "署名鍵(active): $ACTIVE"
+    echo "既知の鍵: legacy$( [ "$LEGACY_OK" = false ] && echo '(引退)') $(kids_of "$KEYS" | tr '\n' ' ')"
     at="$(kubectl -n "$NS" get secret "$SECRET" -o "jsonpath={.metadata.annotations.ecommerce\.io/jwt-activated-at}" 2>/dev/null || true)"
     if [ -n "$at" ]; then
         left=$(( at + ABSOLUTE_SEC - $(date +%s) ))
-        [ "$left" -gt 0 ] && echo "마지막 전환: $(date -d "@$at" '+%F %T') — 옛 키 은퇴까지 $(( (left + 86399) / 86400 ))일" \
-                          || echo "마지막 전환: $(date -d "@$at" '+%F %T') — 옛 키를 은퇴시켜도 된다"
+        [ "$left" -gt 0 ] && echo "最後の切り替え: $(date -d "@$at" '+%F %T') — 旧鍵の引退まで $(( (left + 86399) / 86400 )) 日" \
+                          || echo "最後の切り替え: $(date -d "@$at" '+%F %T') — 旧鍵を引退させてよい"
     fi
     if stale=$(all_pods_newer_than "$(secret_changed_at)"); then
-        echo "세 서비스 모두 지금 Secret 으로 떠 있다 ✅"
+        echo "三つのサービスすべてが今の Secret で起動している ✅"
     else
-        echo "⚠️ 지금 Secret 을 아직 읽지 않은 서비스: $stale — 재시작이 필요하다"
+        echo "⚠️ 今の Secret をまだ読んでいないサービス: $stale — 再起動が必要だ"
     fi
     ;;
 
 add)
     need openssl
     KID="${ARG:-k$(date +%Y%m%d)}"
-    [[ "$KID" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || die "kid 는 영문 · 숫자 · . _ - 1~32자"
-    [ "$KID" != legacy ] || die "legacy 는 JWT_SECRET_KEY 의 이름이다"
-    kids_of "$KEYS" | grep -qx "$KID" && die "$KID 는 이미 링에 있다"
+    [[ "$KID" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || die "kid は英字 · 数字 · . _ - 1~32 文字"
+    [ "$KID" != legacy ] || die "legacy は JWT_SECRET_KEY の名前だ"
+    kids_of "$KEYS" | grep -qx "$KID" && die "$KID はすでにリングにある"
     if [ "$DRY" = 1 ]; then
-        echo "① $KID 를 JWT_SIGNING_KEYS 에 더하고(비밀은 새로 만든다) $DEPLOYS 재시작 — 서명 키는 그대로($ACTIVE)"; exit 0
+        echo "① $KID を JWT_SIGNING_KEYS に加え(秘密は新しく作る) $DEPLOYS を再起動 — 署名鍵はそのまま($ACTIVE)"; exit 0
     fi
-    step "① 새 키 $KID 를 링에 더한다 — 서명은 아직 $ACTIVE"
+    step "① 新しい鍵 $KID をリングに加える — 署名はまだ $ACTIVE"
     NEW="$(openssl rand -hex 32)"
-    [ "${#NEW}" -eq 64 ] || die "키 생성 실패"
+    [ "${#NEW}" -eq 64 ] || die "鍵の生成失敗"
     NEXT="${KEYS:+$KEYS,}$KID=$NEW"
     patch_secret JWT_SIGNING_KEYS "$NEXT"
     sync_file JWT_SIGNING_KEYS "$NEXT"
     unset NEW NEXT
-    step "세 서비스 재시작 — 모두가 $KID 를 알게 한다"
+    step "三つのサービスを再起動 — 全員に $KID を知らせる"
     restart_all
     echo
-    echo "✅ 다음: ./ops/46-rotate-jwt-key.sh activate $KID"
+    echo "✅ 次: ./ops/46-rotate-jwt-key.sh activate $KID"
     ;;
 
 activate)
     KID="$ARG"; [ -n "$KID" ] || die "activate <kid>"
-    [ "$KID" = legacy ] || kids_of "$KEYS" | grep -qx "$KID" || die "$KID 가 링에 없다 — 먼저 add"
-    [ "$KID" != "$ACTIVE" ] || die "이미 $KID 로 서명하고 있다"
+    [ "$KID" = legacy ] || kids_of "$KEYS" | grep -qx "$KID" || die "$KID がリングにない — 先に add"
+    [ "$KID" != "$ACTIVE" ] || die "すでに $KID で署名している"
     if ! stale=$(all_pods_newer_than "$(secret_changed_at)"); then
-        die "아직 지금 Secret 을 읽지 않은 서비스가 있다: $stale — 그 상태에서 전환하면 그 서비스가 새 토큰을 거절한다. 재시작이 끝난 뒤 다시"
+        die "まだ今の Secret を読んでいないサービスがある: $stale — その状態で切り替えるとそのサービスが新しいトークンを拒否する。再起動が終わってからもう一度"
     fi
-    if [ "$DRY" = 1 ]; then echo "② 서명 키 $ACTIVE → $KID, $DEPLOYS 재시작"; exit 0; fi
-    step "② 서명 키 $ACTIVE → $KID"
+    if [ "$DRY" = 1 ]; then echo "② 署名鍵 $ACTIVE → $KID、$DEPLOYS を再起動"; exit 0; fi
+    step "② 署名鍵 $ACTIVE → $KID"
     patch_secret JWT_ACTIVE_KID "$KID"
     sync_file JWT_ACTIVE_KID "$KID"
     kubectl -n "$NS" annotate secret "$SECRET" --overwrite "$ACTIVATED_ANN=$(date +%s)" >/dev/null
     restart_all
     echo
-    echo "✅ 이제 새 토큰은 $KID 로 서명된다. 옛 키($ACTIVE)는 $(( ABSOLUTE_SEC / 86400 ))일 뒤: ./ops/46-rotate-jwt-key.sh retire $ACTIVE"
+    echo "✅ これから新しいトークンは $KID で署名される。旧鍵($ACTIVE)は $(( ABSOLUTE_SEC / 86400 )) 日後: ./ops/46-rotate-jwt-key.sh retire $ACTIVE"
     ;;
 
 retire)
     KID="$ARG"; [ -n "$KID" ] || die "retire <kid|legacy>"
-    [ "$KID" != "$ACTIVE" ] || die "$KID 로 지금 서명하고 있다 — 먼저 다른 키로 activate"
+    [ "$KID" != "$ACTIVE" ] || die "$KID で今署名している — 先に別の鍵で activate"
     at="$(kubectl -n "$NS" get secret "$SECRET" -o "jsonpath={.metadata.annotations.ecommerce\.io/jwt-activated-at}" 2>/dev/null || true)"
     if [ "$FORCE" != 1 ]; then
-        [ -n "$at" ] || die "전환 기록이 없다 — 이 키로 서명된 토큰이 아직 살아 있을 수 있다. 정말이면 --force(그 키의 토큰은 즉시 무효 = 그 사용자들 로그아웃)"
+        [ -n "$at" ] || die "切り替えの記録がない — この鍵で署名されたトークンがまだ生きているかもしれない。本当なら --force(その鍵のトークンは即無効 = そのユーザーたちはログアウト)"
         left=$(( at + ABSOLUTE_SEC - $(date +%s) ))
-        [ "$left" -le 0 ] || die "전환 뒤 $(( (left + 86399) / 86400 ))일이 더 지나야 한다 — 그 전에 빼면 그 키로 로그인한 사용자가 로그아웃된다. 키가 샜다면 --force"
+        [ "$left" -le 0 ] || die "切り替え後 $(( (left + 86399) / 86400 )) 日さらに経つ必要がある — その前に外すとその鍵でログインしたユーザーがログアウトされる。鍵が漏れたなら --force"
     fi
     if [ "$KID" = legacy ]; then
-        [ "$LEGACY_OK" != false ] || die "legacy 는 이미 은퇴했다"
-        if [ "$DRY" = 1 ]; then echo "③ JWT_ACCEPT_LEGACY=false, $DEPLOYS 재시작"; exit 0; fi
-        step "③ legacy(JWT_SECRET_KEY) 은퇴 — 그 키로 서명된 토큰을 거절한다(값은 지우지 않는다)"
+        [ "$LEGACY_OK" != false ] || die "legacy はすでに引退した"
+        if [ "$DRY" = 1 ]; then echo "③ JWT_ACCEPT_LEGACY=false、$DEPLOYS を再起動"; exit 0; fi
+        step "③ legacy(JWT_SECRET_KEY) 引退 — その鍵で署名されたトークンを拒否する(値は消さない)"
         patch_secret JWT_ACCEPT_LEGACY false
         sync_file JWT_ACCEPT_LEGACY false
     else
-        kids_of "$KEYS" | grep -qx "$KID" || die "$KID 가 링에 없다"
-        if [ "$DRY" = 1 ]; then echo "③ JWT_SIGNING_KEYS 에서 $KID 를 빼고 $DEPLOYS 재시작"; exit 0; fi
-        step "③ $KID 를 링에서 뺀다"
+        kids_of "$KEYS" | grep -qx "$KID" || die "$KID がリングにない"
+        if [ "$DRY" = 1 ]; then echo "③ JWT_SIGNING_KEYS から $KID を外して $DEPLOYS を再起動"; exit 0; fi
+        step "③ $KID をリングから外す"
         NEXT="$(printf '%s' "$KEYS" | tr ',' '\n' | grep -v "^[[:space:]]*$KID=" | paste -sd, -)"
         patch_secret JWT_SIGNING_KEYS "$NEXT"
         sync_file JWT_SIGNING_KEYS "$NEXT"
@@ -198,7 +198,7 @@ retire)
     fi
     restart_all
     echo
-    echo "✅ $KID 은퇴. 상태: ./ops/46-rotate-jwt-key.sh status"
+    echo "✅ $KID 引退。状態: ./ops/46-rotate-jwt-key.sh status"
     ;;
 
 *)

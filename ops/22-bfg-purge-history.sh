@@ -80,7 +80,7 @@ head_integrity_check() {
         a=$(git -C "$original"  show "HEAD:$f" 2>/dev/null | git hash-object --stdin 2>/dev/null || echo x)
         b=$(git -C "$rewritten" show "HEAD:$f" 2>/dev/null | git hash-object --stdin 2>/dev/null || echo y)
         if [ "$a" != "$b" ]; then
-            [ "$changed" = "0" ] && printf '\n  \033[0;31m🔴 현재 HEAD 의 파일이 바뀌었습니다 — 규칙이 과합니다\033[0m\n'
+            [ "$changed" = "0" ] && printf '\n  \033[0;31m🔴 現在の HEAD のファイルが変わりました — ルールが強すぎます\033[0m\n'
             printf '       %s\n' "$f"
             changed=$((changed + 1))
         fi
@@ -99,14 +99,14 @@ while [ $# -gt 0 ]; do
         --files)   DELETE_FILES="$2"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         -h|--help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) die "알 수 없는 옵션: $1" ;;
+        *) die "不明なオプション: $1" ;;
     esac
 done
 
-[ -n "$WORKDIR" ] || die "--workdir 이 필요합니다 (신선한 클론을 둘 빈 디렉터리)"
+[ -n "$WORKDIR" ] || die "--workdir が必要です (新しいクローンを置く空のディレクトリ)"
 
-command -v git >/dev/null || die "git 이 필요합니다"
-command -v java >/dev/null || die "java 가 필요합니다 (BFG 는 JVM 도구입니다)"
+command -v git >/dev/null || die "git が必要です"
+command -v java >/dev/null || die "java が必要です (BFG は JVM のツールです)"
 
 # ---------------------------------------------------------------- BFG の確保
 
@@ -115,70 +115,70 @@ if [ -z "$BFG_JAR" ]; then
 fi
 
 if [ ! -f "$BFG_JAR" ]; then
-    log "BFG ${BFG_VERSION} 내려받기"
+    log "BFG ${BFG_VERSION} をダウンロード"
     mkdir -p "$(dirname "$BFG_JAR")"
     curl -fsSL -o "$BFG_JAR" \
         "https://repo1.maven.org/maven2/com/madgag/bfg/${BFG_VERSION}/bfg-${BFG_VERSION}.jar" \
-        || die "BFG 내려받기 실패. 직접 받아 BFG_JAR=<경로> 로 지정하세요:
+        || die "BFG のダウンロードに失敗。手で取得して BFG_JAR=<パス> で指定してください:
     https://rtyley.github.io/bfg-repo-cleaner/"
     info "$BFG_JAR"
 fi
-java -jar "$BFG_JAR" --version >/dev/null 2>&1 || die "BFG jar 를 실행할 수 없습니다: $BFG_JAR"
+java -jar "$BFG_JAR" --version >/dev/null 2>&1 || die "BFG の jar を実行できません: $BFG_JAR"
 
 # ---------------------------------------------------------------- 失効の確認
 
 cat <<'EOF'
 
   ────────────────────────────────────────────────────────────────────────
-   자격증명을 이미 폐기·재발급했습니까?
+   資格情報はもう破棄・再発行しましたか?
   ────────────────────────────────────────────────────────────────────────
 
    docs/30 §3:
-     [ ] AWS 액세스 키          IAM → 비활성화 후 삭제 (청구서·CloudTrail 먼저)
-     [ ] Gmail 앱 비밀번호       Google 계정 → 앱 비밀번호 → 취소
-     [ ] Google OAuth 시크릿    Cloud Console → 사용자 인증 정보 → 재설정
-     [ ] GitHub OAuth 시크릿    Developer settings → OAuth Apps → 재생성
-     [ ] PayPal 시크릿          Developer Dashboard → 앱 → 재생성
-     [ ] JWT 서명 키            새 키 발급 후 배포
-     [ ] DB 비밀번호            ops/01-rotate-db-password.sh
+     [ ] AWS アクセスキー       IAM → 無効化してから削除 (請求書・CloudTrail を先に)
+     [ ] Gmail アプリパスワード  Google アカウント → アプリパスワード → 取り消し
+     [ ] Google OAuth シークレット  Cloud Console → 認証情報 → リセット
+     [ ] GitHub OAuth シークレット  Developer settings → OAuth Apps → 再生成
+     [ ] PayPal シークレット    Developer Dashboard → アプリ → 再生成
+     [ ] JWT 署名鍵             新しい鍵を発行してデプロイ
+     [ ] DB パスワード          ops/01-rotate-db-password.sh
 
-   이력에서 파일을 지워도 위 값들은 무효화되지 않습니다.
+   履歴からファイルを消しても上の値は無効になりません。
 
 EOF
 
 if [ "$DRY_RUN" = "0" ]; then
-    printf "  전부 폐기했으면 'ROTATED' 를 입력하세요: "
+    printf "  すべて破棄したら 'ROTATED' と入力してください: "
     read -r answer
-    [ "$answer" = "ROTATED" ] || die "중단했습니다. 폐기를 먼저 하세요."
+    [ "$answer" = "ROTATED" ] || die "中断しました。先に破棄してください。"
 fi
 
 # ---------------------------------------------------------------- 1. ミラークローン
 
-log "1/5  신선한 미러 클론"
+log "1/5  新しいミラークローン"
 
-[ -e "$WORKDIR/repo.git" ] && die "$WORKDIR/repo.git 이 이미 존재합니다. 빈 경로를 지정하세요."
+[ -e "$WORKDIR/repo.git" ] && die "$WORKDIR/repo.git が既に存在します。空のパスを指定してください。"
 mkdir -p "$WORKDIR"
 
-git clone --no-local --mirror "$REPO_URL" "$WORKDIR/repo.git" || die "클론 실패: $REPO_URL"
-info "커밋 $(git -C "$WORKDIR/repo.git" rev-list --count --all)개"
+git clone --no-local --mirror "$REPO_URL" "$WORKDIR/repo.git" || die "クローン失敗: $REPO_URL"
+info "コミット $(git -C "$WORKDIR/repo.git" rev-list --count --all) 個"
 
 # 書き換え前の状態をもう一つ取っておく。5段階の HEAD 完全性検査がこれと照合する —
 # 比較の基準がなければ「現在のコードがそのままか」を確認する方法がない。
 git clone --no-local --mirror "$WORKDIR/repo.git" "$WORKDIR/original.git" >/dev/null 2>&1 \
-    || die "비교용 클론 실패"
+    || die "比較用クローン失敗"
 
 # ---------------------------------------------------------------- 2. 影響範囲
 
-log "2/5  삭제 대상 확인 (BFG 는 이름으로 매칭한다)"
+log "2/5  削除対象の確認 (BFG は名前で照合する)"
 
 for name in $DELETE_FILES; do
-    echo "  '$name' 이 이력에서 존재한 경로:"
+    echo "  '$name' が履歴に存在したパス:"
     git -C "$WORKDIR/repo.git" log --all --pretty=format: --name-only 2>/dev/null \
         | grep -E "(^|/)${name}$" | sort -u | sed 's/^/      /'
 done
 
 echo
-echo "  현재 HEAD 에 남아 있는 것 (BFG 가 보호해 지우지 못하는 것):"
+echo "  現在の HEAD に残っているもの (BFG が保護して消せないもの):"
 STILL_IN_HEAD=0
 for name in $DELETE_FILES; do
     found=$(git -C "$WORKDIR/repo.git" ls-tree -r --name-only HEAD 2>/dev/null \
@@ -188,28 +188,28 @@ for name in $DELETE_FILES; do
         STILL_IN_HEAD=1
     fi
 done
-[ "$STILL_IN_HEAD" = "0" ] && info "없음 — BFG 가 이력 전체에서 지울 수 있습니다"
+[ "$STILL_IN_HEAD" = "0" ] && info "なし — BFG が履歴全体から消せます"
 
 if [ "$STILL_IN_HEAD" = "1" ]; then
-    die "위 파일들이 현재 커밋에 남아 있습니다.
-    BFG 는 HEAD 를 보호하므로 **이 상태로는 지워지지 않습니다.**
-    먼저 그 파일들을 지우고 커밋·푸시한 뒤 다시 실행하세요."
+    die "上のファイルが現在のコミットに残っています。
+    BFG は HEAD を保護するので **この状態では消えません。**
+    先にそのファイルを消してコミット・プッシュした後、もう一度実行してください。"
 fi
 
 if [ "$DRY_RUN" = "1" ]; then
-    log "--dry-run — 여기서 멈춥니다"
-    echo "  클론은 $WORKDIR/repo.git 에 남아 있습니다."
+    log "--dry-run — ここで止まります"
+    echo "  クローンは $WORKDIR/repo.git に残っています。"
     exit 0
 fi
 
 # ---------------------------------------------------------------- 3. ファイル削除
 
-log "3/5  BFG — 파일 삭제"
+log "3/5  BFG — ファイル削除"
 
 for name in $DELETE_FILES; do
     java -jar "$BFG_JAR" --delete-files "$name" --no-blob-protection "$WORKDIR/repo.git" \
-        || die "BFG --delete-files 실패: $name"
-    info "삭제: $name"
+        || die "BFG --delete-files 失敗: $name"
+    info "削除: $name"
 done
 
 # --no-blob-protection を使う理由: 上で HEAD に対象ファイルがないことをすでに確認した。
@@ -218,7 +218,7 @@ done
 
 # ---------------------------------------------------------------- 4. 残った値の置換
 
-log "4/5  BFG — 남은 값 치환"
+log "4/5  BFG — 残った値の置換"
 
 # ファイル削除だけでは足りない。AWS キーは *.yml に、PayPal は .env にある —
 # application.properties を消してもそれらはそのまま残る。
@@ -257,71 +257,71 @@ chmod 600 "$RULES"
 # BFG が「protected commit にまだ秘密がある」と警告することがあるが、我々の場合は誤検知だ
 # (HEAD の値は ${...} プレースホルダーだ)。5段階の HEAD 完全性検査がそれを確定してくれる。
 java -jar "$BFG_JAR" --replace-text "$RULES" "$WORKDIR/repo.git" \
-    || die "BFG --replace-text 실패"
+    || die "BFG --replace-text 失敗"
 rm -f "$RULES"
-info "치환 완료"
+info "置換完了"
 
 # ---------------------------------------------------------------- 5. 整理 + 再検査
 
-log "5/5  참조 정리 + 재검사"
+log "5/5  参照の整理 + 再検査"
 
 # BFG はオブジェクトを残しておく。reflog を期限切れにして GC して初めて実際に消える。
 git -C "$WORKDIR/repo.git" reflog expire --expire=now --all
 git -C "$WORKDIR/repo.git" gc --prune=now --aggressive >/dev/null 2>&1
-info "GC 완료"
+info "GC 完了"
 
 # ① HEAD がそのままか — 過剰な置換を捕まえる(上の関数のコメント参照)。
 if head_integrity_check "$WORKDIR/repo.git" "$WORKDIR/original.git"; then
-    info "HEAD 무결성 통과 — 현재 코드는 변경되지 않았습니다"
+    info "HEAD の整合性チェック通過 — 現在のコードは変わっていません"
 else
-    die "정리 규칙이 현재 코드까지 바꿨습니다. 이 상태로 푸시하면 서비스가 망가집니다.
-    규칙을 좁힌 뒤(예: \${...} 참조 제외) 다시 실행하세요."
+    die "整理ルールが現在のコードまで変えました。この状態でプッシュするとサービスが壊れます。
+    ルールを狭めた後(例: \${...} 参照を除外)もう一度実行してください。"
 fi
 
 # ② 資格情報が残っているか
 SCAN="$OPS_DIR/20-scan-history-secrets.sh"
 if [ -x "$SCAN" ]; then
     if ( cd "$WORKDIR/repo.git" && "$SCAN" >/dev/null 2>&1 ); then
-        info "재검사 통과 — 남은 자격증명 없음"
+        info "再検査通過 — 残った資格情報なし"
     else
-        warn "재검사에서 아직 발견됨:"
+        warn "再検査でまだ見つかりました:"
         ( cd "$WORKDIR/repo.git" && "$SCAN" ) || true
-        warn "규칙을 보강한 뒤 다시 실행하세요. 이 상태로 푸시하지 마세요."
+        warn "ルールを補強した後もう一度実行してください。この状態でプッシュしないでください。"
     fi
 else
-    warn "ops/20 을 찾지 못해 재검사를 건너뜁니다 — 반드시 직접 재검사하세요"
+    warn "ops/20 が見つからないので再検査を飛ばします — 必ず自分で再検査してください"
 fi
 
 cat <<EOF
 
   ────────────────────────────────────────────────────────────────────────
-   다음 단계 — 여기서부터는 되돌릴 수 없습니다
+   次のステップ — ここから先は元に戻せません
   ────────────────────────────────────────────────────────────────────────
 
-   1. 결과 확인:
+   1. 結果の確認:
 
         cd $WORKDIR/repo.git
         git log --all --pretty=format: --name-only | grep application.properties | sort -u
-        # 아무것도 안 나와야 합니다
+        # 何も出てこないはずです
 
-   2. force-push (⚠️ 모든 커밋 SHA 가 바뀝니다):
+   2. force-push (⚠️ すべてのコミット SHA が変わります):
 
         cd $WORKDIR/repo.git
         git push --force --all origin
         git push --force --tags origin
 
-      ※ --mirror 클론이므로 origin 이 이미 설정돼 있습니다.
-        \`git push --mirror\` 는 원격의 다른 참조까지 지우므로 쓰지 마세요.
+      ※ --mirror クローンなので origin は既に設定されています。
+        \`git push --mirror\` はリモートの他の参照まで消すので使わないでください。
 
-   3. 기존 클론을 전부 버리고 다시 클론하세요.
-      옛 클론에서 push 하면 지운 커밋이 **되살아납니다.**
+   3. 既存のクローンをすべて捨ててクローンし直してください。
+      古いクローンから push すると消したコミットが **復活します。**
 
-   4. GitHub Support 에 GC 요청 — 이게 없으면 옛 SHA 로 계속 읽힙니다:
+   4. GitHub Support に GC を依頼 — これがないと古い SHA で読まれ続けます:
 
         https://support.github.com/contact
         "Please run garbage collection on ruke79/ecommerce-msa to purge
          unreachable objects containing leaked credentials."
 
-   5. Settings → Code security → **Push protection** 을 켜세요.
+   5. Settings → Code security → **Push protection** を有効にしてください。
 
 EOF

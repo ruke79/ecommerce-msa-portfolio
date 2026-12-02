@@ -233,7 +233,7 @@ class HpaTrialScriptTest {
     void downRefusesWithoutMarker() throws Exception {
         assumeTrue(bashAvailable(), "bash 가 없다");
         Run r = run("./ops/68-hpa-trial.sh down; echo rc=$?", Map.of("MARKER", "0"));
-        assertThat(r.out()).contains("실험 표시").contains("rc=1");
+        assertThat(r.out()).contains("実験の目印").contains("rc=1");
         assertThat(r.calls()).noneMatch(l -> l.startsWith("cordon") || l.contains("delete hpa"));
 
         Run forced = run("./ops/68-hpa-trial.sh down; echo rc=$?", Map.of("MARKER", "0", "FORCE", "1"));
@@ -254,7 +254,7 @@ class HpaTrialScriptTest {
         int apply = first(c, "/k8s/70-autoscaling.yaml");
         assertThat(List.of(uncordon, top, marker, apply)).as(String.join("\n", c)).doesNotContain(-1).isSorted();
         assertThat(c.get(apply)).startsWith("apply -f ");
-        assertThat(r.out()).contains("최소 개수까지 더 필요");
+        assertThat(r.out()).contains("最小数までさらに必要");
     }
 
     @Test
@@ -262,15 +262,15 @@ class HpaTrialScriptTest {
     void upRefusesWithoutMetricsOrWithTaint() throws Exception {
         assumeTrue(bashAvailable(), "bash 가 없다");
         Run noTop = run("./ops/68-hpa-trial.sh up; echo rc=$?", Map.of("TOP_OK", "0"));
-        assertThat(noTop.out()).contains("지표가 없다").contains("rc=1");
+        assertThat(noTop.out()).contains("指標がない").contains("rc=1");
         assertThat(noTop.calls()).noneMatch(l -> l.contains("create configmap") || l.startsWith("apply -f "));
 
         Run tainted = run("./ops/68-hpa-trial.sh up; echo rc=$?", Map.of("TAINT", "ecommerce.io/data"));
-        assertThat(tainted.out()).contains("테인트").contains("rc=1");
+        assertThat(tainted.out()).contains("テイント").contains("rc=1");
         assertThat(tainted.calls()).noneMatch(l -> l.startsWith("apply -f "));
 
         Run none = run("./ops/68-hpa-trial.sh check; echo rc=$?", Map.of("APP_NODES", ""));
-        assertThat(none.out()).contains("앱 노드가 없다").contains("rc=1");
+        assertThat(none.out()).contains("アプリノードがない").contains("rc=1");
     }
 
     // ---------------------------------------------------------------- ops/28 이 실험 중 HPA 와 다투지 않는가

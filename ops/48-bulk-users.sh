@@ -54,7 +54,7 @@ GEN="$HERE/tools/generate-demo-users.py"
 die()  { echo "ERROR: $1" >&2; exit 1; }
 info() { echo ">>> $*"; }
 warn() { echo "  ⚠️  $*" >&2; }
-need() { command -v "$1" >/dev/null || die "$1 이 필요합니다"; }
+need() { command -v "$1" >/dev/null || die "$1 が必要です"; }
 
 gen() {
     local extra=()
@@ -73,14 +73,14 @@ confirm() {   # confirm <質問>
     [ "${YES:-0}" = "1" ] && return 0
     printf '  %s [y/N] ' "$1" >&2
     local a; read -r a
-    [ "$a" = "y" ] || [ "$a" = "Y" ] || die "그만둡니다"
+    [ "$a" = "y" ] || [ "$a" = "Y" ] || die "やめます"
 }
 
 check_window() {
     local h; h=$(date -u +%H)
     if [ "$h" = "03" ] || [ "$h" = "04" ]; then
-        [ "${FORCE:-0}" = "1" ] || die "백업 시간대(03:00~05:00 UTC)다 — 끝난 뒤에, 또는 FORCE=1"
-        warn "백업 시간대지만 FORCE=1 — 그대로 간다"
+        [ "${FORCE:-0}" = "1" ] || die "バックアップ時間帯(03:00~05:00 UTC)だ — 終わった後に、または FORCE=1"
+        warn "バックアップ時間帯だが FORCE=1 — そのまま進む"
     fi
 }
 
@@ -105,7 +105,7 @@ crypto_jar() {
 bcrypt_hash() {
     local jar workdir rc
     jar=$(crypto_jar)
-    [ -n "$jar" ] || die "spring-security-crypto 의 클래스 jar 를 찾지 못했다(-sources · -javadoc 은 제외) — 먼저 ./gradlew :user-service:bootJar 로 의존성을 받는다"
+    [ -n "$jar" ] || die "spring-security-crypto のクラス jar が見つからなかった(-sources · -javadoc は除外) — 先に ./gradlew :user-service:bootJar で依存関係を取得する"
     need java
     workdir=$(mktemp -d)
     cat > "$workdir/Bc.java" <<'JAVA'
@@ -114,9 +114,9 @@ import java.io.*;
 public class Bc {
     public static void main(String[] args) throws Exception {
         String pw = new BufferedReader(new InputStreamReader(System.in)).readLine();
-        if (pw == null || pw.isEmpty()) { System.err.println("입력이 없다"); System.exit(1); }
+        if (pw == null || pw.isEmpty()) { System.err.println("入力がない"); System.exit(1); }
         String hash = BCrypt.hashpw(pw, BCrypt.gensalt(10));
-        if (!BCrypt.checkpw(pw, hash)) { System.err.println("자체 검증 실패"); System.exit(1); }
+        if (!BCrypt.checkpw(pw, hash)) { System.err.println("自己検証失敗"); System.exit(1); }
         System.out.println(hash);
     }
 }
@@ -137,13 +137,13 @@ demo_password() {
         local dir; dir="$(dirname "$PASSWORD_FILE")"
         mkdir -p "$dir" && chmod 700 "$dir"
         if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-            die "저장소 안에는 비밀번호 파일을 만들지 않는다: $dir — PASSWORD_FILE 을 저장소 밖으로"
+            die "リポジトリの中にはパスワードファイルを作らない: $dir — PASSWORD_FILE をリポジトリの外へ"
         fi
         (umask 077; LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16 > "$PASSWORD_FILE"; printf '!9' >> "$PASSWORD_FILE")
-        echo "  데모 비밀번호를 새로 만들었다 → $PASSWORD_FILE (0600)" >&2
+        echo "  デモのパスワードを新しく作った → $PASSWORD_FILE (0600)" >&2
     fi
     [ "$(stat -c '%a' "$PASSWORD_FILE" 2>/dev/null || stat -f '%Lp' "$PASSWORD_FILE")" = "600" ] \
-        || die "$PASSWORD_FILE 의 권한이 600 이 아니다 — chmod 600 후 다시"
+        || die "$PASSWORD_FILE の権限が 600 ではない — chmod 600 の後にもう一度"
     cat "$PASSWORD_FILE"
 }
 
@@ -160,21 +160,21 @@ cmd_estimate() {
 
 cmd_load() {
     need kubectl; need python3
-    [ -f "$GEN" ] || die "$GEN 이 없다"
+    [ -f "$GEN" ] || die "$GEN がない"
     check_window
-    info "대상: $(kubectl config current-context 2>/dev/null || echo '?') · $PG_NS/$PG_DEPLOY · $USER_DB"
+    info "対象: $(kubectl config current-context 2>/dev/null || echo '?') · $PG_NS/$PG_DEPLOY · $USER_DB"
     gen --estimate | sed 's/^/    /'
-    local have; have="$(existing)" || die "users.users 를 읽지 못했다 — PG_NS · PG_DEPLOY · USER_DB 확인"
-    info "이 범위에 이미 있는 데모 사용자: $have 명"
-    confirm "데모 사용자 $USERS 명을 만든다(같은 비밀번호). 공개 운영이면 데모가 끝나면 purge 한다 — 진행할까?"
+    local have; have="$(existing)" || die "users.users を読めなかった — PG_NS · PG_DEPLOY · USER_DB を確認"
+    info "この範囲にすでにあるデモユーザー: $have 人"
+    confirm "デモユーザー $USERS 人を作る(同じパスワード)。公開運用ならデモが終わったら purge する — 進めますか?"
 
     local pw hash
-    pw="$(demo_password)" || die "데모 비밀번호를 준비하지 못했다"
-    [ "${#pw}" -ge 8 ] || die "데모 비밀번호는 8자 이상"
-    hash="$(printf '%s\n' "$pw" | bcrypt_hash)" || die "해시를 만들지 못했다"
+    pw="$(demo_password)" || die "デモのパスワードを用意できなかった"
+    [ "${#pw}" -ge 8 ] || die "デモのパスワードは 8 文字以上"
+    hash="$(printf '%s\n' "$pw" | bcrypt_hash)" || die "ハッシュを作れなかった"
     unset pw
-    case "$hash" in \$2a\$10\$*) ;; *) die "예상과 다른 해시 형식: ${hash:0:7}…" ;; esac
-    info "비밀번호 해시 준비(BCrypt 10) — 평문은 어디에도 넘기지 않았다"
+    case "$hash" in \$2a\$10\$*) ;; *) die "想定と違うハッシュ形式: ${hash:0:7}…" ;; esac
+    info "パスワードハッシュ準備(BCrypt 10) — 平文はどこにも渡していない"
 
     local chunks=$(( (USERS + CHUNK - 1) / CHUNK ))
     # 続きから: 満杯のバッチは飛ばす(バッチ SQL 自体も ON CONFLICT DO NOTHING なので再投入しても同じ)。
@@ -182,22 +182,22 @@ cmd_load() {
     local i
     for i in $(seq "$first" $((chunks - 1))); do
         DEMO_PASSWORD_HASH="$hash" gen --chunk-index "$i" | psql_db "$USER_DB" >/dev/null \
-            || die "묶음 $i 실패 — 같은 명령으로 다시 실행하면 이어서 넣는다"
-        printf '\r    묶음 %d/%d' $((i + 1)) "$chunks"
+            || die "バッチ $i 失敗 — 同じコマンドで再実行すれば続きから入れる"
+        printf '\r    バッチ %d/%d' $((i + 1)) "$chunks"
     done
     echo
     psql_db "$USER_DB" -c "ANALYZE users.users; ANALYZE users.shipping_address;" >/dev/null
     cmd_status
-    echo "  이벤트(user-created)는 user-service 의 폴러가 보낸다 — 레플리카당 10초에 100건. 빨리 비우려면 docs/79 §4."
+    echo "  イベント(user-created)は user-service のポーラーが送る — レプリカあたり 10 秒に 100 件。早く空にするなら docs/79 §4。"
 }
 
 cmd_status() {
     need kubectl
-    info "데모 사용자 (id $ID_OFFSET … $((ID_OFFSET + USERS - 1)), @$DOMAIN)"
+    info "デモユーザー (id $ID_OFFSET … $((ID_OFFSET + USERS - 1)), @$DOMAIN)"
     psql_db "$USER_DB" <<SQL
-SELECT (SELECT count(*) FROM users.users WHERE $(range_sql)) AS "사용자",
+SELECT (SELECT count(*) FROM users.users WHERE $(range_sql)) AS "ユーザー",
        (SELECT count(*) FROM users.shipping_address a JOIN users.users u USING (user_id)
-         WHERE $(range_sql | sed 's/user_id/u.user_id/; s/email/u.email/')) AS "배송지";
+         WHERE $(range_sql | sed 's/user_id/u.user_id/; s/email/u.email/')) AS "配送先";
 SELECT o.outbox_status AS "user-created", count(*)
   FROM users.outbox_event o
  WHERE o.event_type = 'user-created'
@@ -205,10 +205,10 @@ SELECT o.outbox_status AS "user-created", count(*)
  GROUP BY 1 ORDER BY 1;
 SQL
     local lo="$ID_OFFSET" hi=$((ID_OFFSET + USERS - 1))
-    printf '  웰컴 쿠폰(coupon): '
-    psql_db "$COUPON_DB" -At -c "SELECT count(*) FROM coupon.coupon WHERE user_id BETWEEN $lo AND $hi" 2>/dev/null || echo "(읽지 못함)"
-    printf '  채팅 회원(chat)  : '
-    psql_db "$CHAT_DB" -At -c "SELECT count(*) FROM chat.member WHERE member_id BETWEEN $lo AND $hi" 2>/dev/null || echo "(읽지 못함)"
+    printf '  ウェルカムクーポン(coupon): '
+    psql_db "$COUPON_DB" -At -c "SELECT count(*) FROM coupon.coupon WHERE user_id BETWEEN $lo AND $hi" 2>/dev/null || echo "(読めない)"
+    printf '  チャット会員(chat)        : '
+    psql_db "$CHAT_DB" -At -c "SELECT count(*) FROM chat.member WHERE member_id BETWEEN $lo AND $hi" 2>/dev/null || echo "(読めない)"
 }
 
 cmd_retry_failed() {
@@ -223,11 +223,11 @@ SQL
 
 cmd_login_check() {
     need curl
-    [ -n "${GATEWAY:-}" ] || die "GATEWAY=https://<게이트웨이> 가 필요하다"
-    local pw; pw="$(demo_password)" || die "데모 비밀번호가 없다 — load 를 먼저"
+    [ -n "${GATEWAY:-}" ] || die "GATEWAY=https://<ゲートウェイ> が必要だ"
+    local pw; pw="$(demo_password)" || die "デモのパスワードがない — 先に load"
     local tls=(); [ "${INSECURE:-0}" = "1" ] && tls=(-k)
     local ok=0 n i idx email code
-    info "표본 $SAMPLE 명 로그인 — 게이트웨이의 로그인 제한(초당 1회)에 맞춰 1.2초 간격. 토큰은 출력하지 않는다"
+    info "標本 $SAMPLE 人ログイン — ゲートウェイのログイン制限(毎秒 1 回)に合わせて 1.2 秒間隔。トークンは出力しない"
     for i in $(seq 1 "$SAMPLE"); do
         idx=$(( (RANDOM * 32768 + RANDOM) % USERS ))
         email=$(printf 'demo%07d@%s' "$idx" "$DOMAIN")
@@ -241,19 +241,19 @@ cmd_login_check() {
         sleep 1.2
     done
     n="$SAMPLE"
-    info "성공 $ok/$n — 429 면 로그인 제한, 401 이면 비밀번호 파일이 load 때와 다르다"
+    info "成功 $ok/$n — 429 ならログイン制限、401 ならパスワードファイルが load のときと違う"
     [ "$ok" = "$n" ]
 }
 
 cmd_purge() {
     need kubectl; need python3
     local have; have="$(existing)"
-    info "지울 데모 사용자: $have 명 (id $ID_OFFSET … $((ID_OFFSET + USERS - 1)), @$DOMAIN 만)"
-    warn "이 사용자들이 낸 주문(orderdb)은 남는다 — 주문 이력은 지우지 않는다"
-    confirm "데모 사용자와 그 흔적(배송지 · 기기 · 알림 · 리뷰 · 아직 안 나간 이벤트), 쿠폰 · 채팅 복제본을 지운다 — 진행할까?"
-    gen --purge | psql_db "$USER_DB" || die "users 삭제 실패 — 아무것도 지우지 않았다(한 트랜잭션)"
-    gen --purge-replicas coupon | psql_db "$COUPON_DB" || warn "쿠폰 복제본을 지우지 못했다"
-    gen --purge-replicas chat | psql_db "$CHAT_DB" || warn "채팅 복제본을 지우지 못했다"
+    info "消すデモユーザー: $have 人 (id $ID_OFFSET … $((ID_OFFSET + USERS - 1)), @$DOMAIN だけ)"
+    warn "このユーザーたちの注文(orderdb)は残る — 注文履歴は消さない"
+    confirm "デモユーザーとその痕跡(配送先 · 機器 · 通知 · レビュー · まだ送られていないイベント)、クーポン · チャットの複製を消す — 進めますか?"
+    gen --purge | psql_db "$USER_DB" || die "users の削除失敗 — 何も消していない(一つのトランザクション)"
+    gen --purge-replicas coupon | psql_db "$COUPON_DB" || warn "クーポンの複製を消せなかった"
+    gen --purge-replicas chat | psql_db "$CHAT_DB" || warn "チャットの複製を消せなかった"
     cmd_status
 }
 
@@ -265,5 +265,5 @@ case "${1:-estimate}" in
     login-check)  cmd_login_check ;;
     purge)        cmd_purge ;;
     -h|--help)    sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' ;;
-    *)            die "알 수 없는 동작: $1 (estimate | load | status | retry-failed | login-check | purge)" ;;
+    *)            die "不明な動作: $1 (estimate | load | status | retry-failed | login-check | purge)" ;;
 esac

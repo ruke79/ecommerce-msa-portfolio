@@ -65,14 +65,14 @@ export const options = {
 export function setup() {
   const password = __ENV.DEMO_PASSWORD;
   if (!password) {
-    fail('DEMO_PASSWORD 가 없다 — ops/53 이 PASSWORD_FILE 에서 넘긴다');
+    fail('DEMO_PASSWORD がない — ops/53 が PASSWORD_FILE から渡す');
   }
   const home = homeOrFail(getWhenReachable('/catalog-service/api/content/home', { tags: { name: 'probe' } }));
   const products = purchasable(home);
   // VU 番号(1 ~ 接続数 + プローブ最大 VU) = アカウント — プローブ VU 分までログインしておき、二つの接続が一つのアカウントを分け合わないように(互いに押し出す)
   const sessions = loginSessions(password, PLAN.sessions, ID_OFFSET);
-  console.log(`connections: SSE ${USERS} 개 · 늘리기 ${PLAN.rampSeconds}초 · 쥐기 ${PLAN.holdSeconds}초 · 탐침 ${PLAN.probeRate}/초`
-    + ` (p99 ≤ ${PLAN.probeP99Ms}ms) — 끝 시각까지 열어 둔다`);
+  console.log(`connections: SSE ${USERS} 本 · 増やす ${PLAN.rampSeconds}秒 · 保持 ${PLAN.holdSeconds}秒 · 探針 ${PLAN.probeRate}/秒`
+    + ` (p99 ≤ ${PLAN.probeP99Ms}ms) — 終了時刻まで開いておく`);
   // 終了時刻(全 VU 共通) — setup が終わったあとシナリオが始まる
   return { sessions, products, endsAt: Date.now() + (PLAN.rampSeconds + PLAN.holdSeconds) * 1000 };
 }
@@ -84,7 +84,7 @@ export function hold(data) {
     // VU 一つ = アカウント一つ — 番号がアカウント数を超えたら計画が誤り(剰余で回すと二つの VU が一つのアカウントを使う)
     const s = data.sessions[exec.vu.idInTest - 1];
     if (!s) {
-      fail(`VU ${exec.vu.idInTest} 에 계정이 없다(로그인 ${data.sessions.length}) — connections-plan.js 의 sessions`);
+      fail(`VU ${exec.vu.idInTest} にアカウントがない(ログイン ${data.sessions.length}) — connections-plan.js の sessions`);
     }
     session = Object.assign({}, s);
   }

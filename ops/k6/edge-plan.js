@@ -34,7 +34,7 @@ export const BACKUP_WINDOW = [2 * 60 + 45, 5 * 60 + 15];
 export function parseRates(text) {
   const rates = String(text || '').split(',').map((s) => s.trim()).filter(Boolean).map(Number);
   if (!rates.length || rates.some((r) => !Number.isInteger(r) || r <= 0)) {
-    throw new Error(`RATES 는 양의 정수 목록이다(예: 10,25,50) — '${text}'`);
+    throw new Error(`RATES は正の整数のリストだ(例: 10,25,50) — '${text}'`);
   }
   return rates;
 }
@@ -44,16 +44,16 @@ export function parseMix(text) {
   for (const part of String(text || DEFAULT_MIX).split(',').map((s) => s.trim()).filter(Boolean)) {
     const [name, w] = part.split(':');
     if (!(name in CLASSES)) {
-      throw new Error(`MIX 의 모르는 종류 '${name}' — ${Object.keys(CLASSES).join(' · ')}`);
+      throw new Error(`MIX の未知の種類 '${name}' — ${Object.keys(CLASSES).join(' · ')}`);
     }
     const weight = Number(w);
     if (!Number.isFinite(weight) || weight < 0) {
-      throw new Error(`MIX 의 비중은 0 이상의 수 — '${part}'`);
+      throw new Error(`MIX の比重は 0 以上の数 — '${part}'`);
     }
     mix[name] = weight;
   }
   if (Object.values(mix).reduce((a, b) => a + b, 0) <= 0) {
-    throw new Error('MIX 의 비중 합이 0 이다');
+    throw new Error('MIX の比重の合計が 0 だ');
   }
   return mix;
 }
@@ -77,11 +77,11 @@ export function planProblems(rates, holdSec, maxRate, now) {
   const problems = [];
   const cap = Math.min(Number(maxRate || DEFAULT_MAX_RATE), HARD_MAX_RATE);
   if (Number(maxRate) > HARD_MAX_RATE) {
-    problems.push(`EDGE_MAX_RATE ${maxRate} 는 ${HARD_MAX_RATE} 를 넘을 수 없다 — 운영 원본 한 대 · IP 하나의 유입 제한`);
+    problems.push(`EDGE_MAX_RATE ${maxRate} は ${HARD_MAX_RATE} を超えられない — 本番オリジン 1 台 · IP 1 つの流入制限`);
   }
   for (const r of rates) {
     if (r > cap) {
-      problems.push(`도착률 ${r} > 상한 ${cap} — 5,000 은 보내지 않고 계산한다(ops/tools/edge-cache-model.py)`);
+      problems.push(`到着率 ${r} > 上限 ${cap} — 5,000 は送らずに計算する(ops/tools/edge-cache-model.py)`);
     }
   }
   const startMin = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -89,7 +89,7 @@ export function planProblems(rates, holdSec, maxRate, now) {
   for (const day of [0, 1440]) {
     const [lo, hi] = [BACKUP_WINDOW[0] + day, BACKUP_WINDOW[1] + day];
     if (startMin < hi && endMin > lo) {
-      problems.push('측정이 운영 백업 시간대(02:45 ~ 05:15 UTC)와 겹친다 — 그 밖에서 시작한다');
+      problems.push('測定が本番のバックアップ時間帯(02:45 ~ 05:15 UTC)と重なる — その外で始める');
       break;
     }
   }
@@ -221,24 +221,24 @@ export function fleetProblems(rates, mix, env, shape, ttl) {
   const problems = [];
   const pops = Number(env.EDGE_FLEET_POPS || 1);
   if (!Number.isInteger(instances) || !Number.isInteger(pops) || pops < 1 || pops > instances) {
-    problems.push(`EDGE_FLEET_INSTANCES(${env.EDGE_FLEET_INSTANCES}) · EDGE_FLEET_POPS(${env.EDGE_FLEET_POPS}) 는 1 ≤ 데이터센터 ≤ 대수 의 정수`);
+    problems.push(`EDGE_FLEET_INSTANCES(${env.EDGE_FLEET_INSTANCES}) · EDGE_FLEET_POPS(${env.EDGE_FLEET_POPS}) は 1 ≤ データセンター ≤ 台数 の整数`);
     return problems;
   }
   const budget = Number(env.EDGE_ORIGIN_BUDGET || DEFAULT_ORIGIN_BUDGET);
   if (!(budget > 0) || budget > HARD_ORIGIN_BUDGET) {
-    problems.push(`EDGE_ORIGIN_BUDGET ${env.EDGE_ORIGIN_BUDGET} 는 0 초과 ${HARD_ORIGIN_BUDGET} 이하 — 운영 원본 천장 174.6 의 절반 아래`);
+    problems.push(`EDGE_ORIGIN_BUDGET ${env.EDGE_ORIGIN_BUDGET} は 0 超 ${HARD_ORIGIN_BUDGET} 以下 — 本番オリジンの天井 174.6 の半分未満`);
   }
   for (const r of rates) {
     if (r * instances > FLEET_HARD_MAX_TOTAL) {
-      problems.push(`전체 도착률 ${r} × ${instances}대 = ${r * instances} > ${FLEET_HARD_MAX_TOTAL}`);
+      problems.push(`全体の到着率 ${r} × ${instances}台 = ${r * instances} > ${FLEET_HARD_MAX_TOTAL}`);
     }
     const b = originBound(mix, r, instances, pops, shape, ttl);
     if (b.total > Math.min(budget, HARD_ORIGIN_BUDGET)) {
-      problems.push(`도착률 ${r} × ${instances}대에서 원본에 닿는 요청의 위쪽 끝 ${b.total.toFixed(1)}/초 > 예산 ${budget}`
-        + ' — 긴 꼬리(product_tail) · 깊은 쪽(search_deep) 몫을 줄이거나 도착률을 낮춘다');
+      problems.push(`到着率 ${r} × ${instances}台でオリジンに届くリクエストの上端 ${b.total.toFixed(1)}/秒 > 予算 ${budget}`
+        + ' — ロングテール(product_tail) · 深いページ(search_deep) の分を減らすか到着率を下げる');
     }
     if (b.perInstance > GATEWAY_PER_IP_RPS * 0.75) {
-      problems.push(`한 대의 빗나감 위쪽 끝 ${b.perInstance.toFixed(1)}/초 — 게이트웨이 IP 당 ${GATEWAY_PER_IP_RPS}/초의 75% 를 넘어 429 를 잰다`);
+      problems.push(`1 台のミスの上端 ${b.perInstance.toFixed(1)}/秒 — ゲートウェイの IP あたり ${GATEWAY_PER_IP_RPS}/秒の 75% を超えて 429 を測る`);
     }
   }
   return problems;

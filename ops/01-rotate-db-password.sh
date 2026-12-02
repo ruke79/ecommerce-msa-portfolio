@@ -11,25 +11,25 @@
 #   DRY_RUN=1  → 実際には変更せず、実行するコマンドだけ出力
 set -euo pipefail
 
-PGHOST="${PGHOST:?PGHOST 를 지정하세요 (예: localhost)}"
+PGHOST="${PGHOST:?PGHOST を指定してください (例: localhost)}"
 PGPORT="${PGPORT:-5435}"
 PGADMIN_USER="${PGADMIN_USER:-postgres}"
 TARGET_ROLE="${TARGET_ROLE:-product}"
 DRY_RUN="${DRY_RUN:-0}"
 
 if [ -z "${NEW_PASSWORD:-}" ]; then
-    read -r -s -p "새 비밀번호($TARGET_ROLE): " NEW_PASSWORD; echo
-    read -r -s -p "다시 입력: " NEW_PASSWORD2; echo
-    [ "$NEW_PASSWORD" = "$NEW_PASSWORD2" ] || { echo "ERROR: 비밀번호 불일치"; exit 1; }
+    read -r -s -p "新しいパスワード($TARGET_ROLE): " NEW_PASSWORD; echo
+    read -r -s -p "再入力: " NEW_PASSWORD2; echo
+    [ "$NEW_PASSWORD" = "$NEW_PASSWORD2" ] || { echo "ERROR: パスワード不一致"; exit 1; }
 fi
-[ ${#NEW_PASSWORD} -ge 12 ] || { echo "ERROR: 12자 이상을 권장합니다"; exit 1; }
+[ ${#NEW_PASSWORD} -ge 12 ] || { echo "ERROR: 12 文字以上を推奨します"; exit 1; }
 
-echo ">>> 대상: role '$TARGET_ROLE' @ $PGHOST:$PGPORT"
+echo ">>> 対象: role '$TARGET_ROLE' @ $PGHOST:$PGPORT"
 if [ "$DRY_RUN" = "1" ]; then
     echo "[DRY_RUN] psql -h $PGHOST -p $PGPORT -U $PGADMIN_USER -c \"ALTER ROLE $TARGET_ROLE WITH PASSWORD '****'\""
 else
-    read -r -p "정말 로테이션할까요? 서비스 재기동 전까지 인증 실패가 발생합니다 (yes 입력): " ok
-    [ "$ok" = "yes" ] || { echo "취소됨"; exit 1; }
+    read -r -p "本当にローテーションしますか? サービス再起動まで認証失敗が発生します (yes を入力): " ok
+    [ "$ok" = "yes" ] || { echo "キャンセルしました"; exit 1; }
     # :'var' バインディングでシェルエスケープ/SQL インジェクションなしに安全に渡す。
     # ⚠️ SQL は stdin で渡す — psql の -v 変数置換は stdin/-f で読むスクリプトでのみ
     # 動作し、-c のコマンド文字列では動作しない(-c で書くとリテラルの ':' のまま残り
@@ -37,24 +37,24 @@ else
     psql -h "$PGHOST" -p "$PGPORT" -U "$PGADMIN_USER" -v ON_ERROR_STOP=1 \
          -v role="$TARGET_ROLE" -v pw="$NEW_PASSWORD" \
          <<< "ALTER ROLE :\"role\" WITH PASSWORD :'pw';"
-    echo "OK: 비밀번호 변경 완료"
+    echo "OK: パスワード変更完了"
     # 新しいパスワードでログインを検証
     PGPASSWORD="$NEW_PASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U "$TARGET_ROLE" -d postgres -tAc "SELECT 1" >/dev/null \
-        && echo "OK: 새 비밀번호 로그인 검증 성공"
+        && echo "OK: 新しいパスワードでのログイン検証成功"
 fi
 
 cat <<'CHECKLIST'
 
->>> 남은 전파 체크리스트 (순서대로):
- 1. 각 서비스 환경변수 LOCAL_DB_PASSWORD 교체 (compose env / systemd / CI 시크릿)
- 2. k8s 사용 시:  kubectl -n ecommerce create secret generic ecommerce-secrets \
-                    --from-literal=LOCAL_DB_PASSWORD='<새값>' ... --dry-run=client -o yaml | kubectl apply -f -
-                  이후 kubectl -n ecommerce rollout restart deploy
- 3. Kafka Connect 워커의 /etc/kafka-connect/secrets/connect-secrets.properties 의 db-password 교체
-    → 커넥터 재시작 (POST /connectors/<name>/restart)
- 4. Redis 가 같은 비밀번호를 쓰고 있었다면(설정상 LOCAL_DB_PASSWORD 재사용) requirepass 도 함께 로테이션
- 5. 저장소에서는 호스트명을 뺐지만(커넥터 JSON → connect-secrets 의 db-host) **이미 공개된 git
-    이력은 되돌릴 수 없다.** 그 DB 호스트가 공인망에서 5435 포트를 열고 있는지 방화벽/보안그룹을
-    반드시 점검할 것 — 포트가 인터넷에 열려 있으면 비밀번호 로테이션은 시간을 벌 뿐이다.
- 6. (선택) MySQL 병행 환경이면 동일 계정 로테이션
+>>> 残りの伝播チェックリスト (順番に):
+ 1. 各サービスの環境変数 LOCAL_DB_PASSWORD を交換 (compose env / systemd / CI シークレット)
+ 2. k8s 使用時:  kubectl -n ecommerce create secret generic ecommerce-secrets \
+                    --from-literal=LOCAL_DB_PASSWORD='<新しい値>' ... --dry-run=client -o yaml | kubectl apply -f -
+                  その後 kubectl -n ecommerce rollout restart deploy
+ 3. Kafka Connect ワーカーの /etc/kafka-connect/secrets/connect-secrets.properties の db-password を交換
+    → コネクタ再起動 (POST /connectors/<name>/restart)
+ 4. Redis が同じパスワードを使っていたなら(設定上 LOCAL_DB_PASSWORD を再利用) requirepass も一緒にローテーション
+ 5. リポジトリからはホスト名を外したが(コネクタ JSON → connect-secrets の db-host) **すでに公開された git
+    履歴は戻せない。** その DB ホストが公衆網で 5435 ポートを開けていないか、ファイアウォール/セキュリティグループを
+    必ず点検すること — ポートがインターネットに開いていれば、パスワードのローテーションは時間稼ぎにすぎない。
+ 6. (任意) MySQL 併用環境なら同じアカウントもローテーション
 CHECKLIST

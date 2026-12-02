@@ -156,10 +156,10 @@ class DbMigrationScriptTest {
         int have = localMigrations("catalog-service");
         assertThat(r.out()).as("한정하지 않으면 public 의 옛 5행을 읽어 '대기 %d건' 이 된다", have - 5)
                 .contains("catalog-service", "productdb")
-                .doesNotContain("대기 " + (have - 5) + "건");
+                .doesNotContain("待機 " + (have - 5) + "件");
         assertThat(r.out().lines().filter(l -> l.contains("catalog-service")).toList())
                 .as("catalog 행: 적용 %d · 저장소 %d · 최신", have, have)
-                .anySatisfy(line -> assertThat(line).contains(String.valueOf(have)).contains("최신"));
+                .anySatisfy(line -> assertThat(line).contains(String.valueOf(have)).contains("最新"));
 
         assertThat(sqlLog())
                 .contains("from product.flyway_schema_history")
@@ -182,7 +182,7 @@ class DbMigrationScriptTest {
         assertThat(r.out().lines().filter(l -> l.contains("catalog-service ")).toList())
                 .as("baseline 을 세면 '적용 %d · 저장소 %d' 가 되어 상태가 흔들린다", have + 1, have)
                 .anySatisfy(line -> assertThat(line).doesNotContain(String.valueOf(have + 1)));
-        assertThat(r.out()).contains("Flyway baseline 에서 시작했습니다", "'적용' 은 그 행을 세지 않습니다");
+        assertThat(r.out()).contains("Flyway baseline から始まりました", "'適用' はその行を数えません");
         assertThat(sqlLog()).contains("where success and type <> 'BASELINE'");
     }
 
@@ -191,7 +191,7 @@ class DbMigrationScriptTest {
     void warnsAboutTheStaleHistoryTable() throws Exception {
         Run r = run("summary", null, Map.of());
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("이력 표는 product 를 읽습니다", "다른 스키마에도 있습니다", "public");
+        assertThat(r.out()).contains("履歴表は product を読みます", "別のスキーマにもあります", "public");
     }
 
     @Test
@@ -215,7 +215,7 @@ class DbMigrationScriptTest {
         Files.deleteIfExists(tmp.resolve("sql.log"));
         Run info = run("info", "catalog-service", Map.of());
         assertThat(info.code()).as(info.out()).isZero();
-        assertThat(info.out()).contains("이력 스키마 product");
+        assertThat(info.out()).contains("履歴スキーマ product");
         assertThat(sqlLog()).contains("from product.flyway_schema_history");
     }
 
@@ -226,7 +226,7 @@ class DbMigrationScriptTest {
         yes.put("YES", "1");
         Run r = run("repair", "catalog-service", yes);
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("이력 스키마 product");
+        assertThat(r.out()).contains("履歴スキーマ product");
         // 지울 행이 없으면 DELETE 까지 가지 않는다 — 읽기 쿼리가 한정됐는지만 본다.
         // [JA] 消す行がなければ DELETE まで行かない — 読み取りクエリが限定されているかだけを見る。
         assertThat(sqlLog()).contains("from product.flyway_schema_history where not success");

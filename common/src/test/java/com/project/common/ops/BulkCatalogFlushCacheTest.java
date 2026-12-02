@@ -113,7 +113,7 @@ class BulkCatalogFlushCacheTest {
         Run keep = flush(true);
         assertThat(keep.code()).as(keep.out()).isZero();
         assertThat(flushed(keep.kubectl())).containsExactlyInAnyOrder("products", "product", "products_by_category", "search_cache");
-        assertThat(keep.out()).contains("필터 메뉴 캐시는 남긴다");
+        assertThat(keep.out()).contains("フィルターメニューのキャッシュは残す");
     }
 
     @Test
@@ -131,7 +131,7 @@ class BulkCatalogFlushCacheTest {
 
         Run keep = flush(true);
         assertThat(keep.code()).as(keep.out()).isZero();
-        assertThat(keep.out()).contains("지운 캐시 키: 3 · 남은 키: 0");
+        assertThat(keep.out()).contains("消したキャッシュキー: 3 · 残ったキー: 0");
         assertThat(Files.readString(redisDb())).as("메뉴 · 다른 키는 남는다")
                 .doesNotContain("search_cache::").doesNotContain("product::42")
                 .contains("brands_cache::id:1").contains("rt:user:7");

@@ -59,13 +59,13 @@ export const options = {
 export function setup() {
   const password = __ENV.DEMO_PASSWORD;
   if (!password) {
-    fail('DEMO_PASSWORD 가 없다 — ops/53 이 PASSWORD_FILE 에서 넘긴다');
+    fail('DEMO_PASSWORD がない — ops/53 が PASSWORD_FILE から渡す');
   }
   const home = homeOrFail(getWhenReachable('/catalog-service/api/content/home', { tags: { name: 'home' } }));
   limitsRaisedOrFail();   // 流入制限を上げていなければここで止まる(smoke は飛ばす)
   const products = purchasable(home);
   if (!products.length) {
-    fail('담을 수 있는 상품이 없다(SKU 하나 · 재고 5 이상) — 먼저 ops/44 load');
+    fail('カートに入れられる商品がない(SKU 1 つ · 在庫 5 以上) — 先に ops/44 load');
   }
 
   const sessions = loginSessions(password, USERS, ID_OFFSET);
@@ -83,7 +83,7 @@ function mySession(data) {
   // アクセストークンは 15 分 — 13 分経ったら更新(画面は期限の 10 秒前)
   if (Date.now() - session.at > 13 * 60 * 1000) {
     if (!refresh(session)) {
-      fail('토큰 갱신 실패 — 같은 계정을 두 VU 가 쓰고 있지 않은지(USERS ≥ maxVUs)');
+      fail('トークン更新失敗 — 同じアカウントを二つの VU が使っていないか(USERS ≥ maxVUs)');
     }
   }
   return session;

@@ -83,29 +83,29 @@ export function setup() {
   limitsRaisedOrFail();   // 流入制限を上げていなければここで止まる(smoke は飛ばす)
   const list = purchasable(home);
   if (!list.length) {
-    fail('홈에 담을 수 있는 상품이 없다 — 먼저 PRODUCTS=1000 PLACEHOLDER_IMAGE=/logo512.png ./ops/44-bulk-catalog.sh load');
+    fail('ホームに入れられる商品がない — 先に PRODUCTS=1000 PLACEHOLDER_IMAGE=/logo512.png ./ops/44-bulk-catalog.sh load');
   }
   if ((SPREAD || FILTER_SEARCH > 0) && !SCALE) {
-    fail('SPREAD · FILTER_SEARCH 는 데이터 규모 모드에서만 — PRODUCTS 를 함께 준다(docs/83 §2.1)');
+    fail('SPREAD · FILTER_SEARCH はデータ規模モードでのみ — PRODUCTS を一緒に渡す(docs/83 §2.1)');
   }
   if (SCALE) {
     // 範囲の最初と最後が実際にあるか — なければ詳細がすべて 400 で、「遅い」ではなく「ない」を測ることになる
     for (const id of [PRODUCT_ID_OFFSET + 1, PRODUCT_ID_OFFSET + PRODUCTS]) {
       const res = get(`/catalog-service/api/product/${id}`, { tags: { name: 'product_cold' } });
       if (res.status !== 200) {
-        fail(`상품 id ${id} 가 없다(${res.status}) — PRODUCTS · PRODUCT_ID_OFFSET 이 ops/44 로 넣은 범위와 같은지`
+        fail(`商品 id ${id} がない(${res.status}) — PRODUCTS · PRODUCT_ID_OFFSET が ops/44 で入れた範囲と同じか`
           + ` (PRODUCTS=${PRODUCTS} ./ops/44-bulk-catalog.sh status)`);
       }
     }
   }
   const cats = categories(home);
   if (MIX) {
-    console.log(`BROWSE_MIX ${__ENV.BROWSE_MIX} → ${JSON.stringify(MIX)} — 반복 한 번 = 요청 하나(도착률 = 요청/초)`);
+    console.log(`BROWSE_MIX ${__ENV.BROWSE_MIX} → ${JSON.stringify(MIX)} — 反復 1 回 = リクエスト 1 つ(到着率 = リクエスト/秒)`);
   }
   if (SCALE) {
     // 組み合わせ数 — リクエスト数よりずっと小さいと大半がキャッシュから出る(search_cache 60 分 — 回の間に ops/44 flush-cache)
-    console.log(`검색 조합: 깊은 쪽 ${cats.length} × ${Math.max(1, DEEP_PAGES - 1)} · 이름 검색 ${NAME_TERMS.length} × ${NAME_PAGES}`
-      + (FILTER_SEARCH > 0 ? ` · 필터 검색 비율 ${FILTER_SEARCH}(가격대 ${201 * 481}가지 × 색상 · 사이즈)` : ''));
+    console.log(`検索の組み合わせ: 深いページ ${cats.length} × ${Math.max(1, DEEP_PAGES - 1)} · 名前検索 ${NAME_TERMS.length} × ${NAME_PAGES}`
+      + (FILTER_SEARCH > 0 ? ` · フィルター検索の比率 ${FILTER_SEARCH}(価格帯 ${201 * 481}通り × 色 · サイズ)` : ''));
   }
   return { products: list, categories: cats };
 }

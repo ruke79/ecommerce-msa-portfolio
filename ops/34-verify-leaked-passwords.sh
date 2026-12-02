@@ -24,11 +24,11 @@
 set -euo pipefail
 
 if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-    echo "❌ 얕은 클론입니다 — 이력이 없어 결론을 낼 수 없습니다. 전체 클론에서 실행하세요." >&2
+    echo "❌ 浅いクローンです — 履歴がないので結論を出せません。完全なクローンで実行してください。" >&2
     exit 1
 fi
-command -v kubectl >/dev/null || { echo "❌ kubectl 이 없습니다." >&2; exit 1; }
-command -v python3 >/dev/null || { echo "❌ python3 가 없습니다." >&2; exit 1; }
+command -v kubectl >/dev/null || { echo "❌ kubectl がありません。" >&2; exit 1; }
+command -v python3 >/dev/null || { echo "❌ python3 がありません。" >&2; exit 1; }
 
 exec python3 - "$@" <<'PY'
 import base64, glob, json, os, re, secrets, subprocess, sys
@@ -58,14 +58,14 @@ for sha, paths in paths_by_blob.items():
             where[value].update(paths)
 
 if not where:
-    print("이력의 JSON 에 password 값이 없습니다.")
+    print("履歴の JSON に password の値がありません。")
     sys.exit(0)
 
 values = sorted(where, key=lambda v: sorted(where[v]))
 labels = {v: chr(ord("A") + i) if i < 26 else f"V{i}" for i, v in enumerate(values)}
-print(f"이력의 JSON 에서 서로 다른 password 값 {len(values)}개\n")
+print(f"履歴の JSON にある互いに異なる password の値 {len(values)} 個\n")
 for v in values:
-    print(f"  값 {labels[v]} — {len(where[v])}개 경로")
+    print(f"  値 {labels[v]} — {len(where[v])} 個のパス")
     for p in sorted(where[v]):
         print(f"      {p}")
 print()
@@ -76,7 +76,7 @@ def kubectl(args, stdin=None):
 
 res = kubectl(["get", "secrets", "-A", "-o", "json"])
 if res.returncode != 0:
-    print("❌ Secret 목록을 읽지 못했습니다 — 검사가 유효하지 않습니다.", file=sys.stderr)
+    print("❌ Secret の一覧を読めませんでした — 検査は有効ではありません。", file=sys.stderr)
     sys.exit(1)
 decoded = []                       # (ns/name, key, 値) — 値は出力しない
 for item in json.loads(res.stdout)["items"]:
@@ -101,7 +101,7 @@ PG_TRY = ('PGPASSWORD="$(cat)" PGCONNECT_TIMEOUT=5 psql -h "$(hostname -i | cut 
 PG_POSITIVE = {"postgres": 'PGPASSWORD="$POSTGRES_PASSWORD"', "product": 'PGPASSWORD="$PRODUCT_PASSWORD"'}
 
 def pg_login(user, value=None):
-    """True=성공 · False=암호 거절 · None=판단 불가. 루프백은 trust 일 수 있어 파드 IP 로 붙는다."""
+    """True=成功 · False=パスワード拒否 · None=判断不可。ループバックは trust の可能性があるのでポッド IP で接続する。"""
     if value is None:   # 陽性対照 — ポッド内の現在のパスワード、値はポッドの外に出ない
         script = (f'{PG_POSITIVE[user]} PGCONNECT_TIMEOUT=5 psql -h "$(hostname -i | cut -d" " -f1)" '
                   f'-U "$1" -d postgres -tAc "select 1" 2>&1')
@@ -126,7 +126,7 @@ def redis_login(value=None):
         return False
     return None
 
-print("대조 — 검사 자체가 유효한가")
+print("対照 — 検査そのものが有効か")
 bogus = secrets.token_urlsafe(24)
 controls = {
     "PostgreSQL postgres": (pg_login("postgres"), pg_login("postgres", bogus)),
@@ -137,8 +137,8 @@ valid = {}
 for name, (positive, negative) in controls.items():
     ok = positive is True and negative is False
     valid[name] = ok
-    print(f"  {'✅' if ok else '⚠️ '} {name}: 현재 암호 {'성공' if positive else '실패/불명'} · 무작위 값 {'거절' if negative is False else '거절 안 됨/불명'}"
-          + ("" if ok else "  → 이 대상의 결과는 결론에 쓰지 않는다"))
+    print(f"  {'✅' if ok else '⚠️ '} {name}: 現在のパスワード {'成功' if positive else '失敗/不明'} · ランダム値 {'拒否' if negative is False else '拒否されない/不明'}"
+          + ("" if ok else "  → この対象の結果は結論に使わない"))
 print()
 
 alive = False
@@ -146,7 +146,7 @@ invalid = not any(valid.values())
 for v in values:
     label = labels[v]
     hits = [f"Secret {ref} ({key})" for ref, key, s in decoded if v == s or v in s]
-    hits += [f"로컬 {f}" for f, body in local if v in body]
+    hits += [f"ローカル {f}" for f, body in local if v in body]
     logins = []
     for name, fn in (("PostgreSQL postgres", lambda: pg_login("postgres", v)),
                      ("PostgreSQL product", lambda: pg_login("product", v)),
@@ -157,22 +157,22 @@ for v in values:
         logins.append((name, r))
     live = [n for n, r in logins if r is True]
     unknown = [n for n, r in logins if r is None]
-    verdict = "🔴 살아 있다 — 회전 필요" if (live or hits) else ("⚠️  판단 불가" if unknown else "✅ 죽은 값")
+    verdict = "🔴 生きている — ローテーション必要" if (live or hits) else ("⚠️  判断不可" if unknown else "✅ 死んだ値")
     alive |= bool(live or hits)
-    print(f"  값 {label}: {verdict}")
+    print(f"  値 {label}: {verdict}")
     for n, r in logins:
-        print(f"      {n}: {'성공' if r else '거절' if r is False else '불명'}")
+        print(f"      {n}: {'成功' if r else '拒否' if r is False else '不明'}")
     for h in hits:
-        print(f"      같은 값 발견: {h}")
+        print(f"      同じ値を発見: {h}")
     if not hits:
-        print(f"      Secret {len(decoded)}개 키·로컬 파일 {len(local)}개: 같은 값 없음")
+        print(f"      Secret {len(decoded)} 個のキー·ローカルファイル {len(local)} 個: 同じ値なし")
 
 print()
 if invalid:
-    print("❌ 대조가 모두 어긋났습니다 — 결론을 내지 않습니다.")
+    print("❌ 対照がすべて食い違いました — 結論を出しません。")
     sys.exit(1)
 if alive:
-    print("🔴 살아 있는 값이 있습니다. docs/30 §3 순서대로 먼저 회전하고, 그다음 ops/21 로 이력을 정리하세요.")
+    print("🔴 生きている値があります。docs/30 §3 の順に先にローテーションし、その後 ops/21 で履歴を整理してください。")
     sys.exit(2)
-print("✅ 이력의 JSON password 값은 모두 어디에도 통하지 않습니다. docs/30 §6 에 결과를 적으세요.")
+print("✅ 履歴の JSON の password の値はすべてどこにも通用しません。docs/30 §6 に結果を書いてください。")
 PY

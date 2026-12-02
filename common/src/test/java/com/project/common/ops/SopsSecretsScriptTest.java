@@ -108,10 +108,10 @@ class SopsSecretsScriptTest {
         assertThat(Files.getPosixFilePermissions(pub1File)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
         Run c = run("check");
         assertThat(c.code()).as(c.out()).isZero();
-        assertThat(c.out()).contains("값이 모두 암호문", "풀린다", "과 같다");
+        assertThat(c.out()).contains("値はすべて暗号文", "復号できる", "と同じ");
         // 두 번째 받는 사람도 푼다
         // [JA] 2 人目の受信者も復号する
-        assertThat(run("k2.txt", Map.of(), "check").out()).contains("풀린다");
+        assertThat(run("k2.txt", Map.of(), "check").out()).contains("復号できる");
     }
 
     @Test
@@ -119,7 +119,7 @@ class SopsSecretsScriptTest {
     void initDropsDuplicateRecipients() throws Exception {
         Run r = run("init", pub1, pub2, pub1);
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("받는 사람 2명", "중복 1개 제거");
+        assertThat(r.out()).contains("受信者 2 人", "重複 1 個を除去");
         String conf = Files.readString(tmp.resolve(".sops.yaml"), StandardCharsets.UTF_8);
         String age = conf.lines().filter(l -> l.contains("age:")).findFirst().orElseThrow();
         assertThat(age).isEqualTo("    age: " + pub1 + "," + pub2);
@@ -132,9 +132,9 @@ class SopsSecretsScriptTest {
         Files.writeString(tmp.resolve(".sops.yaml"), "creation_rules:\n  - age: age1REPLACE_ME\n");
         Run r = run("encrypt");
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("자리표시");
+        assertThat(r.out()).contains("プレースホルダ");
         assertThat(tmp.resolve("k8s/20-secret.enc.yaml")).doesNotExist();
-        assertThat(run("init", "not-an-age-key").out()).contains("age 공개 키 모양이 아니다");
+        assertThat(run("init", "not-an-age-key").out()).contains("age 公開鍵の形ではない");
     }
 
     @Test
@@ -146,7 +146,7 @@ class SopsSecretsScriptTest {
                 enc().replaceFirst("(?m)^(\\s+MAIL_PORT:) .*$", "$1 \"587-plain\""));
         Run c = run("check");
         assertThat(c.code()).isNotZero();
-        assertThat(c.out()).contains("암호화되지 않은 값: MAIL_PORT").doesNotContain("587-plain");
+        assertThat(c.out()).contains("暗号化されていない値: MAIL_PORT").doesNotContain("587-plain");
     }
 
     @Test
@@ -159,7 +159,7 @@ class SopsSecretsScriptTest {
 
         Run refused = run("decrypt");
         assertThat(refused.code()).isNotZero();
-        assertThat(refused.out()).contains("다른 키: MAIL_PORT").doesNotContain("2525");
+        assertThat(refused.out()).contains("違うキー: MAIL_PORT").doesNotContain("2525");
         assertThat(Files.readString(plain)).contains("\"2525\"");
 
         Run forced = run("k1.txt", Map.of("FORCE", "1"), "decrypt");
@@ -184,11 +184,11 @@ class SopsSecretsScriptTest {
 
         run("init", pub1, pubOffline);
         assertThat(run("encrypt").code()).isZero();
-        assertThat(run("vault/offline-backup.txt", Map.of(), "check").out()).contains("풀린다");
+        assertThat(run("vault/offline-backup.txt", Map.of(), "check").out()).contains("復号できる");
 
         Run dir = run("k1.txt", Map.of(), "keygen", tmp.resolve("vault").toString());
         assertThat(dir.code()).isNotZero();
-        assertThat(dir.out()).contains("디렉터리");
+        assertThat(dir.out()).contains("ディレクトリ");
     }
 
     @Test
@@ -198,8 +198,8 @@ class SopsSecretsScriptTest {
         run("encrypt");
         run("init", pub1);
         assertThat(run("updatekeys").code()).isZero();
-        assertThat(run("k2.txt", Map.of(), "check").out()).contains("풀리지 않는다");
-        assertThat(run("check").out()).contains("풀린다");
+        assertThat(run("k2.txt", Map.of(), "check").out()).contains("復号できない");
+        assertThat(run("check").out()).contains("復号できる");
     }
 
     /** get secret 은 $SECRET_JSON(비면 NotFound), apply -f 는 그 파일을 $APPLIED 로 옮기는 가짜 kubectl. */
@@ -233,7 +233,7 @@ class SopsSecretsScriptTest {
         Run r = run("k1.txt", applyKubectl(null, applied), "apply");
 
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("새로 만든다").doesNotContain("s3cr3t-value");
+        assertThat(r.out()).contains("新しく作る").doesNotContain("s3cr3t-value");
         assertThat(Files.readString(applied)).contains("s3cr3t-value", "name: ecommerce-secrets");
         assertThat(tmp.resolve("k8s/20-secret.yaml")).doesNotExist();
     }
@@ -252,7 +252,7 @@ class SopsSecretsScriptTest {
         Run r = run("k1.txt", applyKubectl(cluster, applied), "apply");
 
         assertThat(r.code()).as(r.out()).isEqualTo(1);
-        assertThat(r.out()).contains("클러스터에만 있는 키: SPRING_DATA_REDIS_PASSWORD", "from-cluster")
+        assertThat(r.out()).contains("クラスタにだけあるキー: SPRING_DATA_REDIS_PASSWORD", "from-cluster")
                 .doesNotContain("only-in-cluster", "s3cr3t-value");
         assertThat(applied).doesNotExist();
     }
@@ -268,7 +268,7 @@ class SopsSecretsScriptTest {
 
         Run refused = run("k1.txt", applyKubectl(stale, applied), "apply");
         assertThat(refused.code()).as(refused.out()).isEqualTo(1);
-        assertThat(refused.out()).contains("바뀌거나 새로 생기는 키: " + key, "EXPECT_CHANGED=\"" + key + "\"")
+        assertThat(refused.out()).contains("変わるか新しくできるキー: " + key, "EXPECT_CHANGED=\"" + key + "\"")
                 .doesNotContain("current-prod-value", "s3cr3t-value");
         assertThat(applied).doesNotExist();
 
@@ -276,13 +276,13 @@ class SopsSecretsScriptTest {
         env.put("EXPECT_CHANGED", "OTHER_KEY " + key);
         Run ok = run("k1.txt", env, "apply");
         assertThat(ok.code()).as(ok.out()).isZero();
-        assertThat(ok.out()).contains("바뀌는 키: " + key);
+        assertThat(ok.out()).contains("変わるキー: " + key);
         assertThat(applied).exists();
 
         Files.delete(applied);
         Run same = run("k1.txt", applyKubectl(clusterSecretJson(Map.of()), applied), "apply");
         assertThat(same.code()).as(same.out()).isZero();
-        assertThat(same.out()).contains("클러스터와 같다");
+        assertThat(same.out()).contains("クラスタと同じ");
         assertThat(applied).doesNotExist();
     }
 
@@ -295,7 +295,7 @@ class SopsSecretsScriptTest {
 
         Run refused = run("k1.txt", applyKubectl(cluster, tmp.resolve("x")), "from-cluster");
         assertThat(refused.code()).as(refused.out()).isEqualTo(1);
-        assertThat(refused.out()).contains("덮어쓰지 않는다");
+        assertThat(refused.out()).contains("上書きしない");
 
         Map<String, String> env = new LinkedHashMap<>(applyKubectl(cluster, tmp.resolve("x")));
         env.put("FORCE", "1");
@@ -307,7 +307,7 @@ class SopsSecretsScriptTest {
         assertThat(run("encrypt").code()).isZero();
         Run drift = run("k1.txt", fakeKubectl(cluster), "drift");
         assertThat(drift.code()).as(drift.out()).isZero();
-        assertThat(drift.out()).contains("✅ 같다");
+        assertThat(drift.out()).contains("✅ 同じ");
     }
 
     @Test
@@ -365,12 +365,12 @@ class SopsSecretsScriptTest {
 
         Run same = run("k1.txt", fakeKubectl(clusterSecretJson(Map.of())), "drift");
         assertThat(same.code()).as(same.out()).isZero();
-        assertThat(same.out()).contains("✅ 같다");
+        assertThat(same.out()).contains("✅ 同じ");
 
         String key = firstKey();
         Run differ = run("k1.txt", fakeKubectl(clusterSecretJson(Map.of(key, "hand-edited-in-cluster"))), "drift");
         assertThat(differ.code()).as(differ.out()).isEqualTo(1);
-        assertThat(differ.out()).contains("값이 다른 키: " + key).doesNotContain("hand-edited-in-cluster", "s3cr3t-value");
+        assertThat(differ.out()).contains("値が違うキー: " + key).doesNotContain("hand-edited-in-cluster", "s3cr3t-value");
     }
 
     @Test
@@ -384,12 +384,12 @@ class SopsSecretsScriptTest {
 
         Run ok = run("k1.txt", fakeKubectl(clusterSecretJson(Map.of())), "drill", offline.toString());
         assertThat(ok.code()).as(ok.out()).isZero();
-        assertThat(ok.out()).contains("받는 사람에 있다", "이 키 하나로 풀린다", "평문과 같다", "클러스터와 같다", "훈련 통과")
+        assertThat(ok.out()).contains("受信者にある", "この鍵一つで復号できる", "平文と同じ", "クラスタと同じ", "訓練合格")
                 .doesNotContain("s3cr3t-value");
 
         Run notRecipient = run("k1.txt", fakeKubectl(null), "drill", tmp.resolve("k2.txt").toString());
         assertThat(notRecipient.code()).as(notRecipient.out()).isEqualTo(1);
-        assertThat(notRecipient.out()).contains("받는 사람에 없다", "이 키로 풀리지 않는다");
+        assertThat(notRecipient.out()).contains("受信者にない", "この鍵で復号できない");
     }
 
     @Test
@@ -414,7 +414,7 @@ class SopsSecretsScriptTest {
 
         Run r = run("k1.txt", Map.of("ROTATION_DAYS", "90"), "rotation");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("판 3개", key + " — 2026-11-01").doesNotContain("rotated-value", "s3cr3t-value");
+        assertThat(r.out()).contains("版 3 個", key + " — 2026-11-01").doesNotContain("rotated-value", "s3cr3t-value");
         String other = r.out().lines().filter(l -> l.contains("—") && !l.contains(key + " —") && l.contains("⏰")).findFirst()
                 .orElseThrow(() -> new AssertionError("바꾸지 않은 키가 오래된 것으로 나오지 않았다:\n" + r.out()));
         assertThat(other).contains("2026-01-01");

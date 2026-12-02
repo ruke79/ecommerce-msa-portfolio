@@ -1937,7 +1937,7 @@ class ConfigurationGuardrailTest {
         assertThat(Integer.parseInt(image.group(1))).as("discord_configs 의 webhook_url_file 은 0.28 부터").isGreaterThanOrEqualTo(28);
         String ops17 = Files.readString(repoRoot().resolve("ops/17-configure-alert-receivers.sh"), StandardCharsets.UTF_8);
         assertThat(ops17).contains("integration=\"discord\"").doesNotContain("integration=\"webhook\"")
-                .as("주소를 화면에 찍지 않는다 — 길이 · 앞부분만").doesNotContain("형식이 아닙니다: $url");
+                .as("주소를 화면에 찍지 않는다 — 길이 · 앞부분만").doesNotContain("形式ではありません: $url");
         // 🐛 2026-10-20 운영: 주소 파일 전에 쌓인 실패 4건 때문에, Discord 에 시험 경보가 왔는데도 "전달 실패" 로 판정했다 — 시험 전 값과의 차이로
         // [JA] 🐛 2026-10-20 運用: アドレスファイル以前に溜まった失敗 4 件のせいで、Discord に試験アラートが届いたのに「配信失敗」と判定した — 試験前の値との差で
         assertThat(ops17).as("도달 시험은 시험 전 누적값을 기준으로 차이만 본다").contains("read -r base_total base_failed")

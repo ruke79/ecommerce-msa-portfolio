@@ -33,11 +33,11 @@ def parse_mix(text):
     for part in [p.strip() for p in text.split(',') if p.strip()]:
         name, w = part.split(':')
         if name not in CLASSES:
-            raise SystemExit(f"모르는 종류 '{name}'")
+            raise SystemExit(f"不明な種類 '{name}'")
         mix[name] = float(w)
     total = sum(mix.values())
     if total <= 0:
-        raise SystemExit('비중 합이 0')
+        raise SystemExit('比重の合計が 0')
     return {k: v / total for k, v in mix.items()}
 
 
@@ -109,26 +109,26 @@ def compare_measured(summary):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--measured', help='edge-cache.js 의 edge-cache-summary.json')
-    ap.add_argument('--rate', type=float, default=5000.0, help='전체 요청/초(기본 5000 — docs/91 §2-5 단계 3 목표)')
-    ap.add_argument('--mix', default=None, help=f'종류별 비중(기본 {DEFAULT_MIX})')
-    ap.add_argument('--ttl', type=float, default=None, help='s-maxage 초(기본 30 — EdgeCacheHeaders)')
-    ap.add_argument('--pops', default='1,3,6', help='손님이 나뉘는 데이터센터 수(쉼표)')
-    ap.add_argument('--zipf', default=None, help='인기 쏠림 s(쉼표, 기본 0.8,1.0,1.2)')
-    ap.add_argument('--categories', type=int, default=None, help='카테고리 수(기본 20)')
-    ap.add_argument('--deep-pages', type=int, default=None, help='검색 깊은 쪽의 끝 D(3 ~ D쪽, 기본 50)')
-    ap.add_argument('--hot', type=int, default=None, help='인기 상품 수 K(기본 200)')
-    ap.add_argument('--products', type=int, default=None, help='긴 꼬리 상품 수(기본 2000000 — 운영 데모 데이터)')
-    ap.add_argument('--uncacheable', type=float, default=0.10, help='캐시 밖 요청의 몫(로그인 · 장바구니 · 주문 · 재고 · SSE, 기본 0.10)')
-    ap.add_argument('--ceiling', type=float, default=174.6, help='원본 천장 요청/초(기본 174.6 — 운영, docs/91 §4-1)')
+    ap.add_argument('--measured', help='edge-cache.js の edge-cache-summary.json')
+    ap.add_argument('--rate', type=float, default=5000.0, help='全体のリクエスト/秒(既定 5000 — docs/91 §2-5 段階 3 の目標)')
+    ap.add_argument('--mix', default=None, help=f'種類別の比重(既定 {DEFAULT_MIX})')
+    ap.add_argument('--ttl', type=float, default=None, help='s-maxage 秒(既定 30 — EdgeCacheHeaders)')
+    ap.add_argument('--pops', default='1,3,6', help='客が分かれるデータセンター数(カンマ区切り)')
+    ap.add_argument('--zipf', default=None, help='人気の偏り s(カンマ区切り、既定 0.8,1.0,1.2)')
+    ap.add_argument('--categories', type=int, default=None, help='カテゴリ数(既定 20)')
+    ap.add_argument('--deep-pages', type=int, default=None, help='検索の深いページの終わり D(3 ~ D ページ、既定 50)')
+    ap.add_argument('--hot', type=int, default=None, help='人気商品数 K(既定 200)')
+    ap.add_argument('--products', type=int, default=None, help='ロングテール商品数(既定 2000000 — 本番のデモデータ)')
+    ap.add_argument('--uncacheable', type=float, default=0.10, help='キャッシュ外リクエストの割合(ログイン · カート · 注文 · 在庫 · SSE、既定 0.10)')
+    ap.add_argument('--ceiling', type=float, default=174.6, help='オリジンの天井 リクエスト/秒(既定 174.6 — 本番、docs/91 §4-1)')
     a = ap.parse_args(argv)
 
     summary = None
     if a.measured:
         with open(a.measured, encoding='utf-8') as f:
             summary = json.load(f)
-        print('잰 값(데이터센터 한 곳) vs 모델(P=1)')
-        print(f"{'도착률':>6}  {'종류':<12} {'요청':>6} {'잰 적중률':>9} {'모델':>7}")
+        print('実測値(データセンター 1 か所) vs モデル(P=1)')
+        print(f"{'到着率':>6}  {'種類':<12} {'要求':>6} {'実測ヒット率':>9} {'モデル':>7}")
         for rate, cls, n, got, want in compare_measured(summary):
             print(f'{rate:>6}  {cls:<12} {n:>6} {got * 100:>8.1f}% {want * 100:>6.1f}%')
         print()
@@ -141,9 +141,9 @@ def main(argv=None):
     products = a.products if a.products is not None else ((summary or {}).get('products') or 2000000)
     deep = a.deep_pages if a.deep_pages is not None else ((summary or {}).get('deepPages') or 50)
     zipfs = floats(a.zipf) if a.zipf else ([summary['zipf']] if summary else [0.8, 1.0, 1.2])
-    print(f'도착률 {a.rate:g} · TTL {ttl:g}초 · 카테고리 {categories} · 인기 상품 {hot} · 긴 꼬리 {products:,} · 캐시 밖 {a.uncacheable:.0%}'
-          f' · 깊은 쪽 3 ~ {deep} · 원본 천장 {a.ceiling:g}')
-    print(f"{'데이터센터':>8} {'Zipf':>5} {'적중률':>7} {'원본 요청/초':>11} {'천장 배수':>8}   종류별 적중률")
+    print(f'到着率 {a.rate:g} · TTL {ttl:g}秒 · カテゴリ {categories} · 人気商品 {hot} · ロングテール {products:,} · キャッシュ外 {a.uncacheable:.0%}'
+          f' · 深いページ 3 ~ {deep} · オリジンの天井 {a.ceiling:g}')
+    print(f"{'データセンター':>8} {'Zipf':>5} {'ヒット率':>7} {'オリジン要求/秒':>11} {'天井倍率':>8}   種類別ヒット率")
     worst = 0.0
     for pops in [int(p) for p in floats(a.pops)]:
         for s in zipfs:
@@ -152,8 +152,8 @@ def main(argv=None):
             detail = ' · '.join(f'{k} {v * 100:.0f}%' for k, v in by_class.items())
             print(f'{pops:>8} {s:>5.2f} {total_hit * 100:>6.1f}% {origin:>11.0f} {origin / a.ceiling:>8.1f}×   {detail}')
     print()
-    verdict = '원본 천장 안' if worst <= a.ceiling else f'원본이 최악 {worst / a.ceiling:.1f}배 모자람'
-    print(f'판정: {verdict} — 원본 쪽(docs/89 단계 1 · 2)의 크기는 이 원본 요청/초로 정한다')
+    verdict = 'オリジンの天井内' if worst <= a.ceiling else f'オリジンが最悪 {worst / a.ceiling:.1f}倍不足'
+    print(f'判定: {verdict} — オリジン側(docs/89 段階 1 · 2)の規模はこのオリジン要求/秒で決める')
     return 0 if worst <= a.ceiling else 3
 
 

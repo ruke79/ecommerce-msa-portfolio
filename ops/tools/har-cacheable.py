@@ -115,7 +115,7 @@ def classify(har, site_host=None):
         if 'text/event-stream' in ctype or LONG_LIVED_PATHS.search(url.path) or status == 101:
             out['long_lived'] += 1
             out['uncacheable'] += 1
-            out['uncacheable_endpoints'][f'{method} {endpoint(url.path)} (오래 열림)'] += 1
+            out['uncacheable_endpoints'][f'{method} {endpoint(url.path)} (長時間接続)'] += 1
         elif method == 'GET' and edge_cacheable(status, header(res, 'cache-control')):
             out['cacheable'] += 1
             out['cacheable_classes'][model_class(url.path, parse_qs(url.query))] += 1
@@ -123,7 +123,7 @@ def classify(har, site_host=None):
             out['uncacheable'] += 1
             if status >= 500:
                 out['errors'] += 1
-                out['uncacheable_endpoints'][f'{method} {endpoint(url.path)} (오류 {status})'] += 1
+                out['uncacheable_endpoints'][f'{method} {endpoint(url.path)} (エラー {status})'] += 1
             else:
                 out['uncacheable_endpoints'][f'{method} {endpoint(url.path)}'] += 1
     return out
@@ -138,10 +138,10 @@ def parse_arg(text):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('hars', nargs='+', help='파일.har[:비중] — 손님 흐름마다 하나, 비중은 그 흐름의 손님 비율')
-    ap.add_argument('--host', help='사이트 호스트(기본: HAR 에서 가장 많은 호스트)')
-    ap.add_argument('--top', type=int, default=12, help='캐시 밖 경로를 몇 개 보일지')
-    ap.add_argument('--json', help='요약을 이 파일에 JSON 으로')
+    ap.add_argument('hars', nargs='+', help='ファイル.har[:比重] — 客の流れごとに一つ、比重はその流れの客の割合')
+    ap.add_argument('--host', help='サイトのホスト(既定: HAR で最も多いホスト)')
+    ap.add_argument('--top', type=int, default=12, help='キャッシュ外のパスをいくつ表示するか')
+    ap.add_argument('--json', help='要約をこのファイルに JSON で')
     a = ap.parse_args(argv)
 
     rows = []
@@ -151,13 +151,13 @@ def main(argv=None):
             har = json.load(f)
         c = classify(har, a.host)
         if c['api'] == 0:
-            print(f'⚠️ {path}: API 요청이 하나도 없다 — Preserve log 를 켜고 다시 기록하거나 --host 를 준다', file=sys.stderr)
+            print(f'⚠️ {path}: API リクエストが一つもない — Preserve log を有効にして記録し直すか --host を指定する', file=sys.stderr)
             continue
         rows.append((path, weight, c))
     if not rows:
         return 2
 
-    print(f"{'흐름':<28} {'비중':>5} {'API':>5} {'앞단 가능':>8} {'캐시 밖':>7} {'오래 열림':>8} {'몫':>7}   (브라우저 캐시 · 같은 호스트 API 밖 · 바깥 호스트)")
+    print(f"{'流れ':<28} {'比重':>5} {'API':>5} {'前段可':>8} {'キャッシュ外':>7} {'長時間接続':>8} {'割合':>7}   (ブラウザーキャッシュ · 同一ホストの API 外 · 外部ホスト)")
     total_w = sum(w for _, w, _ in rows)
     share = 0.0
     share_ok = 0.0   # エラー(5xx)を標本から除いて数え直した割合
@@ -176,21 +176,21 @@ def main(argv=None):
         print(f"{name:<28} {w:>5g} {c['api']:>5} {c['cacheable']:>8} {c['uncacheable']:>7} {c['long_lived']:>8} {s * 100:>6.1f}%"
               f"   ({c['browser_cache']} · {c['non_api_same_host']} · {c['other_hosts']})")
     print()
-    print(f'캐시 밖 요청 몫(비중 평균): {share * 100:.1f}%  →  python3 ops/tools/edge-cache-model.py --uncacheable {share:.3f}')
+    print(f'キャッシュ外リクエストの割合(比重平均): {share * 100:.1f}%  →  python3 ops/tools/edge-cache-model.py --uncacheable {share:.3f}')
     errors = sum(c['errors'] for _, _, c in rows)
     if errors:
-        print(f'⚠️ 오류 응답(5xx) {errors}건이 섞였다 — 그것을 뺀 몫: {share_ok * 100:.1f}%(--uncacheable {share_ok:.3f}).'
-              " 오류는 손님 흐름의 모양이 아니라 그때의 원본 문제다 — 아래 '(오류 …)' 경로를 따로 본다")
+        print(f'⚠️ エラー応答(5xx) {errors}件が混ざった — それを除いた割合: {share_ok * 100:.1f}%(--uncacheable {share_ok:.3f}).'
+              " エラーは客の流れの形ではなくその時のオリジンの問題だ — 下の '(エラー …)' のパスを別に見る")
     if any(c['cf_status'].get('none', 0) == c['api'] for _, _, c in rows):
-        print('⚠️ cf-cache-status 가 하나도 없는 HAR 이 있다 — Cloudflare 를 지나지 않는 주소(실습 · port-forward)를 기록했나')
+        print('⚠️ cf-cache-status が一つもない HAR がある — Cloudflare を通らないアドレス(実習 · port-forward)を記録したか')
     print()
-    print('캐시 밖 경로(흐름 비중으로 섞은 몫 — 원본에 남는 것):')
+    print('キャッシュ外のパス(流れの比重で混ぜた割合 — オリジンに残るもの):')
     norm = sum(w for _, w, _ in rows)
     for k, v in endpoints.most_common(a.top):
         print(f'  {v / norm * 100:5.1f}%  {k}')
     if classes:
         print()
-        print('앞단 가능 요청의 종류(모델 edge-plan.js 의 비중과 견줘 본다):')
+        print('前段可リクエストの種類(モデル edge-plan.js の比重と比べる):')
         for k, v in classes.most_common():
             print(f'  {v / norm * 100:5.1f}%  {k}')
     if a.json:

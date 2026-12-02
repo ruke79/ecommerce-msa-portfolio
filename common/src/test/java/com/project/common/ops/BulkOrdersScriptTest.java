@@ -87,7 +87,7 @@ class BulkOrdersScriptTest {
         for (String cmd : List.of("load", "purge")) {
             Run r = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), cmd);
             assertThat(r.code()).as(cmd).isNotZero();
-            assertThat(r.out()).contains("운영 클러스터다");
+            assertThat(r.out()).contains("本番クラスタだ");
         }
         assertThat(log("sql.log")).as("SQL 을 한 줄도 보내지 않았다").isEmpty();
     }
@@ -98,10 +98,10 @@ class BulkOrdersScriptTest {
         assumeTrue(runnable(), "bash · python3 가 없다");
         Run r = run(Map.of("FAKE_HAVE", "200"), "load");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("이 범위에 이미 있는 데모 주문: 200 개").contains("묶음 5/5");
+        assertThat(r.out()).contains("この範囲にすでにあるデモ注文: 200 個").contains("バッチ 5/5");
         String sql = log("sql.log");
-        assertThat(sql).doesNotContain("묶음 0 ").doesNotContain("묶음 1 ")
-                .contains("-- generate-demo-orders: 묶음 2 ").contains("묶음 3 ").contains("묶음 4 ");
+        assertThat(sql).doesNotContain("バッチ 0 ").doesNotContain("バッチ 1 ")
+                .contains("-- generate-demo-orders: バッチ 2 ").contains("バッチ 3 ").contains("バッチ 4 ");
         assertThat(log("kubectl.log")).contains("-d orderdb").contains("SELECT count(*) FROM orders.orders WHERE order_id BETWEEN 8000000000 AND 8000000499");
     }
 
@@ -110,12 +110,12 @@ class BulkOrdersScriptTest {
     void warnsAndValidates() throws Exception {
         assumeTrue(runnable(), "bash · python3 가 없다");
         Run few = run(Map.of("FAKE_USERS", "40"), "load");
-        assertThat(few.out()).contains("데모 사용자가 40명");
+        assertThat(few.out()).contains("デモユーザーが 40 人");
         Run bad = run(Map.of("USERS", "10; rm -rf /"), "load");
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("USERS 는 0 이상의 정수");
+        assertThat(bad.out()).contains("USERS は 0 以上の整数");
         Run est = run(Map.of("PRODUCTS", "10000000"), "estimate");
         assertThat(est.code()).as(est.out()).isZero();
-        assertThat(est.out()).contains("주문 500 개").contains("상품 id 1000001 … 11000000");
+        assertThat(est.out()).contains("注文 500 件").contains("商品 id 1000001 … 11000000");
     }
 }

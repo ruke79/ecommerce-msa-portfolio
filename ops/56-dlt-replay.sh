@@ -41,11 +41,11 @@ REMOTE=/tmp/DltReplay.java
 
 die() { echo "✗ $*" >&2; exit 64; }
 
-usage() { sed -n '/^# ── 사용/,/^# ── 알아/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 64; }
+usage() { sed -n '/^# ── 使い方/,/^# ── 知っておくこと/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 64; }
 
 run_tool() {
-    [ -f "$TOOL" ] || die "도구가 없습니다: $TOOL"
-    "${EXEC[@]}" sh -c "cat > $REMOTE" < "$TOOL" || die "Kafka 파드에 도구를 넣지 못했습니다 — ${EXEC[*]}"
+    [ -f "$TOOL" ] || die "ツールがありません: $TOOL"
+    "${EXEC[@]}" sh -c "cat > $REMOTE" < "$TOOL" || die "Kafka の Pod にツールを入れられませんでした — ${EXEC[*]}"
     # tools-log4j: クライアントのログは警告だけ stderr へ(cp-kafka のツール設定) — 標準出力はこのツールの結果だけ
     "${EXEC[@]}" java -Dlog4j.configuration=file:/etc/kafka/tools-log4j.properties -cp '/usr/share/java/kafka/*' "$REMOTE" "$@"
 }
@@ -57,16 +57,16 @@ list)
     run_tool list "$BOOTSTRAP" "$2" "${LIMIT:-20}" ;;
 replay)
     [ -n "${2:-}" ] && [[ "${3:-}" =~ ^[0-9]+$ ]] && [[ "${4:-}" =~ ^[0-9]+(-[0-9]+)?$ ]] || usage
-    case "$2" in *.DLT) ;; *) [ -n "${TO:-}" ] || die "DLT 토픽(….DLT)이 아닙니다: $2 — 정말이면 TO=<보낼 토픽>" ;; esac
+    case "$2" in *.DLT) ;; *) [ -n "${TO:-}" ] || die "DLT トピック(….DLT)ではありません: $2 — 本当にそうなら TO=<送り先トピック>" ;; esac
     from="${4%%-*}"; to="${4##*-}"
     if [ "${APPLY:-0}" = "1" ]; then
-        echo "▶ 보낸다: $2:$3 $from ~ $to → ${TO:-원래 토픽}"
+        echo "▶ 送る: $2:$3 $from ~ $to → ${TO:-元のトピック}"
     else
-        echo "▶ 보이기만 한다(APPLY=1 이면 보낸다): $2:$3 $from ~ $to → ${TO:-원래 토픽}"
+        echo "▶ 表示だけ(APPLY=1 なら送る): $2:$3 $from ~ $to → ${TO:-元のトピック}"
     fi
     run_tool replay "$BOOTSTRAP" "$2" "$3" "$from" "$to" "${APPLY:-0}" "${TO:--}"
     if [ "${APPLY:-0}" = "1" ]; then
-        echo "  원래 토픽의 모든 컨슈머 그룹이 다시 받습니다 — 일지에 보낸 자리를 적으세요."
+        echo "  元のトピックのすべてのコンシューマグループが再び受け取ります — 日誌に送った位置を書いてください。"
     fi ;;
 *)
     usage ;;

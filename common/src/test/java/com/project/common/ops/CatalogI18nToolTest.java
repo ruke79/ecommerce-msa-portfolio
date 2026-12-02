@@ -57,7 +57,7 @@ class CatalogI18nToolTest {
         assumeTrue(python(), "python3 이 없다");
         Run r = tool("check");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("문제 0");
+        assertThat(r.out()).contains("問題 0");
     }
 
     @Test

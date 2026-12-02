@@ -9,7 +9,7 @@ export const MAX_USERS = 20000;
 function seconds(text, name) {
   const m = /^(\d+)(s|m)?$/.exec(String(text).trim());
   if (!m) {
-    throw new Error(`${name} 는 '90s' · '5m' 꼴 — '${text}'`);
+    throw new Error(`${name} は '90s' · '5m' の形 — '${text}'`);
   }
   return Number(m[1]) * (m[2] === 'm' ? 60 : 1);
 }
@@ -17,22 +17,22 @@ function seconds(text, name) {
 function int(text, name, lo, hi) {
   const n = Number(text);
   if (!Number.isInteger(n) || n < lo || n > hi) {
-    throw new Error(`${name} 는 ${lo} ~ ${hi} 의 정수 — '${text}'`);
+    throw new Error(`${name} は ${lo} ~ ${hi} の整数 — '${text}'`);
   }
   return n;
 }
 
 /** 環境変数 → 計画。違反すれば例外を投げる(k6 は init で止まる)。 */
 export function connectionPlan(env) {
-  const users = int(env.USERS || 100, 'USERS(연결 수)', 1, MAX_USERS);
+  const users = int(env.USERS || 100, 'USERS(接続数)', 1, MAX_USERS);
   const rampSeconds = seconds(env.RAMP || '2m', 'RAMP');
   const holdSeconds = seconds(env.HOLD || '5m', 'HOLD');
   if (rampSeconds < 10 || holdSeconds < 30) {
-    throw new Error('RAMP ≥ 10초 · HOLD ≥ 30초');
+    throw new Error('RAMP ≥ 10秒 · HOLD ≥ 30秒');
   }
   if (rampSeconds + holdSeconds > MAX_WINDOW_SECONDS) {
-    throw new Error(`RAMP + HOLD(${rampSeconds + holdSeconds}초)는 ${MAX_WINDOW_SECONDS}초 이하 — 액세스 토큰 15분 안에 끝나야 `
-      + '서버가 다시 인증을 요구하며 연결을 끊지 않는다(그것을 연결 상한으로 잘못 읽는다)');
+    throw new Error(`RAMP + HOLD(${rampSeconds + holdSeconds}秒)は ${MAX_WINDOW_SECONDS}秒以下 — アクセストークンの 15分以内に終わらないと `
+      + 'サーバーが再認証を求めて接続を切る(それを接続上限と読み違える)');
   }
   const probeRate = int(env.PROBE_RATE || 5, 'PROBE_RATE', 1, 200);
   const probeP99Ms = int(env.PROBE_P99_MS || 300, 'PROBE_P99_MS', 50, 10000);

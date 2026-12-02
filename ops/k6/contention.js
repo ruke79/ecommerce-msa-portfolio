@@ -71,14 +71,14 @@ export const options = {
 
 export function setup() {
   if (!(STOCK > 0) || !/^[1-9][0-9]*$/.test(PRODUCT)) {
-    fail('STOCK · CONTENTION_PRODUCT 가 필요하다 — 호스트에서 ./ops/53-load-k6.sh stock set <수> [상품 id] 가 실행 줄을 알려 준다');
+    fail('STOCK · CONTENTION_PRODUCT が必要 — ホストで ./ops/53-load-k6.sh stock set <数> [商品 id] が実行行を教える');
   }
   if (USERS <= STOCK) {
-    fail(`USERS(${USERS}) 가 STOCK(${STOCK}) 보다 많아야 경합이다`);
+    fail(`USERS(${USERS}) が STOCK(${STOCK}) より多くないと競合にならない`);
   }
   const password = __ENV.DEMO_PASSWORD;
   if (!password) {
-    fail('DEMO_PASSWORD 가 없다 — ops/53 이 PASSWORD_FILE 에서 넘긴다');
+    fail('DEMO_PASSWORD がない — ops/53 が PASSWORD_FILE から渡す');
   }
   limitsRaisedOrFail();
   const sessions = loginSessions(password, USERS, ID_OFFSET);
@@ -86,7 +86,7 @@ export function setup() {
   session = Object.assign({}, sessions[0]);
   const info = send('GET', `/catalog-service/api/cart/${PRODUCT}?style=0&size=0`, null, 'cart_info');
   if (info.status !== 200) {
-    fail(`상품 ${PRODUCT} 의 담기 정보가 ${info.status} — 상품 id · 재고를 stock show 로 확인`);
+    fail(`商品 ${PRODUCT} のカート投入情報が ${info.status} — 商品 id · 在庫を stock show で確認`);
   }
   // すべての VU がログインを終えたあと同じ時刻に始まるように — 最初の回は 10 秒後
   return { sessions, t0: Date.now() + 10_000 };
@@ -99,7 +99,7 @@ function mySession(data) {
     session = Object.assign({ vu: exec.vu.idInTest }, data.sessions[(exec.vu.idInTest - 1) % data.sessions.length]);
   }
   if (Date.now() - session.at > 13 * 60 * 1000 && !refresh(session)) {
-    fail('토큰 갱신 실패 — 같은 계정을 두 VU 가 쓰고 있지 않은지');
+    fail('トークン更新失敗 — 同じアカウントを二つの VU が使っていないか');
   }
   return session;
 }

@@ -75,23 +75,23 @@ warn_special_chars() {
     #    シェルのどこかで必ず壊れ、そのときのエラーメッセージは原因を指さない。
     case "$APP_DB_PASSWORD" in
         *‘*|*’*|*“*|*”*|*–*|*—*)
-            die "비밀번호에 **둥근따옴표나 긴 대시**가 들어 있습니다 (‘ ’ “ ” – —).
+            die "パスワードに **カーリークォートや長いダッシュ** が入っています (‘ ’ “ ” – —).
 
-    복사할 때 편집기가 바꿔 넣은 것입니다. 값의 일부가 되어 버렸고, 그대로 두면
-    나중에 'password authentication failed' 로만 나타나 원인을 찾기 매우 어렵습니다.
+    コピーするときエディタが置き換えたものです。値の一部になってしまい、そのままにすると
+    後で 'password authentication failed' としてしか現れず、原因を探すのが非常に難しくなります。
 
-    직접 타이핑하거나, 영숫자로 새로 만드세요:
+    手で打つか、英数字で新しく作ってください:
         openssl rand -hex 16"
             ;;
     esac
     case "$APP_DB_PASSWORD" in
         *[!A-Za-z0-9._~-]*)
-            warn "비밀번호에 영숫자·._~- 외의 문자가 있습니다."
-            warn "  틀리기 쉬워집니다 — 이 값은 네 곳을 서로 다른 방식으로 통과합니다:"
-            warn "    · provider 콘솔 URI 는 **퍼센트 인코딩**해서 보여 줍니다(@ → %40)."
-            warn "      거기서 복사한 값을 그대로 넣으면 인증에 실패합니다"
-            warn "    · YAML(20-secret.yaml) · JSON(kubectl patch) · 셸 인용도 각각 다릅니다"
-            warn "  가능하면 영숫자만 쓰고 **길이로** 강도를 확보하세요:  openssl rand -hex 16"
+            warn "パスワードに英数字・._~- 以外の文字があります。"
+            warn "  間違えやすくなります — この値は四か所をそれぞれ違うやり方で通ります:"
+            warn "    · provider コンソールの URI は **パーセントエンコード** して見せます(@ → %40)。"
+            warn "      そこからコピーした値をそのまま入れると認証に失敗します"
+            warn "    · YAML(20-secret.yaml) · JSON(kubectl patch) · シェルの引用もそれぞれ違います"
+            warn "  できれば英数字だけを使い **長さで** 強度を確保してください:  openssl rand -hex 16"
             ;;
     esac
 }
@@ -103,12 +103,12 @@ while [ $# -gt 0 ]; do
         --app-password) APP_DB_PASSWORD="$2"; shift 2 ;;
         --check)        CHECK_ONLY=1;         shift ;;
         -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) die "알 수 없는 옵션: $1" ;;
+        *) die "不明なオプション: $1" ;;
     esac
 done
 
-command -v psql >/dev/null || die "psql 이 필요합니다 (postgresql-client)"
-[ -n "$ADMIN_URL" ] || die "ADMIN_URL 이 필요합니다 — provider 콘솔의 관리자 접속 문자열"
+command -v psql >/dev/null || die "psql が必要です (postgresql-client)"
+[ -n "$ADMIN_URL" ] || die "ADMIN_URL が必要です — provider コンソールの管理者接続文字列"
 
 # ⚠️ URI で始まらないと libpq はこれを**キー=値の文字列**として解釈する。するとエラーが
 #    'invalid connection option "...sslmode"' のように出て、本当の原因(文字列先頭のゴミ文字)が
@@ -116,12 +116,12 @@ command -v psql >/dev/null || die "psql 이 필요합니다 (postgresql-client)"
 #    値の中に入ったことがある。ここで先に捕まえる。
 case "$ADMIN_URL" in
     postgresql://*|postgres://*) : ;;
-    *) die "ADMIN_URL 이 postgresql:// 로 시작하지 않습니다.
+    *) die "ADMIN_URL が postgresql:// で始まっていません。
 
-    받은 값의 앞부분: $(printf '%.30s' "$ADMIN_URL")…
+    受け取った値の先頭: $(printf '%.30s' "$ADMIN_URL")…
 
-    붙여넣기 과정에서 따옴표가 둥근따옴표(’ ‘)로 바뀌어 값 안에 섞이는 일이 흔합니다.
-    따옴표를 **직접 타이핑해서** 다시 지정하세요:
+    貼り付けの過程で引用符がカーリークォート(’ ‘)に変わって値に混ざることがよくあります。
+    引用符を **手で打って** 指定し直してください:
         export ADMIN_URL=\"postgresql://USER@HOST/DB?sslmode=require\"" ;;
 esac
 
@@ -131,10 +131,10 @@ esac
 #    このスクリプトには直結アドレスが必要だ。
 case "$ADMIN_URL" in
     *-pooler.*|*pgbouncer*)
-        warn "ADMIN_URL 이 **풀러(pooler) 엔드포인트**로 보입니다."
-        warn "  CREATE DATABASE 는 트랜잭션 블록 안에서 실행할 수 없어 3단계에서 실패합니다."
-        warn "  호스트에서 '-pooler' 를 빼거나, provider 콘솔에서 connection pooling 을 끈"
-        warn "  직결(direct) 주소를 쓰세요." ;;
+        warn "ADMIN_URL が **プーラー(pooler)エンドポイント** のようです。"
+        warn "  CREATE DATABASE はトランザクションブロック内で実行できないので 3 段階目で失敗します。"
+        warn "  ホストから '-pooler' を外すか、provider コンソールで connection pooling を切った"
+        warn "  直結(direct)アドレスを使ってください。" ;;
 esac
 
 # -X: ~/.psqlrc を無視(個人設定が出力形式を変えてパースを壊す)
@@ -142,20 +142,20 @@ PSQL=(psql -X -v ON_ERROR_STOP=1 -qAt "$ADMIN_URL")
 
 # ---------------------------------------------------------------- 0. 接続
 
-log "0/4  접속"
+log "0/4  接続"
 SERVER_VERSION=$("${PSQL[@]}" -c "SHOW server_version" 2>/dev/null) \
-    || die "접속하지 못했습니다. ADMIN_URL 과 PGPASSWORD 를 확인하세요.
-    (Supabase 직결 엔드포인트는 IPv6 전용입니다 — IPv4 만 있는 호스트라면 pooler 주소를 쓰세요.)"
+    || die "接続できませんでした。ADMIN_URL と PGPASSWORD を確認してください。
+    (Supabase の直結エンドポイントは IPv6 専用です — IPv4 しかないホストなら pooler のアドレスを使ってください。)"
 info "PostgreSQL $SERVER_VERSION"
 
 case "${SERVER_VERSION%%.*}" in
     1[4-9]|2[0-9]) : ;;
-    *) warn "이 저장소는 PostgreSQL 16 에서 검증했습니다. $SERVER_VERSION 은 미검증입니다." ;;
+    *) warn "このリポジトリは PostgreSQL 16 で検証しました。$SERVER_VERSION は未検証です。" ;;
 esac
 
 # ---------------------------------------------------------------- 1. 機能検証
 
-log "1/4  이 저장소가 요구하는 기능 검증"
+log "1/4  このリポジトリが要求する機能の検証"
 
 FAILED=0
 
@@ -200,41 +200,41 @@ trap cleanup_probes EXIT
 if ! "${PSQL[@]}" -c "DROP SCHEMA IF EXISTS $PROBE_SCHEMA CASCADE" >/dev/null 2>&1; then
     LEFTOVER="$PROBE_SCHEMA"
     PROBE_SCHEMA="${PROBE_SCHEMA}_$$"
-    warn "이전 실행이 남긴 '$LEFTOVER' 스키마를 지울 수 없습니다(소유자가 다릅니다)."
-    warn "  이번 검사는 '$PROBE_SCHEMA' 로 진행합니다. 남은 것은 그 소유자 계정에서 지우세요:"
+    warn "以前の実行が残した '$LEFTOVER' スキーマを消せません(所有者が違います)。"
+    warn "  今回の検査は '$PROBE_SCHEMA' で進めます。残ったものはその所有者アカウントで消してください:"
     warn "    DROP SCHEMA $LEFTOVER CASCADE;"
 fi
 
 # 残りの検査はすべてこのスキーマ内で回るので、これが最初でなければならない。
 # ここで失敗すると後の検査はすべて「スキーマがない」で連鎖的に失敗し、本当の原因を覆い隠す。
 # だからここでだけはすぐ止まる。
-probe "스키마·테이블 생성 권한" "Flyway 가 마이그레이션을 적용하려면 필요하다" "
+probe "スキーマ・テーブル作成の権限" "Flyway がマイグレーションを適用するのに必要" "
     CREATE SCHEMA $PROBE_SCHEMA;"
 
 if [ "$FAILED" -gt 0 ]; then
-    die "이 역할로는 객체를 만들 수 없습니다 — 위 메시지가 원인입니다.
+    die "このロールではオブジェクトを作れません — 上のメッセージが原因です。
 
-    기능의 문제가 아니라 **권한**의 문제일 가능성이 높습니다. 확인할 것:
-      · 관리자(소유자) 역할로 접속했는가 — provider 콘솔의 'owner' 계정
-      · 읽기 전용 복제본(read replica) 엔드포인트로 붙지 않았는가
-      · PostgreSQL 15+ 는 public 스키마의 CREATE 권한이 기본으로 없다"
+    機能の問題ではなく **権限** の問題である可能性が高いです。確認すること:
+      · 管理者(所有者)ロールで接続したか — provider コンソールの 'owner' アカウント
+      · 読み取り専用レプリカ(read replica)のエンドポイントにつないでいないか
+      · PostgreSQL 15+ は public スキーマの CREATE 権限が既定でない"
 fi
 
-probe "SKIP LOCKED" "아웃박스·메일·SMS 디스패처가 행을 집는 방식" "
+probe "SKIP LOCKED" "アウトボックス・メール・SMS ディスパッチャーが行を取るやり方" "
     CREATE TABLE $PROBE_SCHEMA.skip(id int);
     INSERT INTO $PROBE_SCHEMA.skip VALUES (1);
     SELECT id FROM $PROBE_SCHEMA.skip ORDER BY id FOR UPDATE SKIP LOCKED;"
 
-probe "jsonb" "이벤트 페이로드 컬럼" "
+probe "jsonb" "イベントペイロードのカラム" "
     CREATE TABLE $PROBE_SCHEMA.js(payload jsonb);
     INSERT INTO $PROBE_SCHEMA.js VALUES ('{\"a\":1}'::jsonb);
     SELECT payload->>'a' FROM $PROBE_SCHEMA.js;"
 
-probe "IDENTITY 컬럼" "마이그레이션 22곳이 쓰는 기본키 생성 방식" "
+probe "IDENTITY カラム" "マイグレーション 22 か所が使う主キー生成のやり方" "
     CREATE TABLE $PROBE_SCHEMA.ident(id bigint GENERATED BY DEFAULT AS IDENTITY);
     INSERT INTO $PROBE_SCHEMA.ident DEFAULT VALUES;"
 
-probe "선언적 파티셔닝" "아웃박스 테이블 RANGE 파티션(docs/12)" "
+probe "宣言的パーティショニング" "アウトボックステーブルの RANGE パーティション(docs/12)" "
     CREATE TABLE $PROBE_SCHEMA.part(id bigint, created_at timestamptz NOT NULL)
         PARTITION BY RANGE (created_at);
     CREATE TABLE $PROBE_SCHEMA.part_p0 PARTITION OF $PROBE_SCHEMA.part
@@ -248,23 +248,23 @@ probe "선언적 파티셔닝" "아웃박스 테이블 RANGE 파티션(docs/12)"
 #    マネージドサービスはイベントトリガや独自フックで CREATE DATABASE を止められ、その制約は
 #    pg_roles に現れない。**できるかを知りたければやってみるしかない** —
 #    TEMP テーブルのときと同じ教訓だ。作ってすぐ消す。
-probe "CREATE DATABASE" "서비스별 데이터베이스 10개를 만들 수 있어야 한다" "
+probe "CREATE DATABASE" "サービス別のデータベース 10 個を作れる必要がある" "
     CREATE DATABASE \"$PROBE_DB\";"
 "${PSQL[@]}" -c "DROP DATABASE IF EXISTS \"$PROBE_DB\"" >/dev/null 2>&1 || true
 
 if [ "$FAILED" -gt 0 ]; then
-    die "$FAILED 개 항목이 실패했습니다. **위에 찍힌 서버 메시지가 원인입니다** — 먼저 그것부터 읽으세요.
+    die "$FAILED 個の項目が失敗しました。**上に出たサーバーのメッセージが原因です** — まずそれを読んでください。
 
-    'ERROR: syntax error' 나 'type jsonb does not exist' 라면 애초에 PostgreSQL 이 아닙니다
-    (MySQL 계열 HeatWave, Oracle Autonomous Database 가 여기서 걸립니다).
-    'permission denied' 라면 기능이 아니라 권한 문제이므로 접속 계정을 바꾸면 됩니다.
+    'ERROR: syntax error' や 'type jsonb does not exist' なら、そもそも PostgreSQL ではありません
+    (MySQL 系の HeatWave、Oracle Autonomous Database がここで引っかかります)。
+    'permission denied' なら機能ではなく権限の問題なので、接続アカウントを変えれば済みます。
 
-    ⚠️ **CREATE DATABASE 만 실패했다면** 계정 문제가 아닐 수 있습니다. 무료 티어 중에는
-       데이터베이스를 하나만 주고 추가 생성을 아예 막는 곳이 있습니다(그런 제약은
-       pg_roles 에 나타나지 않아 실행해 봐야만 압니다). 그 경우 선택지는 둘입니다:
-         · CREATE DATABASE 를 허용하는 provider 로 옮긴다
-         · 데이터베이스 하나에 **서비스별 스키마**로 나눈다 — 각 서비스의 JDBC URL 에
-           ?currentSchema=<서비스> 를 붙여야 하므로 Deployment 10곳을 고쳐야 합니다
+    ⚠️ **CREATE DATABASE だけが失敗したなら** アカウントの問題ではないかもしれません。無料ティアには
+       データベースを一つだけ与えて追加作成をまったく止めるところがあります(そういう制約は
+       pg_roles に現れず、実行してみないと分かりません)。その場合の選択肢は二つです:
+         · CREATE DATABASE を許可する provider に移る
+         · データベース一つを **サービス別スキーマ** で分ける — 各サービスの JDBC URL に
+           ?currentSchema=<サービス> を付ける必要があるので Deployment 10 か所を直す必要があります
            (docs/32 §9)"
 fi
 
@@ -272,19 +272,19 @@ fi
 MAXC=$("${PSQL[@]}" -c "SHOW max_connections" 2>/dev/null || echo "?")
 info "max_connections = $MAXC"
 if [ "$MAXC" != "?" ] && [ "$MAXC" -lt 100 ] 2>/dev/null; then
-    warn "10 데이터소스 × DB_POOL_SIZE × 레플리카 수가 이 값을 넘으면 늦게 뜬 파드가"
-    warn "  'FATAL: sorry, too many clients already' 로 기동에 실패합니다."
-    warn "  k8s-overlays/external 의 DB_POOL_SIZE 를 낮추거나 pooler 엔드포인트를 쓰세요."
+    warn "10 データソース × DB_POOL_SIZE × レプリカ数がこの値を超えると、遅れて起動した Pod が"
+    warn "  'FATAL: sorry, too many clients already' で起動に失敗します。"
+    warn "  k8s-overlays/external の DB_POOL_SIZE を下げるか pooler エンドポイントを使ってください。"
 fi
 
 if [ "$CHECK_ONLY" = "1" ]; then
-    log "진단만 수행했습니다 (--check). 생성하려면 --check 없이 다시 실행하세요."
+    log "診断だけ行いました (--check)。作成するには --check なしでもう一度実行してください。"
     exit 0
 fi
 
 # ---------------------------------------------------------------- 2. ロール
 
-log "2/4  애플리케이션 역할: $APP_ROLE"
+log "2/4  アプリケーションロール: $APP_ROLE"
 
 # パスワードがなければ**ここで尋ねる。** 以前は単に die して、利用者に
 #   read -rs APP_DB_PASSWORD && export APP_DB_PASSWORD
@@ -293,22 +293,22 @@ log "2/4  애플리케이션 역할: $APP_ROLE"
 # 代わりにスクリプトが尋ねるのが正しい(-p は zsh で意味が違うので printf で表示する)。
 if [ -z "$APP_DB_PASSWORD" ]; then
     if [ -t 0 ]; then
-        printf '\n  %s 역할에 설정할 비밀번호 (입력해도 화면에 보이지 않습니다)\n' "$APP_ROLE"
-        printf '  ⚠️ 관리자(ADMIN_URL) 비밀번호가 아니라 **애플리케이션용** 새 비밀번호입니다.\n'
-        printf '     이 값이 그대로 k8s/20-secret.yaml 의 LOCAL_DB_PASSWORD 가 됩니다.\n\n'
-        printf '  비밀번호: '
+        printf '\n  %s ロールに設定するパスワード (入力しても画面に表示されません)\n' "$APP_ROLE"
+        printf '  ⚠️ 管理者(ADMIN_URL)のパスワードではなく **アプリケーション用** の新しいパスワードです。\n'
+        printf '     この値がそのまま k8s/20-secret.yaml の LOCAL_DB_PASSWORD になります。\n\n'
+        printf '  パスワード: '
         read -rs APP_DB_PASSWORD; echo
-        printf '  다시 한 번: '
+        printf '  もう一度: '
         read -rs CONFIRM_PW; echo
-        [ "$APP_DB_PASSWORD" = "$CONFIRM_PW" ] || die "두 번 입력한 값이 다릅니다."
-        [ -n "$APP_DB_PASSWORD" ] || die "빈 비밀번호는 쓸 수 없습니다."
+        [ "$APP_DB_PASSWORD" = "$CONFIRM_PW" ] || die "二回入力した値が違います。"
+        [ -n "$APP_DB_PASSWORD" ] || die "空のパスワードは使えません。"
         unset CONFIRM_PW
-        info "${#APP_DB_PASSWORD}자 비밀번호를 받았습니다"
+        info "${#APP_DB_PASSWORD} 文字のパスワードを受け取りました"
     else
-        die "APP_DB_PASSWORD 가 필요합니다 (또는 --app-password).
-    터미널이 아니어서 물어볼 수 없습니다. 환경변수로 넘기세요:
+        die "APP_DB_PASSWORD が必要です (または --app-password)。
+    端末ではないので尋ねられません。環境変数で渡してください:
         APP_DB_PASSWORD='...' $0
-    이 값은 k8s/20-secret.yaml 의 LOCAL_DB_PASSWORD 와 **같아야** 합니다."
+    この値は k8s/20-secret.yaml の LOCAL_DB_PASSWORD と **同じでなければなりません**。"
     fi
 fi
 
@@ -323,20 +323,20 @@ if [ "$("${PSQL[@]}" -c "SELECT 1 FROM pg_roles WHERE rolname = '$APP_ROLE'")" =
     # ⚠️ ロールが既にあると CREATEROLE だけでは変更できない — そのロールに対する ADMIN オプションが要る。
     #    他人が(またはプロバイダが)作ったロールのときここで引っかかる。
     if ! ALTER_ERR=$("${PSQL[@]}" -c "ALTER ROLE \"$APP_ROLE\" WITH LOGIN PASSWORD '$ESCAPED_PW'" 2>&1 >/dev/null); then
-        die "역할 '$APP_ROLE' 이 이미 있는데 이 계정으로는 바꿀 수 없습니다.
+        die "ロール '$APP_ROLE' が既にありますが、このアカウントでは変えられません。
     $ALTER_ERR
 
-    셋 중 하나를 고르세요:
-      · provider 콘솔에서 '$APP_ROLE' 의 비밀번호를 직접 설정하고, 그 값을
-        APP_DB_PASSWORD 와 k8s/20-secret.yaml 의 LOCAL_DB_PASSWORD 에 넣는다
-      · 다른 이름을 쓴다:  --app-role myapp
-        (이때 k8s/40~48-*.yaml 의 SPRING_DATASOURCE*_USERNAME 도 같이 바꿔야 합니다)
-      · 그 역할을 만든 계정으로 접속한다"
+    三つのうち一つを選んでください:
+      · provider コンソールで '$APP_ROLE' のパスワードを直接設定し、その値を
+        APP_DB_PASSWORD と k8s/20-secret.yaml の LOCAL_DB_PASSWORD に入れる
+      · 別の名前を使う:  --app-role myapp
+        (このとき k8s/40~48-*.yaml の SPRING_DATASOURCE*_USERNAME も一緒に変える必要があります)
+      · そのロールを作ったアカウントで接続する"
     fi
-    info "기존 역할의 비밀번호를 갱신했습니다"
+    info "既存ロールのパスワードを更新しました"
 else
     "${PSQL[@]}" -c "CREATE ROLE \"$APP_ROLE\" WITH LOGIN PASSWORD '$ESCAPED_PW'" >/dev/null
-    info "역할을 만들었습니다"
+    info "ロールを作りました"
 fi
 
 # ⚠️ `CREATE DATABASE ... OWNER <ロール>` は現在のユーザがそのロールに **SET ROLE できる必要が**
@@ -355,18 +355,18 @@ CAN_SET_ROLE=1
 if ! "${PSQL[@]}" -c "SET ROLE \"$APP_ROLE\"" >/dev/null 2>&1; then
     if "${PSQL[@]}" -c "GRANT \"$APP_ROLE\" TO CURRENT_USER" >/dev/null 2>&1 \
         && "${PSQL[@]}" -c "SET ROLE \"$APP_ROLE\"" >/dev/null 2>&1; then
-        info "$APP_ROLE 멤버십을 현재 사용자에게 부여했습니다 (소유자 지정에 필요)"
+        info "$APP_ROLE のメンバーシップを現在のユーザーに付与しました (所有者の指定に必要)"
     else
         CAN_SET_ROLE=0
-        warn "현재 사용자는 $APP_ROLE 로 SET ROLE 할 수 없습니다 — 소유자 지정을 건너뜁니다."
-        warn "  데이터베이스는 현재 사용자가 소유하고, $APP_ROLE 에는 권한만 부여합니다."
-        warn "  애플리케이션 동작에는 지장이 없습니다(Flyway 는 CREATE 권한만 필요합니다)."
+        warn "現在のユーザーは $APP_ROLE に SET ROLE できません — 所有者の指定を飛ばします。"
+        warn "  データベースは現在のユーザーが所有し、$APP_ROLE には権限だけを付与します。"
+        warn "  アプリケーションの動作には支障ありません(Flyway は CREATE 権限だけ必要です)。"
     fi
 fi
 
 # ---------------------------------------------------------------- 3. データベース
 
-log "3/4  데이터베이스 ${#DATABASES[@]}개"
+log "3/4  データベース ${#DATABASES[@]} 個"
 
 # ADMIN_URL からデータベース名だけを差し替えるため、前後を分けておく。
 DB_BASE="${ADMIN_URL%%\?*}"; DB_BASE="${DB_BASE%/*}"
@@ -375,15 +375,15 @@ case "$ADMIN_URL" in *\?*) DB_QS="?${ADMIN_URL#*\?}" ;; esac
 
 for db in "${DATABASES[@]}"; do
     if [ "$("${PSQL[@]}" -c "SELECT 1 FROM pg_database WHERE datname = '$db'")" = "1" ]; then
-        info "$db (이미 있음)"
+        info "$db (既にある)"
     else
         # CREATE DATABASE はトランザクションブロック内で実行できないので psql 呼び出しを分ける。
         if [ "$CAN_SET_ROLE" = "1" ]; then
             "${PSQL[@]}" -c "CREATE DATABASE \"$db\" OWNER \"$APP_ROLE\"" >/dev/null
-            info "$db (생성 · 소유자 $APP_ROLE)"
+            info "$db (作成 · 所有者 $APP_ROLE)"
         else
             "${PSQL[@]}" -c "CREATE DATABASE \"$db\"" >/dev/null
-            info "$db (생성 · 소유자는 현재 사용자)"
+            info "$db (作成 · 所有者は現在のユーザー)"
         fi
     fi
 
@@ -400,13 +400,13 @@ for db in "${DATABASES[@]}"; do
             -c "GRANT CREATE, CONNECT, TEMPORARY ON DATABASE \"$db\" TO \"$APP_ROLE\"" \
             -c "GRANT ALL ON SCHEMA public TO \"$APP_ROLE\"" 2>&1 >/dev/null); then
         if [ "$CAN_SET_ROLE" = "1" ]; then
-            warn "  $db: 권한 부여를 건너뛰었습니다 — $APP_ROLE 이 소유자이므로 필요 없습니다"
+            warn "  $db: 権限の付与を飛ばしました — $APP_ROLE が所有者なので不要です"
         else
-            die "$db: $APP_ROLE 에 필요한 권한을 주지 못했습니다.
+            die "$db: $APP_ROLE に必要な権限を与えられませんでした。
     $GRANT_ERR
 
-    소유자도 아니고 권한도 없으면 Flyway 가 첫 마이그레이션에서 죽습니다.
-    관리자(소유자) 계정으로 접속했는지 확인하세요."
+    所有者でもなく権限もなければ Flyway が最初のマイグレーションで落ちます。
+    管理者(所有者)アカウントで接続したか確認してください。"
         fi
     fi
 done
@@ -423,7 +423,7 @@ done
 #
 #    設定した値で一度接続してみればその場で済む。
 
-log "4/4  애플리케이션 역할로 로그인 확인"
+log "4/4  アプリケーションロールでログイン確認"
 
 # ADMIN_URL を正規表現で書き換えず、**ホストだけを取り出して組み立て直す。** そのほうが
 # スキーム・認証情報・ポート・パス・クエリの組み合わせを一つずつ扱うより安全だ。
@@ -431,46 +431,46 @@ log "4/4  애플리케이션 역할로 로그인 확인"
 APP_HOST=$(printf '%s' "$ADMIN_URL" | sed -E 's#^[a-z]+://##; s#^[^@]*@##; s#[/?].*$##')
 APP_URL="postgresql://$APP_ROLE@$APP_HOST/${DATABASES[0]}?sslmode=require"
 if VERIFY_ERR=$(PGPASSWORD="$APP_DB_PASSWORD" psql -X -q -t -A -c 'select 1' "$APP_URL" 2>&1 >/dev/null); then
-    info "$APP_ROLE 로 로그인 성공 — Secret 에 넣을 값이 확정됐습니다"
+    info "$APP_ROLE でログイン成功 — Secret に入れる値が確定しました"
 else
     printf '%s\n' "$VERIFY_ERR" | head -2 | sed 's/^/      /'
-    die "역할은 만들었지만 **그 비밀번호로 로그인되지 않습니다.**
+    die "ロールは作りましたが **そのパスワードでログインできません。**
 
-    프로비저닝 자체는 관리자 권한으로 이뤄지므로 여기까지 성공해도
-    애플리케이션이 붙는다는 보장이 없습니다. 그래서 확인합니다.
+    プロビジョニング自体は管理者権限で行われるので、ここまで成功しても
+    アプリケーションがつながる保証はありません。だから確認します。
 
-    흔한 원인:
-      · 비밀번호에 눈에 안 보이는 문자가 섞였다(둥근따옴표 등 — 위에서 걸러내지만
-        provider 콘솔에서 직접 설정했다면 이 검사에서 잡힙니다)
-      · provider 가 역할 비밀번호를 따로 관리한다(콘솔에서 재설정하세요)
+    よくある原因:
+      · パスワードに目に見えない文字が混ざった(カーリークォートなど — 上で弾きますが
+        provider コンソールで直接設定したならこの検査で捕まります)
+      · provider がロールのパスワードを別に管理している(コンソールでリセットしてください)
 
-    ⚠️ **이 상태로 k8s/20-secret.yaml 에 값을 넣지 마세요.** 배포가
-       'password authentication failed for user \"$APP_ROLE\"' 로 막히는데,
-       그 메시지는 원인이 비밀번호라는 것을 알려 주지 않습니다."
+    ⚠️ **この状態で k8s/20-secret.yaml に値を入れないでください。** デプロイが
+       'password authentication failed for user \"$APP_ROLE\"' で止まりますが、
+       そのメッセージは原因がパスワードだとは教えてくれません。"
 fi
 
 cat <<EOF
 
   ────────────────────────────────────────────────────────────────────────
-   다음에 할 일
+   次にやること
 
    1) k8s-overlays/external/patch-external-endpoints.yaml
-        POSTGRES_HOST: "<위 ADMIN_URL 의 호스트>"
+        POSTGRES_HOST: "<上の ADMIN_URL のホスト>"
         POSTGRES_PORT: "5432"
 
-   2) k8s/20-secret.yaml (커밋하지 않는 파일)
-        LOCAL_DB_PASSWORD: "<방금 설정한 APP_DB_PASSWORD 와 같은 값>"
+   2) k8s/20-secret.yaml (コミットしないファイル)
+        LOCAL_DB_PASSWORD: "<さっき設定した APP_DB_PASSWORD と同じ値>"
 
-   3) 검증
+   3) 検証
         ops/25-provision-external-postgres.sh --check
         kubectl apply -k k8s-overlays/external
 
-   ⚠️ 관리형 PostgreSQL 은 인터넷에 열려 있습니다. provider 콘솔에서 접근 IP 를
-      OCI 인스턴스 주소로 제한하세요(Neon: IP Allow, Aiven: Allowed IP). 제한이
-      불가능한 무료 티어라면 비밀번호가 유일한 방어선이라는 뜻입니다.
+   ⚠️ マネージド PostgreSQL はインターネットに開いています。provider コンソールでアクセス IP を
+      OCI インスタンスのアドレスに制限してください(Neon: IP Allow, Aiven: Allowed IP)。制限が
+      できない無料ティアなら、パスワードが唯一の防御線だということです。
 
-   ⚠️ 백업은 이제 provider 책임입니다. k8s/85-backup-cronjobs.yaml 의 pg_dump 는
-      클러스터 안 PostgreSQL 을 대상으로 하므로 이 구성에서는 동작하지 않습니다.
-      provider 의 PITR 보존 기간을 확인하세요(무료 티어는 대개 짧거나 없습니다).
+   ⚠️ バックアップはもう provider の責任です。k8s/85-backup-cronjobs.yaml の pg_dump は
+      クラスター内の PostgreSQL を対象にするので、この構成では動きません。
+      provider の PITR 保存期間を確認してください(無料ティアは大抵短いか、ありません)。
 
 EOF

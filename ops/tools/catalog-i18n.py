@@ -94,7 +94,7 @@ def cmd_names(a):
                 continue
             out.write(f"{pid}\t{copy_escape(t[0])}\t{copy_escape(t[1])}\n")
             done += 1
-    print(f"  이름 {done + skipped:,} → 별칭 {done:,} · 읽지 못함 {skipped:,} → {a.out}", file=sys.stderr)
+    print(f"  名前 {done + skipped:,} → 別名 {done:,} · 読めず {skipped:,} → {a.out}", file=sys.stderr)
 
 
 def phrases(vocab, tax):
@@ -142,7 +142,7 @@ def cmd_terms(a):
     with open(a.out, "w", encoding="utf-8") as f:
         for (term, loc), (w, r) in sorted(rows.items(), key=lambda kv: (kv[0][1], -kv[1][0], kv[0][0])):
             f.write(f"{copy_escape(term)}\t{loc}\t{w}\tcatalog\t{copy_escape(r) if r else chr(92) + 'N'}\n")
-    print(f"  사전(ko · ja) {len(rows):,}줄 → {a.out}", file=sys.stderr)
+    print(f"  辞書(ko · ja) {len(rows):,}行 → {a.out}", file=sys.stderr)
 
 
 def cmd_phrases(_a):
@@ -166,20 +166,20 @@ def cmd_check(_a):
         want |= {("adj", a) for a in adjs}
         for _s, _k, _p, nouns in subs:
             want |= {("noun", n) for n in nouns}
-    problems = [f"빠짐 {k} {e}" for (k, e) in sorted(want - set(vocab))]
-    problems += [f"남음 {k} {e}" for (k, e) in sorted(set(vocab) - want)]
+    problems = [f"欠落 {k} {e}" for (k, e) in sorted(want - set(vocab))]
+    problems += [f"余り {k} {e}" for (k, e) in sorted(set(vocab) - want)]
     for key, c in raw.items():
         if len(c) not in (4, 5) or not all(c[:4]):
-            problems.append(f"열 {key}: {c}")
+            problems.append(f"列 {key}: {c}")
             continue
         ja, reading = c[3], (c[4] if len(c) > 4 else "")
         if any("\u4e00" <= ch <= "\u9fff" or ch == "\u3005" for ch in ja) and not reading:
-            problems.append(f"읽기 없음(한자) {key}: {ja}")
+            problems.append(f"読みなし(漢字) {key}: {ja}")
         if reading and not all("\u3041" <= ch <= "\u309f" or ch in "ー" or ch.isascii() for ch in reading):
-            problems.append(f"읽기가 히라가나가 아님 {key}: {reading}")
+            problems.append(f"読みがひらがなではない {key}: {reading}")
     for p in problems:
         print(p)
-    print(f"  낱말 {len(vocab)} · 생성기 {len(want)} · 문제 {len(problems)}", file=sys.stderr)
+    print(f"  語 {len(vocab)} · ジェネレーター {len(want)} · 問題 {len(problems)}", file=sys.stderr)
     sys.exit(1 if problems else 0)
 
 

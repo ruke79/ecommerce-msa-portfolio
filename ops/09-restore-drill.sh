@@ -40,11 +40,11 @@ log()  { printf '\n>>> %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-command -v docker >/dev/null || die "docker 가 필요합니다"
+command -v docker >/dev/null || die "docker が必要です"
 
 cleanup() {
     if [ "$KEEP" = "1" ]; then
-        printf '\nKEEP=1 — 컨테이너와 %s 를 남겨 둡니다.\n' "$WORK"
+        printf '\nKEEP=1 — コンテナと %s を残しておきます。\n' "$WORK"
         return
     fi
     docker rm -f "$PRIMARY" "$RESTORED" >/dev/null 2>&1 || true
@@ -84,14 +84,14 @@ wait_ready() {
         fi
         sleep 1
     done
-    printf '\n--- %s 로그 ---\n' "$name" >&2
+    printf '\n--- %s ログ ---\n' "$name" >&2
     docker logs --tail 40 "$name" >&2 || true
-    die "$name 가 ${limit}초 안에 준비되지 않았습니다"
+    die "$name が ${limit} 秒以内に準備できませんでした"
 }
 
 # ---------------------------------------------------------------- 1. アーカイブを有効にして起動
 
-log "1/7  아카이빙이 켜진 PostgreSQL 기동"
+log "1/7  アーカイブを有効にした PostgreSQL を起動"
 docker rm -f "$PRIMARY" >/dev/null 2>&1 || true
 docker run -d --name "$PRIMARY" \
     -e POSTGRES_PASSWORD="$PGPASSWORD_DRILL" \
@@ -108,7 +108,7 @@ info "archive_command = $(psql_primary -c 'SHOW archive_command')"
 
 # ---------------------------------------------------------------- 2. 守るべきデータ
 
-log "2/7  주문 데이터 적재 (${ROWS_BEFORE_BACKUP}건)"
+log "2/7  注文データ投入 (${ROWS_BEFORE_BACKUP} 件)"
 psql_primary -c "CREATE DATABASE orderdb" >/dev/null
 psql_primary -d orderdb -c "
     CREATE TABLE orders (
@@ -120,7 +120,7 @@ psql_primary -d orderdb -c "
     INSERT INTO orders (order_no, amount)
     SELECT 'ORD-' || lpad(g::text, 8, '0'), (g * 1000)::numeric
     FROM generate_series(1, $ROWS_BEFORE_BACKUP) g;" >/dev/null
-info "적재 완료: $(psql_primary -d orderdb -c 'SELECT count(*) FROM orders')건"
+info "投入完了: $(psql_primary -d orderdb -c 'SELECT count(*) FROM orders') 件"
 
 # ---------------------------------------------------------------- 3. base backup
 
@@ -129,11 +129,11 @@ backup_started="$(date +%s)"
 docker exec -e PGPASSWORD="$PGPASSWORD_DRILL" "$PRIMARY" \
     pg_basebackup --pgdata=/base --format=plain --wal-method=stream \
                   --checkpoint=fast -U postgres --no-password
-info "소요 $(( $(date +%s) - backup_started ))초, 크기 $(du -sh "$WORK/base" 2>/dev/null | cut -f1)"
+info "所要 $(( $(date +%s) - backup_started )) 秒、サイズ $(du -sh "$WORK/base" 2>/dev/null | cut -f1)"
 
 # ---------------------------------------------------------------- 4. バックアップ以降のデータ + 目標時刻
 
-log "4/7  백업 이후 주문 ${ROWS_AFTER_BACKUP}건 추가 → 이 시점까지 복구되어야 한다"
+log "4/7  バックアップ後に注文 ${ROWS_AFTER_BACKUP} 件追加 → この時点まで復旧されなければならない"
 psql_primary -d orderdb -c "
     INSERT INTO orders (order_no, amount)
     SELECT 'ORD-' || lpad((g + $ROWS_BEFORE_BACKUP)::text, 8, '0'), (g * 1000)::numeric
@@ -144,31 +144,31 @@ EXPECTED_SUM="$(psql_primary -d orderdb -c 'SELECT coalesce(sum(amount),0)::text
 # 目標時刻は**サーバーの時計**で取る。ホストとコンテナの時計/タイムゾーンがずれていると
 # 復旧が見当違いの地点で止まる — 実際の復旧失敗によくある原因だ。
 TARGET_TIME="$(psql_primary -c 'SELECT now()')"
-info "목표 시각 T = $TARGET_TIME"
-info "T 시점 상태: ${EXPECTED_ROWS}건, 합계 $EXPECTED_SUM"
+info "目標時刻 T = $TARGET_TIME"
+info "T 時点の状態: ${EXPECTED_ROWS} 件、合計 $EXPECTED_SUM"
 
 sleep 2   # T と事故の間に確かな間隔を置く
 
 # ---------------------------------------------------------------- 5. 事故
 
-log "5/7  사고 재현 — DROP TABLE orders"
+log "5/7  事故の再現 — DROP TABLE orders"
 psql_primary -d orderdb -c "DROP TABLE orders" >/dev/null
 psql_primary -d orderdb -c "CREATE TABLE orders (id bigint); INSERT INTO orders VALUES (-1)" >/dev/null
-info "사고 후 상태: $(psql_primary -d orderdb -c 'SELECT count(*) FROM orders')건 (쓰레기 데이터)"
+info "事故後の状態: $(psql_primary -d orderdb -c 'SELECT count(*) FROM orders') 件 (ゴミデータ)"
 
 # 事故時点までの WAL をアーカイブに押し出す。実務では archive_timeout が勝手にやるが
 # 訓練では待つ理由がない。
 psql_primary -c "SELECT pg_switch_wal()" >/dev/null
 psql_primary -c "CHECKPOINT" >/dev/null
 sleep 3
-info "아카이브된 WAL: $(find "$WORK/wal" -type f | wc -l)개"
+info "アーカイブされた WAL: $(find "$WORK/wal" -type f | wc -l) 個"
 
-log "     프라이머리 정지 (사고 난 서버는 더 이상 진실의 원본이 아니다)"
+log "     プライマリ停止 (事故が起きたサーバーはもはや真実の原本ではない)"
 docker stop "$PRIMARY" >/dev/null
 
 # ---------------------------------------------------------------- 6. 復旧
 
-log "6/7  base backup + WAL 로 T 시점 복구"
+log "6/7  base backup + WAL で T 時点へ復旧"
 rto_started="$(date +%s)"
 
 # base backup を復元先ディレクトリに移す。元のバックアップには手を付けない —
@@ -201,54 +201,54 @@ for i in $(seq 1 60); do
     sleep 1
 done
 RTO=$(( $(date +%s) - rto_started ))
-info "복구 완료 — RTO ${RTO}초"
+info "復旧完了 — RTO ${RTO} 秒"
 
 # ---------------------------------------------------------------- 7. 検証
 
-log "7/7  검증"
+log "7/7  検証"
 failed=0
 
 actual_rows="$(psql_restored -d orderdb -c 'SELECT count(*) FROM orders' 2>/dev/null || echo 'ERROR')"
 actual_sum="$(psql_restored -d orderdb -c 'SELECT coalesce(sum(amount),0)::text FROM orders' 2>/dev/null || echo 'ERROR')"
 
 if [ "$actual_rows" = "$EXPECTED_ROWS" ]; then
-    info "OK   행 수 $actual_rows = T 시점과 일치"
+    info "OK   行数 $actual_rows = T 時点と一致"
 else
-    printf '    FAIL 행 수 %s (기대 %s)\n' "$actual_rows" "$EXPECTED_ROWS"; failed=1
+    printf '    FAIL 行数 %s (期待 %s)\n' "$actual_rows" "$EXPECTED_ROWS"; failed=1
 fi
 
 if [ "$actual_sum" = "$EXPECTED_SUM" ]; then
-    info "OK   합계 $actual_sum = T 시점과 일치"
+    info "OK   合計 $actual_sum = T 時点と一致"
 else
-    printf '    FAIL 합계 %s (기대 %s)\n' "$actual_sum" "$EXPECTED_SUM"; failed=1
+    printf '    FAIL 合計 %s (期待 %s)\n' "$actual_sum" "$EXPECTED_SUM"; failed=1
 fi
 
 # 事故(DROP + ゴミの挿入)が取り消されたか。行数だけを見ても足りない —
 # ゴミのテーブルも 1 件なので、元のスキーマが生きているかを直接確かめる。
 if [ "$(psql_restored -d orderdb -c "SELECT count(*) FROM information_schema.columns WHERE table_name='orders'")" -ge 4 ]; then
-    info "OK   원래 스키마(4개 컬럼) 복원 — DROP TABLE 이 되돌려졌다"
+    info "OK   元のスキーマ(4 カラム)を復元 — DROP TABLE が取り消された"
 else
-    printf '    FAIL orders 테이블이 사고 이후 형태입니다 — 복구가 T 를 지나쳤습니다\n'; failed=1
+    printf '    FAIL orders テーブルが事故後の形です — 復旧が T を通り過ぎました\n'; failed=1
 fi
 
 if [ "$(psql_restored -d orderdb -c 'SELECT count(*) FROM orders WHERE order_no IS NULL')" = "0" ]; then
-    info "OK   사고 이후 쓰레기 데이터 없음"
+    info "OK   事故後のゴミデータなし"
 else
-    printf '    FAIL 사고 이후 데이터가 남아 있습니다\n'; failed=1
+    printf '    FAIL 事故後のデータが残っています\n'; failed=1
 fi
 
 cat <<SUMMARY
 
 ────────────────────────────────────────────────
-  복원 훈련 결과
-    목표 시각(T)     : $TARGET_TIME
-    복구된 행 수     : $actual_rows / $EXPECTED_ROWS
-    RTO(실측)        : ${RTO}초
-    사용한 WAL       : $(find "$WORK/wal" -type f | wc -l)개
+  復元訓練の結果
+    目標時刻(T)     : $TARGET_TIME
+    復旧した行数     : $actual_rows / $EXPECTED_ROWS
+    RTO(実測)        : ${RTO} 秒
+    使用した WAL     : $(find "$WORK/wal" -type f | wc -l) 個
 ────────────────────────────────────────────────
 SUMMARY
 
 if [ "$failed" != "0" ]; then
-    die "복원 훈련 실패 — 위 FAIL 항목을 확인하세요. 이 상태면 실제 사고 때도 복구되지 않습니다."
+    die "復元訓練失敗 — 上の FAIL 項目を確認してください。この状態では実際の事故時も復旧できません。"
 fi
-log "복원 훈련 통과 — 백업이 실제로 복구 가능함을 확인했습니다."
+log "復元訓練合格 — バックアップが実際に復旧可能であることを確認しました。"

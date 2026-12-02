@@ -89,7 +89,7 @@ class PredeployBackupsScriptTest {
     void applyDeletesOnlyOldOnesBeyondNewest() throws Exception {
         Run r = run("prune", Map.of("APPLY", "1"));
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("지움 2 · 남김 2");
+        assertThat(r.out()).contains("削除 2 · 保持 2");
         assertThat(root.resolve("pre-0123456789ab-20261101T000000Z")).doesNotExist();
         assertThat(root.resolve("pre-v2-20261110T063508Z")).doesNotExist();
         assertThat(root.resolve("pre-v3-20261118T000000Z")).isDirectory();
@@ -105,7 +105,7 @@ class PredeployBackupsScriptTest {
         // 최신이 3일 · 오늘 — MIN_AGE_DAYS=2, KEEP=1 이면 3일짜리는 최신 밖 · 2일 넘음 → 지운다, 오늘 것은 최신
         // [JA] 最新が 3 日 · 今日 — MIN_AGE_DAYS=2、KEEP=1 なら 3 日のものは最新の外 · 2 日超え → 消す、今日のものは最新
         Run r = run("prune", Map.of("APPLY", "1", "KEEP", "1", "MIN_AGE_DAYS", "2"));
-        assertThat(r.out()).as(r.out()).contains("지움 3 · 남김 1");
+        assertThat(r.out()).as(r.out()).contains("削除 3 · 保持 1");
         assertThat(root.resolve("pre-v4-20261121T063508Z")).isDirectory();
 
         // 모두 오래됐어도 최신 KEEP 개는 남는다 [JA] すべて古くても最新 KEEP 個は残る
@@ -115,7 +115,7 @@ class PredeployBackupsScriptTest {
         backup("pre-b-20250201T000000Z");
         backup("pre-c-20250301T000000Z");
         Run old = run("prune", Map.of("APPLY", "1"));
-        assertThat(old.out()).as(old.out()).contains("지움 1 · 남김 2");
+        assertThat(old.out()).as(old.out()).contains("削除 1 · 保持 2");
         assertThat(only.resolve("pre-a-20250101T000000Z")).doesNotExist();
     }
 

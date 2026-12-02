@@ -82,25 +82,25 @@ def csv_line(values) -> str:
 
 def check_args(a) -> None:
     if a.users <= 0 or a.orders_per_user <= 0:
-        sys.exit("--users · --orders-per-user 는 1 이상")
+        sys.exit("--users · --orders-per-user は 1 以上")
     if a.chunk <= 0:
-        sys.exit("--chunk 는 1 이상")
+        sys.exit("--chunk は 1 以上")
     total = a.users * a.orders_per_user
     a.total = total
     for name, lo, hi in (("--id-offset", a.id_offset, a.id_offset + total),
                          ("--line-offset", a.line_offset, a.line_offset + (total + 1) * (LINES_MAX + 1)),
                          ("--user-offset", a.user_offset, a.user_offset + a.users)):
         if lo <= 0 or hi >= TSID_FLOOR:
-            sys.exit(f"{name} 범위가 앱의 TSID 와 겹칠 수 있다: [{lo}, {hi}) — {TSID_FLOOR} 아래여야 한다")
+            sys.exit(f"{name} の範囲がアプリの TSID と重なり得る: [{lo}, {hi}) — {TSID_FLOOR} 未満でなければならない")
     if a.products <= 0:
-        sys.exit("--products 는 1 이상(ops/44 로 넣은 상품 수)")
+        sys.exit("--products は 1 以上(ops/44 で入れた商品数)")
 
 
 def chunk_range(a) -> tuple[int, int]:
     """このバッチのユーザー番号 [start, end)。"""
     start = a.chunk_index * a.chunk
     if start >= a.users:
-        sys.exit(f"--chunk-index {a.chunk_index} 는 범위 밖이다(묶음 수 {(a.users + a.chunk - 1) // a.chunk})")
+        sys.exit(f"--chunk-index {a.chunk_index} は範囲外だ(バッチ数 {(a.users + a.chunk - 1) // a.chunk})")
     return start, min(start + a.chunk, a.users)
 
 
@@ -161,7 +161,7 @@ def emit_chunk(a, out) -> None:
     addrs, orders, lines = build_chunk(a, now)
     start, end = chunk_range(a)
     w = out.write
-    w(f"-- generate-demo-orders: 묶음 {a.chunk_index} — 손님 {a.user_offset + start} … {a.user_offset + end - 1}, 주문 {len(orders)}\n")
+    w(f"-- generate-demo-orders: バッチ {a.chunk_index} — 客 {a.user_offset + start} … {a.user_offset + end - 1}, 注文 {len(orders)}\n")
     w("\\set ON_ERROR_STOP on\nBEGIN;\nSET LOCAL synchronous_commit = off;\n")
     w("CREATE TEMP TABLE demo_addr_stage (LIKE orders.order_address INCLUDING DEFAULTS) ON COMMIT DROP;\n")
     w("CREATE TEMP TABLE demo_order_stage (LIKE orders.orders INCLUDING DEFAULTS) ON COMMIT DROP;\n")
@@ -186,7 +186,7 @@ def emit_purge(a, out) -> None:
     lo, hi = a.id_offset, a.id_offset + a.total - 1
     step = 200_000
     w = out.write
-    w(f"-- generate-demo-orders: 삭제 — 주문 {lo} … {hi} 중 tracking_id 'demo-' 인 것만\n\\set ON_ERROR_STOP on\n")
+    w(f"-- generate-demo-orders: 削除 — 注文 {lo} … {hi} のうち tracking_id が 'demo-' のものだけ\n\\set ON_ERROR_STOP on\n")
     for b in range(lo, hi + 1, step):
         e = min(hi, b + step - 1)
         cond = f"order_id BETWEEN {b} AND {e} AND tracking_id LIKE 'demo-%'"
@@ -196,31 +196,31 @@ def emit_purge(a, out) -> None:
         w("DELETE FROM orders.order_refund WHERE order_id IN (SELECT order_id FROM demo_purge);\n")
         w("DELETE FROM orders.orders WHERE order_id IN (SELECT order_id FROM demo_purge);\n")
         w("DELETE FROM orders.order_address WHERE order_address_id IN (SELECT order_address_id FROM demo_purge);\n")
-        w(f"COMMIT;\n\\echo '  주문 {b} … {e} 지움'\n")
+        w(f"COMMIT;\n\\echo '  注文 {b} … {e} 削除'\n")
     w("ANALYZE orders.orders;\nANALYZE orders.order_product;\nANALYZE orders.order_address;\n")
 
 
 def estimate(a) -> None:
     chunks = (a.users + a.chunk - 1) // a.chunk
-    print(f"손님 {a.users:,} 명 × {a.orders_per_user} = 주문 {a.total:,} 개(줄 약 {a.total * 2:,}) · 묶음 {chunks} 개(묶음당 손님 {a.chunk:,})")
-    print(f"주문 id {a.id_offset} … {a.id_offset + a.total - 1} · 손님 id {a.user_offset} … · 상품 id {a.product_offset + 1} … {a.product_offset + a.products}")
-    print(f"용량(실측 {BYTES_PER_ORDER} B/주문, 줄 · 배송지 · 인덱스 포함) ≈ {a.total * BYTES_PER_ORDER / 1e9:.2f} GB — WAL 은 적재 중 잠깐 그만큼 더")
+    print(f"客 {a.users:,} 人 × {a.orders_per_user} = 注文 {a.total:,} 件(明細 約 {a.total * 2:,}) · バッチ {chunks} 個(バッチあたり客 {a.chunk:,})")
+    print(f"注文 id {a.id_offset} … {a.id_offset + a.total - 1} · 客 id {a.user_offset} … · 商品 id {a.product_offset + 1} … {a.product_offset + a.products}")
+    print(f"容量(実測 {BYTES_PER_ORDER} B/注文、明細 · 配送先 · インデックス込み) ≈ {a.total * BYTES_PER_ORDER / 1e9:.2f} GB — WAL は投入中に一時的にその分さらに")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--users", type=int, required=True, help="주문을 쌓을 데모 사용자 수(ops/48 의 USERS 이하)")
-    ap.add_argument("--orders-per-user", type=int, default=20, help="손님당 주문 수 (기본 20)")
-    ap.add_argument("--user-offset", type=int, default=DEFAULT_USER_OFFSET, help=f"데모 사용자 id 의 시작 (기본 {DEFAULT_USER_OFFSET})")
-    ap.add_argument("--id-offset", type=int, default=DEFAULT_ORDER_OFFSET, help=f"주문 · 배송지 id 의 시작 (기본 {DEFAULT_ORDER_OFFSET})")
-    ap.add_argument("--line-offset", type=int, default=DEFAULT_ORDER_OFFSET * 4, help="주문 줄 id 의 시작 (기본 주문 시작 × 4)")
-    ap.add_argument("--product-offset", type=int, default=DEFAULT_PRODUCT_OFFSET, help="상품 id 의 시작(ops/44 의 ID_OFFSET)")
-    ap.add_argument("--products", type=int, default=1_000_000, help="상품 수(ops/44 의 PRODUCTS) — 줄의 상품은 이 범위에서")
-    ap.add_argument("--chunk", type=int, default=1000, help="한 트랜잭션의 손님 수 (기본 1000)")
-    ap.add_argument("--chunk-index", type=int, help="이 묶음의 SQL 을 낸다(0 부터)")
-    ap.add_argument("--seed", type=int, default=83, help="난수 시드 — 같은 번호는 언제나 같은 주문")
-    ap.add_argument("--estimate", action="store_true", help="행 수 · 용량만")
-    ap.add_argument("--purge", action="store_true", help="orders DB 의 삭제 SQL")
+    ap.add_argument("--users", type=int, required=True, help="注文を積むデモユーザー数(ops/48 の USERS 以下)")
+    ap.add_argument("--orders-per-user", type=int, default=20, help="客あたりの注文数 (既定 20)")
+    ap.add_argument("--user-offset", type=int, default=DEFAULT_USER_OFFSET, help=f"デモユーザー id の開始 (既定 {DEFAULT_USER_OFFSET})")
+    ap.add_argument("--id-offset", type=int, default=DEFAULT_ORDER_OFFSET, help=f"注文 · 配送先 id の開始 (既定 {DEFAULT_ORDER_OFFSET})")
+    ap.add_argument("--line-offset", type=int, default=DEFAULT_ORDER_OFFSET * 4, help="注文明細 id の開始 (既定 注文の開始 × 4)")
+    ap.add_argument("--product-offset", type=int, default=DEFAULT_PRODUCT_OFFSET, help="商品 id の開始(ops/44 の ID_OFFSET)")
+    ap.add_argument("--products", type=int, default=1_000_000, help="商品数(ops/44 の PRODUCTS) — 明細の商品はこの範囲から")
+    ap.add_argument("--chunk", type=int, default=1000, help="一トランザクションの客数 (既定 1000)")
+    ap.add_argument("--chunk-index", type=int, help="このバッチの SQL を出す(0 から)")
+    ap.add_argument("--seed", type=int, default=83, help="乱数シード — 同じ番号はいつも同じ注文")
+    ap.add_argument("--estimate", action="store_true", help="行数 · 容量だけ")
+    ap.add_argument("--purge", action="store_true", help="orders DB の削除 SQL")
     a = ap.parse_args()
     check_args(a)
     if a.estimate:
@@ -230,7 +230,7 @@ def main() -> None:
     elif a.chunk_index is not None:
         emit_chunk(a, sys.stdout)
     else:
-        sys.exit("--chunk-index · --estimate · --purge 중 하나")
+        sys.exit("--chunk-index · --estimate · --purge のいずれか")
 
 
 if __name__ == "__main__":

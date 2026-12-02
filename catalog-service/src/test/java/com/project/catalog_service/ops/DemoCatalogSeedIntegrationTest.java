@@ -221,7 +221,7 @@ class DemoCatalogSeedIntegrationTest {
     void withoutPlaceholderStopsAndPointsToTheOption() throws Exception {
         Run r = generate();
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("product_color 가 비어 있다").contains("--placeholder-image");
+        assertThat(r.out()).contains("product_color が空だ").contains("--placeholder-image");
         assertThat(count("SELECT count(*) FROM product.product")).isZero();
         assertThat(count("SELECT count(*) FROM product.product_color")).isZero();
     }

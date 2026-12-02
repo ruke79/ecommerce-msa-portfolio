@@ -31,13 +31,13 @@ APPLY="${APPLY:-1}"     # APPLY=0 なら適用せずに診断だけ
 
 if [[ -z "$PGURL" || -z "$SERVICE" ]]; then
     cat >&2 <<'USAGE'
-사용법: PGURL='postgresql://user:pw@host:5432/db' SERVICE=<서비스명> ./ops/15-schema-baseline-rehearsal.sh
+使い方: PGURL='postgresql://user:pw@host:5432/db' SERVICE=<サービス名> ./ops/15-schema-baseline-rehearsal.sh
 
-  PGURL    대상 데이터베이스 (운영 DB 말고 **사본**)
+  PGURL    対象データベース (本番 DB ではなく**コピー**)
   SERVICE  catalog-service | order-service | pay-service | user-service |
            cart-service | chat-service | coupon-service
-  APPLY=0  적용하지 않고 진단만 (지금 배포하면 어떻게 되는지)
-  FORCE=1  호스트명이 운영처럼 보여도 강행
+  APPLY=0  適用せず診断のみ (今デプロイしたらどうなるか)
+  FORCE=1  ホスト名が本番のように見えても強行
 USAGE
     exit 2
 fi
@@ -47,18 +47,18 @@ MIGRATIONS="$ROOT/$SERVICE/src/main/resources/db/migration"
 BASELINE="$(ls "$MIGRATIONS"/V*__baseline_schema.sql 2>/dev/null | head -1 || true)"
 
 if [[ -z "$BASELINE" ]]; then
-    echo "ERROR: $SERVICE 에 베이스라인 마이그레이션이 없습니다 ($MIGRATIONS)" >&2
+    echo "ERROR: $SERVICE にベースラインマイグレーションがありません ($MIGRATIONS)" >&2
     echo "       ./gradlew -PexportSchema -PwithContainers :$SERVICE:test --tests '*ApplicationTests*'" >&2
     echo "       ./ops/tools/hbm2flyway.py build/schema/$SERVICE.sql -o $MIGRATIONS/Vn__baseline_schema.sql" >&2
     exit 2
 fi
 
-command -v psql >/dev/null || { echo "ERROR: psql 이 필요합니다" >&2; exit 2; }
+command -v psql >/dev/null || { echo "ERROR: psql が必要です" >&2; exit 2; }
 
 # 本番 DB に見える名前なら止まる。このスクリプトは DDL を実行する。
 if [[ "$APPLY" == "1" && "$FORCE" != "1" ]]; then
     if [[ "$PGURL" =~ (prod|production|live) ]]; then
-        echo "REFUSED: PGURL 이 운영 DB 로 보입니다. 사본에 돌리세요 (확신하면 FORCE=1)." >&2
+        echo "REFUSED: PGURL が本番 DB に見えます。コピーに対して実行してください (確信があれば FORCE=1)。" >&2
         exit 2
     fi
 fi
@@ -102,73 +102,73 @@ actual_columns() {
 }
 
 echo "════════════════════════════════════════════════════════════"
-echo " 스키마 베이스라인 리허설 — $SERVICE"
-echo " 대상   : $(sed 's|://[^@]*@|://***@|' <<<"$PGURL")"
-echo " 마이그 : $(basename "$BASELINE")"
-echo " 모드   : $([[ "$APPLY" == "1" ]] && echo '적용' || echo '진단만 (APPLY=0)')"
+echo " スキーマベースラインのリハーサル — $SERVICE"
+echo " 対象   : $(sed 's|://[^@]*@|://***@|' <<<"$PGURL")"
+echo " マイグレ: $(basename "$BASELINE")"
+echo " モード : $([[ "$APPLY" == "1" ]] && echo '適用' || echo '診断のみ (APPLY=0)')"
 echo "════════════════════════════════════════════════════════════"
 echo
 
-"${PSQL[@]}" -c "SELECT 1" >/dev/null || { echo "ERROR: 접속 실패" >&2; exit 1; }
+"${PSQL[@]}" -c "SELECT 1" >/dev/null || { echo "ERROR: 接続失敗" >&2; exit 1; }
 
-echo "① 적용 전 스냅샷"
+echo "① 適用前スナップショット"
 snapshot > "$WORK/before.txt"
-echo "   항목 $(wc -l < "$WORK/before.txt") 개"
+echo "   項目 $(wc -l < "$WORK/before.txt") 個"
 echo
 
 fail=0
 
 if [[ "$APPLY" == "1" ]]; then
-    echo "② 베이스라인 적용"
+    echo "② ベースライン適用"
     # NOTICE(すでに存在する)は正常なので取り除き、本当のエラーだけを見せる。
     if ! psql "$PGURL" -v ON_ERROR_STOP=1 -q -f "$BASELINE" 2> "$WORK/err.txt"; then
-        echo "   ❌ 적용 실패:"
+        echo "   ❌ 適用失敗:"
         sed 's/^/      /' "$WORK/err.txt"
         exit 1
     fi
     if grep -q '^ERROR' "$WORK/err.txt"; then
-        echo "   ❌ 오류가 보고됐습니다:"
+        echo "   ❌ エラーが報告されました:"
         grep '^ERROR' "$WORK/err.txt" | sed 's/^/      /'
         fail=1
     else
         skipped=$(grep -c 'already exists, skipping' "$WORK/err.txt" || true)
-        echo "   ✅ 오류 없음 (이미 존재해서 건너뛴 객체 $skipped 개)"
+        echo "   ✅ エラーなし (既に存在したのでスキップしたオブジェクト $skipped 個)"
     fi
     echo
 
-    echo "③ 적용 후 변화"
+    echo "③ 適用後の変化"
     snapshot > "$WORK/after.txt"
     if diff -q "$WORK/before.txt" "$WORK/after.txt" >/dev/null; then
-        echo "   변화 없음 — 이 DB 는 이미 베이스라인과 일치했습니다"
+        echo "   変化なし — この DB はすでにベースラインと一致していました"
     else
         # diff は差分があると 1 を返す。pipefail + set -e の下ではそれだけで
         # スクリプトがここで死に、④ の判定が見られなくなるので、状態を飲み込む。
         { diff "$WORK/before.txt" "$WORK/after.txt" || true; } \
-            | grep '^[<>]' | sed 's/^</   제거: /; s/^>/   추가: /' || true
+            | grep '^[<>]' | sed 's/^</   削除: /; s/^>/   追加: /' || true
     fi
     echo
 fi
 
-echo "④ Hibernate validate 판정 — 엔티티가 요구하는 컬럼이 전부 있는가"
+echo "④ Hibernate validate 判定 — エンティティが要求するカラムがすべてあるか"
 expected_columns > "$WORK/expected.txt"
 actual_columns   > "$WORK/actual.txt"
 missing="$(comm -23 "$WORK/expected.txt" "$WORK/actual.txt" || true)"
 
 if [[ -n "$missing" ]]; then
-    echo "   ❌ 없는 컬럼 $(wc -l <<<"$missing") 개 — 지금 배포하면 기동 실패합니다:"
+    echo "   ❌ 存在しないカラム $(wc -l <<<"$missing") 個 — 今デプロイすると起動に失敗します:"
     sed 's/^/      /' <<<"$missing"
     echo
-    echo "   → 베이스라인을 적용하면(APPLY=1) 대부분 해소됩니다."
-    echo "     그래도 남는다면 스키마가 엔티티와 어긋난 것이므로 마이그레이션을 따로 써야 합니다."
+    echo "   → ベースラインを適用すれば(APPLY=1)ほとんど解消されます。"
+    echo "     それでも残るならスキーマがエンティティとずれているので、マイグレーションを別に書く必要があります。"
     fail=1
 else
-    echo "   ✅ 요구 컬럼 $(wc -l < "$WORK/expected.txt") 개 전부 존재 — validate 가 통과합니다"
+    echo "   ✅ 要求カラム $(wc -l < "$WORK/expected.txt") 個すべて存在 — validate が通ります"
 fi
 echo
 
 # ddl-auto が残した名残で最も多いもの: @OneToOne が作っておいた UNIQUE。
 # Flyway ではこういうものを明示的に消す必要があるので(V4 がその例)、見つかれば知らせる。
-echo "⑤ 참고 — ddl-auto 시절의 잔재 점검"
+echo "⑤ 参考 — ddl-auto 時代の名残の点検"
 orphan_unique="$("${PSQL[@]}" -c "
     SELECT n.nspname||'.'||r.relname||'.'||c.conname
       FROM pg_constraint c
@@ -179,20 +179,20 @@ orphan_unique="$("${PSQL[@]}" -c "
        AND c.conname ~ '^uk[0-9a-z]{20,}\$'
 " || true)"
 if [[ -n "$orphan_unique" ]]; then
-    echo "   ⚠️  Hibernate 가 생성한 이름의 UNIQUE 제약이 남아 있습니다:"
+    echo "   ⚠️  Hibernate が生成した名前の UNIQUE 制約が残っています:"
     sed 's/^/      /' <<<"$orphan_unique"
-    echo "      의도한 것인지 확인하세요. ddl-auto 는 제약을 **지우지 않으므로**,"
-    echo "      매핑을 고쳐도 이런 제약은 남습니다(V4 가 바로 그 사례)."
+    echo "      意図したものか確認してください。ddl-auto は制約を**消さないので**、"
+    echo "      マッピングを直してもこうした制約は残ります(V4 がまさにその例)。"
 else
-    echo "   Hibernate 생성 이름의 UNIQUE 제약 없음"
+    echo "   Hibernate 生成名の UNIQUE 制約なし"
 fi
 echo
 
 echo "════════════════════════════════════════════════════════════"
 if [[ "$fail" == "0" ]]; then
-    echo " ✅ 통과 — 이 DB 에서 ddl-auto: validate 로 기동할 수 있습니다"
+    echo " ✅ 合格 — この DB で ddl-auto: validate で起動できます"
 else
-    echo " ❌ 실패 — 위 항목을 해소하기 전에는 배포하지 마세요"
+    echo " ❌ 失敗 — 上の項目を解消するまではデプロイしないでください"
 fi
 echo "════════════════════════════════════════════════════════════"
 exit "$fail"

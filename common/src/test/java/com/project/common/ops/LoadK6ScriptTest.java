@@ -365,12 +365,12 @@ class LoadK6ScriptTest {
         assertThat(r.code()).as(r.out()).isZero();
         assertThat(read(tmp.resolve("k6.args"))).contains("REVIEW_RATE=2").contains("mixed.js");
         assertThat(read(tmp.resolve("k6.env"))).as("데모 비밀번호는 환경 변수로").contains("DEMO_PASSWORD=S3cret-demo-pw!9");
-        assertThat(r.out()).as("길이만").contains("비밀번호 16자").doesNotContain("S3cret");
+        assertThat(r.out()).as("길이만").contains("パスワード 16文字").doesNotContain("S3cret");
         Run rep = run(Map.of(), "report");
-        assertThat(rep.out()).contains("리뷰 쓰기: 초당 2");
+        assertThat(rep.out()).contains("レビュー書き込み: 毎秒 2");
         Run bad = run(Map.of("GATEWAY", "https://shop.lab", "REVIEW_RATE", "1; rm -rf /"), "mixed");
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("REVIEW_RATE 는 숫자");
+        assertThat(bad.out()).contains("REVIEW_RATE は数字");
     }
 
     @Test
@@ -379,7 +379,7 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "reviews", "open");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터다");
+        assertThat(prod.out()).contains("本番クラスタだ");
         assertThat(tmp.resolve("kubectl.log")).as("운영에는 바꾸는 명령을 보내지 않는다").satisfies(p ->
                 assertThat(Files.exists(p) ? read(p) : "").doesNotContain("set env"));
 
@@ -432,7 +432,7 @@ class LoadK6ScriptTest {
         assertThat(read(tmp.resolve("k6.env"))).as("로그인한다 — 데모 비밀번호는 환경 변수로").contains("DEMO_PASSWORD=S3cret-demo-pw!9");
         Run bad = run(Map.of("GATEWAY", "https://shop.lab", "CONTENTION_PRODUCT", "1;drop", "STOCK", "20"), "contention");
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("CONTENTION_PRODUCT 는 숫자");
+        assertThat(bad.out()).contains("CONTENTION_PRODUCT は数字");
     }
 
     @Test
@@ -455,11 +455,11 @@ class LoadK6ScriptTest {
                 """);
         Run rep = run(Map.of(), "report");
         assertThat(rep.code()).as(rep.out()).isZero();
-        assertThat(rep.out()).contains("재고 경합: 상품 1000123 · 재고 20 · 사용자 50 · 회차 3")
-                .contains("회차 0: 받아짐 20 = 재고 · 재고 부족 거절 30 · 늦음 0")
-                .contains("회차 1: 받아짐 23 ← 초과 판매 3 · 재고 부족 거절 27")
-                .contains("회차 2: 받아짐 18 (덜 팔림 2) · 재고 부족 거절 0 · 늦음 1")
-                .contains("입금 안내에서의 재고 부족 2").contains("order_stock_hold_total");
+        assertThat(rep.out()).contains("在庫の競合: 商品 1000123 · 在庫 20 · ユーザー 50 · 回 3")
+                .contains("回 0: 受付 20 = 在庫 · 在庫不足の拒否 30 · 遅れ 0")
+                .contains("回 1: 受付 23 ← 過剰販売 3 · 在庫不足の拒否 27")
+                .contains("回 2: 受付 18 (売れ残り 2) · 在庫不足の拒否 0 · 遅れ 1")
+                .contains("入金案内での在庫不足 2").contains("order_stock_hold_total");
     }
 
     @Test
@@ -469,7 +469,7 @@ class LoadK6ScriptTest {
         Path dir = tmp.resolve("stock");
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com", "STOCK_DIR", dir.toString()), "stock", "set", "20");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터다");
+        assertThat(prod.out()).contains("本番クラスタだ");
         assertThat(tmp.resolve("kubectl.log")).satisfies(p -> assertThat(Files.exists(p) ? read(p) : "").doesNotContain("UPDATE"));
 
         Run set = run(Map.of("STOCK_DIR", dir.toString()), "stock", "set", "20");
@@ -483,7 +483,7 @@ class LoadK6ScriptTest {
                 .contains("stock restore 1000123");
 
         Run held = run(Map.of("STOCK_DIR", dir.toString(), "FAKE_HELD", "3"), "stock", "set", "15", "1000123");
-        assertThat(held.out()).contains("살아 있는 예약이 3개");
+        assertThat(held.out()).contains("生きている予約が 3個");
         assertThat(read(dir.resolve("1000123.saved"))).as("두 번 set 해도 처음 값").isEqualTo("11=7\n12=3\n");
         Run release = run(Map.of("STOCK_DIR", dir.toString(), "FAKE_HELD", "3", "RELEASE_HELD", "1"), "stock", "set", "15", "1000123");
         assertThat(release.code()).as(release.out()).isZero();
@@ -491,10 +491,10 @@ class LoadK6ScriptTest {
 
         Run two = run(Map.of("STOCK_DIR", dir.toString(), "FAKE_SKUS", "2"), "stock", "set", "20", "1000999");
         assertThat(two.code()).isNotZero();
-        assertThat(two.out()).contains("SKU 가 2개");
+        assertThat(two.out()).contains("SKU が 2個");
         Run inject = run(Map.of("STOCK_DIR", dir.toString()), "stock", "set", "20", "1;drop table x");
         assertThat(inject.code()).isNotZero();
-        assertThat(inject.out()).contains("상품 id 는 숫자");
+        assertThat(inject.out()).contains("商品 id は数字");
 
         Run back = run(Map.of("STOCK_DIR", dir.toString()), "stock", "restore", "1000123");
         assertThat(back.code()).as(back.out()).isZero();
@@ -549,7 +549,7 @@ class LoadK6ScriptTest {
         Run off = run(Map.of("GATEWAY", "https://shop.lab", "RATE", "10", "USERS", "200", "LOGIN_IPS", "0"), "order");
         assertThat(off.code()).as(off.out()).isZero();
         assertThat(read(tmp.resolve("k6.args"))).contains("LOGIN_IPS=0");
-        assertThat(run(Map.of("GATEWAY", "https://shop.lab", "LOGIN_IPS", "x"), "order").out()).contains("LOGIN_IPS 는 0 ~ 32768");
+        assertThat(run(Map.of("GATEWAY", "https://shop.lab", "LOGIN_IPS", "x"), "order").out()).contains("LOGIN_IPS は 0 ~ 32768");
         if (hasNode()) {
             assertThat(node("clients", """
                     const p = (i, l) => { const x = s.loginPlan(i, l); return (x.ip || '-') + '/' + x.waitSeconds; };
@@ -570,7 +570,7 @@ class LoadK6ScriptTest {
         assertThat(args).contains("RATE=50").contains("ID_OFFSET=50").contains("CLIENT_IPS=200").contains("CLIENT_IP_OFFSET=200")
                 .contains("SPLIT=2/2");
         Run rep = run(Map.of(), "report");
-        assertThat(rep.out()).contains("부하 VM 나눔: 2/2 — 전체 도착률 100 중 이 VM 50").contains("손님 IP 흉내: 200개");
+        assertThat(rep.out()).contains("負荷 VM の分担: 2/2 — 全体の到着率 100 のうちこの VM 50").contains("客 IP の模擬: 200個");
 
         for (Map<String, String> bad : List.of(Map.of("SPLIT", "3/2", "RATE", "100"), Map.of("SPLIT", "1/2"),
                 Map.of("SPLIT", "1/3", "RATE", "100"), Map.of("SPLIT", "1/2", "RATE", "100", "STAGES", "1m:50"),
@@ -587,7 +587,7 @@ class LoadK6ScriptTest {
         long t0 = System.nanoTime();
         Run wait = run(Map.of("GATEWAY", "https://shop.lab", "START_AT", at), "browse");
         assertThat(wait.code()).as(wait.out()).isZero();
-        assertThat(wait.out()).contains("START_AT " + at + " 까지 기다린다");
+        assertThat(wait.out()).contains("START_AT " + at + " まで待つ");
         assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)).as("시작 시각까지 기다렸다").isGreaterThanOrEqualTo(1500);
     }
 
@@ -607,11 +607,11 @@ class LoadK6ScriptTest {
         }
         Run m = run(Map.of(), "report", "merge", vms[0][0], vms[1][0]);
         assertThat(m.code()).as(m.out()).isZero();
-        assertThat(m.out()).contains("합계: 요청 4,000 (초당 20.0").as("(10 + 90) / 4000").contains("실패 2.50%").contains("5xx 14")
-                .contains("가장 나쁜 값 — 백분위는 요약에서 합칠 수 없다): 55 · 120ms").doesNotContain("겹치거나 없다");
+        assertThat(m.out()).contains("合計: リクエスト 4,000 (毎秒 20.0").as("(10 + 90) / 4000").contains("失敗 2.50%").contains("5xx 14")
+                .contains("最悪の値 — パーセンタイルは要約からまとめられない): 55 · 120ms").doesNotContain("重なるかない");
         Run one = run(Map.of(), "report", "merge", vms[0][0]);
         assertThat(one.code()).isNotZero();
-        assertThat(one.out()).contains("둘 이상");
+        assertThat(one.out()).contains("二つ以上");
     }
 
     @Test
@@ -620,21 +620,21 @@ class LoadK6ScriptTest {
         assumeTrue(posix() && Files.isExecutable(Path.of("/usr/bin/python3")), "bash · python3 가 없다");
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "search", "es");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터다");
+        assertThat(prod.out()).contains("本番クラスタだ");
         assertThat(tmp.resolve("kubectl.log")).satisfies(p -> assertThat(Files.exists(p) ? read(p) : "").doesNotContain("set env"));
 
         Run noEs = run(Map.of("FAKE_ES_READY", ""), "search", "es");
         assertThat(noEs.code()).isNotZero();
-        assertThat(noEs.out()).contains("Elasticsearch 가 떠 있지 않다");
+        assertThat(noEs.out()).contains("Elasticsearch が立ち上がっていない");
         assertThat(read(tmp.resolve("kubectl.log"))).doesNotContain("set env");
 
         Run es = run(Map.of(), "search", "es");
         assertThat(es.code()).as(es.out()).isZero();
         assertThat(read(tmp.resolve("kubectl.log"))).contains("set env deploy/catalog-service SEARCH_ENGINE=es FEATURE_FLAGS_FILE=")
                 .contains("rollout status deploy/catalog-service").doesNotContain("patch configmap");
-        assertThat(es.out()).as("색인이 비었으면 알린다").contains("색인(product-alias)이 비었다");
+        assertThat(es.out()).as("색인이 비었으면 알린다").contains("インデックス(product-alias)が空だ");
         Run counted = run(Map.of("FAKE_ES_COUNT", "10000000"), "search", "es");
-        assertThat(counted.out()).contains("색인 문서 수: 10000000");
+        assertThat(counted.out()).contains("インデックス文書数: 10000000");
 
         Run back = run(Map.of(), "search", "default");
         assertThat(back.code()).as(back.out()).isZero();
@@ -648,7 +648,7 @@ class LoadK6ScriptTest {
 
         Run label = run(Map.of("GATEWAY", "https://shop.lab", "ENGINE", "es"), "browse");
         assertThat(label.code()).as(label.out()).isZero();
-        assertThat(run(Map.of(), "report").out()).contains("검색 엔진: es");
+        assertThat(run(Map.of(), "report").out()).contains("検索エンジン: es");
         Run bad = run(Map.of("GATEWAY", "https://shop.lab", "ENGINE", "es; rm"), "browse");
         assertThat(bad.code()).isNotZero();
     }
@@ -789,7 +789,7 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run r = run(Map.of("GATEWAY", gateway), "browse");
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("운영 주소");
+        assertThat(r.out()).contains("本番のアドレス");
         assertThat(tmp.resolve("k6.args")).doesNotExist();
     }
 
@@ -804,7 +804,7 @@ class LoadK6ScriptTest {
                 .doesNotContain("insecure");
         assertThat(read(tmp.resolve("k6.env"))).contains("DEMO_PASSWORD=S3cret-demo-pw!9")
                 .contains("SSL_CERT_FILE=" + tmp.resolve("ca.crt"));
-        assertThat(r.out()).doesNotContain("S3cret-demo-pw!9").contains("비밀번호 16자");
+        assertThat(r.out()).doesNotContain("S3cret-demo-pw!9").contains("パスワード 16文字");
         try (Stream<Path> s = Files.walk(tmp.resolve("results"))) {
             for (Path f : s.filter(Files::isRegularFile).toList()) {
                 assertThat(read(f)).as(f.toString()).doesNotContain("S3cret-demo-pw!9");
@@ -829,14 +829,14 @@ class LoadK6ScriptTest {
                     .contains("spread=1 name_pages=20 filter_search=0.1");
         }
         Run rep = run(Map.of(), "report");
-        assertThat(rep.out()).as("넓힌 회차는 캐시를 잰 회차와 견주지 않게 따로 보인다").contains("1000000·넓힘")
-                .contains("검색 조합: 넓힘=1 · 깊은 쪽 200 · 이름 검색 쪽 20 · 필터 검색 비율 0.1");
+        assertThat(rep.out()).as("넓힌 회차는 캐시를 잰 회차와 견주지 않게 따로 보인다").contains("1000000·拡散")
+                .contains("検索の組み合わせ: 拡散=1 · 深いページ 200 · 名前検索のページ 20 · フィルター検索の比率 0.1");
         Run badSpread = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000", "SPREAD", "yes"), "browse");
         assertThat(badSpread.code()).isNotZero();
-        assertThat(badSpread.out()).contains("SPREAD 는 숫자");
+        assertThat(badSpread.out()).contains("SPREAD は数字");
         Run bad = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1e6; rm -rf /"), "browse");
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("PRODUCTS 는 숫자");
+        assertThat(bad.out()).contains("PRODUCTS は数字");
     }
 
     @Test
@@ -848,7 +848,7 @@ class LoadK6ScriptTest {
                 r.push(s.parseBrowseMix('', true) === null);
                 const o = s.parseBrowseMix('origin', true);
                 r.push(JSON.stringify(o));
-                const err = (t, scale) => { try { s.parseBrowseMix(t, scale); return 'ok'; } catch (e) { return e.message.split(' ')[0] + ':' + (e.message.includes('PRODUCTS') ? 'scale' : e.message.includes('모르는') ? 'kind' : e.message.includes('합') ? 'zero' : 'other'); } };
+                const err = (t, scale) => { try { s.parseBrowseMix(t, scale); return 'ok'; } catch (e) { return e.message.split(' ')[0] + ':' + (e.message.includes('PRODUCTS') ? 'scale' : e.message.includes('未知') ? 'kind' : e.message.includes('合計') ? 'zero' : 'other'); } };
                 r.push(err('origin', false), err('home:1,bogus:1', true), err('home:0', true), err('home:1,product:1', false));
                 let x = 0; const seq = () => { x = (x + 0.0137) % 1; return x; };
                 const n = { product_cold: 0, search_deep: 0, product: 0, search: 0, search2: 0 };
@@ -924,13 +924,13 @@ class LoadK6ScriptTest {
             Path meta = s.filter(p -> p.getFileName().toString().equals("meta.txt")).findFirst().orElseThrow();
             assertThat(read(meta)).contains("browse_mix=origin");
         }
-        assertThat(run(Map.of(), "report").out()).contains("2000000·비중");
+        assertThat(run(Map.of(), "report").out()).contains("2000000·比重");
         Run custom = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000", "BROWSE_MIX", "product_cold:60,search_deep:40"), "browse");
         assertThat(custom.code()).as(custom.out()).isZero();
         for (String bad : List.of("origin;id", "product_cold:abc", "home:1 search:1", "Origin")) {
             Run b = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000", "BROWSE_MIX", bad), "browse");
             assertThat(b.code()).as(bad).isNotZero();
-            assertThat(b.out()).contains("BROWSE_MIX 는 origin 또는");
+            assertThat(b.out()).contains("BROWSE_MIX は origin または");
         }
         String ops53 = read(repoRoot().resolve("ops/53-load-k6.sh"));
         assertThat(ops53).as("BROWSE_MIX 면 NAME_SEARCH 기본값(0.2)으로 ES 색인을 요구하지 않는다")
@@ -943,7 +943,7 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run r = run(Map.of("GATEWAY", "https://shop.lab", "K6_EXIT", "99"), "browse");
         assertThat(r.code()).isEqualTo(99);
-        assertThat(r.out()).contains("임계값을 넘었다");
+        assertThat(r.out()).contains("閾値を超えた");
         try (Stream<Path> s = Files.walk(tmp.resolve("results"))) {
             Path meta = s.filter(p -> p.getFileName().toString().equals("meta.txt")).findFirst().orElseThrow();
             assertThat(read(meta)).contains("scenario=browse").contains("exit=99");
@@ -1046,18 +1046,18 @@ class LoadK6ScriptTest {
 
         Run rep = run(Map.of(), "report");
         assertThat(rep.code()).as(rep.out()).isZero();
-        assertThat(rep.out()).contains("레플리카(시작 → 측정 중 최대 → 끝): catalog-service 2 → 3 → 2 · gateway-server 2 → 3 → 2 · 나머지 1개는 1")
-                .containsPattern("browse-\\S+ .* 3·3  통과");
+        assertThat(rep.out()).contains("レプリカ(開始 → 測定中の最大 → 終了): catalog-service 2 → 3 → 2 · gateway-server 2 → 3 → 2 · 残り 1個は 1")
+                .containsPattern("browse-\\S+ .* 3·3  通過");
 
         Files.delete(tmp.resolve("curl.log"));
         Run down = run(Map.of("GATEWAY", "https://shop.lab", "PROM", "http://obs-vm:9090", "FAKE_PROM_FAIL", "1"), "browse");
         assertThat(down.code()).as("Prometheus 가 없어도 측정은 k6 의 종료 코드로 끝난다").isZero();
-        assertThat(down.out()).contains("레플리카를 Prometheus(http://obs-vm:9090)에서 읽지 못했다");
-        assertThat(run(Map.of(), "report").out()).contains("레플리카: Prometheus(http://obs-vm:9090)에서 읽지 못했다");
+        assertThat(down.out()).contains("レプリカを Prometheus(http://obs-vm:9090)から読めなかった");
+        assertThat(run(Map.of(), "report").out()).contains("レプリカ: Prometheus(http://obs-vm:9090)から読めなかった");
 
         Run bad = run(Map.of("GATEWAY", "https://shop.lab", "PROM", "http://obs-vm:9090", "PROM_ENV", "demo\"} or vector(9) #"), "browse");
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("PROM_ENV 는");
+        assertThat(bad.out()).contains("PROM_ENV は");
     }
 
     @Test
@@ -1083,20 +1083,20 @@ class LoadK6ScriptTest {
         assertThat(dir.resolve("gw-a.previous.log.gz")).as("재시작이 없으면 빈 파일을 두지 않는다").doesNotExist();
         String summary = read(dir.resolve("summary.txt"));
         assertThat(summary).contains("reason=limits-default").contains("pods=gw-a gw-b")
-                .containsPattern("== gw-a 줄 4 · 폴백 3")
-                .containsPattern("(?s)== 모든 파드.*3 io\\.github\\.resilience4j\\.bulkhead\\.BulkheadFullException.*1 java\\.util\\.concurrent\\.TimeoutException");
-        assertThat(r.out()).contains("게이트웨이 로그를 남겼다(limits-default, 파드 2개)").contains("BulkheadFullException");
+                .containsPattern("== gw-a 行 4 · フォールバック 3")
+                .containsPattern("(?s)== すべての Pod.*3 io\\.github\\.resilience4j\\.bulkhead\\.BulkheadFullException.*1 java\\.util\\.concurrent\\.TimeoutException");
+        assertThat(r.out()).contains("ゲートウェイのログを残した(limits-default, Pod 2個)").contains("BulkheadFullException");
 
         Run reps = run(Map.of("GATEWAY_LOG_DIR", logs.toString()), "replicas", "default", "gateway-server");
-        assertThat(reps.out()).contains("게이트웨이 로그를 남겼다(replicas-default");
+        assertThat(reps.out()).contains("ゲートウェイのログを残した(replicas-default");
         Run catOnly = run(Map.of("GATEWAY_LOG_DIR", logs.toString()), "replicas", "default", "catalog-service");
-        assertThat(catOnly.out()).as("게이트웨이를 바꾸지 않으면 남기지 않는다").doesNotContain("게이트웨이 로그를 남겼다");
+        assertThat(catOnly.out()).as("게이트웨이를 바꾸지 않으면 남기지 않는다").doesNotContain("ゲートウェイのログを残した");
         Run manual = run(Map.of("GATEWAY_LOG_DIR", logs.toString()), "logs");
         assertThat(manual.code()).as(manual.out()).isZero();
-        assertThat(manual.out()).contains("게이트웨이 로그를 남겼다(manual");
+        assertThat(manual.out()).contains("ゲートウェイのログを残した(manual");
         Run none = run(Map.of("GATEWAY_LOG_DIR", logs.toString(), "FAKE_GW_PODS", ""), "limits", "load");
         assertThat(none.code()).as("파드가 없어도 명령은 계속").isZero();
-        assertThat(none.out()).contains("게이트웨이 파드가 없다");
+        assertThat(none.out()).contains("ゲートウェイの Pod がない");
         Run prod = run(Map.of("GATEWAY_LOG_DIR", logs.toString(), "FAKE_URL", "https://www.ysyproject.com"), "logs");
         assertThat(prod.code()).isNotZero();
     }
@@ -1137,22 +1137,22 @@ class LoadK6ScriptTest {
         assertThat(r.out()).contains("── browse-20261018T120000Z")
                 .doesNotContain("── order-20261018T110000Z")
                 .contains("GATEWAY_RATE_LIMIT_REPLENISH=2000 GATEWAY_RATE_LIMIT_BURST=4000")
-                .contains("DB 커넥션 풀: catalog-service=10")
-                .contains("요청 36,000 (초당 60.1)").contains("429 7")
+                .contains("DB コネクションプール: catalog-service=10")
+                .contains("リクエスト 36,000 (毎秒 60.1)").contains("429 7")
                 .containsPattern("search\\s+150\\s+120\\s+420\\s+800\\s+1,800")
                 .contains("hpa catalog-service")
-                .contains("오류(429 제외): 5xx 12 · 4xx 3 · 응답 없음 1")
-                .contains("엔드포인트별: product 4xx 3 · search 5xx 12").doesNotContain("home 4xx")
+                .contains("エラー(429 除く): 5xx 12 · 4xx 3 · 応答なし 1")
+                .contains("エンドポイント別: product 4xx 3 · search 5xx 12").doesNotContain("home 4xx")
                 .as("표본 없는 이름(전부 0)은 줄을 숨긴다").doesNotContain("search_deep");
         assertThat(tmp.resolve("k6.args")).as("k6 를 부르지 않는다").doesNotExist();
 
         Run one = run(Map.of(), "report", "order-20261018T110000Z");
-        assertThat(one.out()).contains("── order-20261018T110000Z").contains("임계값 넘음").contains("summary.json 이 없다")
+        assertThat(one.out()).contains("── order-20261018T110000Z").contains("閾値 超過").contains("summary.json がない")
                 .as("kubectl 없는 기계(loadgen)의 회차 — 기록이 없는 것을 기본값으로 읽지 않는다")
-                .contains("유입 제한: 기록 없음").doesNotContain("기본값(20 · 40)");
+                .contains("流入制限: 記録なし").doesNotContain("既定値(20 · 40)");
         Run none = run(Map.of(), "report", "nope");
         assertThat(none.code()).isNotZero();
-        assertThat(none.out()).contains("그런 회차가 없다");
+        assertThat(none.out()).contains("そんな回はない");
     }
 
     @Test
@@ -1162,30 +1162,30 @@ class LoadK6ScriptTest {
         Path log = tmp.resolve("kubectl.log");
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "pool", "load", "10");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터").contains("DB 커넥션 풀");
+        assertThat(prod.out()).contains("本番クラスタ").contains("DB コネクションプール");
         assertThat(read(log)).doesNotContain("set env");
 
         Files.delete(log);
         Run load = run(Map.of(), "pool", "load", "10");
         assertThat(load.code()).as(load.out()).isZero();
-        assertThat(load.out()).as("catalog 는 데이터소스 2개 · HPA 최대 3").contains("2 풀 × (10 − 5) × 최대 레플리카 3 = 30");
+        assertThat(load.out()).as("catalog 는 데이터소스 2개 · HPA 최대 3").contains("2 プール × (10 − 5) × 最大レプリカ 3 = 30");
         assertThat(read(log)).contains("set env deploy/catalog-service DB_POOL_SIZE=10");
 
         Files.delete(log);
         Run tight = run(Map.of("FAKE_USED", "270"), "pool", "load", "10");
         assertThat(tight.code()).isNotZero();
-        assertThat(tight.out()).contains("모자란다");
+        assertThat(tight.out()).contains("足りない");
         assertThat(read(log)).doesNotContain("set env");
 
         Files.delete(log);
         Run blind = run(Map.of("FAKE_MAX", ""), "pool", "load", "10");
         assertThat(blind.code()).isNotZero();
-        assertThat(blind.out()).contains("예산을 모르면 바꾸지 않는다");
+        assertThat(blind.out()).contains("予算がわからなければ変えない");
         assertThat(read(log)).doesNotContain("set env");
 
         Run zero = run(Map.of(), "pool", "load", "0");
         assertThat(zero.code()).isNotZero();
-        assertThat(zero.out()).contains("크기는 1 ~ 99");
+        assertThat(zero.out()).contains("サイズは 1 ~ 99");
 
         Files.delete(log);
         Run back = run(Map.of(), "pool", "default");
@@ -1200,7 +1200,7 @@ class LoadK6ScriptTest {
         Path log = tmp.resolve("kubectl.log");
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "outbox", "load");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터").contains("아웃박스 폴러");
+        assertThat(prod.out()).contains("本番クラスタ").contains("アウトボックスのポーラー");
         assertThat(read(log)).doesNotContain("set env");
 
         Files.delete(log);
@@ -1212,18 +1212,18 @@ class LoadK6ScriptTest {
         Files.delete(log);
         Run big = run(Map.of(), "outbox", "load", "1000", "1001");
         assertThat(big.code()).isNotZero();
-        assertThat(big.out()).contains("묶음은 1 ~ 1000");
+        assertThat(big.out()).contains("バッチは 1 ~ 1000");
         assertThat(read(log)).as("값 검사는 바꾸기 전에").doesNotContain("set env");
         for (String bad : new String[] {"100", "20000", "1s"}) {
             Run r = run(Map.of(), "outbox", "load", bad);
             assertThat(r.code()).as(bad).isNotZero();
-            assertThat(r.out()).contains("간격은 200 ~ 10000 ms");
+            assertThat(r.out()).contains("間隔は 200 ~ 10000 ms");
         }
 
         Run status = run(Map.of("FAKE_OUTBOX_STARTED", "3000000", "FAKE_OUTBOX_FAILED", "7"), "outbox", "status");
         assertThat(status.code()).as(status.out()).isZero();
-        assertThat(status.out()).contains("간격 10000ms(기본) · 묶음 100(기본)").contains("STARTED 3000000 · FAILED 7")
-                .as("300만 건 · 10초 · 100 · 레플리카 2 → 2,500분").contains("약 2500분").contains("retry-failed");
+        assertThat(status.out()).contains("間隔 10000ms(既定) · バッチ 100(既定)").contains("STARTED 3000000 · FAILED 7")
+                .as("300만 건 · 10초 · 100 · 레플리카 2 → 2,500분").contains("約 2500分").contains("retry-failed");
 
         Files.delete(log);
         Run back = run(Map.of(), "outbox", "default");
@@ -1266,7 +1266,7 @@ class LoadK6ScriptTest {
         deployJson("-XX:+UseSerialGC -Dfoo=1", null, "1000m", null);
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "jvm", "load", "catalog-service", "gc=g1");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터").contains("JVM 설정");
+        assertThat(prod.out()).contains("本番クラスタ").contains("JVM 設定");
         assertThat(read(log)).doesNotContain("set env").doesNotContain("annotate");
 
         Files.delete(log);
@@ -1294,7 +1294,7 @@ class LoadK6ScriptTest {
         deployJson("-Dfoo=1", null, "1000m", null);
         Run old = run(Map.of(), "jvm", "load", "gateway-server", "coh=1");
         assertThat(old.code()).isNotZero();
-        assertThat(old.out()).contains("JRE 가 21 이다").contains("docs/75 §7");
+        assertThat(old.out()).contains("JRE が 21 だ").contains("docs/75 §7");
         assertThat(read(log)).doesNotContain("set env").doesNotContain("annotate").doesNotContain("rollout pause");
 
         Files.delete(log);
@@ -1311,7 +1311,7 @@ class LoadK6ScriptTest {
         deployJson("-Dfoo=1", null, "1000m", null);
         Run bad = run(Map.of(), "jvm", "load", "gateway-server", "jfr=2");
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("jfr 은 0 · 1");
+        assertThat(bad.out()).contains("jfr は 0 · 1");
 
         Run ok = run(Map.of(), "jvm", "load", "gateway-server", "jfr=1");
         assertThat(ok.code()).as(ok.out()).isZero();
@@ -1344,7 +1344,7 @@ class LoadK6ScriptTest {
         deployJson("-Dfoo=1 -XX:+UseG1GC", "60", "2", orig);   // 지금은 G1 · 60% · 2 코어로 측정 중 ／ [JA] 今は G1 · 60% · 2 コアで測定中
         Run again = run(Map.of(), "jvm", "load", "catalog-service", "heap=70");
         assertThat(again.code()).as(again.out()).isZero();
-        assertThat(again.out()).contains("65% 이상");
+        assertThat(again.out()).contains("65% 以上");
         assertThat(read(log)).as("G1 은 원래 값이 아니다 — 남기지 않는다")
                 .contains("annotate --overwrite deploy/catalog-service ecommerce.io/jvm-measure=" + orig)
                 .contains("set env deploy/catalog-service JAVA_OPTS=-XX:+UseSerialGC -Dfoo=1\n")
@@ -1366,7 +1366,7 @@ class LoadK6ScriptTest {
         deployJson(null, null, "1000m", null);
         Run none = run(Map.of(), "jvm", "default", "catalog-service");
         assertThat(none.code()).as(none.out()).isZero();
-        assertThat(none.out()).contains("측정용 JVM 설정 없음");
+        assertThat(none.out()).contains("測定用 JVM 設定なし");
         assertThat(read(log)).doesNotContain("set env").doesNotContain("annotate");
     }
 
@@ -1382,7 +1382,7 @@ class LoadK6ScriptTest {
                 .contains("annotate --overwrite deploy/catalog-service ecommerce.io/jvm-measure=java_opts=" + b64("-Dfoo=1") + ";heap=-;cpu=1000m;vt=false")
                 .contains("set env deploy/catalog-service JAVA_OPTS=-Dfoo=1 -Djdk.tracePinnedThreads=short")
                 .contains("set env deploy/catalog-service VIRTUAL_THREADS_ENABLED=true");
-        assertThat(on.out()).contains("JDK 21 이미지").contains("monitors:");
+        assertThat(on.out()).contains("JDK 21 イメージ").contains("monitors:");
 
         Files.delete(log);
         deployJson("-Dfoo=1 -Djdk.tracePinnedThreads=short", null, "1000m",
@@ -1441,8 +1441,8 @@ class LoadK6ScriptTest {
         Path log = tmp.resolve("kubectl.log");
         deployJson("", null, "1000m", null);
         for (String[] bad : new String[][] {
-                {"gc=cms", "gc 는"}, {"heap=90", "heap 은 25 ~ 75"}, {"cpu=8", "cpu 는"}, {"gclog=yes", "gclog 는"}, {"vt=2", "vt 는 0 · 1"}, {"pinning=yes", "pinning 은"}, {"xms=yes", "xms 는 0 · 1"},
-                {"xmx=1g", "모르는 설정"}, {"catalog-service", "바꿀 것이 없다"}}) {
+                {"gc=cms", "gc は"}, {"heap=90", "heap は 25 ~ 75"}, {"cpu=8", "cpu は"}, {"gclog=yes", "gclog は"}, {"vt=2", "vt は 0 · 1"}, {"pinning=yes", "pinning は"}, {"xms=yes", "xms は 0 · 1"},
+                {"xmx=1g", "未知の設定"}, {"catalog-service", "変えるものがない"}}) {
             Run r = run(Map.of(), "jvm", "load", "catalog-service", bad[0]);
             assertThat(r.code()).as(bad[0]).isNotZero();
             assertThat(r.out()).as(bad[0]).contains(bad[1]);
@@ -1472,14 +1472,14 @@ class LoadK6ScriptTest {
         Path log = tmp.resolve("kubectl.log");
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "replicas", "load");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터").contains("레플리카");
+        assertThat(prod.out()).contains("本番クラスタ").contains("レプリカ");
         assertThat(read(log)).doesNotContain("patch").doesNotContain(" scale ");
 
         Files.delete(log);
         Run load = run(Map.of(), "replicas", "load");
         assertThat(load.code()).as(load.out()).isZero();
         assertThat(load.out()).as("catalog · 게이트웨이를 2 → 3, 요청 250m · 512Mi 씩")
-                .contains("스케줄 가능한 노드 1대의 요청 여유 CPU 1000m · 메모리 4096Mi / 더할 요청 CPU 500m · 메모리 1024Mi");
+                .contains("スケジュール可能なノード 1台の requests の空き CPU 1000m · メモリ 4096Mi / 足す requests CPU 500m · メモリ 1024Mi");
         assertThat(read(log))
                 .contains("patch hpa catalog-service --type merge -p {\"spec\":{\"minReplicas\":3,\"maxReplicas\":3}}")
                 .contains("scale deploy/catalog-service --replicas=3")
@@ -1502,17 +1502,17 @@ class LoadK6ScriptTest {
         assertThat(read(log)).as("줄여도 최대 = 수 — HPA 가 측정 중 다시 늘리지 못하게")
                 .contains("patch hpa catalog-service --type merge -p {\"spec\":{\"minReplicas\":2,\"maxReplicas\":2}}")
                 .doesNotContain("\"maxReplicas\":3");
-        assertThat(down.out()).contains("(고정)");
+        assertThat(down.out()).contains("(固定)");
 
         Files.delete(log);
         Run tight = run(Map.of("FAKE_CLUSTER", cluster(3700)), "replicas", "load");
         assertThat(tight.code()).as("여유 300m < 500m — 데이터 노드의 16 코어는 세지 않는다").isNotZero();
-        assertThat(tight.out()).contains("요청 여유가 모자라거나");
+        assertThat(tight.out()).contains("requests の空きが足りないか");
         assertThat(read(log)).doesNotContain("patch").doesNotContain(" scale ");
 
         Run zero = run(Map.of(), "replicas", "load", "0");
         assertThat(zero.code()).isNotZero();
-        assertThat(zero.out()).contains("레플리카 수는 1 ~ 9");
+        assertThat(zero.out()).contains("レプリカ数は 1 ~ 9");
 
         Files.delete(log);
         Run back = run(Map.of(), "replicas", "default");
@@ -1534,16 +1534,16 @@ class LoadK6ScriptTest {
         Run cat = run(Map.of("FAKE_POD_START", started.toString()), "replicas", "load", "4", "catalog-service");
         assertThat(cat.code()).as(cat.out()).isZero();
         assertThat(cat.out()).as("catalog 는 기동 + 6분")
-                .contains("새 파드(catalog-service)는 " + hms.format(started.plusSeconds(360)) + " UTC 이후에 잰다 — 남은 ")
-                .containsPattern("남은 [34]분")
-                .doesNotContain("smoke 한 번 뒤에 잰다");
+                .contains("新しい Pod(catalog-service)は " + hms.format(started.plusSeconds(360)) + " UTC 以降に測る — 残り ")
+                .containsPattern("残り [34]分")
+                .doesNotContain("smoke 1 回の後に測る");
 
         Run gw = run(Map.of("FAKE_POD_START", started.minusSeconds(30).toString()), "replicas", "load", "3", "gateway-server");
         assertThat(gw.code()).as(gw.out()).isZero();
-        assertThat(gw.out()).as("다른 서비스는 1분 — 이미 지났다").contains("이미 데워졌다");
+        assertThat(gw.out()).as("다른 서비스는 1분 — 이미 지났다").contains("すでに温まった");
 
         Run fixed = run(Map.of("FAKE_POD_START", started.toString(), "WARM_SECONDS", "600"), "replicas", "load", "4", "catalog-service");
-        assertThat(fixed.out()).contains(hms.format(started.plusSeconds(600)) + " UTC 이후에 잰다");
+        assertThat(fixed.out()).contains(hms.format(started.plusSeconds(600)) + " UTC 以降に測る");
     }
 
     @Test
@@ -1555,13 +1555,13 @@ class LoadK6ScriptTest {
         Path log = tmp.resolve("kubectl.log");
         Run named = run(Map.of(), "replicas", "status", "order-service", "cart-service");
         assertThat(named.code()).as(named.out()).isZero();
-        assertThat(named.out()).contains("order-service 레플리카 2").contains("cart-service 레플리카 2")
-                .doesNotContain("catalog-service 레플리카").doesNotContain("gateway-server 레플리카");
+        assertThat(named.out()).contains("order-service レプリカ 2").contains("cart-service レプリカ 2")
+                .doesNotContain("catalog-service レプリカ").doesNotContain("gateway-server レプリカ");
         assertThat(read(log)).doesNotContain("patch").doesNotContain(" scale ");
 
         Run plain = run(Map.of(), "replicas", "status");
         assertThat(plain.code()).as(plain.out()).isZero();
-        assertThat(plain.out()).contains("catalog-service 레플리카 2").contains("gateway-server 레플리카 2")
+        assertThat(plain.out()).contains("catalog-service レプリカ 2").contains("gateway-server レプリカ 2")
                 .doesNotContain("order-service");
     }
 
@@ -1580,7 +1580,7 @@ class LoadK6ScriptTest {
         Run max = run(Map.of(), "replicas", "max", "6", "gateway-server");
         assertThat(max.code()).as(max.out()).isZero();
         assertThat(max.out()).as("2 → 6 까지 늘었을 때 — 파드 4 × 250m")
-                .contains("요청 여유 CPU 1000m · 메모리 4096Mi / 더할 요청 CPU 1000m · 메모리 2048Mi");
+                .contains("requests の空き CPU 1000m · メモリ 4096Mi / 足す requests CPU 1000m · メモリ 2048Mi");
         assertThat(read(log))
                 .contains("patch hpa gateway-server --type merge -p {\"spec\":{\"maxReplicas\":6}}")
                 .as("최소 · 레플리카는 HPA 에 맡긴다").doesNotContain("\"minReplicas\"").doesNotContain(" scale ")
@@ -1589,15 +1589,15 @@ class LoadK6ScriptTest {
         Files.delete(log);
         Run tight = run(Map.of(), "replicas", "max", "7", "gateway-server");
         assertThat(tight.code()).as("파드 5 × 250m = 1250m > 1000m").isNotZero();
-        assertThat(tight.out()).contains("요청 여유가 모자라거나");
+        assertThat(tight.out()).contains("requests の空きが足りないか");
         assertThat(read(log)).doesNotContain("patch");
 
         Run noHpa = run(Map.of("FAKE_NO_HPA", "1"), "replicas", "max", "6", "gateway-server");
         assertThat(noHpa.code()).isNotZero();
-        assertThat(noHpa.out()).contains("HPA 가 없다");
+        assertThat(noHpa.out()).contains("HPA がない");
         Run below = run(Map.of(), "replicas", "max", "1", "gateway-server");
         assertThat(below.code()).isNotZero();
-        assertThat(below.out()).contains("HPA 최소 2 보다 작다");
+        assertThat(below.out()).contains("HPA の最小 2 より小さい");
         assertThat(read(log)).doesNotContain("patch");
     }
 
@@ -1607,7 +1607,7 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "limits", "load");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터");
+        assertThat(prod.out()).contains("本番クラスタ");
         assertThat(read(tmp.resolve("kubectl.log"))).doesNotContain("set env");
 
         Files.delete(tmp.resolve("kubectl.log"));
@@ -1638,7 +1638,7 @@ class LoadK6ScriptTest {
 
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com", "GATEWAY_LOG_DIR", logs.toString()), "bulkhead", "load");
         assertThat(prod.code()).isNotZero();
-        assertThat(prod.out()).contains("운영 클러스터").contains("게이트웨이 격벽");
+        assertThat(prod.out()).contains("本番クラスタ").contains("ゲートウェイの隔壁");
         assertThat(read(log)).doesNotContain("set env");
 
         Files.delete(log);
@@ -1647,22 +1647,22 @@ class LoadK6ScriptTest {
         assertThat(read(log)).contains("set env deploy/gateway-server GATEWAY_BULKHEAD_MAX_CONCURRENT=50")
                 .contains("rollout status deploy/gateway-server")
                 .as("대기(max-wait-duration)는 건드리지 않는다 — 이벤트 루프를 막는다").doesNotContain("WAIT");
-        assertThat(load.out()).contains("게이트웨이 로그를 남겼다(bulkhead-load").contains("bulkhead default");
+        assertThat(load.out()).contains("ゲートウェイのログを残した(bulkhead-load").contains("bulkhead default");
 
         for (String bad : new String[] {"4", "201", "0", "abc", "50ms"}) {
             Files.deleteIfExists(log);
             Run r = run(lab, "bulkhead", "load", bad);
             assertThat(r.code()).as(bad).isNotZero();
-            assertThat(r.out()).as(bad).contains("동시 수는 5 ~ 200");
+            assertThat(r.out()).as(bad).contains("同時数は 5 ~ 200");
             assertThat(tmp.resolve("kubectl.log")).as(bad + " — 값 검사는 바꾸기 전에").satisfies(p ->
                     assertThat(Files.exists(p) ? read(p) : "").doesNotContain("set env"));
         }
 
         Run status = run(Map.of("FAKE_ENV", "SPRING_PROFILES_ACTIVE=local\nGATEWAY_BULKHEAD_MAX_CONCURRENT=60\n"), "bulkhead", "status");
         assertThat(status.code()).as(status.out()).isZero();
-        assertThat(status.out()).contains("격벽 동시 60").contains("bulkhead default");
+        assertThat(status.out()).contains("隔壁 同時 60").contains("bulkhead default");
         Run plain = run(Map.of("FAKE_ENV", "SPRING_PROFILES_ACTIVE=local\n"), "bulkhead", "status");
-        assertThat(plain.out()).contains("기본값(동시 25)");
+        assertThat(plain.out()).contains("既定値(同時 25)");
 
         Files.deleteIfExists(log);
         Run back = run(lab, "bulkhead", "default");
@@ -1700,11 +1700,11 @@ class LoadK6ScriptTest {
         assertThat(calls).as("200 에서 멈춘다 — 400 은 돌리지 않는다").hasSize(4);
         assertThat(calls.get(2)).contains("RATE=100", "STAGES=30s:100,3m:100,10s:0");
         String md = ceilingMd();
-        assertThat(md).contains("천장: 계단 100 통과 · 200 에서 SLO 깨짐", "p99 400ms > 300ms")
-                .contains("| 100 | 500.0 | 200 | 0.000% | 통과 |")
-                .contains("catalog-service CPU 90%", "catalog-service 커넥션 대기 3")
+        assertThat(md).contains("天井: 段 100 通過 · 200 で SLO 破れ", "p99 400ms > 300ms")
+                .contains("| 100 | 500.0 | 200 | 0.000% | 通過 |")
+                .contains("catalog-service CPU 90%", "catalog-service コネクション待ち 3")
                 .as("파드당 요청/초 = 0.9 / 3").contains("| 0.3 |")
-                .as("처리량 목표(browse 기본 1,000)와 견준다").contains("처리량 목표 1,000 요청/초(docs/91 §2-5): 천장 500.0 — 못 미친다(목표의 50%)");
+                .as("처리량 목표(browse 기본 1,000)와 견준다").contains("処理量の目標 1,000 リクエスト/秒(docs/91 §2-5): 天井 500.0 — 届かない(目標の 50%)");
         assertThat(Files.readString(tmp.resolve("curl.log"))).contains("time=", "kafka_consumer_fetch_manager_records_lag_max",
                 "hikaricp_connections_pending");
         // 🐛 2026-11-24 실습: 서버 쪽 창은 k6 실행 전체(t0 ~ t1)였다 — order 는 계정 로그인 setup(부하 0, 200 계정 ≈ 4분)이 섞여
@@ -1712,7 +1712,7 @@ class LoadK6ScriptTest {
         //    rate 는 setup 을 흉내 내 절반이라 k6 rate 를 쓰면 위 '| 100 | 500.0 |' 이 깨진다. [JA] サーバー側の窓は維持区間だけ。
         assertThat(Files.readString(tmp.resolve("curl.log"))).as("유지 구간 3m = 180초 — 실행 전체(가짜는 빨라 최소 60초)가 아니다")
                 .contains("[180s]").doesNotContain("[60s]");
-        assertThat(ceilingMd()).contains("그 계단의 유지 구간 동안");
+        assertThat(ceilingMd()).contains("その段の維持区間の");
     }
 
     @Test
@@ -1722,7 +1722,7 @@ class LoadK6ScriptTest {
         Run r = run(Map.of("FAKE_SUMMARY", "1", "FAKE_MS_PER_RATE", "1", "CEILING_RATES", "10,50,100", "K6_EXIT", "107"),
                 "ceiling", "browse");
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("계단 10 — k6 가 107 로 끝났다(부하가 돌지 않았다, 측정 무효)").doesNotContain("→ 통과");
+        assertThat(r.out()).contains("段 10 — k6 が 107 で終わった(負荷が回らなかった, 測定無効)").doesNotContain("→ 通過");
         assertThat(Files.readAllLines(tmp.resolve("k6.calls"))).as("첫 계단에서 멈춘다").hasSize(1);
     }
 
@@ -1757,7 +1757,7 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run r = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "10,50", "CEILING_NO_PROM", ""), "ceiling", "order");
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("PROM 이 없다", "CEILING_NO_PROM=1");
+        assertThat(r.out()).contains("PROM がない", "CEILING_NO_PROM=1");
         assertThat(tmp.resolve("k6.calls")).as("k6 를 부르지 않았다").doesNotExist();
         Run ok = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "10,50", "CEILING_NO_PROM", "1"), "ceiling", "order");
         assertThat(ok.code()).as(ok.out()).isZero();
@@ -1769,7 +1769,7 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run first = run(Map.of("FAKE_SUMMARY", "1", "FAKE_MS_PER_RATE", "2", "CEILING_RATES", "10,50,100,200"), "ceiling", "browse");
         assertThat(first.code()).as(first.out()).isZero();
-        assertThat(ceilingMd()).contains("천장: 계단 100 통과 · 200 에서 SLO 깨짐").doesNotContain("catalog-service CPU 90%");
+        assertThat(ceilingMd()).contains("天井: 段 100 通過 · 200 で SLO 破れ").doesNotContain("catalog-service CPU 90%");
         Path dir;
         try (Stream<Path> st = Files.list(tmp.resolve("results"))) {
             dir = st.filter(x -> x.getFileName().toString().startsWith("ceiling-")).findFirst().orElseThrow();
@@ -1780,13 +1780,13 @@ class LoadK6ScriptTest {
                 "ceiling", "rejudge", dir.toString());
         assertThat(again.code()).as(again.out()).isZero();
         assertThat(tmp.resolve("k6.calls")).as("부하를 다시 걸지 않는다").doesNotExist();
-        assertThat(ceilingMd()).contains("천장: 계단 100 통과 · 200 에서 SLO 깨짐", "catalog-service CPU 90%", "catalog-service 커넥션 대기 3");
+        assertThat(ceilingMd()).contains("天井: 段 100 通過 · 200 で SLO 破れ", "catalog-service CPU 90%", "catalog-service コネクション待ち 3");
         assertThat(Files.readString(tmp.resolve("curl.log"))).as("유지 구간 3m").contains("[180s]");
         assertThat(dir.resolve("ceiling.md.orig")).exists();
         assertThat(Files.readString(dir.resolve("ceiling.meta"))).contains("prom=http://prom.lab:9090", "rejudged=");
 
-        assertThat(run(Map.of(), "ceiling", "rejudge", dir.toString()).out()).as("PROM 없이는 다시 묻지 않는다").contains("PROM 이 필요하다");
-        assertThat(run(Map.of("PROM", "http://prom.lab:9090"), "ceiling", "rejudge", tmp.toString()).out()).contains("ceiling rejudge <결과 폴더>");
+        assertThat(run(Map.of(), "ceiling", "rejudge", dir.toString()).out()).as("PROM 없이는 다시 묻지 않는다").contains("PROM が必要");
+        assertThat(run(Map.of("PROM", "http://prom.lab:9090"), "ceiling", "rejudge", tmp.toString()).out()).contains("ceiling rejudge <結果フォルダ>");
     }
 
     private Map<String, String> gcProm(String overhead) {
@@ -1804,8 +1804,8 @@ class LoadK6ScriptTest {
         Run r = run(gcProm("0.12"), "ceiling", "browse");
         assertThat(r.code()).as(r.out()).isZero();
         String md = ceilingMd();
-        assertThat(md).contains("catalog-service GC 부담 12%", "catalog-service GC 뒤 힙 93%")
-                .contains("| GC | GC 부담(최대) | GC 정지(최대 ms) | 파드당 할당 MB/s | GC 뒤 힙(최대) |")
+        assertThat(md).contains("catalog-service GC 負担 12%", "catalog-service GC 後ヒープ 93%")
+                .contains("| GC | GC 負担(最大) | GC 停止(最大 ms) | Pod あたり割り当て MB/s | GC 後ヒープ(最大) |")
                 .as("Copy · MarkSweepCompact → Serial 하나, 50 MiB/s ÷ 파드 3 = 16.7, 정지 0.25초 = 250ms")
                 .contains("| Serial | 12.0% | 250 | 16.7 | 93% |");
         assertThat(Files.readString(tmp.resolve("curl.log"))).contains("jvm_gc_overhead", "jvm_gc_pause_seconds_max",
@@ -1820,11 +1820,11 @@ class LoadK6ScriptTest {
         env.put("CEILING_GC_OVERHEAD", "0.20");
         Run r = run(env, "ceiling", "browse");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(ceilingMd()).doesNotContain("GC 부담 12%").contains("GC 뒤 힙 93%");
+        assertThat(ceilingMd()).doesNotContain("GC 負担 12%").contains("GC 後ヒープ 93%");
         env.put("CEILING_GC_OVERHEAD", "12");
         Run bad = run(env, "ceiling", "browse");
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("CEILING_GC_OVERHEAD 는 0 과 1 사이 소수");
+        assertThat(bad.out()).contains("CEILING_GC_OVERHEAD は 0 と 1 の間の小数");
     }
 
     @Test
@@ -1834,19 +1834,19 @@ class LoadK6ScriptTest {
         Run order = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "100,300,400"), "ceiling", "order");
         assertThat(order.code()).as(order.out()).isZero();
         assertThat(order.out()).contains("p99 1200ms > 1000ms");
-        assertThat(ceilingMd()).contains("천장: 계단 300 통과 · 400 에서 SLO 깨짐", "http_req_duration{name:order_create}")
-                .as("order 는 처리량 목표 기본값이 없다").doesNotContain("처리량 목표");
+        assertThat(ceilingMd()).contains("天井: 段 300 通過 · 400 で SLO 破れ", "http_req_duration{name:order_create}")
+                .as("order 는 처리량 목표 기본값이 없다").doesNotContain("処理量の目標");
 
         Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);
         // 계단 50 의 요청 = 250/초 × 부하 구간 220초 = 55,000 — 5xx 550 이면 1.0%
         // [JA] 階段 50 の要求 = 250/秒 × 負荷区間 220 秒 = 55,000 — 5xx 550 なら 1.0%
         Run e5 = run(Map.of("FAKE_SUMMARY", "1", "FAKE_5XX_FROM", "50", "FAKE_5XX_COUNT", "550", "CEILING_RATES", "10,50,100", "CEILING_TARGET_RPS", "40"), "ceiling", "browse");
         assertThat(e5.out()).as("550 / 55,000 = 1.0% > 0.1%").contains("5xx 1.000% > 0.100%");
-        assertThat(ceilingMd()).contains("천장: 계단 10 통과 · 50 에서 SLO 깨짐", "처리량 목표 40 요청/초(docs/91 §2-5): 천장 50.0 — 넘는다");
+        assertThat(ceilingMd()).contains("天井: 段 10 通過 · 50 で SLO 破れ", "処理量の目標 40 リクエスト/秒(docs/91 §2-5): 天井 50.0 — 超える");
 
         Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);
         run(Map.of("FAKE_SUMMARY", "1", "FAKE_DROP_FROM", "50", "CEILING_RATES", "10,50,100"), "ceiling", "browse");
-        assertThat(ceilingMd()).contains("부하기가 먼저 모자랐다 — 계단 50");
+        assertThat(ceilingMd()).contains("負荷機が先に足りなくなった — 段 50");
     }
 
     @Test
@@ -1859,20 +1859,20 @@ class LoadK6ScriptTest {
         // [JA] 階段 50 × 反復 4 秒 = 必要 200 ≥ 最大 VU 200 × 0.95、5xx も 1.0%
         run(Map.of("FAKE_SUMMARY", "1", "FAKE_DROP_FROM", "50", "FAKE_5XX_FROM", "50", "FAKE_5XX_COUNT", "550",
                 "FAKE_VUS_MAX", "200", "FAKE_ITER_MS", "4000", "CEILING_RATES", "10,50,100"), "ceiling", "order");
-        assertThat(ceilingMd()).contains("천장: 계단 10 통과 · 50 에서 SLO 깨짐", "VU 상한에 걸렸다(dropped 500 · 최대 VU 200 모두 사용", "필요 200")
-                .doesNotContain("부하 VM 을 늘린다").doesNotContain("부하기가 먼저 모자랐다");
+        assertThat(ceilingMd()).contains("天井: 段 10 通過 · 50 で SLO 破れ", "VU 上限にかかった(dropped 500 · 最大 VU 200 すべて使用", "必要 200")
+                .doesNotContain("負荷 VM を増やす").doesNotContain("負荷機が先に足りなくなった");
 
         Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);
         run(Map.of("FAKE_SUMMARY", "1", "FAKE_DROP_FROM", "50", "FAKE_VUS_MAX", "200", "FAKE_ITER_MS", "4000", "CEILING_RATES", "10,50,100"),
                 "ceiling", "order");
-        assertThat(ceilingMd()).as("SLO 는 지켰고 VU 만 모자람").contains("VU 상한에 먼저 걸렸다 — 계단 50");
+        assertThat(ceilingMd()).as("SLO 는 지켰고 VU 만 모자람").contains("VU 上限に先にかかった — 段 50");
 
         Files.walk(tmp.resolve("results")).sorted(java.util.Comparator.reverseOrder()).map(Path::toFile).forEach(java.io.File::delete);
         // 반복 1초 → 필요 50 ≪ 최대 VU 200: VU 가 남았는데 못 보냈다 — 부하기 자체
         // [JA] 反復 1 秒 → 必要 50 ≪ 最大 VU 200: VU が余っているのに送れなかった — 負荷生成器そのもの
         run(Map.of("FAKE_SUMMARY", "1", "FAKE_DROP_FROM", "50", "FAKE_5XX_FROM", "50", "FAKE_5XX_COUNT", "550",
                 "FAKE_VUS_MAX", "200", "FAKE_ITER_MS", "1000", "CEILING_RATES", "10,50,100"), "ceiling", "order");
-        assertThat(ceilingMd()).contains("부하 VM 을 늘린다").doesNotContain("VU 상한");
+        assertThat(ceilingMd()).contains("負荷 VM を増やす").doesNotContain("VU 上限");
     }
 
     @Test
@@ -1893,9 +1893,9 @@ class LoadK6ScriptTest {
                 + "{\"metric\":{\"name\":\"catalogServiceCircuitBreaker\"},\"value\":[1,\"25\"]}]}}");
         Run r = run(env, "ceiling", "order");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(ceilingMd()).contains("게이트웨이 → order-service 5xx 404건", "게이트웨이 격벽 orderServiceCircuitBreaker 남은 자리 최소 1/25")
+        assertThat(ceilingMd()).contains("ゲートウェイ → order-service 5xx 404件", "ゲートウェイの隔壁 orderServiceCircuitBreaker 残りの席 最小 1/25")
                 .as("0건 라우트 · 남은 자리가 넉넉한 격벽은 후보가 아니다")
-                .doesNotContain("게이트웨이 → catalog-service").doesNotContain("catalogServiceCircuitBreaker");
+                .doesNotContain("ゲートウェイ → catalog-service").doesNotContain("catalogServiceCircuitBreaker");
         assertThat(Files.readString(tmp.resolve("curl.log"))).contains("httpStatusCode=~\"5..\"", "resilience4j_bulkhead_available_concurrent_calls");
     }
 
@@ -1903,14 +1903,14 @@ class LoadK6ScriptTest {
     @DisplayName("🔴 ceiling — 운영 주소 · STAGES · SPLIT · 줄어드는 계단은 k6 전에 거절")
     void ceilingRefusesBeforeK6() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
-        assertThat(run(Map.of("GATEWAY", "https://www.ysyproject.com"), "ceiling", "browse").out()).contains("운영 주소");
+        assertThat(run(Map.of("GATEWAY", "https://www.ysyproject.com"), "ceiling", "browse").out()).contains("本番のアドレス");
         assertThat(run(Map.of("STAGES", "1m:10"), "ceiling", "browse").out()).contains("STAGES");
         assertThat(run(Map.of("SPLIT", "1/2"), "ceiling", "browse").out()).contains("SPLIT");
         assertThat(run(Map.of(), "ceiling", "spike").out()).contains("ceiling <browse|order|mixed>");
         assertThat(tmp.resolve("k6.calls")).doesNotExist();
         Run down = run(Map.of("FAKE_SUMMARY", "1", "CEILING_RATES", "50,20"), "ceiling", "browse");
         assertThat(down.code()).isNotZero();
-        assertThat(down.out()).contains("커지는 순서");
+        assertThat(down.out()).contains("大きくなる順");
     }
 
     private static String flags(int es) {
@@ -1927,7 +1927,7 @@ class LoadK6ScriptTest {
 
         Run empty = run(es, "ceiling", "browse");
         assertThat(empty.code()).isNotZero();
-        assertThat(empty.out()).contains("product-alias 가 비었다", "PostgreSQL LIKE 로 폴백", "ops/03-enable-es-search.sh", "NAME_SEARCH=0");
+        assertThat(empty.out()).contains("product-alias が空だ", "PostgreSQL LIKE にフォールバック", "ops/03-enable-es-search.sh", "NAME_SEARCH=0");
         assertThat(tmp.resolve("k6.calls")).as("k6 전에").doesNotExist();
         assertThat(run(with(es, "FAKE_ES_READY", ""), "ceiling", "mixed").code()).as("mixed 도 browse 를 부른다").isNotZero();
         assertThat(tmp.resolve("k6.calls")).doesNotExist();
@@ -1935,12 +1935,12 @@ class LoadK6ScriptTest {
         // [JA] ops/53 search es — デプロイの env が ConfigMap より優先し、フラグファイルを空にすると ConfigMap の比率(0%)に関係なく ES 100%
         Map<String, String> switched = with(with(es, "FAKE_SEARCH_ENGINE", "postgres"), "FAKE_FLAGS", flags(0));
         assertThat(run(with(switched, "FAKE_POOL", "SEARCH_ENGINE=es\nFEATURE_FLAGS_FILE=\n"), "ceiling", "browse").out())
-                .contains("product-alias 가 비었다");
+                .contains("product-alias が空だ");
 
         Run indexed = run(with(es, "FAKE_ES_COUNT", "10000000"), "ceiling", "browse");
         assertThat(indexed.code()).as(indexed.out()).isZero();
-        assertThat(indexed.out()).contains("ES 색인 product-alias: 문서 10000000 (이름 검색 비율 0.2)");
-        assertThat(run(with(es, "FAKE_ES_COUNT", "4000000"), "ceiling", "browse").out()).contains("색인 문서 4000000 < PRODUCTS 10000000");
+        assertThat(indexed.out()).contains("ES インデックス product-alias: 文書 10000000 (名前検索の比率 0.2)");
+        assertThat(run(with(es, "FAKE_ES_COUNT", "4000000"), "ceiling", "browse").out()).contains("インデックス文書 4000000 < PRODUCTS 10000000");
 
         // 이름 검색이 PostgreSQL 로 가거나 없으면 확인하지 않는다
         // [JA] 名前検索が PostgreSQL に行くか、なければ確認しない
@@ -1983,13 +1983,13 @@ class LoadK6ScriptTest {
     void productionClusterRefusesAnythingButReadonlyBrowse() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         assertThat(run(Map.of("FAKE_URL", PROD, "GATEWAY", IN_CLUSTER, "RATE", "10"), "browse").out()).contains("PROD_READONLY=1");
-        assertThat(run(prodReadonly("RATE", "10"), "order").out()).contains("browse · daily(읽기)만");
-        assertThat(run(prodReadonly("RATE", "10", "GATEWAY", "https://shop.lab"), "browse").out()).contains("클러스터 안 게이트웨이로만");
+        assertThat(run(prodReadonly("RATE", "10"), "order").out()).contains("browse · daily(読み取り)のみ");
+        assertThat(run(prodReadonly("RATE", "10", "GATEWAY", "https://shop.lab"), "browse").out()).contains("クラスタ内ゲートウェイへのみ");
         assertThat(run(prodReadonly("RATE", "10", "K6", "k6"), "browse").out()).contains("K6=ops/tools/k6-job.sh");
         assertThat(run(prodReadonly("RATE", "10", "CLIENT_IPS", "0"), "browse").out()).contains("CLIENT_IPS ≥ 100");
         assertThat(run(prodReadonly("RATE", "500"), "browse").out()).contains("PROD_MAX_RATE");
-        assertThat(run(prodReadonly("RATE", "10", "UTC_HHMM", "0330"), "browse").out()).contains("백업 · 정리 시간대");
-        assertThat(run(prodReadonly("RATE", "10", "STAGES", "1m:10"), "browse").out()).contains("STAGES 를 받지 않는다");
+        assertThat(run(prodReadonly("RATE", "10", "UTC_HHMM", "0330"), "browse").out()).contains("バックアップ · 整理の時間帯");
+        assertThat(run(prodReadonly("RATE", "10", "STAGES", "1m:10"), "browse").out()).contains("STAGES を受けない");
         assertThat(run(prodReadonly("CEILING_RATES", "10,400"), "ceiling", "browse").out()).contains("PROD_MAX_RATE");
         assertThat(tmp.resolve("k6.calls")).as("거절은 모두 k6 전에").doesNotExist();
     }
@@ -2007,7 +2007,7 @@ class LoadK6ScriptTest {
         assertThat(curl).contains("-X POST", "http://am.test:9093/api/v2/silences", "-X DELETE", "http://am.test:9093/api/v2/silence/sil-1");
         assertThat(curl.split("/api/v2/silences", -1)).as("묵음은 ceiling 이 한 번만(계단마다가 아니다)").hasSize(2);
         assertThat(curl).contains("job=\"spring-actuator\"").doesNotContain("environment=");
-        assertThat(ceilingMd()).contains("모든 계단 통과");
+        assertThat(ceilingMd()).contains("すべての段を通過");
     }
 
     @Test
@@ -2016,7 +2016,7 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run refused = run(prodReadonly("RATE", "20", "FAKE_SILENCE_FAIL", "1"), "browse");
         assertThat(refused.code()).isNotZero();
-        assertThat(refused.out()).contains("묵음을 만들지 못했다");
+        assertThat(refused.out()).contains("サイレンスを作れなかった");
         assertThat(tmp.resolve("k6.calls")).doesNotExist();
 
         Run manual = run(prodReadonly("RATE", "20", "FAKE_SILENCE_FAIL", "1", "SILENCED", "1"), "browse");
@@ -2089,8 +2089,8 @@ class LoadK6ScriptTest {
         assertThat(curl).contains("/api/v2/silence/sil-1");
 
         Files.deleteIfExists(tmp.resolve("k6.calls"));
-        assertThat(run(prodReadonly("RATE", "20", "DURATION", "30m"), "daily").out()).contains("길이가 고정");
-        assertThat(run(prodReadonly("RATE", "20", "WARMUP", "5m"), "daily").out()).contains("길이가 고정");
+        assertThat(run(prodReadonly("RATE", "20", "DURATION", "30m"), "daily").out()).contains("長さが固定");
+        assertThat(run(prodReadonly("RATE", "20", "WARMUP", "5m"), "daily").out()).contains("長さが固定");
         assertThat(run(prodReadonly("RATE", "20", "CLIENT_IPS", "0"), "daily").out()).contains("CLIENT_IPS ≥ 100");
         assertThat(run(Map.of("GATEWAY", "https://shop.lab"), "daily").out()).as("실습도 흉내 없이는 — 한 IP 면 초당 20 이 유입 제한과 같다")
                 .contains("CLIENT_IPS ≥ 100");
@@ -2156,6 +2156,6 @@ class LoadK6ScriptTest {
 
         Run secret = k6Job(Map.of("DEMO_PASSWORD", "S3cret-demo-pw!9"), "run", repoRoot().resolve("ops/k6/browse.js").toString());
         assertThat(secret.code()).isNotZero();
-        assertThat(secret.out()).contains("비밀").doesNotContain("S3cret-demo-pw!9");
+        assertThat(secret.out()).contains("秘密").doesNotContain("S3cret-demo-pw!9");
     }
 }

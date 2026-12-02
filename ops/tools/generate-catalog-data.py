@@ -324,7 +324,7 @@ class Plan:
         _, subs = read_csv("subcategories.csv")
         _, self.seed_products = read_csv("products.csv")
         if not self.seed_products:
-            sys.exit("ERROR: products.csv 가 비어 있어 seed 분류로 생성할 수 없습니다")
+            sys.exit("ERROR: products.csv が空なので seed 分類では生成できません")
         for c in cats:
             self.categories.append({"id": int(c["category_id"]), "name": c["category_name"],
                                     "slug": c["slug"], "new": False})
@@ -372,11 +372,11 @@ class Generator:
         self.skew_dept = None
         if skew > 0:
             if plan.taxonomy != "dept":
-                raise SystemExit("--skew 는 --taxonomy dept 에서만")
+                raise SystemExit("--skew は --taxonomy dept でのみ")
             if skew_category:
                 hit = [d for d in plan.depts if d["category_name"].lower() == skew_category.lower()]
                 if not hit:
-                    raise SystemExit(f"--skew-category {skew_category!r} 가 없다 — "
+                    raise SystemExit(f"--skew-category {skew_category!r} がない — "
                                      + ", ".join(d["category_name"] for d in plan.depts))
                 self.skew_dept = hit[0]
             else:
@@ -540,9 +540,9 @@ def pg_rows(table: str, rows):
 def check_placeholder(url: str) -> str:
     """プレースホルダー画像のアドレス — 同一オリジンのパス(/…)または http(s)。カート · 注文行の image が varchar(255) なのでその中に。"""
     if not (url.startswith("/") or re.match(r"^https?://", url)):
-        sys.exit("ERROR: --placeholder-image 는 /경로 또는 http(s):// 주소여야 한다")
+        sys.exit("ERROR: --placeholder-image は /パス または http(s):// アドレスでなければならない")
     if len(url) > 255 or re.search(r'[\s,"\\{}]', url):
-        sys.exit("ERROR: --placeholder-image 는 255자 이하, 공백 · 쉼표 · 따옴표 · 백슬래시 · 중괄호 없이")
+        sys.exit("ERROR: --placeholder-image は 255文字以下, 空白 · カンマ · 引用符 · バックスラッシュ · 波括弧なしで")
     return url
 
 
@@ -551,7 +551,7 @@ class PgSink:
         try:
             import psycopg2
         except ImportError:
-            sys.exit("ERROR: --copy 에는 psycopg2 가 필요합니다  (pip install psycopg2-binary)")
+            sys.exit("ERROR: --copy には psycopg2 が必要です  (pip install psycopg2-binary)")
         self.conn = psycopg2.connect(dsn)
         self.conn.autocommit = False
         self.placeholder = placeholder
@@ -583,8 +583,8 @@ class PgSink:
         if not plan.color_ids and self.placeholder:
             plan.color_ids = self.seed_colors()
         if not plan.color_ids:
-            sys.exit("ERROR: product.product_color 가 비어 있다 — 시드 배치 잡을 먼저 한 번 돌린다(색상 · 이미지 URL 을 만든다).\n"
-                     "       이미지 저장소(S3)가 없는 환경(데모)이면 --placeholder-image 로 색상을 시드 CSV 에서 넣는다")
+            sys.exit("ERROR: product.product_color が空だ — シードのバッチジョブを先に一度回す(色 · 画像 URL を作る)。\n"
+                     "       画像ストレージ(S3)のない環境(デモ)なら --placeholder-image で色をシード CSV から入れる")
 
         # 画像はシードバッチが S3 にアップロードした URL を大分類(画像プール)別に再利用する。以前の --copy は CSV の
         # クラスパスのパス(images\food\…)をそのまま入れて、画面で画像がすべて壊れた。
@@ -599,11 +599,11 @@ class PgSink:
         plan.images = {k: sorted(v) for k, v in found.items()}
         if not plan.images and self.placeholder:
             # プール一つ — Generator は大分類のプールがなければ最初のプールを使う。SKU ごとにこの一枚。
-            print(f"  기존 상품 이미지 URL 이 없다 — 모든 SKU 에 자리 표시 이미지({self.placeholder})")
+            print(f"  既存の商品画像 URL がない — すべての SKU にプレースホルダー画像({self.placeholder})")
             plan.images = {"placeholder": [self.placeholder]}
         if not plan.images:
-            print("  ! 기존 상품 이미지 URL 이 없다 — 클래스패스 경로를 넣는다(화면에서 이미지가 보이지 않는다).\n"
-                  "    시드 배치 잡을 먼저 돌리면 그 URL 을 재사용한다. 저장소가 없으면 --placeholder-image.", file=sys.stderr)
+            print("  ! 既存の商品画像 URL がない — クラスパスのパスを入れる(画面で画像が見えない)。\n"
+                  "    シードのバッチジョブを先に回せばその URL を再利用する。ストレージがなければ --placeholder-image.", file=sys.stderr)
             plan.images = classpath_images()
 
         with self.conn.cursor() as cur:
@@ -620,8 +620,8 @@ class PgSink:
         self.conn.commit()
         new_c = sum(c["new"] for c in plan.categories)
         new_s = sum(s["new"] for s in plan.subcats)
-        print(f"  카테고리 {len(plan.categories)}개(새로 {new_c}) · 소분류 {len(plan.subcats)}개(새로 {new_s}) · "
-              f"색상 {len(plan.color_ids)}개 · 이미지 풀 {len(plan.images)}개")
+        print(f"  カテゴリ {len(plan.categories)}件(新規 {new_c}) · 小分類 {len(plan.subcats)}件(新規 {new_s}) · "
+              f"色 {len(plan.color_ids)}件 · 画像プール {len(plan.images)}件")
 
     def seed_colors(self) -> list[int]:
         """シード CSV の色(509 個)をそのまま入れる — 見本画像はプレースホルダー画像。シードバッチジョブなしで投入する道(デモ)。
@@ -631,14 +631,14 @@ class PgSink:
         """
         _, colors = read_csv("product_colors.csv")
         if not colors:
-            sys.exit("ERROR: product_colors.csv 가 비어 있다")
+            sys.exit("ERROR: product_colors.csv が空だ")
         with self.conn.cursor() as cur:
             for c in colors:
                 cur.execute("INSERT INTO product.product_color (color_id, color, colorimage, createdat, version) "
                             "VALUES (%s, %s, %s, now(), 0) ON CONFLICT (color_id) DO NOTHING",
                             (int(c["color_id"]), c["color"], self.placeholder))
         self.conn.commit()
-        print(f"  색상 {len(colors)}개를 시드 CSV 에서 넣었다(견본 이미지 = 자리 표시)")
+        print(f"  色 {len(colors)}件をシード CSV から入れた(見本画像 = プレースホルダー)")
         return [r[0] for r in self.rows("SELECT color_id FROM product.product_color ORDER BY color_id")]
 
     def resume_point(self, lo: int, hi: int):
@@ -676,7 +676,7 @@ class PgSink:
                         "FROM product.product_sku), (SELECT last_value FROM product.product_sku_seq)))")
             for t in ("product", "product_sku", "product_size", "product_subcategory"):
                 cur.execute(f"ANALYZE product.{t}")
-            print("  시퀀스 보정 · ANALYZE 완료")
+            print("  シーケンス補正 · ANALYZE 完了")
             cur.execute("""
                 SELECT c.relname, c.reltuples::bigint, pg_total_relation_size(c.oid), pg_relation_size(c.oid)
                   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -686,8 +686,8 @@ class PgSink:
             total = 0
             for name, rows, tot, heap in cur.fetchall():
                 total += tot
-                print(f"    {name:<20} {rows:>13,}행  표 {heap / 2**30:7.2f} GiB  인덱스 포함 {tot / 2**30:7.2f} GiB")
-            print(f"    {'합계':<20} {'':>16}  {total / 2**30:28.2f} GiB")
+                print(f"    {name:<20} {rows:>13,}行  表 {heap / 2**30:7.2f} GiB  インデックス込み {tot / 2**30:7.2f} GiB")
+            print(f"    {'合計':<20} {'':>16}  {total / 2**30:28.2f} GiB")
         self.conn.close()
 
     def purge(self, lo: int, hi: int):
@@ -707,10 +707,10 @@ class PgSink:
                 total += cur.rowcount
                 self.conn.commit()
                 # バッチごとに出力する — 🐛 以前は終わるまで何も出力せず止まったのと区別できなかった(catalog V22 以前はバッチ一つが数時間)
-                print(f"  id {a:,} ~ {b:,} 지움 — 상품 {cur.rowcount:,}개 · {time.monotonic() - t0:.0f}초"
-                      f"(누적 {total:,}개 · {time.monotonic() - started:.0f}초)", flush=True)
-        print(f"  상품 {total:,}개와 그 SKU · 사이즈 · 연결을 지웠다. 공간은 VACUUM 뒤에 재사용된다"
-              f"(디스크로 돌려받으려면 VACUUM FULL — 표를 잠근다).")
+                print(f"  id {a:,} ~ {b:,} 削除 — 商品 {cur.rowcount:,}件 · {time.monotonic() - t0:.0f}秒"
+                      f"(累計 {total:,}件 · {time.monotonic() - started:.0f}秒)", flush=True)
+        print(f"  商品 {total:,}件とその SKU · サイズ · 紐付けを消した。領域は VACUUM の後に再利用される"
+              f"(ディスクに返してもらうには VACUUM FULL — 表をロックする)。")
         self.conn.close()
 
 
@@ -812,14 +812,14 @@ def estimate(n: int):
     gib = n * MEASURED["bytes_per_product"] / 2**30
     es_lo, es_hi = (n * b / 2**30 for b in ES_BYTES_PER_PRODUCT)
     hours = n / MEASURED["products_per_sec"] / 3600
-    print(f">>> 추정 — 상품 {n:,}개 (dept 분류)")
-    print(f"    product             {n:>14,}행")
+    print(f">>> 推定 — 商品 {n:,}件 (dept 分類)")
+    print(f"    product             {n:>14,}行")
     for t in ("product_sku", "product_size", "product_subcategory"):
-        print(f"    {t:<19} {int(n * r[t]):>14,}행")
-    print(f"    PostgreSQL 표 + 인덱스    약 {gib:,.1f} GiB  (실측 기반)")
-    print(f"    적재 중 WAL 여유까지      디스크 약 {gib * 1.5:,.0f} GiB 가 비어 있어야 한다")
-    print(f"    Elasticsearch 재색인 후   약 {es_lo:,.0f} ~ {es_hi:,.0f} GiB  (추정, 복제본 0)")
-    print(f"    적재 시간                 약 {hours:,.1f}시간(4코어 실측) — 운영 노드면 {hours * 3:,.1f} ~ {hours * 5:,.1f}시간")
+        print(f"    {t:<19} {int(n * r[t]):>14,}行")
+    print(f"    PostgreSQL 表 + インデックス    約 {gib:,.1f} GiB  (実測ベース)")
+    print(f"    投入中の WAL の余裕まで        ディスク 約 {gib * 1.5:,.0f} GiB の空きが必要")
+    print(f"    Elasticsearch 再インデックス後 約 {es_lo:,.0f} ~ {es_hi:,.0f} GiB  (推定, レプリカ 0)")
+    print(f"    投入時間                        約 {hours:,.1f}時間(4コア実測) — 本番ノードなら {hours * 3:,.1f} ~ {hours * 5:,.1f}時間")
     return gib
 
 
@@ -827,77 +827,77 @@ def estimate(n: int):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--products", type=int, default=10000, help="생성할 상품 수 (기본 10000)")
+    ap.add_argument("--products", type=int, default=10000, help="生成する商品数 (既定 10000)")
     ap.add_argument("--taxonomy", choices=("dept", "seed"), default="dept",
-                    help="dept = 내장 백화점식 분류(기본), seed = 시드 CSV 템플릿 증식(예전 동작)")
-    ap.add_argument("--out", type=Path, help="CSV 출력 디렉터리(배치 잡용 — 소량만)")
-    ap.add_argument("--copy", metavar="DSN", help="PostgreSQL DSN — COPY 로 직접 적재")
+                    help="dept = 内蔵の百貨店式分類(既定), seed = シード CSV テンプレートの増殖(以前の動作)")
+    ap.add_argument("--out", type=Path, help="CSV 出力ディレクトリ(バッチジョブ用 — 少量のみ)")
+    ap.add_argument("--copy", metavar="DSN", help="PostgreSQL DSN — COPY で直接投入")
     ap.add_argument("--id-offset", type=int, default=1_000_000,
-                    help="id 시작값. 기존 데이터와 충돌하지 않게 크게 잡는다 (기본 1000000)")
-    ap.add_argument("--chunk", type=int, default=20_000, help="한 번에 만들고 커밋할 상품 수 (기본 20000)")
-    ap.add_argument("--seed", type=int, default=42, help="난수 시드 — 재현 가능한 데이터셋")
-    ap.add_argument("--resume", action="store_true", help="--copy: 이 범위에 이미 들어간 다음부터 잇는다")
-    ap.add_argument("--purge", action="store_true", help="--copy: 이 범위(--id-offset, --products)의 생성 데이터를 지운다")
+                    help="id の開始値。既存データと衝突しないよう大きく取る (既定 1000000)")
+    ap.add_argument("--chunk", type=int, default=20_000, help="一度に作ってコミットする商品数 (既定 20000)")
+    ap.add_argument("--seed", type=int, default=42, help="乱数シード — 再現可能なデータセット")
+    ap.add_argument("--resume", action="store_true", help="--copy: この範囲にすでに入った分の次から続ける")
+    ap.add_argument("--purge", action="store_true", help="--copy: この範囲(--id-offset, --products)の生成データを消す")
     ap.add_argument("--placeholder-image", metavar="URL",
-                    help="--copy: 이미지 저장소가 없는 환경(데모)용 — 색상이 비어 있으면 시드 CSV 에서 넣고, "
-                         "기존 상품 이미지가 없으면 모든 SKU 이미지를 이 주소로(예: /logo512.png — 프론트가 내보내는 파일)")
+                    help="--copy: 画像ストレージのない環境(デモ)用 — 色が空ならシード CSV から入れ, "
+                         "既存の商品画像がなければすべての SKU 画像をこのアドレスに(例: /logo512.png — フロントが配信するファイル)")
     ap.add_argument("--skew", type=float, default=0.0,
-                    help="상품의 이 비율(0 ~ 1)을 한 대분류에 몰아넣는다(docs/83 §2.5) — 이어 넣기(--resume)는 같은 값으로")
-    ap.add_argument("--skew-category", metavar="NAME", help="--skew 의 대분류 이름(기본: 가중치가 가장 큰 것)")
-    ap.add_argument("--long-names", action="store_true", help="이름에 수식어를 더해 100 ~ 180자로 — 이어 넣기는 같은 값으로")
-    ap.add_argument("--estimate", action="store_true", help="행 수 · 용량만 보여 주고 끝낸다")
-    ap.add_argument("--yes", action="store_true", help="백만 개 이상 · --purge 를 묻지 않고 진행")
+                    help="商品のこの比率(0 ~ 1)を一つの大分類に寄せる(docs/83 §2.5) — 続きの投入(--resume)は同じ値で")
+    ap.add_argument("--skew-category", metavar="NAME", help="--skew の大分類名(既定: 重みが最大のもの)")
+    ap.add_argument("--long-names", action="store_true", help="名前に修飾語を足して 100 ~ 180文字に — 続きの投入は同じ値で")
+    ap.add_argument("--estimate", action="store_true", help="行数 · 容量だけを見せて終わる")
+    ap.add_argument("--yes", action="store_true", help="百万件以上 · --purge を確認せずに進める")
     args = ap.parse_args()
     if not 0.0 <= args.skew <= 1.0:
-        ap.error("--skew 는 0 ~ 1")
+        ap.error("--skew は 0 ~ 1")
     if args.skew_category and args.skew <= 0:
-        ap.error("--skew-category 는 --skew 와 함께")
+        ap.error("--skew-category は --skew と一緒に")
 
     if args.estimate:
         estimate(args.products)
         return
     if not args.out and not args.copy:
-        ap.error("--out, --copy, --estimate 중 하나는 필요합니다")
+        ap.error("--out, --copy, --estimate のうち一つは必要です")
     if (args.resume or args.purge or args.placeholder_image) and not args.copy:
-        ap.error("--resume · --purge · --placeholder-image 는 --copy 와 함께")
+        ap.error("--resume · --purge · --placeholder-image は --copy と一緒に")
     if args.placeholder_image:
         check_placeholder(args.placeholder_image)
     if args.out and args.products > 200_000:
-        print("  ! CSV + 배치 잡은 JPA 로 한 행씩 넣고 SKU 마다 이미지를 올린다 — 20만 개를 넘으면 --copy 를 쓴다", file=sys.stderr)
+        print("  ! CSV + バッチジョブは JPA で一行ずつ入れ SKU ごとに画像を上げる — 20万件を超えたら --copy を使う", file=sys.stderr)
 
     lo, hi = args.id_offset + 1, args.id_offset + args.products
     if args.purge:
         if not args.yes:
-            sys.exit(f"상품 id {lo:,} ~ {hi:,} 와 그 SKU · 사이즈 · 연결을 지운다. 확인했으면 --yes 를 붙여 다시.")
+            sys.exit(f"商品 id {lo:,} ~ {hi:,} とその SKU · サイズ · 紐付けを消す。確認したら --yes を付けて再度。")
         PgSink(args.copy).purge(lo, hi)
         return
     if args.products >= 1_000_000 and not args.yes:
         estimate(args.products)
-        sys.exit("\n백만 개 이상이다. 위 용량을 확인했으면 --yes 를 붙여 다시 실행한다.")
+        sys.exit("\n百万件以上だ。上の容量を確認したら --yes を付けて再実行する。")
 
     plan = Plan(args.taxonomy)
     sink = PgSink(args.copy, args.placeholder_image) if args.copy else CsvSink(args.out)
-    print(f">>> 준비 ({args.taxonomy} 분류)")
+    print(f">>> 準備 ({args.taxonomy} 分類)")
     sink.prepare(plan, args.id_offset)
     if not plan.color_ids:
-        sys.exit("ERROR: 색상이 없다")
+        sys.exit("ERROR: 色がない")
 
     start, pid, sku, size, link = 0, lo, lo, lo, lo
     if args.copy:
         point = sink.resume_point(lo, hi)
         if point and not args.resume:
-            sys.exit(f"ERROR: id {lo:,} ~ {hi:,} 에 이미 상품이 있다 — 이어서 넣으려면 --resume, 지우려면 --purge")
+            sys.exit(f"ERROR: id {lo:,} ~ {hi:,} にすでに商品がある — 続けて入れるなら --resume, 消すなら --purge")
         if point:
             last, s, z, l = point
             start = last - lo + 1
             pid, sku, size, link = last + 1, (s or lo - 1) + 1, (z or lo - 1) + 1, (l or lo - 1) + 1
-            print(f"  이어서 — 상품 {start:,}개가 이미 있다. id {pid:,} 부터")
+            print(f"  続きから — 商品 {start:,}件がすでにある。id {pid:,} から")
 
     gen = Generator(plan, args.seed, args.skew, args.skew_category, args.long_names)
     t0 = time.time()
     rows = 0
     done = start
-    print(f">>> 생성 · 적재: 상품 {args.products:,}개 (id {lo:,} ~ {hi:,}, 묶음 {args.chunk:,})")
+    print(f">>> 生成 · 投入: 商品 {args.products:,}件 (id {lo:,} ~ {hi:,}, バッチ {args.chunk:,})")
     while done < args.products:
         n = min(args.chunk, args.products - done)
         data, (sku, size, link) = gen.chunk(done, n, pid, sku, size, link)
@@ -908,18 +908,18 @@ def main():
         el = time.time() - t0
         rate = (done - start) / el if el else 0
         eta = (args.products - done) / rate if rate else 0
-        print(f"\r  {done:>12,} / {args.products:,}  {rate:,.0f} 상품/초  남은 시간 약 {eta / 60:,.0f}분   ",
+        print(f"\r  {done:>12,} / {args.products:,}  {rate:,.0f} 商品/秒  残り時間 約 {eta / 60:,.0f}分   ",
               end="", flush=True)
-    print(f"\n  {rows:,}행 · {(time.time() - t0) / 60:,.1f}분")
+    print(f"\n  {rows:,}行 · {(time.time() - t0) / 60:,.1f}分")
     sink.finish()
 
-    print("\n>>> 다음 단계")
+    print("\n>>> 次の段階")
     if args.out:
-        print(f"    배치 잡은 클래스패스의 csv/ 를 읽는다 — catalog-service/src/main/resources/csv/ 를 {args.out} 의 파일로")
-        print("    바꿔 빌드한다(시드 원본은 따로 보관). 배치의 마지막 단계가 사이즈별 SKU 코드를 채운다.")
-    print("    검색이 Elasticsearch 모드(SEARCH_ENGINE=es)면 재색인 필요:  ./ops/03-enable-es-search.sh")
-    print("    부하 측정:  ./ops/14-load-test.sh")
-    print(f"    끝나면 지우기:  {sys.argv[0]} --products {args.products} --id-offset {args.id_offset} --copy … --purge --yes")
+        print(f"    バッチジョブはクラスパスの csv/ を読む — catalog-service/src/main/resources/csv/ を {args.out} のファイルに")
+        print("    差し替えてビルドする(シードの原本は別に保管)。バッチの最後の段階がサイズ別の SKU コードを埋める。")
+    print("    検索が Elasticsearch モード(SEARCH_ENGINE=es)なら再インデックスが必要:  ./ops/03-enable-es-search.sh")
+    print("    負荷測定:  ./ops/14-load-test.sh")
+    print(f"    終わったら消す:  {sys.argv[0]} --products {args.products} --id-offset {args.id_offset} --copy … --purge --yes")
 
 
 if __name__ == "__main__":

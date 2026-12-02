@@ -95,7 +95,7 @@ run()  {
     fi
 }
 
-need() { command -v "$1" >/dev/null 2>&1 || die "'$1' 가 필요합니다. 설치 후 다시 실행하세요."; }
+need() { command -v "$1" >/dev/null 2>&1 || die "'$1' が必要です。インストール後に再実行してください。"; }
 
 need openssl
 need keytool
@@ -134,9 +134,9 @@ RENEW_HOOK="$OUT_DIR/renew-deploy-hook.sh"
 # DB パスワードのときとまったく同じこと(ops/01)が繰り返される — ファイルを消しても履歴には残る。
 if git -C "$OUT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if ! git -C "$OUT_DIR" check-ignore -q "$OUT_DIR" 2>/dev/null; then
-        warn "$OUT_DIR 는 git 추적 대상입니다. .gitignore 에 추가하지 않으면 개인키가 커밋됩니다."
+        warn "$OUT_DIR は git の追跡対象です。.gitignore に追加しないと秘密鍵がコミットされます。"
         warn "  echo 'certs/' >> .gitignore"
-        [ "$FORCE" = "1" ] || die "중단합니다. 의도한 것이라면 FORCE=1 로 다시 실행하세요."
+        [ "$FORCE" = "1" ] || die "中断します。意図したものなら FORCE=1 で再実行してください。"
     fi
 fi
 
@@ -145,97 +145,97 @@ if [ -z "$STORE_PASSWORD" ]; then
         # 再実行/更新時には既存のパスワードを再利用しないと、デプロイ済みの Secret とずれる。
         STORE_PASSWORD="$(grep -E '^export LOCAL_KEY_STORE_PASSWORD=' "$ENV_FILE" 2>/dev/null \
                           | head -1 | sed -E 's/^[^=]+=//; s/^"//; s/"$//')" || true
-        [ -n "$STORE_PASSWORD" ] && log "기존 $ENV_FILE 의 스토어 비밀번호를 재사용합니다."
+        [ -n "$STORE_PASSWORD" ] && log "既存の $ENV_FILE のストアパスワードを再利用します。"
     fi
 fi
 if [ -z "$STORE_PASSWORD" ]; then
     STORE_PASSWORD="$(openssl rand -base64 24 | tr -d '\n/+=' | cut -c1-24)"
-    log "스토어 비밀번호를 새로 생성했습니다 (certs.env 에 기록됨)."
+    log "ストアパスワードを新たに生成しました (certs.env に記録済み)。"
 fi
 
-log "모드=$MODE  출력=$OUT_DIR"
+log "モード=$MODE  出力=$OUT_DIR"
 
 # ---------------------------------------------------------------- 検証関数
 
 verify_artifacts() {
     local failed=0
 
-    log "검증 ①  인증서 체인"
+    log "検証 ①  証明書チェーン"
     if [ -f "$CA_CRT" ]; then
         if openssl verify -CAfile "$CA_CRT" "$LEAF_CRT" >/dev/null 2>&1; then
-            echo "    OK  leaf 가 CA 로 검증됨"
+            echo "    OK  leaf が CA で検証された"
         else
             # fullchain は leaf+中間がつながっているので -untrusted が必要な場合がある
             if openssl verify -CAfile "$CA_CRT" -untrusted "$LEAF_CRT" "$LEAF_CRT" >/dev/null 2>&1; then
-                echo "    OK  leaf 가 중간 인증서를 거쳐 CA 로 검증됨"
+                echo "    OK  leaf が中間証明書を経て CA で検証された"
             else
-                echo "    FAIL 체인 검증 실패"; failed=1
+                echo "    FAIL チェーン検証失敗"; failed=1
             fi
         fi
     else
-        echo "    SKIP CA 파일 없음(공인 인증서는 시스템 신뢰 저장소를 사용)"
+        echo "    SKIP CA ファイルなし(公的証明書はシステムの信頼ストアを使用)"
     fi
 
-    log "검증 ②  키와 인증서가 같은 쌍인가"
+    log "検証 ②  鍵と証明書が同じペアか"
     local c k
     c="$(openssl x509 -noout -pubkey -in "$LEAF_CRT" | openssl sha256)"
     k="$(openssl pkey -pubout -in "$LEAF_KEY" | openssl sha256)"
-    if [ "$c" = "$k" ]; then echo "    OK  공개키 일치"; else echo "    FAIL 인증서와 개인키가 다른 쌍입니다"; failed=1; fi
+    if [ "$c" = "$k" ]; then echo "    OK  公開鍵一致"; else echo "    FAIL 証明書と秘密鍵が別のペアです"; failed=1; fi
 
-    log "검증 ③  SAN"
+    log "検証 ③  SAN"
     local san
     san="$(openssl x509 -noout -ext subjectAltName -in "$LEAF_CRT" 2>/dev/null | tail -n +2 | tr -d ' ')"
     if [ -n "$san" ]; then
         echo "    $san"
         case "$san" in
-            *DNS:localhost*|*localhost*) echo "    OK  localhost 포함" ;;
-            *) warn "    localhost 가 SAN 에 없습니다 — 로컬 기동 시 핸드셰이크가 실패합니다" ;;
+            *DNS:localhost*|*localhost*) echo "    OK  localhost を含む" ;;
+            *) warn "    localhost が SAN にありません — ローカル起動時にハンドシェイクが失敗します" ;;
         esac
     else
-        echo "    FAIL SAN 이 없습니다. CN 만 있는 인증서는 자바 17 이 거부합니다"; failed=1
+        echo "    FAIL SAN がありません。CN だけの証明書は Java 17 が拒否します"; failed=1
     fi
 
-    log "검증 ④  만료일"
+    log "検証 ④  有効期限"
     local end days
     end="$(openssl x509 -noout -enddate -in "$LEAF_CRT" | cut -d= -f2)"
     days="$(( ( $(date -d "$end" +%s) - $(date +%s) ) / 86400 ))"
-    echo "    만료: $end (${days}일 남음)"
+    echo "    有効期限: $end (残り ${days} 日)"
     if [ "$days" -lt 0 ]; then
-        echo "    FAIL 이미 만료되었습니다"; failed=1
+        echo "    FAIL すでに期限切れです"; failed=1
     elif [ "$days" -lt "$WARN_DAYS" ]; then
-        warn "    ${WARN_DAYS}일 이내에 만료됩니다 — 갱신하세요"
+        warn "    ${WARN_DAYS} 日以内に期限切れになります — 更新してください"
     fi
 
-    log "검증 ⑤  자바가 실제로 스토어를 읽는가"
+    log "検証 ⑤  Java が実際にストアを読めるか"
     # サービスが起動中に通るのと同じ経路を前もって踏んでみる。
     # (ここで失敗すると 'Invalid keystore format' / 'password was incorrect' で起動が死ぬ)
     local s
     for s in "$KEYSTORE:PKCS12" "$TRUSTSTORE_P12:PKCS12" "$TRUSTSTORE_JKS:JKS" \
              "$KAFKA_KEYSTORE:PKCS12" "$KAFKA_TRUSTSTORE:JKS"; do
         local path="${s%:*}" type="${s##*:}"
-        [ -f "$path" ] || { echo "    SKIP $(basename "$path") 없음"; continue; }
+        [ -f "$path" ] || { echo "    SKIP $(basename "$path") なし"; continue; }
         if keytool -list -keystore "$path" -storetype "$type" -storepass "$STORE_PASSWORD" >/dev/null 2>&1; then
             echo "    OK  $(basename "$path") ($type)"
         else
-            echo "    FAIL $(basename "$path") ($type) 를 열 수 없습니다"; failed=1
+            echo "    FAIL $(basename "$path") ($type) を開けません"; failed=1
         fi
     done
 
-    log "검증 ⑥  개인키 파일 권한"
+    log "検証 ⑥  秘密鍵ファイルの権限"
     local f
     for f in "$LEAF_KEY" "$CA_KEY"; do
         [ -f "$f" ] || continue
         local perm; perm="$(stat -c '%a' "$f")"
         if [ "$perm" = "600" ]; then echo "    OK  $(basename "$f") 600"
-        else warn "    $(basename "$f") 권한이 $perm 입니다 (600 권장)"; fi
+        else warn "    $(basename "$f") の権限が $perm です (600 推奨)"; fi
     done
 
     return $failed
 }
 
 if [ "$MODE" = "verify" ]; then
-    [ -f "$LEAF_CRT" ] || die "$LEAF_CRT 가 없습니다. 먼저 발급하세요."
-    verify_artifacts && { log "검증 통과"; exit 0; } || die "검증 실패 — 위 FAIL 항목을 확인하세요."
+    [ -f "$LEAF_CRT" ] || die "$LEAF_CRT がありません。先に発行してください。"
+    verify_artifacts && { log "検証合格"; exit 0; } || die "検証失敗 — 上の FAIL 項目を確認してください。"
 fi
 
 # ---------------------------------------------------------------- 発行
@@ -271,16 +271,16 @@ write_san_config() {
             dns=$((dns + 1)); echo "DNS.$dns = $entry" >> "$cfg"
         fi
     done
-    log "SAN: DNS ${dns}개, IP ${ip}개"
+    log "SAN: DNS ${dns} 個、IP ${ip} 個"
 }
 
 issue_dev() {
     local cfg="$OUT_DIR/openssl-san.cnf"
 
     if [ -f "$CA_CRT" ] && [ -f "$CA_KEY" ] && [ "$FORCE" != "1" ]; then
-        log "기존 로컬 CA 를 재사용합니다 ($CA_CRT). 새로 만들려면 FORCE=1."
+        log "既存のローカル CA を再利用します ($CA_CRT). 新しく作るなら FORCE=1。"
     else
-        log "로컬 CA 생성 (${CA_DAYS}일)"
+        log "ローカル CA 作成 (${CA_DAYS} 日)"
         run "openssl req -x509 -newkey $KEY_ALG:$KEY_BITS -sha256 -days $CA_DAYS -nodes \
              -keyout '$CA_KEY' -out '$CA_CRT' \
              -subj '/O=$ORG/CN=$ORG local development CA' \
@@ -290,7 +290,7 @@ issue_dev() {
 
     write_san_config "$cfg"
 
-    log "서비스 인증서 발급 (${LEAF_DAYS}일)"
+    log "サービス証明書の発行 (${LEAF_DAYS} 日)"
     run "openssl req -new -newkey $KEY_ALG:$KEY_BITS -nodes \
          -keyout '$LEAF_KEY' -out '$LEAF_CSR' -config '$cfg' 2>/dev/null"
     run "openssl x509 -req -in '$LEAF_CSR' -CA '$CA_CRT' -CAkey '$CA_KEY' -CAcreateserial \
@@ -301,8 +301,8 @@ issue_dev() {
 
 issue_letsencrypt() {
     need certbot
-    [ -n "$LE_DOMAIN" ] || die "MODE=letsencrypt 에는 LE_DOMAIN 이 필요합니다 (예: api.example.com)"
-    [ -n "$LE_EMAIL" ]  || die "MODE=letsencrypt 에는 LE_EMAIL 이 필요합니다 (만료 알림 수신용)"
+    [ -n "$LE_DOMAIN" ] || die "MODE=letsencrypt には LE_DOMAIN が必要です (例: api.example.com)"
+    [ -n "$LE_EMAIL" ]  || die "MODE=letsencrypt には LE_EMAIL が必要です (期限切れ通知の受信用)"
 
     local staging=""
     [ "$LE_STAGING" = "1" ] && staging="--staging"
@@ -310,16 +310,16 @@ issue_letsencrypt() {
     # 注意: --standalone は 80 番ポートを一時的に占有する。ゲートウェイが 80 を使っていれば
     # CERTBOT_ARGS を --webroot -w <パス> や DNS-01 プラグインに替える必要がある。
     # ワイルドカード証明書は DNS-01 でしか取れない。
-    log "certbot 으로 $LE_DOMAIN 인증서 발급 (staging=$LE_STAGING)"
+    log "certbot で $LE_DOMAIN の証明書を発行 (staging=$LE_STAGING)"
     run "certbot certonly --non-interactive --agree-tos \
          -m '$LE_EMAIL' -d '$LE_DOMAIN' $staging $CERTBOT_ARGS"
 
     local live="${LE_LIVE_DIR:-/etc/letsencrypt/live/$LE_DOMAIN}"
     if [ "$DRY_RUN" = "1" ]; then
-        log "[DRY_RUN] $live/{fullchain,privkey,chain}.pem 을 $OUT_DIR 로 복사"
+        log "[DRY_RUN] $live/{fullchain,privkey,chain}.pem を $OUT_DIR へコピー"
         return
     fi
-    [ -d "$live" ] || die "$live 이 없습니다. certbot 출력 경로를 LE_LIVE_DIR 로 지정하세요."
+    [ -d "$live" ] || die "$live がありません。certbot の出力パスを LE_LIVE_DIR で指定してください。"
 
     cp "$live/fullchain.pem" "$LEAF_CRT"
     cp "$live/privkey.pem"   "$LEAF_KEY"
@@ -331,9 +331,9 @@ issue_letsencrypt() {
 }
 
 import_existing() {
-    [ -n "$IMPORT_CERT" ] || die "MODE=import 에는 IMPORT_CERT 가 필요합니다"
-    [ -n "$IMPORT_KEY" ]  || die "MODE=import 에는 IMPORT_KEY 가 필요합니다"
-    log "기존 인증서 가져오기"
+    [ -n "$IMPORT_CERT" ] || die "MODE=import には IMPORT_CERT が必要です"
+    [ -n "$IMPORT_KEY" ]  || die "MODE=import には IMPORT_KEY が必要です"
+    log "既存証明書のインポート"
     run "cp '$IMPORT_CERT' '$LEAF_CRT'"
     run "cp '$IMPORT_KEY'  '$LEAF_KEY'"
     if [ -n "$IMPORT_CHAIN" ]; then run "cp '$IMPORT_CHAIN' '$CA_CRT'"; fi
@@ -344,7 +344,7 @@ write_renew_hook() {
     # ないと**サービスは古い証明書を使い続ける**。このフックがその隙間を埋める。
     cat > "$RENEW_HOOK" <<HOOK
 #!/usr/bin/env bash
-# certbot 갱신 후 자동 실행되는 훅. 아래 위치에 심볼릭 링크로 걸어 두세요:
+# certbot の更新後に自動実行されるフック。次の場所にシンボリックリンクを張っておいてください:
 #   sudo ln -sf "$RENEW_HOOK" /etc/letsencrypt/renewal-hooks/deploy/rebuild-java-stores.sh
 set -euo pipefail
 MODE=import \\
@@ -355,28 +355,28 @@ OUT_DIR="$OUT_DIR" \\
 STORE_PASSWORD="\${STORE_PASSWORD:-}" \\
   "$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
-# 새 스토어를 클러스터에 반영 (k8s 를 쓰는 경우)
+# 新しいストアをクラスタに反映 (k8s を使う場合)
 if command -v kubectl >/dev/null 2>&1; then
     kubectl apply -f "$K8S_SECRET"
-    # Secret 볼륨은 kubelet 이 갱신하지만, 자바는 기동 시 한 번만 키스토어를 읽는다.
+    # Secret ボリュームは kubelet が更新するが、Java は起動時に一度だけキーストアを読む。
     kubectl -n "$K8S_NAMESPACE" rollout restart deployment
 fi
 HOOK
     chmod +x "$RENEW_HOOK"
-    log "갱신 훅 생성: $RENEW_HOOK"
+    log "更新フック作成: $RENEW_HOOK"
 }
 
 case "$MODE" in
     dev)         issue_dev ;;
     letsencrypt) issue_letsencrypt ;;
     import)      import_existing ;;
-    *)           die "알 수 없는 MODE=$MODE (dev|letsencrypt|import|verify)" ;;
+    *)           die "不明な MODE=$MODE (dev|letsencrypt|import|verify)" ;;
 esac
 
 # ---------------------------------------------------------------- ストア変換
 
 build_stores() {
-    log "자바 키스토어/트러스트스토어 생성"
+    log "Java キーストア/トラストストア作成"
 
     local certfile=""
     [ -f "$CA_CRT" ] && certfile="-certfile '$CA_CRT'"
@@ -422,8 +422,8 @@ build_stores() {
                  -destkeystore '$TRUSTSTORE_P12' -deststoretype PKCS12 \
                  -deststorepass '$STORE_PASSWORD' 2>/dev/null"
         else
-            warn "JDK cacerts 를 찾지 못했습니다($cacerts) — 트러스트스토어에 공인 CA 가 빠집니다."
-            warn "  그러면 S3·PayPal·SMTP 같은 바깥 HTTPS 가 전부 PKIX 오류로 실패합니다."
+            warn "JDK cacerts が見つかりませんでした($cacerts) — トラストストアに公的 CA が入りません。"
+            warn "  すると S3・PayPal・SMTP のような外部 HTTPS がすべて PKIX エラーで失敗します。"
         fi
 
         run "keytool -importcert -noprompt -alias ca -file '$CA_CRT' \
@@ -440,14 +440,14 @@ build_stores() {
                 | grep -c 'trustedCertEntry' || true)
             # 1 個なら内部 CA だけが入ったということだ — 上の事故がそのまま再現される。
             if [ "${n:-0}" -le 1 ]; then
-                warn "트러스트스토어 항목이 ${n}개뿐입니다 — 공인 CA 가 빠졌습니다."
-                warn "  바깥 HTTPS(S3·PayPal·SMTP)가 PKIX 오류로 실패합니다."
+                warn "トラストストアの項目が ${n} 個だけです — 公的 CA が抜けています。"
+                warn "  外部 HTTPS(S3・PayPal・SMTP)が PKIX エラーで失敗します。"
             else
-                printf '  신뢰 항목 %s개 (공인 CA + 내부 CA)\n' "$n"
+                printf '  信頼項目 %s 個 (公的 CA + 内部 CA)\n' "$n"
             fi
         fi
     else
-        warn "CA/체인 파일이 없어 트러스트스토어를 만들지 않았습니다(공인 인증서면 정상)."
+        warn "CA/チェーンファイルがないのでトラストストアを作りませんでした(公的証明書なら正常)。"
     fi
 
     # Kafka は同じアイデンティティを使うがファイル名を分けておく。
@@ -468,27 +468,27 @@ build_stores
 # ---------------------------------------------------------------- 注入 ① env ファイル
 
 emit_env() {
-    if [ "$DRY_RUN" = "1" ]; then log "[DRY_RUN] $ENV_FILE 생성"; return; fi
+    if [ "$DRY_RUN" = "1" ]; then log "[DRY_RUN] $ENV_FILE 作成"; return; fi
     cat > "$ENV_FILE" <<ENV
-# ops/07-issue-certificates.sh 가 생성. 직접 편집하지 말 것 — 재발급 시 덮어써진다.
-# 사용:  set -a; source $ENV_FILE; set +a;  ./gradlew :user-service:bootRun
+# ops/07-issue-certificates.sh が生成。直接編集しないこと — 再発行時に上書きされる。
+# 使い方:  set -a; source $ENV_FILE; set +a;  ./gradlew :user-service:bootRun
 #
-# ⚠️ 이 파일과 같은 디렉터리의 *.key / *.p12 는 개인키다. 커밋 금지, 공유 금지.
+# ⚠️ このファイルと同じディレクトリの *.key / *.p12 は秘密鍵だ。コミット禁止、共有禁止。
 
-# ---- 서비스 HTTPS (server.ssl.*) ----
+# ---- サービス HTTPS (server.ssl.*) ----
 export LOCAL_KEY_STORE_PATH="$KEYSTORE"
 export LOCAL_KEY_STORE_PASSWORD="$STORE_PASSWORD"
 export LOCAL_KEY_PASSWORD="$STORE_PASSWORD"
 export LOCAL_TRUST_STORE_PATH="$TRUSTSTORE_P12"
 
-# ---- PEM (Redis SSL, Elasticsearch 트러스트 번들) ----
+# ---- PEM (Redis SSL, Elasticsearch トラストバンドル) ----
 export LOCAL_CACERT_PATH="$CA_CRT"
 export LOCAL_CRT_PATH="$LEAF_CRT"
 export LOCAL_KEY_PATH="$LEAF_KEY"
 
 # ---- Kafka mTLS ----
-# 브로커가 SSL 리스너로 떠 있을 때만 SSL 로 바꾸세요. PLAINTEXT 로컬 브로커에 SSL 로 붙으면
-# 'Connection to node -1 terminated during authentication' 으로 조용히 실패합니다.
+# ブローカーが SSL リスナーで起動しているときだけ SSL に変えてください。PLAINTEXT のローカルブローカーに SSL で接続すると
+# 'Connection to node -1 terminated during authentication' で静かに失敗します。
 export KAFKA_SECURITY_PROTOCOL="\${KAFKA_SECURITY_PROTOCOL:-PLAINTEXT}"
 export KAFKA_SSL_KEY_STORE_LOCATION="$KAFKA_KEYSTORE"
 export KAFKA_SSL_KEY_STORE_PASSWORD="$STORE_PASSWORD"
@@ -498,7 +498,7 @@ export KAFKA_SSL_TRUST_STORE_PASSWORD="$STORE_PASSWORD"
 export KAFKA_SSL_TRUST_STORE_TYPE="JKS"
 ENV
     chmod 600 "$ENV_FILE"
-    log "env 파일 생성: $ENV_FILE"
+    log "env ファイル作成: $ENV_FILE"
 }
 
 emit_env
@@ -507,17 +507,17 @@ emit_env
 
 emit_k8s_secret() {
     [ "$EMIT_K8S" = "1" ] || return 0
-    if [ "$DRY_RUN" = "1" ]; then log "[DRY_RUN] $K8S_SECRET 생성"; return; fi
+    if [ "$DRY_RUN" = "1" ]; then log "[DRY_RUN] $K8S_SECRET 作成"; return; fi
 
     b64() { base64 -w0 < "$1"; }
 
     {
         cat <<HEAD
-# ops/07-issue-certificates.sh 가 생성. **개인키가 들어 있으므로 커밋 금지.**
-# 적용:  kubectl apply -f $(basename "$K8S_SECRET")
+# ops/07-issue-certificates.sh が生成。**秘密鍵が入っているのでコミット禁止。**
+# 適用:  kubectl apply -f $(basename "$K8S_SECRET")
 #
-# 각 Deployment 는 이 Secret 을 /app/resources 에 마운트하고
-# LOCAL_KEY_STORE_PATH=/app/resources/keystore.p12 로 참조한다(k8s/31-gateway-server.yaml 등).
+# 各 Deployment はこの Secret を /app/resources にマウントし
+# LOCAL_KEY_STORE_PATH=/app/resources/keystore.p12 で参照する(k8s/31-gateway-server.yaml など)。
 apiVersion: v1
 kind: Secret
 metadata:
@@ -537,7 +537,7 @@ HEAD
     } > "$K8S_SECRET"
 
     chmod 600 "$K8S_SECRET"
-    log "k8s Secret 생성: $K8S_SECRET"
+    log "k8s Secret 作成: $K8S_SECRET"
 }
 
 emit_k8s_secret
@@ -545,33 +545,33 @@ emit_k8s_secret
 # ---------------------------------------------------------------- 検証
 
 if [ "$DRY_RUN" = "1" ]; then
-    log "DRY_RUN 이므로 검증을 건너뜁니다."
+    log "DRY_RUN なので検証をスキップします。"
     exit 0
 fi
 
-verify_artifacts || die "산출물 검증에 실패했습니다 — 위 FAIL 항목을 확인하세요."
+verify_artifacts || die "成果物の検証に失敗しました — 上の FAIL 項目を確認してください。"
 
 cat <<NEXT
 
->>> 완료. 다음 단계:
+>>> 完了。次のステップ:
 
-  1) 로컬 실행
+  1) ローカル実行
        set -a; source $ENV_FILE; set +a
        ./gradlew :gateway-server:bootRun
 
-  2) 브라우저/curl 이 로컬 CA 를 믿게 하려면 (MODE=dev 일 때만)
+  2) ブラウザ/curl にローカル CA を信頼させるには (MODE=dev のときだけ)
        curl --cacert $CA_CRT https://localhost:8000/actuator/health
-       # 시스템 신뢰 저장소에 넣으려면:
+       # システムの信頼ストアに入れるには:
        #   sudo cp $CA_CRT /usr/local/share/ca-certificates/${ORG}-dev.crt && sudo update-ca-certificates
 
-  3) k8s 주입
+  3) k8s への注入
        kubectl apply -f $K8S_SECRET
        kubectl -n $K8S_NAMESPACE patch secret ecommerce-secrets --type merge -p \\
-         '{"stringData":{"LOCAL_KEY_STORE_PASSWORD":"<위 비밀번호>","LOCAL_KEY_PASSWORD":"<위 비밀번호>","KAFKA_SSL_KEY_STORE_PASSWORD":"<위 비밀번호>","KAFKA_SSL_TRUST_STORE_PASSWORD":"<위 비밀번호>"}}'
+         '{"stringData":{"LOCAL_KEY_STORE_PASSWORD":"<上のパスワード>","LOCAL_KEY_PASSWORD":"<上のパスワード>","KAFKA_SSL_KEY_STORE_PASSWORD":"<上のパスワード>","KAFKA_SSL_TRUST_STORE_PASSWORD":"<上のパスワード>"}}'
        kubectl -n $K8S_NAMESPACE rollout restart deployment
-     (비밀번호는 $ENV_FILE 안에 있습니다. 화면에 출력하지 않았습니다.)
+     (パスワードは $ENV_FILE の中にあります。画面には出力していません。)
 
-  4) 만료 감시
-       MODE=verify ./ops/07-issue-certificates.sh     # cron 에 걸어 두면 만료 ${WARN_DAYS}일 전에 경고
+  4) 有効期限の監視
+       MODE=verify ./ops/07-issue-certificates.sh     # cron に登録しておくと期限の ${WARN_DAYS} 日前に警告
 
 NEXT

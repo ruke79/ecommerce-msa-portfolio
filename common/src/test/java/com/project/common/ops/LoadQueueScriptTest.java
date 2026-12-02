@@ -115,8 +115,8 @@ class LoadQueueScriptTest {
                 "load report RATE= STAGES=",
                 "load reviews default RATE= STAGES=",
                 "load limits default RATE= STAGES=");
-        assertThat(r.out()).contains("끝나기를 기다린다").contains("앞 회차가 끝났다")
-                .contains("재시작 합계 3").contains("주문 아웃박스 STARTED=4").contains("대기열 끝");
+        assertThat(r.out()).contains("終わるのを待つ").contains("前の回が終わった")
+                .contains("再起動の合計 3").contains("注文アウトボックス STARTED=4").contains("キュー終了");
         assertThat(tmp.resolve("queue/queue.pid")).as("끝나면 pid 파일을 지운다").doesNotExist();
         assertThat(Files.readString(tmp.resolve("queue/state"))).isEqualTo("done\n");
     }
@@ -127,7 +127,7 @@ class LoadQueueScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run r = run(Map.of("FAKE_ORDER_EXIT", "99", "CLEANUP", "0"), "run");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("종료 코드 99 (임계값 넘음").contains("측정용 설정은 그대로");
+        assertThat(r.out()).contains("終了コード 99 (閾値超え").contains("測定用設定はそのまま");
         assertThat(calls()).anyMatch(c -> c.startsWith("load browse RATE=500"))
                 .contains("load report RATE= STAGES=")
                 .noneMatch(c -> c.contains("default"));
@@ -143,9 +143,9 @@ class LoadQueueScriptTest {
                 "load order RATE=5 STAGES=5m:2,5m:5,55m:5,5m:0",
                 "load browse RATE=500 STAGES=5m:100,10m:100,2m:200,10m:200,2m:300,10m:300,2m:400,10m:400,2m:500,10m:500,2m:0",
                 "load report RATE= STAGES=");
-        assertThat(r.out()).contains("kubectl 없음 — 유입 제한은 호스트에서 올린 그대로")
-                .contains("호스트에서 되돌린다: ./ops/53-load-k6.sh reviews default && ./ops/53-load-k6.sh limits default")
-                .doesNotContain("재시작 합계");
+        assertThat(r.out()).contains("kubectl なし — 流入制限はホストで上げたまま")
+                .contains("ホストで戻す: ./ops/53-load-k6.sh reviews default && ./ops/53-load-k6.sh limits default")
+                .doesNotContain("再起動の合計");
     }
 
     @Test
@@ -156,12 +156,12 @@ class LoadQueueScriptTest {
         Files.writeString(tmp.resolve("queue/queue.pid"), ProcessHandle.current().pid() + "\n");
         Run second = run(Map.of(), "run");
         assertThat(second.code()).isNotZero();
-        assertThat(second.out()).contains("이미 돌고 있다");
+        assertThat(second.out()).contains("すでに回っている");
         assertThat(tmp.resolve("calls")).doesNotExist();
 
         Run plan = run(Map.of("COOLDOWN", "600"), "plan");
         assertThat(plan.code()).as(plan.out()).isZero();
-        assertThat(plan.out()).contains("1. order-sustained").contains("2. capacity-steps").contains("합계 약 155분");
+        assertThat(plan.out()).contains("1. order-sustained").contains("2. capacity-steps").contains("合計 約 155分");
         assertThat(tmp.resolve("calls")).doesNotExist();
     }
 }

@@ -78,8 +78,8 @@ export function ok(res, name, expected = 200) {
 export function homeOrFail(res) {
   const type = String(res.headers['Content-Type'] || '');
   if (res.status !== 200 || !type.includes('application/json')) {
-    fail(`홈 응답이 ${res.status} ${type || '(형식 없음)'} — JSON 이 아니면 API 가 게이트웨이로 가지 않는다(`
-      + '게이트웨이 인그레스가 배포됐는지). 429 면 유입 제한 — 잠시 뒤 다시');
+    fail(`ホームの応答が ${res.status} ${type || '(形式なし)'} — JSON でなければ API がゲートウェイへ行っていない(`
+      + 'ゲートウェイのイングレスがデプロイされたか)。429 なら流入制限 — しばらくして再度');
   }
   return res.json();
 }
@@ -102,8 +102,8 @@ export function limitsRaisedOrFail() {
   }
   const limited = http.batch(reqs).filter((r) => r.status === 429).length;
   if (limited > 0) {
-    fail(`게이트웨이 유입 제한이 기본값으로 보인다 — 비로그인 요청 60개 중 ${limited}개가 429. `
-      + '호스트에서 ./ops/53-load-k6.sh limits load 후 limits status 로 확인하고 다시(docs/83 §3). 제한 자체를 재려면 ALLOW_RATE_LIMIT=1');
+    fail(`ゲートウェイの流入制限が既定値に見える — 非ログインのリクエスト 60 件中 ${limited}件が 429。 `
+      + 'ホストで ./ops/53-load-k6.sh limits load の後 limits status で確認して再度(docs/83 §3)。制限そのものを測るなら ALLOW_RATE_LIMIT=1');
   }
 }
 
@@ -197,7 +197,7 @@ export function loginSessions(password, users, offset) {
       s = login(demoEmail(offset + i), password, plan.ip);
     }
     if (s.error) {
-      fail(`로그인 실패 ${demoEmail(offset + i)}: ${s.error} — 계정이 있는지(ops/48 status) · 비밀번호 파일`);
+      fail(`ログイン失敗 ${demoEmail(offset + i)}: ${s.error} — アカウントがあるか(ops/48 status) · パスワードファイル`);
     }
     sessions.push(s);
   }
@@ -232,7 +232,7 @@ export function stages(defaults) {
   return raw.split(',').map((s) => {
     const [duration, target] = s.trim().split(':');
     if (!duration || target === undefined || Number.isNaN(Number(target))) {
-      fail(`STAGES 형식: 길이:목표,… (예 1m:50,3m:50,1m:0) — ${s}`);
+      fail(`STAGES の形式: 長さ:目標,… (例 1m:50,3m:50,1m:0) — ${s}`);
     }
     return { duration, target: Number(target) };
   });
@@ -241,7 +241,7 @@ export function stages(defaults) {
 export function rate(def) {
   const r = Number(__ENV.RATE || def);
   if (!(r > 0)) {
-    fail(`RATE 는 양수 — ${__ENV.RATE}`);
+    fail(`RATE は正の数 — ${__ENV.RATE}`);
   }
   return r;
 }

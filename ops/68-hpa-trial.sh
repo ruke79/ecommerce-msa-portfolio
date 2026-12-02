@@ -46,14 +46,14 @@ kc() { kubectl -n "$NS" "$@"; }
 lock() {
     command -v flock >/dev/null 2>&1 || return 0
     exec 9>"${LOCK_FILE:-/tmp/ecommerce-hpa-trial.lock}"
-    flock -n 9 || die "다른 ops/68 이 돌고 있다"
+    flock -n 9 || die "別の ops/68 が動いている"
 }
 
 confirm() {
     [ "${YES:-0}" = 1 ] && return 0
     local a
-    read -r -p "  $1 — 계속할까요? [y/N] " a
-    [ "$a" = y ] || [ "$a" = Y ] || die "멈췄다"
+    read -r -p "  $1 — 続けますか? [y/N] " a
+    [ "$a" = y ] || [ "$a" = Y ] || die "止めた"
 }
 
 # CPU 量 → ミリコア。250m → 250 · 1 → 1000 · 0.5 → 500 · 空の値 → 0
@@ -118,38 +118,38 @@ marker_exists() { kc get configmap "$MARKER_CM" >/dev/null 2>&1; }
 # ---------------------------------------------------------------- check
 
 check() {
-    command -v kubectl >/dev/null || die "kubectl 이 필요하다"
-    [ -f "$MANIFEST" ] || die "매니페스트가 없다: $MANIFEST"
-    say "앱 노드(라벨 $ROLE_LABEL=$APP_ROLE)"
+    command -v kubectl >/dev/null || die "kubectl が必要だ"
+    [ -f "$MANIFEST" ] || die "マニフェストがない: $MANIFEST"
+    say "アプリノード(ラベル $ROLE_LABEL=$APP_ROLE)"
     local nodes n bad=0
     nodes="$(app_nodes)"
-    [ -n "$nodes" ] || die "앱 노드가 없다 — 먼저 붙인다: ops/45 join-file --role app → 노드에서 설치 → ops/45 prepare <노드> --role app (docs/107 §2)"
+    [ -n "$nodes" ] || die "アプリノードがない — 先に参加させる: ops/45 join-file --role app → ノードでインストール → ops/45 prepare <ノード> --role app (docs/107 §2)"
     for n in $nodes; do
         if ! node_ready "$n"; then
-            warn "$n 이 Ready 가 아니다 — OCI 콘솔에서 Start 했는지, k3s-agent 가 떴는지(노드에서 systemctl status k3s-agent)"
+            warn "$n が Ready ではない — OCI コンソールで Start したか、k3s-agent が起動したか(ノードで systemctl status k3s-agent)"
             bad=1; continue
         fi
         if [ -n "$(node_taints "$n")" ]; then
-            warn "$n 에 테인트가 있다 — 앱 파드가 올라가지 못한다: $(node_taints "$n" | tr '\n' ' ')"
+            warn "$n にテイントがある — アプリ Pod が載れない: $(node_taints "$n" | tr '\n' ' ')"
             bad=1; continue
         fi
         if node_cordoned "$n"; then
-            skip "$n Ready · cordon 됨(up 이 푼다)"
+            skip "$n Ready · cordon 済み(up が解除する)"
         else
-            ok "$n Ready · 테인트 없음"
+            ok "$n Ready · テイントなし"
         fi
         # HPA は metrics-server がそのノードの kubelet(10250)から読む — 届かなければそのノードの Pod は <unknown>(自宅ノードがそうだった)
         if kubectl top node "$n" --no-headers 2>/dev/null | grep -qv '<unknown>'; then
-            ok "$n 지표 있음(kubectl top)"
+            ok "$n 指標あり(kubectl top)"
         else
-            warn "$n 의 지표가 없다 — 서버에서 그 노드의 10250/tcp 가 닿는지(보안 목록) · 붙은 지 1분 안이면 잠시 뒤 다시"
+            warn "$n の指標がない — サーバーからそのノードの 10250/tcp に届くか(セキュリティリスト) · 参加して 1 分以内なら少し後で再度"
             bad=1
         fi
     done
-    [ "$bad" = 0 ] || die "앱 노드 점검 실패 — 위 ⚠️ 를 고친 뒤 다시"
+    [ "$bad" = 0 ] || die "アプリノード点検失敗 — 上の ⚠️ を直してから再度"
 
     # CPU の空き推定 — 最小数まで増やすのに追加で要る requests vs テイントのないノードの残り requests
-    say "CPU 자리(requests 기준 — 스케줄러가 보는 값)"
+    say "CPU の空き(requests 基準 — スケジューラが見る値)"
     local need=0 name min max cur per free=0 alloc used
     while read -r name min max; do
         [ -n "$name" ] || continue
@@ -168,14 +168,14 @@ EOF
         node_ready "$n" || continue
         alloc=$(cpu_m "$(kubectl get node "$n" -o jsonpath='{.status.allocatable.cpu}')")
         used=$(node_requested_m "$n")
-        printf '    %-34s 할당 가능 %5sm · 요청 %5sm · 남음 %5sm\n' "$n" "$alloc" "$used" "$(( alloc - used ))"
+        printf '    %-34s 割り当て可能 %5sm · 要求 %5sm · 残り %5sm\n' "$n" "$alloc" "$used" "$(( alloc - used ))"
         free=$(( free + alloc - used ))
     done
-    printf '    최소 개수까지 더 필요: %sm · 남은 합: %sm\n' "$need" "$free"
+    printf '    最小数までさらに必要: %sm · 残りの合計: %sm\n' "$need" "$free"
     if [ "$need" -gt "$free" ]; then
-        warn "자리가 모자란다 — 일부 파드는 Pending 이 된다(최대 개수까지는 더 모자란다). 앱 노드를 키우거나 k8s/70 의 대상을 줄인다"
+        warn "空きが足りない — 一部の Pod は Pending になる(最大数まではさらに足りない)。アプリノードを大きくするか k8s/70 の対象を減らす"
     else
-        ok "최소 개수는 들어간다(최대 개수까지 늘면 일부 Pending 일 수 있다 — 그것도 관찰 대상)"
+        ok "最小数は入る(最大数まで増えると一部 Pending になりうる — それも観察対象)"
     fi
 }
 
@@ -188,14 +188,14 @@ up() {
         if node_cordoned "$n"; then kubectl uncordon "$n" >/dev/null && ok "$n uncordon"; fi
     done
     check
-    confirm "전 서비스 HPA(k8s/70)를 켠다 — 최소 2 로 늘어나 새 파드는 앱 노드로 간다"
+    confirm "全サービスの HPA(k8s/70)を有効にする — 最小 2 に増えて新しい Pod はアプリノードへ行く"
     kc create configmap "$MARKER_CM" --from-literal=started="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-    ok "표시 ConfigMap $MARKER_CM — 이제 ops/28 은 HPA 를 맞추고 replicas 를 고정한다"
+    ok "目印 ConfigMap $MARKER_CM — これで ops/28 は HPA を合わせて replicas を固定する"
     kubectl apply -f "$MANIFEST" >/dev/null
-    ok "HPA · PDB 적용($(manifest_hpas | wc -l | tr -d ' ')개 대상)"
+    ok "HPA · PDB 適用($(manifest_hpas | wc -l | tr -d ' ')個の対象)"
 
-    say "최소 개수까지 뜨기를 기다린다(최대 ${UP_TIMEOUT}초)"
+    say "最小数まで起動するのを待つ(最大 ${UP_TIMEOUT}秒)"
     local deadline=$(( $(date +%s) + UP_TIMEOUT )) waiting name min max ready
     while :; do
         waiting=""
@@ -208,32 +208,32 @@ $(manifest_hpas)
 EOF
         [ -n "$waiting" ] || break
         if [ "$(date +%s)" -ge "$deadline" ]; then
-            warn "시간 안에 다 뜨지 않았다:$waiting"
+            warn "時間内にすべて起動しなかった:$waiting"
             kc get pods --field-selector=status.phase=Pending -o wide 2>/dev/null || true
-            warn "Pending 이면 자리가 모자란 것(check 의 CPU 표) — 되돌리기는 ./ops/68-hpa-trial.sh down"
+            warn "Pending なら空きが足りない(check の CPU 表) — 戻すには ./ops/68-hpa-trial.sh down"
             break
         fi
         sleep 10
     done
-    [ -n "$waiting" ] || ok "모두 최소 개수 이상 Ready"
+    [ -n "$waiting" ] || ok "すべて最小数以上 Ready"
     status
     echo
-    echo "  다음: 측정(docs/107 §4) → 끝나면 ./ops/68-hpa-trial.sh down → OCI 콘솔에서 앱 노드 Stop"
+    echo "  次: 測定(docs/107 §4) → 終わったら ./ops/68-hpa-trial.sh down → OCI コンソールでアプリノードを Stop"
 }
 
 # ---------------------------------------------------------------- status
 
 status() {
-    say "표시"
+    say "目印"
     if marker_exists; then
-        ok "HPA 실험 중 — 시작 $(kc get configmap "$MARKER_CM" -o jsonpath='{.data.started}' 2>/dev/null)"
+        ok "HPA 実験中 — 開始 $(kc get configmap "$MARKER_CM" -o jsonpath='{.data.started}' 2>/dev/null)"
     else
-        skip "실험 표시 없음"
+        skip "実験の目印なし"
     fi
     say "HPA"
     kc get hpa 2>/dev/null || true
-    say "노드마다 앱 파드 수(네임스페이스 $NS)"
-    kc get pods -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' 2>/dev/null | sed 's/^$/(배정 안 됨)/' | sort | uniq -c || true
+    say "ノードごとのアプリ Pod 数(名前空間 $NS)"
+    kc get pods -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' 2>/dev/null | sed 's/^$/(未割り当て)/' | sort | uniq -c || true
 }
 
 # ---------------------------------------------------------------- down
@@ -258,15 +258,15 @@ app_node_deployments() {
 down() {
     lock
     if ! marker_exists; then
-        [ "${FORCE:-0}" = 1 ] || die "실험 표시(ConfigMap $MARKER_CM)가 없다 — ops/68 up 으로 켠 실험이 아니다. prod 오버레이처럼 HPA 가 본래 있는 클러스터면 하지 않는다(그래도 하려면 FORCE=1)"
-        warn "표시 없이 FORCE=1 — 계속"
+        [ "${FORCE:-0}" = 1 ] || die "実験の目印(ConfigMap $MARKER_CM)がない — ops/68 up で始めた実験ではない。prod オーバーレイのように HPA が元からあるクラスターならやらない(それでもやるなら FORCE=1)"
+        warn "目印なしで FORCE=1 — 続行"
     fi
     local nodes n desired name min max cur want
     nodes="$(app_nodes)"
     # 戻す replicas — オーバーレイが決めた値(local はほとんど 1 · frontend 2)。読めなければ止まる(当て推量で減らさない)。
     desired="$(kubectl kustomize "$OVERLAY" 2>/dev/null | overlay_replicas)" || true
-    [ -n "$desired" ] || die "오버레이를 렌더하지 못했다: $OVERLAY (OVERLAY= 로 지정 — 운영은 k8s-overlays/local)"
-    confirm "HPA 를 끄고 앱 노드($(echo $nodes))를 비운다 — 그 뒤 OCI 콘솔에서 Stop"
+    [ -n "$desired" ] || die "オーバーレイをレンダリングできなかった: $OVERLAY (OVERLAY= で指定 — 本番は k8s-overlays/local)"
+    confirm "HPA を止めてアプリノード($(echo $nodes))を空ける — その後 OCI コンソールで Stop"
 
     # ① 新しい Pod がアプリノードへ行かないように — 以後の再配置は Ampere へ行く
     for n in $nodes; do kubectl cordon "$n" >/dev/null && ok "$n cordon"; done
@@ -277,7 +277,7 @@ down() {
     done <<EOF
 $(manifest_hpas)
 EOF
-    ok "HPA 삭제"
+    ok "HPA 削除"
     # ③ アプリノードの Pod を先に消すよう印を付け → オーバーレイの数へ減らす — 増えた Pod はたいていアプリノードにある
     for n in $nodes; do
         kc get pods --field-selector "spec.nodeName=$n" -o name 2>/dev/null | while read -r p; do
@@ -287,7 +287,7 @@ EOF
     while read -r name min max; do
         [ -n "$name" ] || continue
         want=$(printf '%s\n' "$desired" | awk -v n="$name" '$1 == n { print $2; exit }')
-        [ -n "$want" ] || { warn "$name 이 오버레이에 없다 — 그대로 둔다"; continue; }
+        [ -n "$want" ] || { warn "$name がオーバーレイにない — そのままにする"; continue; }
         cur=$(kc get deploy "$name" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "")
         if [[ "$cur" =~ ^[0-9]+$ ]] && [ "$cur" -gt "$want" ]; then
             kc scale deploy "$name" --replicas="$want" >/dev/null && ok "$name $cur → $want"
@@ -301,31 +301,31 @@ EOF
         [ -n "$d" ] || continue
         strategy=$(kubectl -n "$ns" get deploy "$d" -o jsonpath='{.spec.strategy.type}' 2>/dev/null || echo "")
         if [ "$strategy" = "Recreate" ]; then
-            warn "$ns/$d 는 Recreate 라 재시작이 곧 끊김이다 — drain 에 맡긴다(앱 노드에 있으면 안 되는 것: 확인)"
+            warn "$ns/$d は Recreate なので再起動がそのまま断絶だ — drain に任せる(アプリノードにあってはいけないもの: 確認)"
             continue
         fi
         kubectl -n "$ns" rollout restart "deploy/$d" >/dev/null \
             && kubectl -n "$ns" rollout status "deploy/$d" --timeout="$DRAIN_TIMEOUT" >/dev/null \
-            && ok "$ns/$d 다른 노드로" || warn "$ns/$d 재시작이 끝나지 않았다 — 자리(Pending)를 본다"
+            && ok "$ns/$d 別のノードへ" || warn "$ns/$d 再起動が終わらなかった — 空き(Pending)を見る"
     done <<EOF
 $(app_node_deployments $nodes)
 EOF
     # ⑤ 残り(DaemonSet 以外)を空ける
     for n in $nodes; do
         kubectl drain "$n" --ignore-daemonsets --delete-emptydir-data --timeout="$DRAIN_TIMEOUT" >/dev/null \
-            && ok "$n drain" || die "$n drain 이 끝나지 않았다 — kubectl get pods -A -o wide --field-selector spec.nodeName=$n (PDB 가 막으면 Pending 파드의 자리를 본다)"
+            && ok "$n drain" || die "$n drain が終わらなかった — kubectl get pods -A -o wide --field-selector spec.nodeName=$n (PDB が止めているなら Pending Pod の空きを見る)"
     done
     # ⑥ PDB · 印 — 実験前の状態(本番 local には HPA · PDB がない)
     kubectl delete -f "$MANIFEST" --ignore-not-found >/dev/null
     kc delete configmap "$MARKER_CM" --ignore-not-found >/dev/null
-    ok "PDB · 표시 삭제"
+    ok "PDB · 目印削除"
     local pending
     pending=$(kc get pods --field-selector=status.phase=Pending -o name 2>/dev/null | wc -l | tr -d ' ')
     [ "${pending:-0}" = 0 ] && ok "Pending 0" || warn "Pending $pending — kubectl -n $NS get pods --field-selector=status.phase=Pending"
     status
     echo
-    echo "  다음: OCI 콘솔에서 앱 노드($(echo $nodes)) Stop — 정지 중에는 OCPU · 메모리를 청구하지 않는다(부트 볼륨은 청구)."
-    echo "        다시 할 때: Start → ./ops/68-hpa-trial.sh up (cordon 을 푼다)"
+    echo "  次: OCI コンソールでアプリノード($(echo $nodes))を Stop — 停止中は OCPU · メモリを課金しない(ブートボリュームは課金)。"
+    echo "        再度やるとき: Start → ./ops/68-hpa-trial.sh up (cordon を解除する)"
 }
 
 case "${1:-}" in

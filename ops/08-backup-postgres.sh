@@ -24,7 +24,7 @@
 set -euo pipefail
 
 ACTION="${ACTION:-backup}"           # backup | setup | check
-PGHOST="${PGHOST:?PGHOST 를 지정하세요}"
+PGHOST="${PGHOST:?PGHOST を指定してください}"
 PGPORT="${PGPORT:-5432}"
 PGUSER="${PGUSER:-postgres}"
 BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/postgresql}"
@@ -43,8 +43,8 @@ warn() { printf 'WARN: %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 run()  { if [ "$DRY_RUN" = "1" ]; then printf '[DRY_RUN] %s\n' "$*"; else eval "$@"; fi; }
 
-command -v pg_basebackup >/dev/null || die "pg_basebackup 이 필요합니다 (postgresql-client)"
-command -v psql          >/dev/null || die "psql 이 필요합니다"
+command -v pg_basebackup >/dev/null || die "pg_basebackup が必要です (postgresql-client)"
+command -v psql          >/dev/null || die "psql が必要です"
 
 q() { psql -tAqX -v ON_ERROR_STOP=1 -c "$1"; }
 
@@ -52,7 +52,7 @@ q() { psql -tAqX -v ON_ERROR_STOP=1 -c "$1"; }
 
 check_pitr_ready() {
     local ok=0
-    log "PITR 준비 상태 점검 ($PGHOST:$PGPORT)"
+    log "PITR 準備状態の点検 ($PGHOST:$PGPORT)"
 
     local wal_level archive_mode archive_command timeout
     wal_level="$(q 'SHOW wal_level')"
@@ -67,10 +67,10 @@ check_pitr_ready() {
 
     # wal_level=minimal だと WAL に復旧に必要な情報がまったく入らない。
     # この状態でいくら base backup を取ってもポイントインタイムリカバリは不可能だ。
-    [ "$wal_level" = "minimal" ] && { warn "wal_level=minimal 이면 PITR 이 불가능합니다"; ok=1; }
-    [ "$archive_mode" = "off" ]  && { warn "archive_mode=off — WAL 이 보관되지 않습니다"; ok=1; }
+    [ "$wal_level" = "minimal" ] && { warn "wal_level=minimal だと PITR は不可能です"; ok=1; }
+    [ "$archive_mode" = "off" ]  && { warn "archive_mode=off — WAL が保管されません"; ok=1; }
     { [ -z "$archive_command" ] || [ "$archive_command" = "(disabled)" ]; } && {
-        warn "archive_command 가 비어 있습니다"; ok=1; }
+        warn "archive_command が空です"; ok=1; }
 
     # アーカイブが有効なら**実際に成功しているか**を見る。
     # archive_command が静かに失敗すると pg_wal が溜まり、最後にはディスクがあふれる。
@@ -79,32 +79,32 @@ check_pitr_ready() {
         stats="$(q "SELECT archived_count || '|' || failed_count || '|' || coalesce(last_failed_time::text,'-') FROM pg_stat_archiver")"
         local archived="${stats%%|*}" rest="${stats#*|}"
         local failed="${rest%%|*}" last_failed="${rest#*|}"
-        printf '    아카이브 성공 %s건 / 실패 %s건 (마지막 실패: %s)\n' "$archived" "$failed" "$last_failed"
-        [ "$failed" != "0" ] && { warn "아카이브 실패가 기록돼 있습니다 — pg_wal 이 무한히 쌓입니다"; ok=1; }
+        printf '    アーカイブ成功 %s 件 / 失敗 %s 件 (最後の失敗: %s)\n' "$archived" "$failed" "$last_failed"
+        [ "$failed" != "0" ] && { warn "アーカイブ失敗が記録されています — pg_wal が際限なく溜まります"; ok=1; }
     fi
 
     if [ "$ok" != "0" ]; then
         cat <<SETUP
 
->>> 필요한 설정 (postgresql.conf):
+>>> 必要な設定 (postgresql.conf):
     wal_level = replica
     archive_mode = on
     archive_command = 'test ! -f $WAL_ARCHIVE/%f && cp %p $WAL_ARCHIVE/%f'
     archive_timeout = ${ARCHIVE_TIMEOUT}s
-    # archive_command 는 **실패 시 0 이 아닌 코드**를 반환해야 한다. 성공했다고 거짓말하면
-    # PostgreSQL 이 그 WAL 을 지워 버려 복구 불가 구간이 생긴다.
+    # archive_command は**失敗時に 0 以外のコード**を返さなければならない。成功したと嘘をつくと
+    # PostgreSQL がその WAL を消してしまい、復旧不能な区間ができる。
 
-    ACTION=setup 로 위 설정을 적용할 수 있습니다(ALTER SYSTEM + reload).
-    단 wal_level 변경은 **재기동**이 필요합니다.
+    ACTION=setup で上の設定を適用できます(ALTER SYSTEM + reload)。
+    ただし wal_level の変更には**再起動**が必要です。
 SETUP
     else
-        log "PITR 준비 완료"
+        log "PITR 準備完了"
     fi
     return $ok
 }
 
 setup_archiving() {
-    log "WAL 아카이빙 설정 적용"
+    log "WAL アーカイブ設定の適用"
     run "mkdir -p '$WAL_ARCHIVE'"
     # ALTER SYSTEM は postgresql.auto.conf に記録されるので再起動後も残る。
     run "psql -v ON_ERROR_STOP=1 -c \"ALTER SYSTEM SET wal_level = 'replica'\""
@@ -112,8 +112,8 @@ setup_archiving() {
     run "psql -v ON_ERROR_STOP=1 -c \"ALTER SYSTEM SET archive_command = 'test ! -f $WAL_ARCHIVE/%f && cp %p $WAL_ARCHIVE/%f'\""
     run "psql -v ON_ERROR_STOP=1 -c \"ALTER SYSTEM SET archive_timeout = '${ARCHIVE_TIMEOUT}s'\""
     run "psql -v ON_ERROR_STOP=1 -c 'SELECT pg_reload_conf()'"
-    warn "wal_level / archive_mode 변경은 **서버 재기동** 후에야 적용됩니다."
-    warn "재기동 후 ACTION=check 로 다시 확인하세요."
+    warn "wal_level / archive_mode の変更は**サーバー再起動**の後にようやく反映されます。"
+    warn "再起動後に ACTION=check で再確認してください。"
 }
 
 # ---------------------------------------------------------------- バックアップ
@@ -128,13 +128,13 @@ write_metric() {
     mkdir -p "$METRICS_DIR"
     local tmp="$METRICS_DIR/.pg_backup.prom.$$"
     {
-        echo "# HELP ecommerce_pg_backup_last_success_timestamp 마지막 base backup 성공 시각(유닉스 초)"
+        echo "# HELP ecommerce_pg_backup_last_success_timestamp 最後の base backup 成功時刻(UNIX 秒)"
         echo "# TYPE ecommerce_pg_backup_last_success_timestamp gauge"
         echo "ecommerce_pg_backup_last_success_timestamp $1"
-        echo "# HELP ecommerce_pg_backup_size_bytes 마지막 base backup 크기"
+        echo "# HELP ecommerce_pg_backup_size_bytes 最後の base backup サイズ"
         echo "# TYPE ecommerce_pg_backup_size_bytes gauge"
         echo "ecommerce_pg_backup_size_bytes $2"
-        echo "# HELP ecommerce_pg_backup_duration_seconds 마지막 base backup 소요 시간"
+        echo "# HELP ecommerce_pg_backup_duration_seconds 最後の base backup 所要時間"
         echo "# TYPE ecommerce_pg_backup_duration_seconds gauge"
         echo "ecommerce_pg_backup_duration_seconds $3"
     } > "$tmp"
@@ -159,22 +159,22 @@ take_base_backup() {
          --create-slot --slot='backup_$stamp' --verbose"
     elapsed=$(( $(date +%s) - started ))
 
-    if [ "$DRY_RUN" = "1" ]; then log "[DRY_RUN] 검증/정리 생략"; return; fi
+    if [ "$DRY_RUN" = "1" ]; then log "[DRY_RUN] 検証/整理を省略"; return; fi
 
     # スロットはバックアップが終わったら消す。残しておくとそのスロットが要求する WAL が永遠に保存され、
     # pg_wal のディスクが満杯になる — レプリケーションスロットの放置は PostgreSQL 障害の常連だ。
     psql -v ON_ERROR_STOP=1 -c "SELECT pg_drop_replication_slot('backup_$stamp')" >/dev/null 2>&1 || \
-        warn "복제 슬롯 backup_$stamp 을 지우지 못했습니다 — 수동으로 확인하세요"
+        warn "レプリケーションスロット backup_$stamp を削除できませんでした — 手動で確認してください"
 
     size="$(du -sb "$target" | cut -f1)"
-    log "완료: $(numfmt --to=iec "$size" 2>/dev/null || echo "$size bytes"), ${elapsed}초"
+    log "完了: $(numfmt --to=iec "$size" 2>/dev/null || echo "$size bytes"), ${elapsed} 秒"
 
     # tar 形式は pg_verifybackup が対応していないので gzip の完全性だけを確認する。
-    log "백업 무결성 확인"
+    log "バックアップの整合性確認"
     local f
     for f in "$target"/*.tar.gz; do
         [ -f "$f" ] || continue
-        gzip -t "$f" || die "$f 손상 — 이 백업은 복구에 쓸 수 없습니다"
+        gzip -t "$f" || die "$f 破損 — このバックアップは復旧に使えません"
         printf '    OK %s\n' "$(basename "$f")"
     done
 
@@ -183,8 +183,8 @@ take_base_backup() {
 }
 
 prune_old() {
-    [ "$DRY_RUN" = "1" ] && { log "[DRY_RUN] ${RETENTION_DAYS}일 지난 백업 정리 생략"; return; }
-    log "보존 기간(${RETENTION_DAYS}일) 지난 백업 정리"
+    [ "$DRY_RUN" = "1" ] && { log "[DRY_RUN] ${RETENTION_DAYS} 日を過ぎたバックアップの整理を省略"; return; }
+    log "保持期間(${RETENTION_DAYS} 日)を過ぎたバックアップの整理"
 
     # ⚠️ base backup より古い WAL だけを消さなければならない。順序を逆にすると
     # 残っているバックアップが必要とする WAL を消し、**復旧不能なバックアップ**になる。
@@ -193,9 +193,9 @@ prune_old() {
                    -mtime "-$RETENTION_DAYS" -printf '%f\n' 2>/dev/null | sort | head -1)"
 
     if [ -z "$oldest_kept" ]; then
-        warn "보존 기간 내 백업이 없습니다 — WAL 정리를 건너뜁니다(안전 우선)"
+        warn "保持期間内のバックアップがありません — WAL の整理をスキップします(安全優先)"
     else
-        log "  가장 오래된 보존 백업: $oldest_kept — 그보다 오래된 WAL 만 삭제"
+        log "  最も古い保持バックアップ: $oldest_kept — それより古い WAL だけ削除"
         find "$WAL_ARCHIVE" -type f ! -newer "$BACKUP_ROOT/base/$oldest_kept" -delete 2>/dev/null || true
     fi
 
@@ -204,8 +204,8 @@ prune_old() {
 
     local kept
     kept="$(find "$BACKUP_ROOT/base" -maxdepth 1 -mindepth 1 -type d | wc -l)"
-    log "  남은 base backup: ${kept}개"
-    [ "$kept" -eq 0 ] && die "백업이 하나도 남지 않았습니다 — 보존 설정을 확인하세요"
+    log "  残りの base backup: ${kept} 個"
+    [ "$kept" -eq 0 ] && die "バックアップが一つも残っていません — 保持設定を確認してください"
     return 0
 }
 
@@ -213,15 +213,15 @@ case "$ACTION" in
     check)  check_pitr_ready ;;
     setup)  setup_archiving ;;
     backup)
-        check_pitr_ready || warn "PITR 준비가 덜 됐습니다 — base backup 은 뜨지만 시점 복구는 불가능합니다"
+        check_pitr_ready || warn "PITR の準備が不十分です — base backup は取れますが、ポイントインタイム復旧は不可能です"
         run "mkdir -p '$BACKUP_ROOT/base' '$WAL_ARCHIVE'"
         take_base_backup
         prune_old
         cat <<NEXT
 
->>> 백업이 실제로 **복구 가능한지**는 복원해 봐야만 안다.
-    ./ops/09-restore-drill.sh    # 컨테이너에서 PITR 전 과정을 재현하고 RTO 를 측정한다
+>>> バックアップが実際に**復旧可能か**は、復元してみないとわからない。
+    ./ops/09-restore-drill.sh    # コンテナで PITR の全過程を再現し RTO を測定する
 NEXT
         ;;
-    *) die "알 수 없는 ACTION=$ACTION (backup|setup|check)" ;;
+    *) die "不明な ACTION=$ACTION (backup|setup|check)" ;;
 esac

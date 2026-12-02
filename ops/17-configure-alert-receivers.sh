@@ -47,18 +47,18 @@ bad()  { echo "  ❌ $*"; fail=$((fail+1)); }
 note() { echo "     $*"; }
 
 echo "════════════════════════════════════════════════════════════"
-echo " 경보 수신 채널 — 모드: $MODE"
+echo " 警報受信チャンネル — モード: $MODE"
 echo "════════════════════════════════════════════════════════════"
 echo
 
 # ── ① Webhook URL をファイルに ─────────────────────────────────────────────────
 if [[ "$MODE" == "configure" ]]; then
     if [[ -z "${WEBHOOK_CRITICAL:-}" && -t 0 ]]; then
-        read -rsp "  critical 채널의 Discord 웹후크 URL: " WEBHOOK_CRITICAL; echo
-        read -rsp "  warning 채널의 Discord 웹후크 URL (같으면 Enter): " WEBHOOK_WARNING; echo
+        read -rsp "  critical チャンネルの Discord ウェブフック URL: " WEBHOOK_CRITICAL; echo
+        read -rsp "  warning チャンネルの Discord ウェブフック URL (同じなら Enter): " WEBHOOK_WARNING; echo
     fi
     if [[ -z "${WEBHOOK_CRITICAL:-}" ]]; then
-        echo "ERROR: WEBHOOK_CRITICAL 이 필요합니다 — 터미널에서 실행하면 묻습니다." >&2
+        echo "ERROR: WEBHOOK_CRITICAL が必要です — ターミナルで実行すると尋ねます。" >&2
         exit 2
     fi
     WEBHOOK_WARNING="${WEBHOOK_WARNING:-$WEBHOOK_CRITICAL}"
@@ -67,9 +67,9 @@ if [[ "$MODE" == "configure" ]]; then
     # 🐛 2026-10-20 より前は Slack のアドレスを例に挙げていたが、受信設定が webhook_configs(Alertmanager JSON)だったので Slack · Discord が形式で拒否した。
     for url in "$WEBHOOK_CRITICAL" "$WEBHOOK_WARNING"; do
         if [[ ! "$url" =~ ^https://(discord|discordapp)\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$ ]]; then
-            echo "ERROR: Discord 웹후크 URL 형식이 아닙니다(길이 ${#url}, 앞부분 '${url:0:30}')" >&2
+            echo "ERROR: Discord ウェブフック URL の形式ではありません(長さ ${#url}、先頭部分 '${url:0:30}')" >&2
             # 例のアドレスを文字どおりには書かない — 秘密スキャン(ops/20)がウェブフックのアドレスとして検出する
-            echo "       Discord 의 '웹후크 URL 복사' 그대로(api/webhooks/<숫자>/<토큰>) — 뒤에 /slack · ?wait= 를 붙이지 않습니다." >&2
+            echo "       Discord の「ウェブフックURLをコピー」そのまま(api/webhooks/<数字>/<トークン>) — 後ろに /slack · ?wait= を付けません。" >&2
             exit 2
         fi
     done
@@ -77,7 +77,7 @@ if [[ "$MODE" == "configure" ]]; then
     mkdir -p "$SECRET_DIR"
     if [[ ! -w "$SECRET_DIR" ]]; then
         # Docker が存在しないディレクトリを root 所有で作ってしまった場合(本番 2026-09-24)
-        echo "ERROR: $SECRET_DIR 에 쓸 수 없습니다(소유자 $(stat -c %U "$SECRET_DIR")) — sudo 로 다시 실행하세요." >&2
+        echo "ERROR: $SECRET_DIR に書き込めません(所有者 $(stat -c %U "$SECRET_DIR")) — sudo で再実行してください。" >&2
         exit 2
     fi
     printf '%s' "$WEBHOOK_CRITICAL" > "$SECRET_DIR/webhook-url-critical"
@@ -92,84 +92,84 @@ if [[ "$MODE" == "configure" ]]; then
     chmod 640 "$SECRET_DIR"/webhook-url-*
     if [[ "$(id -u)" == "0" ]]; then
         chown "$ALERTMANAGER_UID:$ALERTMANAGER_UID" "$SECRET_DIR"/webhook-url-* 2>/dev/null || true
-        ok "웹후크 URL 을 $SECRET_DIR/ 에 기록 (640, uid $ALERTMANAGER_UID — critical 길이 ${#WEBHOOK_CRITICAL})"
+        ok "ウェブフック URL を $SECRET_DIR/ に記録 (640, uid $ALERTMANAGER_UID — critical の長さ ${#WEBHOOK_CRITICAL})"
     else
-        bad "root 가 아니라 소유자를 uid $ALERTMANAGER_UID 로 바꾸지 못했다 — Alertmanager 가 읽지 못한다(permission denied)"
-        note "sudo chown $ALERTMANAGER_UID:$ALERTMANAGER_UID $SECRET_DIR/webhook-url-*  또는 sudo 로 다시 실행"
+        bad "root ではないので所有者を uid $ALERTMANAGER_UID に変更できなかった — Alertmanager が読めない(permission denied)"
+        note "sudo chown $ALERTMANAGER_UID:$ALERTMANAGER_UID $SECRET_DIR/webhook-url-*  または sudo で再実行"
     fi
 
     # gitignore の安全装置。値がコミットされるとチャネルが公開されるのと同じだ。
     if git -C "$ROOT" check-ignore -q "$SECRET_DIR/webhook-url-critical" 2>/dev/null; then
-        ok "$SECRET_DIR/ 가 gitignore 되어 있다"
+        ok "$SECRET_DIR/ は gitignore されている"
     else
-        bad "$SECRET_DIR/ 가 gitignore 되지 않았다 — 커밋되면 채널이 공개된다"
-        note ".gitignore 에 'observability/secrets/' 를 추가하세요"
+        bad "$SECRET_DIR/ が gitignore されていない — コミットされるとチャンネルが公開される"
+        note ".gitignore に 'observability/secrets/' を追加してください"
     fi
 
     if [[ "$K8S" == "1" ]]; then
-        command -v kubectl >/dev/null || { echo "ERROR: kubectl 이 필요합니다" >&2; exit 2; }
+        command -v kubectl >/dev/null || { echo "ERROR: kubectl が必要です" >&2; exit 2; }
         kubectl create secret generic alertmanager-secrets \
             --namespace "$NAMESPACE" \
             --from-file="webhook-url-critical=$SECRET_DIR/webhook-url-critical" \
             --from-file="webhook-url-warning=$SECRET_DIR/webhook-url-warning" \
             --dry-run=client -o yaml | kubectl apply -f -
-        ok "k8s Secret alertmanager-secrets 를 $NAMESPACE 에 적용"
+        ok "k8s Secret alertmanager-secrets を $NAMESPACE に適用"
     fi
     echo
 fi
 
 # ── ② 設定状態の点検 ─────────────────────────────────────────────────────────
-echo "설정 점검"
+echo "設定点検"
 
 if [[ -s "$SECRET_DIR/webhook-url-critical" ]]; then
-    ok "critical 채널 파일 존재"
+    ok "critical チャンネルファイルあり"
 else
-    bad "critical 채널이 설정되지 않았다 — 서비스 다운·백업 정지 경보가 아무 데도 가지 않는다"
+    bad "critical チャンネルが設定されていない — サービスダウン・バックアップ停止の警報がどこにも届かない"
 fi
 if [[ -s "$SECRET_DIR/webhook-url-warning" ]]; then
-    ok "warning 채널 파일 존재"
+    ok "warning チャンネルファイルあり"
 else
-    bad "warning 채널이 설정되지 않았다"
+    bad "warning チャンネルが設定されていない"
 fi
 
 # 以前の状態(コメントアウトされたプレースホルダー)に戻っていないかを見る。
 if grep -qE '^\s*#.*hooks\.slack\.com/services/XXX' observability/alertmanager.yml 2>/dev/null; then
-    bad "alertmanager.yml 이 플레이스홀더 주석 상태다"
+    bad "alertmanager.yml がプレースホルダーのコメント状態だ"
 fi
 if grep -q 'url_file:' observability/alertmanager.yml; then
-    ok "alertmanager.yml 이 URL 을 파일에서 읽는다 (값이 커밋되지 않는다)"
+    ok "alertmanager.yml が URL をファイルから読む (値がコミットされない)"
 else
-    bad "alertmanager.yml 에 url_file 이 없다 — URL 이 설정에 직접 박혀 있지 않은지 확인하세요"
+    bad "alertmanager.yml に url_file がない — URL が設定に直接埋め込まれていないか確認してください"
 fi
 
 # 実行中なら Alertmanager 自身に問い合わせる。
 if curl "${CURL_OPTS[@]}" -o /dev/null "$ALERTMANAGER_URL/-/healthy" 2>/dev/null; then
-    ok "Alertmanager 응답 ($ALERTMANAGER_URL)"
+    ok "Alertmanager 応答 ($ALERTMANAGER_URL)"
 
     # 設定を読み直させ、受け入れられたかを確認する。
     if curl "${CURL_OPTS[@]}" -X POST -o /dev/null -w '' "$ALERTMANAGER_URL/-/reload" 2>/dev/null; then
-        ok "설정 재적재 요청 성공"
+        ok "設定再読み込みリクエスト成功"
     fi
 
     receivers="$(curl "${CURL_OPTS[@]}" "$ALERTMANAGER_URL/api/v2/receivers" 2>/dev/null || echo '')"
     if grep -q 'critical' <<<"$receivers" && grep -q 'warning' <<<"$receivers"; then
-        ok "리시버 등록 확인: critical, warning"
+        ok "レシーバー登録確認: critical, warning"
     else
-        bad "리시버가 등록되지 않았다 (응답: ${receivers:-없음})"
-        note "url_file 이 가리키는 파일이 컨테이너 안에 마운트됐는지 확인하세요"
+        bad "レシーバーが登録されていない (応答: ${receivers:-なし})"
+        note "url_file が指すファイルがコンテナ内にマウントされているか確認してください"
     fi
 else
-    note "Alertmanager 가 응답하지 않아 런타임 점검은 건너뜁니다 ($ALERTMANAGER_URL)"
+    note "Alertmanager が応答しないのでランタイム点検はスキップします ($ALERTMANAGER_URL)"
     note "docker compose -f docker-compose-observability.yml -f docker-compose-observability.oci.yml up -d alertmanager"
 fi
 echo
 
 # ── ③ 実際の到達試験 ─────────────────────────────────────────────────────────
 if [[ "$MODE" == "test" || "$MODE" == "configure" ]]; then
-    echo "도달 시험 — 테스트 경보를 실제로 밀어 넣는다"
+    echo "到達試験 — テスト警報を実際に送り込む"
 
     if ! curl "${CURL_OPTS[@]}" -o /dev/null "$ALERTMANAGER_URL/-/healthy" 2>/dev/null; then
-        note "Alertmanager 가 없어 건너뜁니다"
+        note "Alertmanager がないのでスキップします"
     else
         # 短く終わるよう endsAt を近い未来にする — 残って通知が送られ続けると困る。
         ends="$(date -u -d '+2 minutes' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null \
@@ -185,8 +185,8 @@ if [[ "$MODE" == "test" || "$MODE" == "configure" ]]; then
     "service": "ops-17-$run_id"
   },
   "annotations": {
-    "summary": "경보 전달 경로 시험 — 이 메시지가 보이면 채널이 살아 있습니다",
-    "description": "ops/17-configure-alert-receivers.sh 가 발사했습니다. 2분 뒤 자동 해소됩니다."
+    "summary": "警報配信経路の試験 — このメッセージが見えればチャンネルは生きています",
+    "description": "ops/17-configure-alert-receivers.sh が発報しました。2 分後に自動解消されます。"
   },
   "endsAt": "$ends"
 }]
@@ -203,28 +203,28 @@ JSON
         }
         read -r base_total base_failed <<<"$(discord_counts)"
         if [[ "$base_failed" -gt 0 ]]; then
-            note "이 시험 전에 쌓인 전달 실패 ${base_failed}건(시도 ${base_total}) — 판정에서 뺀다(주소 파일이 생기기 전의 것일 수 있다)"
+            note "この試験の前に溜まった配信失敗 ${base_failed} 件(試行 ${base_total}) — 判定から除く(アドレスファイルができる前のものかもしれない)"
         fi
 
         if curl "${CURL_OPTS[@]}" -X POST -H 'Content-Type: application/json' \
                 -d "$payload" -o /dev/null "$ALERTMANAGER_URL/api/v2/alerts"; then
-            ok "테스트 경보 전송"
+            ok "テスト警報送信"
         else
-            bad "테스트 경보 전송 실패"
+            bad "テスト警報送信失敗"
         fi
 
         sleep 3
         active="$(curl "${CURL_OPTS[@]}" "$ALERTMANAGER_URL/api/v2/alerts" 2>/dev/null || echo '')"
         if grep -q 'AlertPipelineTest' <<<"$active"; then
-            ok "Alertmanager 가 경보를 수용했다"
+            ok "Alertmanager が警報を受け付けた"
         else
-            bad "경보가 활성 목록에 없다"
+            bad "警報がアクティブ一覧にない"
         fi
 
         # ⚠️ ここで止まってはいけない。「受け入れられた」と「配信された」は別の話だ — 実際にこのスクリプトを
         # 最初に回したとき、上の検査はすべて通ったのに Webhook は permission denied で失敗していた。
         # Alertmanager 自身のメトリクスで配信の成功/失敗を確認する。チャネルにアクセスする必要がない。
-        echo "     전달 결과를 기다리는 중 (critical group_wait 10s)..."
+        echo "     配信結果を待機中 (critical group_wait 10s)..."
         delivered=0; failed=0
         for _ in $(seq 1 12); do
             sleep 5
@@ -234,27 +234,27 @@ JSON
         done
 
         if [[ "$delivered" -gt 0 && "$failed" -eq 0 ]]; then
-            ok "Discord 전달 성공 (이 시험 동안 시도 $delivered · 실패 0) — 채널에 '경보 전달 경로 시험' 이 보여야 한다"
+            ok "Discord 配信成功 (この試験中の試行 $delivered · 失敗 0) — チャンネルに「警報配信経路の試験」が見えるはずだ"
         elif [[ "$failed" -gt 0 ]]; then
-            bad "Discord 전달 실패 (이 시험 동안 시도 $delivered · 실패 $failed)"
-            note "Alertmanager 로그에 원인이 있습니다:"
+            bad "Discord 配信失敗 (この試験中の試行 $delivered · 失敗 $failed)"
+            note "Alertmanager のログに原因があります:"
             note "  docker logs alertmanager 2>&1 | grep 'Notify for alerts failed'"
-            note "가장 흔한 원인 두 가지:"
-            note "  · 시크릿 파일 권한 — 컨테이너는 uid $ALERTMANAGER_UID 로 돈다 (permission denied)"
-            note "  · 웹훅 URL 이 틀렸거나 컨테이너 네트워크에서 닿지 않는다"
+            note "最もよくある原因二つ:"
+            note "  · シークレットファイルの権限 — コンテナは uid $ALERTMANAGER_UID で動く (permission denied)"
+            note "  · ウェブフック URL が間違っているか、コンテナネットワークから届かない"
         else
-            bad "전달 시도 자체가 없었다 — 라우팅이 리시버에 닿지 않는다"
+            bad "配信の試行自体がなかった — ルーティングがレシーバーに届かない"
         fi
     fi
     echo
 fi
 
 echo "════════════════════════════════════════════════════════════"
-echo " 통과 $pass · 실패 $fail"
+echo " 合格 $pass · 失敗 $fail"
 if [[ "$fail" -eq 0 ]]; then
-    echo " ✅ 경보 전달 경로가 설정되었습니다"
+    echo " ✅ 警報配信経路が設定されました"
 else
-    echo " ❌ 경보가 도달하지 않는 상태입니다 — 장애가 나도 아무도 모릅니다"
+    echo " ❌ 警報が届かない状態です — 障害が起きても誰も気づきません"
 fi
 echo "════════════════════════════════════════════════════════════"
 exit $(( fail > 0 ? 1 : 0 ))

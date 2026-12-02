@@ -77,7 +77,7 @@ def migrate():
             r = subprocess.run(["docker", "exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", db, "-q"],
                                input=f.read_text(), capture_output=True, text=True)
             if "ERROR" in r.stderr and "seed_" not in r.stderr:   # データ補正スクリプトの一時表のエラーはスキーマと無関係
-                print(f"경고: {service}/{f.name}: {r.stderr.strip().splitlines()[0]}", file=sys.stderr)
+                print(f"警告: {service}/{f.name}: {r.stderr.strip().splitlines()[0]}", file=sys.stderr)
 
 
 def diagram(db, schemas):
@@ -128,17 +128,17 @@ def main():
         for key, block in blocks.items():
             pattern = re.compile(rf"(<!-- erd:{re.escape(key)} -->\n)```mermaid\n.*?\n```(\n<!-- /erd:{re.escape(key)} -->)", re.S)
             if not pattern.search(new):
-                sys.exit(f"{doc.name}: <!-- erd:{key} --> 구간이 없다")
+                sys.exit(f"{doc.name}: <!-- erd:{key} --> 区間がない")
             new = pattern.sub(lambda m: m.group(1) + "```mermaid\n" + block + "\n```" + m.group(2), new)
         if new != text:
             changed = True
             if not check:
                 doc.write_text(new)
-                print(f"갱신: {doc.relative_to(ROOT)}")
+                print(f"更新: {doc.relative_to(ROOT)}")
     if check and changed:
-        sys.exit("ERD 가 스키마와 다르다 — python3 ops/tools/gen-erd.py 로 다시 만든다")
+        sys.exit("ERD がスキーマと違う — python3 ops/tools/gen-erd.py で作り直す")
     if not changed:
-        print("ERD 가 스키마와 같다")
+        print("ERD がスキーマと同じ")
 
 
 if __name__ == "__main__":

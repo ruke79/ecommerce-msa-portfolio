@@ -32,21 +32,21 @@ export function parseBrowseMix(text, scale) {
   for (const part of spec.split(',').map((s) => s.trim()).filter(Boolean)) {
     const [kind, w] = part.split(':');
     if (!BROWSE_KINDS.includes(kind)) {
-      throw new Error(`BROWSE_MIX 의 모르는 종류 '${kind}' — ${BROWSE_KINDS.join(' · ')} 또는 ${Object.keys(PRESETS).join(' · ')}`);
+      throw new Error(`BROWSE_MIX の未知の種類 '${kind}' — ${BROWSE_KINDS.join(' · ')} または ${Object.keys(PRESETS).join(' · ')}`);
     }
     const weight = Number(w);
     if (!Number.isFinite(weight) || weight < 0) {
-      throw new Error(`BROWSE_MIX 의 비중은 0 이상의 수 — '${part}'`);
+      throw new Error(`BROWSE_MIX の比重は 0 以上の数 — '${part}'`);
     }
     mix[kind] = weight;
   }
   const total = Object.values(mix).reduce((a, b) => a + b, 0);
   if (total <= 0) {
-    throw new Error('BROWSE_MIX 의 비중 합이 0 이다');
+    throw new Error('BROWSE_MIX の比重の合計が 0 だ');
   }
   const scaleOnly = Object.keys(mix).filter((k) => mix[k] > 0 && NEEDS_SCALE.includes(k));
   if (scaleOnly.length && !scale) {
-    throw new Error(`BROWSE_MIX 의 ${scaleOnly.join(' · ')} 는 데이터 규모 모드에서만 — PRODUCTS 를 함께 준다(docs/83 §2.1)`);
+    throw new Error(`BROWSE_MIX の ${scaleOnly.join(' · ')} はデータ規模モードでのみ — PRODUCTS を一緒に渡す(docs/83 §2.1)`);
   }
   return mix;
 }

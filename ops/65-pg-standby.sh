@@ -60,11 +60,11 @@ warn() { printf '  ⚠️  %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 # SQL にそのまま入る名前・値 — 先に形を確認する
-[[ "$ROLE" =~ ^[a-z_][a-z0-9_]*$ ]] || die "ROLE 모양이 이상하다: $ROLE"
-[[ "$SLOT" =~ ^[a-z_][a-z0-9_]*$ ]] || die "SLOT 모양이 이상하다: $SLOT"
-[[ "$WAL_KEEP" =~ ^[1-9][0-9]*(MB|GB)$ ]] || die "WAL_KEEP 은 <수>MB · <수>GB: $WAL_KEEP"
-[[ "$APP_NAME" =~ ^[a-z0-9-]+$ ]] || die "APP_NAME 모양이 이상하다: $APP_NAME"
-for v in NS PRIMARY STANDBY SECRET; do [[ "${!v}" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "$v 모양이 이상하다: ${!v}"; done
+[[ "$ROLE" =~ ^[a-z_][a-z0-9_]*$ ]] || die "ROLE の形がおかしい: $ROLE"
+[[ "$SLOT" =~ ^[a-z_][a-z0-9_]*$ ]] || die "SLOT の形がおかしい: $SLOT"
+[[ "$WAL_KEEP" =~ ^[1-9][0-9]*(MB|GB)$ ]] || die "WAL_KEEP は <数>MB · <数>GB: $WAL_KEEP"
+[[ "$APP_NAME" =~ ^[a-z0-9-]+$ ]] || die "APP_NAME の形がおかしい: $APP_NAME"
+for v in NS PRIMARY STANDBY SECRET; do [[ "${!v}" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "$v の形がおかしい: ${!v}"; done
 
 kc() { kubectl -n "$NS" "$@"; }
 # primary・スタンバイに問い合わせ一つ — 値だけ(ヘッダなし)。標準入力はつながない(-i なし)
@@ -85,55 +85,55 @@ in_recovery()    { { sql_standby "select pg_is_in_recovery()" 2>/dev/null || tru
 
 confirm() {   # confirm <何を>
     [ "${YES:-}" = "1" ] && return 0
-    [ -t 0 ] || die "확인 질문에 답할 터미널이 없다 — 바꾸려면 YES=1 로 명시한다"
+    [ -t 0 ] || die "確認の質問に答える端末がない — 変えるなら YES=1 で明示する"
     local a
-    read -r -p "  $1 — 진행할까? [y/N] " a
-    case "$a" in y|Y) ;; *) die "그만둔다(아무것도 바꾸지 않았다)" ;; esac
+    read -r -p "  $1 — 進めますか? [y/N] " a
+    case "$a" in y|Y) ;; *) die "やめる(何も変えていない)" ;; esac
 }
 
 # 変更する動作は一度に一つ — 二つのシェルで同時に prepare すると Secret・アカウントが互いに異なるパスワードで作られうる
 lock() {
-    command -v flock >/dev/null 2>&1 || die "flock 이 없다(util-linux) — 동시 실행을 막을 수 없어 멈춘다"
+    command -v flock >/dev/null 2>&1 || die "flock がない(util-linux) — 同時実行を防げないので止まる"
     exec 9>"$LOCK_FILE"
-    flock -n 9 || die "다른 ops/65 가 이미 돌고 있다($LOCK_FILE) — 그것이 끝난 뒤 다시"
+    flock -n 9 || die "別の ops/65 がすでに動いている($LOCK_FILE) — それが終わってからもう一度"
 }
 
 # ---------------------------------------------------------------- check
 
 check() {
-    say "PostgreSQL 스탠바이 상태 — 네임스페이스 $NS (읽기만)"
-    if secret_exists; then ok "Secret $SECRET 있음"; else echo "  · Secret $SECRET 없음"; fi
+    say "PostgreSQL スタンバイの状態 — 名前空間 $NS (読むだけ)"
+    if secret_exists; then ok "Secret $SECRET あり"; else echo "  · Secret $SECRET なし"; fi
     local rs ss ks node target rec
     rs="$(role_state)"
     case "$rs" in
-        "") echo "  · 복제 계정 $ROLE 없음" ;;
-        true,true) ok "복제 계정 $ROLE(REPLICATION · LOGIN)" ;;
-        *) warn "계정 $ROLE 은 있는데 REPLICATION · LOGIN 이 아니다($rs)" ;;
+        "") echo "  · 複製アカウント $ROLE なし" ;;
+        true,true) ok "複製アカウント $ROLE(REPLICATION · LOGIN)" ;;
+        *) warn "アカウント $ROLE はあるが REPLICATION · LOGIN ではない($rs)" ;;
     esac
     ss="$(slot_state)"
-    if [ -z "$ss" ]; then echo "  · 슬롯 $SLOT 없음"; else ok "슬롯 $SLOT($ss)"; fi
+    if [ -z "$ss" ]; then echo "  · スロット $SLOT なし"; else ok "スロット $SLOT($ss)"; fi
     ks="$(keep_setting)"
-    if [ "$ks" = "$WAL_KEEP" ]; then ok "max_slot_wal_keep_size=$ks"; else echo "  · max_slot_wal_keep_size=$ks(목표 $WAL_KEEP)"; fi
+    if [ "$ks" = "$WAL_KEEP" ]; then ok "max_slot_wal_keep_size=$ks"; else echo "  · max_slot_wal_keep_size=$ks(目標 $WAL_KEEP)"; fi
     node="$(data_node)"
-    if [ -n "$node" ]; then ok "데이터 노드 $node Ready"; else warn "Ready 인 데이터 노드(ecommerce.io/data=true)가 없다"; fi
+    if [ -n "$node" ]; then ok "データノード $node Ready"; else warn "Ready のデータノード(ecommerce.io/data=true)がない"; fi
     if standby_exists; then
         rec="$(in_recovery)"
         case "$rec" in
-            t) ok "스탠바이 $STANDBY — 복구 중(스트리밍)" ;;
-            f) warn "스탠바이 $STANDBY 가 **승격돼 있다**(쓰기 가능)" ;;
-            *) echo "  · 스탠바이 $STANDBY 있음 — 아직 답하지 않는다(받는 중일 수 있다: kubectl -n $NS logs deploy/$STANDBY -c basebackup)" ;;
+            t) ok "スタンバイ $STANDBY — リカバリ中(ストリーミング)" ;;
+            f) warn "スタンバイ $STANDBY が **昇格している**(書き込み可能)" ;;
+            *) echo "  · スタンバイ $STANDBY あり — まだ応答しない(受信中かもしれない: kubectl -n $NS logs deploy/$STANDBY -c basebackup)" ;;
         esac
     else
-        echo "  · 스탠바이 $STANDBY 없음"
+        echo "  · スタンバイ $STANDBY なし"
     fi
     target="$(svc_target)"
-    [ "$target" = "$STANDBY" ] && warn "Service $PRIMARY 가 스탠바이를 가리킨다(승격 뒤)"
+    [ "$target" = "$STANDBY" ] && warn "Service $PRIMARY がスタンバイを指している(昇格後)"
     [ -n "$ss" ] && sql "select 'replication ' || application_name || ' ' || state || ' ' || sync_state || ' replay_lag=' || coalesce(replay_lag::text, '-') from pg_stat_replication" | sed 's/^/  · /' || true
     if [ -f "$TEXTFILE_DIR/pg_standby.prom" ]; then
         local age=$(( $(date +%s) - $(stat -c %Y "$TEXTFILE_DIR/pg_standby.prom") ))
-        if [ "$age" -le 180 ]; then ok "감시 지표 $TEXTFILE_DIR/pg_standby.prom — ${age}초 전"; else warn "감시 지표가 ${age}초째 갱신되지 않았다(타이머 $UNIT.timer)"; fi
+        if [ "$age" -le 180 ]; then ok "監視指標 $TEXTFILE_DIR/pg_standby.prom — ${age} 秒前"; else warn "監視指標が ${age} 秒間更新されていない(タイマー $UNIT.timer)"; fi
     else
-        echo "  · 감시 지표 없음 — ./ops/65-pg-standby.sh monitor-install"
+        echo "  · 監視指標なし — ./ops/65-pg-standby.sh monitor-install"
     fi
     return 0
 }
@@ -150,27 +150,27 @@ prepare() {
 
     # 食い違い — 変更する前に止まる
     if [ -n "$rs" ] && [ "$had_secret" = 0 ]; then
-        die "계정 $ROLE 은 있는데 Secret $SECRET 이 없다 — 그 계정의 비밀번호를 모른다. 새 Secret 을 만들고 ALTER ROLE 로 맞추거나(손으로), 계정을 지운 뒤 다시 prepare"
+        die "アカウント $ROLE はあるが Secret $SECRET がない — そのアカウントのパスワードが分からない。新しい Secret を作って ALTER ROLE で合わせるか(手で)、アカウントを消してからもう一度 prepare"
     fi
-    [ -z "$rs" ] || [ "$rs" = "true,true" ] || die "계정 $ROLE 은 있는데 REPLICATION · LOGIN 이 아니다($rs) — 다른 용도의 계정일 수 있다, 손으로 확인"
-    [ -z "$ss" ] || [[ "$ss" == physical,* ]] || die "슬롯 $SLOT 이 물리 슬롯이 아니다($ss) — 다른 용도일 수 있다, 손으로 확인"
+    [ -z "$rs" ] || [ "$rs" = "true,true" ] || die "アカウント $ROLE はあるが REPLICATION · LOGIN ではない($rs) — 別用途のアカウントかもしれない、手で確認"
+    [ -z "$ss" ] || [[ "$ss" == physical,* ]] || die "スロット $SLOT が物理スロットではない($ss) — 別用途かもしれない、手で確認"
 
-    say "primary 쪽 준비 — 네임스페이스 $NS · Deployment $PRIMARY"
-    if [ "$had_secret" = 1 ]; then skip "Secret $SECRET — 이미 있다(그대로 쓴다)"; else echo "  · Secret $SECRET — 만든다(난수, 화면에 안 나온다)"; todo+=(secret); fi
-    if [ -n "$rs" ]; then skip "복제 계정 $ROLE — 이미 있다"; else echo "  · 복제 계정 $ROLE — 만든다(Secret 의 비밀번호로)"; todo+=(role); fi
-    if [ -n "$ss" ]; then skip "슬롯 $SLOT — 이미 있다($ss)"; else echo "  · 슬롯 $SLOT — 만든다"; todo+=(slot); fi
+    say "primary 側の準備 — 名前空間 $NS · Deployment $PRIMARY"
+    if [ "$had_secret" = 1 ]; then skip "Secret $SECRET — すでにある(そのまま使う)"; else echo "  · Secret $SECRET — 作る(乱数、画面に出ない)"; todo+=(secret); fi
+    if [ -n "$rs" ]; then skip "複製アカウント $ROLE — すでにある"; else echo "  · 複製アカウント $ROLE — 作る(Secret のパスワードで)"; todo+=(role); fi
+    if [ -n "$ss" ]; then skip "スロット $SLOT — すでにある($ss)"; else echo "  · スロット $SLOT — 作る"; todo+=(slot); fi
     if [ "$ks" = "$WAL_KEEP" ]; then
-        skip "max_slot_wal_keep_size — 이미 $WAL_KEEP"
+        skip "max_slot_wal_keep_size — すでに $WAL_KEEP"
     elif [ "$ks" = "-1" ]; then
-        echo "  · max_slot_wal_keep_size -1(무제한) → $WAL_KEEP(재적재만)"; todo+=(keep)
+        echo "  · max_slot_wal_keep_size -1(無制限) → $WAL_KEEP(再読み込みのみ)"; todo+=(keep)
     else
-        warn "max_slot_wal_keep_size 가 이미 다른 값($ks) — 누군가 정한 값이라 덮지 않는다(바꾸려면 손으로 ALTER SYSTEM)"
+        warn "max_slot_wal_keep_size がすでに別の値($ks) — 誰かが決めた値なので上書きしない(変えるなら手で ALTER SYSTEM)"
     fi
     if [ "${#todo[@]}" -eq 0 ]; then
-        ok "이미 끝났다 — 할 것 없음"
+        ok "すでに終わった — やることなし"
         return 0
     fi
-    confirm "위의 ${#todo[@]}가지를 primary 에 한다(재시작 없음)"
+    confirm "上の ${#todo[@]} 件を primary に行う(再起動なし)"
 
     local t
     for t in "${todo[@]}"; do
@@ -182,56 +182,56 @@ prepare() {
                 openssl rand -base64 24 | tr -d '\n' > "$tmp"
                 kc create secret generic "$SECRET" --from-file=password="$tmp" >/dev/null
                 rm -f -- "$tmp"
-                ok "Secret $SECRET 만듦"
+                ok "Secret $SECRET 作成"
                 ;;
             role)
                 local pw
                 pw="$(kc get secret "$SECRET" -o jsonpath='{.data.password}' | base64 -d)"
-                [ -n "$pw" ] || die "Secret $SECRET 의 password 가 비었다"
-                [[ "$pw" =~ ^[A-Za-z0-9+/=._-]+$ ]] || die "Secret $SECRET 의 password 에 SQL 에 넣을 수 없는 글자가 있다 — 손으로"
+                [ -n "$pw" ] || die "Secret $SECRET の password が空だ"
+                [[ "$pw" =~ ^[A-Za-z0-9+/=._-]+$ ]] || die "Secret $SECRET の password に SQL に入れられない文字がある — 手で"
                 # パスワードは標準入力で — コマンドライン(ps)に見えない
                 printf "CREATE ROLE %s WITH REPLICATION LOGIN PASSWORD '%s';\n" "$ROLE" "$pw" \
                     | kc exec -i "deploy/$PRIMARY" -c postgres -- psql -U postgres -v ON_ERROR_STOP=1 -q
                 unset pw
-                ok "복제 계정 $ROLE 만듦"
+                ok "複製アカウント $ROLE 作成"
                 ;;
             slot)
                 sql "select pg_create_physical_replication_slot('$SLOT')" >/dev/null
-                ok "슬롯 $SLOT 만듦 — 지금부터 WAL 을 붙잡는다(상한 max_slot_wal_keep_size). 너무 오래 apply 를 미루지 않는다"
+                ok "スロット $SLOT 作成 — 今から WAL を保持する(上限 max_slot_wal_keep_size)。apply をあまり長く先延ばしにしない"
                 ;;
             keep)
                 sql "ALTER SYSTEM SET max_slot_wal_keep_size = '$WAL_KEEP'" >/dev/null
                 sql "select pg_reload_conf()" >/dev/null
-                ok "max_slot_wal_keep_size=$WAL_KEEP(재적재)"
+                ok "max_slot_wal_keep_size=$WAL_KEEP(再読み込み)"
                 ;;
         esac
     done
     echo
     check
-    echo "  다음: ./ops/65-pg-standby.sh apply"
+    echo "  次: ./ops/65-pg-standby.sh apply"
 }
 
 # ---------------------------------------------------------------- apply
 
 apply() {
     lock
-    [ -f "$MANIFEST" ] || die "매니페스트가 없다: $MANIFEST"
-    secret_exists || die "Secret $SECRET 이 없다 — 먼저 ./ops/65-pg-standby.sh prepare"
-    [ "$(role_state)" = "true,true" ] || die "복제 계정 $ROLE 이 없다 — 먼저 prepare"
-    [[ "$(slot_state)" == physical,* ]] || die "슬롯 $SLOT 이 없다 — 먼저 prepare"
+    [ -f "$MANIFEST" ] || die "マニフェストがない: $MANIFEST"
+    secret_exists || die "Secret $SECRET がない — 先に ./ops/65-pg-standby.sh prepare"
+    [ "$(role_state)" = "true,true" ] || die "複製アカウント $ROLE がない — 先に prepare"
+    [[ "$(slot_state)" == physical,* ]] || die "スロット $SLOT がない — 先に prepare"
     if standby_exists; then
-        skip "스탠바이 $STANDBY 가 이미 있다 — 다시 적용하지 않는다(상태만)"
+        skip "スタンバイ $STANDBY がすでにある — 再適用しない(状態だけ)"
         check
         return 0
     fi
-    [ "$(svc_target)" = "$STANDBY" ] && die "Service $PRIMARY 가 스탠바이를 가리킨다 — 승격 뒤의 상태다, 새 스탠바이는 손으로 판단"
+    [ "$(svc_target)" = "$STANDBY" ] && die "Service $PRIMARY がスタンバイを指している — 昇格後の状態だ、新しいスタンバイは手で判断"
     local node
     node="$(data_node)"
-    [ -n "$node" ] || die "Ready 인 데이터 노드(ecommerce.io/data=true)가 없다 — 스탠바이가 뜰 자리가 없다"
-    say "스탠바이 적용 — $MANIFEST → 데이터 노드 $node, 처음 한 번 primary 에서 통째로 받는다"
-    confirm "스탠바이를 만든다(앱은 그대로 primary 만 본다)"
+    [ -n "$node" ] || die "Ready のデータノード(ecommerce.io/data=true)がない — スタンバイが立つ場所がない"
+    say "スタンバイ適用 — $MANIFEST → データノード $node、最初の一度だけ primary から丸ごと受け取る"
+    confirm "スタンバイを作る(アプリはそのまま primary だけを見る)"
     kubectl apply -f "$MANIFEST"
-    say "받기를 기다린다(최대 $APPLY_TIMEOUT) — 진행: kubectl -n $NS logs -f deploy/$STANDBY -c basebackup"
+    say "受信を待つ(最大 $APPLY_TIMEOUT) — 進行: kubectl -n $NS logs -f deploy/$STANDBY -c basebackup"
     kc rollout status "deploy/$STANDBY" --timeout="$APPLY_TIMEOUT"
     echo
     check
@@ -241,46 +241,46 @@ apply() {
 
 promote() {
     lock
-    standby_exists || die "스탠바이 $STANDBY 가 없다"
+    standby_exists || die "スタンバイ $STANDBY がない"
     local rec target ready i
     rec="$(in_recovery)"
     target="$(svc_target)"
     if [ "$rec" = "f" ] && [ "$target" = "$STANDBY" ]; then
-        ok "이미 승격됐고 Service 도 스탠바이를 가리킨다 — 할 것 없음"
+        ok "すでに昇格済みで Service もスタンバイを指している — やることなし"
         return 0
     fi
-    [ "$rec" = "t" ] || [ "$rec" = "f" ] || die "스탠바이가 답하지 않는다(pg_is_in_recovery) — 승격할 수 없다"
+    [ "$rec" = "t" ] || [ "$rec" = "f" ] || die "スタンバイが応答しない(pg_is_in_recovery) — 昇格できない"
     ready="$(primary_ready)"
     if [ "$rec" = "t" ] && [ "$ready" != "0" ] && [ "${FORCE:-}" != "1" ]; then
-        die "primary $PRIMARY 가 아직 Ready($ready) — 살아 있는 primary 옆에서 승격하면 쓰기가 둘로 갈린다. primary 를 잃었을 때만 — 그래도 하려면 FORCE=1"
+        die "primary $PRIMARY がまだ Ready($ready) — 生きている primary の横で昇格すると書き込みが二つに分かれる。primary を失ったときだけ — それでもやるなら FORCE=1"
     fi
-    say "승격 — 스탠바이 $STANDBY 를 새 primary 로, 옛 $PRIMARY 는 0, Service $PRIMARY 를 스탠바이로"
-    confirm "승격한다(되돌릴 수 없다 — 옛 primary 는 다시 쓰지 않는다)"
+    say "昇格 — スタンバイ $STANDBY を新しい primary に、旧 $PRIMARY は 0、Service $PRIMARY をスタンバイへ"
+    confirm "昇格する(元に戻せない — 旧 primary は二度と使わない)"
     if [ "$rec" = "t" ]; then
         sql_standby "select pg_promote()" >/dev/null
         for i in $(seq 1 30); do
             [ "$(in_recovery)" = "f" ] && break
             sleep 2
         done
-        [ "$(in_recovery)" = "f" ] || die "승격이 끝나지 않았다 — kubectl -n $NS logs deploy/$STANDBY"
-        ok "승격됨(pg_is_in_recovery = f)"
+        [ "$(in_recovery)" = "f" ] || die "昇格が終わっていない — kubectl -n $NS logs deploy/$STANDBY"
+        ok "昇格済み(pg_is_in_recovery = f)"
     else
-        skip "스탠바이는 이미 승격돼 있다"
+        skip "スタンバイはすでに昇格している"
     fi
     if [ "$(kc get deploy "$PRIMARY" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo 0)" != "0" ]; then
         kc scale "deploy/$PRIMARY" --replicas=0 >/dev/null
-        ok "옛 primary $PRIMARY → 0(돌아와도 쓰기를 받지 않게)"
+        ok "旧 primary $PRIMARY → 0(戻ってきても書き込みを受けないように)"
     else
-        skip "옛 primary $PRIMARY 는 이미 0"
+        skip "旧 primary $PRIMARY はすでに 0"
     fi
     if [ "$target" != "$STANDBY" ]; then
         kc patch svc "$PRIMARY" -p "{\"spec\":{\"selector\":{\"app\":\"$STANDBY\"}}}" >/dev/null
         ok "Service $PRIMARY → app=$STANDBY"
     else
-        skip "Service 는 이미 스탠바이를 가리킨다"
+        skip "Service はすでにスタンバイを指している"
     fi
-    warn "k8s/90-dev-infra.yaml 을 다시 apply 하면 Service 가 옛 primary 로 돌아간다 — 그 파일을 고치기 전까지 apply 하지 않는다"
-    warn "앱의 커넥션 풀은 끊긴 연결을 버리고 다시 붙는다 — 몇 분 동안 오류 로그 · 지표 11 · 사이트를 본다"
+    warn "k8s/90-dev-infra.yaml を再び apply すると Service が旧 primary に戻る — そのファイルを直すまで apply しない"
+    warn "アプリのコネクションプールは切れた接続を捨てて再接続する — 数分間エラーログ · 指標 11 · サイトを見る"
 }
 
 # ---------------------------------------------------------------- remove
@@ -289,27 +289,27 @@ remove() {
     lock
     local target rec ss todo=()
     target="$(svc_target)"
-    [ "$target" = "$STANDBY" ] && die "Service $PRIMARY 가 스탠바이를 가리킨다 — 승격된 스탠바이가 지금의 운영 DB 다. 지우지 않는다"
+    [ "$target" = "$STANDBY" ] && die "Service $PRIMARY がスタンバイを指している — 昇格したスタンバイが現在の本番 DB だ。消さない"
     if standby_exists; then
         rec="$(in_recovery)"
-        [ "$rec" = "f" ] && die "스탠바이가 승격돼 있다(쓰기 가능) — 그 데이터를 지우지 않는다, 손으로 판단"
+        [ "$rec" = "f" ] && die "スタンバイが昇格している(書き込み可能) — そのデータは消さない、手で判断"
         todo+=(deploy)
     elif pvc_exists; then
         todo+=(deploy)
     fi
     ss="$(slot_state)"
     [ -n "$ss" ] && todo+=(slot)
-    say "스탠바이 빼기"
-    if [[ " ${todo[*]:-} " == *" deploy "* ]]; then echo "  · Deployment $STANDBY · PVC pg-standby-data(데이터 노드의 사본) — 지운다"; else skip "Deployment · PVC — 없다"; fi
-    if [ -n "$ss" ]; then echo "  · 슬롯 $SLOT — 지운다(남기면 primary 가 WAL 을 $WAL_KEEP 까지 쌓는다)"; else skip "슬롯 $SLOT — 없다"; fi
+    say "スタンバイの取り外し"
+    if [[ " ${todo[*]:-} " == *" deploy "* ]]; then echo "  · Deployment $STANDBY · PVC pg-standby-data(データノードのコピー) — 消す"; else skip "Deployment · PVC — ない"; fi
+    if [ -n "$ss" ]; then echo "  · スロット $SLOT — 消す(残すと primary が WAL を $WAL_KEEP まで溜める)"; else skip "スロット $SLOT — ない"; fi
     if [ "${#todo[@]}" -eq 0 ]; then
-        ok "이미 빠져 있다 — 할 것 없음"
+        ok "すでに外れている — やることなし"
         return 0
     fi
-    confirm "스탠바이를 뺀다"
+    confirm "スタンバイを外す"
     if [[ " ${todo[*]} " == *" deploy "* ]]; then
         kubectl delete -f "$MANIFEST" --ignore-not-found --wait=true >/dev/null
-        ok "Deployment · PVC 지움"
+        ok "Deployment · PVC 削除"
     fi
     if [ -n "$ss" ]; then
         local i
@@ -317,11 +317,11 @@ remove() {
             [[ "$(slot_state)" == *,true ]] || break
             sleep 2
         done
-        [[ "$(slot_state)" == *,true ]] && die "슬롯 $SLOT 이 아직 쓰이고 있다(active) — 스탠바이가 다른 곳에서 돌고 있는지 확인"
+        [[ "$(slot_state)" == *,true ]] && die "スロット $SLOT がまだ使われている(active) — スタンバイが別の場所で動いていないか確認"
         sql "select pg_drop_replication_slot('$SLOT')" >/dev/null
-        ok "슬롯 $SLOT 지움"
+        ok "スロット $SLOT 削除"
     fi
-    echo "  남긴 것: 복제 계정 $ROLE · Secret $SECRET · max_slot_wal_keep_size — 다시 붙일 때 그대로 쓴다(prepare 가 건너뛴다)"
+    echo "  残したもの: 複製アカウント $ROLE · Secret $SECRET · max_slot_wal_keep_size — 再び付けるときそのまま使う(prepare が飛ばす)"
 }
 
 # ---------------------------------------------------------------- metrics · monitor
@@ -330,8 +330,8 @@ remove() {
 metrics() {
     local dep row configured active retained lost streaming lag_s lag_b v
     dep="$(svc_target)"; dep="${dep:-$PRIMARY}"
-    [[ "$dep" =~ ^[a-z0-9-]+$ ]] || die "Service 셀렉터가 이상하다: $dep"
-    [ -d "$TEXTFILE_DIR" ] || die "textfile 디렉터리가 없다: $TEXTFILE_DIR"
+    [[ "$dep" =~ ^[a-z0-9-]+$ ]] || die "Service のセレクタがおかしい: $dep"
+    [ -d "$TEXTFILE_DIR" ] || die "textfile ディレクトリがない: $TEXTFILE_DIR"
     row="$(kc exec "deploy/$dep" -c postgres -- psql -U postgres -tA -F ' ' -v ON_ERROR_STOP=1 -c "select
         (select count(*) from pg_replication_slots where slot_name = '$SLOT'),
         coalesce((select active::int from pg_replication_slots where slot_name = '$SLOT'), 0),
@@ -340,36 +340,36 @@ metrics() {
         coalesce((select (state = 'streaming')::int from pg_stat_replication where application_name = '$APP_NAME' limit 1), 0),
         coalesce((select round(extract(epoch from replay_lag)::numeric, 3) from pg_stat_replication where application_name = '$APP_NAME' limit 1), 0),
         coalesce((select pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)::bigint from pg_stat_replication where application_name = '$APP_NAME' limit 1), 0)")" \
-        || die "primary($dep)에 묻지 못했다 — 지표 파일을 그대로 둔다(낡으면 PgStandbyMetricsStale)"
+        || die "primary($dep)に問い合わせられなかった — 指標ファイルはそのまま残す(古くなれば PgStandbyMetricsStale)"
     read -r configured active retained lost streaming lag_s lag_b <<<"$row"
     for v in "$configured" "$active" "$retained" "$lost" "$streaming" "$lag_s" "$lag_b"; do
-        [[ "$v" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || die "질의 결과의 모양이 이상하다: '$row' — 지표 파일을 그대로 둔다"
+        [[ "$v" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || die "クエリ結果の形がおかしい: '$row' — 指標ファイルはそのまま残す"
     done
     local tmp
     tmp="$(mktemp "$TEXTFILE_DIR/.pg_standby.prom.XXXXXX")"
     cat > "$tmp" <<EOF
-# HELP pg_standby_configured 1 = primary 에 스탠바이 슬롯이 있다(감시 대상). 0 이면 다른 지표의 경보는 울리지 않는다.
+# HELP pg_standby_configured 1 = primary にスタンバイのスロットがある(監視対象)。0 なら他の指標の警報は鳴らない。
 # TYPE pg_standby_configured gauge
 pg_standby_configured{slot="$SLOT"} $configured
-# HELP pg_standby_streaming 1 = 스탠바이가 primary 에서 스트리밍 중(pg_stat_replication state=streaming).
+# HELP pg_standby_streaming 1 = スタンバイが primary からストリーミング中(pg_stat_replication state=streaming)。
 # TYPE pg_standby_streaming gauge
 pg_standby_streaming{application_name="$APP_NAME"} $streaming
-# HELP pg_standby_replay_lag_seconds 스탠바이 재생 지연(초, pg_stat_replication.replay_lag — 쓰기가 없으면 0 으로 돌아간다).
+# HELP pg_standby_replay_lag_seconds スタンバイの再生遅延(秒, pg_stat_replication.replay_lag — 書き込みがなければ 0 に戻る)。
 # TYPE pg_standby_replay_lag_seconds gauge
 pg_standby_replay_lag_seconds{application_name="$APP_NAME"} $lag_s
-# HELP pg_standby_replay_lag_bytes primary 의 지금 WAL 과 스탠바이가 재생한 WAL 의 차이(바이트).
+# HELP pg_standby_replay_lag_bytes primary の現在の WAL とスタンバイが再生した WAL の差(バイト)。
 # TYPE pg_standby_replay_lag_bytes gauge
 pg_standby_replay_lag_bytes{application_name="$APP_NAME"} $lag_b
-# HELP pg_standby_slot_active 1 = 슬롯에 스탠바이가 붙어 있다.
+# HELP pg_standby_slot_active 1 = スロットにスタンバイが接続している。
 # TYPE pg_standby_slot_active gauge
 pg_standby_slot_active{slot="$SLOT"} $active
-# HELP pg_standby_slot_retained_bytes 슬롯이 primary 에 붙잡아 둔 WAL(바이트) — max_slot_wal_keep_size 를 넘으면 슬롯이 버려진다.
+# HELP pg_standby_slot_retained_bytes スロットが primary に保持させている WAL(バイト) — max_slot_wal_keep_size を超えるとスロットが捨てられる。
 # TYPE pg_standby_slot_retained_bytes gauge
 pg_standby_slot_retained_bytes{slot="$SLOT"} $retained
-# HELP pg_standby_slot_lost 1 = 슬롯이 버려졌다(wal_status=lost) — 스탠바이를 다시 받아야 한다.
+# HELP pg_standby_slot_lost 1 = スロットが捨てられた(wal_status=lost) — スタンバイを受け取り直す必要がある。
 # TYPE pg_standby_slot_lost gauge
 pg_standby_slot_lost{slot="$SLOT"} $lost
-# HELP pg_standby_metrics_last_success_timestamp_seconds 이 파일을 마지막으로 성공해 쓴 시각(유닉스 초).
+# HELP pg_standby_metrics_last_success_timestamp_seconds このファイルを最後に書き込みに成功した時刻(Unix 秒)。
 # TYPE pg_standby_metrics_last_success_timestamp_seconds gauge
 pg_standby_metrics_last_success_timestamp_seconds $(date +%s)
 EOF
@@ -381,7 +381,7 @@ EOF
 unit_service() {
     cat <<EOF
 [Unit]
-Description=ecommerce-msa — PostgreSQL 스탠바이 감시 지표(ops/65 metrics → $TEXTFILE_DIR/pg_standby.prom)
+Description=ecommerce-msa — PostgreSQL スタンバイ監視指標(ops/65 metrics → $TEXTFILE_DIR/pg_standby.prom)
 [Service]
 Type=oneshot
 Environment=KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -398,7 +398,7 @@ EOF
 unit_timer() {
     cat <<EOF
 [Unit]
-Description=ecommerce-msa — PostgreSQL 스탠바이 감시 지표 1분마다(ops/65)
+Description=ecommerce-msa — PostgreSQL スタンバイ監視指標 1 分ごと(ops/65)
 [Timer]
 OnBootSec=1min
 OnUnitActiveSec=1min
@@ -417,11 +417,11 @@ monitor_install() {
     [ "$($SUDO cat "$tim" 2>/dev/null)" = "$(unit_timer)" ] || same=0
     $SUDO systemctl is-active --quiet "$UNIT.timer" 2>/dev/null || same=0
     if [ "$same" = 1 ]; then
-        ok "감시 타이머 $UNIT.timer — 같은 판이 이미 돌고 있다, 할 것 없음"
+        ok "監視タイマー $UNIT.timer — 同じ版がすでに動いている、やることなし"
         return 0
     fi
-    say "감시 설치 — $INSTALL_PATH · $UNIT.service · $UNIT.timer(1분) → $TEXTFILE_DIR/pg_standby.prom"
-    confirm "운영 노드에 감시 타이머를 깐다(읽기만 하는 질의 · 지표 파일 하나)"
+    say "監視のインストール — $INSTALL_PATH · $UNIT.service · $UNIT.timer(1 分) → $TEXTFILE_DIR/pg_standby.prom"
+    confirm "本番ノードに監視タイマーを入れる(読むだけのクエリ · 指標ファイル一つ)"
     local t
     t="$(mktemp)"; trap 'rm -f -- "${t:-}"' EXIT
     $SUDO install -m 0755 "$0" "$INSTALL_PATH"
@@ -430,21 +430,21 @@ monitor_install() {
     rm -f -- "$t"
     $SUDO systemctl daemon-reload
     $SUDO systemctl enable --now "$UNIT.timer" >/dev/null 2>&1
-    $SUDO systemctl start "$UNIT.service" || die "첫 실행이 실패했다 — journalctl -u $UNIT.service"
-    ok "설치 · 첫 실행 끝 — 지표: $TEXTFILE_DIR/pg_standby.prom"
-    echo "  Prometheus 가 경보 그룹 postgres-standby 를 읽으려면 관측 스택을 다시 띄운다(규칙 파일이 바뀐 체크아웃에서 — /-/reload 는 꺼져 있다)"
+    $SUDO systemctl start "$UNIT.service" || die "初回実行が失敗した — journalctl -u $UNIT.service"
+    ok "インストール · 初回実行完了 — 指標: $TEXTFILE_DIR/pg_standby.prom"
+    echo "  Prometheus が警報グループ postgres-standby を読むには観測スタックを立ち上げ直す(ルールファイルが変わったチェックアウトで — /-/reload は無効)"
 }
 
 monitor_remove() {
     lock
     local svc="$SYSTEMD_DIR/$UNIT.service" tim="$SYSTEMD_DIR/$UNIT.timer" any=0
     for f in "$svc" "$tim" "$INSTALL_PATH" "$TEXTFILE_DIR/pg_standby.prom"; do $SUDO test -e "$f" && any=1; done
-    if [ "$any" = 0 ]; then ok "감시가 깔려 있지 않다 — 할 것 없음"; return 0; fi
-    confirm "감시 타이머 · 복사본 · 지표 파일을 뺀다"
+    if [ "$any" = 0 ]; then ok "監視は入っていない — やることなし"; return 0; fi
+    confirm "監視タイマー · コピー · 指標ファイルを外す"
     $SUDO systemctl disable --now "$UNIT.timer" >/dev/null 2>&1 || true
     $SUDO rm -f -- "$svc" "$tim" "$INSTALL_PATH" "$TEXTFILE_DIR/pg_standby.prom"
     $SUDO systemctl daemon-reload
-    ok "감시를 뺐다"
+    ok "監視を外した"
 }
 
 case "$ACTION" in
@@ -457,5 +457,5 @@ case "$ACTION" in
     monitor-install) monitor_install ;;
     monitor-remove)  monitor_remove ;;
     help|-h|--help) sed -n '2,36p' "$0" ;;
-    *) die "알 수 없는 동작: $ACTION (check · prepare · apply · promote · remove · metrics · monitor-install · monitor-remove)" ;;
+    *) die "不明な動作: $ACTION (check · prepare · apply · promote · remove · metrics · monitor-install · monitor-remove)" ;;
 esac

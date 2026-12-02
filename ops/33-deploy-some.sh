@@ -71,19 +71,19 @@ while [ $# -gt 0 ]; do
         --parallel)            PARALLEL=1; shift ;;
         --rollback-on-failure) ROLLBACK_ON_FAILURE=1; shift ;;
         --allow-split)         ALLOW_SPLIT=1; shift ;;
-        --changed)             [ $# -ge 2 ] || die "--changed 에 git ref 를 주세요 (예: --changed origin/main)"
+        --changed)             [ $# -ge 2 ] || die "--changed に git ref を指定してください (例: --changed origin/main)"
                                CHANGED_REF="$2"; shift 2 ;;
         -h|--help)             sed -n '2,40p' "$0"; exit 0 ;;
-        -*)                    die "모르는 옵션: $1" ;;
-        *)                     known "$1" || die "모르는 서비스: $1
-  대상: $ORDER"
+        -*)                    die "不明なオプション: $1" ;;
+        *)                     known "$1" || die "不明なサービス: $1
+  対象: $ORDER"
                                has "$1" "$REQUESTED" || REQUESTED="$REQUESTED $1"
                                EXPLICIT="$EXPLICIT $1"; shift ;;
     esac
 done
 
-command -v kubectl >/dev/null || die "kubectl 이 필요합니다"
-[ -x ops/19-build-images.sh ] || die "저장소 루트에서 실행하세요"
+command -v kubectl >/dev/null || die "kubectl が必要です"
+[ -x ops/19-build-images.sh ] || die "リポジトリのルートで実行してください"
 
 # ── --changed: 変わったファイル → サービス ───────────────────────────────────────
 #
@@ -110,7 +110,7 @@ services_changed_since() {
 
 if [ "$CHANGED_REF" = "deployed" ]; then
     # サービスごとに動いているイメージのタグが基準だ(ops/19·28·31·33 はタグをコミット SHA で付ける)。
-    log "떠 있는 이미지 이후 바뀐 서비스"
+    log "起動中のイメージ以降に変わったサービス"
     FROM_CHANGES=""
     for s in $ORDER; do
         img=$(kubectl -n "$NS" get "deploy/$s" -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null) || continue
@@ -118,27 +118,27 @@ if [ "$CHANGED_REF" = "deployed" ]; then
         tag="${img##*:}"
         if ! git rev-parse --verify --quiet "$tag^{commit}" >/dev/null; then
             # コミットとして読めないタグ(latest·旧バージョン番号·まだ fetch していないコミット) — 分からなければ上げる。
-            info "$s: 태그 $tag 를 커밋으로 읽을 수 없어 넣습니다(git fetch 가 필요할 수 있습니다)"
+            info "$s: タグ $tag をコミットとして読めないので入れます(git fetch が必要かもしれません)"
             FROM_CHANGES="$FROM_CHANGES $s"
             continue
         fi
         if has "$s" "$(services_changed_since "$tag")"; then
-            info "$s: $tag 이후 바뀜"
+            info "$s: $tag 以降に変更"
             FROM_CHANGES="$FROM_CHANGES $s"
         fi
     done
-    [ -n "$FROM_CHANGES" ] || info "(없음 — 떠 있는 이미지가 모두 HEAD 와 같은 코드입니다)"
+    [ -n "$FROM_CHANGES" ] || info "(なし — 起動中のイメージがすべて HEAD と同じコードです)"
     for s in $FROM_CHANGES; do has "$s" "$REQUESTED" || REQUESTED="$REQUESTED $s"; done
 elif [ -n "$CHANGED_REF" ]; then
     git rev-parse --verify --quiet "$CHANGED_REF^{commit}" >/dev/null \
-        || die "git ref 를 찾을 수 없습니다: $CHANGED_REF (git fetch 가 필요할 수 있습니다)"
-    FROM_CHANGES=$(services_changed_since "$CHANGED_REF") || die "git diff 에 실패했습니다"
+        || die "git ref が見つかりません: $CHANGED_REF (git fetch が必要かもしれません)"
+    FROM_CHANGES=$(services_changed_since "$CHANGED_REF") || die "git diff に失敗しました"
 
-    log "$CHANGED_REF 이후 바뀐 서비스"
+    log "$CHANGED_REF 以降に変わったサービス"
     if [ -z "${FROM_CHANGES// /}" ]; then
-        info "(없음 — 서비스 코드가 바뀌지 않았습니다)"
+        info "(なし — サービスのコードが変わっていません)"
         if [ "$(git rev-parse "$CHANGED_REF^{commit}")" = "$(git rev-parse HEAD)" ]; then
-            info "⚠️  $CHANGED_REF 는 HEAD 와 같은 커밋입니다 — 자기 자신과 비교했습니다. 떠 있는 이미지와 비교하려면: $0 --changed deployed"
+            info "⚠️  $CHANGED_REF は HEAD と同じコミットです — 自分自身と比較しました。起動中のイメージと比較するには: $0 --changed deployed"
         fi
     else
         info "$FROM_CHANGES"
@@ -146,8 +146,8 @@ elif [ -n "$CHANGED_REF" ]; then
     for s in $FROM_CHANGES; do has "$s" "$REQUESTED" || REQUESTED="$REQUESTED $s"; done
 fi
 
-[ -n "${REQUESTED// /}" ] || die "올릴 서비스가 없습니다.
-  예: $0 catalog-service order-service
+[ -n "${REQUESTED// /}" ] || die "上げるサービスがありません。
+  例: $0 catalog-service order-service
       $0 --changed deployed        # 動いているイメージ以降に変わったもの
       $0 --changed origin/main"
 
@@ -155,10 +155,10 @@ fi
 if [ "$ALLOW_SPLIT" = "0" ]; then
     if has user-service "$REQUESTED" && ! has gateway-server "$REQUESTED"; then
         REQUESTED="$REQUESTED gateway-server"
-        info "user-service 와 짝인 gateway-server 를 더합니다(docs/27 — 끄려면 --allow-split)"
+        info "user-service と対の gateway-server を加えます(docs/27 — 無効にするなら --allow-split)"
     elif has gateway-server "$REQUESTED" && ! has user-service "$REQUESTED"; then
         REQUESTED="$REQUESTED user-service"
-        info "gateway-server 와 짝인 user-service 를 더합니다(docs/27 — 끄려면 --allow-split)"
+        info "gateway-server と対の user-service を加えます(docs/27 — 無効にするなら --allow-split)"
     fi
 fi
 
@@ -172,21 +172,21 @@ for s in $ORDER; do
     if kubectl -n "$NS" get "deploy/$s" >/dev/null 2>&1; then
         TARGETS="$TARGETS $s"
     elif [ -n "$CHANGED_REF" ] && has "$s" "${FROM_CHANGES:-}"; then
-        info "$s: $NS 에 배포돼 있지 않아 건너뜁니다"
+        info "$s: $NS にデプロイされていないので飛ばします"
     else
-        die "$NS 에 deploy/$s 가 없습니다"
+        die "$NS に deploy/$s がありません"
     fi
 done
 TARGETS="${TARGETS# }"
-[ -n "$TARGETS" ] || die "올릴 서비스가 없습니다(대상이 모두 이 클러스터에 없습니다)"
+[ -n "$TARGETS" ] || die "上げるサービスがありません(対象がすべてこのクラスターにありません)"
 
 # ── タグ ────────────────────────────────────────────────────────────────
 TAG="${TAG:-$(git rev-parse --short=12 HEAD 2>/dev/null || true)}"
-[ -n "$TAG" ] || die "TAG 를 알 수 없습니다. TAG=... 로 지정하세요"
+[ -n "$TAG" ] || die "TAG がわかりません。TAG=... で指定してください"
 
 if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     # コミットしていない変更はイメージに入るがタグ(=コミット SHA)にはない — 後でこのタグが何なのか答えられない。
-    warn "커밋하지 않은 변경이 있습니다. 이미지는 작업 트리로 만들어지지만 태그 $TAG 는 그것을 말해 주지 않습니다."
+    warn "コミットしていない変更があります。イメージは作業ツリーから作られますがタグ $TAG はそれを示しません。"
 fi
 
 # ── サービスごとの現在のイメージ ────────────────────────────────────────────────
@@ -199,12 +199,12 @@ SAME_TAG=""
 KEPT=""
 for s in $TARGETS; do
     img=$(kubectl -n "$NS" get "deploy/$s" -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null)
-    [ -n "$img" ] || die "$s 의 현재 이미지를 읽지 못했습니다"
+    [ -n "$img" ] || die "$s の現在のイメージを読めませんでした"
     # 対(user-service ↔ gateway-server)や --changed で入ってきたのに、すでにこのタグで動いていればやることがない — 飛ばす。
     # 🐛 以前はこれも「同じタグ」で止まっていた: gateway-server を上げようとしたのに user-service がすでに同じコミットだとデプロイ全体が中断。
     #    直接名前を与えたサービスだけ止まる — 同じタグで再ビルドするとノードがキャッシュされた古いイメージを使うからだ。
     if [ "${img##*:}" = "$TAG" ] && ! has "$s" "$EXPLICIT"; then
-        info "$s: 이미 $TAG 로 떠 있어 건너뜁니다"
+        info "$s: すでに $TAG で起動しているので飛ばします"
         continue
     fi
     KEPT="$KEPT $s"
@@ -217,28 +217,28 @@ for s in $TARGETS; do
     if [ -z "$REG_SEEN" ]; then
         REG_SEEN="$reg"
     elif [ "$reg" != "$REG_SEEN" ] && [ -z "${REGISTRY:-}" ]; then
-        die "서비스마다 레지스트리가 다릅니다($REG_SEEN, $reg — $s). REGISTRY=... 로 하나를 지정하세요"
+        die "サービスごとにレジストリが違います($REG_SEEN, $reg — $s)。REGISTRY=... で一つを指定してください"
     fi
 done
 REGISTRY="${REGISTRY:-$REG_SEEN}"
 TARGETS="${KEPT# }"
-[ -n "$TARGETS" ] || { info "올릴 것이 없습니다 — 대상이 모두 이미 $TAG 입니다"; exit 0; }
+[ -n "$TARGETS" ] || { info "上げるものがありません — 対象がすべてすでに $TAG です"; exit 0; }
 
-log "대상 (올리는 순서)"
+log "対象 (上げる順序)"
 i=0
 for s in $TARGETS; do
     i=$((i + 1))
     info "$i. $s  ${CURRENT[$s]##*:} → $TAG"
 done
-info "레지스트리 : $REGISTRY"
-info "방식       : $([ "$PARALLEL" = 1 ] && echo '한꺼번에 바꾸고 기다림(--parallel)' || echo '하나씩 — 실패하면 거기서 멈춤')"
-info "실패하면   : $([ "$ROLLBACK_ON_FAILURE" = 1 ] && echo '이미 바꾼 것을 되돌림' || echo '되돌리기 명령을 출력')"
+info "レジストリ : $REGISTRY"
+info "方式       : $([ "$PARALLEL" = 1 ] && echo '一度に替えて待つ(--parallel)' || echo '一つずつ — 失敗したらそこで止まる')"
+info "失敗したら   : $([ "$ROLLBACK_ON_FAILURE" = 1 ] && echo 'すでに替えたものを戻す' || echo '戻すコマンドを出力')"
 
 if [ -n "$SAME_TAG" ]; then
     # 同じタグで上げ直すとノードはキャッシュされたイメージをそのまま使う(imagePullPolicy: IfNotPresent)。
-    warn "현재 태그와 같은 서비스가 있습니다:$SAME_TAG ($TAG)"
-    warn "  이미지를 새로 만들어도 노드가 캐시를 씁니다. 커밋하고 새 SHA 로 하거나 TAG=... 로 다른 값을 주세요."
-    die "중단합니다"
+    warn "現在のタグと同じサービスがあります:$SAME_TAG ($TAG)"
+    warn "  イメージを新しく作ってもノードがキャッシュを使います。コミットして新しい SHA にするか TAG=... で別の値を指定してください。"
+    die "中断します"
 fi
 
 rollback_cmds() {   # $@ = 戻すサービス(変えた順) → 逆順で出力
@@ -250,23 +250,23 @@ rollback_cmds() {   # $@ = 戻すサービス(変えた順) → 逆順で出力
 }
 
 if [ "$DRY_RUN" = "1" ]; then
-    log "--dry-run — 실제로는 아무것도 하지 않습니다"
+    log "--dry-run — 実際には何もしません"
     echo "    ./ops/19-build-images.sh --registry $REGISTRY --push --only \"$TARGETS\" --tag $TAG"
     for s in $TARGETS; do
         echo "    kubectl -n $NS set image deploy/$s ${CONTAINER[$s]}=${NEW[$s]}"
         [ "$PARALLEL" = 1 ] || echo "    kubectl -n $NS rollout status deploy/$s"
     done
     echo
-    echo "  실패했을 때의 되돌리기(역순):"
+    echo "  失敗したときの戻し方(逆順):"
     # shellcheck disable=SC2086
     rollback_cmds $TARGETS
     exit 0
 fi
 
 # ── 1. ビルド — 1 回で ───────────────────────────────────────────────────
-log "1/3  이미지 빌드 ($TARGETS)"
+log "1/3  イメージビルド ($TARGETS)"
 ./ops/19-build-images.sh --registry "$REGISTRY" --push --only "$TARGETS" --tag "$TAG" \
-    || die "빌드에 실패했습니다 — 아무것도 바꾸지 않았습니다"
+    || die "ビルドに失敗しました — 何も変えていません"
 
 # ── 2·3. 入れ替えとロールアウト ──────────────────────────────────────────────────
 APPLIED=()
@@ -278,7 +278,7 @@ set_image() {
     APPLIED+=("$s")
     # ops/31 と同じ形式 — rollout history で全体デプロイ(ops/28)と「(部分)」で区別される。
     kubectl -n "$NS" annotate "deploy/$s" \
-        "kubernetes.io/change-cause=ops/33-deploy-some.sh $s $TAG (부분: $TARGETS) @ $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        "kubernetes.io/change-cause=ops/33-deploy-some.sh $s $TAG (部分: $TARGETS) @ $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         --overwrite >/dev/null 2>&1 || true
 }
 
@@ -295,19 +295,19 @@ wait_rollout() {
 }
 
 if [ "$PARALLEL" = "1" ]; then
-    log "2/3  이미지 교체 (한꺼번에)"
+    log "2/3  イメージ差し替え (一度に)"
     for s in $TARGETS; do
         set_image "$s" || { FAILED="$s (set image)"; break; }
         info "$s → ${NEW[$s]}"
     done
     if [ -z "$FAILED" ]; then
-        log "3/3  롤아웃 대기"
+        log "3/3  ロールアウト待機"
         for s in $TARGETS; do
             wait_rollout "$s" || FAILED="$FAILED $s"
         done
     fi
 else
-    log "2/3·3/3  하나씩 교체하고 롤아웃을 기다린다"
+    log "2/3·3/3  一つずつ差し替えてロールアウトを待つ"
     for s in $TARGETS; do
         echo "  ── $s"
         set_image "$s" || { FAILED="$s (set image)"; break; }
@@ -316,44 +316,44 @@ else
 fi
 
 if [ -n "$FAILED" ]; then
-    warn "실패:${FAILED# }"
+    warn "失敗:${FAILED# }"
     if [ ${#APPLIED[@]} -eq 0 ]; then
-        die "아무것도 바꾸지 못했습니다"
+        die "何も変えられませんでした"
     fi
     if [ "$ROLLBACK_ON_FAILURE" = "1" ]; then
-        log "되돌리기 (바꾼 것 ${#APPLIED[@]}개, 역순)"
+        log "戻す (替えたもの ${#APPLIED[@]}個, 逆順)"
         for ((k = ${#APPLIED[@]} - 1; k >= 0; k--)); do
             s="${APPLIED[$k]}"
             if ! kubectl -n "$NS" set image "deploy/$s" "${CONTAINER[$s]}=${CURRENT[$s]}" >/dev/null; then
-                warn "$s 를 되돌리지 못했습니다 — 직접: kubectl -n $NS set image deploy/$s ${CONTAINER[$s]}=${CURRENT[$s]}"
+                warn "$s を戻せませんでした — 直接: kubectl -n $NS set image deploy/$s ${CONTAINER[$s]}=${CURRENT[$s]}"
             elif kubectl -n "$NS" rollout status "deploy/$s" --timeout="${ROLLOUT_TIMEOUT:-600s}" >/dev/null; then
-                ok "$s → ${CURRENT[$s]##*:} (되돌림)"
+                ok "$s → ${CURRENT[$s]##*:} (戻した)"
             else
                 # イメージは古いものに戻した。古いバージョンのロールアウトが終わらないのは今回のデプロイとは別の原因(ノード·DB など)の場合がある。
-                warn "$s 는 옛 이미지로 돌렸지만 롤아웃이 끝나지 않았습니다 — kubectl -n $NS get pods -l app=$s"
+                warn "$s は古いイメージに戻したがロールアウトが終わっていません — kubectl -n $NS get pods -l app=$s"
             fi
         done
-        die "배포를 되돌렸습니다. 원인을 확인하세요(kubectl -n $NS logs deploy/<서비스>)"
+        die "デプロイを戻しました。原因を確認してください(kubectl -n $NS logs deploy/<サービス>)"
     fi
     echo
-    echo "  이미 바꾼 서비스를 되돌리려면(역순):"
+    echo "  すでに替えたサービスを戻すには(逆順):"
     rollback_cmds "${APPLIED[@]}"
-    die "배포가 중간에 멈췄습니다 — 지금 클러스터에는 위 서비스들만 $TAG 입니다"
+    die "デプロイが途中で止まりました — 今のクラスターでは上のサービスだけ $TAG です"
 fi
 
 cat <<EOF
 
-  ⚠️ **검증되지 않은 부분 배포입니다.** 스모크 게이트를 거치지 않았고 배포 저널에도
-     남지 않았습니다. 지금 클러스터는 [$TARGETS] 만 $TAG 이고 나머지는 다른 버전입니다.
+  ⚠️ **検証されていない部分デプロイです。** スモークゲートを通っておらずデプロイジャーナルにも
+     残っていません。今のクラスターは [$TARGETS] だけ $TAG で残りは別のバージョンです。
 
-  확인:
-    GATEWAY=https://<도메인> ./ops/06-smoke-test.sh
+  確認:
+    GATEWAY=https://<ドメイン> ./ops/06-smoke-test.sh
 
-  되돌리려면(역순):
+  戻すには(逆順):
 $(rollback_cmds $TARGETS)
 
-  원인을 잡았으면 전체를 한 버전으로 수렴시키세요 — 그래야 저널에 ok 가 남고
-  다음 실패 때 되돌릴 지점이 생깁니다:
+  原因をつかんだら全体を一つのバージョンに収束させてください — そうすればジャーナルに ok が残り
+  次の失敗のときに戻す地点ができます:
     ./ops/28-deploy.sh local $TAG
 EOF
 
@@ -369,7 +369,7 @@ for s in $TARGETS; do
 done
 k8s_changed=$(printf '%s' "$k8s_changed" | sed '/^$/d' | sort -u)
 if [ -n "$k8s_changed" ]; then
-    warn "매니페스트(k8s/)가 바뀌었는데 이 스크립트는 반영하지 않습니다(이미지만 바꿈):"
+    warn "マニフェスト(k8s/)が変わったがこのスクリプトは反映しません(イメージだけ替える):"
     printf '%s\n' "$k8s_changed" | sed 's/^/      /' >&2
-    warn "  반영 — 서비스마다 지금 도는 태그를 그대로 두고 명세만 적용: ./ops/28-deploy.sh local --config-only"
+    warn "  反映 — サービスごとに今動いているタグをそのままにして仕様だけ適用: ./ops/28-deploy.sh local --config-only"
 fi

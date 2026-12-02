@@ -117,30 +117,30 @@ if [ -n "${KAFKA_BIN:-}" ]; then
     for name in kafka-topics.sh kafka-topics; do
         [ -x "$KAFKA_BIN/$name" ] && CLI="$KAFKA_BIN/$name" && break
     done
-    [ -n "$CLI" ] || die "KAFKA_BIN=$KAFKA_BIN 에 kafka-topics(.sh) 가 없습니다"
+    [ -n "$CLI" ] || die "KAFKA_BIN=$KAFKA_BIN に kafka-topics(.sh) がありません"
 
 elif [ -n "${KAFKA_CONTAINER:-}" ]; then
     MODE=docker
     detect_cli docker exec "$KAFKA_CONTAINER" \
-        || die "컨테이너 $KAFKA_CONTAINER 안에서 kafka-topics(.sh) 를 찾지 못했습니다"
+        || die "コンテナ $KAFKA_CONTAINER の中で kafka-topics(.sh) が見つかりませんでした"
 
 elif command -v kubectl >/dev/null 2>&1 \
         && kubectl -n "$KUBE_NAMESPACE" get "$KUBE_WORKLOAD" >/dev/null 2>&1; then
     MODE=kube
     detect_cli kubectl -n "$KUBE_NAMESPACE" exec "$KUBE_WORKLOAD" -- \
-        || die "$KUBE_NAMESPACE/$KUBE_WORKLOAD 안에서 kafka-topics(.sh) 를 찾지 못했습니다"
+        || die "$KUBE_NAMESPACE/$KUBE_WORKLOAD の中で kafka-topics(.sh) が見つかりませんでした"
 
 elif command -v kafka-topics.sh >/dev/null 2>&1 || command -v kafka-topics >/dev/null 2>&1; then
     MODE=local
     CLI=$(command -v kafka-topics.sh 2>/dev/null || command -v kafka-topics)
 
 else
-    die "Kafka CLI 를 찾지 못했습니다. 아래 중 하나가 필요합니다:
+    die "Kafka CLI が見つかりませんでした。次のいずれかが必要です:
 
-    · k8s   — kubectl 이 클러스터를 가리키고 $KUBE_NAMESPACE/$KUBE_WORKLOAD 가 있을 것
-              (다르면 KUBE_NAMESPACE / KUBE_WORKLOAD 로 지정)
-    · docker— KAFKA_CONTAINER=<컨테이너명>
-    · 로컬  — KAFKA_BIN=/opt/kafka/bin 또는 PATH 에 kafka-topics(.sh)"
+    · k8s   — kubectl がクラスタを指し $KUBE_NAMESPACE/$KUBE_WORKLOAD があること
+              (違う場合は KUBE_NAMESPACE / KUBE_WORKLOAD で指定)
+    · docker— KAFKA_CONTAINER=<コンテナ名>
+    · ローカル — KAFKA_BIN=/opt/kafka/bin または PATH に kafka-topics(.sh)"
 fi
 
 # ブートストラップアドレスの既定値は実行場所によって違う。Pod/コンテナの**中**で動く場合
@@ -171,17 +171,17 @@ kafka_configs() {
     esac
 }
 
-printf '\n\033[1;36m▶ 실행 방식\033[0m\n'
+printf '\n\033[1;36m▶ 実行方式\033[0m\n'
 case "$MODE" in
     kube)   info "kubectl exec — $KUBE_NAMESPACE/$KUBE_WORKLOAD" ;;
     docker) info "docker exec — $KAFKA_CONTAINER" ;;
-    local)  info "로컬 CLI — $CLI" ;;
+    local)  info "ローカル CLI — $CLI" ;;
 esac
-info "명령: $CLI"
-info "브로커: $BOOTSTRAP"
+info "コマンド: $CLI"
+info "ブローカー: $BOOTSTRAP"
 
 if [ "$CHECK_ONLY" = "1" ]; then
-    printf '\n  진단만 수행했습니다 (--check). 생성하려면 --check 없이 실행하세요.\n'
+    printf '\n  診断のみ実行しました (--check)。作成するには --check なしで実行してください。\n'
     exit 0
 fi
 
@@ -190,7 +190,7 @@ CFG_ARGS=(--bootstrap-server "$BOOTSTRAP")
 
 # ---------------------------------------------------------------- 作成
 
-printf '\n\033[1;36m▶ DLT 토픽 %d종\033[0m\n' "${#TOPICS[@]}"
+printf '\n\033[1;36m▶ DLT トピック %d 種\033[0m\n' "${#TOPICS[@]}"
 
 is_secret() { case " $SECRET_TOPICS " in *" $1 "*) return 0 ;; esac; return 1; }
 
@@ -204,24 +204,24 @@ for t in "${TOPICS[@]}"; do
     if [ "$DRY_RUN" = "1" ]; then
         echo "[DRY_RUN] $CLI ${CFG_ARGS[*]} ${ARGS[*]}"
     else
-        kafka_topics "${CFG_ARGS[@]}" "${ARGS[@]}" >/dev/null || die "$DLT 생성 실패"
+        kafka_topics "${CFG_ARGS[@]}" "${ARGS[@]}" >/dev/null || die "$DLT 作成失敗"
         info "$DLT"
     fi
 done
 
 if [ "$DRY_RUN" != "1" ]; then
-    printf '\n\033[1;36m▶ 생성 확인\033[0m\n'
+    printf '\n\033[1;36m▶ 作成確認\033[0m\n'
     CREATED=$(kafka_topics "${CFG_ARGS[@]}" --list | grep -c "\.DLT$" || true)
-    info "$CREATED 개의 .DLT 토픽이 브로커에 있습니다"
+    info "$CREATED 個の .DLT トピックがブローカーにあります"
     [ "$CREATED" -ge "${#TOPICS[@]}" ] \
-        || warn "기대(${#TOPICS[@]})보다 적습니다 — 위 목록을 확인하세요"
+        || warn "期待(${#TOPICS[@]})より少ないです — 上の一覧を確認してください"
 fi
 
 # ------------------------------------------------- 秘密が流れるトピックの保存 (docs/29 §5.3)
 
 # 既存のトピックにも掛ける — --create --if-not-exists は既存トピックの設定を変えない。本トピックはサービスが最初に送るときに
 # できるので、まだなければ警告だけをし、最初の送信の後にこのスクリプトを再実行する。
-printf '\n\033[1;36m▶ 비밀이 흐르는 토픽 — 보존 %s ms\033[0m\n' "$SECRET_RETENTION_MS"
+printf '\n\033[1;36m▶ 秘密が流れるトピック — 保持 %s ms\033[0m\n' "$SECRET_RETENTION_MS"
 for t in $SECRET_TOPICS; do
     for name in "$t" "$t.DLT"; do
         ALTER=(--alter --entity-type topics --entity-name "$name" --add-config "retention.ms=$SECRET_RETENTION_MS")
@@ -230,7 +230,7 @@ for t in $SECRET_TOPICS; do
         elif kafka_configs "${CFG_ARGS[@]}" "${ALTER[@]}" >/dev/null 2>&1; then
             info "$name — retention.ms=$SECRET_RETENTION_MS"
         else
-            warn "$name 의 보존을 바꾸지 못했다 — 아직 없는 토픽이면 첫 발송 뒤 다시 실행"
+            warn "$name の保持を変更できなかった — まだないトピックなら初回送信後に再実行"
         fi
     done
 done
@@ -244,14 +244,14 @@ done
 # だからここで先に作る。--partitions を与えない — 自動生成と同じブローカー既定値(num.partitions)なので、
 # すでに運用中のクラスタのトピックと形が同じになる。すでにあれば --if-not-exists でそのままにする。
 if [ "$SKIP_STATE" != "1" ]; then
-    printf '\n\033[1;36m▶ saga-projection 입력 토픽\033[0m\n'
+    printf '\n\033[1;36m▶ saga-projection 入力トピック\033[0m\n'
     for t in $SOURCE_TOPICS; do
         SRC_ARGS=(--create --if-not-exists --topic "$t" --replication-factor "$REPLICATION")
         if [ "$DRY_RUN" = "1" ]; then
             echo "[DRY_RUN] $CLI ${CFG_ARGS[*]} ${SRC_ARGS[*]}"
         else
-            kafka_topics "${CFG_ARGS[@]}" "${SRC_ARGS[@]}" >/dev/null || die "$t 생성 실패"
-            info "$t (없으면 브로커 기본 파티션으로 만들었다)"
+            kafka_topics "${CFG_ARGS[@]}" "${SRC_ARGS[@]}" >/dev/null || die "$t 作成失敗"
+            info "$t (なければブローカーのデフォルトパーティションで作った)"
         fi
     done
 fi
@@ -275,12 +275,12 @@ provision_state_topic() {
     local STATE_TOPIC="$1"
 if [ "$DRY_RUN" = "1" ]; then
     # ブローカーを読まない(既存トピックの有無によって実際のコマンドが分かれるので両方を見せる)。
-    printf '\n\033[1;36m▶ 컴팩션 상태 토픽 %s\033[0m\n' "$STATE_TOPIC"
-    echo "[DRY_RUN] 없으면: $CLI ${CFG_ARGS[*]} --create --if-not-exists --topic $STATE_TOPIC --partitions ${STATE_PARTITIONS:-<$STATE_SOURCE_TOPIC 와 동일>} --replication-factor $REPLICATION --config ${STATE_CONFIGS[0]} --config ${STATE_CONFIGS[1]} --config ${STATE_CONFIGS[2]}"
-    echo "[DRY_RUN] 있으면: $CFG_CLI ${CFG_ARGS[*]} --alter --entity-type topics --entity-name $STATE_TOPIC --add-config $STATE_CONFIG_CSV"
+    printf '\n\033[1;36m▶ コンパクション状態トピック %s\033[0m\n' "$STATE_TOPIC"
+    echo "[DRY_RUN] なければ: $CLI ${CFG_ARGS[*]} --create --if-not-exists --topic $STATE_TOPIC --partitions ${STATE_PARTITIONS:-<$STATE_SOURCE_TOPIC と同じ>} --replication-factor $REPLICATION --config ${STATE_CONFIGS[0]} --config ${STATE_CONFIGS[1]} --config ${STATE_CONFIGS[2]}"
+    echo "[DRY_RUN] あれば: $CFG_CLI ${CFG_ARGS[*]} --alter --entity-type topics --entity-name $STATE_TOPIC --add-config $STATE_CONFIG_CSV"
 
 else
-    printf '\n\033[1;36m▶ 컴팩션 상태 토픽 %s\033[0m\n' "$STATE_TOPIC"
+    printf '\n\033[1;36m▶ コンパクション状態トピック %s\033[0m\n' "$STATE_TOPIC"
 
     # パーティション数は入力トピックに合わせる。今は単純なシンクなので違っても動作するが、このトピックを KTable として
     # 読み直して order/payment と結合しようとした瞬間に**コパーティショニング**が要求される(Streams はパーティション
@@ -290,10 +290,10 @@ else
                 | sed -n 's/.*PartitionCount: *\([0-9][0-9]*\).*/\1/p' | head -1) || DETECTED=""
     if [ -n "$DETECTED" ]; then
         STATE_PARTITIONS="${STATE_PARTITIONS:-$DETECTED}"
-        info "입력 토픽 $STATE_SOURCE_TOPIC 의 파티션 수: $DETECTED"
+        info "入力トピック $STATE_SOURCE_TOPIC のパーティション数: $DETECTED"
     else
         STATE_PARTITIONS="${STATE_PARTITIONS:-1}"
-        warn "$STATE_SOURCE_TOPIC 을 아직 찾지 못했습니다(앱 기동 전) — 파티션 $STATE_PARTITIONS 로 만듭니다"
+        warn "$STATE_SOURCE_TOPIC がまだ見つかりません(アプリ起動前) — パーティション $STATE_PARTITIONS で作ります"
     fi
 
     if kafka_topics "${CFG_ARGS[@]}" --list 2>/dev/null | grep -qFx "$STATE_TOPIC"; then
@@ -312,34 +312,34 @@ else
         CURRENT_PARTS=$(kafka_topics "${CFG_ARGS[@]}" --describe --topic "$STATE_TOPIC" 2>/dev/null \
                          | sed -n 's/.*PartitionCount: *\([0-9][0-9]*\).*/\1/p' | head -1) || CURRENT_PARTS=""
         if [ -n "$CURRENT_PARTS" ] && [ -n "$DETECTED" ] && [ "$CURRENT_PARTS" != "$DETECTED" ]; then
-            warn "$STATE_TOPIC 의 파티션 $CURRENT_PARTS ≠ $STATE_SOURCE_TOPIC 의 $DETECTED — 지금은 무해하지만 이 토픽을 조인에 쓰려면 맞춰야 합니다(파티션은 줄일 수 없어 재생성이 필요합니다)"
+            warn "$STATE_TOPIC のパーティション $CURRENT_PARTS ≠ $STATE_SOURCE_TOPIC の $DETECTED — 今は無害ですが、このトピックを結合に使うなら揃える必要があります(パーティションは減らせないので再作成が必要です)"
         fi
 
         if [ "$POLICY" = "compact" ]; then
-            info "$STATE_TOPIC 이미 있고 cleanup.policy=compact — 손대지 않습니다"
+            info "$STATE_TOPIC はすでにあり cleanup.policy=compact — 手を加えません"
         elif [ "$FIX_CONFIGS" != "1" ]; then
-            warn "$STATE_TOPIC 의 cleanup.policy=${POLICY:-확인 불가} — FIX_CONFIGS=1 로 다시 실행하면 고칩니다"
+            warn "$STATE_TOPIC の cleanup.policy=${POLICY:-確認不可} — FIX_CONFIGS=1 で再実行すると直します"
         else
             kafka_configs "${CFG_ARGS[@]}" --alter --entity-type topics --entity-name "$STATE_TOPIC" \
-                --add-config "$STATE_CONFIG_CSV" >/dev/null || die "$STATE_TOPIC 설정 변경 실패"
-            warn "$STATE_TOPIC 의 cleanup.policy 를 ${POLICY:-확인 불가} → compact 로 **변경했습니다**(기존 토픽 변경)"
-            warn "delete 정책으로 이미 삭제된 과거 상태는 돌아오지 않습니다 — 필요하면 프로젝션을 재구축하세요(saga-projection 의 SAGA_APPLICATION_ID 변경 또는 컨슈머 그룹 오프셋 리셋)"
+                --add-config "$STATE_CONFIG_CSV" >/dev/null || die "$STATE_TOPIC 設定変更失敗"
+            warn "$STATE_TOPIC の cleanup.policy を ${POLICY:-確認不可} → compact に**変更しました**(既存トピックの変更)"
+            warn "delete ポリシーですでに削除された過去の状態は戻りません — 必要ならプロジェクションを再構築してください(saga-projection の SAGA_APPLICATION_ID 変更またはコンシューマグループのオフセットリセット)"
         fi
     else
         ARGS=(--create --if-not-exists --topic "$STATE_TOPIC"
               --partitions "$STATE_PARTITIONS" --replication-factor "$REPLICATION")
         for c in "${STATE_CONFIGS[@]}"; do ARGS+=(--config "$c"); done
-        kafka_topics "${CFG_ARGS[@]}" "${ARGS[@]}" >/dev/null || die "$STATE_TOPIC 생성 실패"
-        info "$STATE_TOPIC 생성 — 파티션 $STATE_PARTITIONS, $STATE_CONFIG_CSV"
+        kafka_topics "${CFG_ARGS[@]}" "${ARGS[@]}" >/dev/null || die "$STATE_TOPIC 作成失敗"
+        info "$STATE_TOPIC 作成 — パーティション $STATE_PARTITIONS, $STATE_CONFIG_CSV"
     fi
 
-    printf '\n  Streams 내부 토픽(리파티션·변경 로그)은 saga-projection 이 스스로 만든다 — 손대지 마세요.\n'
-    printf '  변경 로그는 이미 컴팩션이고, 이름은 <SAGA_APPLICATION_ID>-<저장소 이름>-changelog 입니다.\n'
+    printf '\n  Streams 内部トピック(リパーティション・変更ログ)は saga-projection が自分で作る — 手を加えないでください。\n'
+    printf '  変更ログはすでにコンパクションで、名前は <SAGA_APPLICATION_ID>-<ストア名>-changelog です。\n'
 fi
 }
 
 if [ "$SKIP_STATE" = "1" ]; then
-    printf '\n  SKIP_STATE=1 — %s 는 건드리지 않습니다\n' "$STATE_TOPICS"
+    printf '\n  SKIP_STATE=1 — %s には触れません\n' "$STATE_TOPICS"
 else
     for st in $STATE_TOPICS; do
         provision_state_topic "$st"
@@ -347,5 +347,5 @@ else
 fi
 
 if [ "$DRY_RUN" != "1" ]; then
-    printf '\n  DLT 적재 모니터링을 잊지 마세요 (docs/12 §1): 토픽 크기·컨슈머 랙 경보\n'
+    printf '\n  DLT 滞留の監視を忘れないでください (docs/12 §1): トピックサイズ・コンシューマラグの警報\n'
 fi

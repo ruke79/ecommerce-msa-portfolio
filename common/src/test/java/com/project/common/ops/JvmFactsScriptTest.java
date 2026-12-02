@@ -161,13 +161,13 @@ class JvmFactsScriptTest {
     void productionNeedsExplicitPermission() throws Exception {
         Run refused = run(Map.of("FAKE_URL", "https://www.ysyproject.com", "JAVA_OPTS", "-XX:ActiveProcessorCount=1"), "catalog-service");
         assertThat(refused.code()).isEqualTo(2);
-        assertThat(refused.out()).contains("운영 클러스터").contains("ALLOW_PROD=1");
+        assertThat(refused.out()).contains("本番クラスタ").contains("ALLOW_PROD=1");
         assertThat(calls()).doesNotContain(" exec ").doesNotContain("get pods");
 
         Run allowed = run(Map.of("FAKE_URL", "https://www.ysyproject.com", "ALLOW_PROD", "1",
                 "JAVA_OPTS", "-XX:ActiveProcessorCount=1 -XX:MaxRAM=805306368"), "catalog-service");
         assertThat(allowed.code()).as(allowed.out()).isZero();
-        assertThat(allowed.out()).contains("운영 클러스터").contains("| Serial |");
+        assertThat(allowed.out()).contains("本番クラスタ").contains("| Serial |");
     }
 
     @Test
@@ -177,8 +177,8 @@ class JvmFactsScriptTest {
                 "FAKE_NOPOD", "config-server", "FAKE_EXEC_FAIL", "chat-service"),
                 "config-server", "chat-service", "order-service");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(row(r, "config-server")).contains("파드 없음");
-        assertThat(row(r, "chat-service")).contains("JVM 을 띄우지 못했다");
+        assertThat(row(r, "config-server")).contains("Pod なし");
+        assertThat(row(r, "chat-service")).contains("JVM を立ち上げられなかった");
         assertThat(row(r, "order-service")).contains("| Serial |");
     }
 

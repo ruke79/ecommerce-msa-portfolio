@@ -159,7 +159,7 @@ def convert(text: str, service: str) -> str:
         elif low.startswith("create table"):
             m = re.match(r"^create\s+table\s+(\S+)\s*\((.*)\)$", stmt, re.I | re.S)
             if not m:
-                sys.exit(f"ERROR: create table 을 해석하지 못했습니다:\n{stmt[:200]}")
+                sys.exit(f"ERROR: create table を解釈できませんでした:\n{stmt[:200]}")
             table, body = m.group(1), m.group(2)
             defns = split_table_body(body)
             pretty = ",\n".join(f"    {d}" for d in defns)
@@ -183,52 +183,52 @@ def convert(text: str, service: str) -> str:
                 out.append(guarded)
                 counts["constraint"] += 1
             else:
-                out.append(f"-- 변환하지 못한 문장 (검토 필요): {stmt};")
+                out.append(f"-- 変換できなかった文 (要確認): {stmt};")
                 counts["other"] += 1
 
         else:
-            out.append(f"-- 변환하지 못한 문장 (검토 필요): {stmt};")
+            out.append(f"-- 変換できなかった文 (要確認): {stmt};")
             counts["other"] += 1
 
-    header = f"""-- {service} 스키마 베이스라인 — Flyway 가 스키마를 소유한다 (docs/20).
+    header = f"""-- {service} スキーマベースライン — Flyway がスキーマを所有する (docs/20)。
 --
--- ⚠️ 손으로 쓰지 말 것. Hibernate 가 엔티티에서 생성한 DDL 을 기계 변환한 것이다:
+-- ⚠️ 手で書かないこと。Hibernate がエンティティから生成した DDL を機械変換したものだ:
 --     ./gradlew -PexportSchema -PwithContainers :{service}:test --tests '*ApplicationTests*'
---     ./ops/tools/hbm2flyway.py build/schema/{service}.sql -o <이 파일>
+--     ./ops/tools/hbm2flyway.py build/schema/{service}.sql -o <このファイル>
 --
--- 왜 베이스라인이 필요한가: 예전에는 `ddl-auto: update` 가 스키마를 만들었다. 그래서
---   · 스키마 변경이 이력에 남지 않고 (무엇이 언제 왜 바뀌었는지 아무도 모른다)
---   · 운영 DB 에 예고 없는 DDL 이 나가며
---   · 제약을 **지우지는 않아** 잘못된 제약이 영원히 남는다 (V4 가 그 뒤처리였다)
--- 이제 Flyway 가 소유하고 Hibernate 는 `validate` 로 검증만 한다.
+-- なぜベースラインが必要か: 以前は `ddl-auto: update` がスキーマを作っていた。そのため
+--   · スキーマ変更が履歴に残らず (何がいつなぜ変わったのか誰も知らない)
+--   · 本番 DB に予告なしの DDL が流れ
+--   · 制約を**消しはしない**ので誤った制約が永遠に残る (V4 がその後始末だった)
+-- 今は Flyway が所有し、Hibernate は `validate` で検証だけをする。
 --
--- 모든 문장이 멱등이다. 빈 DB 에서는 전부 만들고, `ddl-auto` 가 이미 만들어 둔 DB 에서는
--- 전부 건너뛴다. 그래서 기존 환경도 이 마이그레이션을 그대로 통과한다.
+-- すべての文は冪等だ。空の DB ではすべて作り、`ddl-auto` がすでに作ってある DB では
+-- すべてスキップする。だから既存の環境もこのマイグレーションをそのまま通過する。
 --
--- 파일 끝의 `add column if not exists` 묶음은 기존 DB 가 엔티티보다 **뒤처진** 경우를 메운다.
--- "그건 ddl-auto 랑 뭐가 다르냐"에 대한 답: ddl-auto 는 매 기동마다 그때의 코드에서 DDL 을
--- 새로 유추해 **검토 없이** 실행한다. 이건 커밋된 파일에 적힌 고정된 문장 목록이고, 리뷰를
--- 거치며, Flyway 가 기록하므로 **딱 한 번만** 실행된다. 뒤에 스키마를 또 바꾸려면 새 마이그
--- 레이션을 써야 한다. 컬럼은 반드시 널 허용으로 추가한다 — 기존 행이 있는 테이블에 기본값
--- 없는 NOT NULL 은 붙지 않기 때문이고, validate 는 널 여부가 아니라 존재와 타입만 본다.
+-- ファイル末尾の `add column if not exists` のまとまりは、既存 DB がエンティティより**遅れている**場合を埋める。
+-- 「それは ddl-auto と何が違うのか」への答え: ddl-auto は起動のたびにその時のコードから DDL を
+-- 新たに推測して**レビューなしで**実行する。これはコミットされたファイルに書かれた固定の文の一覧で、レビューを
+-- 経て、Flyway が記録するので**ちょうど一度だけ**実行される。後でスキーマをまた変えるには新しいマイグ
+-- レーションを書かなければならない。カラムは必ず NULL 許容で追加する — 既存の行があるテーブルに既定値
+-- なしの NOT NULL は付けられないからで、validate は NULL かどうかではなく存在と型だけを見る。
 --
--- 스키마 {counts['schema']} · 시퀀스 {counts['sequence']} · 테이블 {counts['table']} · 인덱스 {counts['index']} · 제약 {counts['constraint']}
+-- スキーマ {counts['schema']} · シーケンス {counts['sequence']} · テーブル {counts['table']} · インデックス {counts['index']} · 制約 {counts['constraint']}
 """
 
     body = "\n\n".join(out)
     if add_columns:
         body += (
-            "\n\n-- ── 기존 DB 가 엔티티보다 뒤처진 경우를 메운다 ──────────────────────────\n"
-            "-- 빈 DB 에서는 위 create table 이 이미 만들었으므로 전부 무동작이다.\n\n"
+            "\n\n-- ── 既存 DB がエンティティより遅れている場合を埋める ──────────────────────────\n"
+            "-- 空の DB では上の create table がすでに作ったので、すべて何もしない。\n\n"
             + "\n".join(add_columns)
         )
 
     unresolved = counts["other"]
     if unresolved:
-        print(f"  ⚠️  변환하지 못한 문장 {unresolved}건 — 출력 파일에서 '검토 필요' 를 확인하세요",
+        print(f"  ⚠️  変換できなかった文 {unresolved}件 — 出力ファイルで '要確認' を確認してください",
               file=sys.stderr)
-    print(f"  {service}: 스키마 {counts['schema']}, 시퀀스 {counts['sequence']}, "
-          f"테이블 {counts['table']}, 인덱스 {counts['index']}, 제약 {counts['constraint']}, "
+    print(f"  {service}: スキーマ {counts['schema']}, シーケンス {counts['sequence']}, "
+          f"テーブル {counts['table']}, インデックス {counts['index']}, 制約 {counts['constraint']}, "
           f"add column {len(add_columns)}")
     return header + "\n" + body + "\n"
 
@@ -236,13 +236,13 @@ def convert(text: str, service: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("input", type=pathlib.Path, help="Hibernate 가 생성한 DDL 스크립트")
-    ap.add_argument("-o", "--out", type=pathlib.Path, required=True, help="출력 마이그레이션 파일")
-    ap.add_argument("--service", help="헤더에 적을 서비스 이름 (기본: 입력 파일명)")
+    ap.add_argument("input", type=pathlib.Path, help="Hibernate が生成した DDL スクリプト")
+    ap.add_argument("-o", "--out", type=pathlib.Path, required=True, help="出力マイグレーションファイル")
+    ap.add_argument("--service", help="ヘッダーに書くサービス名 (既定: 入力ファイル名)")
     args = ap.parse_args()
 
     if not args.input.exists():
-        sys.exit(f"ERROR: {args.input} 가 없습니다. 먼저 -PexportSchema 로 뽑으세요.")
+        sys.exit(f"ERROR: {args.input} がありません。先に -PexportSchema で出力してください。")
     service = args.service or args.input.stem
     sql = convert(args.input.read_text(encoding="utf-8"), service)
     args.out.parent.mkdir(parents=True, exist_ok=True)

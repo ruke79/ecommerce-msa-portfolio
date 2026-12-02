@@ -155,7 +155,7 @@ class HarCacheableToolTest {
         assertThat(j.get("cacheable_classes").has("search2")).isTrue();
         assertThat(j.get("cacheable_classes").has("search_deep")).isTrue();
         assertThat(j.get("uncacheable_endpoints").fieldNames()).toIterable()
-                .contains("GET /user-service/api/sse (오래 열림)", "POST /order-service/api/order/create/{id}", "GET /catalog-service/api/product/{id}");
+                .contains("GET /user-service/api/sse (長時間接続)", "POST /order-service/api/order/create/{id}", "GET /catalog-service/api/product/{id}");
     }
 
     @Test
@@ -194,10 +194,10 @@ class HarCacheableToolTest {
                 .as("API 5 · 앞단 가능 3 · 캐시 밖 2(오류 1 · 리뷰 1)").containsExactly(5, 3, 2, 1);
         assertThat(j.get("uncacheable").asDouble()).isEqualTo(0.4);
         assertThat(j.get("uncacheable_without_errors").asDouble()).as("오류를 뺀 표본 4 중 리뷰 1").isEqualTo(0.25);
-        assertThat(r.out()).contains("오류 응답(5xx) 1건").contains("--uncacheable 0.250").contains("GET /catalog-service/api/search (오류 503)");
+        assertThat(r.out()).contains("エラー応答(5xx) 1件").contains("--uncacheable 0.250").contains("GET /catalog-service/api/search (エラー 503)");
         // 오류가 없으면 그 줄은 없다
         // [JA] エラーがなければその行はない
-        assertThat(run(write("ok.har", e.subList(0, 3)).toString()).out()).doesNotContain("오류 응답");
+        assertThat(run(write("ok.har", e.subList(0, 3)).toString()).out()).doesNotContain("エラー応答");
     }
 
     @Test
@@ -230,10 +230,10 @@ class HarCacheableToolTest {
         Path lab = write("lab.har", List.of(entry("GET", "https://shop.lab/catalog-service/api/content/home", 200, PUBLIC, null, "application/json", "")));
         Run r = run(lab.toString());
         assertThat(r.code()).isZero();
-        assertThat(r.out()).contains("cf-cache-status 가 하나도 없는 HAR");
+        assertThat(r.out()).contains("cf-cache-status が一つもない HAR");
         Path empty = write("empty.har", List.of(entry("GET", SITE + "/", 200, "no-cache", "DYNAMIC", "text/html", "")));
         Run e = run(empty.toString());
         assertThat(e.code()).isEqualTo(2);
-        assertThat(e.out()).contains("API 요청이 하나도 없다");
+        assertThat(e.out()).contains("API リクエストが一つもない");
     }
 }

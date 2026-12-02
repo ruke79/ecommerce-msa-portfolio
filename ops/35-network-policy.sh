@@ -89,21 +89,21 @@ mgmt_ip() {
 }
 
 baseline() {
-    echo "▶ 적용 전 — 허용돼야 할 흐름이 지금 열려 있나"
+    echo "▶ 適用前 — 許可されるべき流れが今開いているか"
     while read -r target result; do
         [[ "$target" =~ ^[a-z0-9.-]+:[0-9]+$ && "$result" =~ ^(OK|FAIL)$ ]] || continue
         if [ "$result" = "OK" ]; then
             BASELINE="$BASELINE $target"; echo "  ✅ $target"
         else
-            echo "  ℹ️  $target — 정책 전에도 닿지 않는다(쓰지 않거나 떠 있지 않다). 판정에서 뺀다"
+            echo "  ℹ️  $target — ポリシー前から届かない(使っていないか起動していない)。判定から外す"
         fi
     done < <(probe ecommerce "${ALLOWED_FROM_ECOMMERCE[@]}")
     local mip; mip=$(mgmt_ip)
     if [ -n "$mip" ]; then
         if [[ "$(PROBE_LABEL=netpol-probe-metrics probe ecommerce "$mip:9180")" == *"$mip:9180 OK"* ]]; then
-            MGMT_BASELINE=open; echo "  ✅ metrics-agent → $mip:9180 (관리 포트)"
+            MGMT_BASELINE=open; echo "  ✅ metrics-agent → $mip:9180 (管理ポート)"
         else
-            echo "  ℹ️  metrics-agent → $mip:9180 — 정책 전에도 닿지 않는다. 판정에서 뺀다"
+            echo "  ℹ️  metrics-agent → $mip:9180 — ポリシー前から届かない。判定から外す"
         fi
     fi
 }
@@ -111,52 +111,52 @@ baseline() {
 check() {
     local bad=0 enforced=1
 
-    echo "▶ 허용돼야 할 흐름 (ecommerce → …)"
+    echo "▶ 許可されるべき流れ (ecommerce → …)"
     while read -r target result; do
         [[ "$target" =~ ^[a-z0-9.-]+:[0-9]+$ && "$result" =~ ^(OK|FAIL)$ ]] || continue   # 結果の行だけ
         if [ "$result" = "OK" ]; then
             echo "  ✅ $target"
         elif [ -n "$BASELINE" ] && [[ " $BASELINE " != *" $target "* ]]; then
-            echo "  ℹ️  $target — 닿지 않지만 정책 전에도 그랬다(정책 탓이 아니다)"
+            echo "  ℹ️  $target — 届かないがポリシー前からそうだった(ポリシーのせいではない)"
         else
-            echo "  🔴 $target — 막혔다"; bad=1
+            echo "  🔴 $target — ふさがれた"; bad=1
         fi
     done < <(probe ecommerce "${ALLOWED_FROM_ECOMMERCE[@]}")
 
-    echo "▶ 막혀야 할 흐름 (default → …)"
+    echo "▶ ふさがれるべき流れ (default → …)"
     while read -r target result; do
         [[ "$target" =~ ^[a-z0-9.-]+:[0-9]+$ && "$result" =~ ^(OK|FAIL)$ ]] || continue
-        if [ "$result" = "FAIL" ]; then echo "  ✅ $target — 막혔다"; else echo "  ⚠️  $target — 열려 있다"; enforced=0; fi
+        if [ "$result" = "FAIL" ]; then echo "  ✅ $target — ふさがれた"; else echo "  ⚠️  $target — 開いている"; enforced=0; fi
     done < <(probe default "${BLOCKED_FROM_DEFAULT[@]}")
 
     # 管理ポート(B-119) — 指標エージェントは届き、同じ名前空間の他の Pod はふさがれる。
     local mip; mip=$(mgmt_ip)
     if [ -z "$mip" ]; then
-        echo "▶ 관리 포트 — 관리 포트를 내는 user-service 파드가 없다(옛 매니페스트?) · 건너뛴다"
+        echo "▶ 管理ポート — 管理ポートを出す user-service Pod がない(古いマニフェスト?) · 飛ばす"
     else
-        echo "▶ 관리 포트 $mip:9180 (actuator)"
+        echo "▶ 管理ポート $mip:9180 (actuator)"
         if [[ "$(PROBE_LABEL=netpol-probe-metrics probe ecommerce "$mip:9180")" == *"$mip:9180 OK"* ]]; then
-            echo "  ✅ metrics-agent → 관리 포트"
+            echo "  ✅ metrics-agent → 管理ポート"
         elif [ -n "$BASELINE" ] && [ "$MGMT_BASELINE" != open ]; then
-            echo "  ℹ️  metrics-agent → 관리 포트 — 닿지 않지만 정책 전에도 그랬다"
+            echo "  ℹ️  metrics-agent → 管理ポート — 届かないがポリシー前からそうだった"
         else
-            echo "  🔴 metrics-agent → 관리 포트 — 막혔다(지표가 끊긴다)"; bad=1
+            echo "  🔴 metrics-agent → 管理ポート — ふさがれた(指標が途切れる)"; bad=1
         fi
         if [[ "$(probe ecommerce "$mip:9180")" == *"$mip:9180 FAIL"* ]]; then
-            echo "  ✅ 다른 파드(ecommerce) → 관리 포트 — 막혔다"
+            echo "  ✅ 他の Pod(ecommerce) → 管理ポート — ふさがれた"
         else
-            echo "  ⚠️  다른 파드(ecommerce) → 관리 포트 — 열려 있다"; enforced=0
+            echo "  ⚠️  他の Pod(ecommerce) → 管理ポート — 開いている"; enforced=0
         fi
     fi
 
-    echo "▶ ecommerce 파드 준비 상태"
+    echo "▶ ecommerce Pod の準備状態"
     local not_ready
     not_ready=$(kubectl -n ecommerce get pods --no-headers 2>/dev/null \
         | awk '$3=="Running" { split($2,a,"/"); if (a[1]!=a[2]) print $1 }')
     if [ -n "$not_ready" ]; then
-        echo "  🔴 준비되지 않은 파드:"; echo "$not_ready" | sed 's/^/     /'; bad=1
+        echo "  🔴 準備できていない Pod:"; echo "$not_ready" | sed 's/^/     /'; bad=1
     else
-        echo "  ✅ Running 파드 모두 준비됨"
+        echo "  ✅ Running Pod はすべて準備完了"
     fi
 
     CHECK_BAD=$bad
@@ -180,9 +180,9 @@ node_ips() {
 egress_render() {
     local ips
     ips=$(node_ips)
-    [ -n "$ips" ] || { echo "🔴 노드 IP 를 읽지 못했다 — 렌더하지 않는다" >&2; return 1; }
+    [ -n "$ips" ] || { echo "🔴 ノード IP を読めなかった — レンダリングしない" >&2; return 1; }
     while read -r ip; do
-        [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "🔴 IPv4 가 아닌 노드 주소: $ip" >&2; return 1; }
+        [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "🔴 IPv4 ではないノードアドレス: $ip" >&2; return 1; }
     done <<<"$ips"
     # カンマで渡す — mawk(Ubuntu 既定の awk)は -v の値の中の改行を受け付けない。
     awk -v ips="$(tr '\n' ',' <<<"$ips" | sed 's/,$//')" '
@@ -201,13 +201,13 @@ egress_precheck() {
         local err
         if ! err=$(kubectl -n ecommerce get configmap ecommerce-config -o name 2>&1 >/dev/null); then
             if kubectl get namespace ecommerce -o name >/dev/null 2>&1; then
-                echo "🔴 ecommerce 네임스페이스에 ConfigMap ecommerce-config 가 없다 — 배포(ops/28)가 끝난 클러스터인지 본다"
+                echo "🔴 ecommerce 名前空間に ConfigMap ecommerce-config がない — デプロイ(ops/28)が終わったクラスターか確認する"
             else
                 local ctx
-                ctx=$(kubectl config current-context 2>/dev/null || echo "(없음)")
-                echo "🔴 kubectl 이 클러스터에 닿지 못한다 — 지금 컨텍스트: $ctx"
+                ctx=$(kubectl config current-context 2>/dev/null || echo "(なし)")
+                echo "🔴 kubectl がクラスターに届かない — 今のコンテキスト: $ctx"
                 echo "   ${err%%$'\n'*}"
-                echo "   그 클러스터의 kubeconfig 가 있는 곳(노드 · kubectl 을 쓰는 PC)에서 돌리거나 KUBECONFIG · --context 를 맞춘다"
+                echo "   そのクラスターの kubeconfig がある場所(ノード · kubectl を使う PC)で実行するか KUBECONFIG · --context を合わせる"
             fi
             return 1
         fi
@@ -217,14 +217,14 @@ egress_precheck() {
             [ -n "$v" ] && backends="$backends $v"
         done
     fi
-    [ -n "${backends// /}" ] || { echo "🔴 ConfigMap ecommerce-config 에 POSTGRES_HOST · SPRING_DATA_REDIS_HOST · REDIS_HOST · KAFKA_URL 이 모두 비어 있다 — 적용하지 않는다(직접 주려면 NETPOL_BACKENDS)"; return 1; }
+    [ -n "${backends// /}" ] || { echo "🔴 ConfigMap ecommerce-config の POSTGRES_HOST · SPRING_DATA_REDIS_HOST · REDIS_HOST · KAFKA_URL がすべて空だ — 適用しない(直接指定するなら NETPOL_BACKENDS)"; return 1; }
     local bad=0 b host
     for b in ${backends//,/ }; do
         host="${b%%:*}"
         if [[ "$host" == *.svc.cluster.local || "$host" == *.svc ]]; then
-            echo "  ✅ $host — 클러스터 안"
+            echo "  ✅ $host — クラスター内"
         else
-            echo "  🔴 $host — 클러스터 밖이다. '바깥이 필요 없는' 그룹(cart · coupon · pay · gateway …)이 이것을 쓰면 끊긴다"; bad=1
+            echo "  🔴 $host — クラスター外だ。「外が不要な」グループ(cart · coupon · pay · gateway …)がこれを使うと切れる"; bad=1
         fi
     done
     egress_precheck_stage2 || bad=1
@@ -247,20 +247,20 @@ egress_precheck_stage2() {
     else v=$(kubectl -n ecommerce get secret ecommerce-secrets -o 'jsonpath={.data.MAIL_PORT}' 2>/dev/null | base64 -d 2>/dev/null || true); fi
     case "$mhost" in localhost|127.*|::1|"[::1]") v="" ;; esac
     case "$v" in
-        ""|465|587) echo "  ✅ 메일 포트 — 465 · 587 이거나 쓰지 않는다(호스트가 localhost 면 쓰지 않는 것으로 본다)" ;;
-        *) echo "  🔴 메일 포트(Secret MAIL_PORT)가 465 · 587 이 아니다 — egress-smtp 가 막는다(k8s/97 의 그 정책에 포트를 더하고 다시)"; bad=1 ;;
+        ""|465|587) echo "  ✅ メールポート — 465 · 587 か使っていない(ホストが localhost なら使っていないとみなす)" ;;
+        *) echo "  🔴 メールポート(Secret MAIL_PORT)が 465 · 587 ではない — egress-smtp がふさぐ(k8s/97 のそのポリシーにポートを加えて再度)"; bad=1 ;;
     esac
     if [ -n "${NETPOL_GIT_URI+x}" ]; then v="$NETPOL_GIT_URI"
     else v=$(kubectl -n ecommerce get deploy config-server \
         -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="CONFIG_GIT_URI")].value}' 2>/dev/null || true); fi
     case "$v" in
-        ssh://*|git@*|git://*) echo "  🔴 설정 저장소 주소가 ssh/git 프로토콜이다 — public 그룹은 https(443) 만 나간다. https 주소로 바꾸고 다시"; bad=1 ;;
-        *) echo "  ✅ 설정 저장소 — https 이거나 쓰지 않는다" ;;
+        ssh://*|git@*|git://*) echo "  🔴 設定リポジトリのアドレスが ssh/git プロトコルだ — public グループは https(443) だけ出ていく。https アドレスに変えて再度"; bad=1 ;;
+        *) echo "  ✅ 設定リポジトリ — https か使っていない" ;;
     esac
     if [ -n "${NETPOL_BACKUP_PGHOST+x}" ]; then v="$NETPOL_BACKUP_PGHOST"
     else v=$(kubectl -n ecommerce get configmap backup-config -o 'jsonpath={.data.PGHOST}' 2>/dev/null || true); fi
-    if [ -z "$v" ] || [[ "$v" == *.svc.cluster.local || "$v" == *.svc ]]; then echo "  ✅ 백업 PGHOST — 클러스터 안이거나 백업 설정 없음"
-    else echo "  🔴 백업 PGHOST($v)가 클러스터 밖이다 — egress-backup-postgres 는 postgres 네임스페이스만 연다"; bad=1; fi
+    if [ -z "$v" ] || [[ "$v" == *.svc.cluster.local || "$v" == *.svc ]]; then echo "  ✅ バックアップ PGHOST — クラスター内かバックアップ設定なし"
+    else echo "  🔴 バックアップ PGHOST($v)がクラスター外だ — egress-backup-postgres は postgres 名前空間だけ開く"; bad=1; fi
     return $bad
 }
 
@@ -345,90 +345,90 @@ egress_check() {
     done
     for group in $EGRESS_GROUPS; do
         egress_targets "$group"
-        echo "▶ $group 그룹 — 허용돼야 할 흐름"
+        echo "▶ $group グループ — 許可されるべき流れ"
         for target in "${ALLOW[@]}"; do
             result=$(awk -v g="$group" -v t="$target" '$1==g && $2==t {print $3}' <<<"$results" | tail -1)
             local before
             before=$(awk -v g="$group" -v t="$target" '$1==g && $2==t {print $3}' <<<"$EGRESS_BEFORE" | tail -1)
             if [ "$result" = OK ]; then echo "  ✅ $target"
-            elif [ -n "$EGRESS_BEFORE" ] && [ "$before" != OK ]; then echo "  ℹ️  $target — 닿지 않지만 정책 전에도 그랬다"
-            else echo "  🔴 $target — 막혔다"; bad=1; fi
+            elif [ -n "$EGRESS_BEFORE" ] && [ "$before" != OK ]; then echo "  ℹ️  $target — 届かないがポリシー前からそうだった"
+            else echo "  🔴 $target — ふさがれた"; bad=1; fi
         done
-        echo "▶ $group 그룹 — 막혀야 할 흐름"
+        echo "▶ $group グループ — ふさがれるべき流れ"
         for target in "${BLOCK[@]}"; do
             result=$(awk -v g="$group" -v t="$target" '$1==g && $2==t {print $3}' <<<"$results" | tail -1)
             local before
             before=$(awk -v g="$group" -v t="$target" '$1==g && $2==t {print $3}' <<<"$EGRESS_BEFORE" | tail -1)
             if [ "$result" = FAIL ]; then
-                if [ -n "$EGRESS_BEFORE" ] && [ "$before" != OK ]; then echo "  ℹ️  $target — 막혔지만 정책 전에도 그랬다(판정에서 뺀다)"
-                else echo "  ✅ $target — 막혔다"; blocked=1; fi
+                if [ -n "$EGRESS_BEFORE" ] && [ "$before" != OK ]; then echo "  ℹ️  $target — ふさがれたがポリシー前からそうだった(判定から外す)"
+                else echo "  ✅ $target — ふさがれた"; blocked=1; fi
             else
-                echo "  ⚠️  $target — 열려 있다"; leaked=1
+                echo "  ⚠️  $target — 開いている"; leaked=1
             fi
         done
     done
-    echo "▶ ecommerce 파드 준비 상태"
+    echo "▶ ecommerce Pod の準備状態"
     local not_ready
     not_ready=$(kubectl -n ecommerce get pods --no-headers 2>/dev/null \
         | awk '$3=="Running" { split($2,a,"/"); if (a[1]!=a[2]) print $1 }')
-    if [ -n "$not_ready" ]; then echo "  🔴 준비되지 않은 파드:"; echo "$not_ready" | sed 's/^/     /'; bad=1
-    else echo "  ✅ Running 파드 모두 준비됨"; fi
+    if [ -n "$not_ready" ]; then echo "  🔴 準備できていない Pod:"; echo "$not_ready" | sed 's/^/     /'; bad=1
+    else echo "  ✅ Running Pod はすべて準備完了"; fi
     CHECK_BAD=$bad
     # ふさがれるべきものがすべてふさがれたときだけ "執行済み" — 一部だけふさがれるならポリシー・コントローラが期待と違う(戻しはしない、それ以上開きはしない)。
     if [ "$blocked" = 1 ] && [ "$leaked" = 0 ]; then CHECK_ENFORCED=1; else CHECK_ENFORCED=0; fi
 }
 
 egress_apply() {
-    echo "▶ 사전 점검 — '바깥이 필요 없는' 그룹의 백엔드가 클러스터 안인가"
-    egress_precheck || { echo "🔴 적용하지 않는다 — 이 환경은 k8s/97 1번 정책의 전제와 다르다(docs/57 §23)"; exit 1; }
+    echo "▶ 事前点検 — 「外が不要な」グループのバックエンドがクラスター内か"
+    egress_precheck || { echo "🔴 適用しない — この環境は k8s/97 の 1 番ポリシーの前提と違う(docs/57 §23)"; exit 1; }
     local rendered
     rendered=$(egress_render) || exit 1
     EGRESS_NODE=$(node_ips | head -1)
-    echo "▶ 적용 전 — 그룹마다의 흐름을 기록한다"
+    echo "▶ 適用前 — グループごとの流れを記録する"
     EGRESS_BEFORE=""
     local group
     for group in $EGRESS_GROUPS; do EGRESS_BEFORE+=$(egress_probe "$group")$'\n'; done
-    grep -q ' OK$' <<<"$EGRESS_BEFORE" || { echo "🔴 적용 전인데도 열린 흐름이 하나도 없다 — 두드리는 파드가 뜨지 않았을 수 있다. 적용하지 않는다."; exit 1; }
+    grep -q ' OK$' <<<"$EGRESS_BEFORE" || { echo "🔴 適用前なのに開いている流れが一つもない — 叩く Pod が起動しなかったかもしれない。適用しない。"; exit 1; }
     kubectl apply -f - <<<"$rendered"
-    echo "정책이 퍼지기를 ${NETPOL_SETTLE:-10}초 기다린다…"; sleep "${NETPOL_SETTLE:-10}"
+    echo "ポリシーが行き渡るのを ${NETPOL_SETTLE:-10}秒待つ…"; sleep "${NETPOL_SETTLE:-10}"
     egress_check
     if [ "$CHECK_BAD" != 0 ]; then
-        echo "🔴 허용돼야 할 흐름이 막혔다 — 되돌린다."
+        echo "🔴 許可されるべき流れがふさがれた — 戻す。"
         # shellcheck disable=SC2086
         kubectl -n ecommerce delete networkpolicy $EGRESS_POLICIES --ignore-not-found
         exit 1
     fi
     if [ "$CHECK_ENFORCED" != 1 ]; then
-        echo "⚠️  정책은 적용됐지만 막혀야 할 흐름이 열려 있다(⚠️ 줄) — 클러스터가 egress 정책을 집행하지 않거나 정책이 기대와 다르다. 남겨 둔다(해롭지 않다)."
+        echo "⚠️  ポリシーは適用されたがふさがれるべき流れが開いている(⚠️ 行) — クラスターが egress ポリシーを執行しないかポリシーが期待と違う。残しておく(害はない)。"
         exit 2
     fi
-    echo "✅ egress 1 · 2단계 적용 — 바깥이 필요 없는 서비스는 클러스터 밖으로, 바깥이 필요한 서비스는 사설 대역 · 메타데이터 · 443 밖으로,"
-    echo "   지표 에이전트 · cloudflared · 백업은 제 할 일 밖으로 나가지 못한다."
+    echo "✅ egress 1 · 2 段階適用 — 外が不要なサービスはクラスター外へ、外が必要なサービスはプライベート帯域 · メタデータ · 443 以外へ、"
+    echo "   メトリクスエージェント · cloudflared · バックアップは自分の役目以外へ出ていけない。"
 }
 
 case "${1:-}" in
   check)
     check
-    [ "$CHECK_ENFORCED" = 1 ] || echo "ℹ️  막혀야 할 흐름이 열려 있다 — 정책이 없거나 클러스터가 집행하지 않는다."
+    [ "$CHECK_ENFORCED" = 1 ] || echo "ℹ️  ふさがれるべき流れが開いている — ポリシーがないかクラスターが執行しない。"
     [ "$CHECK_BAD" = 0 ]
     ;;
   apply)
     baseline
-    [ -n "$BASELINE" ] || { echo "🔴 적용 전인데도 허용 흐름이 하나도 열려 있지 않다 — 두드리는 파드가 뜨지 않았을 수 있다. 적용하지 않는다."; exit 1; }
+    [ -n "$BASELINE" ] || { echo "🔴 適用前なのに許可の流れが一つも開いていない — 叩く Pod が起動しなかったかもしれない。適用しない。"; exit 1; }
     kubectl apply -f "$MANIFEST"
-    echo "정책이 퍼지기를 10초 기다린다…"; sleep ${NETPOL_SETTLE:-10}
+    echo "ポリシーが行き渡るのを 10秒待つ…"; sleep ${NETPOL_SETTLE:-10}
     check
     if [ "$CHECK_BAD" != 0 ]; then
-        echo "🔴 허용돼야 할 흐름이 막혔다 — 되돌린다."
+        echo "🔴 許可されるべき流れがふさがれた — 戻す。"
         kubectl delete -f "$MANIFEST" --ignore-not-found
         exit 1
     fi
     if [ "$CHECK_ENFORCED" != 1 ]; then
-        echo "⚠️  정책은 적용됐지만 막혀야 할 흐름이 열려 있다 — 클러스터가 NetworkPolicy 를 집행하지 않는 것 같다"
-        echo "   (k3s 를 --disable-network-policy 로 올렸는지 확인). 정책은 남겨 둔다 — 해롭지는 않다."
+        echo "⚠️  ポリシーは適用されたがふさがれるべき流れが開いている — クラスターが NetworkPolicy を執行していないようだ"
+        echo "   (k3s を --disable-network-policy で起動したか確認)。ポリシーは残しておく — 害はない。"
         exit 2
     fi
-    echo "✅ 적용 완료 — 허용 흐름 정상, 다른 네임스페이스에서의 연결은 막힌다."
+    echo "✅ 適用完了 — 許可の流れは正常、他の名前空間からの接続はふさがれる。"
     ;;
   remove)
     kubectl delete -f "$MANIFEST" --ignore-not-found

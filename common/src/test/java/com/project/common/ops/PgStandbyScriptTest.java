@@ -171,7 +171,7 @@ class PgStandbyScriptTest {
         Files.delete(fake.resolve("kubectl.log"));
         Run second = run("prepare");
         assertThat(second.code()).as(second.out()).isZero();
-        assertThat(second.out()).contains("이미 끝났다 — 할 것 없음");
+        assertThat(second.out()).contains("すでに終わった — やることなし");
         assertThat(log()).as("두 번째에는 바꾸는 명령이 없다")
                 .doesNotContain("create secret").doesNotContain("exec -i").doesNotContain("pg_create_physical_replication_slot")
                 .doesNotContain("ALTER SYSTEM");
@@ -185,7 +185,7 @@ class PgStandbyScriptTest {
         state("role", "true,true");
         Run r = run("prepare");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("Secret pg-replication — 이미 있다").contains("복제 계정 replicator — 이미 있다");
+        assertThat(r.out()).contains("Secret pg-replication — すでにある").contains("複製アカウント replicator — すでにある");
         assertThat(log()).doesNotContain("create secret").doesNotContain("exec -i")
                 .contains("pg_create_physical_replication_slot").contains("ALTER SYSTEM");
         assertThat(Files.readString(fake.resolve("secret")).trim()).isEqualTo("already-there-password");
@@ -197,7 +197,7 @@ class PgStandbyScriptTest {
         state("role", "true,true");
         Run r = run("prepare");
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("비밀번호를 모른다");
+        assertThat(r.out()).contains("パスワードが分からない");
         assertThat(log()).doesNotContain("create secret").doesNotContain("pg_create_physical_replication_slot").doesNotContain("ALTER SYSTEM");
     }
 
@@ -208,20 +208,20 @@ class PgStandbyScriptTest {
         state("role", "false,true");
         Run role = run("prepare");
         assertThat(role.code()).isNotZero();
-        assertThat(role.out()).contains("REPLICATION · LOGIN 이 아니다");
+        assertThat(role.out()).contains("REPLICATION · LOGIN ではない");
 
         state("role", "true,true");
         state("slot", "logical,false");
         Run slot = run("prepare");
         assertThat(slot.code()).isNotZero();
-        assertThat(slot.out()).contains("물리 슬롯이 아니다");
+        assertThat(slot.out()).contains("物理スロットではない");
 
         state("slot", "physical,false");
         state("keep", "20GB");
         Files.deleteIfExists(fake.resolve("kubectl.log"));
         Run keep = run("prepare");
         assertThat(keep.code()).as(keep.out()).isZero();
-        assertThat(keep.out()).contains("다른 값(20GB)").contains("덮지 않는다").contains("할 것 없음");
+        assertThat(keep.out()).contains("別の値(20GB)").contains("上書きしない").contains("やることなし");
         assertThat(log()).doesNotContain("ALTER SYSTEM");
     }
 
@@ -237,7 +237,7 @@ class PgStandbyScriptTest {
             Thread.sleep(300);
             Run r = run("prepare");
             assertThat(r.code()).isNotZero();
-            assertThat(r.out()).contains("이미 돌고 있다");
+            assertThat(r.out()).contains("すでに動いている");
             assertThat(log()).doesNotContain("create secret");
         } finally {
             holder.destroyForcibly();
@@ -260,24 +260,24 @@ class PgStandbyScriptTest {
     void applyGuards() throws Exception {
         Run early = run("apply");
         assertThat(early.code()).isNotZero();
-        assertThat(early.out()).contains("먼저 ./ops/65-pg-standby.sh prepare");
+        assertThat(early.out()).contains("先に ./ops/65-pg-standby.sh prepare");
         assertThat(log()).doesNotContain("apply -f");
 
         assertThat(run("prepare").code()).isZero();
         Run noNode = run("apply", Map.of("FAKE_DATA_NODE", "oci2 NotReady <none> 1d v1.30"));
         assertThat(noNode.code()).isNotZero();
-        assertThat(noNode.out()).contains("데이터 노드");
+        assertThat(noNode.out()).contains("データノード");
         assertThat(log()).doesNotContain("apply -f");
 
         Run ok = run("apply");
         assertThat(ok.code()).as(ok.out()).isZero();
         assertThat(log()).contains("apply -f").contains("rollout status deploy/postgres-standby");
-        assertThat(ok.out()).contains("복구 중");
+        assertThat(ok.out()).contains("リカバリ中");
 
         Files.delete(fake.resolve("kubectl.log"));
         Run again = run("apply");
         assertThat(again.code()).as(again.out()).isZero();
-        assertThat(again.out()).contains("이미 있다 — 다시 적용하지 않는다");
+        assertThat(again.out()).contains("すでにある — 再適用しない");
         assertThat(log()).doesNotContain("apply -f");
     }
 
@@ -290,12 +290,12 @@ class PgStandbyScriptTest {
         Files.delete(fake.resolve("kubectl.log"));
         Run alive = run("promote");
         assertThat(alive.code()).isNotZero();
-        assertThat(alive.out()).contains("아직 Ready").contains("FORCE=1");
+        assertThat(alive.out()).contains("まだ Ready").contains("FORCE=1");
         assertThat(log()).doesNotContain("pg_promote").doesNotContain("patch svc").doesNotContain("scale");
 
         Run silent = run("promote", Map.of("FAKE_PRIMARY_READY", "0", "FAKE_STANDBY_SILENT", "1"));
         assertThat(silent.code()).isNotZero();
-        assertThat(silent.out()).contains("답하지 않는다");
+        assertThat(silent.out()).contains("応答しない");
 
         Run lost = run("promote", Map.of("FAKE_PRIMARY_READY", "0"));
         assertThat(lost.code()).as(lost.out()).isZero();
@@ -305,7 +305,7 @@ class PgStandbyScriptTest {
         Files.delete(fake.resolve("kubectl.log"));
         Run again = run("promote", Map.of("FAKE_PRIMARY_READY", "0"));
         assertThat(again.code()).as(again.out()).isZero();
-        assertThat(again.out()).contains("할 것 없음");
+        assertThat(again.out()).contains("やることなし");
         assertThat(log()).doesNotContain("pg_promote").doesNotContain("patch svc");
     }
 
@@ -324,7 +324,7 @@ class PgStandbyScriptTest {
         Files.delete(fake.resolve("kubectl.log"));
         Run again = run("remove");
         assertThat(again.code()).as(again.out()).isZero();
-        assertThat(again.out()).contains("할 것 없음");
+        assertThat(again.out()).contains("やることなし");
         assertThat(log()).doesNotContain("delete -f").doesNotContain("pg_drop_replication_slot");
 
         // 승격된 뒤 — Service 가 스탠바이를 가리킨다
@@ -335,7 +335,7 @@ class PgStandbyScriptTest {
         Files.delete(fake.resolve("kubectl.log"));
         Run promoted = run("remove");
         assertThat(promoted.code()).isNotZero();
-        assertThat(promoted.out()).contains("지금의 운영 DB");
+        assertThat(promoted.out()).contains("現在の本番 DB");
         assertThat(log()).doesNotContain("delete -f").doesNotContain("pg_drop_replication_slot");
     }
 
@@ -364,7 +364,7 @@ class PgStandbyScriptTest {
 
         Run fail = run("metrics", Map.of("FAKE_METRICS_FAIL", "1"));
         assertThat(fail.code()).isNotZero();
-        assertThat(fail.out()).contains("그대로 둔다");
+        assertThat(fail.out()).contains("そのまま残す");
         assertThat(prom()).as("실패하면 옛 파일 그대로 — 마지막 성공 시각이 낡아 PgStandbyMetricsStale").isEqualTo(first);
 
         Run odd = run("metrics", Map.of("FAKE_METRICS_ROW", "1 1 x 0 1 0 0"));
@@ -391,14 +391,14 @@ class PgStandbyScriptTest {
         Files.delete(fake.resolve("systemctl.log"));
         Run again = run("monitor-install");
         assertThat(again.code()).as(again.out()).isZero();
-        assertThat(again.out()).contains("할 것 없음");
+        assertThat(again.out()).contains("やることなし");
         assertThat(Files.readString(fake.resolve("systemctl.log"))).as("두 번째에는 다시 켜지 않는다")
                 .doesNotContain("enable").doesNotContain("daemon-reload");
 
         Files.writeString(installed, "# 옛 판\\n");
         Run update = run("monitor-install");
         assertThat(update.code()).as(update.out()).isZero();
-        assertThat(update.out()).doesNotContain("할 것 없음");
+        assertThat(update.out()).doesNotContain("やることなし");
         assertThat(Files.readString(installed)).as("바뀐 판이면 다시 깐다").isEqualTo(Files.readString(repoRoot().resolve("ops/65-pg-standby.sh")));
     }
 
@@ -415,6 +415,6 @@ class PgStandbyScriptTest {
         assertThat(Files.readString(fake.resolve("systemctl.log"))).contains("disable --now ecommerce-pg-standby-metrics.timer");
         Run again = run("monitor-remove");
         assertThat(again.code()).as(again.out()).isZero();
-        assertThat(again.out()).contains("할 것 없음");
+        assertThat(again.out()).contains("やることなし");
     }
 }

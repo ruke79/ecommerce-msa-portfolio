@@ -53,7 +53,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --only) ONLY="$2"; shift 2 ;;
         -h|--help) sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "알 수 없는 인자: $1" >&2; exit 2 ;;
+        *) echo "不明な引数: $1" >&2; exit 2 ;;
     esac
 done
 
@@ -68,20 +68,20 @@ want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 
 # ── 前提 ───────────────────────────────────────────────────────────────
 
-command -v kubectl >/dev/null || { echo "kubectl 이 필요합니다" >&2; exit 2; }
+command -v kubectl >/dev/null || { echo "kubectl が必要です" >&2; exit 2; }
 
 # ⚠️ 接続できないまま進めると「ありません」を「大丈夫です」と報告することになる。ops/24 がまさに
 #    そう誤報し、そのせいで認証情報が見当違いのクラスタに作られた。
 if ! CONN_ERR=$(kubectl cluster-info 2>&1 >/dev/null); then
     printf '%s\n' "$CONN_ERR" | head -2 | sed 's/^/      /'
-    echo "클러스터에 붙지 못했습니다 — 점검할 수 없습니다." >&2
+    echo "クラスターに接続できませんでした — 点検できません。" >&2
     exit 2
 fi
-printf '  컨텍스트: %s / 네임스페이스: %s\n' \
+printf '  コンテキスト: %s / ネームスペース: %s\n' \
     "$(kubectl config current-context 2>/dev/null || echo '?')" "$NAMESPACE"
 
 kubectl -n "$NAMESPACE" get secret "$SECRET" >/dev/null 2>&1 \
-    || { echo "Secret '$SECRET' 이 없습니다 (네임스페이스 $NAMESPACE)" >&2; exit 2; }
+    || { echo "Secret '$SECRET' がありません (ネームスペース $NAMESPACE)" >&2; exit 2; }
 
 # クラスタ内で一つのコンテナを回し、終了コードと出力を返す。
 #   $1 = 名前, $2 = イメージ, $3 = sh -c に渡すスクリプト, $4.. = env 注入の JSON 断片
@@ -104,11 +104,11 @@ config_env() {  # $1 = 環境変数名, $2 = ConfigMap のキー
 # ── 1. PostgreSQL ──────────────────────────────────────────────────────
 
 if want postgres; then
-    log "1. PostgreSQL — Secret 의 비밀번호로 실제 로그인"
+    log "1. PostgreSQL — Secret のパスワードで実際にログイン"
 
     if ! kubectl -n "$NAMESPACE" get configmap "$CONFIGMAP" \
             -o jsonpath='{.data.POSTGRES_HOST}' >/dev/null 2>&1; then
-        skip "ConfigMap '$CONFIGMAP' 에 POSTGRES_HOST 가 없습니다"
+        skip "ConfigMap '$CONFIGMAP' に POSTGRES_HOST がありません"
     else
         ENVJSON="[$(secret_env PGPASSWORD LOCAL_DB_PASSWORD),$(config_env PGHOST POSTGRES_HOST),$(config_env PGPORT POSTGRES_PORT),{\"name\":\"PGUSER\",\"value\":\"${PGUSER:-product}\"},{\"name\":\"PGDATABASE\",\"value\":\"$PROBE_DB\"},{\"name\":\"PGSSLMODE\",\"value\":\"require\"},{\"name\":\"PGCONNECT_TIMEOUT\",\"value\":\"10\"}]"
         # ⚠️ エラー出力にパスワードが混ざる余地がないよう、psql の stderr だけを残す。
@@ -118,23 +118,23 @@ if want postgres; then
 
         case "$OUT" in
             *PROBE_OK*)
-                ok "Secret 의 LOCAL_DB_PASSWORD 로 ${PGUSER:-product} 로그인 성공" ;;
+                ok "Secret の LOCAL_DB_PASSWORD で ${PGUSER:-product} ログイン成功" ;;
             *"password authentication failed"*)
-                bad "**비밀번호가 어긋나 있습니다** (28P01)"
-                note "호스트·TLS·역할은 전부 맞았습니다 — 비밀번호만 다릅니다."
-                note "지금 떠 있는 파드는 기동 시점의 값을 들고 있어 멀쩡히 돕니다."
-                note "**다음 롤아웃에서 한꺼번에 죽습니다.** 지금 맞추세요:"
-                note "  ops/25-provision-external-postgres.sh  로 새 비밀번호를 설정하고"
-                note "  같은 셸에서 Secret 과 redis-auth 를 함께 갱신 (docs/33 §7)" ;;
+                bad "**パスワードが食い違っています** (28P01)"
+                note "ホスト·TLS·ロールはすべて合っていました — パスワードだけが違います。"
+                note "今動いているポッドは起動時点の値を持っているので問題なく動きます。"
+                note "**次のロールアウトで一斉に落ちます。** 今合わせてください:"
+                note "  ops/25-provision-external-postgres.sh  で新しいパスワードを設定し"
+                note "  同じシェルで Secret と redis-auth を一緒に更新 (docs/33 §7)" ;;
             *"does not exist"*)
-                bad "역할 또는 데이터베이스가 없습니다 — 비밀번호 이전 단계입니다"
+                bad "ロールまたはデータベースがありません — パスワード以前の段階です"
                 printf '%s\n' "$OUT" | grep -i "does not exist" | head -2 | sed 's/^/      /' ;;
             *"could not translate host name"*|*"could not connect"*|*"timeout expired"*)
-                bad "호스트에 닿지 못했습니다 — POSTGRES_HOST 를 확인하세요"
-                note "⚠️ Neon 은 와일드카드 DNS 라 오타가 나도 이름은 해석됩니다."
+                bad "ホストに届きませんでした — POSTGRES_HOST を確認してください"
+                note "⚠️ Neon はワイルドカード DNS なので、タイプミスがあっても名前は解決されます。"
                 printf '%s\n' "$OUT" | grep -iv "^PROBE" | head -2 | sed 's/^/      /' ;;
             *)
-                bad "판단할 수 없는 실패입니다"
+                bad "判断できない失敗です"
                 printf '%s\n' "$OUT" | head -4 | sed 's/^/      /' ;;
         esac
     fi
@@ -149,14 +149,14 @@ if want redis; then
     if [ -n "$(kubectl -n "$NAMESPACE" get secret "$SECRET" -o jsonpath='{.data.SPRING_DATA_REDIS_PASSWORD}' 2>/dev/null)" ]; then
         REDIS_APP_KEY=SPRING_DATA_REDIS_PASSWORD
     fi
-    log "2. Redis — redis-auth 가 애플리케이션의 비밀번호($REDIS_APP_KEY)와 맞는가"
+    log "2. Redis — redis-auth がアプリケーションのパスワード($REDIS_APP_KEY)と合っているか"
 
     # ⚠️ この二つは**同じでなければならない。**アプリケーション設定は spring.data.redis.password を
     #    ${LOCAL_DB_PASSWORD} にしているのに、redis サーバーは別の Secret(redis-auth)の
     #    値で requirepass をかける。DB パスワードだけを変えると、次の再起動で Redis を使う
     #    **7 つのサービス**(cart·catalog·chat·notification·order·pay·user)が死ぬ。
     if ! kubectl -n redis get secret redis-auth >/dev/null 2>&1; then
-        skip "redis-auth Secret 이 없습니다 (관리형 Redis 를 쓰는 구성이면 정상)"
+        skip "redis-auth Secret がありません (マネージド Redis を使う構成なら正常)"
     else
         ENVJSON="[$(secret_env APP_PW "$REDIS_APP_KEY"),{\"name\":\"REDIS_HOST\",\"value\":\"${REDIS_HOST:-redis.redis.svc.cluster.local}\"}]"
         OUT=$(run_probe redisdrift-check redis:7-alpine \
@@ -164,22 +164,22 @@ if want redis; then
             "$ENVJSON")
 
         case "$OUT" in
-            *PONG*)   ok "애플리케이션이 쓰는 비밀번호로 Redis 인증 성공" ;;
+            *PONG*)   ok "アプリケーションが使うパスワードで Redis 認証成功" ;;
             *WRONGPASS*|*"invalid username-password"*)
-                bad "**redis-auth 와 $REDIS_APP_KEY 가 어긋나 있습니다**"
-                note "다음 재시작에서 Redis 를 쓰는 7개 서비스가 죽습니다:"
+                bad "**redis-auth と $REDIS_APP_KEY が食い違っています**"
+                note "次の再起動で Redis を使う 7 つのサービスが落ちます:"
                 note "  cart · catalog · chat · notification · order · pay · user"
-                note "맞추기:"
+                note "合わせ方:"
                 note "  kubectl -n redis create secret generic redis-auth \\"
                 note "    --from-literal=password=\"\$LOCAL_DB_PASSWORD\" \\"
                 note "    --dry-run=client -o yaml | kubectl apply -f -"
                 note "  kubectl -n redis rollout restart deploy/redis" ;;
             *"Connection refused"*|*"Could not connect"*)
-                bad "Redis 에 닿지 못했습니다 — 파드가 없을 수 있습니다"
-                note "⚠️ Service 는 남아 있어 이름 해석과 ClusterIP 는 정상입니다."
-                note "  kubectl -n redis get endpoints redis    # <none> 이면 파드가 없습니다" ;;
+                bad "Redis に届きませんでした — ポッドがない可能性があります"
+                note "⚠️ Service は残っているので名前解決と ClusterIP は正常です。"
+                note "  kubectl -n redis get endpoints redis    # <none> ならポッドがありません" ;;
             *)
-                bad "판단할 수 없는 실패입니다"
+                bad "判断できない失敗です"
                 printf '%s\n' "$OUT" | head -3 | sed 's/^/      /' ;;
         esac
     fi
@@ -188,11 +188,11 @@ fi
 # ── 3. MongoDB ─────────────────────────────────────────────────────────
 
 if want mongo; then
-    log "3. MongoDB — 접속 문자열이 아직 통하는가"
+    log "3. MongoDB — 接続文字列がまだ通用するか"
 
     if ! kubectl -n "$NAMESPACE" get secret "$SECRET" \
             -o jsonpath='{.data.SPRING_DATA_MONGODB_CLIENT}' 2>/dev/null | grep -q .; then
-        skip "SPRING_DATA_MONGODB_CLIENT 키가 없습니다"
+        skip "SPRING_DATA_MONGODB_CLIENT キーがありません"
     else
         ENVJSON="[$(secret_env MONGO_URI SPRING_DATA_MONGODB_CLIENT)]"
         OUT=$(run_probe mongodrift-check mongo:7 \
@@ -203,18 +203,18 @@ if want mongo; then
         #    成功(ok が 1)を先にマッチさせると失敗を成功と読んでしまう。
         case "$OUT" in
             *"Authentication failed"*|*"bad auth"*|*"AuthenticationFailed"*)
-                bad "**Mongo 자격증명이 어긋나 있습니다**"
-                note "Atlas 콘솔에서 사용자 비밀번호가 바뀌었는지 확인하세요."
-                note "chat-service 는 다음 재시작에서 기동에 실패합니다." ;;
+                bad "**Mongo の資格情報が食い違っています**"
+                note "Atlas コンソールでユーザーのパスワードが変わっていないか確認してください。"
+                note "chat-service は次の再起動で起動に失敗します。" ;;
             *getaddrinfo*|*ENOTFOUND*|*ETIMEDOUT*|*ServerSelection*|*"connection timed out"*)
-                bad "Mongo 에 닿지 못했습니다 — 자격증명 이전 단계입니다"
-                note "Atlas Network Access 에 이 클러스터의 공인 IP 가 있는지 확인하세요." ;;
+                bad "Mongo に届きませんでした — 資格情報以前の段階です"
+                note "Atlas Network Access にこのクラスターのパブリック IP があるか確認してください。" ;;
             *)
                 # ping が成功すると `db.runCommand({ping:1}).ok` が 1 を一行だけ出す。
                 if printf '%s\n' "$OUT" | grep -qx '1'; then
-                    ok "Mongo 접속 문자열로 ping 성공"
+                    ok "Mongo 接続文字列で ping 成功"
                 else
-                    bad "판단할 수 없는 실패입니다"
+                    bad "判断できない失敗です"
                     printf '%s\n' "$OUT" | head -3 | sed 's/^/      /'
                 fi ;;
         esac
@@ -224,15 +224,15 @@ fi
 # ── 4. ファイル ↔ クラスタ ─────────────────────────────────────────────────
 
 if want file; then
-    log "4. k8s/20-secret.yaml 과 클러스터 Secret 이 같은가"
+    log "4. k8s/20-secret.yaml とクラスターの Secret が同じか"
 
     # ⚠️ ファイルが違っても今すぐには何も起きない。そのうち誰かが
     #    `kubectl apply -f k8s/20-secret.yaml` を回した瞬間、**クラスタがファイル側に
     #    戻る。**今回のデプロイではこのやり方でパスワードが三度よみがえった。
     if [ ! -f k8s/20-secret.yaml ]; then
-        skip "k8s/20-secret.yaml 이 없습니다 (이 머신에서 관리하지 않는 구성)"
+        skip "k8s/20-secret.yaml がありません (このマシンで管理していない構成)"
     elif ! command -v python3 >/dev/null; then
-        skip "python3 가 없어 비교할 수 없습니다"
+        skip "python3 がないので比較できません"
     else
         # 値は出力しない。ハッシュだけを比較する。
         # ⚠️ Python を `python3 -c '...'` で渡さない。コードの中にシングルクォートがあると
@@ -285,14 +285,14 @@ PYEOF
 )
 
         if [ -z "$DIFFKEYS" ]; then
-            ok "파일과 클러스터의 값이 일치합니다"
+            ok "ファイルとクラスターの値が一致します"
         elif [ "$DIFFKEYS" = "NOFILEKEYS" ]; then
-            skip "파일에서 ecommerce-secrets 항목을 읽지 못했습니다"
+            skip "ファイルから ecommerce-secrets の項目を読めませんでした"
         else
-            bad "파일과 클러스터가 다릅니다 — 다음 apply 에서 클러스터가 되돌아갑니다"
-            printf '%s\n' "$DIFFKEYS" | sed 's/^DIFF /      다름:     /; s/^ONLYFILE /      파일에만: /'
-            note "지금 클러스터 값이 맞다면 파일을 그 값으로 고치세요."
-            note "⚠️ 값 자체는 출력하지 않았습니다 — 키 이름만 보여 줍니다."
+            bad "ファイルとクラスターが違います — 次の apply でクラスターが戻ります"
+            printf '%s\n' "$DIFFKEYS" | sed 's/^DIFF /      差異:     /; s/^ONLYFILE /      ファイルのみ: /'
+            note "今のクラスターの値が正しいなら、ファイルをその値に直してください。"
+            note "⚠️ 値そのものは出力していません — キー名だけを表示します。"
         fi
     fi
 fi
@@ -300,11 +300,11 @@ fi
 # ── 結果 ───────────────────────────────────────────────────────────────
 
 printf '\n════════════════════════════════════════\n'
-printf '  통과 %d · 실패 %d · 생략 %d\n' "$PASS" "$FAIL" "$SKIP"
+printf '  合格 %d · 失敗 %d · 省略 %d\n' "$PASS" "$FAIL" "$SKIP"
 if [ "$FAIL" -gt 0 ]; then
-    printf '\n  \033[0;31m어긋난 자격증명이 있습니다.\033[0m 지금은 파드가 멀쩡해 보여도\n'
-    printf '  다음 롤아웃에서 드러납니다 — 배포 전에 맞추세요.\n\n'
+    printf '\n  \033[0;31m食い違った資格情報があります。\033[0m 今はポッドが正常に見えても\n'
+    printf '  次のロールアウトで表に出ます — デプロイ前に合わせてください。\n\n'
     exit 1
 fi
-printf '  \033[0;32m자격증명이 실제로 통합니다.\033[0m\n\n'
+printf '  \033[0;32m資格情報が実際に通用します。\033[0m\n\n'
 exit 0

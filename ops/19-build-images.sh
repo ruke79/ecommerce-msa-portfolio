@@ -155,12 +155,12 @@ while [ $# -gt 0 ]; do
         -h|--help)
             sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
-        *) die "알 수 없는 옵션: $1" ;;
+        *) die "不明なオプション: $1" ;;
     esac
 done
 
-command -v docker >/dev/null || die "docker 가 필요합니다"
-docker buildx version >/dev/null 2>&1 || die "docker buildx 가 필요합니다 (Docker 19.03+)"
+command -v docker >/dev/null || die "docker が必要です"
+docker buildx version >/dev/null 2>&1 || die "docker buildx が必要です (Docker 19.03+)"
 
 # プラットフォーム未指定ならホストのアーキテクチャに固定する。明示しないと buildx がホストの
 # アーキテクチャで作るが、そうすると「なぜ amd64 ノードで動かない?」をあとで経験することになる。
@@ -168,9 +168,9 @@ if [ -z "$PLATFORM" ]; then
     case "$(uname -m)" in
         x86_64|amd64)  PLATFORM="linux/amd64" ;;
         arm64|aarch64) PLATFORM="linux/arm64" ;;
-        *) die "호스트 아키텍처를 알 수 없습니다: $(uname -m). --platform 으로 지정하세요" ;;
+        *) die "ホストのアーキテクチャが分かりません: $(uname -m). --platform で指定してください" ;;
     esac
-    warn "--platform 미지정 → 호스트 기준 $PLATFORM 로 빌드합니다"
+    warn "--platform 未指定 → ホスト基準の $PLATFORM でビルドします"
 fi
 
 MULTIARCH=0
@@ -179,17 +179,17 @@ case "$PLATFORM" in *,*) MULTIARCH=1 ;; esac
 # 出力方式の決定と検証。
 if [ -z "$OUTPUT" ]; then
     if [ "$MULTIARCH" = "1" ]; then
-        die "멀티아키텍처 빌드는 --push 가 필요합니다 (아래 설명 참조)"
+        die "マルチアーキテクチャのビルドには --push が必要です (下の説明を参照)"
     fi
     OUTPUT="--load"
-    warn "--push/--load 미지정 → --load (로컬 도커에만 저장)"
+    warn "--push/--load 未指定 → --load (ローカルの Docker にだけ保存)"
 fi
 
 # ⚠️ Docker の既定のイメージストアは**一つのイメージに複数のアーキテクチャを入れられない。**
 #    マルチアーキの成果物はマニフェストリストなのでレジストリにしか上げられない。
 #    (containerd image store を有効にすれば --load もできるが、既定値ではないので前提にしない。)
 if [ "$MULTIARCH" = "1" ] && [ "$OUTPUT" = "--load" ]; then
-    die "멀티아키텍처는 --load 로 가져올 수 없습니다. --push 를 쓰거나 플랫폼을 하나만 지정하세요"
+    die "マルチアーキテクチャは --load で取り込めません。--push を使うかプラットフォームを一つだけ指定してください"
 fi
 
 # ⚠️ frontend は Java サービスではない — 3 段階で dist を作って別にビルドする。
@@ -222,16 +222,16 @@ explain_failure() {
     # スコープ不足とログイン失敗を**区別する。** ログに [auth] ... DONE が出ていればログインは
     # すでに成功しており、そのとき「もう一度ログインしてください」と案内すると無駄骨を折らせるだけだ。
     if grep -qiE 'does not match expected scopes|insufficient_scope' "$BUILD_LOG"; then
-        warn "로그인은 됐지만 **토큰의 스코프가 모자랍니다** — 다시 로그인해도 해결되지 않습니다."
-        warn "  지금 토큰이 무슨 스코프를 갖고 있는지 확인하세요(토큰 값은 찍히지 않습니다):"
+        warn "ログインはできましたが **トークンのスコープが足りません** — ログインし直しても解決しません。"
+        warn "  今のトークンがどのスコープを持っているか確認してください(トークンの値は表示されません):"
         warn "    curl -sI -H \"Authorization: Bearer \$GHCR_PAT\" https://api.github.com/user \\"
         warn "      | grep -i x-oauth-scopes"
         warn ""
-        warn "  · write:packages 가 목록에 없다 → GitHub 토큰 설정에서 체크하고 저장하세요"
-        warn "  · x-oauth-scopes 헤더가 아예 안 나온다 → **fine-grained 토큰**입니다."
-        warn "    GHCR 푸시는 classic 토큰이 필요합니다. Tokens (classic) 으로 새로 만드세요"
+        warn "  · write:packages が一覧にない → GitHub のトークン設定でチェックして保存してください"
+        warn "  · x-oauth-scopes ヘッダーがまったく出ない → **fine-grained トークン**です。"
+        warn "    GHCR への push には classic トークンが必要です。Tokens (classic) で新しく作ってください"
         warn ""
-        warn "  토큰을 고친 뒤에는 반드시 다시 로그인해야 합니다(자격증명이 캐시됩니다):"
+        warn "  トークンを直した後は必ずログインし直してください(資格情報がキャッシュされます):"
         warn "    docker logout ghcr.io && echo \"\$GHCR_PAT\" | docker login ghcr.io -u <USER> --password-stdin"
     elif grep -qiE 'permission_denied: read_package|permission_denied' "$BUILD_LOG"; then
         # ⚠️ この失敗を上の「ログインの問題」と**必ず区別しなければならない。** ログインは成功し
@@ -242,32 +242,32 @@ explain_failure() {
         #    原因は**パッケージとリポジトリの連携**だ。GHCR パッケージは作った主体のものであり、
         #    人が PAT で先に push しておいたパッケージはリポジトリに連携されていない。そのため
         #    Actions の GITHUB_TOKEN は packages: write があってもそのパッケージに触れられない。
-        warn "로그인은 됐는데 **패키지 접근이 거부**됐습니다 — 자격증명 문제가 아닙니다."
-        warn "  GHCR 패키지가 이 저장소에 연결돼 있지 않을 때 나오는 응답입니다."
-        warn "  (사람이 PAT 로 먼저 push 해 둔 패키지는 자동으로 연결되지 않습니다.)"
+        warn "ログインはできましたが **パッケージへのアクセスが拒否**されました — 資格情報の問題ではありません。"
+        warn "  GHCR パッケージがこのリポジトリに紐付いていないときに返る応答です。"
+        warn "  (人が PAT で先に push したパッケージは自動では紐付きません。)"
         warn ""
-        warn "  해결 ① 권장 — 패키지마다 한 번만 하면 끝납니다:"
-        warn "    github.com/users/<OWNER>/packages/container/<패키지>/settings"
-        warn "    → Manage Actions access → Add Repository → 이 저장소 → Role: Write"
+        warn "  解決 ① 推奨 — パッケージごとに一度だけやれば終わります:"
+        warn "    github.com/users/<OWNER>/packages/container/<パッケージ>/settings"
+        warn "    → Manage Actions access → Add Repository → このリポジトリ → Role: Write"
         warn ""
-        warn "  해결 ② 임시 — 저장소 시크릿 GHCR_PAT(classic, write:packages)를 넣으면"
-        warn "    워크플로가 GITHUB_TOKEN 대신 그것을 씁니다. 다만 수명이 긴 비밀이"
-        warn "    하나 늘어나므로 ①로 옮기는 것이 낫습니다."
+        warn "  解決 ② 暫定 — リポジトリのシークレット GHCR_PAT(classic, write:packages)を入れると"
+        warn "    ワークフローが GITHUB_TOKEN の代わりにそれを使います。ただし寿命の長い秘密が"
+        warn "    一つ増えるので ① に移すほうがよいです。"
     elif grep -qiE 'denied|unauthorized|authentication required' "$BUILD_LOG"; then
-        warn "레지스트리가 거부했습니다 — 로그인이나 권한 문제입니다:"
+        warn "レジストリが拒否しました — ログインか権限の問題です:"
         warn "    echo \"\$GHCR_PAT\" | docker login ghcr.io -u <USER> --password-stdin"
-        warn "  PAT 는 **classic** 이어야 하고 write:packages 스코프가 필요합니다"
-        warn "  --registry 의 사용자명이 로그인한 계정과 같은지도 확인하세요(소문자여야 합니다)"
+        warn "  PAT は **classic** でなければならず write:packages スコープが必要です"
+        warn "  --registry のユーザー名がログインしたアカウントと同じかも確認してください(小文字でなければなりません)"
     elif grep -qiE 'exec format error|no match for platform|cannot be used' "$BUILD_LOG"; then
-        warn "요청한 아키텍처를 실행할 수 없습니다 — 에뮬레이션이 없습니다:"
+        warn "要求したアーキテクチャを実行できません — エミュレーションがありません:"
         warn "    docker run --privileged --rm tonistiigi/binfmt --install all"
     elif grep -qiE 'pull access denied|manifest unknown|not found|failed to resolve' "$BUILD_LOG"; then
-        warn "베이스 이미지를 받지 못했습니다: $JRE_IMAGE"
-        warn "  레지스트리 미러를 쓰려면: JRE_IMAGE=mirror.gcr.io/library/${JRE_IMAGE#*/} $0 ...  (같은 판 · 다이제스트)"
+        warn "ベースイメージを取得できませんでした: $JRE_IMAGE"
+        warn "  レジストリのミラーを使うには: JRE_IMAGE=mirror.gcr.io/library/${JRE_IMAGE#*/} $0 ...  (同じ版 · ダイジェスト)"
     elif grep -qiE 'no space left on device' "$BUILD_LOG"; then
-        warn "디스크가 찼습니다:  docker system prune -af  /  df -h"
+        warn "ディスクがいっぱいです:  docker system prune -af  /  df -h"
     elif grep -qiE 'i/o timeout|TLS handshake|failed to dial|proxyconnect' "$BUILD_LOG"; then
-        warn "네트워크 문제로 보입니다 — 프록시·DNS·아웃바운드 방화벽을 확인하세요"
+        warn "ネットワークの問題のようです — プロキシ・DNS・アウトバウンドのファイアウォールを確認してください"
     fi
 }
 
@@ -284,7 +284,7 @@ pick_jar() {   # pick_jar <モジュール> — jar のパスを出力、使え�
     local m="$1" jar
     jar=$(ls -t "$m"/build/libs/*.jar 2>/dev/null | grep -v plain | head -1 || true)
     if [ -z "$jar" ]; then
-        echo "$m 의 jar 를 찾을 수 없습니다 (gradle 빌드가 필요합니다)" >&2
+        echo "$m の jar が見つかりません (gradle ビルドが必要です)" >&2
         return 1
     fi
     if command -v python3 >/dev/null 2>&1; then
@@ -294,20 +294,20 @@ try:
     with zipfile.ZipFile(sys.argv[1]) as z:
         bad = z.testzip()
         if bad:
-            sys.exit(f"CRC 가 맞지 않는 항목: {bad}")
+            sys.exit(f"CRC が合わない項目: {bad}")
         manifest = z.read("META-INF/MANIFEST.MF").decode("utf-8", "replace")
 except (zipfile.BadZipFile, KeyError, OSError, EOFError) as e:
-    sys.exit(f"zip 으로 읽히지 않는다: {e}")
+    sys.exit(f"zip として読めない: {e}")
 if "Main-Class:" not in manifest:
-    sys.exit("MANIFEST 에 Main-Class 가 없다 — 실행 jar(bootJar)가 아니다")
+    sys.exit("MANIFEST に Main-Class がない — 実行 jar(bootJar)ではない")
 PY
         then
-            echo "$jar 를 실행할 수 없습니다 — 이 jar 로 만든 이미지는 'Invalid or corrupt jarfile' 로 죽습니다." >&2
-            echo "  디스크(df -h)를 확인하고 지운 뒤 다시 빌드하세요:  rm -f $m/build/libs/*.jar && $0 ... --only $m" >&2
+            echo "$jar を実行できません — この jar で作ったイメージは 'Invalid or corrupt jarfile' で落ちます。" >&2
+            echo "  ディスク(df -h)を確認して消した後ビルドし直してください:  rm -f $m/build/libs/*.jar && $0 ... --only $m" >&2
             return 1
         fi
     else
-        warn "python3 가 없어 $jar 가 온전한지 확인하지 못했습니다" >&2
+        warn "python3 がないので $jar が完全か確認できませんでした" >&2
     fi
     printf '%s\n' "$jar"
 }
@@ -319,12 +319,12 @@ run_build() {  # run_build <説明> <コマンド...>
         return 0
     fi
     printf '\n'
-    printf '  \033[0;31m─ %s 실패 — 마지막 출력 ─────────────────────────\033[0m\n' "$what"
+    printf '  \033[0;31m─ %s 失敗 — 最後の出力 ─────────────────────────\033[0m\n' "$what"
     tail -25 "$BUILD_LOG" | sed 's/^/      /'
     printf '\n'
     explain_failure
-    printf '\n  전체 명령:\n      %s\n' "$*"
-    die "$what 실패"
+    printf '\n  コマンド全体:\n      %s\n' "$*"
+    die "$what 失敗"
 }
 
 # --push なのにログインしていなければ 12 個をすべてビルドしたあと最後に拒否される。
@@ -339,12 +339,12 @@ if [ "$OUTPUT" = "--push" ] && command -v docker >/dev/null 2>&1; then
     PROBE="$REGISTRY/ecommerce-msa/$PROBE_NAME:$TAG"
     case "$PROBE" in *" "*) PROBE="" ;; esac      # --only が複数なら飛ばす
     if [ -n "$PROBE" ] && docker manifest inspect "$PROBE" >/dev/null 2>&1; then
-        warn "태그 $TAG 가 레지스트리에 **이미 있습니다** — 덮어쓰게 됩니다."
-        warn "  노드에 같은 태그가 캐시돼 있으면 새 이미지를 받지 않습니다(IfNotPresent)."
-        warn "  안전한 방법: --tag 를 올리고 배포 시 이미지를 바꾼다"
-        warn "    $0 ... --tag <새태그>"
-        warn "    kubectl -n ecommerce set image deploy/<이름> <컨테이너>=$REGISTRY/ecommerce-msa/<이름>:<새태그>"
-        warn "  같은 태그를 고집한다면 노드 캐시를 지워야 합니다:"
+        warn "タグ $TAG がレジストリに **既にあります** — 上書きすることになります。"
+        warn "  ノードに同じタグがキャッシュされていると新しいイメージを取得しません(IfNotPresent)。"
+        warn "  安全な方法: --tag を上げてデプロイ時にイメージを差し替える"
+        warn "    $0 ... --tag <新タグ>"
+        warn "    kubectl -n ecommerce set image deploy/<名前> <コンテナ>=$REGISTRY/ecommerce-msa/<名前>:<新タグ>"
+        warn "  同じタグにこだわるならノードのキャッシュを消す必要があります:"
         warn "    sudo k3s crictl rmi $PROBE"
     fi
 fi
@@ -353,11 +353,11 @@ if [ "$OUTPUT" = "--push" ]; then
     REG_HOST="${REGISTRY%%/*}"
     DOCKER_CFG="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
     if [ -f "$DOCKER_CFG" ] && grep -q "\"$REG_HOST\"" "$DOCKER_CFG" 2>/dev/null; then
-        info "$REG_HOST 로그인 항목 확인"
+        info "$REG_HOST のログイン項目を確認"
     else
-        warn "$REG_HOST 에 로그인한 흔적이 없습니다 — push 에서 거부될 수 있습니다"
+        warn "$REG_HOST にログインした形跡がありません — push で拒否されるかもしれません"
         warn "    echo \"\$GHCR_PAT\" | docker login $REG_HOST -u <USER> --password-stdin"
-        warn "  (자격증명 헬퍼를 쓰면 config.json 에 안 남을 수 있습니다 — 그 경우 이 경고는 오탐입니다)"
+        warn "  (資格情報ヘルパーを使うと config.json に残らないことがあります — その場合この警告は誤検知です)"
     fi
 fi
 
@@ -367,9 +367,9 @@ fi
 BUILDER=""
 if [ "$MULTIARCH" = "1" ]; then
     if ! docker buildx inspect ecommerce-multiarch >/dev/null 2>&1; then
-        log "멀티아키텍처용 buildx 빌더 생성"
+        log "マルチアーキテクチャ用の buildx ビルダーを作成"
         docker buildx create --name ecommerce-multiarch --driver docker-container --use >/dev/null \
-            || die "buildx 빌더를 만들지 못했습니다"
+            || die "buildx ビルダーを作れませんでした"
     fi
     BUILDER="--builder ecommerce-multiarch"
 
@@ -377,23 +377,23 @@ if [ "$MULTIARCH" = "1" ]; then
     # (ベースイメージの mkdir/chown のような RUN)。macOS の OrbStack/Docker Desktop は
     # Rosetta・QEMU を標準で提供するが、Linux ホストは binfmt の登録が別に必要だ。
     if ! docker buildx inspect ecommerce-multiarch 2>/dev/null | grep -q "$(echo "$PLATFORM" | cut -d, -f2)"; then
-        warn "요청한 플랫폼이 빌더에 보이지 않습니다. 에뮬레이션이 없으면 실패합니다:"
+        warn "要求したプラットフォームがビルダーに見えません。エミュレーションがなければ失敗します:"
         warn "  docker run --privileged --rm tonistiigi/binfmt --install all"
     fi
 fi
 
-log "설정"
-info "레지스트리 : $REGISTRY"
-info "태그       : $TAG"
-info "플랫폼     : $PLATFORM"
-info "출력       : $OUTPUT"
+log "設定"
+info "レジストリ : $REGISTRY"
+info "タグ       : $TAG"
+info "プラットフォーム : $PLATFORM"
+info "出力       : $OUTPUT"
 
 # 作業ツリーが汚れているとイメージのタグ(コミット SHA)が**嘘になる。** その SHA をチェックアウトしても
 # 作ったばかりのイメージを再現できない。リリース候補の定義が「リビジョン」なのにリビジョンでたどれない
 # 成果物が出ることになるので、push するときは特に大きく警告する。
 if git rev-parse --git-dir >/dev/null 2>&1 && [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-    warn "작업 트리에 커밋되지 않은 변경이 있습니다 — 태그 $TAG 로 되짚어도 이 이미지를 재현할 수 없습니다"
-    [ "$OUTPUT" = "--push" ] && warn "  레지스트리에 올릴 것이라면 먼저 커밋하세요. 아니면 --tag 로 임시 태그를 주세요"
+    warn "作業ツリーにコミットされていない変更があります — タグ $TAG から辿ってもこのイメージは再現できません"
+    [ "$OUTPUT" = "--push" ] && warn "  レジストリに上げるなら先にコミットしてください。でなければ --tag で一時タグを付けてください"
 fi
 
 # ---------------------------------------------------------------- 1. jar ビルド (一度だけ)
@@ -406,7 +406,7 @@ fi
 BUILD_STARTED_AT=$(now)
 
 if [ -z "${SERVICES// /}" ]; then
-    warn "1/3  자바 서비스 대상이 없어 bootJar 를 건너뜁니다"
+    warn "1/3  Java サービスの対象がないので bootJar を飛ばします"
 elif [ "$SKIP_GRADLE" != "1" ]; then
     # ── --only なら**そのモジュールの bootJar だけ**作る ─────────────────────
     #
@@ -425,7 +425,7 @@ elif [ "$SKIP_GRADLE" != "1" ]; then
         done
     fi
 
-    log "1/3  bootJar 빌드 (네이티브, 아키텍처 무관)${ONLY:+ —$GRADLE_TASKS}"
+    log "1/3  bootJar ビルド (ネイティブ、アーキテクチャ非依存)${ONLY:+ —$GRADLE_TASKS}"
     t0=$(now)
     # gradlew に実行権限のないチェックアウトがあるので `sh gradlew` を先に試す。
     # 両方失敗したら二回目の試行の出力を見せる — 静かに死なないように。
@@ -444,29 +444,29 @@ elif [ "$SKIP_GRADLE" != "1" ]; then
     #    ビルドは一日に何度も行い、メモリが足りないノードはまれだ。
     if [ "${GRADLE_STOP:-0}" = "1" ]; then
         sh gradlew --stop >/dev/null 2>&1 || true
-        info "gradle 데몬 종료 (GRADLE_STOP=1) — 다음 빌드는 맨바닥에서 시작합니다"
+        info "gradle デーモン終了 (GRADLE_STOP=1) — 次のビルドはまっさらな状態から始まります"
     fi
     record "1/3 bootJar (gradle)" "$t0"
-    info "jar 생성 완료"
+    info "jar 生成完了"
 else
-    warn "1/3  --skip-gradle → 기존 jar 사용"
+    warn "1/3  --skip-gradle → 既存の jar を使用"
 fi
 
 # ---------------------------------------------------------------- 2. サービスイメージ
 
-log "2/3  서비스 이미지 빌드"
+log "2/3  サービスイメージのビルド"
 stage2=$(now)
 
 for m in $SERVICES; do
-    [ -d "$m" ] || { warn "$m 디렉터리 없음 — 건너뜀"; continue; }
+    [ -d "$m" ] || { warn "$m ディレクトリなし — スキップ"; continue; }
     svc0=$(now)
 
-    jar=$(pick_jar "$m") || die "$m 의 jar 를 이미지에 넣을 수 없습니다(위)"
+    jar=$(pick_jar "$m") || die "$m の jar をイメージに入れられません(上記)"
 
     port=$(grep -hoP '^\s*port:\s*\K\d+' "$m"/src/main/resources/application*.yml 2>/dev/null | head -1 || echo 8080)
 
     # コンテキストを jar のディレクトリに絞る。リポジトリ全体を送るとサービスごとに数百 MB を転送する。
-    run_build "$m 이미지 빌드" \
+    run_build "$m イメージのビルド" \
         docker buildx build $BUILDER \
         --platform "$PLATFORM" \
         -f ops/Dockerfile.runtime \
@@ -479,27 +479,27 @@ for m in $SERVICES; do
 
     info "$m:$TAG  (port $port)  $(( $(now) - svc0 ))s"
 done
-record "2/3 서비스 이미지 ($(printf '%s\n' $SERVICES | grep -c . )개)" "$stage2"
+record "2/3 サービスイメージ ($(printf '%s\n' $SERVICES | grep -c . )個)" "$stage2"
 
 # ---------------------------------------------------------------- 3. フロントエンド
 
 if [ "$BUILD_FRONTEND" = "1" ]; then
-    log "3/3  프론트엔드 이미지 빌드"
+    log "3/3  フロントエンドイメージのビルド"
 
     if [ -n "$FRONTEND_ENV_LOADED" ]; then
-        info "프론트 설정 파일에서 읽음($FRONTEND_ENV):$FRONTEND_ENV_LOADED"
+        info "フロント設定ファイルから読み込み($FRONTEND_ENV):$FRONTEND_ENV_LOADED"
     fi
     # REACT_APP_* はバンドルに埋め込まれるので dist を作る前に決まっていなければならない。
     # ⚠️ ここで誤った値が通ると**イメージを作り直さないと**直せない。実行時に
     #    変える方法がない。だから空かどうかだけでなく形まで見る。
     if [ -z "$REACT_APP_API_URL" ]; then
-        warn "REACT_APP_API_URL 이 비어 있습니다 — 번들의 API 주소가 undefined 가 됩니다"
-        warn "  $FRONTEND_ENV 에 적거나(cp ops/frontend.env.example ops/frontend.env), export REACT_APP_API_URL=… 로 넘기세요"
-        warn "  (export 없이 따로 친 변수는 스크립트에 넘어가지 않습니다)"
+        warn "REACT_APP_API_URL が空です — バンドルの API アドレスが undefined になります"
+        warn "  $FRONTEND_ENV に書くか(cp ops/frontend.env.example ops/frontend.env)、export REACT_APP_API_URL=… で渡してください"
+        warn "  (export せずに別に打った変数はスクリプトに渡りません)"
     else
         case "$REACT_APP_API_URL" in
             https://*|http://*) ;;
-            *) die "REACT_APP_API_URL 이 http:// 또는 https:// 로 시작하지 않습니다:
+            *) die "REACT_APP_API_URL が http:// または https:// で始まっていません:
     $REACT_APP_API_URL" ;;
         esac
         # Markdown のリンク・引用符・空白が混ざって入ってくる事故が実際にあった:
@@ -507,18 +507,18 @@ if [ "$BUILD_FRONTEND" = "1" ]; then
         # このままバンドルに埋め込まれるとフロントエンドが API をまったく呼べない。
         case "$REACT_APP_API_URL" in
             *'['*|*']'*|*'('*|*')'*|*' '*|*'"'*|*"'"*)
-                die "REACT_APP_API_URL 에 괄호·공백·따옴표가 있습니다 — 붙여넣기 사고로 보입니다:
+                die "REACT_APP_API_URL に括弧・空白・引用符があります — 貼り付けミスのようです:
     $REACT_APP_API_URL
 
-    마크다운 링크를 그대로 복사하면 이렇게 됩니다. 주소만 넣으세요:
+    Markdown のリンクをそのままコピーするとこうなります。アドレスだけ入れてください:
         https://shop.example.com" ;;
         esac
         # パスが付くとフロントエンドが `${URL}/user-service/...` と連結して二重のパスになる。
         case "${REACT_APP_API_URL#https://}" in
-            */*) warn "REACT_APP_API_URL 에 경로가 붙어 있습니다: $REACT_APP_API_URL"
-                 warn "  프론트엔드가 뒤에 /user-service/... 를 붙이므로 보통 호스트까지만 넣습니다" ;;
+            */*) warn "REACT_APP_API_URL にパスが付いています: $REACT_APP_API_URL"
+                 warn "  フロントエンドが後ろに /user-service/... を付けるので通常はホストまでだけ入れます" ;;
         esac
-        info "API 주소: $REACT_APP_API_URL"
+        info "API アドレス: $REACT_APP_API_URL"
     fi
 
     # ⚠️ PayPal のクライアント id もバンドルに埋め込まれる。空だと SDK プロバイダが client-id
@@ -531,16 +531,16 @@ if [ "$BUILD_FRONTEND" = "1" ]; then
     #    チェックアウトまで押してみないとわからない。REACT_APP_API_URL と同じ類の事故なのにここだけ
     #    警告がなかった。
     if [ -z "$REACT_APP_PAYPAL_CLIENT_ID" ]; then
-        warn "REACT_APP_PAYPAL_CLIENT_ID 가 비어 있습니다 — 결제 화면이 SDK 로딩에서 깨집니다"
-        warn "  $FRONTEND_ENV 에 적거나 export REACT_APP_PAYPAL_CLIENT_ID=… 로 넘기세요"
-        warn "  (샌드박스 키도 됩니다. 결제를 안 쓸 계획이면 무시해도 되지만, 체크아웃은 열리지 않습니다)"
+        warn "REACT_APP_PAYPAL_CLIENT_ID が空です — 決済画面が SDK の読み込みで壊れます"
+        warn "  $FRONTEND_ENV に書くか export REACT_APP_PAYPAL_CLIENT_ID=… で渡してください"
+        warn "  (サンドボックスのキーでも構いません。決済を使わない予定なら無視してもよいですが、チェックアウトは開きません)"
     else
         case "$REACT_APP_PAYPAL_CLIENT_ID" in
             *' '*|*'"'*|*"'"*|*'['*|*']'*)
-                die "REACT_APP_PAYPAL_CLIENT_ID 에 공백·따옴표·괄호가 있습니다 — 붙여넣기 사고로 보입니다" ;;
+                die "REACT_APP_PAYPAL_CLIENT_ID に空白・引用符・括弧があります — 貼り付けミスのようです" ;;
         esac
         # 値そのものは出さない。長さと先頭だけを残して「渡ってきたかどうか」を確認できるようにする。
-        info "PayPal client id: ${REACT_APP_PAYPAL_CLIENT_ID:0:6}… (${#REACT_APP_PAYPAL_CLIENT_ID}자)"
+        info "PayPal client id: ${REACT_APP_PAYPAL_CLIENT_ID:0:6}… (${#REACT_APP_PAYPAL_CLIENT_ID}文字)"
     fi
 
     # ポートワンは任意だ。空なら決済手段のリストでポートワンを押したとき「設定されていない」
@@ -548,20 +548,20 @@ if [ "$BUILD_FRONTEND" = "1" ]; then
     if [ -n "$REACT_APP_PORTONE_STORE_ID" ]; then
         case "$REACT_APP_PORTONE_STORE_ID" in
             store-*) ;;
-            *) warn "REACT_APP_PORTONE_STORE_ID 가 store- 로 시작하지 않습니다 — V2 Store ID 가 맞는지 확인하세요" ;;
+            *) warn "REACT_APP_PORTONE_STORE_ID が store- で始まっていません — V2 の Store ID で合っているか確認してください" ;;
         esac
         [ -n "$REACT_APP_PORTONE_CHANNEL_KEY" ] \
-            || warn "REACT_APP_PORTONE_STORE_ID 는 있는데 REACT_APP_PORTONE_CHANNEL_KEY 가 없습니다 — 결제창이 열리지 않습니다"
-        info "포트원 V2: store=${REACT_APP_PORTONE_STORE_ID:0:12}… channel=${REACT_APP_PORTONE_CHANNEL_KEY:0:16}… store-currency=$REACT_APP_STORE_CURRENCY"
-        [ -z "$REACT_APP_PORTONE_IMP_CODE" ] || info "  (V1 식별코드도 있지만 V2 가 우선합니다)"
+            || warn "REACT_APP_PORTONE_STORE_ID はあるのに REACT_APP_PORTONE_CHANNEL_KEY がありません — 決済画面が開きません"
+        info "PortOne V2: store=${REACT_APP_PORTONE_STORE_ID:0:12}… channel=${REACT_APP_PORTONE_CHANNEL_KEY:0:16}… store-currency=$REACT_APP_STORE_CURRENCY"
+        [ -z "$REACT_APP_PORTONE_IMP_CODE" ] || info "  (V1 の識別コードもありますが V2 が優先します)"
     elif [ -z "$REACT_APP_PORTONE_IMP_CODE" ]; then
-        info "REACT_APP_PORTONE_IMP_CODE / STORE_ID 없음 — 포트원 결제는 화면에서 비활성"
+        info "REACT_APP_PORTONE_IMP_CODE / STORE_ID なし — PortOne 決済は画面で無効"
     else
         case "$REACT_APP_PORTONE_IMP_CODE" in
             imp*) ;;
-            *) warn "REACT_APP_PORTONE_IMP_CODE 가 imp 로 시작하지 않습니다 — 가맹점 식별코드가 맞는지 확인하세요" ;;
+            *) warn "REACT_APP_PORTONE_IMP_CODE が imp で始まっていません — 加盟店識別コードで合っているか確認してください" ;;
         esac
-        info "포트원 식별코드: ${REACT_APP_PORTONE_IMP_CODE:0:5}… (${#REACT_APP_PORTONE_IMP_CODE}자), PG=$REACT_APP_PORTONE_PG"
+        info "PortOne 識別コード: ${REACT_APP_PORTONE_IMP_CODE:0:5}… (${#REACT_APP_PORTONE_IMP_CODE}文字), PG=$REACT_APP_PORTONE_PG"
     fi
 
     npm0=$(now)
@@ -569,7 +569,7 @@ if [ "$BUILD_FRONTEND" = "1" ]; then
         cd frontend
         [ -d node_modules ] || run_build "npm ci" npm ci --silent
         # env で包む — run_build はコマンドを受け取るので `VAR=x cmd` の接頭辞を使えない。
-        run_build "프론트엔드 번들 빌드" env \
+        run_build "フロントエンドバンドルのビルド" env \
             REACT_APP_API_URL="$REACT_APP_API_URL" \
             REACT_APP_PAYPAL_CLIENT_ID="$REACT_APP_PAYPAL_CLIENT_ID" \
             REACT_APP_PORTONE_IMP_CODE="$REACT_APP_PORTONE_IMP_CODE" \
@@ -585,12 +585,12 @@ if [ "$BUILD_FRONTEND" = "1" ]; then
     )
 
     # 空の dist を包むと**200 を返す空のサイト**ができる。最も気づきにくい失敗だ。
-    [ -f frontend/dist/index.html ] || die "frontend/dist/index.html 이 없습니다 — 번들 빌드가 조용히 실패했습니다"
-    record "3/3 프론트 번들 (npm)" "$npm0"
-    info "dist 생성 완료 (정적 파일 — 아키텍처 무관)  $(( $(now) - npm0 ))s"
+    [ -f frontend/dist/index.html ] || die "frontend/dist/index.html がありません — バンドルのビルドが黙って失敗しました"
+    record "3/3 フロントバンドル (npm)" "$npm0"
+    info "dist 生成完了 (静的ファイル — アーキテクチャ非依存)  $(( $(now) - npm0 ))s"
 
     img0=$(now)
-    run_build "프론트엔드 이미지 빌드" \
+    run_build "フロントエンドイメージのビルド" \
         docker buildx build $BUILDER \
         --platform "$PLATFORM" \
         -f ops/Dockerfile.frontend-runtime \
@@ -598,49 +598,49 @@ if [ "$BUILD_FRONTEND" = "1" ]; then
         $OUTPUT \
         frontend
 
-    record "3/3 프론트 이미지 (docker)" "$img0"
+    record "3/3 フロントイメージ (docker)" "$img0"
     info "frontend:$TAG"
 fi
 
 # ---------------------------------------------------------------- 仕上げ
 
-log "완료"
-info "이미지 접두사: $REGISTRY/ecommerce-msa/"
+log "完了"
+info "イメージの接頭辞: $REGISTRY/ecommerce-msa/"
 
 # どこに時間が使われたか。合計だけを見ると毎回同じ所を見誤ることになる(上の「時間計測」コメント)。
-printf '\n  \033[1;36m소요 시간\033[0m\n'
+printf '\n  \033[1;36m所要時間\033[0m\n'
 printf '%s' "$TIMINGS" | while IFS='|' read -r secs label; do
     [ -n "$label" ] || continue
     printf '    %5ss  %s\n' "$secs" "$label"
 done
-printf '    %5ss  \033[1m합계\033[0m\n' "$(( $(now) - BUILD_STARTED_AT ))"
+printf '    %5ss  \033[1m合計\033[0m\n' "$(( $(now) - BUILD_STARTED_AT ))"
 
 if [ "$OUTPUT" = "--load" ]; then
-    warn "로컬 도커에만 있습니다. 클러스터에 올리려면 --push 를 쓰세요"
+    warn "ローカルの Docker にだけあります。クラスターに上げるには --push を使ってください"
 fi
 
 cat <<EOF
 
-  다음 단계 — **ops/28-deploy.sh 하나로** 배포한다(환경은 인자다):
+  次のステップ — **ops/28-deploy.sh 一つで** デプロイする(環境は引数):
 
     ./ops/28-deploy.sh prod $TAG
     ./ops/28-deploy.sh dev  $TAG      # 同じスクリプト、同じパス。環境だけが違う
 
-  28 이 하는 일: 레지스트리에 이미지가 실제로 있는지 확인 → 오버레이에 태그 주입(커밋된
-  파일은 건드리지 않는다) → 롤아웃 대기 → ops/06 스모크 → 실패하면 **직전 버전으로 자동 복귀**.
+  28 がすること: レジストリにイメージが実際にあるか確認 → オーバーレイにタグを注入(コミットされた
+  ファイルには触れない) → ロールアウト待ち → ops/06 スモーク → 失敗したら **直前の版に自動で戻す**。
 
-  손으로 하려면(권장하지 않는다 — 배포 순서와 스모크 게이트를 직접 지켜야 한다):
+  手でやるなら(推奨しない — デプロイ順序とスモークのゲートを自分で守る必要がある):
 
     kubectl apply -k k8s-overlays/prod
     kubectl apply -f k8s/70-autoscaling.yaml
 
-  ⚠️ k8s/ 에 kustomization.yaml 이 생겨서 \`kubectl apply -f k8s/\` 는 더 이상 쓸 수 없다.
-     개별 파일 적용은 그대로 된다.
-     (이 줄의 백틱은 반드시 이스케이프한다. 이 heredoc 은 \$TAG 를 치환하려고 따옴표
-      없이 열었기 때문에 \`...\` 도 **명령 치환**이다 — 예전에는 이 안내문이 빌드마다
-      실제로 kubectl apply -f k8s/ 를 실행해 HPA 를 되살리고 이미지를 1.0.0 으로
-      되돌렸다. ConfigurationGuardrailTest B-47 이 이 실수를 막는다.)
+  ⚠️ k8s/ に kustomization.yaml ができたので \`kubectl apply -f k8s/\` はもう使えない。
+     個別ファイルの適用はそのままできる。
+     (この行のバッククォートは必ずエスケープする。この heredoc は \$TAG を置換するために引用符
+      なしで開いたので \`...\` も **コマンド置換** だ — 以前はこの案内文がビルドのたびに
+      実際に kubectl apply -f k8s/ を実行して HPA を復活させ、イメージを 1.0.0 に
+      戻していた。ConfigurationGuardrailTest B-47 がこのミスを防ぐ。)
 
-  ⚠️ 배포 순서: user-service 를 gateway-server 보다 **먼저** 올려야 합니다.
-     (gateway 가 uid 클레임 없는 토큰을 거부하므로 — docs/27 참조)
+  ⚠️ デプロイ順序: user-service を gateway-server より **先に** 上げる必要があります。
+     (gateway が uid クレームのないトークンを拒否するので — docs/27 参照)
 EOF

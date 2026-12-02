@@ -28,9 +28,9 @@ NOW="${NOW_EPOCH:-$(date -u +%s)}"
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-[[ "$KEEP" =~ ^[0-9]+$ ]] && [ "$KEEP" -ge 1 ] || die "KEEP 는 1 이상 — 최신 백업은 늘 남긴다"
-[[ "$MIN_AGE_DAYS" =~ ^[0-9]+$ ]] && [ "$MIN_AGE_DAYS" -ge 1 ] || die "MIN_AGE_DAYS 는 1 이상"
-[ -d "$ROOT" ] || { echo "배포 전 백업 디렉터리가 없다: $ROOT — 정리할 것 없음"; exit 0; }
+[[ "$KEEP" =~ ^[0-9]+$ ]] && [ "$KEEP" -ge 1 ] || die "KEEP は 1 以上 — 最新のバックアップは常に残す"
+[[ "$MIN_AGE_DAYS" =~ ^[0-9]+$ ]] && [ "$MIN_AGE_DAYS" -ge 1 ] || die "MIN_AGE_DAYS は 1 以上"
+[ -d "$ROOT" ] || { echo "デプロイ前バックアップのディレクトリがない: $ROOT — 整理するものなし"; exit 0; }
 
 NAME_RE='^pre-[A-Za-z0-9._-]+-(20[0-9]{2})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$'
 
@@ -65,7 +65,7 @@ plan() {   # 一行に "<決定> <名前> <経過日数>" — 決定: keep-newes
 
 show() {
     local decision name age size
-    printf '%-12s %-48s %5s %8s\n' "결정" "이름" "나이(일)" "크기"
+    printf '%-12s %-48s %5s %8s\n' "決定" "名前" "経過(日)" "サイズ"
     while read -r decision name age; do
         size="$(du -sh "$ROOT/$name" 2>/dev/null | cut -f1)"
         printf '%-12s %-48s %5s %8s\n' "$decision" "$name" "$age" "${size:--}"
@@ -79,15 +79,15 @@ prune() {
         if [ "$decision" != "delete" ]; then kept=$((kept + 1)); continue; fi
         if [ "${APPLY:-}" = "1" ]; then
             # もう一度 — 名前の形・ディレクトリ・リンクでない・ROOT の直下(パス操作の防止)
-            [[ "$name" =~ $NAME_RE ]] && [ -d "$ROOT/$name" ] && [ ! -L "$ROOT/$name" ] || { echo "건너뜀(모양이 다르다): $name" >&2; continue; }
+            [[ "$name" =~ $NAME_RE ]] && [ -d "$ROOT/$name" ] && [ ! -L "$ROOT/$name" ] || { echo "スキップ(形が違う): $name" >&2; continue; }
             rm -rf -- "${ROOT:?}/$name"
             removed=$((removed + 1))
         fi
     done < <(plan)
     if [ "${APPLY:-}" = "1" ]; then
-        echo "배포 전 백업 정리: 지움 $removed · 남김 $kept (최신 $KEEP 개 · ${MIN_AGE_DAYS}일 안 된 것) — 디스크 $(df -h "$ROOT" | awk 'NR==2 {print $5}')"
+        echo "デプロイ前バックアップ整理: 削除 $removed · 保持 $kept (最新 $KEEP 個 · ${MIN_AGE_DAYS}日経っていないもの) — ディスク $(df -h "$ROOT" | awk 'NR==2 {print $5}')"
     else
-        echo "dry-run — 지우지 않았다. 지우려면 APPLY=1"
+        echo "dry-run — 削除しなかった。削除するには APPLY=1"
     fi
 }
 
@@ -95,5 +95,5 @@ case "$ACTION" in
     list)  show ;;
     prune) prune ;;
     help|-h|--help) sed -n '2,24p' "$0" ;;
-    *) die "알 수 없는 동작: $ACTION (list · prune)" ;;
+    *) die "不明な動作: $ACTION (list · prune)" ;;
 esac

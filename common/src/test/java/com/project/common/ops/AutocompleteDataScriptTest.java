@@ -163,19 +163,19 @@ class AutocompleteDataScriptTest {
     void namesGuardsDiskSpace() throws Exception {
         Run low = run("names", Map.of("NODES", "node/server-node", "FORCE", "0", "FREE", "8:40", "NAMES_MIN_FREE_GB", "10"));
         assertThat(low.code()).as(low.out()).isNotZero();
-        assertThat(low.out()).contains("DB 볼륨 여유 8G(40%) < 10G");
+        assertThat(low.out()).contains("DB ボリュームの空き 8G(40%) < 10G");
         // 🐛 2026-12-02 두 번째 축출 — GB 는 넉넉해도 비율이 낮으면(큰 디스크) 시작하지 않는다
         // [JA] 🐛 2026-12-02 二度目の退去 — GB に余裕があっても割合が低ければ（大きいディスク）開始しない
         Run lowPct = run("names", Map.of("NODES", "node/server-node", "FORCE", "0", "FREE", "30:9"));
         assertThat(lowPct.code()).as(lowPct.out()).isNotZero();
-        assertThat(lowPct.out()).contains("DB 볼륨 여유 30G(9%)");
+        assertThat(lowPct.out()).contains("DB ボリュームの空き 30G(9%)");
         assertThat(Files.readString(stdin)).isEmpty();
         assertThat(Files.readString(calls)).doesNotContain("UPDATE");
 
         Files.deleteIfExists(tmp.resolve("free.calls"));
         Run mid = run("names", Map.of("NODES", "node/server-node", "FREE", "50:40 12:7"));
         assertThat(mid.code()).as(mid.out()).isNotZero();
-        assertThat(mid.out()).contains("DB 볼륨 여유 12G(7%) < 6G · 15% — 멈춘다(id 10 부터 남음)");
+        assertThat(mid.out()).contains("DB ボリュームの空き 12G(7%) < 6G · 15% — 止まる(id 10 から残り)");
         assertThat(Files.readString(calls)).doesNotContain("WITH u AS (UPDATE");
     }
 
@@ -184,7 +184,7 @@ class AutocompleteDataScriptTest {
     void redisSecretNeverPrintsThePassword() throws Exception {
         Run r = run("redis-secret", Map.of("NODES", "node/server-node"));
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("길이 40");
+        assertThat(r.out()).contains("長さ 40");
         Matcher m = Pattern.compile("password: (\\S+)").matcher(Files.readString(stdin));
         assertThat(m.find()).isTrue();
         String first = m.group(1);

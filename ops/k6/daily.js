@@ -85,16 +85,16 @@ export function setup() {
     }
   }
   if (!cats.length || !products.length) {
-    fail(`첫 화면에 카테고리 ${cats.length} · 상품 ${products.length} — 고를 것이 없다(데이터 · catalog 상태부터)`);
+    fail(`最初の画面にカテゴリ ${cats.length} · 商品 ${products.length} — 選ぶものがない(データ · catalog の状態から)`);
   }
   if (!TERMS.length || !PREFIXES.length) {
-    fail('daily-terms.txt · autocomplete-prefixes.txt 가 비었다');
+    fail('daily-terms.txt · autocomplete-prefixes.txt が空だ');
   }
   // 自動補完がまだないクラスタ(autocomplete-service デプロイ前 — ゲートウェイ 404・503)ならその種類を外して回す — 外さないとリクエストの 10% が
   // 失敗して毎日止まる。外れた日は結果の routes に suggest がない(基準線は入った日から)。
   const suggest = get(pathFor('suggest', { prefixes: PREFIXES }), { tags: { name: 'setup' } }).status === 200;
-  console.log(`매일 시험: 초당 ${RATE} · 데움 ${WARMUP} + 측정 ${MEASURE} · 카테고리 ${cats.length} · 상품 ${products.length} · 검색어 ${TERMS.length} · 접두사 ${PREFIXES.length}`
-    + (suggest ? '' : ' · ⚠️ 자동완성이 응답하지 않아 빼고 돈다(나머지 비율대로)'));
+  console.log(`毎日の試験: 毎秒 ${RATE} · ウォームアップ ${WARMUP} + 測定 ${MEASURE} · カテゴリ ${cats.length} · 商品 ${products.length} · 検索語 ${TERMS.length} · 接頭辞 ${PREFIXES.length}`
+    + (suggest ? '' : ' · ⚠️ オートコンプリートが応答しないので外して回す(残りは比率どおり)'));
   return { categories: cats, products, terms: TERMS, prefixes: PREFIXES, suggest };
 }
 

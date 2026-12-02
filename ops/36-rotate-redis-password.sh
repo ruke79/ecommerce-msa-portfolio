@@ -44,9 +44,9 @@ done
 step() { printf '\n\033[1;36m▶ %s\033[0m\n' "$*"; }
 die()  { printf '\033[0;31m❌ %s\033[0m\n' "$*" >&2; exit 1; }
 
-kubectl -n redis get deploy redis >/dev/null 2>&1 || die "redis/redis Deployment 가 없습니다 — 관리형 Redis 면 그쪽 콘솔에서 바꾸고 SPRING_DATA_REDIS_PASSWORD 만 넣으세요."
-kubectl -n "$NS" get secret "$SECRET" >/dev/null 2>&1 || die "$NS/$SECRET Secret 이 없습니다."
-command -v openssl >/dev/null || die "openssl 이 없습니다."
+kubectl -n redis get deploy redis >/dev/null 2>&1 || die "redis/redis Deployment がありません — マネージド Redis ならそちらのコンソールで変更し、SPRING_DATA_REDIS_PASSWORD だけを入れてください。"
+kubectl -n "$NS" get secret "$SECRET" >/dev/null 2>&1 || die "$NS/$SECRET Secret がありません。"
+command -v openssl >/dev/null || die "openssl がありません。"
 
 redis_cli() {   # stdin でコマンドを受け取る。認証は Pod 内の現在のパスワード — 値は Pod の外に出ない。
     kubectl -n redis exec -i deploy/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli'
@@ -66,92 +66,92 @@ all_ready() {
 restart_redis() {
     if [ "$KEEP_OLD" = 1 ]; then
         echo
-        echo "⚠️  --keep-old — 옛 비밀번호(DB 와 같은 값)는 다음 Redis 재시작 때까지 통한다:"
+        echo "⚠️  --keep-old — 古いパスワード(DB と同じ値)は次の Redis 再起動まで通用する:"
         echo "    kubectl -n redis rollout restart deploy/redis"
         return
     fi
-    step "④ Redis 재시작 — 새 프로세스는 새 비밀번호만 받는다(수 초 끊김)"
+    step "④ Redis 再起動 — 新しいプロセスは新しいパスワードだけを受け付ける(数秒切断)"
     kubectl -n redis rollout restart deploy/redis >/dev/null
     kubectl -n redis rollout status deploy/redis --timeout=300s
 }
 
 if [ "$FINISH" = 1 ]; then
     [ -n "$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data.SPRING_DATA_REDIS_PASSWORD}')" ] \
-        || die "--finish 인데 $SECRET 에 SPRING_DATA_REDIS_PASSWORD 가 없다 — 처음부터 돌린다(옵션 없이)."
-    step "새 비밀번호(Secret 의 값)가 Redis 에 통하는가"
+        || die "--finish なのに $SECRET に SPRING_DATA_REDIS_PASSWORD がない — 最初から実行する(オプションなしで)。"
+    step "新しいパスワード(Secret の値)が Redis に通用するか"
     # 値はパイプでのみ — 画面 · 引数に出ない。
     pong=$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data.SPRING_DATA_REDIS_PASSWORD}' | base64 -d \
         | kubectl -n redis exec -i deploy/redis -- sh -c 'REDISCLI_AUTH="$(cat)" redis-cli ping' 2>&1)
-    [ "$pong" = "PONG" ] || die "Secret 의 새 값이 Redis 에 통하지 않는다 — Redis 가 그새 재시작됐을 수 있다. 처음부터 다시 돌린다(옵션 없이)."
+    [ "$pong" = "PONG" ] || die "Secret の新しい値が Redis に通用しない — Redis がその間に再起動した可能性がある。最初からやり直す(オプションなしで)。"
     echo "  ✅ PING"
     for d in $FINISH_DEPLOYS; do
-        step "재시작 — $d"
-        kubectl -n "$NS" rollout restart "deploy/$d" >/dev/null || die "deploy/$d 가 없다"
-        kubectl -n "$NS" rollout status "deploy/$d" --timeout=300s || die "$d 롤아웃이 끝나지 않았다 — Redis 는 두 값을 다 받고 있어 멈추지 않는다. 원인을 본 뒤 다시 --finish"
+        step "再起動 — $d"
+        kubectl -n "$NS" rollout restart "deploy/$d" >/dev/null || die "deploy/$d がない"
+        kubectl -n "$NS" rollout status "deploy/$d" --timeout=300s || die "$d のロールアウトが終わらなかった — Redis は両方の値を受け付けているので止まらない。原因を見た後もう一度 --finish"
     done
-    step "ecommerce 가 전부 준비됐는가"
-    all_ready || die "아직 준비되지 않았다: $NOT_READY — Redis 재시작은 하지 않는다. 고친 뒤: $0 --finish $NOT_READY"
-    echo "  ✅ 전부 준비됨"
+    step "ecommerce がすべて準備できたか"
+    all_ready || die "まだ準備できていない: $NOT_READY — Redis の再起動はしない。直した後: $0 --finish $NOT_READY"
+    echo "  ✅ すべて準備完了"
     restart_redis
     echo
-    echo "✅ 끝. 확인: ./ops/27-check-secret-drift.sh --only redis"
+    echo "✅ 完了。確認: ./ops/27-check-secret-drift.sh --only redis"
     exit 0
 fi
 
 if [ -n "$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data.SPRING_DATA_REDIS_PASSWORD}')" ]; then
-    echo "이미 분리돼 있다 — 새 값으로 교체한다."
+    echo "すでに分離されている — 新しい値に交換する。"
 else
-    echo "처음 분리한다 — 지금은 DB 비밀번호(LOCAL_DB_PASSWORD)를 함께 쓰고 있다."
+    echo "初めて分離する — 今は DB パスワード(LOCAL_DB_PASSWORD)を共用している。"
 fi
 
 DEPLOYS=$(kubectl -n "$NS" get deploy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
 if [ "$DRY" = 1 ]; then
-    echo "① Redis default 사용자에 새 비밀번호 추가"
-    echo "② $NS/$SECRET 의 SPRING_DATA_REDIS_PASSWORD · redis/redis-auth 의 password 교체"
-    echo "③ 재시작: $(echo $DEPLOYS)"
-    [ "$KEEP_OLD" = 1 ] && echo "④ (건너뜀) Redis 재시작" || echo "④ Redis 재시작 — 수 초 끊김"
+    echo "① Redis の default ユーザーに新しいパスワードを追加"
+    echo "② $NS/$SECRET の SPRING_DATA_REDIS_PASSWORD · redis/redis-auth の password を交換"
+    echo "③ 再起動: $(echo $DEPLOYS)"
+    [ "$KEEP_OLD" = 1 ] && echo "④ (スキップ) Redis 再起動" || echo "④ Redis 再起動 — 数秒切断"
     exit 0
 fi
 
 NEW="$(openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-40)"
-[ "${#NEW}" -ge 32 ] || die "비밀번호 생성 실패"
+[ "${#NEW}" -ge 32 ] || die "パスワード生成失敗"
 B64="$(printf '%s' "$NEW" | base64 | tr -d '\n')"
 
-step "① Redis 에 새 비밀번호를 더한다(옛 값도 계속 통한다)"
+step "① Redis に新しいパスワードを足す(古い値も引き続き通用する)"
 out=$(printf 'ACL SETUSER default >%s\n' "$NEW" | redis_cli 2>&1)
-[ "$out" = "OK" ] || die "ACL SETUSER 실패: $(echo "$out" | head -1)"
+[ "$out" = "OK" ] || die "ACL SETUSER 失敗: $(echo "$out" | head -1)"
 pong=$(printf '%s' "$NEW" | kubectl -n redis exec -i deploy/redis -- sh -c 'REDISCLI_AUTH="$(cat)" redis-cli ping' 2>&1)
-[ "$pong" = "PONG" ] || die "새 비밀번호로 인증되지 않습니다 — 아무것도 바꾸지 않았습니다(Secret 그대로)."
-echo "  ✅ 새 비밀번호로 PING"
+[ "$pong" = "PONG" ] || die "新しいパスワードで認証されません — 何も変えていません(Secret はそのまま)。"
+echo "  ✅ 新しいパスワードで PING"
 
-step "② Secret 교체 — $NS/$SECRET(SPRING_DATA_REDIS_PASSWORD), redis/redis-auth(password)"
+step "② Secret 交換 — $NS/$SECRET(SPRING_DATA_REDIS_PASSWORD), redis/redis-auth(password)"
 printf '{"data":{"SPRING_DATA_REDIS_PASSWORD":"%s"}}' "$B64" \
     | kubectl -n "$NS" patch secret "$SECRET" --type merge --patch-file /dev/stdin >/dev/null
 printf '{"data":{"password":"%s"}}' "$B64" \
     | kubectl -n redis patch secret redis-auth --type merge --patch-file /dev/stdin >/dev/null
 unset NEW B64
-echo "  ✅ 두 Secret 갱신"
+echo "  ✅ 二つの Secret を更新"
 
-step "③ 서비스 재시작 — 새 파드가 새 비밀번호로 붙는다"
+step "③ サービス再起動 — 新しいポッドが新しいパスワードで接続する"
 failed=""
 for d in $DEPLOYS; do
     kubectl -n "$NS" rollout restart "deploy/$d" >/dev/null
     if kubectl -n "$NS" rollout status "deploy/$d" --timeout=300s >/dev/null 2>&1; then
         echo "  ✅ $d"
     else
-        echo "  🔴 $d — 롤아웃이 끝나지 않았다"; failed+=" $d"
+        echo "  🔴 $d — ロールアウトが終わらなかった"; failed+=" $d"
     fi
 done
 if [ -n "$failed" ]; then
     echo
-    echo "🔴 롤아웃 실패:$failed"
-    echo "   Redis 는 옛·새 비밀번호를 **둘 다** 받고 있어 지금은 멈추지 않는다. Redis 재시작은 하지 않고 멈춘다."
-    echo "   원인을 본 뒤(예: kubectl -n $NS get pods; kubectl -n $NS logs deploy/<이름> --tail=80),"
-    echo "   처음부터가 아니라 남은 것만: $0 --finish$failed"
+    echo "🔴 ロールアウト失敗:$failed"
+    echo "   Redis は古い·新しいパスワードを**両方**受け付けているので今は止まらない。Redis の再起動はせずに止める。"
+    echo "   原因を見た後(例: kubectl -n $NS get pods; kubectl -n $NS logs deploy/<名前> --tail=80),"
+    echo "   最初からではなく残りだけ: $0 --finish$failed"
     exit 1
 fi
 
 restart_redis
 echo
-echo "✅ 끝. 확인: ./ops/27-check-secret-drift.sh --only redis"
-echo "   이제 DB 비밀번호를 바꿀 때 Redis 를 함께 맞출 필요가 없다(ops/01·ops/25)."
+echo "✅ 完了。確認: ./ops/27-check-secret-drift.sh --only redis"
+echo "   これで DB パスワードを変えるときに Redis を一緒に合わせる必要はない(ops/01·ops/25)。"

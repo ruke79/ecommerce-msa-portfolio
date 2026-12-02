@@ -29,24 +29,24 @@ DRY_RUN="${DRY_RUN:-0}"
 
 die() { echo "🔴 $*" >&2; exit 2; }
 
-[ -n "$SYNC_URL" ] || die "GATEWAY 를 지정한다(예: GATEWAY=https://shop.lab) — 또는 SYNC_URL 로 직접"
+[ -n "$SYNC_URL" ] || die "GATEWAY を指定する(例: GATEWAY=https://shop.lab) — または SYNC_URL で直接"
 # トークンがなければどのみち 401 である。5 分待ってから失敗する代わりに今止める。
-[ -n "${ADMIN_TOKEN:-}" ] || die "ADMIN_TOKEN 이 필요하다(관리자 계정의 액세스 토큰) — 재색인은 관리자 쓰기다"
+[ -n "${ADMIN_TOKEN:-}" ] || die "ADMIN_TOKEN が必要(管理者アカウントのアクセストークン) — 再インデックスは管理者の書き込みだ"
 
 CURL=(curl -sS --fail-with-body)
 [ "${INSECURE:-0}" = "1" ] && CURL+=(-k)
 ES_AUTH=()
-[ -n "${ES_USER:-}" ] && ES_AUTH=(-u "$ES_USER:${ES_PASSWORD:?ES_USER 지정 시 ES_PASSWORD 필요}")
+[ -n "${ES_USER:-}" ] && ES_AUTH=(-u "$ES_USER:${ES_PASSWORD:?ES_USER 指定時は ES_PASSWORD が必要}")
 
 run() { if [ "$DRY_RUN" = "1" ]; then echo "[DRY_RUN] $*"; else "$@"; fi }
 
-echo ">>> 1) 재색인 트리거 (게이트웨이 경유 · 관리자 토큰 — 202 로 바로 돌아오고 색인은 뒤에서 돈다)"
+echo ">>> 1) 再インデックスのトリガー (ゲートウェイ経由 · 管理者トークン — 202 ですぐ戻り、インデックス作成は裏で回る)"
 # トークンは Authorization ヘッダーでだけ — コマンドラインに出さない(シェル履歴 · ps)。
 run "${CURL[@]}" -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$SYNC_URL"
 echo
 
 if [ "$DRY_RUN" != "1" ]; then
-    echo ">>> 2) alias '$ALIAS' 대기 (최대 ${TIMEOUT}s) — 30초마다 색인 중인 문서 수를 함께 적는다"
+    echo ">>> 2) alias '$ALIAS' 待ち (最大 ${TIMEOUT}s) — 30秒ごとにインデックス中の文書数も書く"
     # 🐛 2026-11-20: 以前は点(.)だけを打っていた。実習の 1,000 万商品では既定の 300 秒では終わらず
     #    「alias 未作成 — バッチジョブのログを確認してください」で終わったが、そのメッセージでは**遅いのか死んでいるのかを
     #    区別できない**(そのときインデックスは毎秒 5.7 万件で問題なく回っていた)。今は進行中のインデックスの
@@ -66,11 +66,11 @@ if [ "$DRY_RUN" != "1" ]; then
             echo
             last_docs="$(docs_now)"
             if [ -n "$last_docs" ] && [ "$last_docs" != "$first_docs" ]; then
-                echo "ERROR: alias 가 아직 없지만 색인은 **돌고 있다**(문서 ${first_docs} → ${last_docs})."
-                echo "       느린 것이다 — TIMEOUT 을 늘려(예: TIMEOUT=10800) 다시 기다리거나,"
-                echo "       alias 가 생길 때까지 두고 보세요. 지금 sync 를 다시 부르면 409(중복 실행 방지)입니다."
+                echo "ERROR: alias はまだないが、インデックス作成は **回っている**(文書 ${first_docs} → ${last_docs})。"
+                echo "       遅いだけだ — TIMEOUT を延ばして(例: TIMEOUT=10800) 再び待つか、"
+                echo "       alias ができるまで様子を見てください。今 sync を再び呼ぶと 409(重複実行の防止)です。"
             else
-                echo "ERROR: alias 미생성 · 문서 수도 늘지 않습니다(${last_docs:-없음}) — 배치 잡이 죽었습니다."
+                echo "ERROR: alias 未作成 · 文書数も増えていません(${last_docs:-なし}) — バッチジョブが死にました。"
                 echo "       kubectl -n ecommerce logs deploy/catalog-service --tail=-1 | grep -v otel-collector | tail -40"
             fi
             exit 1
@@ -78,23 +78,23 @@ if [ "$DRY_RUN" != "1" ]; then
         ticks=$(( ticks + 1 ))
         if [ $(( ticks % 6 )) = 0 ]; then
             last_docs="$(docs_now)"
-            printf ' [문서 %s] ' "${last_docs:-0}"
+            printf ' [文書 %s] ' "${last_docs:-0}"
         else
             printf '.'
         fi
         sleep 5
     done
     echo " OK"
-    echo ">>> alias 가 가리키는 인덱스:"
+    echo ">>> alias が指すインデックス:"
     "${CURL[@]}" "${ES_AUTH[@]}" "$ES_URL/_alias/$ALIAS"
 
-    echo ">>> 3) 문서 수 확인:"
+    echo ">>> 3) 文書数の確認:"
     "${CURL[@]}" "${ES_AUTH[@]}" "$ES_URL/$ALIAS/_count"
     echo
-    echo ">>> 4) 애널라이저 샘플 검증(nori):"
+    echo ">>> 4) アナライザーのサンプル検証(nori):"
     "${CURL[@]}" "${ES_AUTH[@]}" -H 'Content-Type: application/json' \
         "$ES_URL/$ALIAS/_analyze" -d '{"analyzer":"korean_analyzer","text":"운동화"}' || \
-        echo "WARN: korean_analyzer 실패 — ES 에 nori 플러그인이 설치되어 있는지 확인 — kubectl -n elasticsearch logs deploy/elasticsearch -c install-analysis-plugins (k8s/90, docs/19 §5.2)"
+        echo "WARN: korean_analyzer 失敗 — ES に nori プラグインがインストールされているか確認 — kubectl -n elasticsearch logs deploy/elasticsearch -c install-analysis-plugins (k8s/90, docs/19 §5.2)"
 fi
 
 echo
@@ -103,17 +103,17 @@ echo
 #    次のデプロイがリポジトリの値に黙って戻し、その間に何が違ったのかがどこにも残らない(ops/27 が事後に探す)。
 #    そのため自動パッチをなくし、リポジトリを直す二つの手順を案内するだけにした。
 cat <<'GUIDE'
->>> 5) 전환은 두 단계다(저장소를 고치고 ops/28 로 올린다 — kubectl patch 금지):
+>>> 5) 切り替えは二段階だ(リポジトリを直して ops/28 で上げる — kubectl patch 禁止):
 
-  ① ES 를 쓰는 배포로 만든다 — SEARCH_ENGINE=es
-     k8s/10-configmap.yaml(또는 그 환경의 오버레이 patch-*-config.yaml)의 SEARCH_ENGINE 을 "es" 로
-     ./ops/28-deploy.sh <환경> --config-only --restart catalog-service
-     (이 값은 "ES 빈 · 색인이 있다" 만 정한다 — 이것만으로는 검색이 ES 로 가지 않는다)
+  ① ES を使うデプロイにする — SEARCH_ENGINE=es
+     k8s/10-configmap.yaml(またはその環境のオーバーレイ patch-*-config.yaml)の SEARCH_ENGINE を "es" に
+     ./ops/28-deploy.sh <環境> --config-only --restart catalog-service
+     (この値は "ES Bean · インデックスがある" だけを決める — これだけでは検索は ES へ行かない)
 
-  ② 검색을 ES 로 보내는 비율을 올린다 — 기능 플래그 catalog.search-engine(docs/74)
-     k8s/15-feature-flags.yaml 의 fractional 을 [["es", 10], ["postgres", 90]] 처럼
-     ./ops/28-deploy.sh <환경> --config-only        # 再起動なしで 1 分前後で反映される
+  ② 検索を ES へ送る比率を上げる — 機能フラグ catalog.search-engine(docs/74)
+     k8s/15-feature-flags.yaml の fractional を [["es", 10], ["postgres", 90]] のように
+     ./ops/28-deploy.sh <環境> --config-only        # 再起動なしで 1 分前後で反映される
 
-  되돌리기: ② 의 비율을 0 으로(가장 빠르다 · 재기동 없음) → 그다음 ① 을 postgres 로.
-  ES 가 죽어도 EsProductSearchService 가 경고를 찍고 LIKE 경로로 폴백한다 — 비율을 0 으로 두면 더 확실하다.
+  戻し方: ② の比率を 0 に(いちばん速い · 再起動なし) → その次に ① を postgres に.
+  ES が死んでも EsProductSearchService が警告を出して LIKE 経路にフォールバックする — 比率を 0 にしておけばより確実だ.
 GUIDE

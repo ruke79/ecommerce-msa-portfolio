@@ -52,8 +52,8 @@ info() { echo "  ℹ️  $1"; }
 warn() { echo "  ⚠️  $1" >&2; }
 die()  { echo "ERROR: $1" >&2; exit 1; }
 
-command -v kubectl >/dev/null || die "kubectl 이 필요합니다"
-command -v java    >/dev/null || die "java 가 필요합니다 (해시 생성에 씁니다)"
+command -v kubectl >/dev/null || die "kubectl が必要です"
+command -v java    >/dev/null || die "java が必要です (ハッシュ生成に使います)"
 
 # psql を Pod の中で回す。SQL は stdin で、値は -v で渡す。
 #
@@ -68,31 +68,31 @@ psql_in() {
 }
 
 require_email() {
-    [ -n "$EMAIL" ] || die "이메일을 지정하세요:  $0 $ACTION <이메일>"
+    [ -n "$EMAIL" ] || die "メールアドレスを指定してください:  $0 $ACTION <メール>"
 }
 
 # ---------------------------------------------------------------- 状態
 
 status() {
-    echo "════ 계정 상태 ($PG_NS/$PG_DEPLOY → $PG_DB) ════"
+    echo "════ アカウント状態 ($PG_NS/$PG_DEPLOY → $PG_DB) ════"
     # ⚠️ トークンテーブル名の誤字(verfication)はエンティティ・マイグレーションに一緒に埋め込まれていて
     #    実際の名前がそうなっている。直すには両方を一緒に移す必要がある。
     psql_in <<'SQL'
 SELECT u.user_id,
        u.email,
        u.enabled,
-       u.account_non_locked AS 잠금해제,
-       -- 2FA 가 켜져 있으면 로그인이 1단계에서 멈추고 코드를 요구한다. SMS·메일이 닿지
-       -- 않는 환경에서는 그 지점에서 영영 막히는데, 화면에는 "로그인 실패"로만 보인다.
-       u.is_two_factor_enabled AS 이중인증,
-       COALESCE(r.role_name, '(없음)') AS 역할,
-       (SELECT count(*) FROM users.verfication_token t WHERE t.user_id = u.user_id) AS 미인증토큰
+       u.account_non_locked AS ロック解除,
+       -- 2FA が有効ならログインが 1 段階目で止まりコードを求める。SMS·メールが届かない
+       -- 環境ではそこで永遠に止まるが、画面には "ログイン失敗" としか見えない。
+       u.is_two_factor_enabled AS 二要素認証,
+       COALESCE(r.role_name, '(なし)') AS 役割,
+       (SELECT count(*) FROM users.verfication_token t WHERE t.user_id = u.user_id) AS 未認証トークン
   FROM users.users u
   LEFT JOIN users.roles r ON r.role_id = u.role_id
  ORDER BY u.user_id;
 SQL
     echo
-    echo "  ROLE_ADMIN 이 하나도 없으면:  $0 promote <이메일>"
+    echo "  ROLE_ADMIN が一つもなければ:  $0 promote <メール>"
 }
 
 # ---------------------------------------------------------------- 昇格
@@ -102,7 +102,7 @@ promote() {
     # ロール行がなければ昇格させる対象そのものがない。V3 マイグレーションが入れる。
     local roles
     roles=$(psql_in -At -c "SELECT count(*) FROM users.roles WHERE role_name = 'ROLE_ADMIN'" 2>/dev/null)
-    [ "${roles:-0}" = "1" ] || die "users.roles 에 ROLE_ADMIN 행이 없습니다 — V3 마이그레이션이 적용됐는지 확인하세요"
+    [ "${roles:-0}" = "1" ] || die "users.roles に ROLE_ADMIN の行がありません — V3 マイグレーションが適用されたか確認してください"
 
     # 昇格と一緒にアカウントを開く。認証メールを受け取れなかったアカウントが enabled=false のまま残っていると
     # ロールだけ上げてもログインそのものがふさがれる。
@@ -157,7 +157,7 @@ crypto_jar() {
 bcrypt_hash() {   # stdin で平文を受け取り stdout にハッシュを出す
     local jar workdir
     jar=$(crypto_jar)
-    [ -n "$jar" ] || die "spring-security-crypto 의 클래스 jar 를 찾지 못했습니다(-sources · -javadoc 은 제외) — 먼저 ./gradlew :user-service:bootJar 로 의존성을 받으세요"
+    [ -n "$jar" ] || die "spring-security-crypto のクラス jar が見つかりませんでした(-sources · -javadoc は除外) — 先に ./gradlew :user-service:bootJar で依存関係を取得してください"
 
     workdir=$(mktemp -d)
     cat > "$workdir/Bc.java" <<'JAVA'
@@ -166,9 +166,9 @@ import java.io.*;
 public class Bc {
     public static void main(String[] args) throws Exception {
         String pw = new BufferedReader(new InputStreamReader(System.in)).readLine();
-        if (pw == null) { System.err.println("입력이 없습니다"); System.exit(1); }
+        if (pw == null) { System.err.println("入力がありません"); System.exit(1); }
         String hash = BCrypt.hashpw(pw, BCrypt.gensalt(10));
-        if (!BCrypt.checkpw(pw, hash)) { System.err.println("자체 검증 실패"); System.exit(1); }
+        if (!BCrypt.checkpw(pw, hash)) { System.err.println("自己検証失敗"); System.exit(1); }
         System.out.println(hash);
     }
 }
@@ -184,19 +184,19 @@ set_password() {
     require_email
 
     local pw1 pw2 hash
-    printf '  새 비밀번호: ' >&2; read -rs pw1; echo >&2
-    printf '  다시 입력  : ' >&2; read -rs pw2; echo >&2
-    [ "$pw1" = "$pw2" ] || die "두 입력이 다릅니다"
-    [ -n "$pw1" ] || die "비어 있습니다"
+    printf '  新しいパスワード: ' >&2; read -rs pw1; echo >&2
+    printf '  もう一度入力    : ' >&2; read -rs pw2; echo >&2
+    [ "$pw1" = "$pw2" ] || die "二つの入力が違います"
+    [ -n "$pw1" ] || die "空です"
     # 長さだけ見る。複雑さの方針はアプリ(会員登録の検証)が決めることで、ここで再定義すると
     # 二か所の規則が食い違う。
-    [ "${#pw1}" -ge 8 ] || die "8자 이상이어야 합니다"
+    [ "${#pw1}" -ge 8 ] || die "8 文字以上でなければなりません"
 
-    hash=$(printf '%s\n' "$pw1" | bcrypt_hash) || die "해시 생성에 실패했습니다"
+    hash=$(printf '%s\n' "$pw1" | bcrypt_hash) || die "ハッシュ生成に失敗しました"
     unset pw1 pw2
     case "$hash" in
         \$2a\$10\$*) ;;
-        *) die "예상과 다른 해시 형식입니다: ${hash:0:7}…" ;;
+        *) die "想定と違うハッシュ形式です: ${hash:0:7}…" ;;
     esac
 
     # ハッシュは psql 変数(-v)で渡るので kubectl の argv には入る。平文ではなく
@@ -215,14 +215,14 @@ UPDATE users.users
        password_changed_at = now(),
        credentials_non_expired = true
  WHERE email = :'email'
-RETURNING user_id, email, '비밀번호 변경됨' AS 결과;
+RETURNING user_id, email, 'パスワード変更済み' AS 結果;
 SQL
 }
 
 case "$ACTION" in
     status)   status ;;
-    promote)  promote;  warn "로그아웃 → 재로그인해야 새 역할이 토큰에 실립니다" ;;
-    password) set_password; ok "완료 — 새 비밀번호로 로그인하세요" ;;
+    promote)  promote;  warn "ログアウト → 再ログインすると新しい役割がトークンに載ります" ;;
+    password) set_password; ok "完了 — 新しいパスワードでログインしてください" ;;
     enable)   enable_account ;;
-    *)        die "ACTION 은 status | promote | password | enable 입니다 (받은 값: $ACTION)" ;;
+    *)        die "ACTION は status | promote | password | enable です (受け取った値: $ACTION)" ;;
 esac

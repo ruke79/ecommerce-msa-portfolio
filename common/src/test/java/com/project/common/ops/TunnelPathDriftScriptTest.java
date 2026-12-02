@@ -110,7 +110,7 @@ class TunnelPathDriftScriptTest {
         assumeTrue(bashAvailable(), "bash 가 없다");
         Run r = run(true, live(OLD), null);
         assertThat(r.out()).as(r.out())
-                .contains("운영 터널의 게이트웨이 경로가 저장소와 다릅니다")
+                .contains("本番トンネルのゲートウェイ経路がリポジトリと違います")
                 .contains("/autocomplete-service")
                 .contains(OLD)
                 .contains("cloudflared-config-")
@@ -120,7 +120,7 @@ class TunnelPathDriftScriptTest {
                 .doesNotContain("unexpected:");
         // 이미 운영에 있는 접두사는 '빠졌다' 에 넣지 않는다
         // [JA] すでに本番にある接頭辞は「抜けた」に入れない
-        String missingLine = r.out().lines().filter(l -> l.contains("닿지 않는 접두사")).findFirst().orElse("");
+        String missingLine = r.out().lines().filter(l -> l.contains("届かない接頭辞")).findFirst().orElse("");
         assertThat(missingLine).contains("/autocomplete-service").doesNotContain("/catalog-service").doesNotContain("/saga-projection");
     }
 
@@ -146,7 +146,7 @@ class TunnelPathDriftScriptTest {
     void sameRegexIsQuiet() throws Exception {
         assumeTrue(bashAvailable(), "bash 가 없다");
         Run r = run(true, live(repoRegex()), null);
-        assertThat(r.out()).as(r.out()).contains("운영 터널의 게이트웨이 경로 = 저장소").doesNotContain("다릅니다").contains("done rc=0");
+        assertThat(r.out()).as(r.out()).contains("本番トンネルのゲートウェイ経路 = リポジトリ").doesNotContain("違います").contains("done rc=0");
         assertThat(Files.readString(repoRoot().resolve("ops/28-deploy.sh"))).as("배포 전에 실제로 부른다")
                 .containsPattern("(?m)^check_secret_drift\\ncheck_tunnel_paths$");
     }
@@ -156,9 +156,9 @@ class TunnelPathDriftScriptTest {
     void noTunnelOrSkippedIsSilent() throws Exception {
         assumeTrue(bashAvailable(), "bash 가 없다");
         Run none = run(false, "", null);
-        assertThat(none.out()).as(none.out()).contains("done rc=0").doesNotContain("운영 터널").doesNotContain("unexpected:");
+        assertThat(none.out()).as(none.out()).contains("done rc=0").doesNotContain("本番トンネル").doesNotContain("unexpected:");
         Run skipped = run(true, live(OLD), "1");
-        assertThat(skipped.out()).as(skipped.out()).doesNotContain("운영 터널");
+        assertThat(skipped.out()).as(skipped.out()).doesNotContain("本番トンネル");
         assertThat(skipped.calls()).isEmpty();
     }
 }

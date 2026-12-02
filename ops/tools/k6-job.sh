@@ -27,11 +27,11 @@ END_MARK="=====K6-SUMMARY-END====="
 
 die() { echo "ERROR(k6-job): $1" >&2; exit 2; }
 
-[ "${1:-}" = "run" ] || die "k6-job.sh run [k6 인자…] <ops/k6 의 시나리오.js> — k6 run 만 대신한다"
+[ "${1:-}" = "run" ] || die "k6-job.sh run [k6 の引数…] <ops/k6 のシナリオ.js> — k6 run だけを代行する"
 shift
-command -v kubectl >/dev/null 2>&1 || die "kubectl 이 필요하다"
-[[ "$K6_IMAGE" =~ ^[a-z0-9./-]+:[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "K6_IMAGE 는 정확한 판(예 grafana/k6:0.54.0)"
-[[ "$K6_CPU" =~ ^[0-9]+(\.[0-9]+|m)?$ ]] && [[ "$K6_MEMORY" =~ ^[0-9]+(Mi|Gi)$ ]] || die "K6_CPU · K6_MEMORY 형식(예 1 · 1Gi)"
+command -v kubectl >/dev/null 2>&1 || die "kubectl が必要"
+[[ "$K6_IMAGE" =~ ^[a-z0-9./-]+:[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "K6_IMAGE は正確な版(例 grafana/k6:0.54.0)"
+[[ "$K6_CPU" =~ ^[0-9]+(\.[0-9]+|m)?$ ]] && [[ "$K6_MEMORY" =~ ^[0-9]+(Mi|Gi)$ ]] || die "K6_CPU · K6_MEMORY の形式(例 1 · 1Gi)"
 
 # 引数 — 要約のパスとシナリオだけ変えて残りはそのまま渡す
 summary=""; script=""; args=(); prev=""
@@ -40,13 +40,13 @@ for a in "$@"; do
         summary="$a"; args+=("/out/summary.json"); prev=""; continue
     fi
     case "$a" in
-        DEMO_PASSWORD=*) die "비밀(DEMO_PASSWORD)은 Job 명세에 싣지 않는다 — 로그인 시나리오는 이 대역으로 돌리지 않는다" ;;
+        DEMO_PASSWORD=*) die "秘密(DEMO_PASSWORD)は Job の仕様に載せない — ログインのシナリオはこの代行で回さない" ;;
         *.js) script="$a"; args+=("/scripts/$(basename "$a")"); prev=""; continue ;;
     esac
     args+=("$a"); prev="$a"
 done
-[ -n "$script" ] && [ -f "$K6_DIR/$(basename "$script")" ] || die "시나리오가 ops/k6 에 없다: ${script:-없음}"
-[ -n "${DEMO_PASSWORD:-}" ] && die "DEMO_PASSWORD 가 환경에 있다 — 이 대역은 비밀을 넘기지 않는다(로그인 시나리오는 로컬 k6 로)"
+[ -n "$script" ] && [ -f "$K6_DIR/$(basename "$script")" ] || die "シナリオが ops/k6 にない: ${script:-なし}"
+[ -n "${DEMO_PASSWORD:-}" ] && die "DEMO_PASSWORD が環境にある — この代行は秘密を渡さない(ログインのシナリオはローカルの k6 で)"
 
 stamp="$(date -u +%Y%m%d%H%M%S)-$$"
 job="k6-load-$stamp"
@@ -122,7 +122,7 @@ for _ in $(seq 1 120); do
     case "${phase:-}" in Running|Succeeded|Failed) break ;; esac
     sleep 2
 done
-[ -n "$pod" ] || die "Job 파드가 뜨지 않았다 — kubectl -n $APP_NS describe job $job"
+[ -n "$pod" ] || die "Job の Pod が立ち上がらなかった — kubectl -n $APP_NS describe job $job"
 
 log="$(mktemp)"
 kubectl -n "$APP_NS" logs -f "$pod" 2>&1 | tee "$log" | sed "/$BEGIN_MARK/,/$END_MARK/d" || true
@@ -131,7 +131,7 @@ kubectl -n "$APP_NS" logs -f "$pod" 2>&1 | tee "$log" | sed "/$BEGIN_MARK/,/$END
 if [ -n "$summary" ]; then
     mkdir -p "$(dirname "$summary")"
     sed -n "/$BEGIN_MARK/,/$END_MARK/p" "$log" | sed '1d;$d' > "$summary"
-    [ -s "$summary" ] || echo "  ⚠️  요약을 받지 못했다(k6 가 요약 전에 끝났다)" >&2
+    [ -s "$summary" ] || echo "  ⚠️  要約を受け取れなかった(k6 が要約の前に終わった)" >&2
 fi
 rm -f "$log"
 

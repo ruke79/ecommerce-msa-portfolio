@@ -16,7 +16,7 @@
 set -euo pipefail
 
 ACTION="${ACTION:-backup}"          # backup | restore
-MONGO_URI="${MONGO_URI:?MONGO_URI 를 지정하세요}"
+MONGO_URI="${MONGO_URI:?MONGO_URI を指定してください}"
 DB_NAME="${DB_NAME:-chat}"
 BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/mongodb}"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
@@ -34,8 +34,8 @@ info() { printf '    %s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 run()  { if [ "$DRY_RUN" = "1" ]; then printf '[DRY_RUN] %s\n' "$*"; else eval "$@"; fi; }
 
-command -v mongodump  >/dev/null || die "mongodump 이 필요합니다 (mongodb-database-tools)"
-command -v mongorestore >/dev/null || die "mongorestore 가 필요합니다"
+command -v mongodump  >/dev/null || die "mongodump が必要です (mongodb-database-tools)"
+command -v mongorestore >/dev/null || die "mongorestore が必要です"
 
 mongo_count() {
     # mongosh がない環境もあるので、--eval の結果を最小限にパースする。
@@ -51,10 +51,10 @@ write_metric() {
     mkdir -p "$METRICS_DIR"
     local tmp="$METRICS_DIR/.mongo_backup.prom.$$"
     {
-        echo "# HELP ecommerce_mongo_backup_last_success_timestamp 마지막 mongodump 성공 시각"
+        echo "# HELP ecommerce_mongo_backup_last_success_timestamp 最後の mongodump 成功時刻"
         echo "# TYPE ecommerce_mongo_backup_last_success_timestamp gauge"
         echo "ecommerce_mongo_backup_last_success_timestamp $1"
-        echo "# HELP ecommerce_mongo_backup_documents 백업된 문서 수"
+        echo "# HELP ecommerce_mongo_backup_documents バックアップされたドキュメント数"
         echo "# TYPE ecommerce_mongo_backup_documents gauge"
         echo "ecommerce_mongo_backup_documents $2"
     } > "$tmp"
@@ -62,18 +62,18 @@ write_metric() {
 }
 
 do_restore() {
-    [ -n "$RESTORE_FROM" ] || die "ACTION=restore 에는 RESTORE_FROM 이 필요합니다"
-    [ -n "$TARGET_URI" ]   || die "ACTION=restore 에는 TARGET_URI 가 필요합니다"
-    [ -d "$RESTORE_FROM" ] || die "$RESTORE_FROM 이 없습니다"
+    [ -n "$RESTORE_FROM" ] || die "ACTION=restore には RESTORE_FROM が必要です"
+    [ -n "$TARGET_URI" ]   || die "ACTION=restore には TARGET_URI が必要です"
+    [ -d "$RESTORE_FROM" ] || die "$RESTORE_FROM がありません"
 
     # 復元は元に戻せない。本番 URI で誤って実行する事故を防ぐ。
     if [ "$DRY_RUN" != "1" ]; then
-        printf '대상: %s\n' "$(printf '%s' "$TARGET_URI" | sed -E 's#://[^@]*@#://***@#')"
-        read -r -p "이 인스턴스의 '$DB_NAME' 데이터를 덮어씁니다. 계속할까요? (yes 입력): " ok
-        [ "$ok" = "yes" ] || die "취소됨"
+        printf '対象: %s\n' "$(printf '%s' "$TARGET_URI" | sed -E 's#://[^@]*@#://***@#')"
+        read -r -p "このインスタンスの '$DB_NAME' データを上書きします。続けますか? (yes を入力): " ok
+        [ "$ok" = "yes" ] || die "キャンセルしました"
     fi
     run "mongorestore --uri='$TARGET_URI' --drop --gzip --dir='$RESTORE_FROM'"
-    log "복원 완료"
+    log "復元完了"
 }
 
 if [ "$ACTION" = "restore" ]; then do_restore; exit 0; fi
@@ -89,28 +89,28 @@ run "mkdir -p '$target'"
 #          なければコレクションごとに違う時刻のスナップショットが混ざり、復元した会話の前後が合わないことがある。
 #          (単独インスタンスには oplog がないので、失敗したら --oplog なしで再試行する)
 if ! run "mongodump --uri='$MONGO_URI' --db='$DB_NAME' --gzip --oplog --out='$target' 2>/dev/null"; then
-    info "oplog 를 쓸 수 없습니다(레플리카셋이 아님) — 시점 일관성 없이 덤프합니다"
-    info "  → 운영에서는 레플리카셋 구성을 권장합니다(docs/15 §3)"
+    info "oplog を使えません(レプリカセットではない) — 時点の一貫性なしでダンプします"
+    info "  → 本番ではレプリカセット構成を推奨します(docs/15 §3)"
     run "mongodump --uri='$MONGO_URI' --db='$DB_NAME' --gzip --out='$target'"
 fi
 
-if [ "$DRY_RUN" = "1" ]; then log "[DRY_RUN] 검증/정리 생략"; exit 0; fi
+if [ "$DRY_RUN" = "1" ]; then log "[DRY_RUN] 検証/整理を省略"; exit 0; fi
 
-log "2/4  덤프 내용 확인"
+log "2/4  ダンプ内容の確認"
 files="$(find "$target" -name '*.bson.gz' | wc -l)"
-[ "$files" -gt 0 ] || die "bson 파일이 하나도 없습니다 — 덤프가 비었습니다"
-info "컬렉션 ${files}개, 크기 $(du -sh "$target" | cut -f1)"
+[ "$files" -gt 0 ] || die "bson ファイルが一つもありません — ダンプが空です"
+info "コレクション ${files} 個、サイズ $(du -sh "$target" | cut -f1)"
 # gzip の整合性。壊れたダンプを「成功」と記録すると、肝心なときに使えない。
-find "$target" -name '*.gz' -exec gzip -t {} \; || die "덤프가 손상되었습니다"
-info "gzip 무결성 OK"
+find "$target" -name '*.gz' -exec gzip -t {} \; || die "ダンプが破損しています"
+info "gzip 整合性 OK"
 
 SOURCE_DOCS="$(mongo_count "$MONGO_URI" "$DB_NAME")"
-info "원본 문서 수: ${SOURCE_DOCS:-확인불가}"
+info "元のドキュメント数: ${SOURCE_DOCS:-確認不可}"
 
 # ---------------------------------------------------------------- 復元検証
 
 if [ "$VERIFY" = "1" ] && command -v docker >/dev/null 2>&1; then
-    log "3/4  빈 인스턴스에 실제로 복원해 대조"
+    log "3/4  空のインスタンスに実際に復元して照合"
     probe="mongo-restore-probe-$$"
     trap 'docker rm -f "$probe" >/dev/null 2>&1 || true' EXIT
     docker run -d --name "$probe" -P "$MONGO_IMAGE" >/dev/null
@@ -122,29 +122,29 @@ if [ "$VERIFY" = "1" ] && command -v docker >/dev/null 2>&1; then
 
     mongorestore --uri="mongodb://localhost:$port" --gzip --dir="$target" --quiet
     RESTORED_DOCS="$(mongo_count "mongodb://localhost:$port" "$DB_NAME")"
-    info "복원된 문서 수: ${RESTORED_DOCS:-확인불가}"
+    info "復元されたドキュメント数: ${RESTORED_DOCS:-確認不可}"
 
     if [ -n "$SOURCE_DOCS" ] && [ -n "$RESTORED_DOCS" ]; then
         [ "$SOURCE_DOCS" = "$RESTORED_DOCS" ] \
-            && info "OK  문서 수 일치 — 이 덤프는 복원 가능합니다" \
-            || die "문서 수 불일치 ($SOURCE_DOCS ≠ $RESTORED_DOCS) — 이 백업은 신뢰할 수 없습니다"
+            && info "OK  ドキュメント数一致 — このダンプは復元可能です" \
+            || die "ドキュメント数不一致 ($SOURCE_DOCS ≠ $RESTORED_DOCS) — このバックアップは信頼できません"
     else
-        info "mongosh 가 없어 개수 대조를 건너뜁니다 (복원 자체는 성공)"
+        info "mongosh がないので件数の照合をスキップします (復元自体は成功)"
     fi
     docker rm -f "$probe" >/dev/null 2>&1 || true
     trap - EXIT
 else
-    log "3/4  복원 검증 생략 (VERIFY=$VERIFY, docker 필요)"
+    log "3/4  復元検証を省略 (VERIFY=$VERIFY, docker が必要)"
 fi
 
 # ---------------------------------------------------------------- 整理
 
-log "4/4  보존 기간(${RETENTION_DAYS}일) 정리"
+log "4/4  保持期間(${RETENTION_DAYS} 日)の整理"
 find "$BACKUP_ROOT" -maxdepth 1 -mindepth 1 -type d -mtime "+$RETENTION_DAYS" -exec rm -rf {} + 2>/dev/null || true
 kept="$(find "$BACKUP_ROOT" -maxdepth 1 -mindepth 1 -type d | wc -l)"
-info "남은 백업 ${kept}개"
-[ "$kept" -eq 0 ] && die "백업이 하나도 남지 않았습니다 — 보존 설정을 확인하세요"
+info "残りのバックアップ ${kept} 個"
+[ "$kept" -eq 0 ] && die "バックアップが一つも残っていません — 保持設定を確認してください"
 
 echo "$stamp" > "$BACKUP_ROOT/LATEST"
 write_metric "$(date +%s)" "${SOURCE_DOCS:-0}"
-log "완료: $target"
+log "完了: $target"

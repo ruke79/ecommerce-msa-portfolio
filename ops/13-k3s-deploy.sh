@@ -47,38 +47,38 @@ info() { printf '    %s\n' "$*"; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 K()    { docker exec -i "$CLUSTER" kubectl "$@"; }
 
-[ "$ACTION" = "down" ] && { docker rm -f "$CLUSTER" >/dev/null 2>&1; echo "정리 완료"; exit 0; }
-command -v docker >/dev/null || die "docker 가 필요합니다"
+[ "$ACTION" = "down" ] && { docker rm -f "$CLUSTER" >/dev/null 2>&1; echo "後片付け完了"; exit 0; }
+command -v docker >/dev/null || die "docker が必要です"
 
 # ---------------------------------------------------------------- 0. 証明書
 
 if [ ! -f "$CERTS/certs.env" ]; then
-    log "0/7  인증서 발급 (ops/07)"
-    ./ops/07-issue-certificates.sh >/dev/null || die "인증서 발급 실패"
+    log "0/7  証明書発行 (ops/07)"
+    ./ops/07-issue-certificates.sh >/dev/null || die "証明書発行失敗"
 fi
 set -a; . "$CERTS/certs.env"; set +a
 STORE_PW="$LOCAL_KEY_STORE_PASSWORD"
 
 # Elasticsearch Pod のブートストラップ要件 (k3s はホストのカーネルを共有する)
 if [ "$(sysctl -n vm.max_map_count)" -lt 262144 ]; then
-    sysctl -w vm.max_map_count=262144 >/dev/null || die "vm.max_map_count 를 올릴 수 없습니다(root 필요)"
+    sysctl -w vm.max_map_count=262144 >/dev/null || die "vm.max_map_count を上げられません(root が必要)"
 fi
 
 # ---------------------------------------------------------------- 1. イメージビルド
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-    log "1/7  bootJar 빌드"
-    sh gradlew bootJar -q 2>/dev/null || ./gradlew bootJar -q || die "gradle 빌드 실패"
+    log "1/7  bootJar ビルド"
+    sh gradlew bootJar -q 2>/dev/null || ./gradlew bootJar -q || die "gradle ビルド失敗"
     sh gradlew --stop >/dev/null 2>&1 || true   # デーモンのメモリを返す — Pod 9 個と共存できない
 
-    log "     서비스 이미지 ${SERVICES// /, } 빌드"
+    log "     サービスイメージ ${SERVICES// /, } ビルド"
     # ビルドしたばかりの jar を同じランタイム(JRE + 同じ起動引数 — ops/Dockerfile.runtime と同じ)で包む。レジストリなしで k3s に
     # 直接入れるので ops/19 は使わない。(モジュールごとにあった Dockerfile はビルダーで gradle を再実行していて、使われていなかったので消した。)
     # 起動引数(--spring.profiles.active, optional configserver import)は元のイメージと同じに保つ。
     for m in $SERVICES; do
         jar=$(ls "$m"/build/libs/*.jar | grep -v plain | head -1)
-        [ -n "$jar" ] || die "$m jar 없음"
-        docker build -q -t "$REGISTRY/ecommerce-msa/$m:1.0.0" -f - "$(dirname "$jar")" <<EOF >/dev/null || die "$m 이미지 빌드 실패"
+        [ -n "$jar" ] || die "$m jar なし"
+        docker build -q -t "$REGISTRY/ecommerce-msa/$m:1.0.0" -f - "$(dirname "$jar")" <<EOF >/dev/null || die "$m イメージビルド失敗"
 FROM $JRE_IMAGE
 COPY $(basename "$jar") /app.jar
 ENV SPRING_PROFILES_ACTIVE=local
@@ -97,9 +97,9 @@ fi
 
 # ---------------------------------------------------------------- 2. k3s クラスタ
 
-log "2/7  k3s 클러스터 기동"
+log "2/7  k3s クラスタ起動"
 if [ "${REUSE_CLUSTER:-0}" = "1" ] && K get nodes 2>/dev/null | grep -q " Ready"; then
-    info "기존 클러스터 재사용 (REUSE_CLUSTER=1)"
+    info "既存クラスタを再利用 (REUSE_CLUSTER=1)"
 else
 docker rm -f "$CLUSTER" >/dev/null 2>&1
 # NodePort をホストに公開しておけばスモークをホストからそのまま回せる。
@@ -111,11 +111,11 @@ docker run -d --name "$CLUSTER" --privileged \
     "$K3S_IMAGE" server --disable=traefik \
     --kubelet-arg=eviction-hard=imagefs.available\<1Gi,nodefs.available\<1Gi \
     --kubelet-arg=image-gc-high-threshold=100 \
-    --kubelet-arg=eviction-pressure-transition-period=30s >/dev/null || die "k3s 기동 실패"
+    --kubelet-arg=eviction-pressure-transition-period=30s >/dev/null || die "k3s 起動失敗"
 for i in $(seq 1 60); do
     K get nodes 2>/dev/null | grep -q " Ready" && break
     sleep 2
-    [ "$i" = 60 ] && { docker logs --tail 20 "$CLUSTER"; die "k3s 노드가 Ready 가 되지 않습니다"; }
+    [ "$i" = 60 ] && { docker logs --tail 20 "$CLUSTER"; die "k3s ノードが Ready になりません"; }
 done
 info "node Ready"
 fi
@@ -144,12 +144,12 @@ fi
 exec /bin/runc.real "$@"
 WRAP
     chmod +x /bin/runc
-fi' || die "runc 래퍼 설치 실패"
-info "runc oomScoreAdj 래퍼 설치"
+fi' || die "runc ラッパーのインストール失敗"
+info "runc oomScoreAdj ラッパーをインストール"
 
 # ---------------------------------------------------------------- 3. イメージのインポート
 
-log "3/7  이미지 임포트 (클러스터는 외부 레지스트리에 접근하지 않는다)"
+log "3/7  イメージのインポート (クラスタは外部レジストリにアクセスしない)"
 # 落とし穴二つ (実測):
 #   · -n k8s.io 必須 — k3s の kubelet は k8s.io 名前空間だけを見る。既定の名前空間に
 #     インポートすると成功したように見えるが Pod は永遠に ImagePullBackOff だ。
@@ -161,8 +161,8 @@ if ! docker image inspect "$PAUSE_IMAGE" >/dev/null 2>&1; then
     else
         # レジストリがまったく使えない環境の最後の手段: pause は「起動してさえいればよい」
         # サンドボックスの保持役なので、すでに持っている任意のイメージの上に sleep を載せるだけで同等に動く。
-        info "pause 원본을 받을 수 없어 로컬 대체 이미지를 빌드합니다"
-        docker build -q -t "$PAUSE_IMAGE" - <<EOF >/dev/null || die "pause 대체 이미지 빌드 실패"
+        info "pause の元イメージを取得できないので、ローカルの代替イメージをビルドします"
+        docker build -q -t "$PAUSE_IMAGE" - <<EOF >/dev/null || die "pause 代替イメージのビルド失敗"
 FROM ${IMG}redis:7-alpine
 ENTRYPOINT ["sleep","infinity"]
 EOF
@@ -171,17 +171,17 @@ fi
 for img in $PAUSE_IMAGE $SYSTEM_IMAGES $INFRA_IMAGES $(for m in $SERVICES; do echo "$REGISTRY/ecommerce-msa/$m:1.0.0"; done); do
     if ! docker image inspect "$img" >/dev/null 2>&1; then
         docker pull "$img" >/dev/null 2>&1 || docker pull "${IMG}$img" >/dev/null 2>&1 \
-            && docker tag "${IMG}$img" "$img" 2>/dev/null || die "$img 를 받을 수 없습니다"
+            && docker tag "${IMG}$img" "$img" 2>/dev/null || die "$img を取得できません"
     fi
     docker save --platform linux/amd64 "$img" 2>/dev/null \
         | docker exec -i "$CLUSTER" ctr -n k8s.io images import - >/dev/null \
-        || die "$img 임포트 실패"
+        || die "$img インポート失敗"
     info "imported $img"
 done
 
 # ---------------------------------------------------------------- 4. シークレット + マニフェスト
 
-log "4/7  네임스페이스 · 시크릿 · 인프라"
+log "4/7  名前空間 · シークレット · インフラ"
 K apply -f - < k8s/00-namespace.yaml >/dev/null
 
 # インフラの資格情報 (90-dev-infra が参照)
@@ -203,7 +203,7 @@ K -n redis create secret generic redis-auth --from-literal=password="$PW" \
 K -n mongodb create secret generic mongo-auth \
     --from-literal=username=admin --from-literal=password="$PW" \
     --dry-run=client -o yaml | K apply -f - >/dev/null
-K apply -f - < k8s/90-dev-infra.yaml >/dev/null || die "90-dev-infra 적용 실패"
+K apply -f - < k8s/90-dev-infra.yaml >/dev/null || die "90-dev-infra 適用失敗"
 
 # アプリケーションのシークレット (20-secret.example.yaml の実値版)
 for f in keystore.p12 truststore.p12 truststore.jks kafka-keystore.p12 kafka-truststore.jks ca.crt tls.crt tls.key; do
@@ -232,7 +232,7 @@ K -n ecommerce create secret generic ecommerce-secrets \
     --from-literal=MAIL_USERNAME=dummy --from-literal=MAIL_PASSWORD=dummy \
     --from-literal=REACT_APP_PAYPAL_CLIENT_ID=dummy \
     --dry-run=client -o yaml | K apply -f - >/dev/null
-info "secrets 적용"
+info "secrets 適用"
 
 # ConfigMap — dev インフラに合わせた上書き:
 #   · Kafka は 90-dev-infra が PLAINTEXT リスナーなので SSL→PLAINTEXT
@@ -241,21 +241,21 @@ sed -e 's/KAFKA_SECURITY_PROTOCOL: "SSL"/KAFKA_SECURITY_PROTOCOL: "PLAINTEXT"/' 
     -e 's|APP_PUBLIC_URL: .*|APP_PUBLIC_URL: "https://localhost:8000"|' \
     -e '/^data:/a\  MANAGEMENT_HEALTH_MAIL_ENABLED: "false"' \
     k8s/10-configmap.yaml | K apply -f - >/dev/null
-info "configmap 적용 (Kafka PLAINTEXT 오버라이드)"
+info "configmap 適用 (Kafka PLAINTEXT オーバーライド)"
 
-log "     인프라 rollout 대기"
+log "     インフラ rollout 待機"
 for d in postgres/postgres redis/redis kafka/kafka mongodb/mongodb elasticsearch/elasticsearch; do
     ns="${d%%/*}"; name="${d##*/}"
     K -n "$ns" rollout status deploy/"$name" --timeout=300s >/dev/null \
         && info "ready $ns/$name" \
-        || { K -n "$ns" describe pod -l app="$name" | tail -15; die "$d 기동 실패"; }
+        || { K -n "$ns" describe pod -l app="$name" | tail -15; die "$d 起動失敗"; }
 done
 
 # ---------------------------------------------------------------- 5. サービスのデプロイ
 
 RUN_STATUS="$(mktemp -d)"
 trap 'rm -rf "$RUN_STATUS"' EXIT
-log "5/7  서비스 9종 배포"
+log "5/7  サービス 9 種デプロイ"
 for f in k8s/30-eureka-server.yaml k8s/31-gateway-server.yaml k8s/32-config-server.yaml k8s/4*.yaml; do
     sed "s|REGISTRY_PLACEHOLDER|$REGISTRY|" "$f" | K apply -f - >/dev/null
     info "applied $(basename "$f")"
@@ -280,7 +280,7 @@ K -n ecommerce patch svc gateway-server -p \
 K -n ecommerce patch svc eureka-server -p \
     '{"spec":{"type":"NodePort","ports":[{"port":8761,"targetPort":8761,"nodePort":30761}]}}' >/dev/null
 
-log "     서비스 rollout 대기 (startupProbe 여유 포함 최대 5분/개)"
+log "     サービス rollout 待機 (startupProbe の余裕込みで最大 5 分/個)"
 # ⚠️ 順番に待つのは不公平だ。9 個の Pod は**同時に**起動するのに待ちは順番に行うので、
 # リスト前方のサービスはノードが最も混んでいるときに自分の予算を使い切り、後方は前の待ち時間の分だけ
 # おまけをもらう。実際に 17 ラウンドで先頭の user/catalog だけがタイムアウトで失敗し
@@ -302,26 +302,26 @@ for m in $SERVICES; do
         K -n ecommerce logs deploy/"$m" --tail=5 2>/dev/null | sed 's/^/       /'
     fi
 done
-[ "$failed" -gt 0 ] && { [ "$KEEP" = "1" ] || docker rm -f "$CLUSTER" >/dev/null; die "${failed}개 서비스 rollout 실패"; }
+[ "$failed" -gt 0 ] && { [ "$KEEP" = "1" ] || docker rm -f "$CLUSTER" >/dev/null; die "${failed} 個のサービス rollout 失敗"; }
 
 # ---------------------------------------------------------------- 6. DLT トピック
 
-log "6/7  DLT 토픽 9종"
+log "6/7  DLT トピック 9 種"
 for t in order payment product-update user-created cart-empty cart-rollback coupon-use coupon-rollback chat; do
     K -n kafka exec deploy/kafka -- kafka-topics --bootstrap-server localhost:9092 \
         --create --if-not-exists --topic "$t.DLT" --partitions 3 --replication-factor 1 \
-        --config retention.ms=1209600000 >/dev/null 2>&1 || die "$t.DLT 생성 실패"
+        --config retention.ms=1209600000 >/dev/null 2>&1 || die "$t.DLT 作成失敗"
 done
-info "DLT 9종 생성/확인"
+info "DLT 9 種 作成/確認"
 
 # ---------------------------------------------------------------- 7. スモーク
 
-log "7/7  스모크 (게이트웨이 NodePort 경유)"
+log "7/7  スモーク (ゲートウェイ NodePort 経由)"
 # ゲートウェイのローカルレジストリキャッシュ(30 秒周期)が満たされるまで — ops/12 と同じ理由
 for i in $(seq 1 40); do
     code=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' \
         "https://localhost:8000/catalog-service/api/category/categories" 2>/dev/null)
-    [ "$code" = "200" ] && { info "게이트웨이 라우팅 확인 (${i}회차)"; break; }
+    [ "$code" = "200" ] && { info "ゲートウェイのルーティング確認 (${i} 回目)"; break; }
     sleep 3
 done
 
@@ -333,9 +333,9 @@ SKIP_DIRECT=1 INSECURE=1 SKIP_SAGA=1 \
 smoke=$?
 
 if [ "$KEEP" = "1" ]; then
-    info "KEEP=1 — 클러스터 유지. 사용: docker exec $CLUSTER kubectl get pods -A"
+    info "KEEP=1 — クラスタ維持。使い方: docker exec $CLUSTER kubectl get pods -A"
 else
     docker rm -f "$CLUSTER" >/dev/null
-    info "클러스터 정리 완료"
+    info "クラスタの後片付け完了"
 fi
 exit "$smoke"

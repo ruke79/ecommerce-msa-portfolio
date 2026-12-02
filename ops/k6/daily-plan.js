@@ -61,7 +61,7 @@ export function pathFor(kind, data, rnd = Math.random) {
     case 'suggest':
       return withProbe(`/autocomplete-service/api/suggest?q=${encodeURIComponent(pick(data.prefixes, rnd))}&limit=8`);
     default:
-      throw new Error(`모르는 종류 ${kind}`);
+      throw new Error(`未知の種類 ${kind}`);
   }
 }
 

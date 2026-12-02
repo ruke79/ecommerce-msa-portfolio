@@ -46,7 +46,7 @@ die() { echo "🔴 $*" >&2; exit 1; }
 # が k8s/ に残った(2026-11-20 本番ノード)。
 CLEANUP=()
 trap 'rm -rf ${CLEANUP[@]+"${CLEANUP[@]}"}' EXIT
-need() { command -v "$1" >/dev/null 2>&1 || die "$1 이 없다 — $2"; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 がない — $2"; }
 
 # stringData · data のキー名(ソート済み) — 値は見ない。
 # 🐛 最初は 2 桁のインデントだけを見ていた — sops は 4 桁で書き直す。そのため暗号文の「平文混入」検査が 1 行も見ずに通っていた。
@@ -73,43 +73,43 @@ PY
 }
 
 recipients_ok() {
-    [ -f "$CONFIG" ] || die "$CONFIG 이 없다 — ./ops/62-secrets-sops.sh init <age 공개 키…>"
+    [ -f "$CONFIG" ] || die "$CONFIG がない — ./ops/62-secrets-sops.sh init <age 公開鍵…>"
     if grep -q 'age1REPLACE_ME' "$CONFIG"; then
-        die "$CONFIG 의 받는 사람이 자리표시(age1REPLACE_ME)다 — ./ops/62-secrets-sops.sh init <age 공개 키…>"
+        die "$CONFIG の受信者がプレースホルダ(age1REPLACE_ME)だ — ./ops/62-secrets-sops.sh init <age 公開鍵…>"
     fi
 }
 
 plain_not_tracked() {
     if git ls-files --error-unmatch "$PLAIN" >/dev/null 2>&1; then
-        die "$PLAIN 이 git 에 추적되고 있다 — 'git rm --cached $PLAIN' 뒤 값을 교체한다(이미 이력에 남았다)"
+        die "$PLAIN が git で追跡されている — 'git rm --cached $PLAIN' の後に値を交換する(すでに履歴に残った)"
     fi
 }
 
 cmd_keygen() {
-    need age-keygen "age 를 설치한다(apt install age)"
+    need age-keygen "age をインストールする(apt install age)"
     # 🐛 2026-11-19 利用者の指摘: ファイル名が SOPS_AGE_KEY_FILE(既定 ~/.config/sops/age/keys.txt)一つに固定で、保管用の鍵を別に作る
     #    ことができなかった。引数で受け取る — この機械が使う鍵(SOPS_AGE_KEY_FILE)には触れない。
     local KEY_FILE="${1:-$KEY_FILE}"
-    if [ -d "$KEY_FILE" ]; then die "$KEY_FILE 은 디렉터리다 — 파일 이름을 준다(예: $KEY_FILE/age-offline.txt)"; fi
+    if [ -d "$KEY_FILE" ]; then die "$KEY_FILE はディレクトリだ — ファイル名を渡す(例: $KEY_FILE/age-offline.txt)"; fi
     if [ -f "$KEY_FILE" ]; then
-        echo "ℹ️  이미 있다: $KEY_FILE"
+        echo "ℹ️  すでにある: $KEY_FILE"
     else
         install -d -m 700 "$(dirname "$KEY_FILE")"
         (umask 077; age-keygen -o "$KEY_FILE" 2>/dev/null)
-        echo "✅ 만들었다: $KEY_FILE (0600 — 저장소 밖, 백업은 오프라인으로)"
+        echo "✅ 作った: $KEY_FILE (0600 — リポジトリの外、バックアップはオフラインで)"
     fi
-    echo "공개 키(받는 사람으로 init 에 넘긴다):"
+    echo "公開鍵(受信者として init に渡す):"
     age-keygen -y "$KEY_FILE"
     if [ "$KEY_FILE" != "$SOPS_AGE_KEY_FILE" ]; then
-        echo "ℹ️  이 파일로 풀려면: SOPS_AGE_KEY_FILE=$KEY_FILE ./ops/62-secrets-sops.sh check — 보관용이면 옮긴 뒤 이 기계에서는 지운다"
+        echo "ℹ️  このファイルで復号するには: SOPS_AGE_KEY_FILE=$KEY_FILE ./ops/62-secrets-sops.sh check — 保管用なら移した後このマシンからは消す"
     fi
 }
 
 cmd_init() {
-    [ "$#" -ge 1 ] || die "받는 사람(age 공개 키)을 하나 이상 — 예: init age1… age1…"
+    [ "$#" -ge 1 ] || die "受信者(age 公開鍵)を一つ以上 — 例: init age1… age1…"
     local r
     for r in "$@"; do
-        [[ "$r" =~ ^age1[0-9a-z]{58}$ ]] || die "age 공개 키 모양이 아니다: ${r:0:12}…"
+        [[ "$r" =~ ^age1[0-9a-z]{58}$ ]] || die "age 公開鍵の形ではない: ${r:0:12}…"
     done
     # 同じ鍵を二度渡しても一度だけ書く(順序は保つ) — 2026-11-19 本番ノードの .sops.yaml に同じ鍵が二つ入っていた。
     # sops は重複を拒まないため静かに残り、レビューで「受信者が三人」に見えて誰が他にいるのか数えさせる。
@@ -129,14 +129,14 @@ creation_rules:
     encrypted_regex: ^(data|stringData)\$
     age: $joined
 EOF
-    echo "✅ $CONFIG — 받는 사람 ${#uniq[@]}명$([ "${#uniq[@]}" -ne "$#" ] && echo " (중복 $(( $# - ${#uniq[@]} ))개 제거)"). 이미 암호문이 있으면: ./ops/62-secrets-sops.sh updatekeys"
+    echo "✅ $CONFIG — 受信者 ${#uniq[@]} 人$([ "${#uniq[@]}" -ne "$#" ] && echo " (重複 $(( $# - ${#uniq[@]} )) 個を除去)"). すでに暗号文があれば: ./ops/62-secrets-sops.sh updatekeys"
 }
 
 cmd_encrypt() {
-    need "$SOPS" "sops 를 설치한다(docs/57 §24 — 릴리스 바이너리 + 체크섬)"
+    need "$SOPS" "sops をインストールする(docs/57 §24 — リリースバイナリ + チェックサム)"
     recipients_ok
     plain_not_tracked
-    [ -f "$PLAIN" ] || die "$PLAIN 이 없다 — 평문을 이 자리에 두고 다시"
+    [ -f "$PLAIN" ] || die "$PLAIN がない — 平文をこの場所に置いてもう一度"
     local tmp
     tmp=$(mktemp "${ENC}.XXXXXX"); CLEANUP+=("$tmp")
     "$SOPS" --config "$CONFIG" --encrypt --filename-override "$ENC" --input-type yaml --output-type yaml "$PLAIN" > "$tmp"
@@ -144,18 +144,18 @@ cmd_encrypt() {
     local back
     back=$(mktemp); CLEANUP+=("$back")
     (umask 077; "$SOPS" --decrypt --input-type yaml --output-type yaml "$tmp" > "$back") \
-        || { rm -f "$back"; die "방금 만든 암호문을 이 기계의 키로 풀지 못했다 — 이 기계의 공개 키가 받는 사람에 있는가(keygen 의 출력)"; }
+        || { rm -f "$back"; die "今作った暗号文をこのマシンの鍵で復号できなかった — このマシンの公開鍵が受信者にあるか(keygen の出力)"; }
     if [ "$(fingerprints "$PLAIN")" != "$(fingerprints "$back")" ]; then
-        rm -f "$back"; die "왕복 결과가 평문과 다르다 — 암호문을 바꾸지 않는다"
+        rm -f "$back"; die "往復の結果が平文と違う — 暗号文を変えない"
     fi
     rm -f "$back"
     mv "$tmp" "$ENC"
-    echo "✅ $ENC — 키 $(key_names "$PLAIN" | wc -l)개 암호화. 커밋한다: git add $ENC $CONFIG"
-    echo "   클러스터와 같은지: ./ops/62-secrets-sops.sh drift — 바꾼 키만 달라야 한다(apply 는 그 이름을 EXPECT_CHANGED 로)"
+    echo "✅ $ENC — キー $(key_names "$PLAIN" | wc -l) 個を暗号化。コミットする: git add $ENC $CONFIG"
+    echo "   クラスタと同じか: ./ops/62-secrets-sops.sh drift — 変えたキーだけが違うはず(apply はその名前を EXPECT_CHANGED に)"
 }
 
 cmd_check() {
-    [ -f "$ENC" ] || die "$ENC 이 없다 — encrypt 먼저"
+    [ -f "$ENC" ] || die "$ENC がない — 先に encrypt"
     local bad=0
     # ① 値がすべて暗号文か — 平文が混ざったままコミットされるのを防ぐ(ガード B-118 も同じものを見る)。
     local leaked
@@ -164,42 +164,42 @@ cmd_check() {
         | sed -E 's/^[ ]+//; s/:.*//' || true)
     local count
     count=$(key_names "$ENC" | wc -l)
-    [ "$count" -gt 0 ] || { echo "🔴 암호문에서 키를 하나도 읽지 못했다 — 모양이 다르다"; bad=1; }
-    if [ -n "$leaked" ]; then echo "🔴 암호화되지 않은 값: $(tr '\n' ' ' <<<"$leaked")"; bad=1; else echo "✅ 값이 모두 암호문"; fi
-    grep -q '^sops:' "$ENC" || { echo "🔴 sops 메타데이터가 없다"; bad=1; }
+    [ "$count" -gt 0 ] || { echo "🔴 暗号文からキーを一つも読めなかった — 形が違う"; bad=1; }
+    if [ -n "$leaked" ]; then echo "🔴 暗号化されていない値: $(tr '\n' ' ' <<<"$leaked")"; bad=1; else echo "✅ 値はすべて暗号文"; fi
+    grep -q '^sops:' "$ENC" || { echo "🔴 sops メタデータがない"; bad=1; }
     # ② 例示とキー名が同じか — 新しいキーを例示だけ · 暗号文だけに入れたものを見つける。
     local missing extra
     missing=$(comm -23 <(key_names "$EXAMPLE") <(key_names "$ENC") | tr '\n' ' ')
     extra=$(comm -13 <(key_names "$EXAMPLE") <(key_names "$ENC") | tr '\n' ' ')
-    [ -z "${missing// /}" ] && echo "✅ 예시의 키가 모두 있다" || { echo "⚠️  예시에는 있고 암호문에 없는 키: $missing"; }
-    [ -z "${extra// /}" ] || echo "ℹ️  암호문에만 있는 키(예시에 더할지 본다): $extra"
+    [ -z "${missing// /}" ] && echo "✅ 例のキーはすべてある" || { echo "⚠️  例にはあり暗号文にないキー: $missing"; }
+    [ -z "${extra// /}" ] || echo "ℹ️  暗号文にだけあるキー(例に足すか見る): $extra"
     # ③ 復号できるか · 平文があれば同じか(値なしで指紋で)。
     if command -v "$SOPS" >/dev/null 2>&1 && [ -f "$KEY_FILE" ]; then
         local back
         back=$(mktemp)
         if (umask 077; "$SOPS" --decrypt --input-type yaml --output-type yaml "$ENC" > "$back" 2>/dev/null); then
-            echo "✅ 이 기계의 키로 풀린다"
+            echo "✅ このマシンの鍵で復号できる"
             if [ -f "$PLAIN" ]; then
                 local differ
                 differ=$(diff <(fingerprints "$PLAIN") <(fingerprints "$back") | awk '/^[<>]/ {print $2}' | sort -u | tr '\n' ' ' || true)  # diff は違えば 1 — pipefail で黙って終わらないように
-                if [ -z "${differ// /}" ]; then echo "✅ 평문 $PLAIN 과 같다"
-                else echo "⚠️  평문과 다른 키: $differ— 어느 쪽이 최신인지 보고 encrypt 또는 decrypt"; bad=1; fi
+                if [ -z "${differ// /}" ]; then echo "✅ 平文 $PLAIN と同じ"
+                else echo "⚠️  平文と違うキー: $differ— どちらが最新かを見て encrypt または decrypt"; bad=1; fi
             fi
         else
-            echo "🔴 이 기계의 키($KEY_FILE)로 풀리지 않는다 — 받는 사람에 이 기계가 없다"; bad=1
+            echo "🔴 このマシンの鍵($KEY_FILE)で復号できない — 受信者にこのマシンがない"; bad=1
         fi
         rm -f "$back"
     else
-        echo "ℹ️  sops · 개인 키가 없어 풀어 보지 않았다"
+        echo "ℹ️  sops · 秘密鍵がないので復号を試していない"
     fi
     plain_not_tracked
     return $bad
 }
 
 cmd_apply() {
-    need "$SOPS" "sops 를 설치한다"
-    need kubectl "클러스터에 닿는 곳에서 돌린다"
-    [ -f "$ENC" ] || die "$ENC 이 없다"
+    need "$SOPS" "sops をインストールする"
+    need kubectl "クラスタに届く場所で実行する"
+    [ -f "$ENC" ] || die "$ENC がない"
     # 🐛 2026-11-20 本番: 11-19 の古い平文で作った暗号文を適用し、キー 22 個が古い値で上書きされ(10-25 に変えたストアのパスワード ·
     #    JWT · DB …)、暗号文になかったキー五つ(Redis のパスワード · OAuth 四つ)は消された — kubectl apply は前回の適用にあったキーが新しいファイルに
     #    なければ消す。新しい user-service Pod がキーストアを開けず CrashLoop、古い Pod たちが持っていた値で復旧した。
@@ -207,7 +207,7 @@ cmd_apply() {
     local dir err
     dir=$(mktemp -d); chmod 700 "$dir"; CLEANUP+=("$dir")
     (umask 077; "$SOPS" --decrypt --input-type yaml --output-type yaml "$ENC" > "$dir/plain.yaml" 2>/dev/null) \
-        || die "이 기계의 키($KEY_FILE)로 암호문이 풀리지 않는다"
+        || die "このマシンの鍵($KEY_FILE)で暗号文を復号できない"
     if (umask 077; kubectl -n "$NS" get secret "$SECRET_NAME" -o json > "$dir/cluster.json" 2> "$dir/err" < /dev/null); then
         normalized_fingerprints "$dir/plain.yaml" yaml > "$dir/a"
         normalized_fingerprints "$dir/cluster.json" json > "$dir/b"
@@ -216,40 +216,40 @@ cmd_apply() {
         changed=$( { join -v1 <(cut -d' ' -f1 "$dir/a") <(cut -d' ' -f1 "$dir/b"); join "$dir/a" "$dir/b" | awk '$2 != $3 { print $1 }'; } \
             | sort -u | tr '\n' ' ')
         if [ -n "${only_cluster// /}" ]; then
-            die "클러스터에만 있는 키: ${only_cluster}— 적용하면 지워진다. 암호문이 낡았다: ./ops/62-secrets-sops.sh from-cluster → 고치기 → encrypt → drift"
+            die "クラスタにだけあるキー: ${only_cluster}— 適用すると消える。暗号文が古い: ./ops/62-secrets-sops.sh from-cluster → 修正 → encrypt → drift"
         fi
         for k in $changed; do
             [[ " ${EXPECT_CHANGED:-} " == *" $k "* ]] || unexpected="$unexpected$k "
         done
         if [ -n "$unexpected" ]; then
-            die "바뀌거나 새로 생기는 키: ${unexpected}— 바꾸려던 키가 맞으면 EXPECT_CHANGED=\"${unexpected% }\" 로 다시. 아니면 암호문이 낡았다(from-cluster → encrypt)"
+            die "変わるか新しくできるキー: ${unexpected}— 変えるつもりのキーなら EXPECT_CHANGED=\"${unexpected% }\" でもう一度。でなければ暗号文が古い(from-cluster → encrypt)"
         fi
-        if [ -z "${changed// /}" ]; then echo "✅ 클러스터와 같다 — 적용할 것이 없다"; return 0; fi
-        echo "▶ 바뀌는 키: $changed"
+        if [ -z "${changed// /}" ]; then echo "✅ クラスタと同じ — 適用するものがない"; return 0; fi
+        echo "▶ 変わるキー: $changed"
     else
         err=$(cat "$dir/err")
         [[ "$err" == *NotFound* || "$err" == *"not found"* ]] \
-            || die "클러스터에서 $NS/$SECRET_NAME 를 읽지 못했다 — 비교 없이 적용하지 않는다"
-        echo "ℹ️  클러스터에 $NS/$SECRET_NAME 이 없다 — 새로 만든다"
+            || die "クラスタから $NS/$SECRET_NAME を読めなかった — 比較なしには適用しない"
+        echo "ℹ️  クラスタに $NS/$SECRET_NAME がない — 新しく作る"
     fi
     # 平文は 700 の一時ディレクトリの中だけ — 終われば EXIT トラップが消す。
     kubectl apply -f "$dir/plain.yaml" < /dev/null
-    echo "✅ 적용 — 값이 바뀐 키를 읽는 Deployment 는 재시작해야 새 값을 읽는다(ops/28 --restart 또는 해당 ops)"
+    echo "✅ 適用 — 値が変わったキーを読む Deployment は再起動しないと新しい値を読まない(ops/28 --restart または該当 ops)"
 }
 
 # クラスター Secret → 平文 — 暗号文が本番より古いとき本番の値からやり直す(2026-11-20)。値は出力しない。
 # UTF-8 の値は stringData(1 行の JSON 文字列 — 手で直しやすいように)、それ以外のバイトは data(base64)。
 cmd_from_cluster() {
-    need kubectl "클러스터에 닿는 곳에서 돌린다"
-    need python3 "python3 를 설치한다"
+    need kubectl "クラスタに届く場所で実行する"
+    need python3 "python3 をインストールする"
     if [ -f "$PLAIN" ] && [ "${FORCE:-0}" != 1 ]; then
-        die "$PLAIN 이 이미 있다 — 덮어쓰지 않는다(그 평문이 낡았으면 FORCE=1)"
+        die "$PLAIN がすでにある — 上書きしない(その平文が古ければ FORCE=1)"
     fi
     local dir tmp
     dir=$(mktemp -d); chmod 700 "$dir"; CLEANUP+=("$dir")
     (umask 077; kubectl -n "$NS" get secret "$SECRET_NAME" -o json > "$dir/cluster.json" < /dev/null) \
-        || die "클러스터에서 $NS/$SECRET_NAME 를 읽지 못했다"
-    (umask 077; python3 - "$dir/cluster.json" > "$dir/plain.yaml") <<'PY' || die "평문을 만들지 못했다"
+        || die "クラスタから $NS/$SECRET_NAME を読めなかった"
+    (umask 077; python3 - "$dir/cluster.json" > "$dir/plain.yaml") <<'PY' || die "平文を作れなかった"
 import base64, json, sys
 doc = json.load(open(sys.argv[1]))
 meta = doc.get("metadata") or {}
@@ -260,7 +260,7 @@ for k, v in sorted((doc.get("data") or {}).items()):
         text[k] = b.decode("utf-8")
     except UnicodeDecodeError:
         raw[k] = v
-out = ["# ops/62 from-cluster — 클러스터 Secret 에서 만든 평문. 커밋하지 않는다(gitignore). 고친 뒤 encrypt → drift.",
+out = ["# ops/62 from-cluster — クラスタの Secret から作った平文。コミットしない(gitignore)。直した後 encrypt → drift.",
        "apiVersion: v1", "kind: Secret", "metadata:",
        "  name: " + json.dumps(meta.get("name", "")),
        "  namespace: " + json.dumps(meta.get("namespace", "")),
@@ -276,32 +276,32 @@ PY
     tmp=$(mktemp "${PLAIN}.XXXXXX"); CLEANUP+=("$tmp")
     cat "$dir/plain.yaml" > "$tmp"; chmod 600 "$tmp"; mv "$tmp" "$PLAIN"
     plain_not_tracked
-    echo "✅ $PLAIN (0600) — 클러스터의 키 $(key_names "$PLAIN" | wc -l)개. 고친 뒤 encrypt → drift(바꾼 키만 달라야 한다)"
+    echo "✅ $PLAIN (0600) — クラスタのキー $(key_names "$PLAIN" | wc -l) 個。直した後 encrypt → drift(変えたキーだけが違うはず)"
 }
 
 cmd_decrypt() {
-    need "$SOPS" "sops 를 설치한다"
-    [ -f "$ENC" ] || die "$ENC 이 없다"
+    need "$SOPS" "sops をインストールする"
+    [ -f "$ENC" ] || die "$ENC がない"
     local tmp
     tmp=$(mktemp "${PLAIN}.XXXXXX")
-    (umask 077; "$SOPS" --decrypt --input-type yaml --output-type yaml "$ENC" > "$tmp") || { rm -f "$tmp"; die "풀지 못했다"; }
+    (umask 077; "$SOPS" --decrypt --input-type yaml --output-type yaml "$ENC" > "$tmp") || { rm -f "$tmp"; die "復号できなかった"; }
     if [ -f "$PLAIN" ] && [ "${FORCE:-0}" != 1 ] && [ "$(fingerprints "$PLAIN")" != "$(fingerprints "$tmp")" ]; then
         local differ
         differ=$(diff <(fingerprints "$PLAIN") <(fingerprints "$tmp") | awk '/^[<>]/ {print $2}' | sort -u | tr '\n' ' ' || true)  # diff は違えば 1 — pipefail で黙って終わらないように
         rm -f "$tmp"
-        die "있는 평문과 다른 키: $differ— 덮어쓰지 않는다(평문이 최신이면 encrypt, 암호문이 최신이면 FORCE=1)"
+        die "既存の平文と違うキー: $differ— 上書きしない(平文が最新なら encrypt、暗号文が最新なら FORCE=1)"
     fi
     chmod 600 "$tmp"; mv "$tmp" "$PLAIN"
     plain_not_tracked
-    echo "✅ $PLAIN (0600) — 다 쓴 뒤 지워도 된다(암호문이 원본)"
+    echo "✅ $PLAIN (0600) — 使い終わったら消してよい(暗号文が原本)"
 }
 
 cmd_updatekeys() {
-    need "$SOPS" "sops 를 설치한다"
+    need "$SOPS" "sops をインストールする"
     recipients_ok
-    [ -f "$ENC" ] || die "$ENC 이 없다"
+    [ -f "$ENC" ] || die "$ENC がない"
     "$SOPS" --config "$CONFIG" updatekeys --yes "$ENC"
-    echo "✅ 받는 사람을 $CONFIG 대로 — 뺀 사람의 키로는 이제 못 푼다(그 사람이 값을 이미 봤다면 값 자체를 교체한다)"
+    echo "✅ 受信者を $CONFIG のとおりに — 外した人の鍵ではもう復号できない(その人がすでに値を見たなら値そのものを交換する)"
 }
 
 # 値を正規化した指紋 — stringData は値そのまま、data · クラスター Secret は base64 を解いたバイト。同じ値なら同じ指紋だ。
@@ -326,80 +326,80 @@ compare_fingerprints() {   # $1 左の名前, $2 左のファイル, $3 右の�
     only_l=$(join -v1 <(cut -d' ' -f1 "$2") <(cut -d' ' -f1 "$4") | tr '\n' ' ')
     only_r=$(join -v2 <(cut -d' ' -f1 "$2") <(cut -d' ' -f1 "$4") | tr '\n' ' ')
     differ=$(join "$2" "$4" | awk '$2 != $3 { print $1 }' | tr '\n' ' ')
-    [ -z "${only_l// /}" ] || echo "  ⚠️  $1 에만 있는 키: $only_l"
-    [ -z "${only_r// /}" ] || echo "  ⚠️  $3 에만 있는 키: $only_r"
-    [ -z "${differ// /}" ] || echo "  ⚠️  값이 다른 키: $differ"
+    [ -z "${only_l// /}" ] || echo "  ⚠️  $1 にだけあるキー: $only_l"
+    [ -z "${only_r// /}" ] || echo "  ⚠️  $3 にだけあるキー: $only_r"
+    [ -z "${differ// /}" ] || echo "  ⚠️  値が違うキー: $differ"
     [ -z "${only_l// /}${only_r// /}${differ// /}" ]
 }
 
 cmd_drift() {
-    need "$SOPS" "sops 를 설치한다"
-    need kubectl "클러스터에 닿는 곳에서 돌린다"
-    [ -f "$ENC" ] || die "$ENC 이 없다 — 암호문을 아직 만들지 않았다(encrypt)"
+    need "$SOPS" "sops をインストールする"
+    need kubectl "クラスタに届く場所で実行する"
+    [ -f "$ENC" ] || die "$ENC がない — 暗号文をまだ作っていない(encrypt)"
     local dir
     dir=$(mktemp -d); chmod 700 "$dir"
     trap 'rm -rf "$dir"' RETURN
     (umask 077; "$SOPS" --decrypt --input-type yaml --output-type yaml "$ENC" > "$dir/plain.yaml" 2>/dev/null) \
-        || die "이 기계의 키($KEY_FILE)로 암호문이 풀리지 않는다"
+        || die "このマシンの鍵($KEY_FILE)で暗号文を復号できない"
     (umask 077; kubectl -n "$NS" get secret "$SECRET_NAME" -o json > "$dir/cluster.json" 2>/dev/null) \
-        || die "클러스터에서 $NS/$SECRET_NAME 를 읽지 못했다(컨텍스트: $(kubectl config current-context 2>/dev/null || echo 없음))"
+        || die "クラスタから $NS/$SECRET_NAME を読めなかった(コンテキスト: $(kubectl config current-context 2>/dev/null || echo なし))"
     normalized_fingerprints "$dir/plain.yaml" yaml > "$dir/a"
     normalized_fingerprints "$dir/cluster.json" json > "$dir/b"
-    echo "▶ 암호문 $ENC ↔ 클러스터 $NS/$SECRET_NAME (키 $(wc -l < "$dir/a")개 · $(wc -l < "$dir/b")개)"
-    if compare_fingerprints "암호문" "$dir/a" "클러스터" "$dir/b"; then
-        echo "  ✅ 같다"
+    echo "▶ 暗号文 $ENC ↔ クラスタ $NS/$SECRET_NAME (キー $(wc -l < "$dir/a") 個 · $(wc -l < "$dir/b") 個)"
+    if compare_fingerprints "暗号文" "$dir/a" "クラスタ" "$dir/b"; then
+        echo "  ✅ 同じ"
     else
-        echo "  → 암호문이 최신이면 ./ops/62-secrets-sops.sh apply, 클러스터가 최신이면(손으로 바꿨다) decrypt → 그 값으로 고치기 → encrypt"
+        echo "  → 暗号文が最新なら ./ops/62-secrets-sops.sh apply、クラスタが最新なら(手で変えた) decrypt → その値で修正 → encrypt"
         return 1
     fi
 }
 
 cmd_drill() {
-    [ "$#" -ge 1 ] || die "보관 키 파일을 준다 — 예: drill /media/usb/age-offline-backup.txt"
+    [ "$#" -ge 1 ] || die "保管鍵のファイルを渡す — 例: drill /media/usb/age-offline-backup.txt"
     local key="$1"
-    [ -f "$key" ] || die "$key 이 없다"
-    need "$SOPS" "sops 를 설치한다"
-    need age-keygen "age 를 설치한다"
-    [ -f "$ENC" ] || die "$ENC 이 없다"
+    [ -f "$key" ] || die "$key がない"
+    need "$SOPS" "sops をインストールする"
+    need age-keygen "age をインストールする"
+    [ -f "$ENC" ] || die "$ENC がない"
     local pub
-    pub=$(age-keygen -y "$key" 2>/dev/null) || die "$key 은 age 개인 키가 아니다"
-    echo "▶ 보관 키 복구 훈련 — $key (공개 키 ${pub:0:16}…)"
+    pub=$(age-keygen -y "$key" 2>/dev/null) || die "$key は age の秘密鍵ではない"
+    echo "▶ 保管鍵の復旧訓練 — $key (公開鍵 ${pub:0:16}…)"
     local bad=0
-    if grep -q "$pub" "$CONFIG" 2>/dev/null; then echo "  ✅ $CONFIG 의 받는 사람에 있다"
-    else echo "  🔴 $CONFIG 의 받는 사람에 없다 — 이 키로는 다음 encrypt 부터 풀 수 없다(init 에 넣고 updatekeys)"; bad=1; fi
+    if grep -q "$pub" "$CONFIG" 2>/dev/null; then echo "  ✅ $CONFIG の受信者にある"
+    else echo "  🔴 $CONFIG の受信者にない — この鍵では次の encrypt から復号できない(init に入れて updatekeys)"; bad=1; fi
     local dir
     dir=$(mktemp -d); chmod 700 "$dir"
     trap 'rm -rf "$dir"' RETURN
     # この機械の鍵は使わない — 保管鍵一つだけで復号できなければならない。
     if (umask 077; SOPS_AGE_KEY_FILE="$key" "$SOPS" --decrypt --input-type yaml --output-type yaml "$ENC" > "$dir/plain.yaml" 2>/dev/null); then
         normalized_fingerprints "$dir/plain.yaml" yaml > "$dir/a"
-        echo "  ✅ 이 키 하나로 풀린다 — 키 $(wc -l < "$dir/a")개"
+        echo "  ✅ この鍵一つで復号できる — キー $(wc -l < "$dir/a") 個"
         if [ -f "$PLAIN" ]; then
             normalized_fingerprints "$PLAIN" yaml > "$dir/p"
-            if compare_fingerprints "보관 키로 푼 것" "$dir/a" "평문 $PLAIN" "$dir/p"; then echo "  ✅ 평문과 같다"; else bad=1; fi
+            if compare_fingerprints "保管鍵で復号したもの" "$dir/a" "平文 $PLAIN" "$dir/p"; then echo "  ✅ 平文と同じ"; else bad=1; fi
         fi
         if command -v kubectl >/dev/null 2>&1 && kubectl -n "$NS" get secret "$SECRET_NAME" -o json > "$dir/cluster.json" 2>/dev/null; then
             normalized_fingerprints "$dir/cluster.json" json > "$dir/b"
-            if compare_fingerprints "보관 키로 푼 것" "$dir/a" "클러스터" "$dir/b"; then echo "  ✅ 클러스터와 같다"; else bad=1; fi
+            if compare_fingerprints "保管鍵で復号したもの" "$dir/a" "クラスタ" "$dir/b"; then echo "  ✅ クラスタと同じ"; else bad=1; fi
         else
-            echo "  ℹ️  클러스터에 닿지 않아 비교하지 않았다"
+            echo "  ℹ️  クラスタに届かないので比較しなかった"
         fi
     else
-        echo "  🔴 이 키로 풀리지 않는다 — 받는 사람에서 빠졌거나 다른 키다. 다른 키가 모두 사라지면 운영 비밀을 잃는다"; bad=1
+        echo "  🔴 この鍵で復号できない — 受信者から外れたか別の鍵だ。他の鍵がすべて失われると本番の秘密を失う"; bad=1
     fi
-    [ "$bad" = 0 ] && echo "✅ 훈련 통과 — 날짜를 docs/57 §24 의 점검표에 적는다(키는 다시 오프라인으로)"
+    [ "$bad" = 0 ] && echo "✅ 訓練合格 — 日付を docs/57 §24 の点検表に書く(鍵はまたオフラインへ)"
     return $bad
 }
 
 # 四半期の交換点検表 — キーごとに値が最後に変わったコミット日、古い順。暗号文の行ではなく**値の指紋**で見る: encrypt は値をすべて
 # 新しく暗号化するので(新しい IV)行は毎回変わる。履歴の版ごとにこの機械の鍵で復号し指紋だけを残す(値 · 平文ファイルは残さない)。
 cmd_rotation() {
-    need "$SOPS" "sops 를 설치한다"
-    [ -f "$ENC" ] || die "$ENC 이 없다"
+    need "$SOPS" "sops をインストールする"
+    [ -f "$ENC" ] || die "$ENC がない"
     # 履歴は暗号文が入っているリポジトリから読む(SOPS_ENC で別の場所を指していても)。
     local gdir gname
     gdir=$(dirname "$ENC"); gname=$(basename "$ENC")
-    git -C "$gdir" ls-files --error-unmatch "$gname" >/dev/null 2>&1 || die "$ENC 이 아직 커밋되지 않았다 — 이력이 없다"
+    git -C "$gdir" ls-files --error-unmatch "$gname" >/dev/null 2>&1 || die "$ENC がまだコミットされていない — 履歴がない"
     local days="${ROTATION_DAYS:-90}" now dir i=0 h ct cs
     now=$(date -u +%s)
     dir=$(mktemp -d); chmod 700 "$dir"
@@ -408,13 +408,13 @@ cmd_rotation() {
     while read -r h ct cs; do
         git -C "$gdir" show "$h:./$gname" > "$dir/enc.yaml" 2>/dev/null || continue
         (umask 077; "$SOPS" --decrypt --input-type yaml --output-type yaml "$dir/enc.yaml" > "$dir/plain.yaml" 2>/dev/null) || {
-            echo "  ℹ️  $cs 판부터는 이 기계의 키로 풀리지 않는다 — 그 앞은 보지 않는다"; break; }
+            echo "  ℹ️  $cs 版からはこのマシンの鍵で復号できない — それより前は見ない"; break; }
         normalized_fingerprints "$dir/plain.yaml" yaml | sed "s/^/$i $ct $cs /" >> "$dir/history"
         rm -f "$dir/plain.yaml"
         i=$((i + 1))
     done < <(git -C "$gdir" log --format='%H %ct %cs' -- "$gname")
-    [ -s "$dir/history" ] || die "이력의 어느 판도 풀리지 않았다"
-    echo "▶ 분기 교체 점검표 — 값이 마지막으로 바뀐 날(판 $i개 · 기준 ${days}일)"
+    [ -s "$dir/history" ] || die "履歴のどの版も復号できなかった"
+    echo "▶ 四半期の交換点検表 — 値が最後に変わった日(版 $i 個 · 基準 ${days} 日)"
     # キーごとに: 現在(版 0)の指紋と同じ版が途切れずに続く最も古い版 = その値が入ったコミット
     python3 - "$dir/history" > "$dir/since" <<'PY'
 import sys
@@ -431,9 +431,9 @@ PY
     local when d k age
     while IFS=$'\t' read -r when d k; do
         age=$(( (now - when) / 86400 ))
-        if [ "$age" -ge "$days" ]; then echo "  ⏰ $k — $d (${age}일)"; else echo "  ✅ $k — $d (${age}일)"; fi
+        if [ "$age" -ge "$days" ]; then echo "  ⏰ $k — $d (${age} 日)"; else echo "  ✅ $k — $d (${age} 日)"; fi
     done < <(sort -n "$dir/since")
-    echo "  ⏰ 는 교체 차례 — 어떤 값을 바꾸면 무엇을 재시작하는지는 docs/57 §24 의 점검표"
+    echo "  ⏰ は交換の番 — どの値を変えると何を再起動するかは docs/57 §24 の点検表"
 }
 
 case "${1:-}" in

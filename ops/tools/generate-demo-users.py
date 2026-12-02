@@ -123,20 +123,20 @@ def person(rng: random.Random, n: int, width: int) -> dict:
 
 def check_args(a) -> None:
     if a.users <= 0:
-        sys.exit("--users 는 1 이상")
+        sys.exit("--users は 1 以上")
     if a.id_offset <= 0 or a.id_offset + a.users >= TSID_FLOOR:
-        sys.exit(f"--id-offset 범위가 앱의 TSID 와 겹칠 수 있다: [{a.id_offset}, {a.id_offset + a.users}) — {TSID_FLOOR} 아래여야 한다")
+        sys.exit(f"--id-offset の範囲がアプリの TSID と重なり得る: [{a.id_offset}, {a.id_offset + a.users}) — {TSID_FLOOR} 未満でなければならない")
     width = len(str(a.users - 1)) if a.users > 1 else 1
     width = max(width, 7)
     if len(f"demo{'9' * width}") > USERNAME_MAX or len(f"demo{'9' * width}@{DOMAIN}") > EMAIL_MAX:
-        sys.exit("사용자 수가 너무 많아 username · email 길이 제한을 넘는다")
+        sys.exit("ユーザー数が多すぎて username · email の長さ制限を超える")
     a.width = width
 
 
 def chunk_range(a) -> tuple[int, int]:
     start = a.chunk_index * a.chunk
     if start >= a.users:
-        sys.exit(f"--chunk-index {a.chunk_index} 는 범위 밖이다(묶음 수 {(a.users + a.chunk - 1) // a.chunk})")
+        sys.exit(f"--chunk-index {a.chunk_index} は範囲外だ(バッチ数 {(a.users + a.chunk - 1) // a.chunk})")
     return start, min(start + a.chunk, a.users)
 
 
@@ -144,7 +144,7 @@ def emit_chunk(a, out) -> None:
     pw_hash = os.environ.get("DEMO_PASSWORD_HASH", "")
     # アプリは接頭辞なしの BCryptPasswordEncoder(強度 10)だ — {bcrypt} 接頭辞や別の強度だとログインできない。
     if not re.fullmatch(r"\$2[aby]\$10\$[./A-Za-z0-9]{53}", pw_hash):
-        sys.exit("DEMO_PASSWORD_HASH 가 $2a$10$ BCrypt 해시가 아니다(앱의 BCryptPasswordEncoder 와 같아야 로그인된다)")
+        sys.exit("DEMO_PASSWORD_HASH が $2a$10$ BCrypt ハッシュではない(アプリの BCryptPasswordEncoder と同じでないとログインできない)")
     start, end = chunk_range(a)
     # チャンクごとにシードを固定 — 続けて入れても(resume)同じ番号は同じ人になる。
     rng = random.Random(a.seed * 1_000_003 + a.chunk_index)
@@ -152,7 +152,7 @@ def emit_chunk(a, out) -> None:
     expiry = (now + timedelta(days=365)).date().isoformat()
 
     w = out.write
-    w(f"-- generate-demo-users: 묶음 {a.chunk_index} — 사용자 {a.id_offset + start} … {a.id_offset + end - 1}\n")
+    w(f"-- generate-demo-users: バッチ {a.chunk_index} — ユーザー {a.id_offset + start} … {a.id_offset + end - 1}\n")
     w("\\set ON_ERROR_STOP on\nBEGIN;\n")
     w("SET LOCAL synchronous_commit = off;\n")
     # 同名の一時表がセッションに残っていてもよいように — トランザクションが終われば消える。
@@ -206,7 +206,7 @@ def emit_chunk(a, out) -> None:
 def emit_purge(a, out) -> None:
     lo, hi = a.id_offset, a.id_offset + a.users - 1
     w = out.write
-    w(f"-- generate-demo-users: 삭제 — 사용자 {lo} … {hi} 중 @{DOMAIN} 인 행만\n\\set ON_ERROR_STOP on\nBEGIN;\n")
+    w(f"-- generate-demo-users: 削除 — ユーザー {lo} … {hi} のうち @{DOMAIN} の行だけ\n\\set ON_ERROR_STOP on\nBEGIN;\n")
     # users.users を指すすべての外部キーをカタログから探し、下から消す — デモ中にできた機器 · 通知 · レビュー · ウィッシュリストまで。
     # 表の一覧をここに書いておくと新しい表ができたときに漏れる(そうなると FK 違反で purge が止まる)。パーティションの子は親の制約で足りる。
     w("""CREATE FUNCTION pg_temp.demo_purge(target regclass, cond text) RETURNS bigint LANGUAGE plpgsql AS $f$
@@ -224,7 +224,7 @@ BEGIN
   END LOOP;
   EXECUTE format('DELETE FROM %s WHERE %s', target, cond);
   GET DIAGNOSTICS n = ROW_COUNT;
-  RAISE NOTICE 'purge %: % 행', target, n;
+  RAISE NOTICE 'purge %: % 行', target, n;
   RETURN n;
 END $f$;
 """)
@@ -268,31 +268,31 @@ def emit_purge_replicas(a, out) -> None:
 def estimate(a) -> None:
     chunks = (a.users + a.chunk - 1) // a.chunk
     gb = a.users * BYTES_PER_USER / 1e9
-    print(f"사용자 {a.users:,} 명 · 묶음 {chunks} 개(묶음당 {a.chunk:,})")
-    print(f"id {a.id_offset} … {a.id_offset + a.users - 1}  ·  이메일 demo{'0' * a.width}@{DOMAIN} …")
-    print(f"용량(표 + 인덱스 + 배송지 + 아웃박스, 실측 {BYTES_PER_USER} B/명) ≈ {gb:.2f} GB  — WAL 은 적재 중 잠깐 그만큼 더")
+    print(f"ユーザー {a.users:,} 人 · バッチ {chunks} 個(バッチあたり {a.chunk:,})")
+    print(f"id {a.id_offset} … {a.id_offset + a.users - 1}  ·  メール demo{'0' * a.width}@{DOMAIN} …")
+    print(f"容量(テーブル + インデックス + 配送先 + アウトボックス、実測 {BYTES_PER_USER} B/人) ≈ {gb:.2f} GB  — WAL は投入中に一時的にその分さらに")
     if a.events:
-        print("이벤트: 폴링 릴레이는 레플리카당 10초에 100건(user-service.outbox) — "
-              f"{a.users:,} 건이면 레플리카 1개로 약 {a.users / 10 / 3600:.1f} 시간(docs/79 §4)")
+        print("イベント: ポーリングリレーはレプリカあたり 10 秒に 100 件(user-service.outbox) — "
+              f"{a.users:,} 件ならレプリカ 1 個で約 {a.users / 10 / 3600:.1f} 時間(docs/79 §4)")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--users", type=int, required=True, help="만들(또는 지울) 사용자 수")
-    ap.add_argument("--id-offset", type=int, default=DEFAULT_OFFSET, help=f"예약 id 범위의 시작 (기본 {DEFAULT_OFFSET})")
-    ap.add_argument("--chunk", type=int, default=5000, help="한 트랜잭션의 사용자 수 (기본 5000)")
-    ap.add_argument("--chunk-index", type=int, help="이 묶음의 SQL 을 낸다(0 부터)")
-    ap.add_argument("--seed", type=int, default=79, help="난수 시드 — 같은 번호는 언제나 같은 사람")
-    ap.add_argument("--no-addresses", dest="addresses", action="store_false", help="배송지를 만들지 않는다")
+    ap.add_argument("--users", type=int, required=True, help="作る(または消す)ユーザー数")
+    ap.add_argument("--id-offset", type=int, default=DEFAULT_OFFSET, help=f"予約 id 範囲の開始 (既定 {DEFAULT_OFFSET})")
+    ap.add_argument("--chunk", type=int, default=5000, help="一トランザクションのユーザー数 (既定 5000)")
+    ap.add_argument("--chunk-index", type=int, help="このバッチの SQL を出す(0 から)")
+    ap.add_argument("--seed", type=int, default=79, help="乱数シード — 同じ番号はいつも同じ人")
+    ap.add_argument("--no-addresses", dest="addresses", action="store_false", help="配送先を作らない")
     ap.add_argument("--no-events", dest="events", action="store_false",
-                    help="user-created 를 쓰지 않는다 — 쿠폰 · 채팅 복제본이 생기지 않는다(docs/47)")
-    ap.add_argument("--estimate", action="store_true", help="행 수 · 용량 · 이벤트 소요만")
-    ap.add_argument("--purge", action="store_true", help="users DB 의 삭제 SQL")
-    ap.add_argument("--purge-replicas", choices=("coupon", "chat"), help="다른 DB 의 복제본 삭제 SQL")
+                    help="user-created を書かない — クーポン · チャットの複製が作られない(docs/47)")
+    ap.add_argument("--estimate", action="store_true", help="行数 · 容量 · イベント所要時間だけ")
+    ap.add_argument("--purge", action="store_true", help="users DB の削除 SQL")
+    ap.add_argument("--purge-replicas", choices=("coupon", "chat"), help="他の DB の複製削除 SQL")
     a = ap.parse_args()
     check_args(a)
     if a.chunk <= 0:
-        sys.exit("--chunk 는 1 이상")
+        sys.exit("--chunk は 1 以上")
     out = sys.stdout
     if a.estimate:
         estimate(a)
@@ -303,7 +303,7 @@ def main() -> None:
     elif a.chunk_index is not None:
         emit_chunk(a, out)
     else:
-        sys.exit("--chunk-index · --estimate · --purge · --purge-replicas 중 하나")
+        sys.exit("--chunk-index · --estimate · --purge · --purge-replicas のいずれか")
 
 
 if __name__ == "__main__":

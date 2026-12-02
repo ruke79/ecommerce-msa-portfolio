@@ -50,13 +50,13 @@ info() { printf '  \033[0;32m✓\033[0m %s\n' "$*"; }
 bad()  { printf '  \033[0;31m🔴\033[0m %s\n' "$*"; }
 die()  { printf '\n\033[0;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
-command -v git >/dev/null || die "git 이 필요합니다"
-command -v python3 >/dev/null || die "python3 이 필요합니다"
+command -v git >/dev/null || die "git が必要です"
+command -v python3 >/dev/null || die "python3 が必要です"
 
 # シャロークローンなら履歴の大半がない。それを知らずに「きれいだ」と結論づけるのは最悪だ。
 if [ "$MODE" = "history" ] && [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-    die "얕은 클론입니다 — 이력의 일부만 있어 검사 결과를 믿을 수 없습니다.
-    먼저: git fetch --unshallow"
+    die "シャロークローンです — 履歴の一部しかないので検査結果を信用できません。
+    先に: git fetch --unshallow"
 fi
 
 # ── リモートモード: GitHub の refs/pull/* まで見る ───────────────────────────
@@ -73,25 +73,25 @@ fi
 # 通常のクローンは refs/pull を取得しないので普段の検査では見えない。明示的に取得する。
 if [ "$MODE" = "remote" ]; then
     REMOTE_URL="${2:-$(git remote get-url origin 2>/dev/null || true)}"
-    [ -n "$REMOTE_URL" ] || die "원격 URL 을 찾을 수 없습니다: ops/20 --remote <url>"
+    [ -n "$REMOTE_URL" ] || die "リモート URL が見つかりません: ops/20 --remote <url>"
 
     TMP_REMOTE="$(mktemp -d)"
     trap 'rm -rf "$TMP_REMOTE"' EXIT
-    log "원격 검사 — refs/pull/* 포함해서 새로 받습니다"
+    log "リモート検査 — refs/pull/* を含めて取得し直します"
     git clone -q --mirror "$REMOTE_URL" "$TMP_REMOTE/repo.git" \
-        || die "클론 실패: $REMOTE_URL"
+        || die "クローン失敗: $REMOTE_URL"
     n=$(git -C "$TMP_REMOTE/repo.git" for-each-ref --format='%(refname)' refs/pull/ | wc -l | tr -d ' ')
-    info "PR 참조 ${n}개를 포함해 검사합니다"
+    info "PR 参照 ${n} 個を含めて検査します"
     cd "$TMP_REMOTE/repo.git"
     MODE="history"
 fi
 
 if [ "$MODE" = "range" ]; then
-    [ -n "$RANGE" ] || die "범위가 필요합니다: ops/20 --range <base>..<head>"
-    git rev-list --quiet "$RANGE" >/dev/null 2>&1 || die "범위를 읽을 수 없습니다(얕은 클론이면 fetch-depth: 0): $RANGE"
+    [ -n "$RANGE" ] || die "範囲が必要です: ops/20 --range <base>..<head>"
+    git rev-list --quiet "$RANGE" >/dev/null 2>&1 || die "範囲を読めません(シャロークローンなら fetch-depth: 0): $RANGE"
 fi
 
-log "자격증명 검사 (${MODE}${RANGE:+ $RANGE})"
+log "資格情報の検査 (${MODE}${RANGE:+ $RANGE})"
 
 MODE="$MODE" RANGE="$RANGE" python3 - <<'PY'
 import os, re, subprocess, collections, sys
@@ -107,31 +107,31 @@ RANGE = os.environ.get("RANGE", "")
 # 誤検知は人が 1 秒見て流せばよい。ただしまったく無意味な誤検知(${PLACEHOLDER}, secretKeyRef:)は
 # 下の IGNORE で除く — ノイズが多いと誰もこのスクリプトを回さない。
 PATTERNS = {
-    "AWS access key":          (rb'AKIA[0-9A-Z]{16}',                          "🔴 최우선 — 공개 저장소의 AKIA 키는 자동 스크레이퍼가 몇 분 만에 찾아 채굴에 쓴다"),
-    "Google OAuth secret":     (rb'GOCSPX-[A-Za-z0-9_\-]{10,}',                "🔴 앱 사칭 가능"),
-    "GitHub OAuth client id":  (rb'\bOv23[A-Za-z0-9]{10,}',                    "   id 자체는 비밀이 아니지만, 같은 파일에 secret 이 있었다는 신호"),
-    "Slack/Discord webhook":   (rb'https://hooks\.slack\.com/services/\S+|https://discord(app)?\.com/api/webhooks/\S+', "인증 자료다"),
-    "Private key block":       (rb'-----BEGIN [A-Z ]*PRIVATE KEY-----',        "🔴 개인키는 절대 커밋 금지"),
-    "SMTP/메일 비밀번호":        (rb'(?i)mail\.password\s*[=:][ \t]*(?!\$\{)[^\r\n]{4,}', "🔴 Gmail 앱 비밀번호면 본인 주소로 피싱 발송이 가능하다"),
+    "AWS access key":          (rb'AKIA[0-9A-Z]{16}',                          "🔴 最優先 — 公開リポジトリの AKIA キーは自動スクレイパーが数分で見つけて採掘に使う"),
+    "Google OAuth secret":     (rb'GOCSPX-[A-Za-z0-9_\-]{10,}',                "🔴 アプリのなりすましが可能"),
+    "GitHub OAuth client id":  (rb'\bOv23[A-Za-z0-9]{10,}',                    "   id 自体は秘密ではないが、同じファイルに secret があったという信号"),
+    "Slack/Discord webhook":   (rb'https://hooks\.slack\.com/services/\S+|https://discord(app)?\.com/api/webhooks/\S+', "認証情報だ"),
+    "Private key block":       (rb'-----BEGIN [A-Z ]*PRIVATE KEY-----',        "🔴 秘密鍵は絶対にコミット禁止"),
+    "SMTP/メールのパスワード":        (rb'(?i)mail\.password\s*[=:][ \t]*(?!\$\{)[^\r\n]{4,}', "🔴 Gmail のアプリパスワードなら本人のアドレスでフィッシングを送れる"),
     # 🐛 値を `[^\r\n]{8,}`(行末まで何でも)で見ていた — 設定ファイルのコメントの説明文("client-secret = アプリの Client Secret …")や
     #    文書の表(docs/33 の LINE 行)まで秘密として捉え、CI の現在ツリー検査がカカオ・LINE ログインのコミット(b96a11e)以降ずっと失敗していた。
     #    実際の client secret は空白のない ASCII トークンだ — JSON の password パターンと同じ規則で値を見る(空白 · 非 ASCII · <> を除く)。
     "OAuth client-secret":     (rb'(?i)client[-_.]secret\s*[=:][ \t]*(?!\$\{)["\']?[^\s"\'<>*\x80-\xff]{8,}', "🔴"),
-    "JWT secret":              (rb'(?i)jwt[-_.]?secret\w*\s*[=:][ \t]*(?!\$\{)\S{16,}', "🔴 아무 사용자로든 토큰을 위조할 수 있다"),
-    "DB password":             (rb'(?i)(datasource\.password|spring\.datasource\.password)\s*[=:][ \t]*(?!\$\{)[^\r\n]{4,}', "ops/01 로테이션 대상"),
+    "JWT secret":              (rb'(?i)jwt[-_.]?secret\w*\s*[=:][ \t]*(?!\$\{)\S{16,}', "🔴 どのユーザーとしてもトークンを偽造できる"),
+    "DB password":             (rb'(?i)(datasource\.password|spring\.datasource\.password)\s*[=:][ \t]*(?!\$\{)[^\r\n]{4,}', "ops/01 ローテーション対象"),
     # 🐛 上のパターンは properties/yml の形しか見ていなかった。Debezium コネクター JSON の `"database.password": "…"` は
     #    キーが引用符で閉じられて `password"` になり引っかからなかった — だから「認証情報 0 件」と出たのに
     #    コミット 740f81a のコネクター 4 個に product のパスワードがそのまま入っていた(docs/30 §6)。引用符付きのキーをすべて見る。
     #    値は **ASCII トークン**だけを見る — 空白・非 ASCII(翻訳文言「パスワード」など)・`<プレースホルダー>`・`****`(マスク
     #    結果)は秘密ではない。これを除かないと i18n ファイルごとに 7 件ずつ赤く出て誰も回さなくなる。
-    "JSON 안의 password":       (rb'(?i)"[\w.\-]*password"\s*:\s*"(?!\$\{)[^"\s<>*\x80-\xff]{6,}"', "ops/01 로테이션 대상 — 커넥터·설정 JSON"),
-    "PayPal secret":           (rb'(?i)paypal[^\n]{0,40}secret\s*[=:][ \t]*(?!\$\{)\S{8,}', "🔴 결제"),
-    "Cloudinary 자격증명":       (rb'(?i)cloudinary[a-z_]*(?:secret|key)\s*[=:][ \t]*(?!\$\{)\S{8,}', "🔴 미디어 업로드/삭제 권한"),
+    "JSON 内の password":       (rb'(?i)"[\w.\-]*password"\s*:\s*"(?!\$\{)[^"\s<>*\x80-\xff]{6,}"', "ops/01 ローテーション対象 — コネクタ・設定 JSON"),
+    "PayPal secret":           (rb'(?i)paypal[^\n]{0,40}secret\s*[=:][ \t]*(?!\$\{)\S{8,}', "🔴 決済"),
+    "Cloudinary の資格情報":       (rb'(?i)cloudinary[a-z_]*(?:secret|key)\s*[=:][ \t]*(?!\$\{)\S{8,}', "🔴 メディアのアップロード/削除の権限"),
     # ⭐ REACT_APP_* に入った秘密は種類を問わず問題だ。
     #    Create React App はこの接頭辞の付いた値を**バンドルにそのまま埋め込んで**配布する。
     #    つまり git 履歴だけでなく**サイトを開いたすべての訪問者**に露出したということだ。
     #    これは履歴を整理しても戻らない — 破棄するほかない。
-    "REACT_APP_* 안의 비밀":     (rb'(?i)REACT_APP_[A-Z_]*(?:SECRET|PASSWORD|PRIVATE)[A-Z_]*\s*=[ \t]*(?!\$\{)\S{8,}', "🔴 번들에 박혀 공개 배포됐다"),
+    "REACT_APP_* 内の秘密":     (rb'(?i)REACT_APP_[A-Z_]*(?:SECRET|PASSWORD|PRIVATE)[A-Z_]*\s*=[ \t]*(?!\$\{)\S{8,}', "🔴 バンドルに埋め込まれて公開配布された"),
 }
 
 # 明らかに秘密ではないもの。値ではなく**構造**を見て除く。
@@ -201,7 +201,7 @@ elif MODE == "range":
     kinds = subprocess.run(['git','cat-file','--batch-check=%(objecttype) %(objectname)'],
                            input='\n'.join(candidates), capture_output=True, text=True).stdout
     blobs = [l.split()[1] for l in kinds.splitlines() if l.startswith('blob ')]
-    print(f"  blob {len(blobs)}개 검사 중...", file=sys.stderr)
+    print(f"  blob {len(blobs)} 個を検査中...", file=sys.stderr)
     for sha in blobs:
         p = subprocess.run(['git','cat-file','-p',sha], capture_output=True)
         if b'\0' in p.stdout[:8000]:
@@ -215,7 +215,7 @@ else:
         ['git','cat-file','--batch-all-objects','--batch-check=%(objecttype) %(objectname)'],
         capture_output=True, text=True).stdout
     blobs = [l.split()[1] for l in shas.splitlines() if l.startswith('blob ')]
-    print(f"  blob {len(blobs)}개 검사 중...", file=sys.stderr)
+    print(f"  blob {len(blobs)} 個を検査中...", file=sys.stderr)
 
     for sha in blobs:
         p = subprocess.run(['git','cat-file','-p',sha], capture_output=True)
@@ -235,7 +235,7 @@ else:
                 blob_paths.setdefault(parts[0], parts[1])
 
 if not hits:
-    print("\n  \033[0;32m✓ 자격증명이 발견되지 않았습니다\033[0m")
+    print("\n  \033[0;32m✓ 資格情報は見つかりませんでした\033[0m")
     sys.exit(0)
 
 print()
@@ -243,20 +243,20 @@ for name, (rx, note) in PATTERNS.items():
     where = hits.get(name)
     if not where:
         continue
-    print(f"  \033[0;31m🔴 {name}\033[0m  — {len(where)}곳")
+    print(f"  \033[0;31m🔴 {name}\033[0m  — {len(where)} 箇所")
     if note.strip():
         print(f"       {note}")
     paths = sorted({blob_paths.get(w, w) for w in where})
     for p in paths[:6]:
         print(f"       {p}")
     if len(paths) > 6:
-        print(f"       … 외 {len(paths)-6}개 경로")
+        print(f"       … ほか {len(paths)-6} 個のパス")
     print()
 
-print("\033[1;33m  다음 할 일 — 순서가 중요합니다\033[0m")
-print("    1) 자격증명을 폐기·재발급한다   ← 진짜 해결책 (docs/30 §3)")
-print("    2) ops/21-purge-history-secrets.sh 로 이력을 정리한다  ← 뒷정리")
+print("\033[1;33m  次にやること — 順序が重要です\033[0m")
+print("    1) 資格情報を破棄・再発行する   ← 本当の解決策 (docs/30 §3)")
+print("    2) ops/21-purge-history-secrets.sh で履歴を整理する  ← 後片付け")
 print()
-print("  이력을 지워도 이미 유출된 값은 유효합니다. 1 을 건너뛰면 아무것도 해결되지 않습니다.")
+print("  履歴を消しても既に漏れた値は有効です。1 を飛ばすと何も解決しません。")
 sys.exit(2)
 PY

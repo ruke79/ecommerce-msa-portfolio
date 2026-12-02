@@ -51,7 +51,7 @@ public class DltReplay {
             System.exit(replay(args[1], args[2], Integer.parseInt(args[3]), Long.parseLong(args[4]), Long.parseLong(args[5]),
                     "1".equals(args[6]), "-".equals(args[7]) ? null : args[7]));
         } else {
-            System.err.println("사용: list <bootstrap> <dlt> <n> | replay <bootstrap> <dlt> <p> <from> <to> <apply> <to-topic|->");
+            System.err.println("使い方: list <bootstrap> <dlt> <n> | replay <bootstrap> <dlt> <p> <from> <to> <apply> <to-topic|->");
             System.exit(64);
         }
     }
@@ -93,11 +93,11 @@ public class DltReplay {
 
     static String printableKey(byte[] key) {
         if (key == null) {
-            return "(없음)";
+            return "(なし)";
         }
         String s = new String(key, StandardCharsets.UTF_8);
         boolean plain = key.length <= 64 && s.chars().allMatch(c -> c >= 0x20 && c < 0x7f);
-        return plain ? s : "<" + key.length + "바이트>";
+        return plain ? s : "<" + key.length + "バイト>";
     }
 
     static String oneLine(String s, int max) {
@@ -135,7 +135,7 @@ public class DltReplay {
         try (KafkaConsumer<byte[], byte[]> c = consumer(bootstrap)) {
             List<PartitionInfo> parts = c.partitionsFor(topic, Duration.ofSeconds(10));
             if (parts == null || parts.isEmpty()) {
-                System.out.println("토픽이 없습니다: " + topic);
+                System.out.println("トピックがありません: " + topic);
                 return;
             }
             List<TopicPartition> tps = new ArrayList<>();
@@ -149,7 +149,7 @@ public class DltReplay {
             for (TopicPartition tp : tps) {
                 total += end.get(tp) - begin.get(tp);
             }
-            System.out.println(topic + " — 레코드 " + total + "건(보존 안), 파티션 " + tps.size());
+            System.out.println(topic + " — レコード " + total + "件(保持期間内), パーティション " + tps.size());
             for (TopicPartition tp : tps) {
                 long from = Math.max(begin.get(tp), end.get(tp) - perPartition);
                 long to = end.get(tp);
@@ -163,23 +163,23 @@ public class DltReplay {
                 while (next < to && System.currentTimeMillis() < deadline) {
                     for (ConsumerRecord<byte[], byte[]> r : c.poll(Duration.ofMillis(500))) {
                         next = r.offset() + 1;
-                        System.out.println(String.format("  %d:%d  %s  키=%s  값=%d바이트  원래=%s-%s-%s  그룹=%s%s",
+                        System.out.println(String.format("  %d:%d  %s  キー=%s  値=%dバイト  元=%s-%s-%s  グループ=%s%s",
                                 r.partition(), r.offset(), Instant.ofEpochMilli(r.timestamp()), printableKey(r.key()),
                                 r.value() == null ? 0 : r.value().length,
                                 header(r, DLT_PREFIX + "original-topic"), numberHeader(r, DLT_PREFIX + "original-partition"),
                                 numberHeader(r, DLT_PREFIX + "original-offset"), header(r, DLT_PREFIX + "original-consumer-group"),
-                                header(r, REPLAYED_FROM) == null ? "" : "  (이미 한 번 다시 넣었던 것: " + header(r, REPLAYED_FROM) + ")"));
-                        System.out.println("        예외 " + oneLine(header(r, DLT_PREFIX + "exception-fqcn"), 120) + ": "
+                                header(r, REPLAYED_FROM) == null ? "" : "  (すでに一度再投入したもの: " + header(r, REPLAYED_FROM) + ")"));
+                        System.out.println("        例外 " + oneLine(header(r, DLT_PREFIX + "exception-fqcn"), 120) + ": "
                                 + oneLine(header(r, DLT_PREFIX + "exception-message"), 200));
                         // リスナー例外は外側がいつも ListenerExecutionFailedException("Listener method '…' threw exception")なので上の行では
                         // 原因が分からない(2026-10-24 本番 order.DLT · payment.DLT)。原因はクラス名だけ — メッセージには住所などが混ざりうる。
                         String cause = header(r, DLT_PREFIX + "exception-cause-fqcn");
                         if (cause != null) {
-                            System.out.println("        원인 " + oneLine(cause, 160));
+                            System.out.println("        原因 " + oneLine(cause, 160));
                         }
                         String chain = causeChain(header(r, DLT_PREFIX + "exception-stacktrace"));
                         if (chain != null) {
-                            System.out.println("        사슬 " + oneLine(chain, 400));
+                            System.out.println("        連鎖 " + oneLine(chain, 400));
                         }
                     }
                 }
@@ -196,8 +196,8 @@ public class DltReplay {
             long end = c.endOffsets(Collections.singletonList(tp)).get(tp);
             long begin = c.beginningOffsets(Collections.singletonList(tp)).get(tp);
             if (from < begin || from >= end || to < from) {
-                System.err.println("그 오프셋의 레코드가 없습니다: " + dlt + ":" + partition + " " + from + "-" + to
-                        + " (지금 있는 범위 " + begin + " ~ " + (end - 1) + ")");
+                System.err.println("そのオフセットのレコードがありません: " + dlt + ":" + partition + " " + from + "-" + to
+                        + " (今ある範囲 " + begin + " ~ " + (end - 1) + ")");
                 return 3;
             }
             long last = Math.min(to, end - 1);
@@ -214,7 +214,7 @@ public class DltReplay {
             }
         }
         if (picked.isEmpty()) {
-            System.err.println("그 오프셋의 레코드를 읽지 못했습니다(트랜잭션 표지만 있는 자리일 수 있다): " + dlt + ":" + partition + " " + from);
+            System.err.println("そのオフセットのレコードを読めませんでした(トランザクションマーカーだけの位置かもしれない): " + dlt + ":" + partition + " " + from);
             return 3;
         }
 
@@ -229,8 +229,8 @@ public class DltReplay {
             for (ConsumerRecord<byte[], byte[]> r : picked) {
                 String dest = toTopic != null ? toTopic : header(r, DLT_PREFIX + "original-topic");
                 if (dest == null) {
-                    System.err.println(r.partition() + ":" + r.offset() + " — 원래 토픽 헤더(" + DLT_PREFIX
-                            + "original-topic)가 없습니다. TO=<토픽> 으로 정하세요");
+                    System.err.println(r.partition() + ":" + r.offset() + " — 元のトピックヘッダー(" + DLT_PREFIX
+                            + "original-topic)がありません。TO=<トピック> で指定してください");
                     return 2;
                 }
                 Long origPartition = numberHeader(r, DLT_PREFIX + "original-partition");
@@ -248,21 +248,21 @@ public class DltReplay {
                     }
                 }
                 headers.add(REPLAYED_FROM, (dlt + ":" + r.partition() + ":" + r.offset()).getBytes(StandardCharsets.UTF_8));
-                String where = dest + (destPartition == null ? "(키 해시)" : ":" + destPartition);
-                String what = String.format("%d:%d → %s  키=%s  값=%d바이트  헤더 %d개(DLT 헤더 뺌)  실패한 그룹=%s",
+                String where = dest + (destPartition == null ? "(キーハッシュ)" : ":" + destPartition);
+                String what = String.format("%d:%d → %s  キー=%s  値=%dバイト  ヘッダー %d 個(DLT ヘッダーを除く)  失敗したグループ=%s",
                         r.partition(), r.offset(), where, printableKey(r.key()), r.value() == null ? 0 : r.value().length,
                         headers.toArray().length, header(r, DLT_PREFIX + "original-consumer-group"));
                 if (!apply) {
-                    System.out.println("  [보내지 않음] " + what);
+                    System.out.println("  [送信しない] " + what);
                     continue;
                 }
                 RecordMetadata m = producer.send(new ProducerRecord<>(dest, destPartition, r.key(), r.value(), headers)).get();
-                System.out.println("  보냄 " + what + "  → 오프셋 " + m.offset());
+                System.out.println("  送信済み " + what + "  → オフセット " + m.offset());
                 sent++;
             }
             producer.flush();
         }
-        System.out.println(apply ? "다시 넣음: " + sent + "건" : "보내지 않았습니다 — 보내려면 APPLY=1");
+        System.out.println(apply ? "再投入: " + sent + "件" : "送信していません — 送るには APPLY=1");
         return 0;
     }
 }

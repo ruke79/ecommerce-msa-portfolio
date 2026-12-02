@@ -54,32 +54,32 @@ k() { "$KUBECTL" -n "$NS" "$@"; }
 
 SERVICES=("$@")
 [ ${#SERVICES[@]} -gt 0 ] || SERVICES=(catalog-service gateway-server)
-for s in "${SERVICES[@]}"; do [[ "$s" =~ ^[a-z][a-z0-9-]*$ ]] || die "서비스 이름은 영소문자 · 숫자 · - 만: $s"; done
-for v in SECS DELAY POLL WAIT_MAX TOP; do [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v 는 숫자만: ${!v}"; done
-[[ "$EVENT" =~ ^[a-z]+$ ]] || die "EVENT 는 영소문자만: $EVENT"
-[[ "$PROM_ENV" =~ ^[a-z0-9-]+$ ]] || die "PROM_ENV 는 영소문자 · 숫자 · - 만"
+for s in "${SERVICES[@]}"; do [[ "$s" =~ ^[a-z][a-z0-9-]*$ ]] || die "サービス名は英小文字 · 数字 · - のみ: $s"; done
+for v in SECS DELAY POLL WAIT_MAX TOP; do [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v は数字のみ: ${!v}"; done
+[[ "$EVENT" =~ ^[a-z]+$ ]] || die "EVENT は英小文字のみ: $EVENT"
+[[ "$PROM_ENV" =~ ^[a-z0-9-]+$ ]] || die "PROM_ENV は英小文字 · 数字 · - のみ"
 
 case "$WHEN" in
     now) ;;
     rps:*:*)
         WHEN_SVC="${WHEN#rps:}"; WHEN_SVC="${WHEN_SVC%%:*}"; WHEN_RPS="${WHEN##*:}"
-        [[ "$WHEN_SVC" =~ ^[a-z][a-z0-9-]*$ && "$WHEN_RPS" =~ ^[0-9]+$ ]] || die "WHEN 은 rps:<서비스>:<요청/초> 또는 now: $WHEN"
-        [ -n "$PROM" ] || die "WHEN=$WHEN 은 PROM(http://<obs-vm>:9090)이 필요하다 — 아니면 WHEN=now" ;;
-    *) die "WHEN 은 rps:<서비스>:<요청/초> 또는 now: $WHEN" ;;
+        [[ "$WHEN_SVC" =~ ^[a-z][a-z0-9-]*$ && "$WHEN_RPS" =~ ^[0-9]+$ ]] || die "WHEN は rps:<サービス>:<要求/秒> または now: $WHEN"
+        [ -n "$PROM" ] || die "WHEN=$WHEN は PROM(http://<obs-vm>:9090)が必要だ — でなければ WHEN=now" ;;
+    *) die "WHEN は rps:<サービス>:<要求/秒> または now: $WHEN" ;;
 esac
 
 # ── 実習クラスタか ─────────────────────────────────────────────────────
-command -v "$KUBECTL" >/dev/null 2>&1 || die "kubectl 이 필요하다 — kubectl 이 있는 호스트에서 돌린다(loadgen 에는 없다)"
+command -v "$KUBECTL" >/dev/null 2>&1 || die "kubectl が必要だ — kubectl のあるホストで実行する(loadgen にはない)"
 url="$(k get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null)" \
-    || die "ecommerce-config 를 읽지 못했다 — kubectl 컨텍스트가 실습 클러스터인지"
+    || die "ecommerce-config を読めなかった — kubectl コンテキストが実習クラスタか"
 case "$url" in
-    *ysyproject.com*) die "운영 클러스터다(APP_PUBLIC_URL=$url) — 파드에 프로파일러를 넣지 않는다" ;;
-    "") die "APP_PUBLIC_URL 이 비어 있다 — 실습 클러스터(데모 오버레이)인지 확인할 수 없다" ;;
+    *ysyproject.com*) die "本番クラスタだ(APP_PUBLIC_URL=$url) — Pod にプロファイラを入れない" ;;
+    "") die "APP_PUBLIC_URL が空だ — 実習クラスタ(デモオーバーレイ)か確認できない" ;;
 esac
 
-[ -x "$AP/bin/asprof" ] && [ -f "$AP/lib/libasyncProfiler.so" ] || die "async-profiler 가 없다: $AP — 받기:
+[ -x "$AP/bin/asprof" ] && [ -f "$AP/lib/libasyncProfiler.so" ] || die "async-profiler がない: $AP — 取得:
     curl -fsSL https://github.com/async-profiler/async-profiler/releases/download/v3.0/async-profiler-3.0-linux-x64.tar.gz | tar -xz -C /tmp"
-mkdir -p "$OUT" || die "결과 폴더를 만들지 못했다: $OUT"
+mkdir -p "$OUT" || die "結果フォルダを作れなかった: $OUT"
 
 # ── Pod の選択・プロファイラの投入 ─────────────────────────────────────
 pick() {   # 最も古い Running Pod
@@ -94,19 +94,19 @@ java_pid() {
 
 declare -A POD JPID
 for s in "${SERVICES[@]}"; do
-    p="$(pick "$s")"; [ -n "$p" ] || die "$s: Running 파드가 없다(-l app=$s)"
+    p="$(pick "$s")"; [ -n "$p" ] || die "$s: Running の Pod がない(-l app=$s)"
     if ! k exec "$p" -- test -x /tmp/ap/bin/asprof 2>/dev/null; then
-        k cp "$AP" "$p:/tmp/ap" >/dev/null 2>&1 || die "$s: 프로파일러를 $p 에 복사하지 못했다"
+        k cp "$AP" "$p:/tmp/ap" >/dev/null 2>&1 || die "$s: プロファイラを $p にコピーできなかった"
         k exec "$p" -- chmod -R u+x /tmp/ap/bin /tmp/ap/lib >/dev/null 2>&1
     fi
-    j="$(java_pid "$p")"; [[ "$j" =~ ^[0-9]+$ ]] || die "$s: $p 에서 java PID 를 찾지 못했다"
+    j="$(java_pid "$p")"; [[ "$j" =~ ^[0-9]+$ ]] || die "$s: $p で java PID が見つからなかった"
     # 接続できるか 3 秒だけ — サンプル時に初めて失敗するとその瞬間を逃す
     k exec "$p" -- /tmp/ap/bin/asprof -e "$EVENT" -d 3 -o flat=3 "$j" >/dev/null 2>&1 \
-        || die "$s: $p 의 JVM 에 붙지 못했다(asprof -e $EVENT) — EVENT=cpu 는 perf_events 권한이 있어야 한다"
+        || die "$s: $p の JVM にアタッチできなかった(asprof -e $EVENT) — EVENT=cpu は perf_events 権限が必要だ"
     POD[$s]="$p"; JPID[$s]="$j"
-    echo "  $s: $p ($(node_of "$p"), java $j, 재시작 $(restarts "$p"))"
+    echo "  $s: $p ($(node_of "$p"), java $j, 再起動 $(restarts "$p"))"
 done
-echo "프로파일러 준비됨 — 결과: $OUT"
+echo "プロファイラ準備完了 — 結果: $OUT"
 
 # ── 条件を待つ ─────────────────────────────────────────────────────────
 rps() {   # rps <サービス> → 整数のリクエスト/秒(読めなければ失敗)
@@ -122,16 +122,16 @@ print(int(float(v[0]["value"][1])))'
 }
 START_NOTE="now"
 if [ "$WHEN" != now ]; then
-    echo "$(now) 기다린다: $WHEN_SVC > ${WHEN_RPS}/초 (최대 ${WAIT_MAX}초, ${POLL}초마다)"
+    echo "$(now) 待つ: $WHEN_SVC > ${WHEN_RPS}/秒 (最大 ${WAIT_MAX} 秒、${POLL} 秒ごと)"
     waited=0; r=0
     while :; do
         r="$(rps "$WHEN_SVC")" || r=0
         [ "$r" -gt "$WHEN_RPS" ] && break
-        [ "$waited" -ge "$WAIT_MAX" ] && die "조건에 닿지 않았다($WHEN_SVC 마지막 ${r}/초) — 측정이 도는지 · PROM 이 맞는지"
+        [ "$waited" -ge "$WAIT_MAX" ] && die "条件に届かなかった($WHEN_SVC 最後 ${r}/秒) — 測定が動いているか · PROM が正しいか"
         sleep "$POLL"; waited=$((waited + POLL))
     done
-    START_NOTE="$WHEN_SVC ${r}/초"
-    echo "$(now) $START_NOTE — ${DELAY}초 뒤 ${SECS}초 표본"
+    START_NOTE="$WHEN_SVC ${r}/秒"
+    echo "$(now) $START_NOTE — ${DELAY} 秒後に ${SECS} 秒の標本"
 fi
 sleep "$DELAY"
 
@@ -140,12 +140,12 @@ declare -A R0
 for s in "${SERVICES[@]}"; do
     p="${POD[$s]}"; R0[$s]="$(restarts "$p")"
     k exec "$p" -- sh -c "rm -f /tmp/prof-$s.collapsed; nohup /tmp/ap/bin/asprof -e $EVENT -d $SECS -o collapsed -f /tmp/prof-$s.collapsed ${JPID[$s]} >/tmp/prof-$s.log 2>&1 &" \
-        || echo "  ✗ $s: 표본을 시작하지 못했다"
+        || echo "  ✗ $s: 標本を開始できなかった"
 done
 STARTED="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 sleep $((SECS + 10))
 END_NOTE=""
-[ "$WHEN" != now ] && END_NOTE="$WHEN_SVC $(rps "$WHEN_SVC" || echo '?')/초"
+[ "$WHEN" != now ] && END_NOTE="$WHEN_SVC $(rps "$WHEN_SVC" || echo '?')/秒"
 
 # ── 取得・表 ───────────────────────────────────────────────────────────
 summarize() {   # summarize <collapsed> <TOP> → flat・inclusive・束
@@ -158,19 +158,19 @@ flat, incl, cat, tot = collections.Counter(), collections.Counter(), collections
 CATS = [
     ("GC", r"^(G1|Serial|Parallel|PS|Z[A-Z]|Shenandoah|GC|Gen|Young|Tenured|DefNew)\w*::|^\w*(Mark|Evacuat|Compact|Scavenge)\w*::"),
     ("JIT", r"^(CompileBroker|C2Compiler|C1Compiler|Compilation|Compile|Phase\w*|Matcher|Parse|ciEnv|LinearScan|GraphBuilder)\w*::"),
-    ("TLS · 암호", r"^(sun\.security\.ssl|javax\.crypto|com\.sun\.crypto|sun\.security\.(ec|rsa|provider)|io\.netty\.handler\.ssl|org\.bouncycastle)"),
+    ("TLS · 暗号", r"^(sun\.security\.ssl|javax\.crypto|com\.sun\.crypto|sun\.security\.(ec|rsa|provider)|io\.netty\.handler\.ssl|org\.bouncycastle)"),
     ("JSON", r"^(com\.fasterxml\.jackson)"),
-    ("로그", r"^(ch\.qos\.logback|org\.apache\.logging|org\.slf4j)"),
-    ("관측(지표 · 추적)", r"^(io\.micrometer|io\.opentelemetry|brave\.|zipkin2)"),
-    ("JDBC · 풀", r"^(org\.postgresql|com\.zaxxer\.hikari)"),
+    ("ログ", r"^(ch\.qos\.logback|org\.apache\.logging|org\.slf4j)"),
+    ("観測(指標 · 追跡)", r"^(io\.micrometer|io\.opentelemetry|brave\.|zipkin2)"),
+    ("JDBC · プール", r"^(org\.postgresql|com\.zaxxer\.hikari)"),
     ("JPA · Hibernate", r"^(org\.hibernate|jakarta\.persistence)"),
     ("Redis", r"^(io\.lettuce|org\.springframework\.data\.redis|redis\.clients)"),
     ("JWT", r"^(io\.jsonwebtoken|com\.nimbusds|org\.springframework\.security\.oauth2)"),
-    ("Spring Cloud Gateway · 회복력", r"^(org\.springframework\.cloud\.gateway|io\.github\.resilience4j|org\.springframework\.cloud\.client)"),
+    ("Spring Cloud Gateway · 回復力", r"^(org\.springframework\.cloud\.gateway|io\.github\.resilience4j|org\.springframework\.cloud\.client)"),
     ("Netty · Reactor", r"^(io\.netty|reactor\.)"),
     ("Tomcat", r"^(org\.apache\.(coyote|catalina|tomcat))"),
     ("Spring", r"^(org\.springframework)"),
-    ("앱", r"^(com\.project)"),
+    ("アプリ", r"^(com\.project)"),
     ("JDK", r"^(java\.|javax\.|jdk\.|sun\.)"),
 ]
 CATS = [(n, re.compile(p)) for n, p in CATS]
@@ -197,17 +197,17 @@ for line in open(path, encoding="utf-8", errors="replace"):
             cat[name] += n
             break
     else:
-        cat["JDK" if seen_jdk else "그 밖(네이티브 · 커널)"] += n
+        cat["JDK" if seen_jdk else "その他(ネイティブ · カーネル)"] += n
 if not tot:
-    print("표본 0"); sys.exit(1)
+    print("標本 0"); sys.exit(1)
 pct = lambda n: f"{n:8d} {100 * n / tot:6.2f}%"
-print(f"표본 {tot}\n\n== 묶음 — 잎에서 가장 가까운 아는 묶음")
+print(f"標本 {tot}\n\n== 分類 — 葉に最も近い既知の分類")
 for c, n in cat.most_common():
     print(f"{pct(n)}  {c}")
-print(f"\n== flat — 맨 위(잎) 프레임, 위 {top}")
+print(f"\n== flat — 最上位(葉)フレーム、上位 {top}")
 for f, n in flat.most_common(top):
     print(f"{pct(n)}  {f}")
-print(f"\n== inclusive — 그 메서드가 스택에 있던 표본, 위 {top}(스레드 · 루프의 뿌리는 거의 100%)")
+print(f"\n== inclusive — そのメソッドがスタックにあった標本、上位 {top}(スレッド · ループの根はほぼ 100%)")
 for f, n in incl.most_common(top):
     print(f"{pct(n)}  {f}")
 PY
@@ -225,18 +225,18 @@ for s in "${SERVICES[@]}"; do
     # kubectl cp は元がなくても 0 を返す — 古い結果が残らないよう先に消し、Pod の中のファイルから見る
     rm -f "$OUT/$s.collapsed" "$OUT/$s.txt"
     if ! k exec "$p" -- test -s "/tmp/prof-$s.collapsed" 2>/dev/null; then
-        echo "  ✗ $s: 파드 안에 결과가 없다(재시작 ${R0[$s]} → $r1 — 다시 떴으면 /tmp 가 비었다). 프로파일러 로그:"
+        echo "  ✗ $s: Pod の中に結果がない(再起動 ${R0[$s]} → $r1 — 再起動したなら /tmp が空になった)。プロファイラのログ:"
         k exec "$p" -- cat "/tmp/prof-$s.log" 2>/dev/null | tail -5 | sed 's/^/      /'
         fail=1; continue
     fi
     if k cp "$p:/tmp/prof-$s.collapsed" "$OUT/$s.collapsed" >/dev/null 2>&1 && [ -s "$OUT/$s.collapsed" ] \
         && summarize "$OUT/$s.collapsed" "$TOP" > "$OUT/$s.txt"; then
         echo "  ✓ $s: $(head -1 "$OUT/$s.txt") → $OUT/$s.txt"
-        sed -n '/^== 묶음/,/^$/p' "$OUT/$s.txt" | sed 's/^/      /'
+        sed -n '/^== 分類/,/^$/p' "$OUT/$s.txt" | sed 's/^/      /'
     else
-        echo "  ✗ $s: 결과를 가져오거나 읽지 못했다"; fail=1
+        echo "  ✗ $s: 結果を取得または読めなかった"; fail=1
     fi
 done
-echo "$(now) 끝 — $OUT (meta.txt · <서비스>.txt · <서비스>.collapsed)"
-[ -n "$END_NOTE" ] && echo "  부하: 시작 $START_NOTE · 끝 $END_NOTE"
+echo "$(now) 完了 — $OUT (meta.txt · <サービス>.txt · <サービス>.collapsed)"
+[ -n "$END_NOTE" ] && echo "  負荷: 開始 $START_NOTE · 終了 $END_NOTE"
 exit "$fail"

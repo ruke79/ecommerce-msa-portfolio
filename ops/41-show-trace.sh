@@ -28,7 +28,7 @@ case "${1:-}" in
     "")        ;;
     *)
         # ログの traceId(32 桁の 16 進数。旧 Brave のログは 16 桁)
-        if [[ "$1" =~ ^[0-9a-f]{16,32}$ ]]; then TRACE_ID="$1"; else echo "알 수 없는 인자: $1 (--help)"; exit 2; fi ;;
+        if [[ "$1" =~ ^[0-9a-f]{16,32}$ ]]; then TRACE_ID="$1"; else echo "不明な引数: $1 (--help)"; exit 2; fi ;;
 esac
 
 if [ -n "$TRACE_ID" ]; then
@@ -40,9 +40,9 @@ else
 fi
 
 if ! BODY=$(curl -fsS --max-time 10 "$URL" 2>/dev/null); then
-    echo "Jaeger 에서 가져오지 못했다: $URL"
-    echo "  Jaeger 가 떠 있는지(./ops/05-check-observability.sh) 본다. id 로 찾았는데 없다면: 빠르고 정상인 둘러보기 요청은"
-    echo "  꼬리 샘플링이 10% 만 남긴다(오류 · 느린 요청 · 주문/결제/배송은 모두 남는다), 보관은 7일이다(docs/63 §5)."
+    echo "Jaeger から取得できなかった: $URL"
+    echo "  Jaeger が動いているか(./ops/05-check-observability.sh)を見る。id で探してもない場合: 速く正常な閲覧リクエストは"
+    echo "  テイルサンプリングが 10% だけ残す(エラー · 遅いリクエスト · 注文/決済/配送はすべて残る)、保管は 7 日だ(docs/63 §5)。"
     exit 1
 fi
 
@@ -51,7 +51,7 @@ import json, os, sys
 
 traces = json.load(sys.stdin).get("data") or []
 if not traces:
-    print("추적이 아직 없다 — 그 서비스로 요청을 한 번 보내고 다시 본다(샘플링: TRACING_SAMPLING_PROBABILITY)")
+    print("トレースがまだない — そのサービスにリクエストを一度送ってから再度見る(サンプリング: TRACING_SAMPLING_PROBABILITY)")
     raise SystemExit
 
 pick = os.environ["PICK"]
@@ -91,7 +91,7 @@ def show(span, depth=0):
         show(child, depth + 1)
 
 services = sorted(set(names[s["processID"]] for s in trace["spans"]))
-print("trace %s  스팬 %d개  서비스 %s" % (trace["traceID"], len(trace["spans"]), ", ".join(services)))
+print("trace %s  スパン %d 個  サービス %s" % (trace["traceID"], len(trace["spans"]), ", ".join(services)))
 print("  %-16s %-52s %10s %11s" % ("service", "span", "at", "took"))
 for root in sorted(roots, key=lambda s: s["startTime"]):
     show(root)

@@ -166,7 +166,7 @@ def build_pools(esci: Path, tax: Taxonomy, log):
                                            "product_brand", "product_locale"]):
         seen += 1
         if seen % 200000 == 0:
-            log(f"  ESCI 상품 {seen:,} 읽음 · 명사 {len(pools)}개에 설명")
+            log(f"  ESCI 商品 {seen:,} 読了 · 名詞 {len(pools)} 個に説明")
         if r["product_locale"] != "us":
             continue
         desc = clean(r["product_description"])
@@ -196,7 +196,7 @@ def build_pools(esci: Path, tax: Taxonomy, log):
             hit = None
         if hit and len(pools[hit]) < POOL_PER_NOUN:
             pools[hit].append((desc, bullets[:5], (r["product_brand"] or "").strip()))
-    log(f"  ESCI 상품 {seen:,} · 설명이 붙은 명사 {len(pools)} / {len(tax.nouns)}")
+    log(f"  ESCI 商品 {seen:,} · 説明が付いた名詞 {len(pools)} / {len(tax.nouns)}")
     return pools
 
 
@@ -308,8 +308,8 @@ def cmd_describe(a):
                 src[how] += 1
                 per_cat[cid] += 1
                 out.write(f"{pid}\t{copy_escape(text)}\n")
-    log(f"  설명 {sum(per_cat.values()):,}개 — ESCI {src['esci']:,} · 생성 {src['generated']:,} · 이름을 못 읽음 {src['unparsed']:,}")
-    log("  카테고리마다: " + " ".join(f"{c}:{n}" for c, n in sorted(per_cat.items(), key=lambda x: int(x[0]))))
+    log(f"  説明 {sum(per_cat.values()):,} 個 — ESCI {src['esci']:,} · 生成 {src['generated']:,} · 名前を読めず {src['unparsed']:,}")
+    log("  カテゴリごと: " + " ".join(f"{c}:{n}" for c, n in sorted(per_cat.items(), key=lambda x: int(x[0]))))
 
 
 # ── seed ─────────────────────────────────────────────────────────────────────
@@ -382,7 +382,7 @@ def cmd_seed(a):
             reasons["no-product-name-contains-it"] += 1
         else:
             kept[(loc, q)] = 20 * max(1, judged[(loc, q)])
-    log(f"  ESCI 검색어 {len(total):,} → 남김 {len(kept):,} · 버림 {dict(reasons)}")
+    log(f"  ESCI 検索語 {len(total):,} → 残す {len(kept):,} · 捨てる {dict(reasons)}")
     # カタログの単語 — 重みは標本商品数(あれば)、なければ 1
     out = {}
     for (dept, noun) in tax.noun_sub:      # 小分類 · 大分類名は商品名にない — 入れない(0 件の提案)
@@ -397,7 +397,7 @@ def cmd_seed(a):
     with open(a.out, "w", encoding="utf-8") as f:
         for t, loc, w, s in rows:
             f.write(f"{copy_escape(t)}\t{loc}\t{w}\t{s}\n")
-    log(f"  사전 {len(rows):,}줄(catalog {sum(r[3] == 'catalog' for r in rows):,} · esci {sum(r[3] == 'esci' for r in rows):,}) → {a.out}")
+    log(f"  辞書 {len(rows):,}行(catalog {sum(r[3] == 'catalog' for r in rows):,} · esci {sum(r[3] == 'esci' for r in rows):,}) → {a.out}")
 
 
 def cmd_normalize(_a):
@@ -423,9 +423,9 @@ def main():
     s.add_argument("--esci", required=True)
     s.add_argument("--sample")
     s.add_argument("--categories")
-    s.add_argument("--brands", type=int, default=2000, help="표본에서 많은 브랜드 몇 개를 사전에")
+    s.add_argument("--brands", type=int, default=2000, help="標本で多いブランドをいくつ辞書に入れるか")
     s.add_argument("--out", required=True)
-    sub.add_parser("normalize", help="표준 입력의 줄마다 정규화(unicode_escape 로 주고받는다)")
+    sub.add_parser("normalize", help="標準入力の行ごとに正規化(unicode_escape でやり取りする)")
     a = p.parse_args()
     {"describe": cmd_describe, "seed": cmd_seed, "normalize": cmd_normalize}[a.cmd](a)
 

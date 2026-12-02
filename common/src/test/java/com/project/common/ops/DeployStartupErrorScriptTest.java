@@ -129,14 +129,14 @@ class DeployStartupErrorScriptTest {
         Run r = run(tmp.resolve("failed"));
         assertThat(r.code()).as(r.out()).isZero();
         assertThat(r.out()).as(r.out())
-                .contains("파드 saga-crash")
+                .contains("Pod saga-crash")
                 .doesNotContain("saga-pending")
-                .contains("노드 worker-node-2")
+                .contains("ノード worker-node-2")
                 .contains("OOMKilled (exit 137)")
-                .contains("메모리 한도 초과")
+                .contains("メモリ上限超過")
                 .contains("ERROR boom in streams")
                 .contains("Caused by: java.lang.IllegalStateException: x")
-                .doesNotContain("jar 를 열지 못했습니다")
+                .doesNotContain("jar を開けませんでした")
                 .doesNotContain("unexpected:");
     }
 
@@ -148,7 +148,7 @@ class DeployStartupErrorScriptTest {
         assertThat(r.code()).as(r.out()).isZero();
         assertThat(r.out()).as(r.out())
                 .contains("Error: Invalid or corrupt jarfile /app/app.jar")
-                .contains("노드 agent2 의 사본")
+                .contains("ノード agent2 のコピー")
                 .contains("sudo k3s crictl rmi registry.local:5000/ecommerce-msa/saga-projection:2ec90f02a254")
                 .contains("--name saga-projection")
                 .contains("ecommerce-msa/saga-projection:2ec90f02a254 /app/app.jar")
@@ -178,6 +178,6 @@ class DeployStartupErrorScriptTest {
         assertThat(Files.readString(dir.resolve("current.log"))).contains("INFO current attempt");
         assertThat(Files.readString(dir.resolve("describe.txt"))).contains("Name: saga-crash");
         assertThat(Files.readString(dir.resolve("events.txt"))).contains("BackOff");
-        assertThat(r.out()).contains("남김:  " + dir);
+        assertThat(r.out()).contains("保存:  " + dir);
     }
 }

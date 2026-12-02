@@ -49,24 +49,24 @@ export const options = {
 
 export function setup() {
   if (!(REVIEW_RATE > 0)) {
-    fail(`REVIEW_RATE 는 양수 — ${__ENV.REVIEW_RATE}`);
+    fail(`REVIEW_RATE は正の数 — ${__ENV.REVIEW_RATE}`);
   }
   if (USERS < REVIEW_VUS) {
-    fail(`USERS(${USERS}) 가 리뷰 VU(${REVIEW_VUS}) 보다 적다 — 계정 하나는 VU 하나`);
+    fail(`USERS(${USERS}) がレビュー VU(${REVIEW_VUS}) より少ない — アカウント 1 つは VU 1 つ`);
   }
   const password = __ENV.DEMO_PASSWORD;
   if (!password) {
-    fail('DEMO_PASSWORD 가 없다 — ops/53 이 PASSWORD_FILE 에서 넘긴다');
+    fail('DEMO_PASSWORD がない — ops/53 が PASSWORD_FILE から渡す');
   }
   const data = browseSetup();
   const sessions = loginSessions(password, REVIEW_VUS, ID_OFFSET);
   // 開始前の確認 — レビューを書けるか(受け取った商品だけの確認が有効なら 403)
   const probe = writeReview(sessions[0], reviewTarget(data));
   if (probe.status === 403) {
-    fail('리뷰가 403 이다(받은 상품만) — 호스트에서 ./ops/53-load-k6.sh reviews open 후 다시(끝나면 reviews default)');
+    fail('レビューが 403 だ(受け取った商品のみ) — ホストで ./ops/53-load-k6.sh reviews open の後に再度(終わったら reviews default)');
   }
   if (probe.status !== 200) {
-    fail(`리뷰 쓰기 확인이 ${probe.status} — ${String(probe.body).slice(0, 200)}`);
+    fail(`レビュー書き込みの確認が ${probe.status} — ${String(probe.body).slice(0, 200)}`);
   }
   return Object.assign({}, data, { sessions });
 }
@@ -109,7 +109,7 @@ function mySession(data) {
   if (Date.now() - session.at > 13 * 60 * 1000 && !refresh(session)) {
     const again = login(demoEmail(ID_OFFSET + account), __ENV.DEMO_PASSWORD);
     if (again.error) {
-      fail(`다시 로그인 실패 ${demoEmail(ID_OFFSET + account)}: ${again.error}`);
+      fail(`再ログイン失敗 ${demoEmail(ID_OFFSET + account)}: ${again.error}`);
     }
     session = again;
   }

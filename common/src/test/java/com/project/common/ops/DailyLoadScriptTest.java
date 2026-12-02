@@ -177,7 +177,7 @@ class DailyLoadScriptTest {
         assertThat(Files.readString(tmp.resolve("curl.log"))).as("점검 ② · ③ 은 운영 노드의 Alertmanager · Prometheus 에")
                 .contains("http://localhost:9093/api/v2/alerts?active=true&silenced=false&inhibited=false")
                 .contains("spring_cloud_gateway_requests_seconds_count[10m]");
-        assertThat(run(prod("RATE", "40")).out()).as("운영의 도착률은 고정").contains("20 고정");
+        assertThat(run(prod("RATE", "40")).out()).as("운영의 도착률은 고정").contains("20 固定");
     }
 
     @Test
@@ -188,7 +188,7 @@ class DailyLoadScriptTest {
         assertThat(r.code()).as(r.out()).isZero();
         assertThat(Files.readString(tmp.resolve("ops53.env"))).doesNotContain("PROD_READONLY").doesNotContain("PROM=").doesNotContain("ALERTMANAGER=");
         assertThat(tmp.resolve("curl.log")).doesNotExist();
-        assertThat(r.out()).contains("지표는 쓰지 않는다");
+        assertThat(r.out()).contains("指標は書かない");
         assertThat(Files.readString(daily.resolve("2026-11-30.json"))).contains("\"prod\": false");
     }
 
@@ -196,12 +196,12 @@ class DailyLoadScriptTest {
     @CsvSource(delimiter = ';', value = {
         "⑤ 창 02:00 ~ 06:00;UTC_HHMM=0330;window:",
         "① ops/28 이 돈다;FAKE_DEPLOYING=1;deploy: ops/28",
-        "① 배포 태그 30분 안;FAKE_TAGS=prod/20261130-1945-abc;deploy: 배포 태그가 15분 전",
-        "① HPA 실험 중;FAKE_HPA=1;deploy: HPA 실험 중",
-        "① 롤아웃 중;FAKE_DEPLOYS=catalog-service|4|3|2|1|2\\n;deploy: 준비 안 된",
-        "② 울리는 경보;FAKE_ALERTS=[{\"labels\":{\"alertname\":\"ServiceDown\",\"severity\":\"critical\"}}];alerts: 울리는 경보 — ServiceDown",
+        "① 배포 태그 30분 안;FAKE_TAGS=prod/20261130-1945-abc;deploy: デプロイタグが 15 分前",
+        "① HPA 실험 중;FAKE_HPA=1;deploy: HPA 実験中",
+        "① 롤아웃 중;FAKE_DEPLOYS=catalog-service|4|3|2|1|2\\n;deploy: 準備ができていない",
+        "② 울리는 경보;FAKE_ALERTS=[{\"labels\":{\"alertname\":\"ServiceDown\",\"severity\":\"critical\"}}];alerts: 鳴っている警報 — ServiceDown",
         "② Alertmanager 에 못 닿음;FAKE_AM_FAIL=1;alerts: Alertmanager",
-        "③ 손님이 많다;FAKE_GW_RPS=7.5;customers: 최근 10분 게이트웨이 요청 초당 7.5",
+        "③ 손님이 많다;FAKE_GW_RPS=7.5;customers: 直近 10 分のゲートウェイ要求 毎秒 7.5",
         "③ Prometheus 에 못 닿음;FAKE_PROM_FAIL=1;customers: Prometheus",
     })
     @DisplayName("🔴 시작 전 점검 — 하나라도 걸리면 ops/53 을 부르지 않고 '건너뜀' + 까닭 · 성공 시각과 숫자는 앞 값 그대로(실패가 아니다)")
@@ -214,7 +214,7 @@ class DailyLoadScriptTest {
         String[] kv = setting.split("=", 2);
         Run r = run(prod(kv[0], kv[1].replace("\\n", "\n")));
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("건너뜀 — " + reason);
+        assertThat(r.out()).contains("スキップ — " + reason);
         assertThat(tmp.resolve("ops53.calls")).as("점검에 걸리면 부하를 걸지 않는다").doesNotExist();
         assertThat(runs().get(1)).contains("\"result\": \"skipped\"", reason);
         assertThat(prom()).contains("daily_load_last_run_timestamp_seconds{result=\"ok\"} 1795982400",
@@ -229,7 +229,7 @@ class DailyLoadScriptTest {
         Run r = run(prod("FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"Watchdog\"}},{\"labels\":{\"alertname\":\"DiskInfo\",\"severity\":\"info\"}}]",
                 "FAKE_DEPLOYS", "frontend|5|5|2|2|2\\nmongodb|1|1|0||\\n"));
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("점검 다섯 통과");
+        assertThat(r.out()).contains("点検五つ合格");
         assertThat(tmp.resolve("ops53.calls")).exists();
     }
 
@@ -239,12 +239,12 @@ class DailyLoadScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run half = run(prod("FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"SloErrorBudgetHalfSpent\",\"severity\":\"warning\"}}]"));
         assertThat(half.code()).as(half.out()).isZero();
-        assertThat(half.out()).contains("점검 다섯 통과");
+        assertThat(half.out()).contains("点検五つ合格");
         assertThat(tmp.resolve("ops53.calls")).exists();
         Files.delete(tmp.resolve("ops53.calls"));
         Run spent = run(prod("NOW_EPOCH", "1795982400",
                 "FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"SloErrorBudgetExhausted\",\"severity\":\"critical\"}}]"));
-        assertThat(spent.out()).contains("울리는 경보 — SloErrorBudgetExhausted");
+        assertThat(spent.out()).contains("鳴っている警報 — SloErrorBudgetExhausted");
         assertThat(tmp.resolve("ops53.calls")).doesNotExist();
     }
 
@@ -255,13 +255,13 @@ class DailyLoadScriptTest {
         Run own = run(prod("FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"DailyLoadAborted\",\"severity\":\"warning\"}},"
                 + "{\"labels\":{\"alertname\":\"DailyLoadRegression\",\"severity\":\"warning\"}}]"));
         assertThat(own.code()).as(own.out()).isZero();
-        assertThat(own.out()).contains("점검 다섯 통과");
+        assertThat(own.out()).contains("点検五つ合格");
         assertThat(tmp.resolve("ops53.calls")).exists();
         Files.delete(tmp.resolve("ops53.calls"));
         Run other = run(prod("NOW_EPOCH", "1795982400",
                 "FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"DailyLoadAborted\",\"severity\":\"warning\"}},"
                 + "{\"labels\":{\"alertname\":\"HighP99Latency\",\"severity\":\"warning\"}}]"));
-        assertThat(other.out()).contains("울리는 경보 — HighP99Latency").doesNotContain("DailyLoadAborted");
+        assertThat(other.out()).contains("鳴っている警報 — HighP99Latency").doesNotContain("DailyLoadAborted");
         assertThat(tmp.resolve("ops53.calls")).doesNotExist();
     }
 
@@ -272,13 +272,13 @@ class DailyLoadScriptTest {
         assertThat(run(prod("NOW_EPOCH", "1795896000")).code()).isZero();
         Run a1 = run(prod("NOW_EPOCH", "1795982400", "FAKE_RC", "99", "FAKE_SUMMARY", summary(0.02, 2500)));
         assertThat(a1.code()).as("멈춤은 서비스 실패 — 타이머 상태에 보이게").isEqualTo(1);
-        assertThat(a1.out()).contains("aborted", "오류율 2.00% ≥ 1%", "p99 2500ms ≥ 2000ms");
+        assertThat(a1.out()).contains("aborted", "エラー率 2.00% ≥ 1%", "p99 2500ms ≥ 2000ms");
         assertThat(prom()).contains("daily_load_last_outcome{result=\"aborted\"} 1", "daily_load_p99_seconds{route=\"all\"} 0.133500",
                 "daily_load_last_run_timestamp_seconds{result=\"ok\"} 1795896000");
         run(prod("NOW_EPOCH", "1796068800", "FAKE_RC", "99", "FAKE_SUMMARY", summary(0.0, 2100)));
         Files.delete(tmp.resolve("ops53.calls"));
         Run held = run(prod("NOW_EPOCH", "1796155200"));
-        assertThat(held.out()).contains("건너뜀 — aborts: 직전 2번이 멈춤");
+        assertThat(held.out()).contains("スキップ — aborts: 直前 2 回が中断");
         assertThat(tmp.resolve("ops53.calls")).doesNotExist();
         assertThat(run(prod(), "ack").code()).isZero();
         Run again = run(prod("NOW_EPOCH", "1796241600"));
@@ -293,9 +293,9 @@ class DailyLoadScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run r = run(prod("FAKE_RC", "1", "FAKE_NO_DIR", "1"));
         assertThat(r.code()).isEqualTo(1);
-        assertThat(runs().get(0)).contains("\"result\": \"failed\"", "ops/53 이 1 로 끝났다");
+        assertThat(runs().get(0)).contains("\"result\": \"failed\"", "ops/53 が 1 で終わった");
         Run noSummary = run(prod("FAKE_NO_DIR", "1", "NOW_EPOCH", "1796155200"));
-        assertThat(runs().get(1)).as(noSummary.out()).contains("\"result\": \"failed\"", "요약(summary.json)이 없다");
+        assertThat(runs().get(1)).as(noSummary.out()).contains("\"result\": \"failed\"", "要約(summary.json)がない");
         assertThat(prom()).contains("daily_load_last_outcome{result=\"failed\"} 1").doesNotContain("result=\"ok\"");
     }
 
@@ -327,6 +327,6 @@ class DailyLoadScriptTest {
 
         Run noDir = run(prod("SYSTEMD_USER_DIR", units.toString(), "KUBECONFIG", kc.toString(), "TEXTFILE_DIR", tmp.resolve("x").toString()), "timer");
         assertThat(noDir.code()).isNotZero();
-        assertThat(noDir.out()).contains("textfile 디렉터리");
+        assertThat(noDir.out()).contains("textfile ディレクトリ");
     }
 }

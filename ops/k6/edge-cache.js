@@ -44,7 +44,7 @@ const TTL = __ENV.TTL || '30';                 // サーバーの s-maxage(EdgeC
 
 const problems = planProblems(RATES, HOLD_SEC, __ENV.EDGE_MAX_RATE || DEFAULT_MAX_RATE, new Date());
 if (problems.length) {
-  throw new Error(`edge-cache 계획 거절:\n  - ${problems.join('\n  - ')}`);
+  throw new Error(`edge-cache 計画の拒否:\n  - ${problems.join('\n  - ')}`);
 }
 const MIX = parseMix(MIX_TEXT);
 
@@ -111,7 +111,7 @@ function getJson(path, name) {
 
 export function setup() {
   if (START_AT && (START_AT * 1000 - Date.now() > 300 * 1000)) {
-    fail(`EDGE_START_AT 이 300초보다 뒤다(${START_AT}) — ops/66 이 지금 + 90초로 준다`);
+    fail(`EDGE_START_AT が 300秒より後だ(${START_AT}) — ops/66 が今 + 90秒で渡す`);
   }
   const colos = {};
   const seenColo = (res) => {
@@ -122,16 +122,16 @@ export function setup() {
   seenColo(home.res);
   const type = String(home.res.headers['Content-Type'] || '');
   if (home.res.status !== 200 || !type.includes('application/json')) {
-    fail(`홈이 ${home.res.status} ${type || '(형식 없음)'} — 403 이면 Cloudflare 봇 차단, 429 면 유입 제한(잠시 뒤 다시)`);
+    fail(`ホームが ${home.res.status} ${type || '(形式なし)'} — 403 なら Cloudflare のボット遮断、429 なら流入制限(しばらくして再度)`);
   }
   if (!home.res.headers['Cf-Cache-Status'] && !home.res.headers['cf-cache-status']) {
-    console.warn(`cf-cache-status 머리가 없다 — ${GATEWAY} 가 Cloudflare 를 지나지 않는 주소인가(모든 요청이 none 으로 센다)`);
+    console.warn(`cf-cache-status ヘッダーがない — ${GATEWAY} は Cloudflare を通らないアドレスか(すべてのリクエストを none と数える)`);
   }
   const cats = getJson('/catalog-service/api/category/categories', 'setup');
   seenColo(cats.res);
   const categories = Array.isArray(cats.body) ? cats.body.map((c) => String(c.id)).filter(Boolean) : [];
   if (!categories.length) {
-    fail(`카테고리 목록이 비었다(${cats.res.status})`);
+    fail(`カテゴリ一覧が空だ(${cats.res.status})`);
   }
   // 人気商品 — ホームの区画 · カテゴリーごとの最初のページの商品を出た順に(前ほど人気と見る — Zipf の 0 番)
   const hot = [];
@@ -159,11 +159,11 @@ export function setup() {
     for (const id of [PRODUCT_ID_OFFSET + 1, PRODUCT_ID_OFFSET + PRODUCTS]) {
       const r = http.get(`${GATEWAY}/catalog-service/api/product/${id}`, { headers: HEADERS, tags: { name: 'setup' } });
       if (r.status !== 200) {
-        fail(`상품 id ${id} 가 없다(${r.status}) — PRODUCTS · PRODUCT_ID_OFFSET 을 운영 상품 범위에 맞춘다`);
+        fail(`商品 id ${id} がない(${r.status}) — PRODUCTS · PRODUCT_ID_OFFSET を本番の商品範囲に合わせる`);
       }
     }
   } else if (mix.product_tail > 0) {
-    console.warn('PRODUCTS 가 없어 긴 꼬리(product_tail)를 뺀다 — 모델에서는 --products 로 따로 본다');
+    console.warn('PRODUCTS がないのでロングテール(product_tail)を外す — モデルでは --products で別に見る');
     mix.product_tail = 0;
   }
   if (!hot.length) {
@@ -172,7 +172,7 @@ export function setup() {
   const problems = fleetProblems(RATES, mix, __ENV,
     { categories: categories.length, hot: hot.length, deepPages: DEEP_PAGES }, Number(TTL));
   if (problems.length) {
-    fail(`여러 대 계획 거절:\n  - ${problems.join('\n  - ')}`);
+    fail(`複数台計画の拒否:\n  - ${problems.join('\n  - ')}`);
   }
   if (START_AT) {
     const wait = START_AT * 1000 - Date.now();
@@ -180,8 +180,8 @@ export function setup() {
       sleep(wait / 1000);
     }
   }
-  console.log(`edge-cache: ${GATEWAY} · 도착률 ${RATES.join(' → ')} × ${HOLD}(앞 ${WARM_SEC}초 제외) · 카테고리 ${categories.length}`
-    + ` · 인기 상품 ${hot.length}(Zipf ${ZIPF}) · 긴 꼬리 ${PRODUCTS} · 비중 ${JSON.stringify(mix)}`);
+  console.log(`edge-cache: ${GATEWAY} · 到着率 ${RATES.join(' → ')} × ${HOLD}(先頭 ${WARM_SEC}秒除外) · カテゴリ ${categories.length}`
+    + ` · 人気商品 ${hot.length}(Zipf ${ZIPF}) · ロングテール ${PRODUCTS} · 比重 ${JSON.stringify(mix)}`);
   return { categories, hot, cdf: zipfCdf(Math.max(1, hot.length), ZIPF), mix, colos };
 }
 
@@ -270,7 +270,7 @@ export function handleSummary(data) {
     colos: setupData.colos || {},
     counts,
   };
-  const lines = ['도착률  종류          요청   앞단에서   적중률'];
+  const lines = ['到着率  種類          リクエスト 前段で     ヒット率'];
   for (const rate of Object.keys(counts).sort((a, b) => a - b)) {
     for (const cls of Object.keys(counts[rate]).sort()) {
       const c = counts[rate][cls];
@@ -282,7 +282,7 @@ export function handleSummary(data) {
   }
   return {
     [SUMMARY_FILE]: JSON.stringify(out, null, 2),
-    stdout: `${lines.join('\n')}\n\n다음: python3 ops/tools/edge-cache-model.py --measured ${SUMMARY_FILE}`
-      + `${out.fleetInstances > 1 ? ' (여러 대는 ops/tools/edge-fleet-merge.py 로 먼저 합친다)' : ''}\n`,
+    stdout: `${lines.join('\n')}\n\n次: python3 ops/tools/edge-cache-model.py --measured ${SUMMARY_FILE}`
+      + `${out.fleetInstances > 1 ? ' (複数台は ops/tools/edge-fleet-merge.py で先にまとめる)' : ''}\n`,
   };
 }

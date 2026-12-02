@@ -62,21 +62,21 @@ psql_in() {
         # shellcheck disable=SC2086
         $PSQL -v ON_ERROR_STOP=1 -v "window=$WINDOW" "$@"
     else
-        command -v kubectl >/dev/null || die "kubectl 이 필요합니다(또는 PSQL 을 지정)"
+        command -v kubectl >/dev/null || die "kubectl が必要です(または PSQL を指定)"
         kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -- \
             psql -U "$PG_USER" -d "$PG_DB" -v ON_ERROR_STOP=1 -v "window=$WINDOW" "$@"
     fi
 }
 
 status() {
-    echo "════ 부모 없는 사이즈 ($PG_DB) ════"
+    echo "════ 親のないサイズ ($PG_DB) ════"
     psql_in <<'SQL'
-SELECT (SELECT count(*) FROM product.product_size WHERE skuproduct_id IS NULL) AS "고아 사이즈",
+SELECT (SELECT count(*) FROM product.product_size WHERE skuproduct_id IS NULL) AS "孤児サイズ",
        (SELECT count(*) FROM product.product_sku k
          WHERE NOT EXISTS (SELECT 1 FROM product.product_size s WHERE s.skuproduct_id = k.skuproduct_id))
-                                                                             AS "사이즈 없는 스타일";
+                                                                             AS "サイズのないスタイル";
 SQL
-    echo "  고아 사이즈가 0 이면 할 일이 없습니다. 아니면:  $0 preview"
+    echo "  孤児サイズが 0 ならやることはありません。そうでなければ:  $0 preview"
 }
 
 # 確信度
@@ -84,7 +84,7 @@ SQL
 #   CHECK     — 窓内に候補が二つ以上(近い方を選んだ) — 管理画面の登録内容と照合すること
 #   NONE      — 窓内に候補がない — 自動では対にできない(再登録を推奨)
 preview() {
-    echo "════ 짝 추정 (창: $WINDOW) — 아무것도 고치지 않습니다 ════"
+    echo "════ 組の推定 (窓: $WINDOW) — 何も直しません ════"
     psql_in <<'SQL'
 WITH orphan AS (
     SELECT s.size_id, s.size, s.quantity, s.price, s.createdat
@@ -104,37 +104,37 @@ WITH orphan AS (
        AND o.createdat - e.createdat <= CAST(:'window' AS interval)
 )
 SELECT o.size_id,
-       coalesce(nullif(o.size, ''), '(없음)')              AS size,
+       coalesce(nullif(o.size, ''), '(なし)')              AS size,
        o.quantity,
        o.price,
-       c.skuproduct_id                                      AS "후보 스타일",
-       c.sku                                                AS "스타일 코드",
-       p.name                                               AS "상품",
-       date_trunc('second', c.gap)                          AS "간격",
+       c.skuproduct_id                                      AS "候補スタイル",
+       c.sku                                                AS "スタイルコード",
+       p.name                                               AS "商品",
+       date_trunc('second', c.gap)                          AS "間隔",
        CASE WHEN c.skuproduct_id IS NULL THEN 'NONE'
             WHEN c.n = 1 AND c.gap <= interval '1 minute' THEN 'HIGH'
-            ELSE 'CHECK' END                                AS "확신도",
-       coalesce(c.size_id || ':' || c.skuproduct_id, '-')   AS "apply 인자"
+            ELSE 'CHECK' END                                AS "確信度",
+       coalesce(c.size_id || ':' || c.skuproduct_id, '-')   AS "apply 引数"
   FROM orphan o
   LEFT JOIN candidates c ON c.size_id = o.size_id AND c.rn = 1
   LEFT JOIN product.product p ON p.product_id = c.product_id
  ORDER BY o.size_id;
 SQL
     cat <<'EOF'
-  · HIGH 는 대개 맞습니다. CHECK 는 관리자 화면에서 그 상품을 열어 사이즈 · 가격이 등록 때 넣은 것과 맞는지 보고 고르세요.
-  · NONE 은 짝을 지을 근거가 없습니다 — 그 상품을 다시 등록하고, 남은 고아 행은 그대로 두어도 화면에 나오지 않습니다.
-  · 확인한 짝만:  ./ops/42-repair-orphan-sizes.sh apply <size_id>:<skuproduct_id> ...
+  · HIGH はたいてい正しいです。CHECK は管理者画面でその商品を開き、サイズ · 価格が登録時に入れたものと合っているか見て選んでください。
+  · NONE は組にする根拠がありません — その商品を登録し直してください。残った孤児行はそのままにしても画面には出ません。
+  · 確認した組だけ:  ./ops/42-repair-orphan-sizes.sh apply <size_id>:<skuproduct_id> ...
 EOF
 }
 
 apply() {
-    [ "$#" -gt 0 ] || die "짝을 지정하세요:  $0 apply <size_id>:<skuproduct_id> ..."
+    [ "$#" -gt 0 ] || die "組を指定してください:  $0 apply <size_id>:<skuproduct_id> ..."
     local values=""
     for pair in "$@"; do
-        [[ "$pair" =~ ^([0-9]+):([0-9]+)$ ]] || die "형식이 틀렸습니다: '$pair' (예: 901:77)"
+        [[ "$pair" =~ ^([0-9]+):([0-9]+)$ ]] || die "形式が違います: '$pair' (例: 901:77)"
         values+="${values:+,}(${BASH_REMATCH[1]},${BASH_REMATCH[2]})"
     done
-    echo "════ 다시 연결 — $# 줄 (한 트랜잭션) ════"
+    echo "════ 再接続 — $# 行 (一つのトランザクション) ════"
     # 数字だけが通った値なので VALUES にそのまま入れる(正規表現がインジェクションを防ぐ)。
     # 1 行でも条件に合わなければ全部戻す — 半分直した状態を残さない。
     psql_in <<SQL
@@ -150,14 +150,14 @@ BEGIN
       LEFT JOIN product.product_size s ON s.size_id = r.size_id
      WHERE s.size_id IS NULL OR s.skuproduct_id IS NOT NULL;
     IF bad IS NOT NULL THEN
-        RAISE EXCEPTION '고아가 아니거나 없는 사이즈: % — 아무것도 바꾸지 않았습니다', bad;
+        RAISE EXCEPTION '孤児でないか存在しないサイズ: % — 何も変えていません', bad;
     END IF;
     SELECT string_agg(r.skuproduct_id::text, ', ') INTO bad
       FROM repair_pairs r
       LEFT JOIN product.product_sku k ON k.skuproduct_id = r.skuproduct_id
      WHERE k.skuproduct_id IS NULL;
     IF bad IS NOT NULL THEN
-        RAISE EXCEPTION '없는 스타일: % — 아무것도 바꾸지 않았습니다', bad;
+        RAISE EXCEPTION '存在しないスタイル: % — 何も変えていません', bad;
     END IF;
 END \$\$;
 
@@ -174,7 +174,7 @@ BEGIN
     END IF;
 END \$\$;
 
-SELECT s.size_id, s.size, s.skuproduct_id, k.sku AS "스타일 코드", s.sku_code AS "SKU"
+SELECT s.size_id, s.size, s.skuproduct_id, k.sku AS "スタイルコード", s.sku_code AS "SKU"
   FROM product.product_size s
   JOIN repair_pairs r ON r.size_id = s.size_id
   JOIN product.product_sku k ON k.skuproduct_id = s.skuproduct_id
@@ -182,10 +182,10 @@ SELECT s.size_id, s.size, s.skuproduct_id, k.sku AS "스타일 코드", s.sku_co
 COMMIT;
 SQL
     local rc=$?
-    [ "$rc" -eq 0 ] || die "되돌렸습니다(위 오류 참고)"
+    [ "$rc" -eq 0 ] || die "ロールバックしました(上のエラーを参照)"
     cat <<'EOF'
-  ✅ 연결했습니다. 이제 관리자 화면 › 상품 › 그 상품 › "저장" 을 한 번 눌러 상품 캐시 · 검색 색인을 새로 하세요.
-     (안 하면 상세 화면이 캐시된 "사이즈 없음" 을 계속 보여 줍니다.)
+  ✅ 接続しました。管理者画面 › 商品 › その商品 › 「保存」を一度押して、商品キャッシュ · 検索インデックスを更新してください。
+     (しないと詳細画面がキャッシュされた「サイズなし」を表示し続けます。)
 EOF
 }
 
@@ -193,5 +193,5 @@ case "$ACTION" in
     status)  status ;;
     preview) preview ;;
     apply)   apply "$@" ;;
-    *) die "알 수 없는 동작: $ACTION (status | preview | apply)" ;;
+    *) die "不明な動作: $ACTION (status | preview | apply)" ;;
 esac

@@ -48,7 +48,7 @@ stop_services() {
 }
 
 down() {
-    log "정리"
+    log "後片付け"
     stop_services
     for c in $INFRA; do docker rm -f "$c" >/dev/null 2>&1 && info "rm $c"; done
     rm -rf "$RUN/pg-certs"   # リハーサル用の鍵のコピー
@@ -56,28 +56,28 @@ down() {
 
 [ "$ACTION" = "down" ] && { down; rm -rf "$RUN/lock"; exit 0; }
 
-command -v docker >/dev/null || die "docker 가 필요합니다"
+command -v docker >/dev/null || die "docker が必要です"
 mkdir -p "$RUN/logs" "$RUN/bin"
 
 # 同時実行の防止。コンテナ名と PID ファイルが固定なので、二つのリハーサルが重なると
 # 遅く終わったほうの down() が先に起動したほうのスタックを一掃してしまう — 実際に経験した。
 if ! mkdir "$RUN/lock" 2>/dev/null; then
-    die "이미 리허설이 실행 중입니다 ($RUN/lock). 강제 정리: ACTION=down $0"
+    die "すでにリハーサルが実行中です ($RUN/lock)。強制的な後片付け: ACTION=down $0"
 fi
 trap 'rm -rf "$RUN/lock"' EXIT
 
 # ---------------------------------------------------------------- 0. 証明書
 
 if [ ! -f "$CERTS/certs.env" ]; then
-    log "0/6  인증서가 없어 ops/07 로 발급"
-    ./ops/07-issue-certificates.sh >/dev/null || die "인증서 발급 실패"
+    log "0/6  証明書がないので ops/07 で発行"
+    ./ops/07-issue-certificates.sh >/dev/null || die "証明書発行失敗"
 fi
 set -a; . "$CERTS/certs.env"; set +a
 STORE_PW="$LOCAL_KEY_STORE_PASSWORD"
 
 # ---------------------------------------------------------------- 1. インフラ
 
-log "1/6  인프라 컨테이너 기동"
+log "1/6  インフラコンテナ起動"
 down >/dev/null 2>&1   # 以前の残骸を片付ける
 
 # PostgreSQL — サービスの yml が sslmode=require なので SSL を有効にしたまま起動する。
@@ -147,36 +147,36 @@ docker run -d --name staging-es -p 9200:9200 \
     -e ES_JAVA_OPTS="-Xms512m -Xmx512m" \
     "${IMG_PREFIX}elasticsearch:8.15.5" >/dev/null
 
-info "PostgreSQL 대기"
+info "PostgreSQL 待機"
 for i in $(seq 1 60); do
     PGPASSWORD="$PW" psql -h localhost -p 5435 -U product -d productdb -tAc "SELECT 1" >/dev/null 2>&1 && break
     sleep 2
-    [ "$i" = 60 ] && { docker logs --tail 20 staging-pg; die "PostgreSQL 준비 실패"; }
+    [ "$i" = 60 ] && { docker logs --tail 20 staging-pg; die "PostgreSQL 準備失敗"; }
 done
-info "Kafka 대기"
+info "Kafka 待機"
 for i in $(seq 1 60); do
     docker exec staging-kafka kafka-topics --bootstrap-server localhost:29092 --list >/dev/null 2>&1 && break
     sleep 2
-    [ "$i" = 60 ] && { docker logs --tail 20 staging-kafka; die "Kafka 준비 실패"; }
+    [ "$i" = 60 ] && { docker logs --tail 20 staging-kafka; die "Kafka 準備失敗"; }
 done
-info "Elasticsearch 대기"
+info "Elasticsearch 待機"
 for i in $(seq 1 90); do
     curl -s http://localhost:9200/_cluster/health >/dev/null 2>&1 && break
     sleep 2
-    [ "$i" = 90 ] && { docker logs --tail 20 staging-es; die "ES 준비 실패"; }
+    [ "$i" = 90 ] && { docker logs --tail 20 staging-es; die "ES 準備失敗"; }
 done
-info "인프라 5종 준비 완료"
+info "インフラ 5 種準備完了"
 
 # ---------------------------------------------------------------- 2. DLT トピック
 
-log "2/6  DLT 토픽 9종 (ops/02)"
+log "2/6  DLT トピック 9 種 (ops/02)"
 # cp-kafka は kafka-topics(.sh なし) — ops/02 が期待する名前でシムを置く。
 # ⚠️ --user root 必須: cp-kafka は appuser で動くので /usr/local/bin への書き込みが静かに拒否される。
 docker exec --user root staging-kafka bash -c \
     'command -v kafka-topics.sh >/dev/null 2>&1 || { printf "#!/bin/bash\nexec kafka-topics \"\$@\"\n" > /usr/local/bin/kafka-topics.sh && chmod 755 /usr/local/bin/kafka-topics.sh; }' \
-    || die "kafka-topics.sh 셔닝 생성 실패"
+    || die "kafka-topics.sh シム作成失敗"
 KAFKA_CONTAINER=staging-kafka BOOTSTRAP=localhost:29092 ./ops/02-create-dlt-topics.sh >/dev/null \
-    && info "DLT 토픽 생성/확인 완료" || die "DLT 토픽 생성 실패"
+    && info "DLT トピック作成/確認完了" || die "DLT トピック作成失敗"
 
 # スモークテストの DLT 点検が使うホスト側のシム
 cat > "$RUN/bin/kafka-topics.sh" <<'EOF'
@@ -196,7 +196,7 @@ boot() {
     local module="$1" name="$1"; shift
     local jar
     jar=$(ls "$ROOT/$module"/build/libs/*.jar 2>/dev/null | grep -v plain | head -1)
-    [ -n "$jar" ] || die "$module bootJar 이 없습니다 — ./gradlew bootJar 먼저"
+    [ -n "$jar" ] || die "$module bootJar がありません — 先に ./gradlew bootJar"
     (
         export JAVA_TOOL_OPTIONS="$JTO" JAVAX_NET_SSL_TRUST_STORE_PASSWORD="$STORE_PW"
         export LOCAL_DB_PASSWORD="$PW" JWT_SECRET_KEY="$JWT"
@@ -231,17 +231,17 @@ wait_ready() {
         [ "$code" = "200" ] && { info "ready $name (:$port, ${i}s)"; return 0; }
         sleep 3
     done
-    printf '    ❌ %s 준비 실패 — 로그 마지막:\n' "$name"
+    printf '    ❌ %s 準備失敗 — ログ末尾:\n' "$name"
     tail -5 "$RUN/logs/$name.log" | sed 's/^/       /'
     return 1
 }
 
-log "3/6  eureka → 서비스 7종 → gateway"
+log "3/6  eureka → サービス 7 種 → gateway"
 rm -f "$RUN/pids"
 failed=0
 
 boot eureka-server
-wait_ready eureka-server 8761 /actuator/health 60 || die "eureka 없이는 진행 불가"
+wait_ready eureka-server 8761 /actuator/health 60 || die "eureka なしでは進行不可"
 
 for m in user-service catalog-service cart-service order-service pay-service coupon-service chat-service; do
     boot "$m"
@@ -254,14 +254,14 @@ declare -A PORTS=( [user-service]=8080 [catalog-service]=8081 [cart-service]=808
 for m in "${!PORTS[@]}"; do
     wait_ready "$m" "${PORTS[$m]}" || failed=$((failed+1))
 done
-[ "$failed" -gt 0 ] && { [ "$KEEP" = "1" ] || down; die "${failed}개 서비스가 뜨지 못했습니다 — $RUN/logs/ 확인"; }
+[ "$failed" -gt 0 ] && { [ "$KEEP" = "1" ] || down; die "${failed} 個のサービスが起動できませんでした — $RUN/logs/ を確認"; }
 
 # ---------------------------------------------------------------- 4. 登録の伝播待ち
 
-log "4/6  Eureka 등록 전파 대기 (게이트웨이 lb:// 라우팅의 전제)"
+log "4/6  Eureka 登録の伝播待ち (ゲートウェイ lb:// ルーティングの前提)"
 for i in $(seq 1 40); do
     n=$(curl -sk -H 'Accept: application/json' https://localhost:8761/eureka/apps 2>/dev/null | grep -o '"app"' | wc -l)
-    [ "$n" -ge 8 ] && { info "등록 인스턴스 ${n}개"; break; }
+    [ "$n" -ge 8 ] && { info "登録インスタンス ${n} 個"; break; }
     sleep 3
 done
 # ⚠️ eureka サーバーに登録が見えることと、**ゲートウェイがルーティングできること**は違う。
@@ -270,17 +270,17 @@ done
 for i in $(seq 1 40); do
     code=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' \
         "https://localhost:8000/catalog-service/api/category/categories" 2>/dev/null)
-    [ "$code" = "200" ] && { info "게이트웨이 라우팅 확인 (${i}회차, catalog 200)"; break; }
+    [ "$code" = "200" ] && { info "ゲートウェイのルーティング確認 (${i} 回目, catalog 200)"; break; }
     sleep 3
-    [ "$i" = 40 ] && info "⚠️ 게이트웨이 라우팅이 아직 $code — 스모크에서 실패로 드러날 것"
+    [ "$i" = 40 ] && info "⚠️ ゲートウェイのルーティングがまだ $code — スモークで失敗として現れるだろう"
 done
 
 # ---------------------------------------------------------------- 5. スモーク
 
 if [ "${SKIP_SMOKE:-0}" = "1" ]; then
-    log "5/6  SKIP_SMOKE=1 — 스모크 생략"
+    log "5/6  SKIP_SMOKE=1 — スモーク省略"
 else
-    log "5/6  ops/06 스모크 테스트"
+    log "5/6  ops/06 スモークテスト"
     PATH="$RUN/bin:$PATH" INSECURE=1 SKIP_SAGA=1 \
         GATEWAY=https://localhost:8000 EUREKA=https://localhost:8761 \
         KAFKA_BOOTSTRAP=localhost:29092 \
@@ -290,10 +290,10 @@ fi
 
 # ---------------------------------------------------------------- 6. 片付け
 
-log "6/6  마무리"
+log "6/6  仕上げ"
 if [ "$KEEP" = "1" ]; then
-    info "KEEP=1 — 스택 유지. 정리: ACTION=down $0"
-    info "로그: $RUN/logs/  ·  게이트웨이: https://localhost:8000"
+    info "KEEP=1 — スタック維持。後片付け: ACTION=down $0"
+    info "ログ: $RUN/logs/  ·  ゲートウェイ: https://localhost:8000"
 else
     down
 fi

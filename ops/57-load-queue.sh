@@ -69,22 +69,22 @@ minutes_of() {   # STAGES → 分(小数切り捨て)
 
 cmd_plan() {
     local sum=0 name rate stages scenario m i=1
-    echo "대기열 after-soak — 지금 도는 k6 가 끝나면, 회차마다 ${COOLDOWN}초 쉰 뒤:"
+    echo "キュー after-soak — 今回っている k6 が終わったら、回ごとに ${COOLDOWN}秒休んだ後:"
     for s in "${STEPS[@]}"; do
         IFS='|' read -r name rate stages scenario <<< "$s"
         m="$(minutes_of "$stages")"; sum=$(( sum + m + COOLDOWN / 60 ))
-        printf '  %d. %-16s %-7s %3d분  RATE=%s STAGES=%s\n' "$i" "$name" "$scenario" "$m" "$rate" "$stages"
+        printf '  %d. %-16s %-7s %3d分  RATE=%s STAGES=%s\n' "$i" "$name" "$scenario" "$m" "$rate" "$stages"
         i=$(( i + 1 ))
     done
-    echo "  합계 약 ${sum}분(쉬는 시간 포함, 주문 회차의 로그인 준비 몇 분 별도)"
-    if [ "$CLEANUP" = "1" ]; then echo "  끝나면: report 저장 → reviews default · limits default"; else echo "  끝나면: report 저장(측정용 설정은 그대로 — CLEANUP=0)"; fi
+    echo "  合計 約 ${sum}分(休み時間込み, 注文の回のログイン準備数分は別)"
+    if [ "$CLEANUP" = "1" ]; then echo "  終わったら: report 保存 → reviews default · limits default"; else echo "  終わったら: report 保存(測定用設定はそのまま — CLEANUP=0)"; fi
 }
 
 # 回の間の状態 — 再起動の合計 · アウトボックス未送信 · FAILED(値は読まない、数だけ)
 snapshot() {
     local restarts outbox
     if ! has_kubectl; then
-        log "  상태($1): kubectl 없음 — 호스트에서 본다(재시작 · 주문 아웃박스, 로그 끝의 명령)"
+        log "  状態($1): kubectl なし — ホストで見る(再起動 · 注文アウトボックス, ログ末尾のコマンド)"
         return 0
     fi
     restarts="$("$KUBECTL" -n ecommerce get pods -o jsonpath='{range .items[*]}{.status.containerStatuses[0].restartCount}{"\n"}{end}' 2>/dev/null \
@@ -92,74 +92,74 @@ snapshot() {
     outbox="$("$KUBECTL" -n postgres exec -i deploy/postgres -- psql -U product -d orderdb -tAqX -c \
         "select outbox_status || '=' || count(*) from orders.payment_outbox_event where outbox_status in ('STARTED','FAILED') group by 1 order by 1" \
         2>/dev/null | tr '\n' ' ')"
-    log "  상태($1): ecommerce 재시작 합계 ${restarts:-?} · 주문 아웃박스 ${outbox:-STARTED=0 FAILED=0}"
+    log "  状態($1): ecommerce 再起動の合計 ${restarts:-?} · 注文アウトボックス ${outbox:-STARTED=0 FAILED=0}"
 }
 
 wait_for_running_k6() {
     local waited=0
     while "$PGREP" -x k6 >/dev/null 2>&1; do
-        [ "$waited" = 0 ] && log "지금 k6 회차가 돌고 있다 — 끝나기를 기다린다(${POLL}초마다)"
+        [ "$waited" = 0 ] && log "今 k6 の回が回っている — 終わるのを待つ(${POLL}秒ごと)"
         echo "waiting" > "$STATE_FILE"
         sleep "$POLL"; waited=$(( waited + 1 ))
     done
-    [ "$waited" -gt 0 ] && log "앞 회차가 끝났다"
+    [ "$waited" -gt 0 ] && log "前の回が終わった"
     return 0
 }
 
 cmd_run() {
     mkdir -p "$LOG_DIR"; chmod 700 "$LOG_DIR"
     if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-        die "대기열이 이미 돌고 있다(pid $(cat "$PID_FILE")) — ./ops/57-load-queue.sh status"
+        die "キューがすでに回っている(pid $(cat "$PID_FILE")) — ./ops/57-load-queue.sh status"
     fi
     echo $$ > "$PID_FILE"
     LOG_FILE="$LOG_DIR/$(date -u +%Y%m%dT%H%M%SZ).log"
     trap 'rm -f "$PID_FILE"; echo "done" > "$STATE_FILE"' EXIT
-    log "대기열 after-soak 시작 — 로그 $LOG_FILE"
+    log "キュー after-soak 開始 — ログ $LOG_FILE"
     cmd_plan | tee -a "$LOG_FILE" >/dev/null
 
     wait_for_running_k6
-    snapshot "오래 돌리기 뒤"
+    snapshot "長時間実行の後"
     if has_kubectl; then
-        "$LOAD" limits load >>"$LOG_FILE" 2>&1 || log "  ⚠️ limits load 실패 — 회차가 429 에서 멈출 수 있다"
+        "$LOAD" limits load >>"$LOG_FILE" 2>&1 || log "  ⚠️ limits load 失敗 — 回が 429 で止まりうる"
     else
-        log "  kubectl 없음 — 유입 제한은 호스트에서 올린 그대로 쓴다(내려가 있으면 회차가 시작 전 확인에서 멈춘다)"
+        log "  kubectl なし — 流入制限はホストで上げたまま使う(下がっていれば回が開始前の確認で止まる)"
     fi
 
     local name rate stages scenario rc i=1
     for s in "${STEPS[@]}"; do
         IFS='|' read -r name rate stages scenario <<< "$s"
-        log "쉰다 ${COOLDOWN}초 — 다음: $i. $name"
+        log "休む ${COOLDOWN}秒 — 次: $i. $name"
         echo "cooldown $i $name" > "$STATE_FILE"
         sleep "$COOLDOWN"
         echo "running $i $name" > "$STATE_FILE"
         log "▶ $i. $name — RATE=$rate STAGES=$stages ./ops/53-load-k6.sh $scenario"
         RATE="$rate" STAGES="$stages" "$LOAD" "$scenario" >>"$LOG_FILE" 2>&1; rc=$?
         # しきい値を超えると k6 は 99 で終わる — それも結果だ。次の回はそのまま進む。
-        log "■ $i. $name 끝 — 종료 코드 $rc$([ "$rc" = 99 ] && echo ' (임계값 넘음 — 보고서에서 본다)')"
-        snapshot "$name 뒤"
+        log "■ $i. $name 終了 — 終了コード $rc$([ "$rc" = 99 ] && echo ' (閾値超え — レポートで見る)')"
+        snapshot "$name の後"
         i=$(( i + 1 ))
     done
 
-    log "보고서 저장"
+    log "レポート保存"
     "$LOAD" report >>"$LOG_FILE" 2>&1 || true
     if [ "$CLEANUP" = "1" ] && ! has_kubectl; then
-        log "kubectl 없음 — 호스트에서 되돌린다: ./ops/53-load-k6.sh reviews default && ./ops/53-load-k6.sh limits default"
-        log "  상태는 호스트에서: kubectl -n ecommerce get pods · 주문 아웃박스 FAILED 수(docs/83 §3 '대기열')"
+        log "kubectl なし — ホストで戻す: ./ops/53-load-k6.sh reviews default && ./ops/53-load-k6.sh limits default"
+        log "  状態はホストで: kubectl -n ecommerce get pods · 注文アウトボックスの FAILED 数(docs/83 §3 'キュー')"
     elif [ "$CLEANUP" = "1" ]; then
-        log "측정용 설정을 되돌린다 — reviews default · limits default"
-        "$LOAD" reviews default >>"$LOG_FILE" 2>&1 || log "  ⚠️ reviews default 실패 — 손으로"
-        "$LOAD" limits default >>"$LOG_FILE" 2>&1 || log "  ⚠️ limits default 실패 — 손으로"
+        log "測定用設定を戻す — reviews default · limits default"
+        "$LOAD" reviews default >>"$LOG_FILE" 2>&1 || log "  ⚠️ reviews default 失敗 — 手で"
+        "$LOAD" limits default >>"$LOG_FILE" 2>&1 || log "  ⚠️ limits default 失敗 — 手で"
     else
-        log "측정용 설정은 그대로 둔다(CLEANUP=0) — 끝나면 ./ops/53-load-k6.sh reviews default · limits default"
+        log "測定用設定はそのままにする(CLEANUP=0) — 終わったら ./ops/53-load-k6.sh reviews default · limits default"
     fi
-    log "대기열 끝"
+    log "キュー終了"
 }
 
 cmd_status() {
     local pid state latest
     pid="$(cat "$PID_FILE" 2>/dev/null || true)"
     state="$(cat "$STATE_FILE" 2>/dev/null || echo '-')"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "대기열 돌고 있음(pid $pid) — $state"; else echo "대기열 없음 — 마지막 상태: $state"; fi
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "キュー実行中(pid $pid) — $state"; else echo "キューなし — 最後の状態: $state"; fi
     latest="$(ls -t "$LOG_DIR"/*.log 2>/dev/null | head -1)"
     [ -n "$latest" ] && { echo "── $latest"; tail -8 "$latest"; }
     return 0
@@ -167,8 +167,8 @@ cmd_status() {
 
 cmd_stop() {
     local pid; pid="$(cat "$PID_FILE" 2>/dev/null || true)"
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || die "돌고 있는 대기열이 없다"
-    kill "$pid" && echo "대기열을 멈췄다(pid $pid) — 돌고 있던 k6 회차는 끝까지 간다: pgrep -a k6"
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || die "回っているキューがない"
+    kill "$pid" && echo "キューを止めた(pid $pid) — 回っていた k6 の回は最後まで行く: pgrep -a k6"
 }
 
 case "${1:-plan}" in
@@ -176,5 +176,5 @@ case "${1:-plan}" in
     run)    cmd_run ;;
     status) cmd_status ;;
     stop)   cmd_stop ;;
-    *)      die "알 수 없는 동작: $1 (plan | run | status | stop)" ;;
+    *)      die "未知の動作: $1 (plan | run | status | stop)" ;;
 esac

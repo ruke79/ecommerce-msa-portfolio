@@ -40,10 +40,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-command -v docker >/dev/null || { echo "ERROR: docker 가 필요합니다" >&2; exit 2; }
+command -v docker >/dev/null || { echo "ERROR: docker が必要です" >&2; exit 2; }
 
 echo "════════════════════════════════════════════════════════════"
-echo " nginx SSE 스트리밍 검증"
+echo " nginx SSE ストリーミング検証"
 echo "════════════════════════════════════════════════════════════"
 echo
 
@@ -100,7 +100,7 @@ docker run -d --name sse-origin --network "$NET" \
     -v "$WORK/origin.py:/origin.py:ro" \
     "$PY_IMAGE" python3 /origin.py >/dev/null
 sleep 2
-ok "SSE 오리진 기동 (1초 간격 × 5회)"
+ok "SSE オリジン起動 (1 秒間隔 × 5 回)"
 
 # ── ② リポジトリの設定で nginx を起動 ───────────────────────────────────────
 docker run -d --name sse-nginx --network "$NET" -p 18081:8080 \
@@ -111,24 +111,24 @@ docker run -d --name sse-nginx --network "$NET" -p 18081:8080 \
 sleep 3
 
 if ! docker exec sse-nginx nginx -t >/dev/null 2>&1; then
-    bad "nginx 설정 문법 오류"
+    bad "nginx 設定の構文エラー"
     docker exec sse-nginx nginx -t 2>&1 | sed 's/^/     /'
     exit 1
 fi
-ok "nginx 설정 문법 정상 (저장소의 frontend/nginx.conf)"
+ok "nginx 設定の構文正常 (リポジトリの frontend/nginx.conf)"
 
 # テンプレートが実際に置換されたか — ${GATEWAY_URL} が残っているとプロキシが動作しない。
 if docker exec sse-nginx grep -q 'GATEWAY_URL' /etc/nginx/conf.d/default.conf 2>/dev/null; then
-    bad "envsubst 치환이 되지 않았다 — \${GATEWAY_URL} 이 그대로 남아 있다"
+    bad "envsubst の置換がされていない — \${GATEWAY_URL} がそのまま残っている"
 else
-    ok "envsubst 치환 완료"
+    ok "envsubst 置換完了"
 fi
 
 # nginx 自体の変数が生き残ったか — フィルタがないと \$host まで消される。
 if docker exec sse-nginx grep -qE 'proxy_set_header +Host +\$host' /etc/nginx/conf.d/default.conf 2>/dev/null; then
-    ok "nginx 자체 변수(\$host)가 보존됨 — ENVSUBST_FILTER 가 동작한다"
+    ok "nginx 自身の変数(\$host)が保持された — ENVSUBST_FILTER が動作している"
 else
-    bad "nginx 자체 변수가 치환돼 사라졌다 — NGINX_ENVSUBST_FILTER 를 확인하세요"
+    bad "nginx 自身の変数が置換されて消えた — NGINX_ENVSUBST_FILTER を確認してください"
 fi
 echo
 
@@ -143,7 +143,7 @@ measure() {
           done > "$out" || true
 }
 
-echo "도착 시각 측정 (오리진은 1초 간격으로 보낸다)"
+echo "到着時刻の測定 (オリジンは 1 秒間隔で送る)"
 start="$(date +%s.%N)"
 measure "http://localhost:18081/sse/notifications" "$WORK/timed.txt"
 
@@ -151,37 +151,37 @@ data_times=$(awk '/data:/ {print $1}' "$WORK/timed.txt")
 count=$(wc -l <<<"$data_times" | tr -d ' ')
 
 if [[ "$count" -lt 5 ]]; then
-    bad "이벤트를 5건 받지 못했다 (받은 수: $count)"
+    bad "イベントを 5 件受け取れなかった (受信数: $count)"
     sed 's/^/     /' "$WORK/timed.txt" | head -10
 else
-    ok "이벤트 5건 수신"
+    ok "イベント 5 件受信"
 
     first="$(head -1 <<<"$data_times")"
     last="$(tail -1 <<<"$data_times")"
     first_delay="$(awk -v a="$first" -v b="$start" 'BEGIN{printf "%.2f", a-b}')"
     span="$(awk -v a="$last" -v b="$first" 'BEGIN{printf "%.2f", a-b}')"
 
-    echo "     첫 이벤트까지: ${first_delay}초 · 첫~마지막 간격: ${span}초"
+    echo "     最初のイベントまで: ${first_delay} 秒 · 最初~最後の間隔: ${span} 秒"
 
     # バッファリングされると最初のイベントがストリーム終了(約5秒)の時点になってやっと届く。
     if awk -v d="$first_delay" 'BEGIN{exit !(d < 2.5)}'; then
-        ok "첫 이벤트가 즉시 도착 (${first_delay}초) — 버퍼링되지 않는다"
+        ok "最初のイベントが即座に到着 (${first_delay} 秒) — バッファリングされていない"
     else
-        bad "첫 이벤트가 ${first_delay}초 뒤에 도착 — 버퍼링되고 있다"
+        bad "最初のイベントが ${first_delay} 秒後に到着 — バッファリングされている"
     fi
 
     # イベントが時間にわたって散らばっていなければならない。一度に届くと span が 0 に近い。
     if awk -v s="$span" 'BEGIN{exit !(s > 2.5)}'; then
-        ok "이벤트가 시간에 걸쳐 도착 (${span}초) — 한꺼번에 쏟아지지 않는다"
+        ok "イベントが時間をかけて到着 (${span} 秒) — 一度にどっと届かない"
     else
-        bad "이벤트가 ${span}초 안에 몰려 도착 — 버퍼에 모였다가 한 번에 나온 것이다"
+        bad "イベントが ${span} 秒以内にまとめて到着 — バッファに溜まってから一度に出たものだ"
     fi
 fi
 echo
 
 # ── ④ 対照群: このテストは失敗を実際に捕まえるか ──────────────────────────────
 # バッファリングを有効にした設定で同じ測定をする。ここで通ってしまうと上の通過は意味がない。
-echo "대조군 — gzip 을 적용하면 이 테스트가 실패를 잡아내는가"
+echo "対照群 — gzip を適用するとこのテストが失敗を検出するか"
 # ⚠️ 最初は `proxy_buffering on` を対照群に使ったが**再現しなかった** — nginx 1.27 は
 #    少量のチャンクをそのまま流し、最初のイベントが0.02秒で届いた。HTTP/1.0 も同じだった。
 #    実際に SSE を殺すのは **gzip** だった(12秒間一件も届かない)。
@@ -212,25 +212,25 @@ measure "http://localhost:18082/sse-raw/notifications" "$WORK/timed-buffered.txt
 btimes=$(awk '/data:/ {print $1}' "$WORK/timed-buffered.txt")
 
 if [[ -z "$btimes" ]]; then
-    ok "gzip 설정에서는 이벤트가 아예 도착하지 않았다 — 테스트가 차이를 잡아낸다"
+    ok "gzip 設定ではイベントがまったく到着しなかった — テストが違いを検出する"
 else
     bfirst="$(head -1 <<<"$btimes")"
     bdelay="$(awk -v a="$bfirst" -v b="$start2" 'BEGIN{printf "%.2f", a-b}')"
-    echo "     gzip 설정의 첫 이벤트까지: ${bdelay}초"
+    echo "     gzip 設定の最初のイベントまで: ${bdelay} 秒"
     if awk -v d="$bdelay" 'BEGIN{exit !(d > 2.5)}'; then
-        ok "gzip 설정에서는 ${bdelay}초 지연 — 이 테스트가 차이를 잡아낸다"
+        ok "gzip 設定では ${bdelay} 秒遅延 — このテストが違いを検出する"
     else
-        bad "gzip 을 적용했는데도 즉시 도착했다 — 이 테스트는 실패를 잡아내지 못한다"
+        bad "gzip を適用したのに即座に到着した — このテストは失敗を検出できない"
     fi
 fi
 echo
 
 echo "════════════════════════════════════════════════════════════"
-echo " 통과 $pass · 실패 $fail"
+echo " 合格 $pass · 失敗 $fail"
 if [[ "$fail" -eq 0 ]]; then
-    echo " ✅ nginx 를 통과하는 SSE 가 실제로 스트리밍된다"
+    echo " ✅ nginx を通過する SSE が実際にストリーミングされる"
 else
-    echo " ❌ SSE 가 정상 동작하지 않는다"
+    echo " ❌ SSE が正常に動作しない"
 fi
 echo "════════════════════════════════════════════════════════════"
 exit $(( fail > 0 ? 1 : 0 ))
