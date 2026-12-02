@@ -56,6 +56,37 @@ I write up what I measured, and where I measured it wrong
 
 ---
 
+## If you have three minutes
+
+**1. The diagram** — [Architecture](#architecture) (one Mermaid chart)
+
+**2. Three things I fixed** (details in [Key cases](#key-cases--problem--cause--fix--verification))
+
+| | Before → After |
+|---|---|
+| Anyone logged in could **complete an order without paying** | An authorization hole. Fixed, with a test that fails if the fix is reverted |
+| With 10M products, **search collapsed and took the home page down with it** | Failures over an 8-hour mixed load: **2.94% → 0.0003%** |
+| 43 load runs. More servers and a bigger pool changed nothing | Only cutting CPU per request worked. Successful requests **3.10M → 4.05M (+31%)** |
+
+**3. Why I decided it that way** — [docs/62 engineering casebook](docs/62-engineering-casebook.md) (23 cases) ·
+[docs/23 infrastructure decision](docs/23-infrastructure-decision.md)
+
+**4. Straight to the code and the tests**
+
+| What you want to see | File |
+|---|---|
+| The concurrency limit that keeps search from taking other pages down | [`SearchBulkhead.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/catalog-service/src/main/java/com/project/catalog_service/service/SearchBulkhead.java) |
+| Collapsing concurrent recomputation of one key (`sync = true` did nothing here, so I wrote it) | [`SingleFlightCache.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/catalog-service/src/main/java/com/project/catalog_service/config/redis/SingleFlightCache.java) |
+| Stock reservation over gRPC, with deadline propagation | [`StockReservationGrpcService.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/catalog-service/src/main/java/com/project/catalog_service/grpc/StockReservationGrpcService.java) |
+| Order status changes in exactly one place, writing the outbox in the same transaction | [`OrderStatusChanger.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/order-service/src/main/java/com/project/order_service/service/OrderStatusChanger.java) |
+| A test that checks **no DB connection is held across a remote call** | [`CartConnectionHoldTest.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/cart-service/src/test/java/com/project/cart_service/CartConnectionHoldTest.java) |
+| A test that checks **the server decides the price**, never the request body | [`CartServerAuthoritativeTest.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/cart-service/src/test/java/com/project/cart_service/service/CartServerAuthoritativeTest.java) |
+| A test that **counts outgoing calls** | [`CartCatalogCallCountTest.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/cart-service/src/test/java/com/project/cart_service/service/CartCatalogCallCountTest.java) |
+
+I write up what I measured, and where I had been measuring it wrong — [Zenn](https://zenn.dev/ruke79) (Japanese)
+
+---
+
 ## At a glance
 
 | | |

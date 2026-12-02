@@ -55,6 +55,37 @@ Spring Cloud ベースのマイクロサービス EC サイトです。**実際�
 
 ---
 
+## 3分で見るなら
+
+**① 図** — [アーキテクチャ](#アーキテクチャ)（Mermaid 1枚）
+
+**② 直した3件**（詳しくは[主な事例](#主な事例--問題--原因--解決--検証)）
+
+| | Before → After |
+|---|---|
+| ログインさえすれば、**支払わずに注文が完了した** | 認可の穴。直したうえで、戻すと失敗するテストを付けました |
+| 商品 1,000 万件で**検索が落ち、ホームまで 5xx になった** | 8時間の混在負荷で失敗 **2.94% → 0.0003%** |
+| 負荷試験 43 回。サーバーもコネクションプールも増やして効かず | 1リクエストの CPU を削る修正だけが効いた。成功リクエスト **310万 → 405万件（+31%）** |
+
+**③ なぜそう決めたか** — [docs/62 技術事例集](docs/62-engineering-casebook.md)（事例23件）·
+[docs/23 インフラの判断](docs/23-infrastructure-decision.md)
+
+**④ コードとテストへの直リンク**
+
+| 見たいもの | ファイル |
+|---|---|
+| 検索が他の画面を巻き込まないための同時実行の制限 | [`SearchBulkhead.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/catalog-service/src/main/java/com/project/catalog_service/service/SearchBulkhead.java) |
+| 同じキーの再計算を1回にまとめる（`sync = true` が効かなかったので自分で書いた） | [`SingleFlightCache.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/catalog-service/src/main/java/com/project/catalog_service/config/redis/SingleFlightCache.java) |
+| 在庫予約（gRPC · 期限の伝播） | [`StockReservationGrpcService.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/catalog-service/src/main/java/com/project/catalog_service/grpc/StockReservationGrpcService.java) |
+| 注文の状態は1か所でしか変えない（同じトランザクションで Outbox に書く） | [`OrderStatusChanger.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/order-service/src/main/java/com/project/order_service/service/OrderStatusChanger.java) |
+| **コネクションを握ったまま外部を呼んでいないか**を見るテスト | [`CartConnectionHoldTest.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/cart-service/src/test/java/com/project/cart_service/CartConnectionHoldTest.java) |
+| **金額はサーバーが決める**（本文の値を信じない）ことを見るテスト | [`CartServerAuthoritativeTest.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/cart-service/src/test/java/com/project/cart_service/service/CartServerAuthoritativeTest.java) |
+| **外部呼び出しの回数**を数えるテスト | [`CartCatalogCallCountTest.java`](https://github.com/ruke79/ecommerce-msa-portfolio/blob/main/cart-service/src/test/java/com/project/cart_service/service/CartCatalogCallCountTest.java) |
+
+測ったことと、測り方を間違えていたことは記事にしています — [Zenn](https://zenn.dev/ruke79)
+
+---
+
 ## ひと目でわかる
 
 | | |
