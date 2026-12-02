@@ -249,6 +249,23 @@ class DailyLoadScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 ② 이 시험 자신의 경보(DailyLoadAborted · Regression · Missing)는 막지 않는다 — 2026-12-01 멈춘 다음 손 실행이 자기 경보로 건너뜀, 다른 경보는 그대로 막는다")
+    void ownDailyLoadAlertsDoNotSkip() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run own = run(prod("FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"DailyLoadAborted\",\"severity\":\"warning\"}},"
+                + "{\"labels\":{\"alertname\":\"DailyLoadRegression\",\"severity\":\"warning\"}}]"));
+        assertThat(own.code()).as(own.out()).isZero();
+        assertThat(own.out()).contains("점검 다섯 통과");
+        assertThat(tmp.resolve("ops53.calls")).exists();
+        Files.delete(tmp.resolve("ops53.calls"));
+        Run other = run(prod("NOW_EPOCH", "1795982400",
+                "FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"DailyLoadAborted\",\"severity\":\"warning\"}},"
+                + "{\"labels\":{\"alertname\":\"HighP99Latency\",\"severity\":\"warning\"}}]"));
+        assertThat(other.out()).contains("울리는 경보 — HighP99Latency").doesNotContain("DailyLoadAborted");
+        assertThat(tmp.resolve("ops53.calls")).doesNotExist();
+    }
+
+    @Test
     @DisplayName("🔴 멈춤(k6 99) — 까닭(오류율 · p99) · 지표의 숫자는 마지막 성공 값 그대로 · 두 번 이어지면 다음은 건너뜀 · ack 뒤 다시")
     void twoAbortsHoldUntilAck() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");

@@ -386,6 +386,9 @@ ESCI(us)の**同じ商品種類**(生成器の名詞 — 「Rain Jacket」)の�
 3. デプロイ(`ops/28`) — 入る方 · 出る方の方針(`egress-apply`)に autocomplete-service が入っている
 4. `ALLOW_PROD=1 ESCI=… ./ops/69-autocomplete-data.sh prepare` → `seed`(辞書) — 本番の商品も同じ生成器なので同じ規則。説明(`describe`)は任意(WAL が数 GB — 客の少ない時間 · デプロイ前のバックアップの後)
 5. 10 分以内に世代 — `curl …/autocomplete-service/api/suggest?q=lap` の `X-Suggest-Engine: trie` · 提案。観測スタックにアラートを載せるのは次(§15-6)
+6. ⚠️ **本番トンネル(`cloudflared-config`)に経路を足す** — `ops/28` はトンネルの ConfigMap に触れない。リポジトリ `k8s-overlays/prod/cloudflared.yaml` の正規表現には `autocomplete` があるが(B-82)本番の設定は古い版で、`/autocomplete-service/…` がフロント nginx の `index.html` 200 に行った。本番の値(トンネル ID 置換済み)を取ってその単語だけ足して apply → `rollout restart deploy/cloudflared`(リポジトリのファイルを丸ごと apply すると `REPLACE_ME_TUNNEL_ID` で上書きされる)。2026-12-01 から `ops/28` がデプロイ前に本番トンネルのゲートウェイ正規表現をリポジトリと比べ、違えば抜けた接頭辞とこの直すコマンドを知らせる(止めない、`TunnelPathDriftScriptTest`)。
+
+**本番適用済み(2026-12-01、イメージ `59476f71a` — ユーザー)**: サービスはその前のデプロイで起動していたが(1/1)専用 Redis なし · 辞書が空 · トンネル経路なしで、毎日の試験が「自動補完が応答しないので外して回る」だった。`redis-secret` → `redis-apply` → `ops/35 apply` · `egress-apply`(許可の流れはすべて ✅ — 適用済みの方針を掛け直すと遮断を判定するものがなく最後に ⚠️ · 終了 2、欠陥ではない)→ `prepare`(標本 1,551,811 · カテゴリー 20)→ `seed`(6,145 = catalog 5,644 · esci 501、実習と同じ)→ ゲートウェイ直接で `X-Suggest-Engine: trie` · `["laptop"]` → トンネル経路(6.)→ 外から `https://www.ysyproject.com/autocomplete-service/api/suggest?q=lap` 200 · trie · 画面の検索欄の提案(最大 8 件)。説明(`describe`)は入れなかった(ディスク 82% · WAL)。
 
 ### 15-4. 試験
 

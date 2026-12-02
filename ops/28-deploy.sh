@@ -694,6 +694,8 @@ hpa_replica_pins() {
 #      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
 # [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
 #      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
+# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
+#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
 show_startup_error() {   # show_startup_error <deployment>
     local d="$1" pod info node reason code image dir logs
     # 컨테이너가 아직 없는(Pending) 파드는 재시작 칸이 비어 이름 하나만 나온다 → 0 으로 센다
@@ -735,6 +737,7 @@ show_startup_error() {   # show_startup_error <deployment>
     # [JA] 🐛 2026-10-18 デモ: saga-projection が "Invalid or corrupt jarfile" で落ちたが、レジストリのイメージの jar は正常だった
     #      (ハッシュがビルド結果と同じで、ノードのダイジェストもレジストリと同じだった) — そのノードが展開したコピーだけが壊れていた。
     #      同じタグなので kubelet は再取得しない(IfNotPresent) — そのノードで消す必要がある。
+    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
@@ -1040,6 +1043,7 @@ deploy_version() {   # deploy_version <버전> ／ [JA] deploy_version <バー�
         # shellcheck disable=SC2086
         # shellcheck disable=SC2086
         # shellcheck disable=SC2086
+        # shellcheck disable=SC2086
         stamp_change_cause "$ver" user-service $OTHER_DEPLOYS
         # shellcheck disable=SC2086
         wait_rollouts user-service $OTHER_DEPLOYS || return 1
@@ -1221,8 +1225,58 @@ check_secret_drift() {
     fi
 }
 
+# ---------------------------------------------------------------- 운영 터널의 게이트웨이 경로가 저장소와 같은가
+#
+# 터널 설정(ConfigMap cloudflared-config — k8s-overlays/prod/cloudflared.yaml, 터널 ID 는 ops/24 가 클러스터에서만 치환)은 이 배포가
+# 적용하지 않는다. 게이트웨이에 새 접두사가 생기면 저장소의 정규식은 B-82 가 맞춰 주지만 운영 설정은 옛 판 그대로라, 그 경로가
+# traefik → 프론트 nginx 의 index.html 200 으로 간다 — 게이트웨이까지 오지도 않아 서버 로그에 없다.
+# 🐛 2026-12-01 운영: /autocomplete-service/… 가 그렇게 HTML 200 이었다(게이트웨이 직접은 trie · 제안 — docs/105 §15-3 6.).
+# 배포를 막지는 않는다(바깥 경로 하나가 안 닿을 뿐) — 빠진 접두사와 고치는 명령(운영 값의 그 정규식만 바꿈 · 백업 · 재시작)을 알린다.
+# 터널 설정이 없는 클러스터(실습 · 데모)는 조용히 넘어간다. 끄기 SKIP_TUNNEL_CHECK=1. 시험 TunnelPathDriftScriptTest.
+# [JA] 本番トンネルのゲートウェイ経路がリポジトリと同じか。トンネル設定はこのデプロイが適用しない — 新しい接頭辞が本番で
+#      index.html 200 に行っていた(2026-12-01 autocomplete)。止めずに、抜けた接頭辞と直すコマンドを知らせる。
+tunnel_gateway_paths() {   # 표준 입력의 cloudflared 설정 → 게이트웨이로 보내는 규칙의 path 정규식(한 줄에 하나)
+# [JA] 標準入力の cloudflared 設定 → ゲートウェイへ送る規則の path 正規表現(一行に一つ)
+    awk '
+        /^[[:space:]]*-[[:space:]]*path:/ { sub(/^[[:space:]]*-[[:space:]]*path:[[:space:]]*/, ""); sub(/[[:space:]]+$/, "");
+                                            gsub(/^["'\'']|["'\'']$/, ""); path = $0; next }
+        path != "" && /^[[:space:]]*service:/ { if ($0 ~ /gateway-server/) print path; path = ""; next }
+    '
+}
+
+check_tunnel_paths() {
+    [ "${SKIP_TUNNEL_CHECK:-0}" = "1" ] && return 0
+    [ -f k8s-overlays/prod/cloudflared.yaml ] || return 0
+    local live repo missing="" prefix
+    live=$(kubectl -n "$NS" get configmap cloudflared-config -o jsonpath='{.data.config\.yaml}' 2>/dev/null) || return 0
+    [ -n "$live" ] || return 0
+    live=$(printf '%s\n' "$live" | tunnel_gateway_paths)
+    repo=$(tunnel_gateway_paths < k8s-overlays/prod/cloudflared.yaml)
+    if [ "$live" = "$repo" ]; then
+        info "운영 터널의 게이트웨이 경로 = 저장소(k8s-overlays/prod/cloudflared.yaml)"
+        return 0
+    fi
+    # 게이트웨이 라우트의 첫 경로 조각 가운데 저장소 정규식은 받는데 운영 정규식은 받지 않는 것
+    # [JA] ゲートウェイのルートの最初のセグメントのうち、リポジトリの正規表現は受けるが本番のものは受けないもの
+    for prefix in $(grep -ohE 'Path=/[A-Za-z0-9_-]+' gateway-server/src/main/resources/application*.yml 2>/dev/null | sed 's/^Path=//' | sort -u); do
+        printf '%s/\n' "$prefix" | grep -qE "$repo" 2>/dev/null || continue
+        printf '%s/\n' "$prefix" | grep -qE "${live:-^$}" 2>/dev/null || missing="$missing $prefix"
+    done
+    warn "운영 터널의 게이트웨이 경로가 저장소와 다릅니다 — 배포는 계속합니다(ops/28 은 터널 설정을 적용하지 않는다):"
+    warn "  운영:   ${live:-(게이트웨이 규칙 없음)}"
+    warn "  저장소: $repo"
+    [ -z "$missing" ] || warn "  바깥에서 게이트웨이에 닿지 않는 접두사(프론트 index.html 200 으로 간다):$missing"
+    if [ -n "$live" ] && [ "$(printf '%s\n' "$live" | wc -l)" = 1 ] && [ "$(printf '%s\n' "$repo" | wc -l)" = 1 ]; then
+        warn "  고치기(터널 ID 는 운영 값 그대로 — 저장소 파일을 통째로 apply 하지 않는다):"
+        warn "    kubectl -n $NS get cm cloudflared-config -o yaml > ~/backups/cloudflared-config-\$(date -u +%Y%m%dT%H%MZ).yaml"
+        warn "    kubectl -n $NS get cm cloudflared-config -o yaml | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace(sys.argv[1], sys.argv[2], 1), end=\"\")' $(printf '%q' "$live") $(printf '%q' "$repo") | kubectl apply -f -"
+        warn "    kubectl -n $NS rollout restart deploy/cloudflared && kubectl -n $NS rollout status deploy/cloudflared"
+    fi
+}
+
 check_identity_secrets
 check_secret_drift
+check_tunnel_paths
 # --config-only 는 스모크를 돌리지 않는다.
 # [JA] --config-only はスモークを回さない。
 [ "$CONFIG_ONLY" = "1" ] || check_load_overrides

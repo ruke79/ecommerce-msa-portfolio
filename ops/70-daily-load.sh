@@ -17,7 +17,8 @@
 # 시작 전 점검(docs/106 §3 — 걸리면 '건너뜀', 실패가 아니다. DailyLoadMissing 은 성공이 26시간 없을 때만 운다):
 #   ① 배포 중 — ops/28 이 돌고 있다 · 최근 30분 안의 배포 태그 prod/… · 준비 안 된(롤아웃 중) Deployment
 #   ② Alertmanager 에 울리는 경보(묵음 · 억제 · info 밖) — 이미 아픈 시스템에 부하를 얹지 않는다
-#      (`SloErrorBudgetHalfSpent` 는 보지 않는다 — 며칠 켜져 있는 배포 정책 신호, `…Exhausted` 는 막는다)
+#      (`SloErrorBudgetHalfSpent` 는 보지 않는다 — 며칠 켜져 있는 배포 정책 신호, `…Exhausted` 는 막는다; 이 시험 자신의 `DailyLoad*` 도 —
+#      멈춤이 이어지는 것은 ④ 가 맡는다)
 #   ③ 실제 손님이 많다 — 최근 10분 게이트웨이 요청이 초당 CUSTOMER_MAX_RPS(5) 넘음(합성 20 + 손님이 기준선과 달라진다)
 #   ④ 직전 두 번이 멈춤(aborted · failed) — 사람이 볼 때까지(ack)
 #   ⑤ 백업 · 정리 · 자동완성 빌드의 조용한 창(02:00 ~ 06:00 UTC)
@@ -148,7 +149,11 @@ out = sorted({a.get("labels", {}).get("alertname", "?") for a in alerts
               # SloErrorBudgetHalfSpent: 14일 예산 절반 — "큰 배포를 미룬다" 는 느린 신호라 며칠 ~ 2주 켜져 있다. 지금 아픈 것은
               # 소진율 경보가 잡는다; 이것으로 막으면 그동안 매일 시험이 통째로 빠졌다(2026-11-29 첫 실행). Exhausted 는 그대로 막는다.
               # [JA] HalfSpent は遅い信号で数日 〜 2 週間鳴る — これで止めると毎日の試験が丸ごと抜ける。Exhausted は止めたまま。
+              # DailyLoad*: 이 시험 자신의 경보 — 멈춘 다음 날 DailyLoadAborted 가 울려 그 자리에서 건너뛰었고, ack 뒤 손 실행도
+              # 막혔다(2026-12-01 A 회차). 멈춤이 이어지는 것은 ④(직전 두 번 · ack)가 맡는다.
+              # [JA] DailyLoad* はこの試験自身のアラート — 止まった翌日に自分で飛ばしていた。連続停止は ④ が見る。
               if a.get("labels", {}).get("alertname") not in ("Watchdog", "InfoInhibitor", "SloErrorBudgetHalfSpent")
+              and not a.get("labels", {}).get("alertname", "").startswith("DailyLoad")
               and a.get("labels", {}).get("severity") != "info"})
 print(" ".join(out))')"
     [ -z "$names" ] || skip_if "alerts: 울리는 경보 — $names"
