@@ -2,8 +2,6 @@ package com.project.order_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -33,14 +31,12 @@ import com.project.order_service.repository.jpa.OrderRepository;
 class OrderDeliveryStatusServiceTest {
 
     private OrderRepository orderRepository;
-    private OrderCacheEvictor evictor;
     private OrderDeliveryStatusService service;
 
     @BeforeEach
     void setUp() {
         orderRepository = mock(OrderRepository.class);
-        evictor = mock(OrderCacheEvictor.class);
-        service = new OrderDeliveryStatusService(orderRepository, evictor);
+        service = new OrderDeliveryStatusService(orderRepository);
         when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
     }
 
@@ -58,7 +54,6 @@ class OrderDeliveryStatusServiceTest {
         assertThat(service.apply(1L, "PENDING", "ORDERED")).isTrue();
 
         assertThat(order.getOrderStatus()).isEqualTo(OrderStatus.PROCESSING);
-        verify(evictor).evictOrderCaches(eq(1L), anyString());
     }
 
     @Test
@@ -98,7 +93,6 @@ class OrderDeliveryStatusServiceTest {
         assertThat(dispatched.getOrderStatus()).isEqualTo(OrderStatus.DISPATCHED);
 
         verify(orderRepository, never()).save(any());
-        verify(evictor, never()).evictOrderCaches(any(), anyString());
     }
 
     /** 🔴 발송 뒤 환불된 물건이 그래도 배달됐다 — 주문은 돈의 상태(REFUNDED)를 지킨다. */
@@ -128,7 +122,6 @@ class OrderDeliveryStatusServiceTest {
         Order dispatched = order(OrderStatus.DISPATCHED);
         assertThat(service.apply(1L, "CANCELLED", "CANCELLED")).isTrue();
         assertThat(dispatched.getOrderStatus()).isEqualTo(OrderStatus.PAID);
-        verify(evictor).evictOrderCaches(eq(1L), anyString());
 
         Order processing = order(OrderStatus.PROCESSING);
         assertThat(service.apply(1L, "CANCELLED", "CANCELLED")).isTrue();

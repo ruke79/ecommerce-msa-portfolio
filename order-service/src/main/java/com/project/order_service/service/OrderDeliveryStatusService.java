@@ -111,7 +111,6 @@ public class OrderDeliveryStatusService {
     static final Set<OrderStatus> MOVABLE = EnumSet.of(OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.DISPATCHED);
 
     private final OrderRepository orderRepository;
-    private final OrderCacheEvictor cacheEvictor;
 
     /**
      * @return 주문 상태가 실제로 바뀌었으면 true
@@ -131,6 +130,8 @@ public class OrderDeliveryStatusService {
      * キーは {@link #ledgerKey 配送件 · 状態}だ。🐛 台帳がないとき「前にだけ進む」の外の配送取消が再び来ると、管理者が配送を作り直して
      * PROCESSING になった注文が PAID に戻った。配送を作り直すと配送番号が新しくできるので、新しい配送の状態は除かれない。
      * ledgerKey が null なら台帳を使わない(以前の動作 — 配送番号のないイベント)。
+     *
+     * [JA] 台帳キー付き — 同じキーを反映済みなら何もしない。配送を作り直すと配送番号が新しくなるので、新しい配送の状態は除かれない。
      *
      * @param ledgerKey null 이면 원장을 쓰지 않는다(예전 동작 — 배송 건 번호가 없는 이벤트)
      */
@@ -174,7 +175,6 @@ public class OrderDeliveryStatusService {
             order.setDeliveredCreatedAt(LocalDateTime.now(ZoneOffset.UTC));
         }
         orderRepository.save(order);
-        cacheEvictor.evictOrderCaches(orderId, "delivery→" + target.get());
         log.info("배송 상태 반영: orderId={} {} → {} (delivery={})", orderId, current, target.get(), deliveryStatus);
         return true;
     }
@@ -217,7 +217,6 @@ public class OrderDeliveryStatusService {
         }
         statusChanger.change(order, OrderStatus.PAID, "delivery-cancelled");
         orderRepository.save(order);
-        cacheEvictor.evictOrderCaches(orderId, "delivery→CANCELLED");
         log.info("배송 취소로 주문을 되돌림: orderId={} {} → PAID (환불 가능)", orderId, current);
         return true;
     }

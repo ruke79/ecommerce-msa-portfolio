@@ -160,13 +160,11 @@ public class OrderStockShortageService {
     public static class Recorder {
 
         private final OrderRepository orderRepository;
-        private final OrderCacheEvictor cacheEvictor;
         private final com.project.order_service.outbox.PaymentOutboxHelper outbox;
 
-        public Recorder(OrderRepository orderRepository, OrderCacheEvictor cacheEvictor,
+        public Recorder(OrderRepository orderRepository,
                 com.project.order_service.outbox.PaymentOutboxHelper outbox) {
             this.orderRepository = orderRepository;
-            this.cacheEvictor = cacheEvictor;
             this.outbox = outbox;
         }
 
@@ -199,7 +197,6 @@ public class OrderStockShortageService {
                 }
                 order.setShortageEventId(eventId);
                 orderRepository.saveAndFlush(order);
-                cacheEvictor.evictOrderCaches(orderId, "stockShortage");
                 // 5단계 15 — 배송이 이 기록보다 먼저 만들어졌으면 주문 수량 그대로다. 같은 트랜잭션의 아웃박스 행으로 delivery 에
                 // 다시 맞추라고 알린다(무통장 · 환불 실패에도 — 보내지 않을 물건이다). delivery 는 주문의 지금 값(배정된 수)을 다시 읽는다.
                 // [JA] 配送がこの記録より先に作られていれば注文数量のままだ。同じトランザクションのアウトボックス行で delivery に知らせる。

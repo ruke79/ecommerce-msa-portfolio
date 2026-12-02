@@ -80,7 +80,6 @@ import lombok.extern.slf4j.Slf4j;
 public class OrderPurchaseConfirmationService {
 
     private final OrderRepository orderRepository;
-    private final OrderCacheEvictor cacheEvictor;
     private final OrderCompletedKafkaPublisher publisher;
 
     /** 상태 변경 + 이벤트(docs/76). 세터 — 생성자를 쓰는 테스트가 많다. 기본값은 이벤트 없이 상태만 바꾼다(단위 테스트). */
@@ -98,13 +97,11 @@ public class OrderPurchaseConfirmationService {
 
     public OrderPurchaseConfirmationService(
             OrderRepository orderRepository,
-            OrderCacheEvictor cacheEvictor,
             OrderCompletedKafkaPublisher publisher,
             @Value("${order.auto-confirm.enabled:true}") boolean autoEnabled,
             @Value("${order.auto-confirm.days:7}") int autoDays,
             @Value("${order.auto-confirm.batch-size:200}") int batchSize) {
         this.orderRepository = orderRepository;
-        this.cacheEvictor = cacheEvictor;
         this.publisher = publisher;
         this.autoEnabled = autoEnabled;
         this.autoDays = Math.max(0, autoDays);
@@ -125,6 +122,7 @@ public class OrderPurchaseConfirmationService {
      * 손님이 구매를 확정한다.
      *
      * <p>[JA] 顧客が購入を確定する。
+     *
      *
      * @throws OrderNotFoundException 주문이 없거나 요청자의 것이 아니다 → 404
      *                                [JA] 注文がないか要求者のものではない → 404
@@ -193,7 +191,6 @@ public class OrderPurchaseConfirmationService {
         order.setCompletedAt(at);
         order.setAutoCompleted(auto);
         orderRepository.save(order);
-        cacheEvictor.evictOrderCaches(order.getOrderId(), auto ? "auto-complete" : "customer-complete");
         log.info("구매 확정: orderId={} {} → COMPLETED auto={}", order.getOrderId(), before, auto);
         afterCommit(() -> publisher.publish(order));
     }

@@ -56,7 +56,7 @@ class OrderStockShortageServiceTest {
         orderService = mock(OrderService.class);
         outbox = mock(com.project.order_service.outbox.PaymentOutboxHelper.class);
         service = new OrderStockShortageService(
-                new OrderStockShortageService.Recorder(orderRepository, mock(OrderCacheEvictor.class), outbox), orderService);
+                new OrderStockShortageService.Recorder(orderRepository, outbox), orderService);
 
         order = Order.builder().orderId(1L).trackingId("track-1").customerId(7L)
                 .total(new BigDecimal("50")).orderStatus(OrderStatus.PAID)

@@ -64,9 +64,6 @@ public class OrderSaga {
     private final com.project.order_service.outbox.PaymentOutboxHelper outbox;
     private final CouponRollbackKafkaPublisher couponRollbackKafkaPublisher;
     private final CartRollbackKafkaPublisher cartRollbackKafkaPublisher;
-    /** 상태를 바꾸면 캐시를 비운다 — 안 비우면 상세가 한 시간 동안 옛 상태다(OrderCacheEvictor 주석). */
-    // [JA] 状態を変えたらキャッシュを消す — 消さないと詳細画面が 1 時間古い状態のままになる(OrderCacheEvictor のコメント参照)。
-    private final com.project.order_service.service.OrderCacheEvictor cacheEvictor;
 
     /** 결제 전 재고 예약(docs/59). 세터로 받는다 — 생성자를 쓰는 테스트를 늘리지 않으려고. 없으면 건드리지 않는다. */
     // [JA] 決済前の在庫の仮押さえ(docs/59)。セッターで受け取る — コンストラクタを使うテストを増やさないため。
@@ -147,9 +144,9 @@ public class OrderSaga {
             publishProductStateUpdate(order.getOrderId());
             log.info("OrderSaga: Published product state update for order {}.", order.getOrderId());
 
-            // 3. 장바구니 비우기 메시지 발행 — 주문한 품목만(OrderCacheEvictor 와 같은 커밋의 cart-service 주석)
+            // 3. 장바구니 비우기 메시지 발행 — 주문한 품목만(주문 캐시를 비우던 커밋의 cart-service 주석)
             // [JA] 3. カートを空にするメッセージを発行 — 注文した品目のみ
-            //      (OrderCacheEvictor と同じコミットの cart-service のコメント参照)
+            //      (注文キャッシュを消していたコミットの cart-service のコメント参照)
             publishCartEmptyState(order);
             log.info("OrderSaga: Published cart empty state for customer {}.", order.getCustomerId());
 
@@ -257,7 +254,6 @@ public class OrderSaga {
             statusChanger.change(order, orderStatus, "payment-saga");
         }
         order = orderRepository.save(order);
-        cacheEvictor.evictOrderCaches(order.getOrderId(), "status→" + orderStatus);
         log.info("OrderSaga: Order {} status successfully updated to {}.", order.getOrderId(), orderStatus);
         return order;
     }
@@ -449,7 +445,6 @@ public class OrderSaga {
                     + order.getOrderId() + " lines=" + pendingLines.size() + " marked=" + markedLines);
         }
         orderRepository.markStockRestored(order.getOrderId(), java.time.LocalDateTime.now());
-        cacheEvictor.evictOrderCaches(order.getOrderId(), "stockRestored");
         log.info("재고 복원 발행: orderId={} eventId={} units={} lines={}",
                 order.getOrderId(), request.getEventId(), pendingUnits, pendingLines.size());
     }
