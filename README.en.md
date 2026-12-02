@@ -9,6 +9,53 @@ Rather than a log of features built, the focus is on recording **how broken thin
 
 ---
 
+## Why I built this
+
+The goal: build a **production-grade web service** with cloud technology,
+and grow as a developer by keeping a record of the process. That is how it started.
+
+There was one more thing I wanted to find out:
+**how development speed and cost change when AI-assisted coding is combined with judgement that comes
+from years of development experience.**
+Not using generated code as-is, but deciding myself what to accept and what to throw away —
+I wanted to try that at a scale that goes all the way to running it in production.
+
+I believe "able to build" and "able to operate" are different things.
+So I do not stop at building: I take it **to production, watch it break, fix it, and ship again** —
+alone.
+
+Weighing records heavily is a habit from my years in the game industry.
+In online game client development you cannot make the next decision unless you write down, in numbers,
+what you changed and how much faster rendering got.
+The target changed from the GPU to the database, but the method is the same.
+
+After that I spent 11 years at a public institution in Korea, reading through the source of systems
+that had no surviving specifications.
+From the side that inherits a system, what you want left behind is not a list of features
+but **why it was changed the way it was**.
+**My way of looking at things as an engineer did not change during those 11 years.**
+
+### How I work
+
+```
+build  →  look for what is broken  →  pin down the cause  →  fix
+              (review · load tests · fault injection)            ↓
+                                        add a test that fails when the fix is reverted
+                                                                ↓
+record  ←  measure  ←  ship to production  ←──────────────┘
+```
+
+- **Before saying "fixed", I revert the fix and confirm the test fails.** More than once, a fix I thought
+  I had made turned out to change nothing
+- **What I have not measured, I write down as "unverified."** Guesses and measurements are not written in the same voice
+- **I doubt the measurement itself.** The records include a measurement I misread by 100x, and runs I threw out and
+  redid because they overlapped with CI
+
+I write up what I measured, and where I measured it wrong
+([Zenn](https://zenn.dev/ruke79)).
+
+---
+
 ## At a glance
 
 | | |
@@ -185,6 +232,22 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 ---
 
+## Features — what the store can do
+
+| Area | What it does |
+|---|---|
+| **Find** | Category · subcategory hierarchy · filters (price range · color · size · brand · style) · name search with morphological analysis (nori) · promotions · restock alerts · reviews and ratings · wishlist |
+| **Cart** | Server-side, so the same contents on every device. At checkout **prices and stock are re-read**, so you never pay the price from when the item was added |
+| **Order** | Saga orchestration coordinates stock reservation · coupons · payment · delivery and compensates on failure. **Idempotency keys** prevent duplicate orders, **one payment window per order** (reopening it in another tab does not double-charge) · a coupon is held exclusively by the order that started payment |
+| **Payment** | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual account. Partial refunds · returns · purchase confirmation. Double payments are rejected and raise an **alert** (a person checks and returns the money) |
+| **Delivery** | Split shipments (status per box) · international shipping (customs) · carrier adapters · status-based polling · **partial cancellation for sold-out items** (ship what is there, refund the rest) |
+| **Members** | Email verification · social login · two-factor auth (TOTP · SMS) · recovery codes · passkeys (WebAuthn) · multi-login detection · advice to change leaked passwords · **access tokens return 401 from the moment you log out** |
+| **Support** | Friend chat and 1:1 customer support (STOMP). Delivered through Redis so everyone receives it even when pods are scaled out |
+| **Admin** | Bulk product import (CSV + images, keeps going past failures) · banners · promotions · order and refund management · stock |
+| **i18n** | Korean · Japanese — not only UI text but server responses too. Japanese input is NFKC-normalized (search · email · phone numbers) |
+
+---
+
 ## Tech stack
 
 - **Back End** — Java 21 (Temurin 21.0.13 — moved from 17 on 2026-11-28, docs/75) · Spring Boot 3.5 · Spring Cloud 2025.0 (Gateway · OpenFeign · Eureka · Config) ·
@@ -244,6 +307,22 @@ The full list and the evidence for closed items are in [docs/54 §10](docs/54-im
 
 ---
 
+## What is next
+
+| In progress · planned | Where it stands |
+|---|---|
+| **Search autocomplete** — switch between a Trie (dedicated Redis) and Elasticsearch completion and compare them. Dictionary built from Amazon ESCI (Apache-2.0) | Running on the lab cluster; production rollout steps ready ([docs/105](docs/105-autocomplete.md)) |
+| **Suggestions from search logs** — collect zero-result queries and produce candidates. IPs are HMAC'd with a weekly key, raw values are never kept | Collection just went into production ([docs/103](docs/103-ai-search-plan.md)) |
+| **Elasticsearch in production** — production search is PostgreSQL full-text today. Switch over by changing the ratio with a feature flag | Flag and implementation exist; no ES in production yet ([docs/13](docs/13-secrets-dbha-es-search.md)) |
+| **PITR (WAL archiving)** — recovery to any point in time | Script and recovery drill ready; production rollout waits because it needs a restart ([docs/15 §2.4](docs/15-backup-and-dr.md)) |
+| **Turning on SMS two-factor auth** | Code and screens exist; waiting for a provider connection ([docs/24 §9](docs/24-sms-notifications.md)) |
+| **Public demo accounts** — accounts anyone can try. Writes are limited at the gateway, reset daily | Implemented, still disabled in production ([docs/100](docs/100-demo-accounts.md)) |
+| **Upgrade to Spring Boot 4** | Impact analysis done ([docs/104](docs/104-spring-boot-4-upgrade-plan.md)) |
+| **A read-only load test in production every day** — it avoids deploys · firing alerts · busy hours · the backup window by itself, and stops on the spot if 5xx or p99 crosses a threshold | The runner is ready; the first production setup remains ([docs/106](docs/106-daily-prod-traffic-test.md)) |
+| **HPA (horizontal autoscaling) trial** — the production node has no spare CPU, so an app node is added only during the trial | Scale-up/down script and guards done ([docs/107](docs/107-hpa-trial-app-node.md)) |
+
+---
+
 ## How to read the docs
 
 1. [**docs/62 — Engineering casebook**](docs/62-engineering-casebook.md): 23 key cases, each with problem · response · limits · improvements and the O'Reilly books used as references.
@@ -254,8 +333,7 @@ The full list and the evidence for closed items are in [docs/54 §10](docs/54-im
    security [27](docs/27-security-review.md) · [30](docs/30-git-history-secret-exposure.md) ·
    observability [11](docs/11-observability-and-kafka-reliability.md) · [51](docs/51-logging.md) · [63](docs/63-opentelemetry.md) ·
    load testing [83](docs/83-load-test.md) · production releases [85](docs/85-release-deploy-runbook.md) ·
-   SLO · capacity [91](docs/91-slo-and-capacity.md) · remaining security work [57](docs/57-remaining-priorities.md) · operations scripts (by scenario) [96](docs/96-ops-scripts-by-scenario.md) ·
-   summary of remaining work [93](docs/93-remaining-work.md)
+   SLO · capacity [91](docs/91-slo-and-capacity.md) · remaining security work [57](docs/57-remaining-priorities.md) · operations scripts (by scenario) [96](docs/96-ops-scripts-by-scenario.md)
 5. Full list — [docs/README.md](docs/README.md)
 6. **If you read the code** — code comments are written in Korean, but **every Korean comment is immediately followed by
    a Japanese translation starting with `[JA]`** (Java · JS · shell · YAML · Dockerfile alike). Recommended entry points: tracing across the outbox and Kafka
@@ -295,7 +373,7 @@ cd frontend && npm ci && npm test && npm start
 | 2025.08 ~ 2025.10 | Elasticsearch adoption, mTLS, multi-stage builds |
 | 2025.10 ~ 2026.09 | **Reliability · security · operations · quality** — the key cases above. Shipping · notifications · customer support · stock reservation · i18n · more payment methods, production deployment on OCI and CI/CD |
 | 2026.10 | **Scale · operations** — load testing with 1 million and 10 million products and game days on the lab cluster ([docs/83](docs/83-load-test.md)), a bundled production release collecting per-service review fixes ([docs/85](docs/85-release-deploy-runbook.md)), NFKC for Japanese input · Japanese payments, CSP enforcement, a store-password rotation tool (ops/59) |
-| 2026.11 | **SLOs · security hardening** — 5 SLOs with error budgets · external monitoring ([docs/91](docs/91-slo-and-capacity.md)), JVM and GC measurement scenarios ([docs/92](docs/92-jvm-measurement-scenarios.md)), JRE and nginx security fixes, immediate access-token revocation · two-factor recovery codes · SMS two-factor authentication, trusted-package restriction for Kafka deserialization, actuator moved to a management port, egress NetworkPolicy, Secrets as SOPS ciphertext, Japanese annotations in code comments. Late month: PostgreSQL standby (RPO of seconds) · hybrid with a remote node at home · egress applied to production · public demo accounts ([docs/100](docs/100-demo-accounts.md)) · Feign circuit breakers ([docs/101](docs/101-feign-circuit-breakers.md)) · precomputed filter menus · measuring the production read ceiling ([docs/95](docs/95-prod-read-ceiling-hybrid.md)) |
+| 2026.11 | **SLOs · security hardening** — 5 SLOs with error budgets · external monitoring ([docs/91](docs/91-slo-and-capacity.md)), JVM and GC measurement scenarios ([docs/92](docs/92-jvm-measurement-scenarios.md)), JRE and nginx security fixes, immediate access-token revocation · two-factor recovery codes · SMS two-factor authentication, trusted-package restriction for Kafka deserialization, actuator moved to a management port, egress NetworkPolicy, Secrets as SOPS ciphertext, Japanese annotations in code comments. Late month: PostgreSQL standby (RPO of seconds) · hybrid with a remote node at home · egress applied to production · public demo accounts ([docs/100](docs/100-demo-accounts.md)) · Feign circuit breakers ([docs/101](docs/101-feign-circuit-breakers.md)) · precomputed filter menus · measuring the production read ceiling |
 
 ## ERD
 
