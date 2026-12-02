@@ -29,6 +29,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
  *
  * <p>[JA] 2026-10-20 実習(商品 1,000 万 · フィルター検索比率 1): フィルター検索が接続を 1 〜 4 秒ずつ握ってプール 15 本が常に埋まり、home · 商品まで 5xx だった。
  * 実際のプール · ロックで確かめるのは SearchFacetsTimeoutIntegrationTest。
+ *
+ * <p>[JA] 検索の隔壁 — 全体 3・フィルター検索 2、席を得られなければトランザクションを開かずに Busy。
  */
 @DisplayName("검색 격벽 — 전체 3 · 필터 검색 2 · 넘치면 트랜잭션 전에 거절")
 class SearchBulkheadTest {
@@ -48,6 +50,70 @@ class SearchBulkheadTest {
         public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> action) {
             opened.incrementAndGet();
             return action.doInTransaction(null);
+        }
+    }
+
+    @Test
+    @DisplayName("🔴 검색 자리는 풀 − 2 를 넘지 않는다 — 풀 3(운영)이면 1 · 4 면 2 · 5 이상이면 설정(3) 그대로, 최소 1")
+    void searchSeatsLeaveConnectionsForHomeAndProducts() {
+        // 🐛 2026-11-30 운영 매일 시험: 풀 3 · 검색 자리 3 — 5초 검색 셋이 풀을 통째로 쥐어 첫 화면 · 상품이 3.8초, 게이트웨이 격벽이 차 503
+        // [JA] 🐛 2026-11-30 本番の毎日の試験: プール 3 · 検索枠 3 — 5 秒の検索三つがプールを丸ごと握り、トップ · 商品が 3.8 秒、ゲートウェイのバルクヘッドが埋まって 503
+        assertThat(SearchBulkhead.limitForPool(3, 3)).isEqualTo(1);
+        assertThat(SearchBulkhead.limitForPool(3, 4)).isEqualTo(2);
+        assertThat(SearchBulkhead.limitForPool(3, 5)).isEqualTo(3);
+        assertThat(SearchBulkhead.limitForPool(3, 20)).isEqualTo(3);
+        assertThat(SearchBulkhead.limitForPool(3, 2)).as("풀이 더 작아도 검색은 하나는 돈다").isEqualTo(1);
+        assertThat(SearchBulkhead.limitForPool(1, 10)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("🔴 스프링이 만드는 격벽은 검색 데이터소스(datasource-data)의 풀 크기를 읽는다 — 키가 yml 과 같고, 그 값으로 자리를 줄인다")
+    void springConstructorReadsTheSearchPoolSize() throws Exception {
+        java.lang.reflect.Constructor<?> spring = java.util.Arrays.stream(SearchBulkhead.class.getDeclaredConstructors())
+                .filter(c -> c.isAnnotationPresent(org.springframework.beans.factory.annotation.Autowired.class)).findFirst().orElseThrow();
+        List<String> keys = new ArrayList<>();
+        for (java.lang.annotation.Annotation[] annotations : spring.getParameterAnnotations()) {
+            for (java.lang.annotation.Annotation a : annotations) {
+                if (a instanceof org.springframework.beans.factory.annotation.Value v) {
+                    keys.add(v.value());
+                }
+            }
+        }
+        assertThat(keys).as("풀 크기를 읽는다").contains("${spring.datasource-data.hikari.maximum-pool-size:5}");
+        String yml = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/application-local.yml"));
+        assertThat(yml).as("그 키가 검색 데이터소스의 풀 크기(DB_POOL_SIZE)다")
+                .containsPattern("(?s)\\n  datasource-data:\\n.*?\\n    hikari:\\n.*?\\n      pool-name: catalog-data\\n      maximum-pool-size: \\$\\{DB_POOL_SIZE:5}");
+
+        // 스프링 생성자 그대로 — 운영 풀 3 이면 자리 1, 풀 5 면 설정(3)
+        // [JA] Spring のコンストラクタそのまま — 本番プール 3 なら枠 1、プール 5 なら設定値(3)
+        jakarta.persistence.EntityManagerFactory emf = org.mockito.Mockito.mock(jakarta.persistence.EntityManagerFactory.class);
+        org.springframework.orm.jpa.JpaTransactionManager jpa = new org.springframework.orm.jpa.JpaTransactionManager(emf);
+        assertThat(new SearchBulkhead(jpa, 5, 3, 2, Duration.ofMillis(200), Duration.ofSeconds(5), 1, 3, new SimpleMeterRegistry()).seats())
+                .as("풀 3").isEqualTo(1);
+        assertThat(new SearchBulkhead(jpa, 5, 3, 2, Duration.ofMillis(200), Duration.ofSeconds(5), 1, 5, new SimpleMeterRegistry()).seats())
+                .as("풀 5").isEqualTo(3);
+
+        // 풀 3 의 격벽 — 검색 하나가 돌면 둘째는 트랜잭션(커넥션) 전에 거절
+        // [JA] プール 3 のバルクヘッド — 検索一つが動いていれば二つ目はトランザクション(接続)の前に拒否
+        CountingTransactions tx = new CountingTransactions();
+        SearchBulkhead bulkhead = new SearchBulkhead(tx, SearchBulkhead.limitForPool(3, 3), 2, Duration.ofMillis(50), new SimpleMeterRegistry());
+        CountDownLatch inside = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<String> slow = pool.submit(() -> bulkhead.run(false, () -> {
+                inside.countDown();
+                await(release);
+                return "slow";
+            }));
+            assertThat(inside.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> bulkhead.run(false, () -> "second")).isInstanceOf(SearchBulkhead.Busy.class);
+            assertThat(tx.opened.get()).as("풀 3 에서 검색이 쥐는 커넥션은 하나").isEqualTo(1);
+            release.countDown();
+            assertThat(slow.get(5, TimeUnit.SECONDS)).isEqualTo("slow");
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
         }
     }
 

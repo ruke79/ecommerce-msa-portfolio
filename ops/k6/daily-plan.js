@@ -71,6 +71,21 @@ export function pathFor(kind, data, rnd = Math.random) {
   }
 }
 
+/**
+ * 멈춤 판정을 미루는 시간 — <b>데움 + 60초</b>(측정 구간에서 1분은 본 뒤). k6 의 delayAbortEval 은 측정 구간이 아니라 시험 시작부터 센다.
+ * 🐛 2026-11-30 운영 첫 실행: '60s' 라 데움 1분이 끝나자마자 판정이 시작돼 측정 구간 첫 30건(2초)으로 멈췄다 — 30건이면 하나만 실패해도
+ * 3.3% 로 1% 를 넘는다. [JA] 中止判定の遅延 = 暖機 + 60 秒 — delayAbortEval は試験開始から数える(暖機直後の 30 件で判定していた)。
+ */
+export function abortDelay(warmup, graceSeconds = 60) {
+  let sec = 0;
+  const re = /(\d+)(ms|s|m|h)/g;
+  let m;
+  while ((m = re.exec(String(warmup))) !== null) {
+    sec += Number(m[1]) * { ms: 0.001, s: 1, m: 60, h: 3600 }[m[2]];
+  }
+  return `${Math.round(sec) + graceSeconds}s`;
+}
+
 /** 고정 목록 파일 — 빈 줄 · # 줄은 뺀다. [JA] 固定リストのファイル — 空行 · # 行は除く。 */
 export function listFile(text) {
   return String(text).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));

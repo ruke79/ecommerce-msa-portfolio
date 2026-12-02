@@ -24,7 +24,8 @@ import lombok.extern.slf4j.Slf4j;
  * 검색의 DB 작업 격벽 — 파드 안에서 동시에 DB 를 쓰는 검색 수에 상한을 두고, 자리를 얻은 뒤에야 트랜잭션(커넥션)을 연다.
  *
  * <ul>
- *   <li>검색 전체 {@code catalog.search.bulkhead.max-concurrent}(기본 3) — 풀(파드마다 5)의 나머지는 home · banners · 상품 · 장바구니 쪽 몫.</li>
+ *   <li>검색 전체 {@code catalog.search.bulkhead.max-concurrent}(기본 3) — 풀(파드마다 5)의 나머지는 home · banners · 상품 · 장바구니 쪽 몫.
+ *       단 <b>풀 − {@value #RESERVED_CONNECTIONS}</b> 을 넘지 않는다({@link #limitForPool}) — 풀이 작으면 검색 자리가 줄어든다.</li>
  *   <li>그 안에서 가격 · 색상 · 사이즈 필터 검색 {@code catalog.search.bulkhead.max-concurrent-filtered}(기본 2) — 필터 없는 검색이 한 자리는 늘 쓴다.</li>
  *   <li>자리를 {@code catalog.search.bulkhead.wait}(기본 200ms)까지만 기다리고, 못 얻으면 커넥션을 건드리지 않은 채 {@link Busy}(503) —
  *       캐시가 맞는 검색({@code search_cache})은 여기까지 오지 않는다.</li>
@@ -44,34 +45,10 @@ import lombok.extern.slf4j.Slf4j;
  * 검색은 모두 0.2초 뒤 503 이었다(실패 4.64% — 5xx 28만 건 중 검색 셋이 27.9만), 풀(5)에도 둘만 남았다. 소켓 상한이면 그 연결은 버려지고
  * (SQLSTATE 08006 — Hikari 가 풀에서 뺀다) 자리는 돌아온다.
  *
- * <p>[JA] 検索の DB 作業の隔壁 — Pod 内で同時に DB を使う検索数に上限を置き、席を得てからトランザクション(コネクション)を開く。
- *
- * <ul>
- *   <li>検索全体 {@code catalog.search.bulkhead.max-concurrent}(既定 3)— プール(Pod ごとに 5)の残りは home · banners · 商品 · カート側の分。</li>
- *   <li>その中で価格 · 色 · サイズのフィルター検索 {@code catalog.search.bulkhead.max-concurrent-filtered}(既定 2)— フィルターなしの検索が一席は常に使える。</li>
- *   <li>席を {@code catalog.search.bulkhead.wait}(既定 200ms)までしか待たず、得られなければコネクションに触れずに {@link Busy}(503) —
- *       キャッシュがヒットする検索({@code search_cache})はここまで来ない。</li>
- *   <li>トランザクションは読み取り専用 · 時間上限 {@code catalog.search.query-timeout-seconds}(既定 5 秒 — 超えると DB で取り消し、SearchController が 503)。</li>
- *   <li>そのコネクションのソケット読み取りも上限 + {@code catalog.search.network-timeout-grace}(既定 5 秒)までしか待たない — コネクションがプールに
- *       戻ると Hikari が元の値に戻す。</li>
- * </ul>
- *
- * <p>🐛 2026-10-20 実習(商品 1,000 万 · フィルター検索比率 1、docs/83 §2.8): 時間上限のおかげでクエリが何分もぶら下がることはなかったが、フィルター検索
- * 一つが件数カウント + 一覧で 1 〜 4 秒ずつコネクションを握り、プール 15 個(Pod 3 × 5)が常に埋まった — コネクション待ち 30 〜 46、取得まで平均
- * 2 〜 3.5 秒、home · banners · 商品まで 5 秒待った末に 5xx(失敗 17.70% · 21.48%、フィルター検索以外の 5xx 300 件余り)。コネクションは
- * トランザクションが開くときに取られるので、席はその前に得る。キャッシュの単一計算({@code sync = true})が同じ検索を一つにまとめた後なので、
- * 同じキーの同時リクエストは席を一つしか使わない。
- *
- * <p>🐛 2026-10-21 実習 8 時間(mixed {@code 030018Z}、docs/83 §2.8): 終わった後の休止中も Pod 三つすべてで席 3/3 をスレッド三つが握っていた —
- * すべて件数カウント({@code fetchOne})の PostgreSQL ソケット読み取り(SSL)で、スレッドは数時間そのまま。時間上限は DB に取り消し要求を
- * <b>新しい接続で</b>送るだけなので、元の接続が死んでいると(ノード再起動 · 消えた相手 — RST が来ない)答えが返らず読み取りは起きない。
- * その後 DB を使う検索はすべて 0.2 秒後に 503 だった(失敗 4.64% — 5xx 28 万件のうち検索三つが 27.9 万)、プール(5)にも二つしか残らなかった。
- * ソケット上限ならその接続は捨てられ(SQLSTATE 08006 — Hikari がプールから外す)、席は戻る。
- *
- * <p>[JA] 検索の DB 作業の隔壁 — ポッド内で同時に DB を使う検索数に上限を置き、席を得てからトランザクション(接続)を開く。席を待てなければ
- * 接続に触れずに 503。1,000 万商品のフィルター検索が接続を 1〜4 秒ずつ握ってプール全体が埋まり、home・商品まで 5xx だった。
- *      その接続のソケット読み取りにも上限を置く — 時間上限の取り消しは別接続で送るだけなので、元の接続が死んでいると読み取りが永遠に
- *      起きず、席が戻らなかった(8 時間実習で全ポッドの席 3/3 が数時間ふさがった)。
+ * <p>🐛 2026-11-30 운영 매일 트래픽 시험 첫 실행(docs/106): 운영 풀은 3(external 오버레이의 {@code DB_POOL_SIZE}) 인데 검색 자리도 3 —
+ * 5초 상한까지 가는 검색 셋이 풀을 통째로 쥐어 커넥션 대기 18 ~ 21, 첫 화면 · 상품 상세가 3.8초, 그 요청들이 게이트웨이 격벽(25)을
+ * 채워 상품 화면 전체가 약 1분 동안 절반쯤 503 이었다(초당 20 · 읽기만). 이 격벽이 막으려던 바로 그 일이 풀 3 에서는 한 번도 막히지 않았다 —
+ * 실습은 풀 5 라 드러나지 않았다. 이제 자리 = min(설정, 풀 − 2) · 최소 1: 둘은 필터 메뉴 계산(파드마다 하나 · 최대 600초)과 home · 상품 몫.
  *
  * <p>[JA] 検索の DB 作業の隔壁 — ポッド内で同時に DB を使う検索数に上限を置き、席を得てからトランザクション(接続)を開く。席を待てなければ
  * 接続に触れずに 503。1,000 万商品のフィルター検索が接続を 1〜4 秒ずつ握ってプール全体が埋まり、home・商品まで 5xx だった。
@@ -97,11 +74,16 @@ public class SearchBulkhead {
         }
     }
 
+    /** 검색이 가져가지 못하는 커넥션 수 — 필터 메뉴 계산 하나 + home · 상품 · 배너 하나. [JA] 検索が使えない接続数 — フィルターメニューの計算一つ + home · 商品 · バナー一つ。 */
+    static final int RESERVED_CONNECTIONS = 2;
+
     private final TransactionOperations transaction;
     /** 짧은 이름 검색어(trigram 인덱스를 못 쓰는 1 ~ 2 글자) 몫 — 시간 상한이 짧다({@link #runShortTerm}). [JA] 短い名前検索語(trigram インデックスが使えない 1 〜 2 文字)の分 — 時間上限が短い({@link #runShortTerm})。 */
     private final TransactionOperations shortTermTransaction;
     private final Semaphore all;
     private final Semaphore filtered;
+    /** 검색 전체 자리 수(지표 · 시험용). [JA] 検索全体の枠数(指標 · 試験用)。 */
+    private final int seats;
     private final long waitNanos;
     private final Counter rejectedAll;
     private final Counter rejectedFiltered;
@@ -114,10 +96,26 @@ public class SearchBulkhead {
             @Value("${catalog.search.bulkhead.wait:200ms}") Duration wait,
             @Value("${catalog.search.network-timeout-grace:5s}") Duration networkGrace,
             @Value("${catalog.search.short-term-timeout-seconds:1}") int shortTermTimeoutSeconds,
+            @Value("${spring.datasource-data.hikari.maximum-pool-size:5}") int poolSize,
             MeterRegistry registry) {
         this(readOnly(transactionManager, timeoutSeconds, networkGrace),
                 readOnly(transactionManager, Math.max(1, Math.min(shortTermTimeoutSeconds, timeoutSeconds)), networkGrace),
-                maxConcurrent, maxFiltered, wait, registry);
+                limitForPool(maxConcurrent, poolSize), maxFiltered, wait, registry);
+        int limit = limitForPool(maxConcurrent, poolSize);
+        if (limit < maxConcurrent) {
+            log.warn("검색 격벽: 동시 {} — 설정 {} 이 풀 {} 에서 home · 상품 · 필터 메뉴 몫({})을 남기지 못해 줄였다(필터 검색 {})",
+                    limit, maxConcurrent, poolSize, RESERVED_CONNECTIONS, Math.min(maxFiltered, limit));
+        } else {
+            log.info("검색 격벽: 동시 {} · 필터 검색 {} (풀 {})", limit, Math.min(maxFiltered, limit), poolSize);
+        }
+    }
+
+    /**
+     * 검색 자리 = min(설정, 풀 − {@value #RESERVED_CONNECTIONS}) · 최소 1. 풀 5 → 3(설정 그대로), 풀 4 → 2, 풀 3 → 1.
+     * [JA] 検索の席 = min(設定, プール − 2)・最低 1 — 小さいプールで検索がプール全体を握らないように。
+     */
+    static int limitForPool(int configured, int poolSize) {
+        return Math.max(1, Math.min(configured, poolSize - RESERVED_CONNECTIONS));
     }
 
     SearchBulkhead(TransactionOperations transaction, int maxConcurrent, int maxFiltered, Duration wait, MeterRegistry registry) {
@@ -128,11 +126,16 @@ public class SearchBulkhead {
             Duration wait, MeterRegistry registry) {
         this.transaction = transaction;
         this.shortTermTransaction = shortTermTransaction;
-        this.all = new Semaphore(Math.max(1, maxConcurrent), true);
+        this.seats = Math.max(1, maxConcurrent);
+        this.all = new Semaphore(seats, true);
         this.filtered = new Semaphore(Math.max(1, Math.min(maxFiltered, maxConcurrent)), true);
         this.waitNanos = Math.max(0, wait.toNanos());
         this.rejectedAll = counter(registry, "all");
         this.rejectedFiltered = counter(registry, "filtered");
+    }
+
+    int seats() {
+        return seats;
     }
 
     private static TransactionOperations readOnly(PlatformTransactionManager transactionManager, int timeoutSeconds, Duration networkGrace) {

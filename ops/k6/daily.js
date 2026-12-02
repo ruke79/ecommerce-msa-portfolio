@@ -3,14 +3,14 @@
 // [JA] 毎日のトラフィック試験 — 読み取りだけ · ログインなし · 同じ小さな負荷(毎秒 20 · 10 分)で日ごとの p95 · p99 · エラーを残す。
 //
 //   · 처음 1분(warmup)은 버린다 — JIT · 커넥션 풀(docs/92 §4-1). 판정 · 기록은 measure 9분만({scenario:measure}).
-//   · 멈춤(docs/106 §3): measure 의 5xx · 시간 초과 > 1% 또는 p99 > 2초 — 60초 뒤부터 보고 넘으면 그 자리에서(abortOnFail, 종료 코드 99).
+//   · 멈춤(docs/106 §3): measure 의 5xx · 시간 초과 > 1% 또는 p99 > 2초 — 측정 구간 60초 뒤(데움 + 60초)부터 보고 넘으면 그 자리에서(abortOnFail, 종료 코드 99).
 //   · 모든 요청에 X-Synthetic: daily-load 머리 + probe=daily-load 쿼리(daily-plan.js) — 앞단 캐시 밖 · 로그에서 가를 수 있게.
 //   · 손님 IP 흉내(CLIENT_IPS) — 운영 유입 제한(IP 마다 초당 20)을 바꾸지 않고 버킷을 나눈다(ops/53 이 CLIENT_IPS ≥ 100 을 요구).
 // [JA] 最初の 1 分は捨てる。measure の 5xx > 1% か p99 > 2 秒でその場で止める。全リクエストに X-Synthetic と probe=daily-load。
 import http from 'k6/http';
 import { fail, sleep } from 'k6';
 import { GATEWAY, baseHeaders, ok, homeOrFail, json, categories, errorThresholds } from './lib.js';
-import { MIX, pickKind, pathFor, listFile, PROBE } from './daily-plan.js';
+import { MIX, pickKind, pathFor, listFile, PROBE, abortDelay } from './daily-plan.js';
 
 const RATE = Number(__ENV.RATE || 20);
 const WARMUP = __ENV.WARMUP || '1m';
@@ -18,6 +18,9 @@ const MEASURE = __ENV.DURATION || '9m';
 const TERMS = listFile(open('./daily-terms.txt'));
 const PREFIXES = listFile(open('./autocomplete-prefixes.txt'));
 const NAMES = MIX.map(([kind]) => kind);
+// 판정은 측정 구간에서 1분을 본 뒤부터(데움 + 60초 — delayAbortEval 은 시험 시작부터 센다)
+// [JA] 判定は測定区間で 1 分を見てから(ウォームアップ + 60 秒 — delayAbortEval は試験開始から数える)
+const ABORT_DELAY = abortDelay(WARMUP);
 
 const arrival = (extra) => Object.assign({
   executor: 'constant-arrival-rate',
@@ -41,8 +44,8 @@ export const options = {
     measure: arrival({ duration: MEASURE, startTime: WARMUP }),
   },
   thresholds: {
-    'http_req_failed{scenario:measure}': [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '60s' }],
-    'http_req_duration{scenario:measure}': [{ threshold: 'p(99)<2000', abortOnFail: true, delayAbortEval: '60s' }],
+    'http_req_failed{scenario:measure}': [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: ABORT_DELAY }],
+    'http_req_duration{scenario:measure}': [{ threshold: 'p(99)<2000', abortOnFail: true, delayAbortEval: ABORT_DELAY }],
     'http_reqs{scenario:measure}': ['count>=0'],
     ...perKind,
     ...errorThresholds(NAMES),

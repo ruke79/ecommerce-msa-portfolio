@@ -61,6 +61,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -1302,6 +1304,24 @@ class LoadK6ScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 jfr=1 — JFR profile 기록을 기동부터, 기록소는 /tmp/jfr(64Mi emptyDir 인 /var/log/jvm 이 아니다) · 4MB 조각 · 256MB 상한, 0 · 1 밖은 거절")
+    void jvmFlightRecordingGoesToTmp() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Path log = tmp.resolve("kubectl.log");
+        deployJson("-Dfoo=1", null, "1000m", null);
+        Run bad = run(Map.of(), "jvm", "load", "gateway-server", "jfr=2");
+        assertThat(bad.code()).isNotZero();
+        assertThat(bad.out()).contains("jfr 은 0 · 1");
+
+        Run ok = run(Map.of(), "jvm", "load", "gateway-server", "jfr=1");
+        assertThat(ok.code()).as(ok.out()).isZero();
+        String setEnv = read(log).lines().filter(l -> l.contains("set env deploy/gateway-server JAVA_OPTS=")).findFirst().orElseThrow();
+        assertThat(setEnv).contains("-XX:FlightRecorderOptions=repository=/tmp/jfr,maxchunksize=4m")
+                .contains("-XX:StartFlightRecording=name=measure,settings=profile,maxsize=256m,maxage=2h")
+                .as("64Mi emptyDir 에 쓰면 넘쳐 파드가 쫓겨난다").doesNotContain("/var/log/jvm/jfr").doesNotContain("filename=/var/log/jvm");
+    }
+
+    @Test
     @DisplayName("jvm startup — 읽기만(운영도 된다): 파드마다 JRE · 컨테이너 시작 → Ready 초 · Spring 기동 초 · 노드")
     void jvmStartupShowsReadyTimePerPod() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
@@ -2019,8 +2039,9 @@ class LoadK6ScriptTest {
                     .doesNotContain("/api/search-log").doesNotContain("login(").doesNotContain("DEMO_PASSWORD");
         }
         assertThat(daily).contains("'X-Synthetic': PROBE")
-                .contains("'http_req_failed{scenario:measure}': [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '60s' }]")
-                .contains("'http_req_duration{scenario:measure}': [{ threshold: 'p(99)<2000', abortOnFail: true, delayAbortEval: '60s' }]")
+                .contains("'http_req_failed{scenario:measure}': [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: ABORT_DELAY }]")
+                .contains("'http_req_duration{scenario:measure}': [{ threshold: 'p(99)<2000', abortOnFail: true, delayAbortEval: ABORT_DELAY }]")
+                .contains("const ABORT_DELAY = abortDelay(WARMUP);")
                 .contains("open('./daily-terms.txt')").contains("open('./autocomplete-prefixes.txt')");
         assertThat(daily).as("자동완성이 없는 클러스터(배포 전)는 그 종류를 빼고 — 빼지 않으면 10% 실패로 매일 멈춘다")
                 .contains("while (kind === 'suggest' && !data.suggest)").contains("pathFor('suggest', { prefixes: PREFIXES })");
@@ -2031,18 +2052,22 @@ class LoadK6ScriptTest {
         assumeTrue(hasNode(), "node 가 없다");
         Path probe = tmp.resolve("daily-plan.mjs");
         Files.writeString(probe, """
-                import { MIX, pickKind, pathFor } from '%s';
+                import { MIX, pickKind, pathFor, abortDelay } from '%s';
                 const sum = MIX.reduce((a, [, w]) => a + w, 0);
                 const d = { categories: ['7'], products: ['slug-1'], terms: ['wireless earbuds'], prefixes: ['la'] };
                 const paths = MIX.map(([k]) => pathFor(k, d));
                 const seen = new Set(); for (let i = 0; i < 10000; i++) seen.add(pickKind());
-                console.log(JSON.stringify({ sum, paths, kinds: seen.size, n: MIX.length, last: pickKind(0.9999999), first: pickKind(0) }));
+                const delays = [abortDelay('1m'), abortDelay('30s'), abortDelay('1m30s'), abortDelay('2m', 30)].join(',');
+                console.log(JSON.stringify({ sum, paths, kinds: seen.size, n: MIX.length, last: pickKind(0.9999999), first: pickKind(0), delays }));
                 """.formatted(repoRoot().resolve("ops/k6/daily-plan.js").toUri()));
         Process p = new ProcessBuilder("node", probe.toString()).redirectErrorStream(true).start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();
         assertThat(p.exitValue()).as(out).isZero();
         assertThat(out).contains("\"sum\":100").contains("\"first\":\"home\"").contains("\"last\":\"suggest\"");
+        // 🐛 2026-11-30 운영 첫 실행: 판정이 시험 시작 60초(= 데움 끝)부터라 측정 첫 30건으로 멈췄다 — 데움 + 60초
+        // [JA] 🐛 2026-11-30 本番の初回: 判定が試験開始 60 秒(= ウォームアップ終わり)からで、測定の最初の 30 件で中断した — ウォームアップ + 60 秒
+        assertThat(out).as("멈춤 판정 지연 = 데움 + 60초").contains("\"delays\":\"120s,90s,150s,150s\"");
         assertThat(out.replaceAll(".*\"kinds\":(\\d+),\"n\":(\\d+).*\\s*", "$1=$2")).as("모든 종류가 나온다").isEqualTo("6=6");
         String paths = out.replaceAll("(?s).*\"paths\":\\[(.*?)\\].*", "$1");
         assertThat(paths.split("\",\"")).hasSize(6).allMatch(x -> x.contains("probe=daily-load"));
