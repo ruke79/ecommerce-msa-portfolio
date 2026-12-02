@@ -1,0 +1,248 @@
+package com.project.common.ops;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * ops/29 PITR — WAL 아카이브가 파드가 다시 떠도 남는 곳(PVC)에 있고, 같은 WAL 을 다시 보내도 멈추지 않는가.
+ *
+ * <p>2026-11-29 전의 ops/29 는 아카이브를 {@code /var/lib/postgresql/wal_archive} 에 두었는데 그 경로에는 볼륨이 없었다 —
+ * 컨테이너 파일 시스템이라 setup 의 재기동 · 축출 때마다 아카이브가 사라졌다. 아카이브 명령도 {@code test ! -f … && cp} 라
+ * 서버가 보낸 뒤 기록 전에 죽으면 같은 WAL 을 다시 보낼 때 영영 실패해 pg_wal 이 디스크를 채울 수 있었다.
+ *
+ * <p>[JA] WAL アーカイブが PVC 上にあるか、同じ WAL の再送で止まらないかを、偽の kubectl と実際のシェルで確かめる。
+ */
+@DisplayName("ops/29 PITR — 아카이브는 PVC 위 · 같은 WAL 재전송은 성공 · 다른 내용은 덮어쓰지 않음")
+class PitrArchiveTest {
+
+    private static final String ARCHIVE_DIR = "/var/lib/postgresql/wal_archive";
+
+    @TempDir
+    Path tmp;
+
+    private Path bin;
+    private Path calls;
+
+    private record Run(int code, String out) {
+    }
+
+    private static Path repoRoot() {
+        Path cwd = Paths.get("").toAbsolutePath();
+        return cwd.getFileName().toString().equals("common") ? cwd.getParent() : cwd;
+    }
+
+    private static boolean posix() {
+        return FileSystems.getDefault().supportedFileAttributeViews().contains("posix") && Files.isExecutable(Path.of("/bin/bash"));
+    }
+
+    @BeforeEach
+    void fakeKubectl() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 가 없다");
+        bin = Files.createDirectories(tmp.resolve("bin"));
+        calls = tmp.resolve("calls.log");
+        Files.writeString(calls, "");
+        // Deployment 명세의 마운트 · claim 질의는 환경 변수로 답하고, 노드 목록은 NODES, 나머지는 기록만 하고 성공한다.
+        // [JA] Deployment 定義のマウント · claim の問い合わせは環境変数で答え、ノード一覧は NODES、残りは記録だけして成功する。
+        Path kubectl = bin.resolve("kubectl");
+        Files.writeString(kubectl, String.join("\n",
+                "#!/bin/sh",
+                "echo \"kubectl $*\" >> '" + calls + "'",
+                "case \"$*\" in",
+                "    *'SELECT 1'*) [ \"$PG_UP\" = 0 ] || echo 1 ;;",
+                // drill 끝까지 — 아카이브 켜짐 · 작은 클러스터 · 사고 WAL 이 아카이브됨 · primary 의 큰 max_connections
+                // [JA] drill の最後まで — アーカイブ有効 · 小さいクラスター · 障害 WAL がアーカイブ済み · primary の大きい max_connections
+                "    *'SHOW archive_mode'*) echo on ;;",
+                "    *pg_database_size*) echo 1048576 ;;",
+                "    *'SELECT now()'*) echo '2026-11-29 01:57:41.489811+00' ;;",
+                "    *pg_walfile_name*|*last_archived_wal*) echo 000000010000001800000012 ;;",
+                "    *'SHOW max_connections'*) echo 300 ;;",
+                "    *'SHOW max_'*) echo 10 ;;",
+                "    *'apply -f -'*) cat > '" + tmp.resolve("pod.yaml") + "' ;;",
+                "    *status.phase*) echo Succeeded ;;",
+                "    *'logs pod/'*) printf 'DRILL rto=3\\nDRILL rows=150 after=50\\n' ;;",
+                "    *'get deploy'*volumeMounts*) echo \"$MOUNT_VOL\" ;;",
+                "    *'get deploy'*persistentVolumeClaim*) echo \"$CLAIM\" ;;",
+                "    *'get nodes -o name'*) printf '%s\\n' $NODES ;;",
+                "esac",
+                "exit 0") + "\n", StandardCharsets.UTF_8);
+        Files.setPosixFilePermissions(kubectl, PosixFilePermissions.fromString("rwxr-xr-x"));
+    }
+
+    private Run run(String action, Map<String, String> env) throws Exception {
+        ProcessBuilder pb = new ProcessBuilder("bash", repoRoot().resolve("ops/29-enable-pitr-in-cluster.sh").toString())
+                .redirectErrorStream(true);
+        pb.environment().put("PATH", bin + ":" + System.getenv("PATH"));
+        pb.environment().put("ACTION", action);
+        pb.environment().put("YES", "1");
+        pb.environment().putAll(env);
+        Process p = pb.start();
+        assertThat(p.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        return new Run(p.exitValue(), new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+    }
+
+    private List<String> kubectlCalls() throws IOException {
+        return Files.readAllLines(calls);
+    }
+
+    private static int indexOf(List<String> lines, String needle) {
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).contains(needle)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    @Test
+    @DisplayName("🔴 setup — 아카이브 경로에 PVC 가 없으면 ALTER SYSTEM · 재기동을 하지 않는다")
+    void setupRefusesWithoutArchivePvc() throws Exception {
+        Run r = run("setup", Map.of("MOUNT_VOL", "", "CLAIM", ""));
+
+        assertThat(r.code()).as(r.out()).isNotZero();
+        assertThat(r.out()).contains("PVC 가 마운트되어 있지 않습니다");
+        assertThat(kubectlCalls()).noneMatch(l -> l.contains("ALTER SYSTEM") || l.contains("rollout restart"));
+    }
+
+    @Test
+    @DisplayName("🔴 setup — PostgreSQL 이 답하지 않으면(파드 Pending) ALTER SYSTEM · 재기동을 하지 않는다")
+    void setupRefusesWhenPostgresDoesNotAnswer() throws Exception {
+        // 2026-11-29 실습: 덧씌우기 없이 apply 해 파드가 Pending — 예전 판은 오류를 삼키고 ALTER SYSTEM 을 ✅ 로 찍었다
+        // [JA] 2026-11-29 実習: 上書きなしで apply して Pod が Pending — 旧版はエラーを飲み込み ALTER SYSTEM を ✅ と出した
+        Run r = run("setup", Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-wal-archive", "PG_UP", "0"));
+
+        assertThat(r.code()).as(r.out()).isNotZero();
+        assertThat(r.out()).contains("PostgreSQL 이 답하지 않습니다");
+        assertThat(kubectlCalls()).noneMatch(l -> l.contains("ALTER SYSTEM") || l.contains("rollout restart"));
+    }
+
+    @Test
+    @DisplayName("setup — PVC 가 있으면 gzip · 같은 내용 확인 아카이브 명령을 넣고 그 뒤에 재기동한다")
+    void setupWritesIdempotentGzipArchiveCommand() throws Exception {
+        run("setup", Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-wal-archive"));
+
+        List<String> c = kubectlCalls();
+        int cmd = indexOf(c, "ALTER SYSTEM SET archive_command");
+        int restart = indexOf(c, "rollout restart deploy/postgres");
+        assertThat(cmd).as(String.join("\n", c)).isNotNegative();
+        assertThat(c.get(cmd)).contains("gzip -c %p").contains("cmp -s").contains(ARCHIVE_DIR + "/%f.gz");
+        assertThat(restart).as("재기동이 설정 뒤에 와야 한다").isGreaterThan(cmd);
+    }
+
+    @Test
+    @DisplayName("🔴 drill — 실습 클러스터(server-node)가 아니면 훈련 DB · base backup 을 만들지 않는다")
+    void drillRefusesOutsideTheLab() throws Exception {
+        Map<String, String> env = new HashMap<>(Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-wal-archive"));
+        env.put("NODES", "node/instance-20260731-2216 node/instance-20261123-1641");
+        Run r = run("drill", env);
+
+        assertThat(r.code()).as(r.out()).isNotZero();
+        assertThat(r.out()).contains("ALLOW_PROD=1");
+        assertThat(kubectlCalls()).noneMatch(l -> l.contains("CREATE DATABASE") || l.contains("pg_basebackup"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 drill — 복구 파드는 primary 의 max_connections 등 다섯 값을 받는다(작으면 WAL 재생이 FATAL)")
+    void drillPassesPrimaryHotStandbySettings() throws Exception {
+        // 2026-11-29 첫 실습 훈련: primary 는 명령행 -c max_connections=300, 복구 서버는 기본 100 —
+        // "recovery aborted because of insufficient parameter settings" 로 첫 WAL 에서 멈췄다
+        // [JA] 2026-11-29 最初の実習訓練: primary はコマンドラインの -c max_connections=300、復旧サーバーは既定 100 — 最初の WAL で "insufficient parameter settings" により止まった
+        Map<String, String> env = new HashMap<>(Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-wal-archive"));
+        env.put("NODES", "node/server-node node/data-node");
+        Run r = run("drill", env);
+        assertThat(r.code()).as(r.out()).isZero();
+
+        Map<String, Object> pod = new org.yaml.snakeyaml.Yaml().load(Files.readString(tmp.resolve("pod.yaml")));
+        Map<String, Object> c = ((List<Map<String, Object>>) ((Map<String, Object>) pod.get("spec")).get("containers")).get(0);
+        String hot = ((List<Map<String, Object>>) c.get("env")).stream()
+                .filter(e -> "HOT".equals(e.get("name"))).map(e -> (String) e.get("value")).findFirst().orElse("");
+        assertThat(hot).contains("max_connections = 300").contains("max_worker_processes = 10")
+                .contains("max_wal_senders = 10").contains("max_prepared_transactions = 10").contains("max_locks_per_transaction = 10");
+        String args = String.join("\n", (List<String>) c.get("args"));
+        assertThat(args).contains("printf '%s' \"$HOT\" >> $D/postgresql.auto.conf");
+        assertThat(args.indexOf("$HOT")).as("auto.conf 에 붙인 뒤 서버를 띄운다").isLessThan(args.indexOf("postgres -D $D"));
+    }
+
+    /** 스크립트의 아카이브 명령을 그대로 꺼내 %p · %f 를 채워 실제 sh 로 돌린다(PostgreSQL 이 하는 것처럼). */
+    // [JA] スクリプトのアーカイブコマンドをそのまま取り出し %p · %f を埋めて実際の sh で動かす(PostgreSQL と同じように)。
+    private int archive(String template, Path dir, Path segment) throws Exception {
+        String cmd = template.replace("$ARCHIVE_DIR", dir.toString())
+                .replace("%p", segment.toString()).replace("%f", segment.getFileName().toString());
+        Process p = new ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start();
+        assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        return p.exitValue();
+    }
+
+    @Test
+    @DisplayName("🔴 아카이브 명령 — 같은 WAL 재전송은 성공(멈추면 pg_wal 이 디스크를 채운다) · 다른 내용은 실패하고 덮어쓰지 않는다")
+    void archiveCommandIsIdempotentAndNeverOverwrites() throws Exception {
+        assumeTrue(Files.isExecutable(Path.of("/bin/sh")));
+        String script = Files.readString(repoRoot().resolve("ops/29-enable-pitr-in-cluster.sh"));
+        Matcher m = Pattern.compile("archive_command_value\\(\\) \\{\\n\\s+echo \"(.*)\"\\n\\}").matcher(script);
+        assertThat(m.find()).as("archive_command_value 함수").isTrue();
+        String template = m.group(1);
+
+        Path archive = Files.createDirectories(tmp.resolve("archive"));
+        Path wal = Files.createDirectories(tmp.resolve("pg_wal")).resolve("000000010000000000000003");
+        Files.write(wal, "first".repeat(1000).getBytes(StandardCharsets.UTF_8));
+
+        assertThat(archive(template, archive, wal)).as("첫 전송").isZero();
+        assertThat(archive(template, archive, wal)).as("같은 내용 재전송").isZero();
+
+        Files.write(wal, "other".repeat(1000).getBytes(StandardCharsets.UTF_8));
+        assertThat(archive(template, archive, wal)).as("다른 내용 — 실패해야 한다").isNotZero();
+
+        Process p = new ProcessBuilder("sh", "-c", "gzip -cd " + archive.resolve(wal.getFileName() + ".gz")).start();
+        String kept = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(kept).as("처음 보관본이 그대로").startsWith("firstfirst");
+        try (var files = Files.list(archive)) {
+            assertThat(files.map(f -> f.getFileName().toString())).noneMatch(n -> n.endsWith(".part"));
+        }
+    }
+
+    @Test
+    @DisplayName("🔴 k8s/90 — 아카이브 경로는 라벨 붙은 PVC(운영은 -l 로 적용) · 정리 CronJob 은 같은 PVC 를 -x .gz 로 · 복구는 gunzip")
+    void manifestAndScriptAgree() throws Exception {
+        String infra = Files.readString(repoRoot().resolve("k8s/90-dev-infra.yaml"));
+        String script = Files.readString(repoRoot().resolve("ops/29-enable-pitr-in-cluster.sh"));
+
+        assertThat(script).contains("ARCHIVE_DIR=\"${ARCHIVE_DIR:-" + ARCHIVE_DIR + "}\"");
+        assertThat(infra).contains("- { name: wal-archive, mountPath: " + ARCHIVE_DIR + " }")
+                .contains("- { name: wal-archive, persistentVolumeClaim: { claimName: pg-wal-archive } }");
+        // PVC 에 라벨이 없으면 운영의 apply -l 이 PVC 를 만들지 않아 postgres 파드가 Pending 으로 멈춘다
+        // [JA] PVC にラベルがないと本番の apply -l が PVC を作らず、postgres Pod が Pending で止まる
+        assertThat(infra).containsPattern("name: pg-wal-archive\\n  namespace: postgres\\n  labels: \\{ ecommerce\\.io/infra: postgres \\}");
+        assertThat(infra).containsPattern("name: wal-archive-prune\\n  namespace: postgres\\n  labels: \\{ ecommerce\\.io/infra: postgres \\}");
+        assertThat(infra).contains("pg_archivecleanup -x .gz").contains("A=" + ARCHIVE_DIR);
+        // 실습의 아카이브 PVC 는 테인트가 있는 데이터 노드에 있다 — 정리 CronJob · 복구 파드가 허용하지 않으면 Pending
+        // [JA] アーカイブ PVC がテイント付きのデータノードにあると、整理 CronJob · 復旧 Pod が許容しない限り Pending
+        String prune = infra.substring(infra.indexOf("name: wal-archive-prune"));
+        assertThat(prune.substring(0, prune.indexOf("\n---"))).contains("- { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }");
+        assertThat(script).contains("  tolerations:   # 아카이브 PVC 가 있는 노드").contains("    - { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }");
+        assertThat(script).contains("restore_command = 'gunzip -c $ARCHIVE_DIR/%f.gz > %p'");
+        // 복구 파드는 아카이브 PVC 를 같은 경로에 붙이고 거기서 base backup 을 푼다
+        // [JA] 復旧 Pod はアーカイブ PVC を同じパスにマウントし、そこで base backup を展開する
+        assertThat(script).contains("- { name: archive, mountPath: $ARCHIVE_DIR, readOnly: true }")
+                .contains("tar -xzf $ARCHIVE_DIR/drill/base/base.tar.gz")
+                .contains("pg_basebackup -U '$PG_SUPERUSER' -D '$ARCHIVE_DIR/drill/base'");
+    }
+}

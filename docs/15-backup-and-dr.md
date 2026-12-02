@@ -99,6 +99,16 @@ spec:
     retentionPolicy: "14d"
 ```
 
+### 2.4 クラスター内 PostgreSQL の PITR — `ops/29`(2026-11-29 修正)
+
+本番 · 実習の PostgreSQL(`k8s/90`)は CNPG ではなく Deployment 一つ。PITR は `ops/29` が有効にする。
+
+- 🐛 **修正前の欠陥**: アーカイブのパス `/var/lib/postgresql/wal_archive` にボリュームがなかった(データ PVC は `/var/lib/postgresql/data` だけ)— コンテナのファイルシステムなので `setup` の再起動 · 退避のたびにアーカイブが消えた。アーカイブコマンド(`test ! -f … && cp`)は同じ WAL を再送すると永遠に失敗し `pg_wal` がディスクを埋めうる、整理もなかった。本番で有効にする前に見つけた。
+- 今: アーカイブは専用 PVC `pg-wal-archive`(ラベル `ecommerce.io/infra: postgres` — 本番は `apply -l` で適用)、gzip · 同じ内容なら再送成功 · 違えば失敗(上書きしない)· `.part` に書いて mv、`archive_timeout` 300 秒(RPO 上限)。`setup` はそのマウントがないか PostgreSQL が応答しなければ何も変えない。適用: 本番は `kubectl diff -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=postgres` で変わるのがマウント · PVC · CronJob だけかを見てから apply。整理は CronJob `wal-archive-prune`(毎日 04:20 UTC — 直近 8 日の base backup のうち最古のものが要る WAL だけを残し、印がなければ消さない)。`check` は PVC · 最後のアーカイブの経過 · 失敗数を見る。
+- 訓練 `ACTION=drill`(実習のみ — 本番は `ALLOW_PROD=1`): 訓練 DB に 100 行 → base backup(`-X none` — WAL はアーカイブからのみ)→ 50 行 → 時刻 T → `DROP TABLE` → 一時 Pod がアーカイブで T まで復旧 → 150 行 · バックアップ後 50 行を確認 · RTO。クラスターの大きさが `DRILL_MAX_BYTES`(15GiB)を超えると始めない。
+  - 2026-11-29 初回の実習訓練: 復旧サーバが最初の WAL で `FATAL: recovery aborted because of insufficient parameter settings`(`max_connections = 100` < primary の 300 — 実習の primary はコマンドラインの `-c max_connections=300` なので base backup の `postgresql.conf` にない)。今は primary の `max_connections` · `max_worker_processes` · `max_wal_senders` · `max_prepared_transactions` · `max_locks_per_transaction` をそのまま復旧 Pod の `postgresql.auto.conf` に付け、サーバが落ちたら待たずにすぐ失敗する(以前は 900 秒待ってから RTO 906 秒と表示した)。
+- 同じディスクなのでディスク喪失は防げない — それはデータノードのスタンバイ(`ops/65`)· ノード外バックアップ(docs/22 §2)が担う。試験 `PitrArchiveTest`。
+
 ## 3. その他のストア
 
 | ストア | 方式 | 周期 | 備考 |

@@ -79,6 +79,7 @@ spec:
         - { protocol: TCP, port: 8188 }   # notification-service
         - { protocol: TCP, port: 8189 }   # delivery-service
         - { protocol: TCP, port: 8190 }   # saga-projection
+        - { protocol: TCP, port: 8191 }   # autocomplete-service
         - { protocol: TCP, port: 8761 }   # eureka-server
         - { protocol: TCP, port: 8888 }   # config-server
         - { protocol: TCP, port: 9095 }   # catalog-service gRPC(재고 예약) ／ [JA] catalog-service gRPC(在庫予約)
@@ -194,3 +195,23 @@ spec:
         - podSelector: {}
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: ecommerce }
+---
+# ── 자동완성 Trie 전용 Redis(k8s/90 autocomplete-redis, docs/105 §14-2) — autocomplete-service 파드만 ──────────
+# 공용 Redis(redis 네임스페이스)와 달리 ecommerce 전체가 아니라 그 서비스 하나다 — 사전 세대를 바꾸는 쓰기가 다른 서비스에서 오지 않게.
+# [JA] 自動補完の Trie 専用 Redis — autocomplete-service の Pod だけ。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-autocomplete-service-only
+  namespace: autocomplete
+spec:
+  podSelector: {}
+  policyTypes: [ Ingress ]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ecommerce }
+          podSelector:
+            matchLabels: { app: autocomplete-service }
+      ports:
+        - { protocol: TCP, port: 6379 }

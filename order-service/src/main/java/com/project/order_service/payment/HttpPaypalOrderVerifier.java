@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -46,6 +47,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
     // [JA] アクセストークンのキャッシュ。注文ごとにトークンを取り直すと PayPal がレート制限をかける。
     private volatile String cachedToken;
     private volatile Instant cachedTokenExpiry = Instant.EPOCH;
+    private final ReentrantLock tokenLock = new ReentrantLock();
 
     public HttpPaypalOrderVerifier(RestClient http, String clientId, String clientSecret) {
         this.http = http;
@@ -268,7 +270,9 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
         if (token != null && Instant.now().isBefore(cachedTokenExpiry)) {
             return token;
         }
-        synchronized (this) {
+        tokenLock.lock();   // 토큰 HTTP 동안 — synchronized 면 가상 스레드가 캐리어를 붙잡는다(pinning, docs/75 §5)
+        // [JA] トークン取得の HTTP の間 — synchronized だと仮想スレッドがキャリアを掴んだままになる(pinning、docs/75 §5)
+        try {
             if (cachedToken != null && Instant.now().isBefore(cachedTokenExpiry)) {
                 return cachedToken;
             }
@@ -297,6 +301,8 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
                     .minus(TOKEN_SAFETY_MARGIN);
             log.debug("PayPal 액세스 토큰 갱신 (유효 {}초)", expiresIn);
             return cachedToken;
+        } finally {
+            tokenLock.unlock();
         }
     }
 

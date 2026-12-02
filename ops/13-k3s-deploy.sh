@@ -45,10 +45,8 @@ IMG="${TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX:-}"
 # ⚠️ 새 서비스를 추가하면 여기에도 넣어야 한다. 빠뜨리면 매니페스트(k8s/4x-*.yaml)는
 # 이미지를 참조하는데 그 이미지를 아무도 만들지 않아 ImagePullBackOff 로 끝난다.
 # notification-service(8188)·delivery-service(8189)가 실제로 그렇게 빠져 있었다.
-# [JA] ⚠️ 新しいサービスを追加したらここにも入れなければならない。抜かすとマニフェスト(k8s/4x-*.yaml)は
-#      イメージを参照するのに、そのイメージを誰も作らないので ImagePullBackOff で終わる。
-#      notification-service(8188)・delivery-service(8189)が実際にそうして抜けていた。
-SERVICES="eureka-server gateway-server config-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection"
+# [JA] 新しいサービスを追加したらここにも入れる。漏れるとマニフェストが参照するイメージを誰も作らず ImagePullBackOff になる(notification · delivery が実際にそうだった)。
+SERVICES="eureka-server gateway-server config-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection autocomplete-service"
 INFRA_IMAGES="${IMG}postgres:16-alpine ${IMG}redis:7-alpine ${IMG}confluentinc/cp-kafka:7.6.1 ${IMG}mongo:7 ${IMG}elasticsearch:8.15.5"
 # k3s 가 모든 파드의 샌드박스로 쓰는 pause 이미지. 이것까지 임포트하지 않으면 레지스트리가
 # 막힌 환경에서 **모든 파드가 FailedCreatePodSandBox** 로 멈춘다(4라운드에서 실측).

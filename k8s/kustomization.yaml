@@ -76,6 +76,7 @@ resources:
   - 47-notification-service.yaml
   - 48-delivery-service.yaml
   - 49-saga-projection.yaml
+  - 51-autocomplete-service.yaml
   - 50-frontend.yaml
   - 60-ingress.yaml
 

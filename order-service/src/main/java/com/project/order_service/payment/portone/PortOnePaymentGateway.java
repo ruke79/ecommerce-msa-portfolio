@@ -3,6 +3,7 @@ package com.project.order_service.payment.portone;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
@@ -75,6 +76,7 @@ public class PortOnePaymentGateway implements PortOneGateway {
 
     private volatile String cachedToken;
     private volatile Instant cachedTokenExpiry = Instant.EPOCH;
+    private final ReentrantLock tokenLock = new ReentrantLock();
 
     public PortOnePaymentGateway(RestClient http, String apiKey, String apiSecret) {
         this.http = http;
@@ -369,49 +371,55 @@ public class PortOnePaymentGateway implements PortOneGateway {
         return refreshToken();
     }
 
-    private synchronized String refreshToken() {
-        // 다른 스레드가 방금 갱신했을 수 있다.
-        // [JA] 別のスレッドがちょうど更新したかもしれない。
-        if (cachedToken != null && Instant.now().isBefore(cachedTokenExpiry)) {
-            return cachedToken;
-        }
-
-        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-        form.add("imp_key", apiKey);
-        form.add("imp_secret", apiSecret);
-
-        JsonNode body;
+    private String refreshToken() {
+        tokenLock.lock();   // 토큰 HTTP 동안 — synchronized 면 가상 스레드가 캐리어를 붙잡는다(pinning, docs/75 §5)
+        // [JA] トークン取得の HTTP の間 — synchronized だと仮想スレッドがキャリアを掴んだままになる(pinning、docs/75 §5)
         try {
-            body = http.post()
-                    .uri("/users/getToken")
-                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .body(form)
-                    .retrieve()
-                    .body(JsonNode.class);
-        } catch (RestClientException e) {
-            // ⚠️ 예외 메시지에 시크릿이 실리지 않도록 원문을 붙이지 않는다.
-            // [JA] ⚠️ 例外メッセージにシークレットが載らないよう、原文を付けない。
-            throw new PaymentVerificationException("포트원 인증에 실패했습니다.", e);
-        }
+            // 다른 스레드가 방금 갱신했을 수 있다.
+            // [JA] 別のスレッドがちょうど更新したかもしれない。
+            if (cachedToken != null && Instant.now().isBefore(cachedTokenExpiry)) {
+                return cachedToken;
+            }
 
-        if (body == null || body.path("code").asInt(-1) != 0) {
-            throw new PaymentVerificationException("포트원 인증에 실패했습니다 — 키를 확인하세요.");
-        }
+            MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+            form.add("imp_key", apiKey);
+            form.add("imp_secret", apiSecret);
 
-        JsonNode response = body.path("response");
-        String token = response.path("access_token").asText("");
-        long expiredAt = response.path("expired_at").asLong(0);
-        if (token.isBlank()) {
-            throw new PaymentVerificationException("포트원 토큰 응답이 비어 있습니다.");
-        }
+            JsonNode body;
+            try {
+                body = http.post()
+                        .uri("/users/getToken")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .body(form)
+                        .retrieve()
+                        .body(JsonNode.class);
+            } catch (RestClientException e) {
+                // ⚠️ 예외 메시지에 시크릿이 실리지 않도록 원문을 붙이지 않는다.
+                // [JA] ⚠️ 例外メッセージにシークレットが載らないよう原文を付けない。
+                throw new PaymentVerificationException("포트원 인증에 실패했습니다.", e);
+            }
 
-        cachedToken = token;
-        cachedTokenExpiry = (expiredAt > 0)
-                ? Instant.ofEpochSecond(expiredAt).minus(TOKEN_SAFETY_MARGIN)
-                // expired_at 이 없으면 보수적으로 짧게 잡는다(V1 기본 만료는 30분이다).
-                // [JA] expired_at がなければ保守的に短く取る(V1 のデフォルト有効期限は 30 分である)。
-                : Instant.now().plus(Duration.ofMinutes(20));
-        return token;
+            if (body == null || body.path("code").asInt(-1) != 0) {
+                throw new PaymentVerificationException("포트원 인증에 실패했습니다 — 키를 확인하세요.");
+            }
+
+            JsonNode response = body.path("response");
+            String token = response.path("access_token").asText("");
+            long expiredAt = response.path("expired_at").asLong(0);
+            if (token.isBlank()) {
+                throw new PaymentVerificationException("포트원 토큰 응답이 비어 있습니다.");
+            }
+
+            cachedToken = token;
+            cachedTokenExpiry = (expiredAt > 0)
+                    ? Instant.ofEpochSecond(expiredAt).minus(TOKEN_SAFETY_MARGIN)
+                    // expired_at 이 없으면 보수적으로 짧게 잡는다(V1 기본 만료는 30분이다).
+                    // [JA] expired_at がなければ保守的に短く取る(V1 の既定の有効期限は 30 分)。
+                    : Instant.now().plus(Duration.ofMinutes(20));
+            return token;
+        } finally {
+            tokenLock.unlock();
+        }
     }
 }

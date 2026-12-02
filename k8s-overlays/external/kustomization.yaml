@@ -101,6 +101,8 @@ resources:
 replicas:
   - name: saga-projection
     count: 1
+  - name: autocomplete-service
+    count: 1
 
 patches:
   # 엔드포인트만 갈아 끼운다. JDBC URL 은 베이스가 이미
@@ -120,4 +122,4 @@ patches:
   - path: patch-java-requests.yaml
     target:
       kind: Deployment
-      name: "eureka-server|gateway-server|user-service|catalog-service|cart-service|order-service|pay-service|coupon-service|chat-service|notification-service|delivery-service|saga-projection|config-server"
+      name: "eureka-server|gateway-server|user-service|catalog-service|cart-service|order-service|pay-service|coupon-service|chat-service|notification-service|delivery-service|saga-projection|autocomplete-service|config-server"

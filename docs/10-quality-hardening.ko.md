@@ -32,6 +32,8 @@
 - **PDB**(`maxUnavailable: 1`): 전 서비스. 레플리카 1일 땐 드레인을 막지 않고, HPA로 늘어난 뒤부터 최소 가용성 보장이 실질 동작.
 - NetworkPolicy는 여전히 로드맵.
 
+> 🕰️ **재평가(2026-11-29, [docs/107](107-hpa-trial-app-node.ko.md))** — 위는 2026-09 기록이다. 지금 `k8s/70` 은 HPA 11개(최소 2 → 최대 3, chat 은 1 → 3 — Redis 팬아웃 뒤 제외에서 빠졌다, docs/21 §2) + PDB 11개이고, 모든 HPA 에 `behavior`(늘리기 60초 · 줄이기 300초 지켜보기)가 있다. NetworkPolicy 는 들어갔다(k8s/95 · 97). **운영에는 HPA · PDB 가 없다** — `ops/28 local` 은 k8s/70 을 적용하지 않는다. Ampere(4 OCPU)는 CPU requests 가 거의 가득이라 최소 2 는 Pending 이 되고, 데이터 노드(2026-11-23 붙임)는 테인트로 스탠바이 전용, 집 노드는 kubelet 지표가 닿지 않는다. 그래서 HPA 는 **새 앱 노드를 켠 동안만** `ops/68-hpa-trial.sh up` · `down` 으로 실험한다. PDB 는 레플리카 1 에서 drain 을 막지 않는다 — 운영에서 drain 보호가 실제로 생기는 것도 그 실험 동안뿐이다.
+
 ## 4. 프론트엔드 프로덕션 빌드 검증
 
 - `npm install` 후 `npm run build`(webpack prod) **성공** — 이전 라운드의 프론트 리팩토링(tokenUtil 제거, axios 래퍼 재작성, TokenRefresher 401 큐 수정, 의존성 제거)이 번들 수준에서 검증됨.

@@ -99,6 +99,16 @@ spec:
     retentionPolicy: "14d"
 ```
 
+### 2.4 클러스터 안 PostgreSQL 의 PITR — `ops/29`(2026-11-29 고침)
+
+운영 · 실습의 PostgreSQL(`k8s/90`)은 CNPG 가 아니라 Deployment 하나다. PITR 은 `ops/29` 가 켠다.
+
+- 🐛 **고치기 전의 결함**: 아카이브 경로 `/var/lib/postgresql/wal_archive` 에 볼륨이 없었다(데이터 PVC 는 `/var/lib/postgresql/data` 에만) — 컨테이너 파일 시스템이라 `setup` 의 재기동 · 축출 때마다 아카이브가 사라졌다. 아카이브 명령(`test ! -f … && cp`)은 같은 WAL 을 다시 보내면 영영 실패해 `pg_wal` 이 디스크를 채울 수 있었고, 정리도 없었다. 운영에 켜기 전에 찾았다.
+- 지금: 아카이브는 전용 PVC `pg-wal-archive`(라벨 `ecommerce.io/infra: postgres` — 운영은 `apply -l` 로 적용한다), gzip · 같은 내용이면 재전송 성공 · 다르면 실패(덮어쓰지 않음) · `.part` 에 쓴 뒤 mv, `archive_timeout` 300초(RPO 상한). `setup` 은 그 마운트가 없거나 PostgreSQL 이 답하지 않으면 아무것도 바꾸지 않는다. 적용: 운영은 `kubectl diff -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=postgres` 로 바뀌는 것이 마운트 · PVC · CronJob 뿐인지 본 뒤 apply. 정리는 CronJob `wal-archive-prune`(매일 04:20 UTC — 최근 8일 안의 base backup 중 가장 오래된 것이 필요로 하는 WAL 만 남기고, 표지가 없으면 지우지 않는다). `check` 는 PVC · 마지막 아카이브 나이 · 실패 수를 본다.
+- 훈련 `ACTION=drill`(실습만 — 운영은 `ALLOW_PROD=1`): 훈련 DB 에 100행 → base backup(`-X none` — WAL 은 아카이브에서만) → 50행 → 시각 T → `DROP TABLE` → 임시 파드가 아카이브로 T 까지 복구 → 150행 · 백업 뒤 50행 확인 · RTO. 클러스터 크기가 `DRILL_MAX_BYTES`(15GiB)를 넘으면 시작하지 않는다.
+  - 2026-11-29 첫 실습 훈련: 복구 서버가 첫 WAL 에서 `FATAL: recovery aborted because of insufficient parameter settings`(`max_connections = 100` < primary 300 — 실습 primary 는 명령행 `-c max_connections=300` 이라 base backup 의 `postgresql.conf` 에 없다). 이제 primary 의 `max_connections` · `max_worker_processes` · `max_wal_senders` · `max_prepared_transactions` · `max_locks_per_transaction` 을 그대로 복구 파드의 `postgresql.auto.conf` 에 붙이고, 서버가 죽으면 기다리지 않고 바로 실패한다(예전에는 900초를 기다린 뒤 RTO 906초로 찍었다).
+- 같은 디스크라 디스크 상실은 막지 못한다 — 그것은 데이터 노드 스탠바이(`ops/65`) · 노드 밖 백업(docs/22 §2)이 맡는다. 시험 `PitrArchiveTest`.
+
 ## 3. 나머지 저장소
 
 | 저장소 | 방식 | 주기 | 비고 |

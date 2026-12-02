@@ -78,6 +78,8 @@
 #                                        보다 넉넉해야 한다 — 같으면 정상 기동이 타임아웃과
 #                                        경합해서 진다(아래 설명)
 #     APPLY_HPA=1                        HPA·PDB 를 강제로 적용한다. 기본은 prod 에서만
+#                                        · ops/68 의 HPA 실험 중(ConfigMap hpa-trial)이면 local 에서도 적용하고,
+#                                          HPA 대상의 replicas 는 지금 값으로 고정한다(docs/107)
 #     REGISTRY_API=http://<호스트:포트>    이미지 확인을 그 레지스트리의 HTTP API 로 한다(클러스터 안 HTTP 레지스트리).
 #                                        이미지 이름의 레지스트리 부분(예: registry.local:5000)은 노드의 미러 키라 이 기계에서
 #                                        해석되지 않고, docker manifest inspect 는 HTTP 레지스트리를 거부한다
@@ -577,9 +579,12 @@ EOF
 
 WORK="$ROOT/.deploy/$ENVIRONMENT"
 
-write_overlay() {   # write_overlay <디렉터리> <버전> [게이트웨이-고정-버전] ／ [JA] write_overlay <ディレクトリ> <バージョン> [ゲートウェイ固定バージョン]
-    local dir="$1" ver="$2" gw_pin="${3:-}" name short
+write_overlay() {   # write_overlay <디렉터리> <버전> [게이트웨이-고정-버전]
+# [JA] write_overlay <ディレクトリ> <バージョン> [ゲートウェイ固定バージョン]
+    local dir="$1" ver="$2" gw_pin="${3:-}" name short pins
     rm -rf "$dir"; mkdir -p "$dir"
+    pins="$(hpa_replica_pins)"
+    [ -z "$pins" ] || info "HPA 실험 중 — HPA 대상의 replicas 를 지금 값으로 고정: $(printf '%s' "$pins" | tr '\n' ',')"
     {
         echo "# ops/28-deploy.sh 가 생성한 파일입니다. 직접 고치지 마세요 — 매 배포마다 덮어씁니다."
         echo "apiVersion: kustomize.config.k8s.io/v1beta1"
@@ -605,7 +610,39 @@ write_overlay() {   # write_overlay <디렉터리> <버전> [게이트웨이-고
         done <<EOF
 $IMAGE_NAMES
 EOF
+        if [ -n "$pins" ]; then
+            echo "replicas:"
+            printf '%s\n' "$pins" | while read -r name count; do
+                echo "  - name: $name"
+                echo "    count: $count"
+            done
+        fi
     } > "$dir/kustomization.yaml"
+}
+
+# ---------------------------------------------------------------- HPA 실험(ops/68) 중의 replicas
+#
+# 운영(local)은 오버레이가 replicas 를 적는다(대부분 1). HPA 가 늘려 둔 동안 그대로 적용하면 배포마다 1 로 줄었다가 15초 뒤
+# HPA 가 되올린다 — 늘어난 파드가 배포마다 지워지고 다시 뜬다(JVM 기동 · 캐시 데우기). prod 오버레이처럼 replicas 를 지우면
+# kubectl apply 가 지난번 적용 기록과 비교해 그 필드를 **지워서** 기본값 1 이 된다(첫 배포 한 번) — 그래서 지우지 않고
+# 지금 값으로 고정한다. 대상은 HPA 가 가리키는 Deployment 만, prod 는 건드리지 않는다(이미 replicas 가 없다 — B-111).
+# 켜는 조건: ops/68 의 표시(ConfigMap hpa-trial) 또는 APPLY_HPA=1. 출력은 "이름 수" 줄(시험 HpaTrialScriptTest).
+# [JA] HPA 実験中は HPA 対象の replicas を今の値に固定する — 書いたままだとデプロイのたびに 1 に戻り、消すと apply が
+#      前回の記録と比べてフィールドを消して既定値 1 になる。prod は触らない。条件: ops/68 の印(ConfigMap hpa-trial)か APPLY_HPA=1。
+hpa_trial_on() { kubectl -n "$NS" get configmap hpa-trial >/dev/null 2>&1; }
+
+hpa_replica_pins() {
+    [ "$ENVIRONMENT" = "prod" ] && return 0
+    [ "${APPLY_HPA:-auto}" = "1" ] || { [ "${APPLY_HPA:-auto}" = "auto" ] && hpa_trial_on; } || return 0
+    local kind name cur
+    kubectl -n "$NS" get hpa -o jsonpath='{range .items[*]}{.spec.scaleTargetRef.kind}{" "}{.spec.scaleTargetRef.name}{"\n"}{end}' 2>/dev/null \
+        | while read -r kind name; do
+            [ "$kind" = "Deployment" ] && [ -n "$name" ] || continue
+            cur=$(kubectl -n "$NS" get deploy "$name" -o jsonpath='{.spec.replicas}' 2>/dev/null) || continue
+            [[ "$cur" =~ ^[0-9]+$ ]] || continue
+            echo "$name $cur"
+        done
+    return 0
 }
 
 # ---------------------------------------------------------------- 롤아웃 대기
@@ -643,6 +680,10 @@ EOF
 #      消して手でも見られなかった(2026-10-17 デモ、saga-projection 再起動 6 回・Pending 3 個)。OOMKilled はログに原因がなく grep では永遠に見えなかった。
 #      今は再起動が最多の Pod(同じなら最新)を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す
 #      (FAILED_POD_DIR、既定 ~/.ecommerce-msa/failed-pods — 700)。
+# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
+#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
+# [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
+#      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
 # [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
 #      今は再起動が最多の Pod を選び、ノード・直前の終了理由を出し、describe・ログ・イベントをファイルに残す。
 # [JA] 以前は最新の Pod(Pending だとログなし)を選び、自動復帰で CrashLoop の Pod が消えて証拠が残らなかった。
@@ -694,6 +735,8 @@ show_startup_error() {   # show_startup_error <deployment>
     # [JA] 🐛 2026-10-18 デモ: saga-projection が "Invalid or corrupt jarfile" で落ちたが、レジストリのイメージの jar は正常だった
     #      (ハッシュがビルド結果と同じで、ノードのダイジェストもレジストリと同じだった) — そのノードが展開したコピーだけが壊れていた。
     #      同じタグなので kubelet は再取得しない(IfNotPresent) — そのノードで消す必要がある。
+    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
+    # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
     # [JA] レジストリのイメージは正常でも、ノードが展開したコピーだけ壊れていることがある。同じタグは再取得されない。
@@ -995,6 +1038,8 @@ deploy_version() {   # deploy_version <버전> ／ [JA] deploy_version <バー�
         # shellcheck disable=SC2086
         # shellcheck disable=SC2086
         # shellcheck disable=SC2086
+        # shellcheck disable=SC2086
+        # shellcheck disable=SC2086
         stamp_change_cause "$ver" user-service $OTHER_DEPLOYS
         # shellcheck disable=SC2086
         wait_rollouts user-service $OTHER_DEPLOYS || return 1
@@ -1031,19 +1076,11 @@ deploy_version() {   # deploy_version <버전> ／ [JA] deploy_version <バー�
     #    prod 는 replicas 를 Deployment 에서 아예 지우고 HPA 가 소유하는 모델이라 필요하다.
     #    단일 노드 환경(local·external·oci·dev)에서는 필요하지도, 들어가지도 않는다.
     #    그래도 켜고 싶으면 APPLY_HPA=1 로 강제한다.
-    # [JA] HPA・PDB はオーバーレイの外にある(k8s-overlays/prod のコメント参照 — kustomize はオーバーレイ
-    #      ディレクトリ外の単体ファイルを参照できない)。バージョンとは無関係だがデプロイのたびに合わせておく。
-    #      ⚠️ **prod でのみ適用する。** 以前は環境に関係なく毎回適用していたが、リポジトリの他の文書は
-    #      正反対を言っていた(k8s-overlays/external・ops/23-oci-ampere・k8s-overlays/local.example がいずれも単一ノードでは HPA を適用しない/消すと記述)。
-    #      だから運用者が `kubectl delete hpa --all` で消しても**次のデプロイが復活させた。**
-    #      その結果が単一ノードで連鎖的に現れた: サービスごとに Pod が最低 2 個 → デプロイ時に
-    #      新 Pod 2 個が同時に起動 → startupProbe 予算(300 秒)超過 → ロールアウトタイムアウト →
-    #      自動復帰。「デプロイしたのにそのサービスだけ旧バージョン」の正体だった(実測: gateway-server)。
-    #      prod は replicas を Deployment から完全に消して HPA が所有するモデルなので必要だ。
-    #      単一ノード環境(local・external・oci・dev)では必要でもなく、収まりもしない。
-    #      それでも有効にしたければ APPLY_HPA=1 で強制する。
+    # 2026-11-29: ops/68 의 HPA 실험 중(ConfigMap hpa-trial)이면 local 에서도 맞춘다 — 실험 도중 배포가 behavior 를 옛 판으로 두지 않게.
+    # [JA] ops/68 の HPA 実験中(ConfigMap hpa-trial)なら local でも合わせる。
     if [ "${APPLY_HPA:-auto}" = "1" ] \
-            || { [ "${APPLY_HPA:-auto}" = "auto" ] && [ "$ENVIRONMENT" = "prod" ]; }; then
+            || { [ "${APPLY_HPA:-auto}" = "auto" ] && [ "$ENVIRONMENT" = "prod" ]; } \
+            || { [ "${APPLY_HPA:-auto}" = "auto" ] && hpa_trial_on; }; then
         kubectl apply -f k8s/70-autoscaling.yaml >/dev/null 2>&1 \
             && info "HPA·PDB 적용" || warn "HPA·PDB 적용 실패 (무시하고 계속합니다)"
     else

@@ -1,8 +1,7 @@
 package com.project.catalog_service.searchlog;
 
-import java.text.Normalizer;
-import java.util.Locale;
-import java.util.regex.Pattern;
+import com.project.common.search.SearchTerms;
+
 
 /**
  * 검색 기록에 남길 검색어의 모양 — 정규화와 '남기지 않을 것' 판정.
@@ -18,37 +17,20 @@ import java.util.regex.Pattern;
  */
 public final class SearchLogTerms {
 
-    /** 표의 {@code varchar(100)} 과 같다 — PostgreSQL 은 글자(코드 포인트)로 센다. [JA] 表の {@code varchar(100)} と同じ — PostgreSQL は文字(コードポイント)で数える。 */
-    public static final int MAX_LENGTH = 100;
-
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
-    private static final Pattern EMAIL = Pattern.compile("[^\\s@]+@[^\\s@]+\\.[^\\s@]+");
-    private static final Pattern NUMBER_LIKE = Pattern.compile("^[+\\d\\s().\\-]+$");
+    /** 표의 {@code varchar(100)} 과 같다 — PostgreSQL 은 글자(코드 포인트)로 센다. [JA] 表の varchar(100) と同じ — PostgreSQL は文字(コードポイント)で数える。 */
+    public static final int MAX_LENGTH = SearchTerms.MAX_LENGTH;
 
     private SearchLogTerms() {
     }
 
-    /** 비교용 모양으로. 비었거나 제어 문자가 있으면 null. [JA] 比較用の形に。空や制御文字なら null。 */
+    /** 비교용 모양으로. 비었거나 제어 문자가 있으면 null — 규칙은 common {@link SearchTerms} 한 곳(자동완성과 같다).
+     *  [JA] 比較用の形に — 規則は common の SearchTerms 一か所(自動補完と同じ)。 */
     public static String normalize(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String s = WHITESPACE.matcher(Normalizer.normalize(raw, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)).replaceAll(" ").strip();
-        if (s.isEmpty() || s.codePoints().anyMatch(Character::isISOControl)) {
-            return null;
-        }
-        if (s.codePointCount(0, s.length()) > MAX_LENGTH) {
-            s = s.substring(0, s.offsetByCodePoints(0, MAX_LENGTH)).strip();
-        }
-        return s;
+        return SearchTerms.normalize(raw);
     }
 
     /** 이메일 · 전화번호 꼴인가 — 남기지 않는다. [JA] メール · 電話番号の形か — 残さない。 */
     public static boolean personalDataShaped(String term) {
-        if (EMAIL.matcher(term).find()) {
-            return true;
-        }
-        long digits = term.chars().filter(Character::isDigit).count();
-        return digits >= 9 && NUMBER_LIKE.matcher(term).matches();
+        return SearchTerms.personalDataShaped(term);
     }
 }

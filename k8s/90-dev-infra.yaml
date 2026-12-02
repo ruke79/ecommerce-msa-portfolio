@@ -100,6 +100,24 @@ spec:
     requests:
       storage: 5Gi
 ---
+# WAL 아카이브(PITR — ops/29). 파드의 /var/lib/postgresql/wal_archive. 🐛 2026-11-29 전에는 이 경로에 볼륨이 없어
+# 아카이브가 컨테이너 파일 시스템에 쌓였다(파드가 다시 뜨면 사라짐) — ops/29 setup 은 이제 이 마운트가 없으면 거절한다.
+# ⚠️ 라벨이 있어야 한다 — 운영은 `apply -l ecommerce.io/infra=postgres` 로 적용한다. 라벨이 없으면 PVC 는 만들어지지 않고
+#    Deployment 만 바뀌어 postgres 파드가 Pending 으로 멈춘다(pg-data 는 처음 한 번 통째 apply 로 생겼다).
+# 크기는 local-path 가 강제하지 않는다 — 실제 사용은 ops/29 check 의 WAL 개수와 노드 디스크로 본다. 정리는 아래 wal-archive-prune.
+# [JA] WAL アーカイブ用 PVC。ラベル必須(本番は -l で適用 — ないと PVC が作られず Pod が Pending)。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pg-wal-archive
+  namespace: postgres
+  labels: { ecommerce.io/infra: postgres }
+spec:
+  accessModes: [ ReadWriteOnce ]
+  resources:
+    requests:
+      storage: 20Gi
+---
 apiVersion: v1
 kind: Namespace
 metadata: { name: redis }
@@ -145,6 +163,10 @@ metadata:
 #      そのため最初の Pod だけが起動し、Pod を作り直すと(rollout restart・ノード再起動・退避・ops/29 setup)
 #      `FATAL: could not load server certificate file "/var/lib/postgresql/tls/tls.crt"` で CrashLoopBackOff だった
 #      (ConfigurationGuardrailTest B-93)。
+# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
+#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
+# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
+#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 # [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 apiVersion: v1
@@ -232,6 +254,7 @@ spec:
           ports: [ { containerPort: 5432 } ]
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: wal-archive, mountPath: /var/lib/postgresql/wal_archive }
             - { name: pg-tls-run, mountPath: /var/lib/postgresql/tls, readOnly: true }
             - { name: pg-init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
           readinessProbe:
@@ -242,6 +265,7 @@ spec:
             limits: { memory: 512Mi }
       volumes:
         - { name: data, persistentVolumeClaim: { claimName: pg-data } }
+        - { name: wal-archive, persistentVolumeClaim: { claimName: pg-wal-archive } }
         - { name: pg-tls, secret: { secretName: pg-tls } }
         - { name: pg-tls-run, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
         - { name: pg-init, configMap: { name: pg-init, defaultMode: 0755 } }
@@ -254,6 +278,61 @@ metadata:
 spec:
   selector: { app: postgres }
   ports: [ { port: 5432, targetPort: 5432 } ]
+---
+# WAL 아카이브 정리(ops/29 머리말). 매일 04:20 UTC — 03:00 의 base backup(k8s/85 postgres-backup) 뒤.
+# 최근 KEEP_DAYS 일 안의 base backup 표지(*.backup.gz — 아카이브가 켜진 뒤 pg_basebackup 마다 하나) 중 가장 오래된 것이
+# 필요로 하는 WAL 만 남긴다(pg_archivecleanup -x .gz). 그 안에 표지가 하나도 없으면(백업이 멈췄다) 아무것도 지우지 않는다 —
+# 아카이브만 남은 상태가 유일한 복구 수단일 수 있다. 아카이브가 꺼져 있으면 표지가 없어 아무 일도 하지 않는다.
+# KEEP_DAYS 8 = k8s/85 의 RETENTION_DAYS(7) + 1 — 노드 안에 남은 가장 오래된 base backup 도 시점 복구에 쓸 수 있게.
+# [JA] WAL アーカイブの整理。直近 KEEP_DAYS 日の base backup のうち最古のものが要る WAL だけを残す。印がなければ消さない。
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wal-archive-prune
+  namespace: postgres
+  labels: { ecommerce.io/infra: postgres }
+spec:
+  schedule: "20 4 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          # 아카이브 PVC(local-path)가 있는 노드에서만 뜬다 — 데이터 노드에 테인트가 있으면 허용이 필요하다
+          # [JA] アーカイブ PVC のあるノードでだけ動く — 実習はテイント付きのデータノードなので許容が要る
+          tolerations:
+            - { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }
+          containers:
+            - name: prune
+              image: mirror.gcr.io/postgres:16-alpine
+              env:
+                - { name: KEEP_DAYS, value: "8" }
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  A=/var/lib/postgresql/wal_archive
+                  mark=$(find "$A" -maxdepth 1 -name '*.backup.gz' -mtime "-$KEEP_DAYS" | sort | head -1)
+                  if [ -z "$mark" ]; then
+                    echo "최근 ${KEEP_DAYS}일 안의 base backup 표지가 없다 — 지우지 않는다(WAL $(find "$A" -maxdepth 1 -name '*.gz' | wc -l)개)"
+                    exit 0
+                  fi
+                  before=$(find "$A" -maxdepth 1 -name '*.gz' | wc -l)
+                  pg_archivecleanup -x .gz "$A" "$(basename "$mark" .gz)"
+                  find "$A" -maxdepth 1 -name '*.backup.gz' -mtime +60 -delete
+                  find "$A" -maxdepth 1 -name '*.part' -mmin +60 -delete
+                  echo "WAL 아카이브 정리: 기준 $(basename "$mark") · $before → $(find "$A" -maxdepth 1 -name '*.gz' | wc -l)개 · $(du -sh "$A" | cut -f1)"
+              volumeMounts:
+                - { name: wal-archive, mountPath: /var/lib/postgresql/wal_archive }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 128Mi }
+          volumes:
+            - { name: wal-archive, persistentVolumeClaim: { claimName: pg-wal-archive } }
 ---
 # ── Redis ───────────────────────────────────────────────────────────────────
 apiVersion: v1
@@ -326,6 +405,70 @@ metadata:
   namespace: redis
 spec:
   selector: { app: redis }
+  ports: [ { port: 6379, targetPort: 6379 } ]
+---
+# ── 자동완성 Trie 전용 Redis(docs/105 §14-2) ─────────────────────────────────────
+# 공용 Redis(위 — 세션 · 리프레시 토큰 · 로그인 해제 cutoff · 유입 제한)와 **다른 인스턴스**다. Trie 세대가 공용 Redis 에 들어가면
+# 축출 정책에 따라 세션 · cutoff 를 밀어낼 수 있었다(docs/105 §4 — 가장 큰 위험). 여기는:
+#   · maxmemory 512mb + noeviction — 세대를 쓰는 중 키가 밀려나면 반쪽 Trie 가 된다. 넘치면 쓰기가 실패하고 지금 세대를 그대로 쓴다
+#     (autocomplete-service 는 쓰기 전에 예상 크기 ≤ maxmemory × 0.4 를 먼저 본다 — 세대 둘 + 여유)
+#   · 영속화 끔(save "" · appendonly no) — 사전은 catalog 에서 언제든 다시 만든다. PVC · 백업 없음, 파드가 다시 뜨면 비고
+#     autocomplete-service 가 곧바로 다시 채운다(그동안 빈 제안 · 200)
+#   · 데이터 노드(라벨 · 테인트 ecommerce.io/data — 운영 · 실습 같다). 데이터 노드가 없는 환경에서는 Pending — 자동완성만 빈다
+#   · 비밀번호는 Secret autocomplete-redis-auth(이 네임스페이스와 ecommerce 에 같은 값 — ops/69 redis-secret 이 만든다, 값은 출력하지 않는다).
+#     들어오는 연결은 k8s/95 가 autocomplete-service 파드로만 막는다
+#   · 적용: kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=autocomplete-redis (이 블록만 — 노드 배치가 블록 안에 있다). ops/69 redis-apply 가 Secret 을 먼저 확인한다
+# [JA] 自動補完 Trie 専用 Redis — 共用 Redis とは別インスタンス。noeviction · 永続化なし · データノード。適用は -l ecommerce.io/infra=autocomplete-redis。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: autocomplete
+  labels: { ecommerce.io/infra: autocomplete-redis }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: autocomplete-redis
+  namespace: autocomplete
+  labels: { ecommerce.io/infra: autocomplete-redis }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: autocomplete-redis } }
+  template:
+    metadata: { labels: { app: autocomplete-redis } }
+    spec:
+      nodeSelector: { ecommerce.io/data: "true" }
+      tolerations:
+        - { key: ecommerce.io/data, operator: Equal, value: "true", effect: NoSchedule }
+      containers:
+        - name: redis
+          image: mirror.gcr.io/redis:7-alpine
+          # $(VAR) 는 kubelet 이 env 로 치환한다 — 비밀번호가 매니페스트에 남지 않는다(위 공용 Redis 와 같은 방식)
+          # [JA] $(VAR) は kubelet が env で置換する — パスワードがマニフェストに残らない(上の共用 Redis と同じ方式)
+          args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--maxmemory", "512mb",
+                 "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: autocomplete-redis-auth, key: password } }
+          ports: [ { containerPort: 6379 } ]
+          readinessProbe:
+            exec: { command: ["sh", "-c", "redis-cli --no-auth-warning -a \"$REDIS_PASSWORD\" ping | grep -q PONG"] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            # maxmemory 512mb + 연결 · 버퍼 몫
+            # [JA] maxmemory 512mb + 接続 · バッファの分
+            limits: { cpu: 500m, memory: 768Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: autocomplete-redis
+  namespace: autocomplete
+  labels: { ecommerce.io/infra: autocomplete-redis }
+spec:
+  selector: { app: autocomplete-redis }
   ports: [ { port: 6379, targetPort: 6379 } ]
 ---
 # ── Kafka (KRaft 단일 노드) ─────────────────────────────────────────────────

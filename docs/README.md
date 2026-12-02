@@ -18,9 +18,21 @@
 | 15 分 | 上に加えて [54 改善の総まとめと実務基準](54-improvements-vs-practice.md) → [00 Before/After 総合索引](00-before-after.md)（履歴） |
 | テーマ別 | 下の表から関心のある領域を選びます |
 | 運用者 | [33 デプロイ Runbook](33-deploy-runbook.md) → [36 デプロイパイプライン](36-deployment-pipeline.md) → [34 受け入れチェックリスト](34-acceptance-checklist.md) → [96 運用スクリプト — シナリオ別](96-ops-scripts-by-scenario.md) · [運用スクリプト一覧](../ops/README.md) |
+| 設計から | [D-01 ユースケース](design/01-use-cases.md) → [D-02 クラス図](design/02-class-diagrams.md) → [D-03 業務プロセス](design/03-business-processes.md) → [D-04 シーケンス · 状態](design/04-sequence-and-state.md) |
 | 開発者 | [61 新サービス追加チェックリスト](61-adding-a-service.md) → [17 テスト戦略](17-testing.md) → [55 無停止マイグレーション](55-zero-downtime-migrations.md) |
 
 ---
+
+## 0. 設計仕様
+
+ソフトウェア工学の標準成果物（ユースケース · クラス · 業務フロー · シーケンス · 状態）を **今のコードから** 読み取り、Mermaid で描きました。下の番号付きドキュメントが「なぜ · どう直したか」なら、この 4 本は「今なにがどうなっているか」です。番号は `docs/design/` の中で別に数えます。
+
+| # | ドキュメント | 内容 | 状態 |
+|---|---|---|---|
+| D-01 | [ユースケース](design/01-use-cases.md) | アクター一覧（会員 · デモ · オペレーター · 管理者 · 決済代行会社 · 配送業者 · 時間 …）· ユースケース図 · 22 件の一覧と経路 · 主要な仕様（注文 · 決済、返金、ログイン、配送、問い合わせ、一括登録、定期ジョブ）· 画面との対応 | ✅ |
+| D-02 | [クラス図](design/02-class-diagrams.md) | サービス地図（集約ルート · サービス間の id 参照）· サービスごとのエンティティ · 列挙型 · ドメインメソッド · 主要コンポーネント（テーブル水準は [69 ERD](69-erd.md)） | ✅ |
+| D-03 | [業務プロセス](design/03-business-processes.md) | 注文 → 決済 → 在庫 → 配送 → 購入確定、決済手段別、在庫引当 · 欠品キャンセル、返品 · 返金、会員登録 · メール認証、ログイン · セッション失効、補償の表 | ✅ |
+| D-04 | [シーケンス · 状態図](design/04-sequence-and-state.md) | 注文作成 · 決済 Saga · パスワード再設定のシーケンス、注文 · 在庫引当 · 配送の箱 · クーポン · 問い合わせ · 決済 · アウトボックス · メールの状態 | ✅ |
 
 ## 1. 概要 · 総まとめ
 
@@ -125,6 +137,8 @@
 | 103 | [AI 検索の導入計画](103-ai-search-plan.md) | 測定（検索ログ · ゴールデンクエリ集 · 0 件率）から → LLM のクエリ理解（検索語 → フィルター、structured outputs · 許可リストの検証 · 1.5 秒 · サーキットブレーカー · 結果キャッシュ） → ハイブリッド（pgvector · RRF） → 再ランキング → 対話型; 段階ごとにフラグでオフにすれば今の検索のまま、決めること五つ | ✅ |
 | 104 | [Spring Boot 4 へのバージョンアップ計画](104-spring-boot-4-upgrade-plan.md) | 3.5 の無償サポート終了(原文の確認が必要)→ バージョンアップを GC チューニングの前に: 前提の確認表 · 壊れそうな所(Framework 7 · Jackson 3 76 ファイル · Spring Cloud · Hibernate · テストツール · Gradle 9)· 順序(ブランチ → コンテナ → 実習に丸ごと → 本番)· 戻し方(キャッシュ · メッセージの直列化)· 決めること四つ | 🟡 |
 | 105 | [検索語のオートコンプリート — ecommerce-msa に載せる道筋](105-autocomplete.md) | AI 検索(103)より先に — 0 件率を構造的になくし検索ログを溜める; 新サービス一つ + 集計 CronJob、コールドスタート辞書 → `search-performed` ログ、⚠️ Redis の追い出し方針(セッションを押し出しうる) · 日本語の読み(IME) · 前段キャッシュが最大のレバー; **§13 ES ベース**(completion suggester · `kuromoji_readingform` · データノード 2 OCPU·12GB) — ES を基本エンジンにすれば Trie · Redis 世代は消える; **§14 二つのエンジンの比較**(同じ入力 · 同じ入口 · フラグ、Trie はデータノードの専用 Redis — 品質 · 障害 · 運用の手間で決め、負けた方を消す) | 🟡 |
+| 106 | [本番の毎日の自動トラフィック試験 — 計画](106-daily-prod-traffic-test.md) | 客が少なく指標が溜まらない — クラスタ内の k6 Job(`ops/53 PROD_READONLY` · `k6-job.sh`)で毎日 20:00 UTC に読み取りだけ毎秒 20 · 10 分(ホーム · 一覧 · フィルター · 検索 · 詳細 · 自動補完)、開始前の点検五つ(デプロイ · アラート · 客 · 連続停止 · バックアップの窓)· `abortOnFail` · 遅延アラートだけサイレンス、結果は textfile → `DailyLoadRegression` · `DailyLoadMissing`; Actions の予約 · クラスタの CronJob は使わない(本番の資格情報 · RBAC)。2026-11-29 段階 1 実装 — `ops/70-daily-load.sh` · `ops/53 daily` · アラートグループ `daily-load`(§8)、本番適用は段階 2 から | 🟡 |
+| 107 | [HPA 実験 — アプリノードを点けている間だけ全サービス HPA](107-hpa-trial-app-node.md) | Ampere は CPU requests がほぼ満杯 — 最小 2 は +約 2.5 CPU なので新しいアプリノード(A1 4 OCPU / 24GB、停止中は OCPU · メモリの請求なし)を実験の時だけ点ける; `ops/68 up`(点検 · 印 · k8s/70) · `down`(cordon → HPA 削除 → アプリノードの Pod から減らす → 再配置 → drain → PDB 削除)、実験中の `ops/28` は replicas を今の値に固定; k8s/70 に behavior · chat PDB の重複削除 | 🟡 |
 | 16 | [Saga E2E · 可観測性の実地検証](16-saga-e2e-and-observability-verification.md) | 実際のインフラで検証 — チャットの保存と ES 検索は一度も動作したことがなかった | 🕰️ |
 | 19 | [ローカルでのパフォーマンスチューニング](19-local-performance-tuning.md) | N+1 · コネクションプール総和の超過を実測、構造的な事実はビルドで固定 | 🟡 |
 

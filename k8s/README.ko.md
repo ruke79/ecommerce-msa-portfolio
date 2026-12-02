@@ -186,6 +186,7 @@ kubectl apply -f k8s/49-saga-projection.yaml
 kubectl apply -f k8s/50-frontend.yaml
 kubectl apply -f k8s/60-ingress.yaml
 kubectl apply -f k8s/70-autoscaling.yaml   # HPA + PDB — ⚠️ **노드가 여럿일 때만**
+#   운영(Ampere + 앱 노드)은 손으로 적용하지 않고 ./ops/68-hpa-trial.sh up · down(docs/107).
 #   minReplicas 가 전부 2다. 단일 노드에서는 오버레이가 정한 replicas=1 을 15초 만에
 #   되돌리고, 그 경합이 startupProbe 예산을 넘겨 롤아웃을 실패시킨다(docs/39 §7.3).
 ```

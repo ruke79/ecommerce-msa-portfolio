@@ -75,6 +75,12 @@ class SloRulesPromtoolTest {
     }
 
     @Test
+    @DisplayName("🔴 promtool test rules — 매일 트래픽 시험(ops/70 · docs/106): 성공 26시간 없음 · 멈춤 · p99 가 7일 중앙값의 1.3 배로 두 실행(한 번 튄 날 · 50ms 아래는 조용)")
+    void dailyLoadAlertsFireOnlyWhenTheyShould() {
+        assertThat(promtool("test", "rules", "/o/tests/daily-load-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
+    }
+
+    @Test
     @DisplayName("🔴 promtool test rules — PG 스탠바이(k8s/91 · ops/65): 지표 낡음 · 스트리밍 끊김 · 지연 · 슬롯 WAL 절반 · 슬롯 유실, 슬롯이 없으면 조용")
     void pgStandbyAlertsFireOnlyWhenTheyShould() {
         assertThat(promtool("test", "rules", "/o/tests/pg-standby-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");

@@ -202,6 +202,7 @@ services:
       - ./order-service/logs:/var/log/ecommerce/order-service/logs:ro
       - ./pay-service/logs:/var/log/ecommerce/pay-service/logs:ro
       - ./saga-projection/logs:/var/log/ecommerce/saga-projection/logs:ro
+      - ./autocomplete-service/logs:/var/log/ecommerce/autocomplete-service/logs:ro
       - ./user-service/logs:/var/log/ecommerce/user-service/logs:ro
       # k3s 파드의 표준 출력 로그(docs/51 §4c). 같은 호스트에서 k3s 가 돌 때 ecommerce 네임스페이스의
       # 파드 로그를 읽는다. k3s 가 없는 PC 에서는 빈 디렉터리일 뿐이다. 다른 위치면 K3S_POD_LOG_DIR 로 바꾼다.

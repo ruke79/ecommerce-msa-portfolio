@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.function.LongSupplier;
+import java.util.concurrent.locks.ReentrantLock;
 
 import dev.openfeature.sdk.EvaluationContext;
 import dev.openfeature.sdk.FeatureProvider;
@@ -55,6 +56,7 @@ public class FileFlagProvider implements FeatureProvider {
     private volatile byte[] lastBytes;
     private volatile byte[] lastRejected;
     private volatile long lastCheck;
+    private final ReentrantLock reloadLock = new ReentrantLock();
     private volatile boolean checkedOnce;
 
     public FileFlagProvider(Path file, Duration reloadInterval) {
@@ -134,7 +136,9 @@ public class FileFlagProvider implements FeatureProvider {
         if (!force && checkedOnce && now - lastCheck < reloadIntervalNanos) {
             return;
         }
-        synchronized (this) {
+        reloadLock.lock();   // 파일을 읽는 동안 — synchronized 면 가상 스레드가 캐리어를 붙잡는다(pinning, docs/75 §5)
+        // [JA] ファイルを読む間 — synchronized だと仮想スレッドがキャリアを掴んだままになる(pinning、docs/75 §5)
+        try {
             if (!force && checkedOnce && now - lastCheck < reloadIntervalNanos) {
                 return;
             }
@@ -169,6 +173,8 @@ public class FileFlagProvider implements FeatureProvider {
                     log.warn("기능 플래그 파일 {} 이 틀렸다 — 직전 정의를 유지한다: {}", file, e.getMessage());
                 }
             }
+        } finally {
+            reloadLock.unlock();
         }
     }
 }

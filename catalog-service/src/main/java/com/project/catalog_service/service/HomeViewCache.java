@@ -3,6 +3,7 @@ package com.project.catalog_service.service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,6 +57,10 @@ import io.micrometer.core.instrument.MeterRegistry;
  *
  * <p>入った値は複数のリクエストが一緒に読む — 変更しない。在庫反映は {@code StockAvailability.Snapshot} がコピーを作る。
  * 指標 {@code catalog_home_cache_total{result="hit|miss|off"}}。
+ *
+ * <p>[JA] トップ画面の構成(セクション · 商品一覧)を Pod のメモリに短く置く。負荷計測で catalog の時間の 65% がホームだった
+ * (リクエストあたり 27ms、他の 9 倍)。在庫表示は含めない(応答ごとに読む)。TTL 既定 30 秒、0 で無効。トランザクションの外 —
+ * ヒットなら DB コネクションを取らない。期限切れは一つのスレッドだけが作り直す。失敗は入れない。
  */
 @Component
 public class HomeViewCache {
@@ -69,7 +74,12 @@ public class HomeViewCache {
     private final Counter hit;
     private final Counter miss;
     private final Counter off;
-    private final Object rebuild = new Object();
+    /**
+     * 다시 만드는 동안 DB 를 읽는다 — synchronized 가 아니라 ReentrantLock 이다: 가상 스레드(JDK 21)는 synchronized 안에서 I/O 로
+     * 막히면 캐리어 스레드까지 붙잡는다(pinning). 파드가 1 코어면 캐리어가 하나라 그동안 그 파드의 모든 요청이 멈춘다(docs/75 §5).
+     * [JA] 仮想スレッドは synchronized 内の I/O でキャリアごと止まる(pinning) — ReentrantLock は仮想スレッドだけを降ろす。
+     */
+    private final ReentrantLock rebuild = new ReentrantLock();
     private volatile Entry entry;
 
     @Autowired
@@ -107,7 +117,8 @@ public class HomeViewCache {
             hit.increment();
             return e.view();
         }
-        synchronized (rebuild) {
+        rebuild.lock();
+        try {
             e = entry;
             if (fresh(e)) {   // 기다리는 동안 다른 스레드가 만들었다 ／ [JA] 待っている間に他のスレッドが作った
                 hit.increment();
@@ -117,6 +128,8 @@ public class HomeViewCache {
             HomeView view = sections.home();   // 실패하면 예외가 그대로 나간다 — 담지 않는다 ／ [JA] 失敗したら例外がそのまま出る — キャッシュに入れない
             entry = new Entry(view, clock.instant().plus(ttl));
             return view;
+        } finally {
+            rebuild.unlock();
         }
     }
 

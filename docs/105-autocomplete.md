@@ -2,7 +2,8 @@
 
 **日本語** | [한국어](105-autocomplete.ko.md)
 
-> 🗓️ 2026-11-28 作成 — **設計文書であり、コードはまだない。** 原本は別リポジトリ `search-autocomplete-system`(Trie · 世代ポインター · 集計の分離)で、この文書はそれをこのシステムの規則(ガード · デプロイ · 観測 · 個人情報)の中へ持ち込む道筋を記す。
+> ✅ **2026-11-29 実装 — §15**(autocomplete-service · Trie 専用 Redis · ES · catalog V26 · ESCI 辞書 · 画面)。下の §1 〜 §14 は設計の記録である。
+> 🗓️ 2026-11-28 作成 — **設計文書である。** 原本は別リポジトリ `search-autocomplete-system`(Trie · 世代ポインター · 集計の分離)で、この文書はそれをこのシステムの規則(ガード · デプロイ · 観測 · 個人情報)の中へ持ち込む道筋を記す。
 > 🔀 **§14 — 二つのエンジンを両方作って比べる(2026-11-28)**: 同じ入力(検索ログの候補 + コールドスタート辞書) · 同じ入口(`autocomplete-service` · フラグ `autocomplete.engine`)、Trie はデータノードの**専用 Redis**(noeviction · 永続化なし) — 品質 · 障害 · 運用の手間で決め、負けた方を消す。
 > ⚠️ **二つの道がある（2026-11-28）。** §1 〜 §12 は ES なしで今すぐ出せる道（Trie + Redis）、**§13 は ES を基本の検索エンジンにする場合の道**（completion suggester）— 本番の検索を ES に移すと決めたなら §13 が正しい。§13-6 に比較表。
 > 関連: [103 AI 検索の導入計画](103-ai-search-plan.md)(段階 0 の検索ログを共有する) · [50 §10 検索窓の不具合](50-browse-analysis.md) · [13 §3 ES の名前検索](13-secrets-dbha-es-search.md) · [91 SLO](91-slo-and-capacity.md) · [101 サーキットブレーカー](101-feign-circuit-breakers.md) · [57 §23 · §26 外向きの接続](57-remaining-priorities.md)
@@ -344,3 +345,78 @@ suggest 文書 = { suggest: { input: [表層形, 読み…], weight: 頻度 }, l
 1. ゴールデン接頭辞集を誰が付けるか（人 — 正解の提案一覧）
 2. 本番の比較期間（2 週間）と比率（50 · 50） — 客が少なく 2 週間で標本が足りなければ延ばす
 3. 負けたエンジンを消すとき実習用に残すか（残すとガード · 版上げのコストが続く — 推奨: 消して、この節と結果の表だけを残す）
+
+## 15. 実装 — 2026-11-29 (§14 の段階 1 〜 3 · データは Amazon ESCI)
+
+§14 をコードにした — 二つのエンジン · 同じ入力 · 同じ入口。実習の結果は §15-5。
+
+### 15-1. 何がどこに
+
+| | どこ | 要点 |
+|---|---|---|
+| 入口 | `autocomplete-service`(新モジュール · k8s/51 · ポート 8191) `GET /api/suggest?q=&limit=` | ゲートウェイのルート `autocomplete-service`(GET のみ · Cookie を消す · `*rate-default` · サーキットブレーカー · 最後に Retry)、トンネルの正規表現 · デモの Ingress に接頭辞 |
+| 正規化 | common `SearchTerms`(catalog の `SearchLogTerms` はそれを呼ぶ) | ビルド · 照会 · Python ツールが同じ関数 — `SearchTermsTest` が Java と `esci-data.py normalize` を一文字まで比べる(Java の `\s` は ASCII のみなので Python 側を合わせた) |
+| 選択 | フラグ `autocomplete.engine`(k8s/15 — 本番 trie 100、実習 50 · 50) | 正規化した接頭辞で分ける。ES のないデプロイ(`AUTOCOMPLETE_ES_ENABLED=false`、本番)は評価しない。`engine=` クエリはデプロイされたエンジンだけ |
+| Trie | 専用 Redis `autocomplete-redis`(k8s/90 · 名前空間 `autocomplete` · データノード · 512mb noeviction · 永続化なし) | 世代キー `ac:g:<id>:<接頭辞>` = 上位 10 → `ac:current` を一回の SET、直前の世代だけ残す、予想サイズ > maxmemory × 0.4 なら書かない(試験は実際の Redis で) |
+| ES | `ac-suggest-<世代>` + 別名 `ac-suggest` | completion · keyword+lowercase(入力全体の接頭辞 — Trie と同じ規則)· `fuzzy`(4 文字以上 · 編集距離 1) — Trie にないもの、比較項目 |
+| ビルド | `SuggestionBuilder`(10 分ごとに確認 · 専用 Redis のロックで一つの Pod) | 元の指紋が変わった · 空のエンジン · 24 時間 → 作り直し。02 〜 06 UTC(バックアップの窓)は空のエンジンだけ。一つのエンジンの失敗が他を止めない |
+| 元 | catalog `GET /api/internal/autocomplete/terms`(内部 · `AdminWriteInterceptor` · 経路規則 k8s/10) | V26 `product.autocomplete_term` + 検索ログの候補(出所の数 × 100) — 禁止語 · 個人情報の形は両方から除く |
+| 失敗 | エンジンの例外 → **空の提案 · 200 · no-store** | 別のエンジンへ回さない(比較が混ざらないように)· 失敗は Pod キャッシュに入れない |
+| 画面 | ヘッダーの `Search.jsx` | 200ms のデバウンス · 前の要求は `AbortController` · IME の変換中は尋ねない · ↑↓ Enter Esc · `listbox` · mousedown で選ぶ |
+| 指標 | `autocomplete_suggest_seconds{engine,result}`(エンジン呼び出しだけ)· `autocomplete_requests_total{engine,cache}` · `autocomplete_build_total` · `autocomplete_generation_age_seconds` | SLO の境界 50 · 100 · 300ms。客が感じる時間はゲートウェイのルート指標 |
+
+### 15-2. データ — Amazon ESCI
+
+[Shopping Queries Dataset](https://github.com/amazon-science/esci-data)(Apache-2.0 — 商品 約 180 万 · 検索語 13 万、us · es · jp)。parquet は git-lfs なので取得が必要(1.1GB)。
+作業 PC に pip · venv がないため **標準ライブラリだけで読むリーダー** `ops/tools/parquet_lite.py`(Thrift compact · Snappy · 辞書エンコーディング)を作った。
+
+**辞書(`esci-data.py seed`)** — 実習 · 本番の商品は生成データで名前が「ブランド 形容詞 名詞 型番」である。名前検索は `search_key(名前) LIKE '%検索語%'` なので
+**商品名にそのまま入っている語の並び**だけが商品を返す。ESCI の検索語 115,460 個のうちそうなのは **501 個**(laptop · wireless earbuds · yoga mat …)— 最初の版(語がカタログの
+語彙にあれば残す)は 4,555 個だったが「gaming chair」のように語はあっても商品がないものが混ざった(提案を押すと 0 件)。日本語の検索語はすべて外れる(名前が英語 — `ssd` · `gps` の
+ようなローマ字だけが残る)。その上にカタログの語(名詞 · 「形容詞 名詞」· ブランド上位 2,000)を標本の商品数で重み付けして — 合計 **6,145 行**。重みは順序用の点数(ESCI は E · S の判定数 × 20、
+カタログは標本の商品数 / 10) — 頻度ではない。
+
+**説明(`esci-data.py describe`)** — カテゴリーごとに同じ数(200 万 / 20 — 最小の「産業 · 科学」が 93,149 なので残りが 100,360 〜 100,361)を乗算ハッシュの順で選んだ標本に、
+ESCI(us)の**同じ商品種類**(生成器の名詞 — 「Rain Jacket」)の実際の説明 · 箇条書きを付ける。アクセサリー(タイトルが「for · compatible · with」の後に名詞を持つ、または case · stand · mount …)は
+除く — 最初の版は「Portable webcam」にウェブカメラスタンドの説明が付いた。ESCI のブランド名はこの商品のブランドに置き換え、1,000 文字(列の上限)の中で語の境界で切る。
+結果: **ESCI 1,928,268 · 生成 71,732(ESCI にその種類がない名詞)**。投入は `ops/69 describe` — 待機表(UNLOGGED)→ id 幅 50 万ごとに一トランザクション → `ANALYZE` → カタログのキャッシュ(メニューは残す)。
+
+### 15-3. 本番に入れる順序(ユーザー)
+
+1. このコミット以降のイメージ(catalog V26 · gateway · frontend · autocomplete-service) — `ops/38`(または `ops/39 apply`)で `id-autocomplete-service` の身元を先に(なければ ops/28 が止まる)
+2. `ALLOW_PROD=1 ./ops/69-autocomplete-data.sh redis-secret` → `redis-apply`(データノード)→ `./ops/35-network-policy.sh apply`(専用 Redis はそのサービスだけ)
+3. デプロイ(`ops/28`) — 入る方 · 出る方の方針(`egress-apply`)に autocomplete-service が入っている
+4. `ALLOW_PROD=1 ESCI=… ./ops/69-autocomplete-data.sh prepare` → `seed`(辞書) — 本番の商品も同じ生成器なので同じ規則。説明(`describe`)は任意(WAL が数 GB — 客の少ない時間 · デプロイ前のバックアップの後)
+5. 10 分以内に世代 — `curl …/autocomplete-service/api/suggest?q=lap` の `X-Suggest-Engine: trie` · 提案。観測スタックにアラートを載せるのは次(§15-6)
+
+### 15-4. 試験
+
+autocomplete-service の単体 16(PrefixTable 5 · 選択 3 · コントローラ 3 · ビルダー 5)+ コンテナ 6(実際の Redis 4 — 世代の切り替え · 古い世代の整理 · サイズ拒否 · ロック、実際の ES 8.15.5 2 — 別名の切り替え · 整理 · fuzzy)、
+catalog 3 + コンテナ 2(V26)、common 7(正規化 2 · ops/69 4 · ソースツリーの `build/` ガード 1)、フロント 6。変異: サイズ拒否 · 古い世代の整理 · 失敗の no-store · バックアップの窓 · ES 未デプロイ時に評価しない · 前の要求の中断 · IME · Python の `\s`。
+🐛 最初のコミットでパッケージ `…autocomplete_service.build` が `.gitignore` の `build/` にかかって抜けた(この PC は緑 · ビルド VM のきれいなチェックアウトで判明)→ `dictionary` + ガード `IgnoredSourceDirGuardTest`。
+
+⚠️ スクリプト番号: 最初のコミットは `ops/68-autocomplete-data.sh` だったが、同じ日に別セッションの `ops/68-hpa-trial.sh` と重なり `ops/69` に移した — 適用済みの V26 のコメントはチェックサムのため `ops/68` のまま。
+
+### 15-5. 実習の結果(2026-11-29、イメージ `83cabd46c970` · 辞書 6,133 語)
+
+| 項目(§14-4) | Trie(専用 Redis) | ES(completion) | メモ |
+|---|---|---|---|
+| ① サイズ | 世代一つ **8.27MB**(キー 47,906 · maxmemory 512MB の 1.6%) | インデックス **754KB**(文書 6,133) | どちらもデータノードの枠(§14-2)の中 — Trie は世代二つでも 4% |
+| ② 客側の遅延(k6、ゲートウェイ経由 · 毎秒 15 · 3 分 · A-B-A-B) | p95 13.2 → **6.7ms** · p99 19.9 → **13.7ms** | p95 11.1 → **8.4ms** · p99 16.4 → **12.9ms** | 失敗 0 / 10,802 — 一回目はウォームアップ。**差はノイズの範囲**(ゲートウェイ · TLS が大部分) — SLO 100ms の 1/7 |
+| ② エンジンだけ(サーバー指標、Pod キャッシュ外) | 平均 **0.82ms** | 平均 **2.77ms** · 最大 7.1ms | Trie が 3.4 倍速いが客側では見えない。Pod キャッシュの命中 37% |
+| ⑤ 品質 — 検索語 150 個の半分の接頭辞 recall@5 | **67.3%** | **68.0%** | 同じ(同じ辞書 · 同じ重み) — 外れたのは同じ接頭辞のより重い 5 語に押し出されたもの |
+| ⑤ 品質 — 一文字違いの接頭辞 recall@5 | **2.7%** | **50.7%** | ES fuzzy の利点。代償: fuzzy 一つで尋ねると正確なものが押し出される → exact が先 · fuzzy は残りの枠(`962e73c5c`) |
+| 提案の数(接頭辞 1 〜 4 文字、limit 8) | 平均 3.2 〜 3.3 | 平均 4.2 〜 4.3 | fuzzy が埋めた分 |
+
+**今までの判定(§14-4 の規則 — ⑤ と ⑥ が先)**: 正確な接頭辞は同じで、タイプミスは ES が大きく優る。遅延はどちらも SLO に余裕があり差がつかない。
+残る判定材料は ⑥ 失敗シナリオと ⑦ 運用の手間 — 本番には ES がないため(§13-5 段階 0)今本番に出せるのは Trie だけ。そのため **本番はまず Trie で出し**(フラグ trie 100)、
+ES が本番に載ったら §14-5 段階 5 の 50 · 50 で同じ表を本番の問い合わせで測り直す。試験ツール: `ops/k6/autocomplete.js` · `ops/tools/autocomplete-quality.py`(接頭辞接頭辞 = 前半、タイプミス = 真ん中の一文字を変える · 固定シード 7)。
+
+説明 200 万(実習): `ops/69 describe` 13 分 42 秒(生成 約 6 分 · 束 20 個) — カテゴリーごとに 100,360 〜 100,361 · 産業 · 科学 93,149、商品 API が新しい説明を返す。WAL アーカイブ(ops/29 PITR、実習は有効)の失敗 0。
+
+### 15-6. 残り
+
+- 日本語の読み(よみがな) — 今は商品名が英語なので日本語の検索語が辞書にない。日本語の名前 · 別名ができたら §8 · §13-3 のとおり kuromoji の読みを二つのエンジンに同じ辞書で
+- アラート — `autocomplete_generation_age_seconds` が 26 時間 · `autocomplete_build_total{result="failed"}` の増加(promtool の試験と一緒に)、SLO `autocomplete` の記録規則
+- §14-4 の ⑤ 品質(ゴールデン接頭辞集)· ⑥ 失敗シナリオ · 本番の二週間比較(§14-5 段階 5)
+- 提案を押して入った検索の `source=autocomplete` の表示(§8 の終わり) — 検索ビーコンにフィールド一つ

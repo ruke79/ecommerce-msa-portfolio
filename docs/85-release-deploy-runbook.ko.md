@@ -35,6 +35,7 @@
 | catalog 배포(2026-11-26 11:04 UTC) | **`24d3bd9c8167`**(태그 `prod/20261126-1104-24d3bd9c8167`) — catalog: SKU → 색상 연관을 배치로(`@BatchSize(100)`, `24d3bd9c8`) — `/api/products/info` · `/api/cart/info` 가 SKU 마다 색상 SELECT 를 냈다(상품 20개: SQL 48 → 9 · 26 → 7; 실습 order 에서 catalog 요청당 CPU 6 ~ 15% 감소 — docs/91 §4-1-1) · ES 이름 검색 `cross_fields` + `AND`(운영은 ES 가 없어 영향 없음). **마이그레이션 없음.** 배포 전 백업(docs/72 §3, tmux) 뒤 `ops/28 local 24d3bd9c8167` — `latest` 는 체크아웃(`bd36c802`, 문서 · 실습 스크립트만 더 있음)이 달라 멈췄다 |
 | 검색 화면 배포(2026-11-26 17:03 UTC) | **`ff79a3e91dc4`**(태그 `prod/20261126-1703-ff79a3e91dc4`) — 상품 목록 `/browse` 운영 녹화의 셋(`a0e2015fb`): 사이즈 · 색상 메뉴의 빈 값(NULL · '')을 catalog 메뉴 질의 · 화면 둘 다에서 뺀다(예전에는 이름 없는 체크박스 → `?size=null` 로 0건 · 메뉴가 빔) · 끊은 요청(axios `Request aborted`)은 오류 알림을 띄우지 않는다 · 옆 메뉴 고정은 카테고리 버튼 줄의 지금 위치로(버튼 위에 겹치던 것). catalog · frontend 이미지(그 밖은 코드 같음 — ops/53 판정 · docs/91 은 이미지 밖), 마이그레이션 없음. 배포 뒤 사용자가 운영 화면에서 검색 수정 확인 |
 | JDK 21 · 검색 · 첫 힙 배포(2026-11-28 12:21 UTC) | **`82c1c75e228b`**(태그 `prod/20261128-1221-82c1c75e228b`, 296초, 직전 `ff79a3e91dc4`) — 모든 자바 서비스 JRE **17.0.21 → 21.0.13**(docs/75 — 실습 퇴행 점검 §6 뒤) · 첫 힙 = 최대 힙(`-XX:InitialRAMPercentage`, docs/92 §5-3-2) · catalog 홈 COUNT 제거 · 필터 메뉴 파드 메모리 캐시 · 짧은 이름 검색어 1초 상한 → 200 `searchTimedOut`(docs/91 §2-9-2) · frontend 검색창 수정(다른 세션 `b354cce43`) · 안내 문구. 마이그레이션 없음. 배포 전 백업 `pre-c0fdfb200737-20261128T084953Z`(같은 날 — 커밋 이름은 다르고 이미지 코드는 같다). 스모크 4 통과 · 0 실패(429 19/70), 배포 전 백업 정리 지움 2 · 남김 6 · 디스크 77%. 배포 뒤: 재시작 0 · 파드 메모리 454 ~ 616Mi(첫 힙 = 최대라 전보다 크다 — 768Mi 서비스는 하루 뒤 `OOMKilled` 확인) · gateway GC 정지 0(부하 없음). ✅ 파드 안 `java -version` **Temurin-21.0.13+9** · 엔트리포인트에 `-XX:InitialRAMPercentage`(배포 61분 뒤 user-service 파드). 남은 확인: 하루 뒤 재시작 · gateway Full GC · 일주일 뒤 `ops/61` 평시 GC 기준값 |
+| 검색 기록 · 헤더 카테고리 배포(2026-11-29 01:14 UTC) | **`2107e61454c5`**(태그 `prod/20261129-0114-2107e61454c5`, 266초, 직전 `82c1c75e228b`) — catalog V25 · gateway · frontend: 검색 기록 수집(docs/103 단계 0 — `search-performed` 토픽) · 헤더 검색창 카테고리(`d126720e9`) · 휴대폰 검색창 · JDK 21 8시간 결과 문서. `ops/29` PITR 고침은 커밋에 들었지만 **운영에 적용하지 않았다**(스크립트만 — 실습 훈련 뒤). 스모크 4 통과 · 배포 전 백업 정리 지움 1 · 남김 6 · 디스크 75%. 배포 뒤 사용자가 휴대폰에서 카테고리 아래 선택이 1초 안에 보이는 것 확인. 남은 확인: `ops/02` 를 배포 전에 돌렸는지 · `catalog_search_log_events_total{result="accepted"}` 증가 · `product.search_term_daily` 0 아님 · JDK 21 하루 뒤(재시작 · `OOMKilled` · gateway Full GC) |
 
 ## 1. 무엇이 바뀌나
 
@@ -468,6 +469,21 @@ curl -sI 'https://www.ysyproject.com/catalog-service/api/stock?items=1' | grep -
 ```
 
 3. 하루 뒤: catalog 의 `http_server_requests` 요청 수 감소, `probe_success` 1 그대로, SLO 대시보드의 catalog 요청이 하한(초당 0.03) 아래로 가지 않았는지. 이상하면 **규칙을 끈다**(즉시 원래대로) — 서버 쪽 끄기는 `catalog.edge-cache.enabled=false`.
+
+4. **규칙 식을 고칠 때 — 2026-11-25 사고의 순서**(docs/91 §2-9): 경로 값 앞에 공백 하나(`starts_with(http.request.uri.path, " /catalog-service/api/")`)가 들어가 규칙은 Active 인데 아무 요청에도 걸리지 않았다(늘 `DYNAMIC`). 고치려다 catalog 가 `Accept` 없음 · `*/*` 에 **CBOR** 로 답하는 것이 함께 드러나, 공백을 바로 지우지 못했다 — 캐시 키는 URL 뿐이라 봇 · 탐침의 CBOR 가 먼저 캐시되면 30초 동안 손님 브라우저도 CBOR 를 받아 첫 화면이 깨진다. 그래서 순서가 정해져 있다:
+   1. **원본 먼저** — JSON 응답에만 public 을 다는 catalog(`b07e60e79` 이후, 운영 `60062dd5c688` 부터)가 운영에 있는지 본다. 공백 · 규칙은 그 뒤에만 고친다.
+      ```bash
+      U=https://www.ysyproject.com/catalog-service/api/content/home
+      curl -s -o /dev/null -D - -H 'Accept: */*' "$U?probe=x" | grep -iE '^(content-type|cache-control)'   # cbor 면 no-store 여야 한다
+      curl -s -o /dev/null -D - -H 'Accept: application/json' "$U?probe=x" | grep -iE '^(content-type|cache-control)'   # json · public, s-maxage=30
+      ```
+   2. **식 고치기** — Cache Rules 의 그 규칙 → Edit → 식 미리보기(Expression Preview)에서 값의 따옴표 안을 본다: `"/catalog-service/api/"` 로 **`"` 바로 뒤가 `/`** 여야 한다(필드 입력 칸은 앞뒤 공백을 그대로 넣는다 — 붙여 넣기면 특히). 호스트 값(`www.ysyproject.com`)도 같은 방법으로. 저장(Deploy).
+   3. **바로 확인** — 위 2.의 MISS → HIT 두 줄, 그리고 `*/*` 도 캐시에서 JSON 인지:
+      ```bash
+      curl -s -o /dev/null -D - -H 'Accept: */*' "$U" | grep -iE '^(cf-cache-status|content-type)'   # HIT 이면 content-type 은 json
+      ```
+      여전히 `DYNAMIC` 이면 규칙이 걸리지 않은 것이다 — 식을 다시 본다(공백 · 호스트 철자 · 규칙 순서에서 위의 다른 규칙이 먼저 Bypass 하지 않는지). `HIT` 인데 cbor 면 **규칙을 바로 끄고** Caching → Configuration → Purge(Custom — 그 URL 들)로 비운 뒤 1.로 돌아간다.
+   4. 탐침 · 재고가 HIT 가 아닌지(위 2.의 아래 두 줄)까지 본 뒤 끝. §0 의 그 배포 줄에 한 줄 적는다.
 
 ### 9-5. 끝나면
 

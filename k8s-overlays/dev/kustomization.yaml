@@ -98,6 +98,8 @@ replicas:
   # [JA] ノート PC 一台ではスタンバイ複製に意味がない — アクティブ 1 個だけ。
   - name: saga-projection
     count: 1
+  - name: autocomplete-service
+    count: 1
   - name: frontend
     count: 1
 
@@ -143,6 +145,9 @@ images:
   - name: REGISTRY_PLACEHOLDER/ecommerce-msa/saga-projection
     newName: ecommerce-msa/saga-projection
     newTag: local
+  - name: REGISTRY_PLACEHOLDER/ecommerce-msa/autocomplete-service
+    newName: ecommerce-msa/autocomplete-service
+    newTag: local
   - name: REGISTRY_PLACEHOLDER/ecommerce-msa/config-server
     newName: ecommerce-msa/config-server
     newTag: local
@@ -165,9 +170,8 @@ patches:
       # ⚠️ 이름 정규식으로 애플리케이션 서비스만 고른다. `kind: Deployment` 만 쓰면
       #    90-dev-infra 의 Kafka/PG/ES 까지 같이 줄어들어 인프라가 뜨지 못한다.
       #    ES 는 특히 메모리가 부족하면 부트스트랩 체크에서 바로 죽는다.
-      # [JA] ⚠️ 名前の正規表現でアプリケーションサービスだけを選ぶ。`kind: Deployment` だけを使うと
-      #      90-dev-infra の Kafka/PG/ES まで一緒に縮んでインフラが立ち上がれない。ES は特にメモリが足りないとブートストラップチェックですぐ死ぬ。
-      name: "eureka-server|gateway-server|user-service|catalog-service|cart-service|order-service|pay-service|coupon-service|chat-service|notification-service|delivery-service|saga-projection|config-server|frontend"
+      # [JA] 名前の正規表現でアプリケーションサービスだけを選ぶ。`kind: Deployment` だけだと 90-dev-infra の Kafka/PG/ES まで縮み、インフラが起動できない(ES はメモリ不足だとブートストラップチェックで即死する)。
+      name: "eureka-server|gateway-server|user-service|catalog-service|cart-service|order-service|pay-service|coupon-service|chat-service|notification-service|delivery-service|saga-projection|autocomplete-service|config-server|frontend"
 
   # 개발에서는 이미지가 로컬에 이미 있다(ops/13 이 k3s 로 임포트한다).
   # Always 로 두면 레지스트리를 찾다 ImagePullBackOff 가 된다.
@@ -176,4 +180,4 @@ patches:
   - path: patch-dev-imagepull.yaml
     target:
       kind: Deployment
-      name: "eureka-server|gateway-server|user-service|catalog-service|cart-service|order-service|pay-service|coupon-service|chat-service|notification-service|delivery-service|saga-projection|config-server|frontend"
+      name: "eureka-server|gateway-server|user-service|catalog-service|cart-service|order-service|pay-service|coupon-service|chat-service|notification-service|delivery-service|saga-projection|autocomplete-service|config-server|frontend"

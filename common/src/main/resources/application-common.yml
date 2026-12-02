@@ -97,6 +97,13 @@ eureka:
         trust-store-password: ${LOCAL_KEY_STORE_PASSWORD:}
 
 spring:
+  # 가상 스레드(JDK 21, docs/75 §5) — 기본 끔. 켜면(VIRTUAL_THREADS_ENABLED=true) Tomcat 요청 · @Scheduled · 이름 없는 @Async 가 가상 스레드로 돈다.
+  # 이름 붙은 실행기(mailExecutor · sseExecutor · 배치 taskExecutor · chat 팬아웃) · Kafka 리스너는 그대로 플랫폼 스레드다. synchronized 안의 I/O 는
+  # 캐리어를 붙잡으므로 쓰지 않는다(VirtualThreadReadinessTest). 실습 비교는 ops/53 jvm load … vt=1 → jvm default(docs/92 X-14) — 결과를 보고 기본값을 정한다.
+  # [JA] 仮想スレッド(JDK 21)— 既定はオフ。実習の比較は ops/53 jvm vt=1。synchronized 内の I/O はキャリアを掴むので使わない。
+  threads:
+    virtual:
+      enabled: ${VIRTUAL_THREADS_ENABLED:false}
   # spring.application.name 을 여기에 두면 안 된다. 이 파일은 **모든 서비스가 공유**하므로
   # 서비스마다 자기 이름을 선언해도 이 값(common)이 이겨서, 실행 중인 모든 서비스가
   # 스스로를 'common' 이라고 보고했다(docs/14 B-22). 실제 피해:

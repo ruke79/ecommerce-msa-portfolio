@@ -43,6 +43,7 @@
 # [JA] 本番は ALLOW_PROD=1 のときだけ — 二つ目の JVM は -version だけで終わるが、768Mi 上限の Pod の中で一瞬いっしょに動く。
 # [JA] 本番は ALLOW_PROD=1 のときだけ — 二つ目の JVM は -version だけで終わるが、768Mi 上限の Pod の中で一瞬いっしょに動く。
 # [JA] 本番は ALLOW_PROD=1 のときだけ — 二つ目の JVM は -version だけで終わるが、768Mi 上限の Pod の中で一瞬いっしょに動く。
+# [JA] 本番は ALLOW_PROD=1 のときだけ — 二つ目の JVM は -version だけで終わるが、768Mi 上限の Pod の中で一瞬いっしょに動く。
 set -uo pipefail
 
 KUBECTL="${KUBECTL:-kubectl}"
@@ -50,7 +51,7 @@ NS="${NS:-ecommerce}"
 ALLOW_PROD="${ALLOW_PROD:-0}"
 OUT="${OUT:-$HOME/.ecommerce-msa/jvm-facts/$(date -u +%Y%m%dT%H%M%SZ)}"
 DEFAULT_SERVICES=(gateway-server catalog-service user-service cart-service order-service pay-service coupon-service
-    chat-service notification-service delivery-service saga-projection eureka-server config-server)
+    chat-service notification-service delivery-service saga-projection autocomplete-service eureka-server config-server)
 if [ "$#" -gt 0 ]; then SERVICES=("$@"); else SERVICES=("${DEFAULT_SERVICES[@]}"); fi
 
 die() { echo "ERROR(60): $1" >&2; exit 2; }

@@ -23,6 +23,7 @@ include('delivery-service')
 // 주문 결제 사가의 읽기 모델 — Kafka Streams(exactly_once_v2). DB 없음(docs/38 §1.17).
 // [JA] 注文決済サガの読み取りモデル — Kafka Streams(exactly_once_v2)。DB なし(docs/38 §1.17)。
 include('saga-projection')
+include('autocomplete-service')
 include('pay-service')
 include('user-service')
 include('eureka-server')

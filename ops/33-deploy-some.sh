@@ -69,9 +69,9 @@ die()  { echo "ERROR: $1" >&2; exit 1; }
 log()  { echo; echo "▶ $1"; }
 
 # 올리는 순서. ops/19 의 SERVICES 와 같은 이름이고, frontend 가 마지막이다.
-# [JA] 上げる順序。ops/19 の SERVICES と同じ名前で、frontend が最後だ。
-ORDER="eureka-server config-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection gateway-server frontend"
-JAVA_SERVICES="eureka-server config-server gateway-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection"
+# [JA] 上げる順序。ops/19 の SERVICES と同じ名前で、frontend が最後。
+ORDER="eureka-server config-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection autocomplete-service gateway-server frontend"
+JAVA_SERVICES="eureka-server config-server gateway-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection autocomplete-service"
 
 known() { case " $ORDER " in *" $1 "*) return 0 ;; esac; return 1; }
 has()   { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }

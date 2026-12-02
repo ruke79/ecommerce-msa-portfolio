@@ -114,7 +114,8 @@ data:
       #      path は正規表現である。ゲートウェイの Path 述語と同じ接頭辞を使う — ゲートウェイに接頭辞を足したらここにも(B-82 が照合する)。
       #      🐛 saga-projection(注文進行タイムライン、docs/76)が抜けていた — /saga-projection/... が traefik → フロントの nginx へ行き、
       #      index.html の 200 を受け取っていた(try_files)。ゲートウェイまで来ないのでサーバーログにも残らなかった。
-      - path: ^/((user|catalog|cart|order|pay|coupon|chat|notification|delivery)-service|saga-projection)(/|$)
+      # [JA] ゲートウェイの Path 述語と同じ接頭辞。saga-projection が抜けていて、タイムラインが index.html を受け取っていた(B-82)。
+      - path: ^/((user|catalog|cart|order|pay|coupon|chat|notification|delivery|autocomplete)-service|saga-projection)(/|$)
         service: https://gateway-server.ecommerce.svc.cluster.local:8000
         originRequest:
           # 게이트웨이 인증서는 ops/07 이 만든 자체 서명이다. 이 구간은 클러스터

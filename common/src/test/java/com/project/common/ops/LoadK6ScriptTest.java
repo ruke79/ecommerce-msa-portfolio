@@ -55,6 +55,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -1906,7 +1908,7 @@ class LoadK6ScriptTest {
     void productionClusterRefusesAnythingButReadonlyBrowse() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         assertThat(run(Map.of("FAKE_URL", PROD, "GATEWAY", IN_CLUSTER, "RATE", "10"), "browse").out()).contains("PROD_READONLY=1");
-        assertThat(run(prodReadonly("RATE", "10"), "order").out()).contains("browse(읽기)만");
+        assertThat(run(prodReadonly("RATE", "10"), "order").out()).contains("browse · daily(읽기)만");
         assertThat(run(prodReadonly("RATE", "10", "GATEWAY", "https://shop.lab"), "browse").out()).contains("클러스터 안 게이트웨이로만");
         assertThat(run(prodReadonly("RATE", "10", "K6", "k6"), "browse").out()).contains("K6=ops/tools/k6-job.sh");
         assertThat(run(prodReadonly("RATE", "10", "CLIENT_IPS", "0"), "browse").out()).contains("CLIENT_IPS ≥ 100");
@@ -1947,6 +1949,76 @@ class LoadK6ScriptTest {
         Run auto = run(prodReadonly("RATE", "20"), "browse");
         assertThat(auto.code()).as(auto.out()).isZero();
         assertThat(Files.readString(tmp.resolve("curl.log"))).contains("/api/v2/silences", "/api/v2/silence/sil-1");
+    }
+
+    // ── 매일 트래픽 시험(docs/106) — ops/53 daily · ops/k6/daily.js ──────────────────────────
+    // [JA] ── 毎日のトラフィック試験(docs/106) — ops/53 daily · ops/k6/daily.js ──
+
+    @Test
+    @DisplayName("🔴 daily — 읽기만(쓰기 메서드 · 검색 기록 비콘 없음) · 모든 주소에 probe=daily-load · 합성 머리 · 비율 합 100 · 멈춤 임계값 둘은 abortOnFail")
+    void dailyScenarioIsReadOnlyAndMarked() throws Exception {
+        String daily = read(repoRoot().resolve("ops/k6/daily.js"));
+        String plan = read(repoRoot().resolve("ops/k6/daily-plan.js"));
+        for (String src : List.of(daily, plan)) {
+            assertThat(src).doesNotContainPattern("http\\.(post|put|patch|del|request|batch)\\(")
+                    .doesNotContain("/api/search-log").doesNotContain("login(").doesNotContain("DEMO_PASSWORD");
+        }
+        assertThat(daily).contains("'X-Synthetic': PROBE")
+                .contains("'http_req_failed{scenario:measure}': [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '60s' }]")
+                .contains("'http_req_duration{scenario:measure}': [{ threshold: 'p(99)<2000', abortOnFail: true, delayAbortEval: '60s' }]")
+                .contains("open('./daily-terms.txt')").contains("open('./autocomplete-prefixes.txt')");
+        assertThat(daily).as("자동완성이 없는 클러스터(배포 전)는 그 종류를 빼고 — 빼지 않으면 10% 실패로 매일 멈춘다")
+                .contains("while (kind === 'suggest' && !data.suggest)").contains("pathFor('suggest', { prefixes: PREFIXES })");
+        List<String> terms = Files.readAllLines(repoRoot().resolve("ops/k6/daily-terms.txt")).stream()
+                .filter(l -> !l.isBlank() && !l.startsWith("#")).toList();
+        assertThat(terms).as("고정 검색어 200 · 겹침 없음 · 3글자 이상").hasSize(200).doesNotHaveDuplicates()
+                .allMatch(t -> t.length() >= 3 && !t.contains("@"));
+        assumeTrue(hasNode(), "node 가 없다");
+        Path probe = tmp.resolve("daily-plan.mjs");
+        Files.writeString(probe, """
+                import { MIX, pickKind, pathFor } from '%s';
+                const sum = MIX.reduce((a, [, w]) => a + w, 0);
+                const d = { categories: ['7'], products: ['slug-1'], terms: ['wireless earbuds'], prefixes: ['la'] };
+                const paths = MIX.map(([k]) => pathFor(k, d));
+                const seen = new Set(); for (let i = 0; i < 10000; i++) seen.add(pickKind());
+                console.log(JSON.stringify({ sum, paths, kinds: seen.size, n: MIX.length, last: pickKind(0.9999999), first: pickKind(0) }));
+                """.formatted(repoRoot().resolve("ops/k6/daily-plan.js").toUri()));
+        Process p = new ProcessBuilder("node", probe.toString()).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(p.exitValue()).as(out).isZero();
+        assertThat(out).contains("\"sum\":100").contains("\"first\":\"home\"").contains("\"last\":\"suggest\"");
+        assertThat(out.replaceAll(".*\"kinds\":(\\d+),\"n\":(\\d+).*\\s*", "$1=$2")).as("모든 종류가 나온다").isEqualTo("6=6");
+        String paths = out.replaceAll("(?s).*\"paths\":\\[(.*?)\\].*", "$1");
+        assertThat(paths.split("\",\"")).hasSize(6).allMatch(x -> x.contains("probe=daily-load"));
+        assertThat(paths).contains("/autocomplete-service/api/suggest?q=la", "search=wireless%20earbuds", "lowPrice=");
+    }
+
+    @Test
+    @DisplayName("🔴 daily(운영) — PROD_READONLY 로만 · 길이 고정 · 묵음은 지연 경보만(5xx · 탐침 · SLO 오류는 묵음 밖) · 손님 IP 흉내 없이는 어디서나 거절")
+    void dailyInProductionSilencesLatencyOnly() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run r = run(prodReadonly("RATE", "20"), "daily");
+        assertThat(r.code()).as(r.out()).isZero();
+        String argv = read(tmp.resolve("k6.args"));
+        assertThat(argv).contains("RATE=20", "CLIENT_IPS=2000", "--quiet").endsWith("daily.js\n");
+        String curl = Files.readString(tmp.resolve("curl.log"));
+        String body = curl.lines().filter(l -> l.contains("/api/v2/silences")).findFirst().orElseThrow();
+        assertThat(body).contains("HighP99Latency|SloLatencyBudgetBurnFast|SloLatencyBudgetBurnSlow")
+                .doesNotContain("High5xxRate").doesNotContain("SiteProbeDown").doesNotContain("Slo.*").contains("docs/106");
+        assertThat(curl).contains("/api/v2/silence/sil-1");
+
+        Files.deleteIfExists(tmp.resolve("k6.calls"));
+        assertThat(run(prodReadonly("RATE", "20", "DURATION", "30m"), "daily").out()).contains("길이가 고정");
+        assertThat(run(prodReadonly("RATE", "20", "WARMUP", "5m"), "daily").out()).contains("길이가 고정");
+        assertThat(run(prodReadonly("RATE", "20", "CLIENT_IPS", "0"), "daily").out()).contains("CLIENT_IPS ≥ 100");
+        assertThat(run(Map.of("GATEWAY", "https://shop.lab"), "daily").out()).as("실습도 흉내 없이는 — 한 IP 면 초당 20 이 유입 제한과 같다")
+                .contains("CLIENT_IPS ≥ 100");
+        assertThat(run(Map.of("GATEWAY", "https://shop.lab", "CLIENT_IPS", "2000", "STAGES", "1m:10"), "daily").out()).contains("STAGES");
+        assertThat(tmp.resolve("k6.calls")).as("거절은 모두 k6 전에").doesNotExist();
+        Run lab = run(Map.of("GATEWAY", "https://shop.lab", "CLIENT_IPS", "2000", "WARMUP", "10s", "DURATION", "30s"), "daily");
+        assertThat(lab.code()).as(lab.out()).isZero();
+        assertThat(read(tmp.resolve("k6.args"))).contains("WARMUP=10s", "DURATION=30s");
     }
 
     // ── k6-job.sh — k6 를 클러스터 안 Job 으로 ──────────────────────────────────
@@ -1999,6 +2071,8 @@ class LoadK6ScriptTest {
         assertThat(String.valueOf(c.get("env"))).contains("SSL_CERT_FILE");
         String kubectl = Files.readString(tmp.resolve("kubectl.log"));
         assertThat(kubectl).contains("create configmap", "--from-file=lib.js=", "--from-file=browse.js=", "delete job", "delete configmap");
+        assertThat(kubectl).as("고정 목록(*.txt)도 — daily · autocomplete 가 Job 안에서 open() 한다(2026-11-29 전에는 빠졌다)")
+                .contains("--from-file=daily-terms.txt=", "--from-file=autocomplete-prefixes.txt=");
 
         Run secret = k6Job(Map.of("DEMO_PASSWORD", "S3cret-demo-pw!9"), "run", repoRoot().resolve("ops/k6/browse.js").toString());
         assertThat(secret.code()).isNotZero();

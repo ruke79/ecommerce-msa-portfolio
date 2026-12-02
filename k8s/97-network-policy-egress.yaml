@@ -40,7 +40,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: [ eureka-server, gateway-server, cart-service, coupon-service, pay-service, saga-projection, frontend,
+        values: [ eureka-server, gateway-server, cart-service, coupon-service, pay-service, saga-projection, autocomplete-service, frontend,
                   netpol-probe-internal ]
   policyTypes: [ Egress ]
   egress:
@@ -49,7 +49,7 @@ spec:
     - to:
         - namespaceSelector:
             matchExpressions:
-              - { key: kubernetes.io/metadata.name, operator: In, values: [ postgres, redis, kafka, mongodb, elasticsearch ] }
+              - { key: kubernetes.io/metadata.name, operator: In, values: [ postgres, redis, kafka, mongodb, elasticsearch, autocomplete ] }
     - to:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: kube-system }
@@ -60,6 +60,7 @@ spec:
         - { protocol: TCP, port: 53 }
     - to:
         - ipBlock: { cidr: __NODE_IP__/32 }   # ops/35 가 노드마다 펼친다
+        # [JA] ops/35 がノードごとに展開する
         # 🐛 2026-11-20 운영 첫 적용: 노드의 수집기는 docker compose 라 노드IP:4318 이 DNAT 로 컨테이너 IP(docker 브리지)가 된다 —
         #    정책은 바뀐 목적지를 보아 노드 IP 만으로는 막혔다(ops/35 가 스스로 되돌림). 브리지 대역을 4318 에만 연다.
         # [JA] ノードの収集器は docker compose — ノードIP:4318 が DNAT でコンテナ IP になり、ノード IP だけでは塞がれた。
@@ -103,6 +104,7 @@ spec:
         - { protocol: TCP, port: 53 }
     - to:
         - ipBlock: { cidr: __NODE_IP__/32 }   # ops/35 가 노드마다 펼친다
+        # [JA] ops/35 がノードごとに展開する
         # 🐛 2026-11-20 운영 첫 적용: 노드의 수집기는 docker compose 라 노드IP:4318 이 DNAT 로 컨테이너 IP(docker 브리지)가 된다 —
         #    정책은 바뀐 목적지를 보아 노드 IP 만으로는 막혔다(ops/35 가 스스로 되돌림). 브리지 대역을 4318 에만 연다.
         # [JA] ノードの収集器は docker compose — ノードIP:4318 が DNAT でコンテナ IP になり、ノード IP だけでは塞がれた。

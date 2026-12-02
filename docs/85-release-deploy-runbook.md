@@ -32,6 +32,7 @@
 | catalog のデプロイ(2026-11-26 11:04 UTC) | **`24d3bd9c8167`**(タグ `prod/20261126-1104-24d3bd9c8167`) — catalog: SKU → 色の関連をバッチに(`@BatchSize(100)`、`24d3bd9c8`)— `/api/products/info` · `/api/cart/info` が SKU ごとに色の SELECT を出していた(商品 20 個: SQL 48 → 9 · 26 → 7。実習 order で catalog のリクエストあたり CPU 6 〜 15% 減 — docs/91 §4-1-1)· ES 名前検索 `cross_fields` + `AND`(本番は ES がないので影響なし)。**マイグレーションなし。** デプロイ前のバックアップ(docs/72 §3、tmux)の後 `ops/28 local 24d3bd9c8167` — `latest` はチェックアウト(`bd36c802`、文書 · 実習スクリプトだけ多い)が違って止まった |
 | 検索画面のデプロイ(2026-11-26 17:03 UTC) | **`ff79a3e91dc4`**(タグ `prod/20261126-1703-ff79a3e91dc4`)— 商品一覧 `/browse` の本番録画の三つ(`a0e2015fb`): サイズ · 色メニューの空の値(NULL · '')を catalog のメニュー問い合わせ · 画面の両方で除く(以前は名前のないチェックボックス → `?size=null` で 0 件 · メニューが空に)· 切ったリクエスト(axios `Request aborted`)はエラー通知を出さない · サイドメニューの固定はカテゴリーボタン列の今の位置で(ボタンの上に重なっていたもの)。catalog · frontend イメージ(ほかはコード同じ — ops/53 の判定 · docs/91 はイメージ外)、マイグレーションなし。デプロイ後、利用者が本番画面で検索の修正を確認 |
 | JDK 21 · 検索 · 初期ヒープのデプロイ(2026-11-28 12:21 UTC) | **`82c1c75e228b`**(タグ `prod/20261128-1221-82c1c75e228b`、296 秒、直前 `ff79a3e91dc4`)— 全 Java サービスの JRE **17.0.21 → 21.0.13**(docs/75 — 実習の退行点検 §6 の後)· 初期ヒープ = 最大ヒープ(`-XX:InitialRAMPercentage`、docs/92 §5-3-2)· catalog のホーム COUNT 除去 · フィルターメニューの Pod メモリキャッシュ · 短い名前検索語 1 秒上限 → 200 `searchTimedOut`(docs/91 §2-9-2)· frontend 検索欄の修正(別セッション `b354cce43`)· 案内文言。マイグレーションなし。デプロイ前バックアップ `pre-c0fdfb200737-20261128T084953Z`(同じ日 — コミット名は違うがイメージのコードは同じ)。スモーク 4 通過 · 0 失敗(429 19/70)、デプロイ前バックアップ整理 削除 2 · 保持 6 · ディスク 77%。デプロイ後: 再起動 0 · Pod メモリ 454 〜 616Mi(初期ヒープ = 最大なので以前より大きい — 768Mi のサービスは一日後に `OOMKilled` を確認)· gateway の GC 停止 0(負荷なし)。✅ Pod 内の `java -version` **Temurin-21.0.13+9** · エントリポイントに `-XX:InitialRAMPercentage`(デプロイ 61 分後の user-service Pod)。残りの確認: 一日後の再起動 · gateway の Full GC · 一週間後に `ops/61` の平時 GC 基準値 |
+| 検索ログ · ヘッダーカテゴリのデプロイ(2026-11-29 01:14 UTC) | **`2107e61454c5`**(タグ `prod/20261129-0114-2107e61454c5`、266 秒、直前 `82c1c75e228b`)— catalog V25 · gateway · frontend: 検索ログ収集(docs/103 段階 0 — `search-performed` トピック)· ヘッダー検索欄のカテゴリ(`d126720e9`)· スマホ検索欄 · JDK 21 8 時間の結果文書。`ops/29` PITR の修正はコミットに入っているが **運用には適用していない**(スクリプトのみ — 実習の訓練の後)。スモーク 4 通過 · デプロイ前バックアップ整理 削除 1 · 保持 6 · ディスク 75%。デプロイ後、ユーザーがスマホでカテゴリ下の選択が 1 秒以内に表示されることを確認。残りの確認: デプロイ前に `ops/02` を実行したか · `catalog_search_log_events_total{result="accepted"}` の増加 · `product.search_term_daily` が 0 でない · JDK 21 の一日後(再起動 · `OOMKilled` · gateway Full GC) |
 
 ## 1. 何が変わるか
 
@@ -465,6 +466,21 @@ curl -sI 'https://www.ysyproject.com/catalog-service/api/stock?items=1' | grep -
 ```
 
 3. 一日後: catalog の `http_server_requests` のリクエスト数が減る、`probe_success` は 1 のまま、SLO ダッシュボードの catalog のリクエストが下限（毎秒 0.03）を下回っていないか。おかしければ**規則を止める**（すぐ元どおり）— サーバー側で止めるのは `catalog.edge-cache.enabled=false`。
+
+4. **規則の式を直すとき — 2026-11-25 の事故の順序**(docs/91 §2-9): パスの値の前に空白が一つ(`starts_with(http.request.uri.path, " /catalog-service/api/")`)入り、規則は Active なのにどのリクエストにも掛からなかった(いつも `DYNAMIC`)。直そうとして catalog が `Accept` なし · `*/*` に **CBOR** で答えることも分かり、空白をすぐ消せなかった — キャッシュキーは URL だけなので、ボット · 探針の CBOR が先にキャッシュされると 30 秒間お客様のブラウザも CBOR を受け取り最初の画面が壊れる。だから順序が決まっている:
+   1. **オリジンが先** — JSON の応答だけに public を付ける catalog(`b07e60e79` 以後、本番 `60062dd5c688` から)が本番にあるかを見る。空白 · 規則はその後にだけ直す。
+      ```bash
+      U=https://www.ysyproject.com/catalog-service/api/content/home
+      curl -s -o /dev/null -D - -H 'Accept: */*' "$U?probe=x" | grep -iE '^(content-type|cache-control)'   # cbor なら no-store であること
+      curl -s -o /dev/null -D - -H 'Accept: application/json' "$U?probe=x" | grep -iE '^(content-type|cache-control)'   # json · public, s-maxage=30
+      ```
+   2. **式を直す** — Cache Rules のその規則 → Edit → 式のプレビュー(Expression Preview)で値の引用符の中を見る: `"/catalog-service/api/"` で **`"` のすぐ後が `/`** であること(フィールドの入力欄は前後の空白をそのまま入れる — 貼り付けだと特に)。ホストの値(`www.ysyproject.com`)も同じ方法で。保存(Deploy)。
+   3. **すぐ確認** — 上の 2. の MISS → HIT の二行、そして `*/*` もキャッシュから JSON か:
+      ```bash
+      curl -s -o /dev/null -D - -H 'Accept: */*' "$U" | grep -iE '^(cf-cache-status|content-type)'   # HIT なら content-type は json
+      ```
+      まだ `DYNAMIC` なら規則が掛かっていない — 式を見直す(空白 · ホストの綴り · 規則の順序で上の別の規則が先に Bypass していないか)。`HIT` なのに cbor なら **規則をすぐ止め**、Caching → Configuration → Purge(Custom — その URL)で消してから 1. に戻る。
+   4. 探針 · 在庫が HIT でないか(上の 2. の下の二行)まで見て終わり。§0 のそのデプロイ行に一行書く。
 
 ### 9-5. 終わったら
 

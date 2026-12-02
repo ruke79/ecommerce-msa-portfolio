@@ -112,7 +112,7 @@ patches:
   - path: patch-java-resources.yaml
     target:
       kind: Deployment
-      name: "eureka-server|gateway-server|user-service|catalog-service|cart-service|order-service|pay-service|coupon-service|chat-service|notification-service|delivery-service|saga-projection|config-server"
+      name: "eureka-server|gateway-server|user-service|catalog-service|cart-service|order-service|pay-service|coupon-service|chat-service|notification-service|delivery-service|saga-projection|autocomplete-service|config-server"
 
   # frontend 는 nginx 라 자바 설정이 필요 없고 원래도 작다.
   # [JA] frontend は nginx なので Java 設定は不要で、元々小さい。

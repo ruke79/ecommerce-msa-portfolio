@@ -18,9 +18,21 @@
 | 15분 | 위에 더해 [54 개선 총정리와 실무 기준](54-improvements-vs-practice.ko.md) → [00 전/후 종합 색인](00-before-after.ko.md)(이력) |
 | 주제별 | 아래 표에서 관심 영역을 고릅니다 |
 | 운영자 | [33 배포 런북](33-deploy-runbook.ko.md) → [36 배포 파이프라인](36-deployment-pipeline.ko.md) → [34 인수 체크리스트](34-acceptance-checklist.ko.md) → [96 운영 스크립트 — 시나리오별](96-ops-scripts-by-scenario.ko.md) · [운영 스크립트 목록](../ops/README.ko.md) |
+| 설계부터 | [D-01 유스케이스](design/01-use-cases.ko.md) → [D-02 클래스](design/02-class-diagrams.ko.md) → [D-03 업무 프로세스](design/03-business-processes.ko.md) → [D-04 시퀀스 · 상태](design/04-sequence-and-state.ko.md) |
 | 개발자 | [61 새 서비스 추가 체크리스트](61-adding-a-service.ko.md) → [17 테스트 전략](17-testing.ko.md) → [55 무중단 마이그레이션](55-zero-downtime-migrations.ko.md) |
 
 ---
+
+## 0. 설계 명세
+
+소프트웨어 공학의 표준 산출물(유스케이스 · 클래스 · 업무 흐름 · 시퀀스 · 상태)을 **지금 코드에서** 읽어 Mermaid 로 그렸습니다. 아래 번호 문서들이 "왜 · 어떻게 고쳤나" 라면, 이 네 편은 "지금 무엇이 어떻게 생겼나" 입니다. 번호는 `docs/design/` 안에서 따로 셉니다.
+
+| # | 문서 | 내용 | 상태 |
+|---|---|---|---|
+| D-01 | [유스케이스](design/01-use-cases.ko.md) | 액터 열(회원 · 데모 · 상담원 · 관리자 · 결제사 · 택배사 · 시간 …) · 유스케이스 도표 · 22개 목록과 경로 · 주요 명세(주문 · 결제, 환불, 로그인, 배송, 상담, 대량 등록, 정기 작업) · 화면 대응 | ✅ |
+| D-02 | [클래스 다이어그램](design/02-class-diagrams.ko.md) | 서비스 지도(집합 루트 · 서비스 사이 id 참조) · 서비스별 엔티티 · 열거형 · 도메인 메서드 · 주요 컴포넌트(표 수준은 [69 ERD](69-erd.ko.md)) | ✅ |
+| D-03 | [업무 프로세스](design/03-business-processes.ko.md) | 주문 → 결제 → 재고 → 배송 → 구매 확정, 결제 수단별, 재고 예약 · 품절 취소, 반품 · 환불, 가입 · 메일 인증, 로그인 · 세션 해제, 보상 표 | ✅ |
+| D-04 | [시퀀스 · 상태 다이어그램](design/04-sequence-and-state.ko.md) | 주문 생성 · 결제 사가 · 비밀번호 재설정 시퀀스, 주문 · 재고 예약 · 배송 상자 · 쿠폰 · 상담 · 결제 · 아웃박스 · 메일 상태 | ✅ |
 
 ## 1. 개요 · 총정리
 
@@ -125,6 +137,8 @@
 | 103 | [AI 검색 도입 계획](103-ai-search-plan.ko.md) | 측정(검색 로그 · 골든 질의 셋 · 0건률)부터 → LLM 질의 이해(검색어 → 필터, structured outputs · 허용 목록 검증 · 1.5초 · 서킷 브레이커 · 결과 캐시) → 하이브리드(pgvector · RRF) → 재정렬 → 대화형; 단계마다 플래그로 끄면 지금 검색 그대로, 정할 것 다섯 | ✅ |
 | 104 | [Spring Boot 4 판 올림 계획](104-spring-boot-4-upgrade-plan.ko.md) | 3.5 무료 지원 종료(원문 확인 필요) → 판 올림을 GC 튜닝 앞에: 전제 확인표 · 깨질 곳(Framework 7 · Jackson 3 76 파일 · Spring Cloud · Hibernate · 시험 도구 · Gradle 9) · 순서(브랜치 → 컨테이너 → 실습 통째로 → 운영) · 되돌리기(캐시 · 메시지 직렬화) · 정할 것 넷 | 🟡 |
 | 105 | [검색어 자동완성 — ecommerce-msa 에 얹는 경로](105-autocomplete.ko.md) | AI 검색(103)보다 먼저 — 0건률을 구조적으로 없애고 검색 로그를 쌓아 준다; 새 서비스 하나 + 집계 CronJob, 콜드 스타트 사전 → `search-performed` 로그, ⚠️ Redis 축출 정책(세션을 밀어낼 수 있다) · 일본어 읽기(IME) · 앞단 캐시가 최대 레버; **§13 ES 기반**(completion suggester · `kuromoji_readingform` · 데이터 노드 2 OCPU·12GB) — ES 를 기본 엔진으로 쓰면 Trie · Redis 세대가 사라진다; **§14 두 엔진 비교**(같은 입력 · 같은 입구 · 플래그, Trie 는 데이터 노드의 전용 Redis — 품질 · 장애 · 운영 손일로 정하고 지는 쪽을 지운다) | 🟡 |
+| 106 | [운영 매일 자동 트래픽 시험 — 계획](106-daily-prod-traffic-test.ko.md) | 손님이 적어 지표가 쌓이지 않는다 — 클러스터 안 k6 Job(`ops/53 PROD_READONLY` · `k6-job.sh`)로 매일 20:00 UTC 읽기만 초당 20 · 10분(홈 · 목록 · 필터 · 검색 · 상세 · 자동완성), 시작 전 점검 다섯(배포 · 경보 · 손님 · 연속 멈춤 · 백업 창) · `abortOnFail` · 지연 경보만 묵음, 결과 textfile → `DailyLoadRegression` · `DailyLoadMissing`; Actions 예약 · 클러스터 CronJob 은 쓰지 않는다(운영 자격증명 · RBAC). 2026-11-29 단계 1 구현 — `ops/70-daily-load.sh` · `ops/53 daily` · 경보 그룹 `daily-load`(§8), 운영 적용은 단계 2 부터 | 🟡 |
+| 107 | [HPA 실험 — 앱 노드를 켠 동안만 전 서비스 HPA](107-hpa-trial-app-node.ko.md) | Ampere 는 CPU requests 가 거의 가득 — 최소 2 는 +약 2.5 CPU 라 새 앱 노드(A1 4 OCPU / 24GB, 정지 중엔 OCPU · 메모리 청구 없음)를 실험 때만 켠다; `ops/68 up`(점검 · 표시 · k8s/70) · `down`(cordon → HPA 삭제 → 앱 노드 파드부터 줄이기 → 재배치 → drain → PDB 삭제), 실험 중 `ops/28` 은 replicas 를 지금 값으로 고정; k8s/70 에 behavior · chat PDB 중복 삭제 | 🟡 |
 | 16 | [사가 E2E · 관측성 실증](16-saga-e2e-and-observability-verification.ko.md) | 실제 인프라로 검증 — 채팅 저장과 ES 검색은 한 번도 동작한 적 없었다 | 🕰️ |
 | 19 | [로컬 성능 튜닝](19-local-performance-tuning.ko.md) | N+1 · 커넥션 풀 총합 초과 실측, 구조적 사실은 빌드로 고정 | 🟡 |
 
