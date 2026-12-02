@@ -1,64 +1,44 @@
-# 배포 스테이지 — OCI Ampere(arm64) k3s 에, **사람이 승인한 뒤** 자동으로 (docs/36 §6)
+# Deploy stage — to k3s on OCI Ampere (arm64), automatically **after a human approves** (docs/36 §6)
 #
-#   deployment pipeline(build.yml) 이 기본 브랜치의 푸시에서 끝까지 초록 ──> 이 워크플로
-#       ├─ gate   (GitHub 호스티드) 무엇을 배포하나 · 그 커밋의 파이프라인이 초록인가 · 프론트 설정이 있나
-#       └─ deploy (OCI 인스턴스의 셀프호스티드 러너) Environment `production` 승인 → ops/28-deploy.sh
+#   deployment pipeline (build.yml) green end-to-end on a push to the default branch ──> this workflow
+#       ├─ gate   (GitHub-hosted) what to deploy · is that commit's pipeline green · is the frontend config set
+#       └─ deploy (self-hosted runner on the OCI instance) Environment `production` approval → ops/28-deploy.sh
 #
-# ── 왜 셀프호스티드 러너인가 ─────────────────────────────────────────────
+# ── Why a self-hosted runner ──────────────────────────────────────────────
 #
-# 클러스터는 인바운드가 SSH 22번(특정 IP 하나)뿐이다. GitHub 호스티드 러너에서는 kube-apiserver 에 닿을 수 없다.
-# 인스턴스에 러너를 두면 러너가 GitHub 쪽으로 **나가는 연결만** 쓴다 — 포트를 더 열지 않는다. 설치: ops/40-deploy-runner.sh.
+# The cluster only accepts inbound SSH on port 22 (from one specific IP). GitHub-hosted runners cannot reach kube-apiserver.
+# A runner on the instance uses **outbound connections only** to GitHub — no extra ports are opened. Install: ops/40-deploy-runner.sh.
 #
-# ── 배포는 운영자가 쓰는 것과 같은 스크립트다 ─────────────────────────────
+# ── Deployment uses the same script the operator uses ──────────────────────
 #
-# ops/28-deploy.sh 를 그대로 부른다 — 이미지 존재 확인, 되돌릴 수 없는 마이그레이션 검사, 스모크 게이트, 실패 시 직전 버전으로
-# 자동 복귀, 배포 이력($HOME/.ecommerce-msa/deploy-journal.tsv — 러너가 운영자와 같은 사용자라 이력이 하나다). 여기에
-# kubectl 을 따로 쓰면 CI 로 배포할 때와 손으로 배포할 때가 달라진다(『Continuous Delivery』 10장).
+# Calls ops/28-deploy.sh as is — image existence check, irreversible-migration check, smoke gate, automatic rollback to the
+# previous version on failure, deploy journal ($HOME/.ecommerce-msa/deploy-journal.tsv — the runner is the same user as the
+# operator, so there is one journal). Writing kubectl here separately would make CI deploys differ from manual ones
+# (Continuous Delivery, ch. 10).
 #
-# 이미지는 다시 만들지 않는다. build.yml 의 커밋 스테이지가 만든 amd64·arm64 이미지(태그 = 커밋 SHA 12자리)를 받는다.
+# Images are not rebuilt. It pulls the amd64/arm64 images built by build.yml's commit stage (tag = 12-char commit SHA).
 #
-# ── 러너에 없는 것: gitignore 된 로컬 오버레이 ───────────────────────────
+# ── Not on the runner: gitignored local overlays ──────────────────────────
 #
-# k8s-overlays/<환경>(엔드포인트·메일 등 로컬 값)은 저장소에 없다. 운영자의 작업 사본(DEPLOY_REPO_DIR)에 있는 것을 링크한다.
-# 비밀(k8s/20-secret.yaml)은 오버레이에 들어 있지 않다 — 클러스터에 이미 있는 것을 쓴다(이 워크플로는 비밀을 만지지 않는다).
+# k8s-overlays/<env> (local values such as endpoints and mail) is not in the repository. We link the one in the operator's
+# working copy (DEPLOY_REPO_DIR). Secrets (k8s/20-secret.yaml) are not in the overlay — the ones already in the cluster are used
+# (this workflow does not touch secrets).
 #
-# ── 🔒 막아 둔 것 ─────────────────────────────────────────────────────────
+# ── 🔒 Safeguards ─────────────────────────────────────────────────────────
 #
-#   · 러너는 운영 클러스터 자격증명을 가진다. 그래서 이 잡은 **기본 브랜치의 push** 로 초록이 된 실행에서만, 같은 저장소의 것만
-#     돈다(pull_request·포크·다른 브랜치 제외). 수동 실행도 기본 브랜치에서만.
-#   · Environment `production` 에 승인자를 둔다(Settings → Environments). 승인 전에는 러너에 아무것도 닿지 않는다.
-#   · 저장소는 비공개여야 한다 — 공개 저장소의 셀프호스티드 러너는 포크 PR 의 코드를 실행할 수 있다(GitHub 권고).
-#   · 한 번에 하나만(concurrency). 앞 배포가 도는 중이면 기다린다 — 취소하지 않는다(중간에 끊긴 배포가 더 위험하다).
-# [JA] デプロイステージ — OCI Ampere(arm64) k3s に、**人が承認した後** 自動で (docs/36 §6)
-#        deployment pipeline(build.yml) がデフォルトブランチの push で最後まで緑 ──> このワークフロー
-#          ├─ gate   (GitHub ホステッド) 何をデプロイするか · そのコミットのパイプラインが緑か · フロント設定があるか
-#          └─ deploy (OCI インスタンスのセルフホステッドランナー) Environment `production` の承認 → ops/28-deploy.sh
-#      ── なぜセルフホステッドランナーか ──
-#      クラスタはインバウンドが SSH 22 番(特定 IP 1 つ)だけ。GitHub ホステッドランナーからは kube-apiserver に届かない。
-#      インスタンスにランナーを置けば、ランナーは GitHub 側へ **出ていく接続だけ** を使う — ポートを追加で開けない。導入: ops/40-deploy-runner.sh。
-#      ── デプロイは運用者が使うのと同じスクリプト ──
-#      ops/28-deploy.sh をそのまま呼ぶ — イメージ存在確認、戻せないマイグレーションの検査、スモークゲート、失敗時に直前バージョンへ
-#      自動復帰、デプロイ履歴($HOME/.ecommerce-msa/deploy-journal.tsv — ランナーが運用者と同じユーザーなので履歴は 1 つ)。ここに
-#      kubectl を別に書くと CI でデプロイするときと手でデプロイするときが変わってしまう(『Continuous Delivery』10 章)。
-#      イメージは再作成しない。build.yml のコミットステージが作った amd64・arm64 イメージ(タグ = コミット SHA 12 桁)を受け取る。
-#      ── ランナーにないもの: gitignore されたローカルオーバーレイ ──
-#      k8s-overlays/<環境>(エンドポイント・メールなどのローカル値)はリポジトリにない。運用者の作業コピー(DEPLOY_REPO_DIR)にあるものをリンクする。
-#      シークレット(k8s/20-secret.yaml)はオーバーレイに含まれない — クラスタに既にあるものを使う(このワークフローはシークレットに触れない)。
-#      ── 🔒 塞いでいるもの ──
-#      · ランナーは運用クラスタの資格情報を持つ。だからこのジョブは **デフォルトブランチの push** で緑になった実行で、同じリポジトリのものだけ
-#        動く(pull_request・フォーク・他のブランチは除外)。手動実行もデフォルトブランチからのみ。
-#      · Environment `production` に承認者を置く(Settings → Environments)。承認前はランナーに何も届かない。
-#      · リポジトリは非公開でなければならない — 公開リポジトリのセルフホステッドランナーはフォーク PR のコードを実行しうる(GitHub の勧告)。
-#      · 一度に 1 つだけ(concurrency)。前のデプロイが動いていれば待つ — キャンセルしない(途中で切れたデプロイのほうが危険)。
+#   · The runner holds production cluster credentials, so this job only runs for runs that went green from a **push to the
+#     default branch** in the same repository (no pull_request, forks or other branches). Manual runs only from the default branch.
+#   · Put approvers on Environment `production` (Settings → Environments). Nothing reaches the runner before approval.
+#   · The repository must be private — a self-hosted runner on a public repository can run code from fork PRs (GitHub advisory).
+#   · One at a time (concurrency). If a deploy is running, wait — do not cancel (a deploy cut off midway is more dangerous).
 name: deploy (OCI Ampere)
 
-# 공개 저장소: 자동 실행하지 않는다. 운영 러너는 원래(비공개) 저장소에만 연결돼 있다.
-# [JA] 公開リポジトリ: 自動実行しない。運用ランナーは元の(非公開)リポジトリにだけつながっている。
+# Public repository: never runs automatically. The production runner is attached only to the original (private) repository.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "배포할 커밋(SHA 12자리). 비우면 이 실행의 커밋. 그 커밋의 파이프라인이 초록이어야 한다"
+        description: "Commit to deploy (12-char SHA). Empty means this run's commit. That commit's pipeline must be green"
         required: false
         default: ""
 
@@ -72,7 +52,7 @@ concurrency:
 
 jobs:
   gate:
-    name: 배포 대상 확인
+    name: Check deploy target
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'workflow_dispatch' ||
@@ -85,7 +65,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       sha: ${{ steps.v.outputs.sha }}
     steps:
-      - name: 무엇을 배포하나
+      - name: What to deploy
         id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,20 +76,19 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REPO: ${{ github.repository }}
-          # CI 가 만든 프론트 이미지는 이 값들을 번들에 박는다(build.yml). 비어 있으면 운영 화면의 API 주소가 undefined 다.
-          # [JA] CI が作るフロントイメージはこれらの値をバンドルに埋め込む(build.yml)。空なら運用画面の API アドレスが undefined になる。
+          # The CI-built frontend image bakes these values into the bundle (build.yml). If empty, the production UI's API URL is undefined.
           API_URL: ${{ vars.REACT_APP_API_URL }}
           PAYPAL_ID: ${{ vars.REACT_APP_PAYPAL_CLIENT_ID }}
         run: |
           set -euo pipefail
           if [ -z "$API_URL" ] || [ -z "$PAYPAL_ID" ]; then
-            echo "::error::저장소 Variables 의 REACT_APP_API_URL·REACT_APP_PAYPAL_CLIENT_ID 가 비어 있다 — CI 가 만든 프론트 이미지를 배포하면 화면이 깨진다(Settings → Secrets and variables → Actions → Variables)"
+            echo "::error::Repository Variables REACT_APP_API_URL and REACT_APP_PAYPAL_CLIENT_ID are empty - deploying the CI-built frontend image would break the UI (Settings -> Secrets and variables -> Actions -> Variables)"
             exit 1
           fi
 
           if [ "$EVENT" = "workflow_dispatch" ]; then
             if [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
-              echo "::error::수동 배포는 기본 브랜치($DEFAULT_BRANCH)에서만 실행한다 — 지금: $REF_NAME"
+              echo "::error::Manual deploys run only from the default branch ($DEFAULT_BRANCH) - current: $REF_NAME"
               exit 1
             fi
             want="${INPUT_VERSION:-$DISPATCH_SHA}"
@@ -118,19 +97,18 @@ jobs:
           fi
           want="$(printf '%s' "$want" | tr -d '[:space:]' | tr 'A-F' 'a-f')"
           if ! [[ "$want" =~ ^[0-9a-f]{12,40}$ ]]; then
-            echo "::error::버전은 커밋 SHA(12자리 이상)다: '$want'"
+            echo "::error::Version must be a commit SHA (12 or more characters): '$want'"
             exit 1
           fi
           sha="$(gh api "repos/$REPO/commits/$want" --jq .sha)"
           version="${sha:0:12}"
 
-          # 수동 실행이면 그 커밋의 파이프라인이 초록인지 여기서 본다(자동 실행은 이미 success 로 들어왔다). 이미지가 있다는
-          # 것만으로는 부족하다 — 이미지는 커밋 스테이지에서 발행되고, 인수 테스트는 그 뒤다.
-          # [JA] 手動実行なら、そのコミットのパイプラインが緑かをここで確かめる(自動実行はすでに success で入ってきた)。イメージがあるだけでは足りない — イメージはコミットステージで発行され、受け入れテストはその後だ。
+          # For a manual run, check here that the commit's pipeline is green (automatic runs already arrived as success).
+          # Having an image is not enough — images are published in the commit stage, and acceptance tests come after.
           if [ "$EVENT" = "workflow_dispatch" ]; then
             ok="$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$sha&status=success&event=push&per_page=1" --jq '.total_count')"
             if [ "${ok:-0}" -lt 1 ]; then
-              echo "::error::커밋 $version 의 deployment pipeline(push) 이 초록이 아니다 — 릴리스 후보가 아닌 것은 배포하지 않는다"
+              echo "::error::The deployment pipeline (push) for commit $version is not green - only release candidates are deployed"
               exit 1
             fi
           fi
@@ -138,62 +116,56 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           {
-            echo "### 배포 대상 \`$version\`"
+            echo "### Deploy target \`$version\`"
             echo
-            echo "승인하면 OCI Ampere 러너가 \`./ops/28-deploy.sh \${DEPLOY_ENV:-local} $version\` 을 실행한다."
+            echo "On approval, the OCI Ampere runner runs \`./ops/28-deploy.sh \${DEPLOY_ENV:-local} $version\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    name: 배포 (ops/28 — 스모크 게이트·자동 복귀)
+    name: Deploy (ops/28 - smoke gate, auto rollback)
     needs: gate
-    # ops/40-deploy-runner.sh 가 이 라벨로 등록한다.
-    # [JA] ops/40-deploy-runner.sh がこのラベルで登録する。
+    # ops/40-deploy-runner.sh registers the runner with these labels.
     runs-on: [self-hosted, linux, ARM64, oci-ampere]
-    # 🔒 승인 게이트 — Settings → Environments → production → Required reviewers.
-    # [JA] 🔒 承認ゲート — Settings → Environments → production → Required reviewers。
+    # 🔒 Approval gate — Settings → Environments → production → Required reviewers.
     environment: production
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.gate.outputs.version }}
-      # 운영자의 작업 사본 — gitignore 된 로컬 오버레이가 여기 있다.
-      # [JA] 運用者の作業コピー — gitignore されたローカルオーバーレイがここにある。
+      # Operator's working copy — the gitignored local overlays live here.
       DEPLOY_REPO_DIR: ${{ vars.DEPLOY_REPO_DIR || '/home/ubuntu/ecommerce-msa' }}
-      # ops/28 의 환경 인자(오버레이 이름). 이 운영 클러스터는 local 이다(docs/33).
-      # [JA] ops/28 の環境引数(オーバーレイ名)。この運用クラスタは local である(docs/33)。
+      # ops/28 environment argument (overlay name). This production cluster is local (docs/33).
       DEPLOY_ENV: ${{ vars.DEPLOY_ENV || 'local' }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.gate.outputs.sha }}
-          # 배포 스크립트만 쓴다 — 이력은 필요 없다(되돌릴 수 없는 마이그레이션 검사는 ops/28 이 git 으로 두 커밋을 비교한다).
-          # [JA] デプロイスクリプトだけを使う — 履歴は不要(戻せないマイグレーションの検査は ops/28 が git で 2 つのコミットを比べる)。
+          # Full history: the irreversible-migration check in ops/28 compares two commits with git.
           fetch-depth: 0
 
-      - name: 로컬 오버레이 연결
+      - name: Link local overlay
         run: |
           set -euo pipefail
           src="$DEPLOY_REPO_DIR/k8s-overlays/$DEPLOY_ENV"
           if [ ! -f "$src/kustomization.yaml" ]; then
-            echo "::error::$src/kustomization.yaml 이 없다 — DEPLOY_REPO_DIR·DEPLOY_ENV(저장소 Variables)를 확인"
+            echo "::error::$src/kustomization.yaml not found - check DEPLOY_REPO_DIR and DEPLOY_ENV (repository Variables)"
             exit 1
           fi
-          # 커밋된 오버레이(dev·prod 등)와 이름이 같으면 덮지 않는다 — 로컬 전용(gitignore) 오버레이만 링크한다.
-          # [JA] コミットされたオーバーレイ(dev・prod など)と名前が同じなら上書きしない — ローカル専用(gitignore)のオーバーレイだけをリンクする。
+          # Do not overwrite a committed overlay with the same name (dev, prod, ...) — link only local (gitignored) overlays.
           if [ -e "k8s-overlays/$DEPLOY_ENV" ] && [ ! -L "k8s-overlays/$DEPLOY_ENV" ]; then
-            echo "커밋된 오버레이 k8s-overlays/$DEPLOY_ENV 를 쓴다"
+            echo "Using committed overlay k8s-overlays/$DEPLOY_ENV"
           else
             ln -sfn "$src" "k8s-overlays/$DEPLOY_ENV"
-            echo "링크: k8s-overlays/$DEPLOY_ENV → $src"
+            echo "Linked: k8s-overlays/$DEPLOY_ENV -> $src"
           fi
 
-      - name: 배포
+      - name: Deploy
         run: ./ops/28-deploy.sh "$DEPLOY_ENV" "$VERSION"
 
-      - name: 요약
+      - name: Summary
         if: always()
         run: |
           {
-            echo "### OCI 배포 \`$VERSION\` — ${{ job.status }}"
+            echo "### OCI deploy \`$VERSION\` — ${{ job.status }}"
             echo
-            echo "배포 이력: \`./ops/28-deploy.sh --report\` · 되돌리기: \`./ops/28-deploy.sh $DEPLOY_ENV --rollback\`"
+            echo "Deploy history: \`./ops/28-deploy.sh --report\` · Rollback: \`./ops/28-deploy.sh $DEPLOY_ENV --rollback\`"
           } >> "$GITHUB_STEP_SUMMARY"
