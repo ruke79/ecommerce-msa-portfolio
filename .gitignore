@@ -183,3 +183,9 @@ load-results/
 sops-v*.checksums.txt
 sops-v*.checksums.sigstore.json
 
+# OS · IDE の残りもの
+.DS_Store
+**/.DS_Store
+.vscode/
+*.iml
+.prefs

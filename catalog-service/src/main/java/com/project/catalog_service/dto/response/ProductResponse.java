@@ -6,7 +6,7 @@ import java.util.stream.Collectors;
 
 import com.project.common.dto.ProductDto;
 import com.project.catalog_service.model.Product;
-import com.project.catalog_service.util.CursorPagenation;
+import com.project.catalog_service.util.CursorPagination;
 import com.project.catalog_service.mapper.ProductMapper;
 
 import lombok.Getter;
@@ -30,7 +30,7 @@ public class ProductResponse {
         this.nextCursor = nextCursor;
     }
 
-    public static ProductResponse of(CursorPagenation<Product> productCursor, long totalElements) {
+    public static ProductResponse of(CursorPagination<Product> productCursor, long totalElements) {
         if (productCursor.isLastScroll()) {
             return ProductResponse.newLastScroll(productCursor.getCurrentScrollItems(),  totalElements);
         }

@@ -61,7 +61,7 @@ import com.project.catalog_service.repository.jpa.data.ProductRepository;
 import com.project.catalog_service.repository.jpa.data.ProductSizeRepository;
 import com.project.catalog_service.repository.jpa.data.ProductSkuRepository;
 import com.project.catalog_service.repository.jpa.data.SubcategoryRepository;
-import com.project.catalog_service.util.CursorPagenation;
+import com.project.catalog_service.util.CursorPagination;
 import com.project.common.util.FileUtil;
 
 import jakarta.annotation.PostConstruct;
@@ -157,7 +157,7 @@ public class ProductService  {
                     categoryName, cursor, pageRequest);
         }
 
-        CursorPagenation<Product> productCursor = CursorPagenation.of(products, pageSize);
+        CursorPagination<Product> productCursor = CursorPagination.of(products, pageSize);
         // ProductResponse 는 static 팩토리라 매퍼를 직접 쓴다 — convertToDto funnel 을 타지
         // 않으므로 여기서 기획전 할인을 얹는다.
         // [JA] ProductResponse は static ファクトリなのでマッパーを直接使う — convertToDto の funnel を通らないので、ここで企画展割引を載せる。
@@ -197,15 +197,15 @@ public class ProductService  {
         // [JA] 上限を置く。pageSize=100000 が来れば結局全件照会になり、直した意味がない。
         int safeSize = Math.max(1, Math.min(pageSize, MAX_ADMIN_PAGE_SIZE));
 
-        // +1 을 더 읽어 "다음이 있는가" 를 판정한다(CursorPagenation).
-        // [JA] 1 件多く読んで「次があるか」を判定する(CursorPagenation)。
+        // +1 을 더 읽어 "다음이 있는가" 를 판정한다(CursorPagination).
+        // [JA] 1 件多く読んで「次があるか」を判定する(CursorPagination)。
         PageRequest pageRequest = PageRequest.of(0, safeSize + 1);
 
         Page<Product> page = (cursor == null || cursor < 0)
                 ? productRepository.findAllByOrderByProductIdDesc(pageRequest)
                 : productRepository.findAllByProductIdLessThanOrderByProductIdDesc(cursor, pageRequest);
 
-        CursorPagenation<Product> cursorPage = CursorPagenation.of(page.getContent(), safeSize);
+        CursorPagination<Product> cursorPage = CursorPagination.of(page.getContent(), safeSize);
 
         // 전체 건수는 목록에 "총 N개" 를 보여주기 위한 것이다. 커서 페이징은 총계를 몰라도
         // 동작하므로, 한 번만(첫 페이지에서만) 센다 — 페이지마다 count(*) 를 돌릴 이유가 없다.

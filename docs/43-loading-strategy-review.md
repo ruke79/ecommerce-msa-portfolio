@@ -347,7 +347,7 @@ useEffect(() => {
 | `getOrdersByCustomerIdWithCursor(customerId, cursorId, size)` | `OrderService:116`, `OrderDataService:138`, `OrderCacheService:108` |
 | `getOrdersByCustomerIdWithPagination(customerId, page, size)` | `OrderService:102` ほか 2 か所 |
 | `GET /api/product/products/page?category=&cursorId=&pageSize=` | `ProductController:101` |
-| `CursorPagenation<T>` ユーティリティ | `catalog-service/util/CursorPagenation.java` |
+| `CursorPagination<T>` ユーティリティ | `catalog-service/util/CursorPagination.java` |
 
 フロントでこれらを呼ぶコード: **0 件**（`grep -rn "cursorId\|products/page" frontend/src` → なし）。
 

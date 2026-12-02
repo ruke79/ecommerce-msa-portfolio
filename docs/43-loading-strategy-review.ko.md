@@ -347,7 +347,7 @@ useEffect(() => {
 | `getOrdersByCustomerIdWithCursor(customerId, cursorId, size)` | `OrderService:116`, `OrderDataService:138`, `OrderCacheService:108` |
 | `getOrdersByCustomerIdWithPagination(customerId, page, size)` | `OrderService:102` 외 2곳 |
 | `GET /api/product/products/page?category=&cursorId=&pageSize=` | `ProductController:101` |
-| `CursorPagenation<T>` 유틸 | `catalog-service/util/CursorPagenation.java` |
+| `CursorPagination<T>` 유틸 | `catalog-service/util/CursorPagination.java` |
 
 프론트에서 이것들을 부르는 코드: **0건** (`grep -rn "cursorId\|products/page" frontend/src` → 없음).
 
