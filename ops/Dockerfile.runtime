@@ -50,13 +50,18 @@
 #      どのビルドにどの JVM が入ったか記録に残らなかった(17.0.20.1 で SIGSEGV と C2 の 10 時間コンパイル)。
 # [JA] JRE は正確な版 + ダイジェストで固定する — 変えるのはこの行を直すコミット。以前の浮動タグはビルドのたびにその日の最新パッチが入り、
 #      どのビルドにどの JVM が入ったか記録に残らなかった(17.0.20.1 で SIGSEGV と C2 の 10 時間コンパイル)。
+# [JA] JRE は正確な版 + ダイジェストで固定する — 変えるのはこの行を直すコミット。以前の浮動タグはビルドのたびにその日の最新パッチが入り、
+#      どのビルドにどの JVM が入ったか記録に残らなかった(17.0.20.1 で SIGSEGV と C2 の 10 時間コンパイル)。
 # 2026-11-18: 17.0.20.1 → 17.0.21_9(2026-10 CPU — 이 판까지의 보안 수정). 11월 수정판(17.0.21.1, CVE-2026-114938 · CVE-2026-91403)은
 #    Temurin 이미지가 아직 없다(Docker Hub, 2026-11-18) — 나오면 이 줄을 그 판으로, 그때 아래 ENTRYPOINT 의 -XX:-UseBASE64Intrinsics 를 뺀다(B-113).
 # [JA] 2026-11-18: 10 月 CPU の 17.0.21_9 へ。11 月の修正版(17.0.21.1)は Temurin のイメージがまだない — 出たらこの行を更新し、下の回避フラグを外す。
 # 2026-11-28: JDK 17 → 21(docs/75 — jdk21-build 가 2026-11-18 에 고른 판 그대로: 21.0.13_9, 2026-10 CPU). 11월 수정판(21.0.13.1,
 #    CVE-2026-114938)의 Temurin 이미지가 나오면 이 줄을 그 판으로, 그때 아래 ENTRYPOINT 의 -XX:-UseBASE64Intrinsics 를 뺀다(B-113).
 # [JA] 2026-11-28: JDK 17 → 21(docs/75)。10 月 CPU の 21.0.13_9。11 月の修正版(21.0.13.1)が出たらこの行を更新し回避フラグを外す。
-ARG JRE_IMAGE=eclipse-temurin:21.0.13_9-jre-jammy@sha256:dff6eb46527bd293a3c06bbbe9e64e8c9f91f01905b5abbdad31761c03059d2c
+# 2026-12-01: 21.0.13_9 → 21.0.13.1_2(11월 수정판 — CVE-2026-114938 · CVE-2026-91403). x86 쪽은 11-30 에 먼저, arm64(운영 Ampere)는
+#    12-01 에 목록에 더해져 다이제스트가 바뀌었다 — 네 아키텍처 모두 jdk-21.0.13.1+2 인 목록의 다이제스트다. 우회 옵션은 뺐다(B-113).
+# [JA] 2026-12-01: 11 月の修正版 21.0.13.1_2 へ(arm64 が追加された後の 4 アーキテクチャの一覧のダイジェスト)。回避フラグは外した。
+ARG JRE_IMAGE=eclipse-temurin:21.0.13.1_2-jre-jammy@sha256:a1f290685211bdddc1bae17d9de360807e6e2c21db84111d9420416786905e9c
 FROM ${JRE_IMAGE}
 
 ARG JAR_FILE
@@ -121,6 +126,8 @@ ENV SPRING_PROFILES_ACTIVE=local
 #      100 万商品で catalog がヒープ不足で再起動を繰り返した。768Mi で非ヒープ込みで収まる 50%。
 # [JA] 最大ヒープ = コンテナのメモリ上限のこの割合。以前は未設定で JVM 既定の 25%(catalog 256MB)だった —
 #      100 万商品で catalog がヒープ不足で再起動を繰り返した。768Mi で非ヒープ込みで収まる 50%。
+# [JA] 最大ヒープ = コンテナのメモリ上限のこの割合。以前は未設定で JVM 既定の 25%(catalog 256MB)だった —
+#      100 万商品で catalog がヒープ不足で再起動を繰り返した。768Mi で非ヒープ込みで収まる 50%。
 ENV JVM_MAX_RAM_PERCENTAGE=50
 
 # JVM 충돌 기록 — 🐛 2026-10-21 실습(docs/83 §2.8): catalog 파드가 SIGSEGV 로 죽었는데 기록(/app/hs_err_pid7.log)이 컨테이너와 함께
@@ -141,28 +148,12 @@ ENV JVM_MAX_RAM_PERCENTAGE=50
 #      送らない(メモリ内容が入る)。コアダンプ(ヒープ全体 — 個人情報)は作らない。
 # [JA] JVM のクラッシュ記録 — 以前は記録がコンテナと一緒に消えた。/var/log/jvm(emptyDir — Pod が生きている間残る)に書く。Loki には
 #      送らない(メモリ内容が入る)。コアダンプ(ヒープ全体 — 個人情報)は作らない。
-# 🔴 -XX:-UseBASE64Intrinsics — CVE-2026-114938("Java4Shell", 2026-11-17 공개 · 보도 기준 CVSS 8.1): java.util.Base64 디코더의 메모리 손상.
-#    JDK 21 은 21.0.13.1(17 은 17.0.21.1)에서 고쳐졌다(보도 — Oracle · CISA 원문은 이 환경에서 열지 못했다). 그 판의 Temurin 이미지가 나오기 전까지
-#    보도된 우회책인 하드웨어 가속(내장 함수) 끄기를 둔다. 이 시스템은 외부 입력을 java.util.Base64 로 디코딩한다 —
-#    포트원 웹훅 서명 헤더(PortOneV2WebhookVerifier, 인증 전), 패스키 응답(PasskeyService), 2FA 대기 토큰(GraceTokenCipher).
-#    대가는 Base64 디코딩이 순수 자바로 도는 것뿐이다(요청마다 수백 바이트 — 측정할 만한 차이가 아니다). JAVA_OPTS 앞이라 서비스마다
-#    뒤집을 수 있지만 뒤집지 않는다 — 가드 B-113 이 JRE 가 고쳐진 판이 될 때까지 이 옵션을 지킨다.
-# [JA] 🔴 -XX:-UseBASE64Intrinsics — CVE-2026-114938("Java4Shell"、2026-11-17 公開・報道ベースで CVSS 8.1): java.util.Base64 デコーダーの
-#      メモリ破損。JDK 17 は 17.0.21.1 で修正された(報道 — Oracle・CISA の原文はこの環境で開けなかった)。その版の Temurin イメージが出るまで、
-#      報道された回避策であるハードウェア加速(組み込み関数)の無効化を置く。このシステムは外部入力を java.util.Base64 でデコードする —
-#      PortOne の Webhook 署名ヘッダー(PortOneV2WebhookVerifier、認証前)、パスキー応答(PasskeyService)、2FA 待ちトークン(GraceTokenCipher)。
-#      代償は Base64 デコードが純 Java で動くことだけである(要求ごとに数百バイト — 測るほどの差ではない)。JAVA_OPTS の前なのでサービスごとに
-#      覆せるが覆さない — ガード B-113 が、JRE が修正版になるまでこのオプションを守る。
-# [JA] CVE-2026-114938(Base64 デコーダーのメモリ破損)の回避 — 修正版(17.0.21.1)の Temurin イメージが出るまで内蔵関数を切る。
-#      外部入力を java.util.Base64 でデコードする経路がある(PortOne の Webhook 署名 · パスキー · 2FA 待ちトークン)。
-# [JA] CVE-2026-114938(Base64 デコーダーのメモリ破損)の回避 — 修正版(17.0.21.1)の Temurin イメージが出るまで内蔵関数を切る。
-#      外部入力を java.util.Base64 でデコードする経路がある(PortOne の Webhook 署名 · パスキー · 2FA 待ちトークン)。
-# [JA] CVE-2026-114938(Base64 デコーダーのメモリ破損)の回避 — 修正版(17.0.21.1)の Temurin イメージが出るまで内蔵関数を切る。
-#      外部入力を java.util.Base64 でデコードする経路がある(PortOne の Webhook 署名 · パスキー · 2FA 待ちトークン)。
-# [JA] CVE-2026-114938(Base64 デコーダーのメモリ破損)の回避 — 修正版(17.0.21.1)の Temurin イメージが出るまで内蔵関数を切る。
-#      外部入力を java.util.Base64 でデコードする経路がある(PortOne の Webhook 署名 · パスキー · 2FA 待ちトークン)。
-# [JA] CVE-2026-114938(Base64 デコーダーのメモリ破損)の回避 — 修正版(17.0.21.1)の Temurin イメージが出るまで内蔵関数を切る。
-#      外部入力を java.util.Base64 でデコードする経路がある(PortOne の Webhook 署名 · パスキー · 2FA 待ちトークン)。
+# [JA] JVM のクラッシュ記録 — 以前は記録がコンテナと一緒に消えた。/var/log/jvm(emptyDir — Pod が生きている間残る)に書く。Loki には
+#      送らない(メモリ内容が入る)。コアダンプ(ヒープ全体 — 個人情報)は作らない。
+# 🕰️ -XX:-UseBASE64Intrinsics(2026-11-18 ~ 12-01) — CVE-2026-114938("Java4Shell" — java.util.Base64 디코더의 메모리 손상)의 보도된 우회책이었다.
+#    JRE 가 수정판(21.0.13.1)이 되어 뺐다 — 가드 B-113 은 이제 수정판이면 이 옵션이 남아 있지 않은지, 수정판 아래로 내려가면 다시 있는지 본다.
+#    외부 입력을 java.util.Base64 로 디코딩하는 곳: 포트원 웹훅 서명 헤더 · 패스키 응답 · 2FA 대기 토큰(docs/57 §20).
+# [JA] Base64 内蔵関数を切る回避策(2026-11-18 ~ 12-01)は修正版 JRE(21.0.13.1)にしたので外した — B-113 が版と回避策の組み合わせを見る。
 # 🔴 -XX:InitialRAMPercentage = 최대 비율 — 첫 힙 = 최대 힙. 🐛 2026-11-28 실습(docs/92 §5-3-2): 새로 뜬 gateway(Serial · 첫 힙 12M)가
 #    계단 200 의 행사 부하에서 힙을 98 → 181M 로 늘리며 Full GC 를 몇 초마다 — 503 2분(p99 2.3초 · 5xx 7%). 오래 떠 있던 파드는 힙이
 #    이미 커져 보이지 않았다 — 롤링 배포 · HPA 직후에 드러난다. 첫 힙을 최대로 두자 같은 부하에서 Full GC 0 · 정지 최대 61ms · CPU 87 → 72%.
@@ -171,6 +162,6 @@ ENV JVM_MAX_RAM_PERCENTAGE=50
 #      最大ヒープ · メモリ上限は同じなので OOM のリスクも同じ。
 # CONFIG_SERVER_URL 이 비어 있으면 config server import 자체를 생략한다.
 # 빈 값으로 넘기면 Spring 이 빈 URL 로 접속을 시도하다 기동에 실패한다.
-ENTRYPOINT ["sh","-c","java -XX:MaxRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -XX:InitialRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -XX:ErrorFile=/var/log/jvm/hs_err_pid%p.log -XX:-CreateCoredumpOnCrash -XX:-UseBASE64Intrinsics ${JAVA_OPTS} -jar /app/app.jar --spring.profiles.active=${SPRING_PROFILES_ACTIVE} ${CONFIG_SERVER_URL:+--spring.config.import=optional:configserver:${CONFIG_SERVER_URL}}"]
+ENTRYPOINT ["sh","-c","java -XX:MaxRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -XX:InitialRAMPercentage=${JVM_MAX_RAM_PERCENTAGE} -XX:ErrorFile=/var/log/jvm/hs_err_pid%p.log -XX:-CreateCoredumpOnCrash ${JAVA_OPTS} -jar /app/app.jar --spring.profiles.active=${SPRING_PROFILES_ACTIVE} ${CONFIG_SERVER_URL:+--spring.config.import=optional:configserver:${CONFIG_SERVER_URL}}"]
 
 EXPOSE ${SERVICE_PORT}

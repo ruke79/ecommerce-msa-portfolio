@@ -194,7 +194,9 @@ redis_secret() {
     if [ -n "$have" ] && [ "$ROTATE" != "1" ]; then
         printf '%s' "$have" | base64 -d > "$tmp"
     else
-        head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40 > "$tmp"
+        # 48바이트 → base64 64자 — '+ / =' 를 지워도 40자가 남는다(32바이트면 44자라 2,000번 중 68번이 39자 이하였다, 2026-12-01)
+        # [JA] 48 バイト → 64 文字。32 バイトでは記号を除くと 40 文字に足りないことがあった(約 3%)。
+        head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40 > "$tmp"
     fi
     local ns
     for ns in "$AC_NS" "$APP_NS"; do

@@ -33,6 +33,8 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>[JA] バックエンドのランタイムイメージは最大ヒープをコンテナ上限の 50% で起動する — 実際に sh -c で展開して確かめる。
  *
  * <p>[JA] バックエンドのランタイムイメージは最大ヒープをコンテナ上限の 50% で起動する — 実際に sh -c で展開して確かめる。
+ *
+ * <p>[JA] バックエンドのランタイムイメージは最大ヒープをコンテナ上限の 50% で起動する — 実際に sh -c で展開して確かめる。
  */
 @DisplayName("런타임 이미지 — 최대 힙은 한도의 50% (JVM 기본 25% 아님)")
 class RuntimeImageHeapTest {
@@ -87,7 +89,6 @@ class RuntimeImageHeapTest {
         List<String> def = javaArgs(Map.of());
         assertThat(def).as("이미지 기본값").startsWith("-XX:MaxRAMPercentage=50", "-XX:InitialRAMPercentage=50",
                 "-XX:ErrorFile=/var/log/jvm/hs_err_pid%p.log", "-XX:-CreateCoredumpOnCrash",
-                "-XX:-UseBASE64Intrinsics",   // CVE-2026-114938 우회 — JRE 가 수정판이 되면 빠질 수 있다(B-113) ／ [JA] CVE-2026-114938 の回避 — JRE が修正版になれば外せる(B-113)
                 "-jar", "/app/app.jar");
 
         List<String> withOpts = javaArgs(Map.of("JAVA_OPTS", "-Xmx700m -Dfoo=bar"));

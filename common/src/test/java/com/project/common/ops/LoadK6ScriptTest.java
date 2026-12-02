@@ -59,6 +59,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -701,6 +703,9 @@ class LoadK6ScriptTest {
                   *"get configmap ecommerce-config"*"SEARCH_ENGINE"*) printf '%s' "${FAKE_SEARCH_ENGINE:-postgres}" ;;
                   *"get configmap feature-flags"*) printf '%s' "${FAKE_FLAGS:-}" ;;
                   *"get configmap ecommerce-config"*) printf '%s' "${FAKE_URL-https://shop.lab}" ;;
+                  *"exec "*" -- java -version"*) printf 'openjdk version "%s" 2026-10-21\nOpenJDK Runtime Environment Temurin\n' "${FAKE_JAVA:-21.0.13}" ;;
+                  *"get pods -l app=catalog-service -o json") [ -f "$FAKE/pods.json" ] && cat "$FAKE/pods.json" ;;
+                  *"logs catalog-service-"*) printf '%s\n' "2026-11-30 INFO c.p.c.CatalogServiceApplication - Started CatalogServiceApplication in 41.237 seconds (process running for 43.1)" ;;
                   *"get pods -l app="*"startTime"*) [ -n "${FAKE_POD_START:-}" ] && printf '%s\n' "$FAKE_POD_START" ;;
                   *"get pods -l app=gateway-server"*) printf '%s' "${FAKE_GW_PODS-gw-a
                 gw-b
@@ -1277,6 +1282,37 @@ class LoadK6ScriptTest {
                 "kubectl -n ecommerce rollout resume deploy/catalog-service",
                 "kubectl -n ecommerce rollout status deploy/catalog-service --timeout=600s");
         assertThat(load.out()).contains("./ops/60-jvm-facts.sh catalog-service").contains("jvm default catalog-service");
+    }
+
+    @Test
+    @DisplayName("🔴 coh=1(Compact Object Headers) — 파드의 JRE 가 25 아래면 바꾸기 전에 거절(21 은 모르는 옵션으로 JVM 이 안 뜬다), 25 면 JAVA_OPTS 에")
+    void jvmCompactHeadersOnlyOnJre25() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Path log = tmp.resolve("kubectl.log");
+        deployJson("-Dfoo=1", null, "1000m", null);
+        Run old = run(Map.of(), "jvm", "load", "gateway-server", "coh=1");
+        assertThat(old.code()).isNotZero();
+        assertThat(old.out()).contains("JRE 가 21 이다").contains("docs/75 §7");
+        assertThat(read(log)).doesNotContain("set env").doesNotContain("annotate").doesNotContain("rollout pause");
+
+        Files.delete(log);
+        Run ok = run(Map.of("FAKE_JAVA", "25.0.5.1"), "jvm", "load", "gateway-server", "coh=1", "xms=1");
+        assertThat(ok.code()).as(ok.out()).isZero();
+        assertThat(read(log)).contains("set env deploy/gateway-server JAVA_OPTS=-Dfoo=1 -XX:InitialRAMPercentage=50 -XX:+UseCompactObjectHeaders");
+    }
+
+    @Test
+    @DisplayName("jvm startup — 읽기만(운영도 된다): 파드마다 JRE · 컨테이너 시작 → Ready 초 · Spring 기동 초 · 노드")
+    void jvmStartupShowsReadyTimePerPod() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Files.writeString(tmp.resolve("pods.json"), """
+                {"items":[{"metadata":{"name":"catalog-service-abc-1"},"spec":{"nodeName":"agent1"},
+                  "status":{"containerStatuses":[{"state":{"running":{"startedAt":"2026-11-30T10:00:00Z"}}}],
+                            "conditions":[{"type":"Ready","status":"True","lastTransitionTime":"2026-11-30T10:01:05Z"}]}}]}""");
+        Run r = run(Map.of("FAKE_URL", "https://www.ysyproject.com", "FAKE_JAVA", "25.0.5.1"), "jvm", "startup", "catalog-service");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).containsPattern("catalog-service-abc-1 +25\\.0\\.5\\.1 +65s +41\\.237s +agent1");
+        assertThat(read(tmp.resolve("kubectl.log"))).doesNotContain("set env").doesNotContain("annotate");
     }
 
     @Test
