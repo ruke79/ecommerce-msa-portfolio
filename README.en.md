@@ -56,6 +56,42 @@ I write up what I measured, and where I measured it wrong
 
 ---
 
+## The goal, and where this is
+
+The goal is **an EC site that could carry real business, even at a small scale**.
+Not "every feature works", but: **take money, notice when it breaks, and be able to roll back** — all of it mine to carry.
+
+### What is in place
+
+- **It runs in production** — own domain, HTTPS, zero inbound ports (Cloudflare Tunnel)
+- Accounts (email verification, 2FA, passkeys, access tokens revoked the moment you log out),
+  catalog and search, cart, orders (saga, stock reservation, idempotency keys),
+  refunds and returns, split and international shipping
+- Four payment paths implemented (PayPal, Stripe, PortOne, bank transfer)
+- **Operations** — 5 SLOs with error budgets, alerts per failure type, daily backups with
+  restore drills, and a deploy that rolls itself back when the smoke test fails
+- **Security** — mTLS between services, egress NetworkPolicy, production secrets as SOPS ciphertext
+
+### What is not
+
+Here is what a real shop needs and this does not have.
+
+| | Where it stands |
+|---|---|
+| **Real payments** | Stripe and PayPal are in test mode. The only path where money actually moves is bank transfer |
+| **Legal pages** | No 特定商取引法 disclosure, terms of service, privacy policy or refund policy. The footer's "Terms" and "Privacy" are **plain text, not links** (`frontend/src/pages/Footer.jsx`) |
+| **Carriers** | Only four Korean carriers are seeded (`V3__seed_carriers.sql`), while production runs in JPY with Japanese payment |
+| **Anything to sell** | Nothing. The 2 million products in production are demo data |
+| **Business registration, payment-provider review** | Business decisions, not engineering |
+
+### Where I draw the line
+
+Actually selling needs a registered business, real goods, and a payment provider's approval. That is outside the code.
+What engineering can close is **the state where a contract is all that is missing** — the first three rows above.
+This is not there yet.
+
+---
+
 ## If you have three minutes
 
 **1. The diagram** — [Architecture](#architecture) (one Mermaid chart)
