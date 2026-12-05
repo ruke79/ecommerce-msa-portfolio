@@ -90,7 +90,7 @@ OCI Ampere(arm64)1 台に k3s を載せ、外にはポートを開けず Cloudfl
 ./ops/38-issue-service-identities.sh --only <サービス>
 ```
 
-- デプロイ前のバックアップは [docs/72 §3](72-model-refactor-deploy-runbook.md) のコマンド(03:00 UTC のバックアップ時間帯は避ける)。
+- デプロイ前のバックアップは tmux の中で `./ops/72-predeploy-backup.sh take latest`([docs/72 §3](72-model-refactor-deploy-runbook.md) の手作業を一度に — バックアップ時間帯 · tmux の外は拒否、全部通って初めて `pre-*` の名前)。
 - イメージは CI(`build.yml` → `ops/19-build-images.sh --skip-gradle`)が GHCR に上げます。デプロイする SHA の CI が緑かを先に見ます。
 
 ### 3-2. デプロイ · デプロイ直後

@@ -131,11 +131,11 @@ I write up what I measured, and where I had been measuring it wrong — [Zenn](h
 | Operations | 3-node k3s — OCI Ampere (arm64 · server · all state) · a data node in the same VCN (PostgreSQL standby) · a remote node at home (frontend only, k3s built-in WireGuard) · **zero inbound ports** (Cloudflare Tunnel) · service-to-service **mTLS** (per-service certificates, auto-renewed by cert-manager) |
 | Security | Service-to-service mTLS · identity headers enforced · **immediate access-token revocation** (401 right after logout or password change) · two-factor authentication (TOTP · SMS) with recovery codes · actuator **on a separate management port** · egress NetworkPolicy · production Secrets stored in the repo as **SOPS ciphertext** |
 | Observability | **5 SLOs** (availability · latency) with 14-day error-budget alerts · monitoring from outside the site · RED dashboard built from traces · GC and consumer-lag metrics |
-| Tests | Backend **3,064 tests** · Frontend **1,151 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-121** (regression guards, each confirmed to fail when the fix is reverted) |
+| Tests | Backend **3,070 tests** · Frontend **1,151 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-121** (regression guards, each confirmed to fail when the fix is reverted) |
 | Deployment | GitHub Actions — images tagged with the commit SHA are built **once** (amd64 · arm64) → integration and acceptance tests → **approval** → a runner on the production node deploys. **Automatic rollback** on smoke-test failure |
 | Payments | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts, partial refunds |
 | i18n | Korean · Japanese (1,091 UI strings, about 290 server response messages) |
-| Documentation | design and incident write-ups **93** ([docs/](docs/README.md)) · design specifications **4** (use cases · classes · business processes · sequence/state — [docs/design/](docs/design/01-use-cases.md)) · operations scripts **58** ([ops/](ops/README.md)) |
+| Documentation | design and incident write-ups **93** ([docs/](docs/README.md)) · design specifications **4** (use cases · classes · business processes · sequence/state — [docs/design/](docs/design/01-use-cases.md)) · operations scripts **59** ([ops/](ops/README.md)) |
 
 ---
 
@@ -330,7 +330,7 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 ## Testing and quality mechanisms
 
-- **Backend 3,064 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
+- **Backend 3,070 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
 - **Frontend 1,151 tests** — besides UI behavior tests, there are guards that inspect code structure.
   - No hard-coded strings in the UI (searched via the syntax tree)
   - Import paths resolve the same way in webpack and jest

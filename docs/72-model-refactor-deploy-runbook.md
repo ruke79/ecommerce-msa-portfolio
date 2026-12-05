@@ -77,6 +77,8 @@ V18 は元に戻せず、V5・V9 は行を削除し、時刻の補正は Mongo �
 
 `ops/08`・`ops/10` は DB に外から接続するスクリプトなので、この本番構成には合いません — PostgreSQL はクラスタ内の Pod(`postgres` 名前空間)で既定の `pg_hba` がリモートの replication を拒否し、MongoDB は **Atlas**(chat の `SPRING_DATA_MONGODB_CLIENT`、クラスタ内の `mongodb` は 0/0)です。そこで Pod 内のツールで取得してサーバーに受け取ります。パスワードは画面・ファイルに出ません(PostgreSQL は Pod 内のローカル接続、Atlas は Secret を一時 Pod の環境変数にだけ渡す)。
 
+🧰 **スクリプトで(2026-12-05 — 推奨)**: 下の手作業を `./ops/72-predeploy-backup.sh` が一度に行う — tmux の中で `check` → `take latest`(または `running` · 12 桁の SHA)。段階ごとに結果を確かめ(exit · `backup_label` 1 · `dump complete` · gzip · 残ったダンプセッション 0)ずれたら止まり、全部通って初めて `pre-<V>-<UTC>` の名前を付ける(失敗は `failed-pre-…` — ノード外の取得 · ops/63 は見ない)。バックアップ時間帯 · tmux の外 · 残ったダンプセッション · ディスク不足は取る前に拒否、Mongo の一時 Pod はどう終わっても消す。下の手作業はスクリプトを使えないとき · 何をしているか見るとき。
+
 ⚠️ **インスタンス内の `tmux` で流します。** ダンプ中に ssh や `kubectl exec` のストリームが切れると、Pod 内の `pg_dump` は受け手のない出力に詰まったまま **トランザクションを開いたまま残ります**(`idle in transaction` · 全表に ACCESS SHARE)— その後の `DROP COLUMN` · `ALTER TABLE` がその後ろに並び、その表の要求がすべてその後ろに並ぶ。ダンプファイルはその DB から抜ける(下の 2026-11-02 の記録)。
 
 **`V` を手で書き写さない** — 用途に応じて次の三つのどれかで埋める(いずれも 12 桁の小文字 16 進が出る):
