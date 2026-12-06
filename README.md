@@ -343,6 +343,39 @@ flowchart TB
 
 ---
 
+## 検証用データセット — 商品 200 万件と Amazon ESCI
+
+商品データは実際の販売データではなく、自前の Python 生成器で作ったデモです — 本番 DB（www.ysyproject.com）に **200 万件**、実習クラスタに 1,000 万件。実習ではそのうち **200 万件に Amazon Shopping Queries Dataset（ESCI）の実際の文章**（説明 · 仕様 · Q&A）を重ね、文章のない 200 万件と並べて、検索 · 自動補完 · 多言語検索を本物に近い文章で測っています。
+
+| データ | 出典 · ライセンス | 量 | 道具 | 適用 |
+|---|---|---|---|---|
+| 商品の骨格（カテゴリ · 名前 · SKU · サイズ · 色 · 価格） | 自前の生成器 `ops/tools/generate-catalog-data.py`（百貨店式の分類 · 名前は「ブランド 形容詞 名詞 型番」） | 商品 200 万 · 大分類 20 · 小分類 約 120 · サイズ行は 1 商品あたり約 3 | 生成器の `--copy`（PostgreSQL へ直接 COPY） | 本番 200 万 · 実習 1,000 万 |
+| 商品説明 | ESCI（us）の**同じ商品の種類**の実際の説明 · 箇条書き — ブランド名はこの商品のブランドに置き換え、1,000 字で語の境界まで、付属品は除く | ESCI 1,928,268 件 · 生成 71,732 件（ESCI にその種類がない名詞） | `esci-data.py describe` · `ops/69 describe` | 実習（本番は任意） |
+| 仕様 · Q&A | ESCI の箇条書きを「名前: 値」で 1 商品 5 〜 15 行 · Q&A は 0 〜 3 件（85% は 0） | 実習の 200 万件: 仕様 1,908.9 万行 · Q&A 37.3 万件 | `esci-data.py details` · `ops/69 details` | 実習（本番は ESCI なしの構造行 · 生成文 1,363 万行） |
+| 韓国語 · 日本語の名前の別名 | 生成器の語 566 個を訳した語表（韓国語 · 日本語 · 日本語の読み） | 生きている全商品の `name_ko` · `name_ja` | `ops/tools/catalog-i18n.tsv` · `ops/69 names` | 本番 · 実習 |
+| 自動補完の辞書 | ESCI の検索語のうち商品名にそのまま入るもの 501 · 日本語の別名に入る日本の Amazon 検索語 + カタログの語（英 · 韓 · 日） | 6,145 行（英語）+ 韓国語 · 日本語 | `esci-data.py seed` · `ops/69 seed` | 本番 · 実習 |
+
+- **ESCI**: [amazon-science/esci-data](https://github.com/amazon-science/esci-data) — Apache-2.0、商品 約 180 万 · 検索語 約 13 万（us · es · jp）。parquet は pip のない作業 PC でも読めるよう、標準ライブラリだけの読み取り器 `ops/tools/parquet_lite.py` で読みます。
+- **実習の比べ方**: 1,000 万件のうち id 1,000,001 〜 3,000,000 の 200 万件に ESCI の仕様を入れ、3,000,001 〜 の 200 万件（同じ生成器の分布）は入れずに、二つを交互に測ります。仕様の分だけ詳細の応答 +55% · catalog の CPU +14 〜 16%。
+- 個人情報はありません。ユーザー · 注文のデモデータも生成器です。
+
+**インデックス**
+
+| どこ | 設定 | 何のため |
+|---|---|---|
+| PostgreSQL · 名前検索 | `pg_trgm` GIN — `search_key(name)`（NFKC + 小文字）· `search_key(name_ko)` · `search_key(name_ja)` の三つを BitmapOr（V23 · V27） | 英 · 韓 · 日のどれで打っても同じ商品 |
+| PostgreSQL · 2 文字の語 | `name_ngrams` GIN（V29） | trigram が絞れない `가방` · `財布` |
+| PostgreSQL · 一覧 · 絞り込み | `(category_id, product_id)` · 生きている商品の部分インデックス（V20 · V21）· カテゴリ + ブランド（V28 · V30）· 色 · サイズ · 詳細の `filter_keys` 配列 GIN（V31 · V32） | カテゴリ一覧 · フィルター検索を最後まで走査しない |
+| Elasticsearch · 商品 | シャード 1 · レプリカ 0 · `korean_analyzer`（nori、`decompound_mode: mixed`）· `japanese_analyzer`（kuromoji）· standard の多言語フィールド · 正規化 `lc` · `dynamic: strict` · 色 · サイズ · 価格は nested · 世代 + 別名 `products-read` / `products-write` | 形態素 · 関連度 — PostgreSQL と同じ問い合わせで比べる |
+| 自動補完 | Trie（専用 Redis — 検索語 · 読み · カタカナをひらがなにした形の接頭辞）と ES completion（別名 `ac-suggest`） | ひらがな入力（変換前）でも候補が出る |
+
+**目的**
+- 生成した名前だけでは説明が短く、インデックス · 詳細画面の重さが実際と違う — 本物の文章の長さと分布で検索の費用を測る。
+- 多言語検索 — 韓国語 · 日本語の別名と日本の Amazon 検索語で、ハングル · ひらがな · カタカナ · 漢字の入力を試す。
+- PostgreSQL と Elasticsearch を、同じ商品 · 同じ問い合わせ（固定リスト）で比べる。
+
+**限界**: 訳は人が検収していません（生成器の語の組み合わせなので不自然な組み合わせもそのまま）。ESCI の箇条書きが種類とずれることがあります。Q&A は ESCI になく、仕様から作った短い形だけです。詳しくは [docs/105 §15-2 · §16](docs/105-autocomplete.md)。
+
 ## セキュリティ点検 — 外部攻撃者の視点で 5 領域
 
 公開経路は Cloudflare トンネル → ゲートウェイ（ClusterIP）の 1 本だけです。その入口から悪用できる経路を 5 領域に分けてコードと設定を点検しました。**致命的 · 高リスクの外部悪用経路はありませんでした。** 各領域の主な防御は次のとおりです。

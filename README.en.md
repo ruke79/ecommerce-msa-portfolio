@@ -345,6 +345,39 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 ---
 
+## Test dataset — 2 million products and Amazon ESCI
+
+The product data is not real sales data but demo data from my own Python generator — **2 million** products in the production DB (www.ysyproject.com) and 10 million in the lab cluster. In the lab, **2 million of them carry real text from the Amazon Shopping Queries Dataset (ESCI)** (descriptions, specs, Q&A) and sit next to 2 million without it, so search, autocomplete and multilingual search are measured on realistic text.
+
+| Data | Source · license | Size | Tools | Applied |
+|---|---|---|---|---|
+| Product skeleton (category · name · SKU · size · color · price) | Own generator `ops/tools/generate-catalog-data.py` (department-store taxonomy; names are "brand adjective noun model") | 2M products · 20 departments · ~120 subcategories · ~3 size rows per product | generator `--copy` (COPY straight into PostgreSQL) | production 2M · lab 10M |
+| Descriptions | Real descriptions and bullet points of **the same product type** in ESCI (us) — brand names replaced with this product's brand, cut at a word boundary within 1,000 chars, accessories excluded | 1,928,268 from ESCI · 71,732 generated (types ESCI lacks) | `esci-data.py describe` · `ops/69 describe` | lab (optional in production) |
+| Specs · Q&A | ESCI bullet points as "name: value", 5–15 lines per product · 0–3 Q&As (85% none) | lab 2M: 19.089M spec lines · 373k Q&As | `esci-data.py details` · `ops/69 details` | lab (production has structural lines and generated sentences without ESCI, 13.63M lines) |
+| Korean · Japanese name aliases | Word table translating the generator's 566 words (Korean · Japanese · Japanese reading) | `name_ko` · `name_ja` on every live product | `ops/tools/catalog-i18n.tsv` · `ops/69 names` | production · lab |
+| Autocomplete dictionary | 501 ESCI queries that appear verbatim in product names · Japanese Amazon queries contained in the Japanese aliases + catalog words (en · ko · ja) | 6,145 lines (English) + Korean · Japanese | `esci-data.py seed` · `ops/69 seed` | production · lab |
+
+- **ESCI**: [amazon-science/esci-data](https://github.com/amazon-science/esci-data) — Apache-2.0, ~1.8M products · ~130k queries (us · es · jp). The parquet files are read with a standard-library-only reader, `ops/tools/parquet_lite.py`, so it also works on a machine without pip.
+- **How the lab compares**: of the 10M, the 2M with ids 1,000,001–3,000,000 carry ESCI specs and the 2M from 3,000,001 (same generator distribution) do not; the two are measured alternately. Specs cost +55% detail response size and +14–16% catalog CPU.
+- No personal data. Demo users and orders are generated too.
+
+**Indexes**
+
+| Where | Settings | Why |
+|---|---|---|
+| PostgreSQL · name search | `pg_trgm` GIN on `search_key(name)` (NFKC + lower case) · `search_key(name_ko)` · `search_key(name_ja)`, combined with BitmapOr (V23 · V27) | the same product whether typed in English, Korean or Japanese |
+| PostgreSQL · two-character words | `name_ngrams` GIN (V29) | `가방` · `財布`, which trigrams cannot narrow |
+| PostgreSQL · listing · filters | `(category_id, product_id)` · partial index on live products (V20 · V21) · category + brand (V28 · V30) · `filter_keys` array GIN for color · size · details (V31 · V32) | category listings and filter search without full scans |
+| Elasticsearch · products | 1 shard · 0 replicas · `korean_analyzer` (nori, `decompound_mode: mixed`) · `japanese_analyzer` (kuromoji) · standard multi-fields · normalizer `lc` · `dynamic: strict` · color/size/price as nested · generations behind the aliases `products-read` / `products-write` | morphology and relevance — compared with PostgreSQL on the same queries |
+| Autocomplete | Trie (dedicated Redis — prefixes of the term, its reading, and katakana folded to hiragana) and ES completion (alias `ac-suggest`) | suggestions even for hiragana input before kanji conversion |
+
+**Purpose**
+- Generated names alone give short descriptions, so index size and product-page weight differ from reality — measure search cost on real text lengths and distributions.
+- Multilingual search — try Hangul, hiragana, katakana and kanji input with Korean/Japanese aliases and Japanese Amazon queries.
+- Compare PostgreSQL and Elasticsearch on the same products and the same queries (a fixed list).
+
+**Limits**: translations are not human-reviewed (awkward word combinations from the generator are translated as they are). ESCI bullet points sometimes do not fit the product type. ESCI has no Q&A, so Q&As are short forms built from the specs. Details in [docs/105 §15-2 · §16](docs/105-autocomplete.md).
+
 ## Security review — 5 areas from an external attacker's view
 
 The only public path is Cloudflare Tunnel → gateway (ClusterIP). Code and configuration were reviewed for exploitable paths from that entry point, split into 5 areas. **No critical or high-risk externally exploitable path was found.** The main defenses in each area:
