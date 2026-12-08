@@ -135,7 +135,7 @@ I write up what I measured, and where I had been measuring it wrong — [Zenn](h
 | Deployment | GitHub Actions — images tagged with the commit SHA are built **once** (amd64 · arm64) → integration and acceptance tests → **approval** → a runner on the production node deploys. **Automatic rollback** on smoke-test failure |
 | Payments | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts, partial refunds |
 | i18n | Korean · Japanese (1,091 UI strings, about 290 server response messages) |
-| Documentation | design and incident write-ups **93** ([docs/](docs/README.md)) · design specifications **4** (use cases · classes · business processes · sequence/state — [docs/design/](docs/design/01-use-cases.md)) · operations scripts **59** ([ops/](ops/README.md)) |
+| Documentation | design and incident write-ups **95** ([docs/](docs/README.md)) · design specifications **4** (use cases · classes · business processes · sequence/state — [docs/design/](docs/design/01-use-cases.md)) · operations scripts **59** ([ops/](ops/README.md)) |
 
 ---
 
