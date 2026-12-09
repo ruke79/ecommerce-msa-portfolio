@@ -197,6 +197,9 @@ timeout 5 bash -c "</dev/tcp/<アプリノードのプライベート IP>/10250"
 
 ## 7. 最初の実験(2026-11-30、本番 · アプリノード x86 E5 2 OCPU)
 
+> **3 回目の準備(2026-12-06 — 最後までやると決めた)**: H1 流入制限専用 Redis — 本番オーバーレイ `k8s-overlays/local/ratelimit-redis.yaml` で値を入れ、`ops/28` はその Service に準備済みの Pod がなければデプロイを止める(`check_ratelimit_redis` — 順序: `apply -l ecommerce.io/infra=ratelimit-redis` → Ready → デプロイまたは `--config-only --restart gateway-server`)· H2 keep-alive — ゲートウェイの接続一本に要求 1000(`server.netty.max-keep-alive-requests`、`GATEWAY_MAX_KEEP_ALIVE_REQUESTS`)— 超えたら Connection: close で新しい接続がポッドを選び直す(試験 `GatewayKeepAliveTest`)· H3 目標(実測で)· H4 開始時の集中 · H5 アプリノードのトレース · H6 PDB が止める場面 — 残り。
+
+
 条件: Ampere(A1 4 OCPU) + アプリノード(E5 2 OCPU = 物理 2 コア × HT → allocatable 4000m)、`ops/68 up` の後 HPA 最小 2 · 最大 3 · 目標 requests 250m の 70%。負荷はすべてクラスター内の k6 Job · `ceiling browse`(docs/91 §4-2)。
 
 | 回 | 条件 | 結果 |

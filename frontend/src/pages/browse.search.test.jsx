@@ -254,6 +254,32 @@ describe("짧은 이름 검색어의 시간 초과", () => {
 });
 
 /**
+ * 검색 상한(5초)을 넘은 검색(too_slow — 좁은 가격 띠 · 드문 조합)은 200 · 빈 결과 · searchTimedOut — 화면은 '조건을 바꿔 보세요'.
+ * 🐛 2026-12-05 운영 PostgreSQL 최종 측정: 좁은 가격 띠 20줄 중 19줄이 5초 503(오류 화면)이었다(docs/111 §3).
+ * [JA] 検索上限を超えた検索は 200 · 空 · too_slow — 画面は「条件を変えて」。
+ */
+describe("검색 상한을 넘은 검색", () => {
+    it("🔴 too_slow 이면 '조건을 바꿔' 안내 — '없음' · '더 길게' 가 아니다", async () => {
+        getRequest.mockImplementation((url) => {
+            if (url.endsWith("/api/category/categories")) {
+                return Promise.resolve({ status: 200, data: CATEGORIES.map((c) => ({ id: Number(c.id), name: c.name })) });
+            }
+            return Promise.resolve({
+                status: 200,
+                data: {
+                    product: { content: [] }, totalProducts: 0, searchTimedOut: true, timeoutReason: "too_slow",
+                    categories: CATEGORIES, subCategories: [], details: [], brandsDB: [], sizes: [], colors: [],
+                },
+            });
+        });
+        renderAt("/browse?category=1&lowPrice=301&highPrice=301.99");
+        expect(await screen.findByText(/価格の範囲を広げる|가격 범위를 넓히거나/)).toBeInTheDocument();
+        expect(screen.queryByText(/条件に合う商品はありません|조건에 맞는 상품이 없습니다/)).toBeNull();
+        expect(screen.queryByText(/3 文字以上|세 글자 이상/)).toBeNull();
+    });
+});
+
+/**
  * 검색 기록 비컨(docs/103 §3) — 이름 검색의 첫 쪽을 받으면 검색어 · 결과 수를 한 번 넘긴다. 검색어 없는 목록은 세지 않는다.
  * [JA] 検索ログのビーコン — 名前検索の最初のページを受けたら語 · 件数を一回渡す。検索語のない一覧は数えない。
  */

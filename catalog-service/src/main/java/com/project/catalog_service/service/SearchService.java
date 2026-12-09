@@ -170,6 +170,9 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -327,11 +330,16 @@ public class SearchService {
         // 대소문자 없이 — 검색도 대소문자를 무시한다(필터 키는 소문자 · 예전 EXISTS 는 lower LIKE). 🐛 2026-12-05 컨테이너 시험: 메뉴 값 'XS' 에
         // '^xs' 가 '없음' 으로 판정돼 맞는 상품이 있는데 0건이었다(하위 카테고리 판정 — 2026-12-02 부터 같은 결함).
         // [JA] 大文字小文字なしで — 検索も無視する。メニュー値 'XS' に '^xs' が「ない」と判定され、合う商品があるのに 0 件だった。
-        if (!sizes.isEmpty() && noneStartsWithIgnoreCase(sub ? facets.knownSubcategorySizes(id) : facets.knownCategorySizes(id), sizes)) {
+        // 필터 키를 켰으면 사이즈 · 색상은 키('s:값' · 'c:값')와 <b>정확히 같은</b> 값만 맞는다(filterKeysOf) — 판정도 정확히 같음으로.
+        // 앞부분으로 보면 메뉴의 다른 값이 '있음' 으로 만들어 0건 조합이 DB 로 간다. 🐛 2026-12-05 운영(1fd863a92 배포 뒤): 카테고리 2 +
+        // 사이즈 M 이 그대로 5초 503 — 그 메뉴의 'Medium' 이 '^M' 의 앞부분으로 맞아 판정을 지났고, 검색은 's:m' 을 찾아 끝까지 훑었다.
+        // 키를 끈 동안은 SKU EXISTS 의 앞부분 일치(LIKE '값%')라 앞부분 판정 그대로.
+        // [JA] フィルターキー有効ならサイズ · 色はキーと完全一致だけ — 判定も完全一致で。前方で見るとメニューの 'Medium' が '^M' を「ある」にした。
+        if (!sizes.isEmpty() && noneMatchIgnoreCase(sub ? facets.knownSubcategorySizes(id) : facets.knownCategorySizes(id), sizes, filterKeys)) {
             return true;
         }
         List<String> colors = filterValues(params.getColor());
-        if (!colors.isEmpty() && noneStartsWithIgnoreCase(sub ? facets.knownSubcategoryColors(id) : facets.knownCategoryColors(id), colors)) {
+        if (!colors.isEmpty() && noneMatchIgnoreCase(sub ? facets.knownSubcategoryColors(id) : facets.knownCategoryColors(id), colors, filterKeys)) {
             return true;
         }
         // 브랜드는 대소문자 없는 앞부분 일치(brandStartsWithAny), 상세는 부분 일치로 넓게 본다(검색은 같음 — detailsFilter; 포함이
@@ -346,6 +354,28 @@ public class SearchService {
         }
         return !detailValues.isEmpty()
                 && noneContainsIgnoreCase(sub ? facets.knownSubcategoryDetailValues(id) : facets.knownCategoryDetailValues(id), detailValues);
+    }
+
+    /** exact 면 (대소문자 없이) 같은 값이 하나도 없다, 아니면 앞부분 — 필터 키 경로는 정확히 같음 · EXISTS 경로는 앞부분(검색과 같은 뜻). 목록을 모르면 false. */
+    static boolean noneMatchIgnoreCase(List<String> known, List<String> values, boolean exact) {
+        if (!exact) {
+            return noneStartsWithIgnoreCase(known, values);
+        }
+        if (known == null) {
+            return false;
+        }
+        java.util.Set<String> lower = new java.util.HashSet<>();
+        for (String v : known) {
+            if (v != null) {
+                lower.add(v.toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        for (String v : values) {
+            if (lower.contains(v.toLowerCase(java.util.Locale.ROOT))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 알려진 값 목록이 있고, 그 어느 것도 고른 앞부분 중 하나로 (대소문자 없이) 시작하지 않는다. 목록을 모르면 false. */
@@ -428,6 +458,9 @@ public class SearchService {
      *   <li>ブランド · スタイル · 素材 · 性別は LIKE {@code '%^Nike|^Adidas%'} になった — {@code ^} · {@code |} を文字として探すので
      *       <b>画面で選んだフィルターが一度も合わなかった</b>(常に 0 件)</li>
      * </ul>
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
@@ -738,6 +771,9 @@ public class SearchService {
         for (String reason : new String[] { "error", "circuit_open", "deep" }) {
             io.micrometer.core.instrument.Metrics.counter(ES_FALLBACK_METRIC, "reason", reason);
         }
+        for (String reason : new String[] { TIMED_OUT_SHORT_TERM, TIMED_OUT_TOO_SLOW }) {
+            io.micrometer.core.instrument.Metrics.counter(TIMED_OUT_METRIC, "reason", reason);
+        }
     }
 
     private void esFallback(String reason) {
@@ -873,6 +909,28 @@ public class SearchService {
      */
     @Transactional(readOnly = true)
     public SearchResultDto shortTermTimedOut(SearchParamsRequest params) {
+        return timedOutResult(params, TIMED_OUT_SHORT_TERM);
+    }
+
+    /**
+     * 검색 질의가 시간 상한(기본 5초)을 넘었을 때의 답 — 503 오류 화면 대신 200 · 상품 없음 · {@code searchTimedOut} · {@code timeoutReason=too_slow}
+     * (화면은 '조건이 드물거나 넓어 시간 안에 찾지 못했다 — 가격 범위 · 조건을 바꿔 보세요'). 캐시하지 않는다(예외 길 — @Cacheable 밖).
+     * 🐛 2026-12-05 운영 PostgreSQL 최종 측정(docs/111 §3): 좁은 가격 띠 20줄 중 19줄 · 이름 0건 첫 요청 셋이 5초 503 — 손님에게는 오류 화면.
+     * 실패는 숨기지 않는다: 계수기 {@code catalog_search_timed_out_total{reason}} · 경보 CatalogSearchTimedOut, 매일 시험 · limit-run 은 실패로 센다.
+     * [JA] 検索照会が時間上限を超えたときの答え — 503 のエラー画面ではなく 200 · 商品なし · too_slow。キャッシュしない。失敗は計数器 · 警報で見る。
+     */
+    @Transactional(readOnly = true)
+    public SearchResultDto timedOut(SearchParamsRequest params) {
+        return timedOutResult(params, TIMED_OUT_TOO_SLOW);
+    }
+
+    /** 시간 초과로 찾지 못한 검색 — 경보 CatalogSearchTimedOut(503 이 200 이 되어 SLO 의 5xx 에서 빠진 몫을 여기서 본다). */
+    public static final String TIMED_OUT_METRIC = "catalog.search.timed_out";
+    public static final String TIMED_OUT_SHORT_TERM = "short_term";
+    public static final String TIMED_OUT_TOO_SLOW = "too_slow";
+
+    private SearchResultDto timedOutResult(SearchParamsRequest params, String reason) {
+        io.micrometer.core.instrument.Metrics.counter(TIMED_OUT_METRIC, "reason", reason).increment();
         int safePage = Math.max(1, params.getPage()) - 1;
         int safeSize = params.getPageSize() <= 0 ? DEFAULT_PAGE_SIZE : Math.min(params.getPageSize(), MAX_PAGE_SIZE);
         boolean menus = params.isIncludeFilters();
@@ -880,6 +938,7 @@ public class SearchService {
                 .product(new PageImpl<>(List.of(), createPageRequest(safePage, safeSize), 0))
                 .totalProducts(0)
                 .searchTimedOut(true)
+                .timeoutReason(reason)
                 .categories(menus ? categoryRepository.findAll().stream().map(CategoryMapper::toDto).collect(Collectors.toList()) : List.of())
                 .subCategories(menus ? subCategoryRepository.findAll().stream().map(SubcategoryMapper::toDto).collect(Collectors.toList()) : List.of())
                 .colors(List.of()).sizes(List.of()).details(List.of()).brandsDB(List.of())

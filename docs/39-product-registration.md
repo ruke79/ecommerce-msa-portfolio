@@ -195,7 +195,7 @@ curl -s https://www.ysyproject.com/catalog-service/api/content/admin/product-imp
 - **AWS キーの差し替えが前提条件だ。** docs/30 の破棄項目のうち、AWS だけ新しいキーの発行が残っている。
   それまでは §3・§4 のどちらも最後まで進めない — ただし今は、開始する前にその事実を
   教えてくれる。
-- インポートのロックは **1 インスタンス基準** だ（メモリ）。単一ノードなのでここまでにしておく。レプリカを
+- インポートのロックは **1 インスタンス基準** だ（メモリ）。レプリカが 1 つなのでここまでにしておく。レプリカを
   増やすなら Postgres のアドバイザリーロックに引き上げる必要がある。
   > 🕰️ 2026-11-14: ✅ ポッド間のロックに引き上げた — Postgres の代わりに Redis のキー `catalog:product-import:lock`（`SET NX`、2 時間のリース · 自分の値のときだけ解放、`ImportLock`）。2026-10-24 のまとめリリースで本番に入った。
 - 商品の **編集・削除** 画面は、依然として一覧（`/admin/allproducts`）だけだ。
@@ -230,7 +230,7 @@ within 1000ms in 'circuitBreaker'
 
 `resilience4j.timelimiter.configs.default` に `timeout-duration` がなかった。書かなければ
 Resilience4j のデフォルト値 **1 秒** だ。JVM サービスの呼び出しに 1 秒はあまりにも短い — Eureka で
-インスタンスを選び、TLS を張り、JPA のクエリまで回る時間だ。単一ノードで Pod が複数
+インスタンスを選び、TLS を張り、JPA のクエリまで回る時間だ。1 ノードに Pod が複数
 競合すると、0.3 秒の呼び出しでも簡単に 1 秒を超える。
 
 `timeout-duration: ${GATEWAY_TIMEOUT:10s}` と明示した。10 秒にした理由は、同じファイルの
@@ -257,7 +257,7 @@ Resilience4j のデフォルト値 **1 秒** だ。JVM サービスの呼び出�
 ### 7.3 残った運用上の問題
 
 デプロイ当時、catalog-service の Pod が **3 つ** あり、そのうち 2 つは再起動を繰り返していた
-（`rollout status` が "1 out of 2 new replicas" で停止）。単一ノードで JVM が 3 つ
+（`rollout status` が "1 out of 2 new replicas" で停止）。1 ノードで JVM が 3 つ
 同時に起動すると CPU が枯渇し、それが 1 秒を超えた直接の原因だ。
 `k8s-overlays/local/kustomization.yaml` は `catalog-service: 1` と書いているので、
 2 で動いているなら、そのオーバーレイが適用されていないか、HPA が復活させたのだ。
@@ -284,7 +284,7 @@ logging:
     org.hibernate.SQL: DEBUG        # ← 本番ですべての SQL が 1 行ずつ
 ```
 
-コストは 2 か所にある。起動と処理が遅くなり（単一ノードではそれがそのままロールアウトの失敗だ）、
+コストは 2 か所にある。起動と処理が遅くなり（1 ノードに集まっているとそれがそのままロールアウトの失敗だ）、
 肝心の障害時にはログが DEBUG で埋もれて原因の行を見つけにくい。今回の診断で
 ゲートウェイのログ 1 行を見つけるのに時間がかかった理由でもある。
 
@@ -323,7 +323,7 @@ namespace/redis   · namespace/mongodb · namespace/elasticsearch
 1 行が **4 つのことを同時に** 行う:
 
 1. HPA 10 個を復活させる → `replicas: 1` が 15 秒で 2 に戻る。
-2. Postgres・Kafka・Redis・Mongo・Elasticsearch をクラスター内に立ち上げる → 単一ノードが枯渇する。
+2. Postgres・Kafka・Redis・Mongo・Elasticsearch をクラスター内に立ち上げる → Ampere 1 台が枯渇する。
 3. バックアップの CronJob と PVC を付ける。
 4. base のマニフェストをオーバーレイなしで適用する → イメージが `REGISTRY_PLACEHOLDER/...:1.0.0`
    に戻る。**直前のデプロイが丸ごと無効になる。**

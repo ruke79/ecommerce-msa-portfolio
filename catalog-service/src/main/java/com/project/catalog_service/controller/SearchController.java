@@ -92,6 +92,18 @@ public class SearchController {
             // [JA] 短い名前検索語が短い上限を超えた — 503 ではなく 200 · 空 · searchTimedOut、画面は「もっと長く」。
             log.info("짧은 이름 검색어 시간 초과 — 빈 결과로 답한다");
             dto = searchService.shortTermTimedOut(params);
+        } catch (RuntimeException e) {
+            // 검색 상한(5초)을 넘었다 — 503 오류 화면 대신 200 · 빈 결과 · searchTimedOut(too_slow), 화면은 '조건을 바꿔 보세요'.
+            // 🐛 2026-12-05 운영 PostgreSQL 최종 측정: 좁은 가격 띠 19/20 · 이름 0건 첫 요청이 5초 503(docs/111 §3). 질의는 DB 에서 취소돼
+            //    커넥션은 이미 돌아갔다. 실패는 계수기 · 경보로 본다(SearchService.timedOut). 다른 예외는 그대로(아래 처리기 · 500).
+            //    소켓 읽기 상한(죽은 연결 — 취소의 답도 오지 않았다)은 '조건이 무겁다' 가 아니라 인프라 장애라 그대로 503(아래 처리기).
+            // [JA] 検索上限(5 秒)を超えた — 503 のエラー画面ではなく 200 · 空 · too_slow、画面は「条件を変えて」。
+            //      ソケット読み取り上限(死んだ接続)は条件の重さではなくインフラ障害なので 503 のまま。
+            if (!isQueryTimeout(e) || hasCause(e, java.net.SocketTimeoutException.class)) {
+                throw e;
+            }
+            log.warn("검색 질의 시간 초과 — 200 · 빈 결과(too_slow) ({})", e.getClass().getSimpleName());
+            dto = searchService.timedOut(params);
         }
         dto = filterFacets.attach(dto, params);
 
@@ -112,6 +124,8 @@ public class SearchController {
      * <p>[JA] 2026-10-20 実習(商品 1,000 万、docs/83 §2.8): 上限がなく、フィルター検索一つが 75 〜 195 秒間接続を握った。ゲートウェイは 10 秒で
      * 諦めるが catalog のスレッドと接続は照会が終わるまで縛られ、Pod ごとに 5 本しかないプールが埋まると home · banners まで 5 秒待ちの末 5xx だった
      * (フィルター検索の測定失敗 95.04%)。今は高い検索だけが失敗し、残りは生きる。
+     *
+     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      *
      * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      *

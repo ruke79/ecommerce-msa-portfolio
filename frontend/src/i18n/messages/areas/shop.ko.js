@@ -93,6 +93,7 @@ const shop = {
     // [JA] ── 商品一覧 — 結果
     "browse.list.empty": "조건에 맞는 상품이 없습니다.",
     "browse.list.search_too_short": "검색어가 짧아 상품을 다 찾지 못했습니다. 조금 더 길게(세 글자 이상) 입력해 주세요.",
+    "browse.list.search_too_slow": "조건에 맞는 상품을 시간 안에 다 찾지 못했습니다. 가격 범위를 넓히거나 조건을 바꿔 다시 찾아 주세요.",
     "browse.list.load_more_failed": "상품을 더 불러오지 못했습니다.",
     "browse.list.updating": "결과를 불러오는 중…",
     "browse.list.busy": "지금 검색이 몰려 결과를 바꾸지 못했습니다.",

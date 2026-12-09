@@ -45,6 +45,8 @@ import com.project.catalog_service.controller.SearchController;
  * ゲートウェイは 10 秒で諦めるが catalog のスレッドと接続は縛られたままで、プール(Pod ごとに 5)が埋まって home · banners まで 5xx だった
  * (拡大 10.33%、フィルター検索 95.04%)。遅い照会を作る代わりに<b>表をロックして</b>照会が終わらないようにする — 同じ結果(接続を握ったまま
  * 待つ)を数秒で再現する。このテストの上限: 検索 2 秒 · メニュー照会 3 秒 · メニュー待ち 0.8 秒。
+ *
+ * <p>[JA] 検索照会の時間上限(503・接続の返却)とリクエスト外のフィルターメニュー — 実 PostgreSQL・Redis。表をロックして終わらない照会を作る。
  */
 @Tag("containers")
 @SpringBootTest(properties = {
@@ -169,26 +171,30 @@ class SearchFacetsTimeoutIntegrationTest {
     }
 
     @Test
-    @DisplayName("🔴 검색 질의가 상한(2초)에서 끊겨 503 — DB 에서 취소돼 기다리는 질의가 남지 않고, 풀리면 200")
-    void searchQueryTimesOutWith503AndFreesTheConnection() throws Exception {
+    @DisplayName("🔴 검색 질의가 상한(2초)에서 끊겨 200 '찾지 못함'(searchTimedOut · too_slow) — DB 에서 취소돼 기다리는 질의가 남지 않고, 풀리면 결과")
+    void searchQueryTimesOutAsNotFoundAndFreesTheConnection() throws Exception {
         Connection locked = lock("product.product");
         try {
             long start = System.nanoTime();
             MvcResult r = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> search(false),
                     "상한이 없으면 잠금이 풀릴 때까지 기다린다 — 운영에서는 75 ~ 195초");
             long ms = Duration.ofNanos(System.nanoTime() - start).toMillis();
-            assertThat(r.getResponse().getStatus()).isEqualTo(503);
+            // 2026-12-06: 503 오류 화면 대신 200 · 빈 결과 · searchTimedOut(too_slow) — 결과 캐시에는 남기지 않는다
+            assertThat(r.getResponse().getStatus()).isEqualTo(200);
+            assertThat(r.getResponse().getContentAsString()).contains("\"searchTimedOut\":true").contains("\"timeoutReason\":\"too_slow\"");
             assertThat(ms).as("상한 2초 + 여유").isLessThan(8_000);
             Thread.sleep(500);
             assertThat(waitingOnLocks()).as("취소된 질의가 커넥션을 쥔 채 남지 않는다").isZero();
         } finally {
             locked.close();
         }
-        assertThat(search(false).getResponse().getStatus()).isEqualTo(200);
+        MvcResult after = search(false);
+        assertThat(after.getResponse().getStatus()).isEqualTo(200);
+        assertThat(after.getResponse().getContentAsString()).as("시간 초과 응답이 결과 캐시에 남지 않았다").doesNotContain("\"searchTimedOut\":true");
     }
 
     @Test
-    @DisplayName("🔴 필터 검색 여덟이 몰려도 DB 에 들어가는 것은 둘 — 나머지 여섯은 커넥션 없이 바로 503(Retry-After), 풀에는 다른 요청 몫이 남는다")
+    @DisplayName("🔴 필터 검색 여덟이 몰려도 DB 에 들어가는 것은 둘 — 나머지 여섯은 커넥션 없이 바로 503(Retry-After), 들어간 둘은 상한에서 200 '찾지 못함', 풀에는 다른 요청 몫이 남는다")
     void filteredSearchesCannotDrainThePool() throws Exception {
         // 🐛 2026-10-20 실습(필터 검색 비율 1): 필터 검색이 커넥션을 1 ~ 4초씩 쥐어 풀(파드마다 5)이 늘 찼고 home · 상품까지 5초 대기 끝에 5xx
         // [JA] 🐛 2026-10-20 実習(フィルタ検索比率 1): フィルタ検索がコネクションを 1〜4 秒ずつ握りプール(Pod ごとに 5)が常に満杯で、home・商品まで 5 秒待った末に 5xx
@@ -211,10 +217,12 @@ class SearchFacetsTimeoutIntegrationTest {
             int timedOut = 0;
             for (var f : results) {
                 MvcResult r = f.get(20, java.util.concurrent.TimeUnit.SECONDS);
-                assertThat(r.getResponse().getStatus()).isEqualTo(503);
-                if ("2".equals(r.getResponse().getHeader("Retry-After"))) {
+                if (r.getResponse().getStatus() == 503 && "2".equals(r.getResponse().getHeader("Retry-After"))) {
                     busy++;
                 } else {
+                    // 상한에서 취소된 검색 — 2026-12-06 부터 200 · searchTimedOut(too_slow)
+                    assertThat(r.getResponse().getStatus()).isEqualTo(200);
+                    assertThat(r.getResponse().getContentAsString()).contains("\"timeoutReason\":\"too_slow\"");
                     timedOut++;
                 }
             }

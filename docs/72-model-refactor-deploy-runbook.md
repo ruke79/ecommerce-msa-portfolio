@@ -79,6 +79,24 @@ V18 は元に戻せず、V5・V9 は行を削除し、時刻の補正は Mongo �
 
 🧰 **スクリプトで(2026-12-05 — 推奨)**: 下の手作業を `./ops/72-predeploy-backup.sh` が一度に行う — tmux の中で `check` → `take latest`(または `running` · 12 桁の SHA)。段階ごとに結果を確かめ(exit · `backup_label` 1 · `dump complete` · gzip · 残ったダンプセッション 0)ずれたら止まり、全部通って初めて `pre-<V>-<UTC>` の名前を付ける(失敗は `failed-pre-…` — ノード外の取得 · ops/63 は見ない)。バックアップ時間帯 · tmux の外 · 残ったダンプセッション · ディスク不足は取る前に拒否、Mongo の一時 Pod はどう終わっても消す。下の手作業はスクリプトを使えないとき · 何をしているか見るとき。
 
+**本番ノードに ops/72 がないとき** — 本番のチェックアウトで `git pull` しない(ops/45 の冒頭)。次のどちらか:
+
+```bash
+cd ~/ecommerce-msa                                          # 本番のチェックアウト(違えばそのパス)
+git fetch origin main
+
+# ① すぐデプロイする(推奨) — チェックアウトを最新の緑のコミットへ。ops/28 … latest もチェックアウトがそのコミットでないと動かない
+V=$(./ops/tools/latest-green.sh); echo "$V"
+git merge-base --is-ancestor 38d6c3983 "$V" && echo "ops/72 あり" || echo "まだ CI が緑でない — ② へ"
+git switch --detach "$V"
+
+# ② チェックアウトはそのまま — ファイル一つだけ取り出す(リポジトリの ops/ に置く — 外に置くと take latest が ops/tools/latest-green.sh を見つけられない)
+git show FETCH_HEAD:ops/72-predeploy-backup.sh > ops/72-predeploy-backup.sh && chmod +x ops/72-predeploy-backup.sh
+```
+
+- ② で取り出したファイルは追跡されないファイル — 後で `git switch` が "untracked working tree files would be overwritten" で拒否するので、switch の前に `rm ops/72-predeploy-backup.sh`。
+- その後 tmux の中で `./ops/72-predeploy-backup.sh check` → `take latest`。
+
 ⚠️ **インスタンス内の `tmux` で流します。** ダンプ中に ssh や `kubectl exec` のストリームが切れると、Pod 内の `pg_dump` は受け手のない出力に詰まったまま **トランザクションを開いたまま残ります**(`idle in transaction` · 全表に ACCESS SHARE)— その後の `DROP COLUMN` · `ALTER TABLE` がその後ろに並び、その表の要求がすべてその後ろに並ぶ。ダンプファイルはその DB から抜ける(下の 2026-11-02 の記録)。
 
 **`V` を手で書き写さない** — 用途に応じて次の三つのどれかで埋める(いずれも 12 桁の小文字 16 進が出る):

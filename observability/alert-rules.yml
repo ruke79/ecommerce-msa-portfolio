@@ -298,6 +298,16 @@ groups:
           summary: "ES 로 고른 검색의 {{ $value | humanizePercentage }} 가 PostgreSQL 로 갔습니다 (최근 10분)"
           description: "손님은 PostgreSQL 결과를 받고 있습니다(정렬 · 관련도만 다르다). catalog 로그의 \"ES 검색 실패\" · 지표 upstream_circuit_state{name=\"catalog-es-search\"}(1 = 열림) · ES 상태를 보세요. 오래가면 기능 플래그 catalog.search-engine 을 0 으로(ConfigMap feature-flags → ops/28 --config-only, 재시작 없음) — docs/112 §7."
 
+      # 검색 상한(5초)을 넘어 '찾지 못함'(200 · searchTimedOut too_slow)으로 답한 검색 — 2026-12-06 전에는 503 이라 SLO catalog-search 의
+      # 5xx 로 세어졌다. 200 이 된 몫을 여기서 본다(SearchService.timedOut, docs/111 §3 — 좁은 가격 띠 · 드문 조합 · 차가운 이름 0건).
+      # [JA] 検索上限を超えて「見つけられない」(200)で答えた検索 — 以前は 503 で SLO の 5xx に数えられていた分。
+      - alert: CatalogSearchTimedOut
+        expr: sum(increase(catalog_search_timed_out_total{reason="too_slow"}[10m])) >= 10
+        labels: { severity: warning }
+        annotations:
+          summary: "검색 상한(5초)을 넘어 상품을 다 찾지 못한 검색이 {{ $value | humanize }}건입니다 (최근 10분)"
+          description: "손님은 오류 대신 '조건을 바꿔 보세요' 를 봤습니다. catalog 로그 \"검색 질의 시간 초과 — 200\" 의 조건(가격 띠 · 드문 조합 · 이름 0건)을 보고, ES 비율(catalog.search-engine) · 가격 열 · 필터 키를 확인하세요 — docs/111 §3 · docs/112."
+
       - alert: StockShortageRefundNotAutomatic
         expr: sum by (outcome) (increase(order_stock_shortage_total{outcome=~"manual|unknown_order"}[30m])) > 0
         labels: { severity: critical }
@@ -457,6 +467,7 @@ groups:
   #      (OTLP エクスポートは失敗したバッチを捨てて続ける)。そのため「トレースが見えない」を人が先に気付く前にここで捉える。
   #      Collector の指標名はバージョンによって _total が付くこともあるので両方受ける。
   #      アラートが出ていけない — このアラート自身も出ていけないかもしれない(同じ経路)。そのため ops/05 · Grafana で見えるようにしておく(docs/22 §1)。
+  # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
@@ -657,6 +668,7 @@ groups:
   #      エラー = 5xx のみ(4xx は客側)。遅延 = 境界を超えた要求の割合(5xx 含む)。
   #      バーンレート警報(Google SRE workbook 5 章): 速い 1h · 5m が 14.4 倍、遅い 6h · 30m が 6 倍。窓は 14 日 — 本番 Prometheus の保持が
   #      15 日なので 30 日予算は数えられない(docs/91 §2-4)。要求が少なければ(1 時間平均 毎秒 0.03 = 毎時約 100 未満)鳴らない。
+  # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。

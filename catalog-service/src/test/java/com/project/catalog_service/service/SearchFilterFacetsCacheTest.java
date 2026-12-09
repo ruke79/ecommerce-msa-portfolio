@@ -45,6 +45,8 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
  * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
  *
  * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
+ *
+ * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
  */
 @DisplayName("필터 메뉴 — 요청 밖에서 계산 · 키마다 한 번 · 오래되면 뒤에서")
 class SearchFilterFacetsCacheTest {
@@ -83,6 +85,50 @@ class SearchFilterFacetsCacheTest {
             @Override public Instant instant() { return Instant.ofEpochMilli(now.get()); }
         };
         return new SearchFilterFacets(q, caches, Runnable::run, Duration.ofMinutes(10), Duration.ofMillis(500), clock);
+    }
+
+    /**
+     * 🐛 2026-12-05 운영(배포 5분 뒤): 미리 채우기가 오래된 메뉴를 옛 값으로 바로 받고 다시 계산은 뒤로 맡기기만 해 — 한꺼번에 수백 개가
+     * 실행기 대기열(64)을 넘쳤고 요약은 '0초', 받아들여진 계산이 그 뒤 이어지는 동안 검색이 5초 503. 미리 채우기는 계산이 끝날 때까지 기다린다.
+     */
+    @Test
+    @DisplayName("🔴 미리 채우기는 오래된 메뉴의 다시 계산이 끝날 때까지 기다린다 — 한 카테고리의 넷만 맡기고 다음으로")
+    void warmWaitsForStaleRefresh() {
+        FacetQueries q = queries();
+        ConcurrentMapCacheManager caches = new ConcurrentMapCacheManager();
+        AtomicLong now = new AtomicLong(1_000_000L);
+        java.util.ArrayDeque<Runnable> queued = new java.util.ArrayDeque<>();
+        Clock clock = new Clock() {
+            @Override public ZoneOffset getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return Instant.ofEpochMilli(now.get()); }
+        };
+        SearchFilterFacets f = new SearchFilterFacets(q, caches, queued::add, Duration.ofMinutes(10), Duration.ofMillis(500), clock);
+
+        // 처음 — 없으니 계산을 기다린다
+        java.util.concurrent.CompletableFuture<Void> first = f.warm(7L);
+        assertThat(first).isNotDone();
+        assertThat(queued).hasSize(4);
+        while (!queued.isEmpty()) {
+            queued.poll().run();
+        }
+        assertThat(first).isDone();
+
+        // 새것이면 계산하지 않는다
+        assertThat(f.warm(7L)).isDone();
+        assertThat(queued).isEmpty();
+
+        // 오래되면(refresh-after 10분 넘음) 옛 값을 받고 끝나지 않는다 — 다시 계산이 끝나야 끝난다
+        now.addAndGet(Duration.ofMinutes(11).toMillis());
+        java.util.concurrent.CompletableFuture<Void> stale = f.warm(7L);
+        assertThat(stale).as("오래된 메뉴의 미리 채우기가 다시 계산을 기다리지 않았다").isNotDone();
+        assertThat(queued).hasSize(4);
+        while (!queued.isEmpty()) {
+            queued.poll().run();
+        }
+        assertThat(stale).isDone();
+        verify(q, times(2)).sizes(7L);
+        verify(q, times(2)).brands(7L);
     }
 
     @Test

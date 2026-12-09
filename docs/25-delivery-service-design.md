@@ -809,4 +809,4 @@ Parameter 0 of constructor in TokenRequestKafkaPublisher required a single bean,
 設定: `ORDER_AUTO_CONFIRM_ENABLED`（デフォルト true）· `ORDER_AUTO_CONFIRM_DAYS`（デフォルト 7）は
 `k8s/10-configmap.yaml` のキーだ。レプリカが複数あるとジョブが Pod ごとに走る — 同じ注文を 2 つの
 Pod が同じ瞬間に読むと、両方が確定してイベントを 2 回出し得るが、状態は同じで通知は
-`eventId` で 1 つだ。今は単一ノードなので問題ではなく、増やすときに ShedLock を付ける。
+`eventId` で 1 つだ。今はレプリカが 1 つなので問題ではなく、増やすときに ShedLock を付ける。

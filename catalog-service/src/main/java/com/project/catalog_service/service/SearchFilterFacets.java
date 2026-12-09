@@ -94,6 +94,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
+ *
+ * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
+ * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
  */
 @Slf4j
 @Service
@@ -272,16 +275,37 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     public CompletableFuture<Void> warm(long categoryId) {
         String all = String.valueOf(categoryId);
         return CompletableFuture.allOf(
-                quiet(lookup("brands_cache", "id:" + categoryId, () -> queries.brands(categoryId))),
-                quiet(lookup("colors_cache", all, () -> queries.colors(categoryId))),
-                quiet(lookup("sizes_cache", all, () -> queries.sizes(categoryId))),
-                quiet(lookup("details_cache", all, () -> queries.details(categoryId))));
+                quiet(warmEntry("brands_cache", "id:" + categoryId, () -> queries.brands(categoryId))),
+                quiet(warmEntry("colors_cache", all, () -> queries.colors(categoryId))),
+                quiet(warmEntry("sizes_cache", all, () -> queries.sizes(categoryId))),
+                quiet(warmEntry("details_cache", all, () -> queries.details(categoryId))));
+    }
+
+    /**
+     * 미리 채우기의 한 칸 — 새것이면 그 값, <b>없거나 오래됐으면 계산이 끝날 때까지</b>의 future(요청의 {@link #lookup} 은 옛 값을 바로 준다).
+     * 🐛 2026-12-05 운영(배포 5분 뒤): 미리 채우기가 lookup 을 써서 오래된 메뉴는 옛 값을 바로 받고 다시 계산은 뒤로 맡기기만 했다 — 카테고리 20 ·
+     *    하위 104 × 넷을 한꺼번에 실행기에 쏟아 대기열(64)이 차 나머지는 버려졌고(경고 24줄), 요약은 '0초', 받아들여진 계산은 그 뒤 스레드
+     *    하나로 이어져 그 사이 검색(평소 92ms)이 5초 503 둘. 이제 하나씩 끝을 기다린다 — 대기열은 카테고리 하나의 넷까지, 요약 시간이 실제 시간.
+     * [JA] 事前計算の一枠 — 新しければその値、なければ・古ければ計算が終わるまで待つ future。以前は古い値をすぐ受け取り再計算を裏に積むだけで、
+     *      キューが溢れ要約は 0 秒、その後の再計算の間に検索が 5 秒 503 になった。
+     */
+    CompletableFuture<List<Object>> warmEntry(String cacheName, String key, Supplier<? extends List<?>> loader) {
+        Cache cache = cacheManager.getCache(cacheName);
+        FacetEntry hit = read(cache, cacheName, key);
+        if (hit != null && !stale(hit)) {
+            remember(cacheName + "::" + key, hit);
+            return CompletableFuture.completedFuture(hit.getValues());
+        }
+        return refresh(cache, cacheName, key, loader);
     }
 
     /** 그 하위 카테고리의 색상 · 사이즈를 미리 채운다(FacetWarmer — 카테고리 다음). */
     public CompletableFuture<Void> warmSubcategory(long subcategoryId) {
-        return CompletableFuture.allOf(quiet(subColors(subcategoryId)), quiet(subSizes(subcategoryId)),
-                quiet(subBrands(subcategoryId)), quiet(subDetails(subcategoryId)));
+        return CompletableFuture.allOf(
+                quiet(warmEntry("colors_cache", "sub:" + subcategoryId, () -> queries.colorsBySubcategory(subcategoryId))),
+                quiet(warmEntry("sizes_cache", "sub:" + subcategoryId, () -> queries.sizesBySubcategory(subcategoryId))),
+                quiet(warmEntry("brands_cache", "sub:" + subcategoryId, () -> queries.brandsBySubcategory(subcategoryId))),
+                quiet(warmEntry("details_cache", "sub:" + subcategoryId, () -> queries.detailsBySubcategory(subcategoryId))));
     }
 
     private CompletableFuture<List<Object>> subBrands(long subcategoryId) {
@@ -440,6 +464,9 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
         return clock.millis() - entry.getComputedAtMillis() >= refreshAfter.toMillis();
     }
 
+    /** 이보다 오래 걸린 메뉴 계산은 INFO 한 줄. */
+    static final long SLOW_COMPUTE_LOG_MILLIS = 1000;
+
     /** 맡기를 확인하지 못해 이 파드에서 계산할 때의 표시 — 풀 것이 없다. */
     // [JA] 引き受けを確認できずこのポッドで計算するときの印 — 解放するものはない。
     private static final String LOCAL_TOKEN = new String("unclaimed");
@@ -472,7 +499,13 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
                         mine.complete(fresh.getValues());
                         return;
                     }
+                    long t0 = clock.millis();
                     ArrayList<Object> values = new ArrayList<>(loader.get());
+                    long took = clock.millis() - t0;
+                    if (took >= SLOW_COMPUTE_LOG_MILLIS) {
+                        // 무거운 메뉴 질의가 언제 · 얼마나 DB 를 쥐었는지 — 검색 지연과 시각을 맞춰 본다(2026-12-05 운영 503 의 조사에 없던 줄)
+                        log.info("필터 메뉴 계산 {}ms cache={} key={}", took, cacheName, key);
+                    }
                     FacetEntry computed = new FacetEntry(values, clock.millis());
                     remember(flightKey, computed);
                     if (cache != null) {

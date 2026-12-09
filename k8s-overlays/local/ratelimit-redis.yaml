@@ -1,0 +1,15 @@
+# 운영만 게이트웨이 유입 제한을 전용 Redis 로(k8s/90 ratelimit-redis — 영속화 없음, docs/107 §7 H1).
+#
+# 2026-11-30 HPA 소크 두 번: 공용 Redis(AOF)의 write() 가 노드 디스크에 최대 0.7초 막힌 순간 유입 제한(EVALSHA)이 함께 멈춰 5xx 덩어리.
+# ⚠️ 순서: 먼저 kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=ratelimit-redis → Ready, 그다음
+#    ./ops/28-deploy.sh local --config-only --restart gateway-server — 거꾸로면 닿지 못해 유입 제한이 fail-open(통과).
+# 되돌리기: kustomization 의 이 줄을 빼고 같은 --config-only 명령(빈 값 = 공용 Redis). 로그인 해제 확인(auth:cutoff)은 늘 공용.
+# 베이스(k8s/10 — 실습 · 데모)는 빈 값 그대로: 그 클러스터에 ratelimit-redis 가 없을 수 있다.
+# [JA] 本番だけ流入制限を専用 Redis に。順序: 先に ratelimit-redis を apply → Ready、それから --config-only --restart gateway-server。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ecommerce-config
+  namespace: ecommerce
+data:
+  GATEWAY_RATE_LIMITER_REDIS_HOST: "ratelimit-redis.redis.svc.cluster.local"

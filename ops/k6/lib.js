@@ -18,6 +18,9 @@ export const notJson = new Counter('not_json');
 export const errors5xx = new Counter('errors_5xx');
 export const errors4xx = new Counter('errors_4xx');
 export const noResponse = new Counter('errors_no_response');
+// 検索が上限(5秒)を超え '見つからない' 200(searchTimedOut — catalog SearchService.timedOut、2026-12-06 前は 503)を受けたリクエスト。
+// 客には結果のない失敗なので errors_5xx にも一緒に数える — 閾値 · 毎日試験の停止判定が以前の 503 と同じに見る。
+export const searchTimedOut = new Counter('search_timed_out');
 
 /**
  * エンドポイント別のエラー数を要約(--summary-export)に残す閾値 — 常に通過する(count>=0)。k6 は閾値をかけたサブ指標だけを要約に書く。
@@ -62,6 +65,10 @@ export function ok(res, name, expected = 200) {
   }
   const type = String(res.headers['Content-Type'] || '');
   const isJson = type.includes('application/json');
+  if (res.status === 200 && isJson && res.body && String(res.body).includes('"searchTimedOut":true')) {
+    searchTimedOut.add(1, { name });
+    errors5xx.add(1, { name });
+  }
   if (res.status === expected && res.body && String(res.body).length > 0 && !isJson) {
     notJson.add(1, { name });
   }

@@ -1027,9 +1027,29 @@ check_tunnel_paths() {
     fi
 }
 
+# ---------------------------------------------------------------- 流入制限専用 Redis が起動しているか(docs/107 §7 H1)
+# オーバーレイが GATEWAY_RATE_LIMITER_REDIS_HOST をクラスタ Service にするなら、その Service に準備済みエンドポイントが必要だ — 無ければゲートウェイが
+# 届かず流入制限が黙って fail-open(通過)する。値をコミットした後、最初のデプロイが Redis を起動する前に来る順序を防ぐ(そのファイル冒頭の順序)。
+check_ratelimit_redis() {
+    local host svc ns ips
+    host=$(printf '%s\n' "$RENDERED" | sed -n 's/^[[:space:]]*GATEWAY_RATE_LIMITER_REDIS_HOST:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' | head -1)
+    [ -n "$host" ] || return 0
+    case "$host" in
+        *.*.svc.cluster.local) svc=${host%%.*}; ns=${host#*.}; ns=${ns%%.*} ;;
+        *) warn "GATEWAY_RATE_LIMITER_REDIS_HOST=$host — クラスタ Service のアドレスではないので確認しない"; return 0 ;;
+    esac
+    ips=$(kubectl -n "$ns" get endpoints "$svc" -o jsonpath='{.subsets[*].addresses[*].ip}' 2>/dev/null)
+    [ -n "$ips" ] || die "流入制限専用 Redis($svc.$ns)に準備済みポッドがない — このままデプロイするとゲートウェイの流入制限が fail-open だ。
+  先に: kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=$svc
+        kubectl -n $ns rollout status deploy/$svc
+  その後このコマンドをもう一度。使わないならオーバーレイからそのパッチ(GATEWAY_RATE_LIMITER_REDIS_HOST)を外す(docs/107 §7)."
+    info "流入制限専用 Redis $svc.$ns 準備済み"
+}
+
 check_identity_secrets
 check_secret_drift
 check_tunnel_paths
+check_ratelimit_redis
 # --config-only はスモークを回さない。
 [ "$CONFIG_ONLY" = "1" ] || check_load_overrides
 

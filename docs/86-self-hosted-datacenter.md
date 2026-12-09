@@ -23,7 +23,7 @@
 - **リポジトリには SLO · 目標トラフィックがありません。** 以下のサイズはリポジトリの実測から推定した**出発点**です。
   🕰️ 2026-11-14 からはある — SLO 四つ(可用性 99.5% · 検索 99%、段階 1 · 2 の後 99.9%)と処理量の目標(段階 2 の終わり毎秒 1,000 · 段階 3 の終わり 5,000)は [docs/91](91-slo-and-capacity.md)。以下のサイズはその目標で測り直す前の出発点のまま。
 - **実測は デスクトップ一台の上で VM が CPU を分け合う実習クラスタの値です** — 絶対値として使わない([docs/83](83-load-test.md))。
-- **今の本番は OCI Ampere ノード一台 + Cloudflare Tunnel** で、決定は PostgreSQL · MongoDB はマネージド、Redis · Kafka はクラスタ内です([docs/23](23-infrastructure-decision.md) · [docs/32](32-external-managed-infra.md))。自社データセンターにマネージドはないので **DB の冗長化を自分で行う必要があります** — これが最大の違いです。
+- **今の本番は k3s 4 ノード(状態は OCI Ampere 1 台) + Cloudflare Tunnel** で、決定は PostgreSQL · MongoDB はマネージド、Redis · Kafka はクラスタ内です([docs/23](23-infrastructure-decision.md) · [docs/32](32-external-managed-infra.md))。自社データセンターにマネージドはないので **DB の冗長化を自分で行う必要があります** — これが最大の違いです。
 
 ## 1. ハードウェア — 推奨の出発構成(サーバー約 12 台)
 

@@ -190,6 +190,26 @@ class SearchServiceUnitTest {
     }
 
     @Test
+    @DisplayName("🔴 시간 초과의 까닭과 계수기 — 짧은 검색어는 short_term · 검색 상한은 too_slow(503 이 200 이 되어 SLO 의 5xx 에서 빠진 몫)")
+    void timedOutReasonAndCounter() {
+        TestParams params = nameSearch("財布");
+        java.util.function.ToDoubleFunction<String> count = reason -> io.micrometer.core.instrument.Metrics.globalRegistry
+                .find(SearchService.TIMED_OUT_METRIC).tag("reason", reason).counters().stream().mapToDouble(c -> c.count()).sum();
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        io.micrometer.core.instrument.Metrics.addRegistry(registry);
+        try {
+            double slow = count.applyAsDouble("too_slow");
+            double shortTerm = count.applyAsDouble("short_term");
+            assertThat(service.timedOut(params).getTimeoutReason()).isEqualTo("too_slow");
+            assertThat(service.shortTermTimedOut(params).getTimeoutReason()).isEqualTo("short_term");
+            assertThat(count.applyAsDouble("too_slow")).isEqualTo(slow + 1);
+            assertThat(count.applyAsDouble("short_term")).isEqualTo(shortTerm + 1);
+        } finally {
+            io.micrometer.core.instrument.Metrics.removeRegistry(registry);
+        }
+    }
+
+    @Test
     @DisplayName("page=0/pageSize=0 기본 요청이 500 없이 안전한 기본값(offset 0, 한 쪽 20 + 다음 쪽 확인 1)으로 클램프된다")
     void defaultPageParams_areClamped() {
         TestParams params = new TestParams(); // page=0, pageSize=0
@@ -579,6 +599,47 @@ class SearchServiceUnitTest {
         unknownList.setSize("^M");
         service.searchProducts(unknownList, SearchEngine.POSTGRES);
         verify(listQuery, org.mockito.Mockito.times(2)).fetch();
+    }
+
+    /**
+     * 🐛 2026-12-05 운영(1fd863a92 배포 뒤): 카테고리 2 + 사이즈 M 이 그대로 5초 503 — 메뉴의 'Medium' 이 '^M' 의 앞부분으로 맞아 0건 판정을
+     * 지났다. 필터 키를 켜면 검색은 's:m' 과 정확히 같은 키만 찾으므로 판정도 정확히 같음(대소문자 없이). 키를 끄면 앞부분 그대로.
+     */
+    @Test
+    @DisplayName("필터 키를 켜면 0건 판정은 정확히 같은 값 — 메뉴 'Medium' 이 '^M' 을 통과시키지 않는다")
+    void filterKeysJudgeExactValues() {
+        KnownSubcategoryValues facets = mock(KnownSubcategoryValues.class);
+        when(facets.knownCategorySizes(2L)).thenReturn(List.of("XS", "Medium", "L"));
+        when(facets.knownCategoryColors(2L)).thenReturn(List.of("#2e5a4e"));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "facets", facets);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "filterKeys", true);
+        try {
+            for (String[] f : new String[][] {{"^M", null}, {null, "^#2e5a"}}) {
+                TestParams params = new TestParams();
+                params.setPage(1);
+                params.setPageSize(10);
+                params.setCategory("2");
+                params.setSize(f[0]);
+                params.setColor(f[1]);
+                SearchResultDto result = service.searchProducts(params, SearchEngine.POSTGRES);
+                org.assertj.core.api.Assertions.assertThat(result.getProduct().getContent()).as(java.util.Arrays.toString(f)).isEmpty();
+            }
+            verify(listQuery, org.mockito.Mockito.never()).fetch();
+
+            // 메뉴에 있는 값(대소문자 없이)은 묻는다
+            for (String[] f : new String[][] {{"^medium", null}, {"^M|^xs", null}, {null, "^#2E5A4E"}}) {
+                TestParams hit = new TestParams();
+                hit.setPage(1);
+                hit.setPageSize(10);
+                hit.setCategory("2");
+                hit.setSize(f[0]);
+                hit.setColor(f[1]);
+                service.searchProducts(hit, SearchEngine.POSTGRES);
+            }
+            verify(listQuery, org.mockito.Mockito.times(3)).fetch();
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "filterKeys", false);
+        }
     }
 
     /**

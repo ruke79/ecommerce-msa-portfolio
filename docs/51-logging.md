@@ -274,7 +274,7 @@ k3s でトレースまでつなぐ作業は、§5 の「k8s 可観測性スタ�
 `management.zipkin.tracing.endpoint` のデフォルト値は `http://localhost:9411/api/v2/spans` だ。Pod の中で
 `localhost` は **Pod 自身**なので、k3s でデプロイしたサービスのトレースは**エラーなしに静かに捨てられて**いた。
 
-クラスタに Zipkin をもう 1 つ立ち上げず（単一ノードはすでにリソースが厳しく、Pod が Pending で列をなす）、
+クラスタに Zipkin をもう 1 つ立ち上げず（Ampere 1 台はすでにリソースが厳しく、Pod が Pending で列をなす）、
 同じノードで compose で動く可観測性スタックの Zipkin（:9411）に送る。ノードの IP はマニフェストに書かず、
 downward API で受け取る。
 

@@ -52,3 +52,28 @@ tests:
       exp_annotations:
         summary: "검색 색인 대기열이 15분 넘게 비워지지 않습니다 (가장 오래된 줄 32m 0s)"
         description: "릴레이(SearchIndexRelay)가 멈췄거나, 쓰기 별칭(products-write)이 없거나(재색인을 한 번도 안 함), ES 가 오래 닿지 않습니다. catalog 로그의 \"검색 색인 릴레이\" 를 보세요. 별칭이 없으면 POST /catalog-service/api/products/sync(관리자) — docs/112 §6-3."
+# 검색 상한을 넘은 '찾지 못함'(200) — 분당 2(10분 20)면 울리고, 분당 0.5(10분 5) · 짧은 검색어(short_term)는 조용
+- interval: 1m
+  input_series:
+  - series: catalog_search_timed_out_total{reason="too_slow",instance="catalog-1"}
+    values: 0+2x20
+  - series: catalog_search_timed_out_total{reason="short_term",instance="catalog-1"}
+    values: 0+5x20
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: CatalogSearchTimedOut
+    exp_alerts:
+    - exp_labels: { severity: warning }
+      exp_annotations:
+        summary: "검색 상한(5초)을 넘어 상품을 다 찾지 못한 검색이 20건입니다 (최근 10분)"
+        description: "손님은 오류 대신 '조건을 바꿔 보세요' 를 봤습니다. catalog 로그 \"검색 질의 시간 초과 — 200\" 의 조건(가격 띠 · 드문 조합 · 이름 0건)을 보고, ES 비율(catalog.search-engine) · 가격 열 · 필터 키를 확인하세요 — docs/111 §3 · docs/112."
+- interval: 1m
+  input_series:
+  - series: catalog_search_timed_out_total{reason="too_slow",instance="catalog-1"}
+    values: 0 0 1 1 1 2 2 2 3 3 3 4 4 4 5 5 5 5 5 5 5
+  - series: catalog_search_timed_out_total{reason="short_term",instance="catalog-1"}
+    values: 0+50x20
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: CatalogSearchTimedOut
+    exp_alerts: []

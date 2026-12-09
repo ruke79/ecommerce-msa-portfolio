@@ -1,0 +1,161 @@
+package com.project.common.ops;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * 검색 한계 조합 재기 · 비교(ops/tools/limit-run.py) — docs/111 §2-7.
+ *
+ * <p>JDK 의 작은 HTTP 서버가 검색 API 를 흉내 낸다. 지키는 것: ① 줄마다 db · cache(같은 쪽 크기) · db2(쪽 크기 + 1) 세 번, 모든 요청에
+ * probe · JSON 요청 ② 503 · Retry-After · 엔진 머리를 남긴다 ③ 정답 건수와 받은 건수가 어긋나면 요약의 '건수틀림' 에 센다
+ * ④ compare 는 필터 줄의 첫 쪽 id 가 순서까지 다르면 '다름' · 종료 코드 1, 이름 줄은 겹침만 ⑤ 백업 시간대는 요청 전에 거절.
+ * [JA] 小さな HTTP サーバーが検索 API を真似る。三回の呼び出し · 503 の記録 · 件数の食い違い · 比較の判定 · バックアップ時間帯の拒否を見る。
+ */
+@DisplayName("ops/tools/limit-run.py — 검색 한계 조합 재기 · 두 엔진 비교 (docs/111 §2-7)")
+class LimitRunScriptTest {
+
+    @TempDir
+    Path tmp;
+
+    private static Path repoRoot() {
+        Path cwd = Paths.get("").toAbsolutePath();
+        return cwd.getFileName().toString().equals("common") ? cwd.getParent() : cwd;
+    }
+
+    private static boolean python() {
+        try {
+            return new ProcessBuilder("python3", "--version").start().waitFor(10, TimeUnit.SECONDS);
+        } catch (IOException | InterruptedException e) {
+            return false;
+        }
+    }
+
+    private static final String SET = String.join("\n",
+            "id\tclass\tcategory\texpect\tsame\tquery\twhy",
+            "L001\tK1\t1\t3\tyes\tcategory=1&color=%5E%23aaa&size=%5Exl\t짝 3",
+            "L002\tK0\t1\t0\tyes\tcategory=1&color=%5E%23bbb&size=%5Exl\t짝 0",
+            "L003\tNC\t\t1001\tno\tsearch=cotton\t흔한 이름",
+            "L004\tP0\t1\t0\tyes\tcategory=1&lowPrice=301&highPrice=301.99\t가격 띠 0",
+            "");
+
+    private record Run(int code, String out) {
+    }
+
+    private Run py(Map<String, String> env, String... args) throws Exception {
+        List<String> cmd = new ArrayList<>(List.of("python3", "-I", repoRoot().resolve("ops/tools/limit-run.py").toString()));
+        cmd.addAll(List.of(args));
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        pb.environment().putAll(Map.of("SET", tmp.resolve("set.tsv").toString(), "GAP_MS", "1", "UTC_HHMM", "1200"));
+        pb.environment().putAll(env);
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(p.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        return new Run(p.exitValue(), out);
+    }
+
+    /** K1 은 2개만 돌려준다(정답 3 — 건수틀림), K0 은 503, 이름은 3개. engine 이 다르면 K1 의 순서를 바꾼다. */
+    private HttpServer server(String engine, List<String> seen) throws IOException {
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/catalog-service/api/search", ex -> {
+            String q = ex.getRequestURI().getRawQuery();
+            seen.add(q + " accept=" + ex.getRequestHeaders().getFirst("Accept"));
+            String body;
+            int code = 200;
+            ex.getResponseHeaders().add("X-Search-Engine", engine);
+            if (q.contains("lowPrice")) {
+                body = "{\"product\":{\"content\":[]},\"totalProducts\":0,\"searchTimedOut\":true,\"timeoutReason\":\"too_slow\"}";
+            } else if (q.contains("%23bbb")) {
+                code = 503;
+                ex.getResponseHeaders().add("Retry-After", "2");
+                body = "{}";
+            } else if (q.contains("%23aaa")) {
+                body = engine.equals("es") ? "{\"product\":{\"content\":[{\"id\":\"9\"},{\"id\":\"8\"}]},\"totalProducts\":2}"
+                        : "{\"product\":{\"content\":[{\"id\":\"8\"},{\"id\":\"9\"}]},\"totalProducts\":2}";
+            } else {
+                body = "{\"product\":{\"content\":[{\"id\":\"1\"},{\"id\":\"2\"},{\"id\":\"3\"}]},\"totalProducts\":4}";
+            }
+            byte[] b = body.getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(code, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        s.start();
+        return s;
+    }
+
+    @Test
+    @DisplayName("줄마다 세 번 · probe · 503 · 건수틀림 · 두 엔진의 첫 쪽 순서 비교")
+    void runsAndCompares() throws Exception {
+        assumeTrue(python(), "python3 없음");
+        Files.writeString(tmp.resolve("set.tsv"), SET, StandardCharsets.UTF_8);
+        List<String> seen = Collections.synchronizedList(new ArrayList<>());
+        HttpServer pg = server("postgres", seen);
+        HttpServer es = server("es", new ArrayList<>());
+        try {
+            String base = "http://127.0.0.1:";
+            Run a = py(Map.of("BASE", base + pg.getAddress().getPort(), "OUT", tmp.resolve("pg.jsonl").toString()), "run");
+            assertThat(a.code()).as(a.out()).isZero();
+            Run b = py(Map.of("BASE", base + es.getAddress().getPort(), "OUT", tmp.resolve("es.jsonl").toString()), "run");
+            assertThat(b.code()).as(b.out()).isZero();
+
+            assertThat(seen).hasSize(12);
+            assertThat(seen).allMatch(s -> s.contains("probe=limit-run") && s.endsWith("accept=application/json"));
+            assertThat(seen.get(0)).contains("pageSize=20");
+            assertThat(seen.get(1)).contains("pageSize=20");
+            assertThat(seen.get(2)).contains("pageSize=21");
+
+            List<String> lines = Files.readAllLines(tmp.resolve("pg.jsonl"));
+            assertThat(lines).hasSize(12);
+            assertThat(lines.get(3)).contains("\"id\": \"L002\"").contains("\"code\": 503").contains("\"retry_after\": \"2\"")
+                    .contains("\"engine\": \"postgres\"");
+            // 요약 — K1 은 정답 3 인데 2개(건수틀림 1, 세 회차 모두), K0 은 503 세 번
+            assertThat(a.out()).containsPattern("K1\\s+db\\s+1\\s+1\\s+0\\s+0\\s+0\\s+\\d+\\s+\\d+\\s+\\d+\\s+1");
+            assertThat(a.out()).containsPattern("K0\\s+db\\s+1\\s+0\\s+0\\s+1\\s+0");
+            // 상한을 넘은 '찾지 못함' 200 — 200 칸이 아니라 못찾음 칸, 건수틀림에도 세지 않는다
+            assertThat(a.out()).containsPattern("P0\\s+db\\s+1\\s+0\\s+1\\s+0\\s+0\\s+\\d+\\s+\\d+\\s+\\d+\\s+0");
+            assertThat(Files.readAllLines(tmp.resolve("pg.jsonl")).get(9)).contains("\"timed_out\": \"too_slow\"");
+
+            Run c = py(Map.of(), "compare", tmp.resolve("pg.jsonl").toString(), tmp.resolve("es.jsonl").toString());
+            assertThat(c.code()).as(c.out()).isEqualTo(1);
+            assertThat(c.out()).contains("L001").contains("다름").contains("비교 못함(200 아님)")
+                    .contains("이름: 건수 A 3 · B 3 · 겹침 3").contains("같음 0 · 다름 1")
+                    .contains("비교 못함(찾지 못함 — A 예 · B 예)");
+
+            Run same = py(Map.of(), "compare", tmp.resolve("pg.jsonl").toString(), tmp.resolve("pg.jsonl").toString());
+            assertThat(same.code()).as(same.out()).isZero();
+            assertThat(same.out()).contains("같음 1 · 다름 0");
+        } finally {
+            pg.stop(0);
+            es.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("백업 · 정리 시간대는 요청 전에 거절")
+    void refusesBackupWindow() throws Exception {
+        assumeTrue(python(), "python3 없음");
+        Files.writeString(tmp.resolve("set.tsv"), SET, StandardCharsets.UTF_8);
+        Run r = py(Map.of("UTC_HHMM", "0400", "BASE", "http://127.0.0.1:9", "OUT", tmp.resolve("x.jsonl").toString()), "run");
+        assertThat(r.code()).isNotZero();
+        assertThat(r.out()).contains("백업");
+        assertThat(tmp.resolve("x.jsonl")).doesNotExist();
+    }
+}

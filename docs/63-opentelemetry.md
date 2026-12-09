@@ -317,11 +317,11 @@ docker run --rm -v $PWD/observability/jaeger.yml:/c.yml jaegertracing/jaeger:<�
   「捨てる」を覚えているのでそのエラーも捨てられる。お金の経路はポリシーですべて残すので、実際に該当するのは閲覧リクエストの遅い
   非同期エラーだけである。エラー自体はログ（Loki）と RED メトリクスに残る。
 - **badger はノード1台のストア。** ノードが増えたら（または保管を数か月に延ばすなら）OpenSearch/ClickHouse に移す。
-- **テールサンプリングは、1つのトレースのスパンが1つの Collector に集まる必要がある。** 今はノード1台なので自然にそうなる。
+- **テールサンプリングは、1つのトレースのスパンが1つの Collector に集まる必要がある。** 今はトレースを出す Pod がすべて Ampere にあるので自然にそうなる。
   ノードが増えたら、トレース id で Collector を選ぶ `loadbalancing` エクスポーターを前段に置く。
 - **ログ · メトリクスは OTLP ではない。** デモのように3つとも OTLP で集めると、resource 属性（サービス · 環境）が一か所で付く。
   今は動いている経路（actuator · Alloy）をあえて移さなかった。
-- **ノード1台前提。** Pod は自分のノードの Collector に送る。ノードが増えたら Collector を DaemonSet（ノードごと）または
+- **Collector は Ampere 1 台前提。** Pod は自分のノードの Collector に送る。ノードが増えたら Collector を DaemonSet（ノードごと）または
   クラスター内の Deployment に移す — サービスの設定はアドレスだけが変わる。
 - **Grafana が 11.1。** 上げれば Jaeger 2.21+ の v3 API を使うデータソースに移れる（デモは Grafana 13 · Jaeger 2.21）。
 - **フロントエンドのトレースがない。** ブラウザから始まるトレース（OTel Web SDK）は CORS · 公開の収集経路が必要なので行っていない。

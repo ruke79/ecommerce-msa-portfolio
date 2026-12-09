@@ -51,6 +51,12 @@ public class SearchResultDto {
      */
     private boolean searchTimedOut;
 
+    /**
+     * 시간 초과의 까닭 — {@code short_term}(1 ~ 2 글자 검색어 — 화면은 '더 길게') · {@code too_slow}(검색 상한 5초 — 화면은 '조건을 바꿔
+     * 보세요'). 2026-12-06 전에는 too_slow 가 503 오류 화면이었다(docs/111 §3 — 가격 띠 20줄 중 19줄). [JA] 時間切れの理由。
+     */
+    private String timeoutReason;
+
 
     
 
