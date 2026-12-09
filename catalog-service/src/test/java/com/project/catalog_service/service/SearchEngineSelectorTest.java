@@ -160,8 +160,10 @@ class SearchEngineSelectorTest {
         @Bean ConcurrentMapCacheManager redisCacheManager() { return new ConcurrentMapCacheManager(); }
 
         /** SearchService 의 {@code @PersistenceContext(unitName = "dataPersistenceUnit")} — 이 시험은 JPA 를 띄우지 않는다(이름으로 찾는다). */
+        // [JA] SearchService の {@code @PersistenceContext(unitName = "dataPersistenceUnit")} — この試験は JPA を起動しない(名前で探す)。
         @Bean(name = "dataPersistenceUnit") jakarta.persistence.EntityManagerFactory dataPersistenceUnit() {
             return mock(jakarta.persistence.EntityManagerFactory.class, Answers.RETURNS_DEEP_STUBS);   // 계획 고르기(set_config)는 아무 일 없이
+            // [JA] プラン選び(set_config)は何もせず
         }
 
         @SuppressWarnings({ "rawtypes", "unchecked" })
@@ -183,6 +185,8 @@ class SearchEngineSelectorTest {
     /**
      * 🔴 PostgreSQL 경로는 캐시하고(같은 검색 두 번 = 질의 한 번) ES 경로는 캐시하지 않는다 — ES 경로를 60분 캐시하면 색인 지연(초)보다
      * 캐시가 신선도를 더 해친다(docs/112 §5-4). 폴백도 PostgreSQL 경로 · 같은 캐시를 쓴다.
+     * [JA] 🔴 PostgreSQL 経路はキャッシュし(同じ検索二回 = クエリ一回)、ES 経路はキャッシュしない — ES 経路を 60 分キャッシュすると、インデックス遅延(秒)より
+     * キャッシュが鮮度をもっと損なう(docs/112 §5-4)。フォールバックも PostgreSQL 経路 · 同じキャッシュを使う。
      */
     @Test
     @DisplayName("🔴 PostgreSQL 경로는 캐시, ES 경로(searchViaEs)는 캐시하지 않는다")

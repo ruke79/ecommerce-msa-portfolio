@@ -39,7 +39,6 @@ import com.project.catalog_service.controller.SearchController;
  * 게이트웨이는 10초에 포기하지만 catalog 의 스레드와 커넥션은 묶인 채라 풀(파드마다 5)이 차서 home · banners 까지 5xx 였다(넓힘 10.33%,
  * 필터 검색 95.04%). 느린 질의를 만드는 대신 <b>표를 잠가</b> 질의가 끝나지 않게 한다 — 같은 결과(커넥션을 쥔 채 기다림)를 몇 초 안에 재현한다.
  * 이 테스트의 상한: 검색 2초 · 메뉴 질의 3초 · 메뉴 기다림 0.8초.
- *
  * <p>[JA] 検索照会の時間上限(503・接続の返却)とリクエスト外のフィルターメニュー — 実 PostgreSQL・Redis。
  * 🐛 2026-10-20 実習(商品 1,000 万、docs/83 §2.8): フィルター検索一つが 75 〜 195 秒、メニューのサイズ DISTINCT が 76 秒間接続を握った。
  * ゲートウェイは 10 秒で諦めるが catalog のスレッドと接続は縛られたままで、プール(Pod ごとに 5)が埋まって home · banners まで 5xx だった
@@ -180,6 +179,7 @@ class SearchFacetsTimeoutIntegrationTest {
                     "상한이 없으면 잠금이 풀릴 때까지 기다린다 — 운영에서는 75 ~ 195초");
             long ms = Duration.ofNanos(System.nanoTime() - start).toMillis();
             // 2026-12-06: 503 오류 화면 대신 200 · 빈 결과 · searchTimedOut(too_slow) — 결과 캐시에는 남기지 않는다
+            // [JA] 2026-12-06: 503 エラー画面の代わりに 200 · 空の結果 · searchTimedOut(too_slow) — 結果キャッシュには残さない
             assertThat(r.getResponse().getStatus()).isEqualTo(200);
             assertThat(r.getResponse().getContentAsString()).contains("\"searchTimedOut\":true").contains("\"timeoutReason\":\"too_slow\"");
             assertThat(ms).as("상한 2초 + 여유").isLessThan(8_000);
@@ -221,6 +221,7 @@ class SearchFacetsTimeoutIntegrationTest {
                     busy++;
                 } else {
                     // 상한에서 취소된 검색 — 2026-12-06 부터 200 · searchTimedOut(too_slow)
+                    // [JA] 上限で取り消された検索 — 2026-12-06 から 200 · searchTimedOut(too_slow)
                     assertThat(r.getResponse().getStatus()).isEqualTo(200);
                     assertThat(r.getResponse().getContentAsString()).contains("\"timeoutReason\":\"too_slow\"");
                     timedOut++;

@@ -49,6 +49,7 @@ public class SearchIndexQueue {
     }
 
     /** 이 상품을 다시 색인(삭제된 상품이면 릴레이가 문서를 지운다). */
+    // [JA] この商品を再索引(削除された商品ならリレーが文書を消す)。
     public void enqueue(Long productId) {
         if (productId == null) {
             return;
@@ -58,6 +59,7 @@ public class SearchIndexQueue {
     }
 
     /** 여럿 — 기획전 할인이 바뀐 상품 · 대사가 찾은 어긋난 상품. 한 문장(unnest). */
+    // [JA] 複数 — 企画展割引が変わった商品 · 照合が見つけたずれた商品。一文(unnest)。
     public int enqueueAll(Collection<Long> productIds) {
         if (productIds == null || productIds.isEmpty()) {
             return 0;

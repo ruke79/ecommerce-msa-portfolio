@@ -40,9 +40,7 @@ import com.project.catalog_service.repository.jpa.data.ProductRepository;
  *   <li>없는 slug · 카테고리의 빈 결과도 만료 없이 저장돼 익명 요청만으로 공유 Redis 를 채울 수 있었다</li>
  *   <li>상품 등록 · 색상 추가 · 별점 · 일괄 등록 · 카탈로그 초기화가 products 를 비우지 않아 새 상품 · 새 색상이 나오지 않았다</li>
  * </ul>
- *
  * <p>[JA] 商品一覧 · 詳細キャッシュ(products)— キーが混ざらず、空の結果は残らず、書き込みのたびに消える。
- *
  * <p>[JA] 🐛 以前:
  * <ul>
  *   <li>slug · 名前 · 'warmup' · 'all' · カテゴリのキーが一つの空間に混ざっていた — 匿名の {@code GET /api/product/warmup}(slug 照会)が

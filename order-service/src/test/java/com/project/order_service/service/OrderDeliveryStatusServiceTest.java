@@ -22,10 +22,8 @@ import com.project.order_service.repository.jpa.OrderRepository;
  * 배송 상태 → 주문 상태. PROCESSING·DISPATCHED·DELIVERED 가 <b>드디어 채워진다</b>(docs/25 §0).
  *
  * <p>지키는 규칙은 둘이다: 앞으로만 간다, 결제된 주문만 움직인다.
- *
  * <p>[JA] 配送状態 → 注文状態。PROCESSING・DISPATCHED・DELIVERED
  * が<b>ようやく埋まる</b>(docs/25 §0)。
- *
  * <p>守るルールは二つ: 前にだけ進む、決済済みの注文だけを動かす。
  */
 @DisplayName("order-service — 배송 상태 반영")
@@ -113,7 +111,6 @@ class OrderDeliveryStatusServiceTest {
     /**
      * 🐛 배송을 취소했는데 주문은 DISPATCHED 그대로였고 "배송이 시작된 주문은 환불할 수
      * 없습니다" 에 갇혔다. 손님이 배송을 취소한 이유가 환불인데 그 길이 막혔다.
-     *
      * <p>[JA] 🐛 配送をキャンセルしたのに注文は DISPATCHED のままで、「配送が始まった注文は返金できません」に閉じ込められた。
      * 客が配送をキャンセルした理由は返金なのに、その道が塞がれていた。
      */

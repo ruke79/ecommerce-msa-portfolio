@@ -37,7 +37,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * 리뷰로는 거의 걸러지지 않으므로 빌드가 대신 지키게 한다.
  *
  * <p>각 테스트는 실제로 발생했던 장애 하나씩에 대응한다.
- *
  * <p>[JA] 設定ファイルに対するガードレールテスト。このリポジトリで最も高くついたバグはコードではなく<b>設定</b>にあり、
  * どれも「コンパイルも通り単体テストも通るが、実行すると死ぬ」種類だった(docs/14, docs/16)。
  * レビューではほとんど拾えないので、ビルドに代わりに守らせる。各テストは実際に起きた障害一つずつに対応する。
@@ -733,7 +732,6 @@ class ConfigurationGuardrailTest {
     /**
      * 파드에 상태를 두기 때문에 수평 확장하면 <b>기능이 깨지는</b> 서비스. docs/21 참조.
      * chat-service 는 2026-11-01 에 빠졌다 — 구독자에게 보내는 것을 Redis 팬아웃으로 모든 파드에 퍼뜨린다(StompFanout, B-107).
-     *
      * <p>[JA] ポッドに状態を持つため、水平スケールすると<b>機能が壊れる</b>サービス。docs/21 参照。
      * chat-service は 2026-11-01 に外れた — 購読者への送信を Redis ファンアウトで全ポッドに広げる(StompFanout, B-107)。
      */
@@ -797,14 +795,6 @@ class ConfigurationGuardrailTest {
         // [JA] chat-service は複数 Pod である(2026-11-01, docs/21 §2)。ブローカーは依然として Pod ごとのインメモリ(enableSimpleBroker)で、
         //      Kafka コンシューマーグループはメッセージを一つの Pod にしか渡さない — その Pod が SimpMessagingTemplate で直接送ると、その Pod に
         //      つながった人だけが受け取る(Pod 二つなら半分が黙って受け取れない)。だから送信は StompFanout(Redis pub/sub → 全 Pod)一つに。
-        // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
-        // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
-        // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
-        // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
-        // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
-        // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
-        // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
-        // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
         // [JA] chat の購読者への送信は StompFanout だけ — 直接送ると別の Pod の購読者に届かない。
         Path src = repoRoot().resolve("chat-service/src/main/java");
         List<String> offenders = new ArrayList<>();
@@ -1853,14 +1843,6 @@ class ConfigurationGuardrailTest {
         //      初回実行が作った空の Environment で、ランナーがオンラインだったら事前点検 · バックアップなしで元に戻せないマイグレーションが
         //      出ていくところだった(2026-10-05)。だからトリガーを手動実行一つに絞る。
         // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
-        // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
-        // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
-        // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
-        // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
-        // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
-        // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
-        // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
-        // [JA] 非公開リポジトリでは承認ゲートが無いため、デプロイは手動実行だけで始まるようにする。
         String wf = Files.readString(repoRoot().resolve(".github/workflows/deploy-oci.yml"), StandardCharsets.UTF_8);
 
         // 최상위 `on:` 블록의 트리거 이름(두 칸 들여쓴 키)만 모은다
@@ -1894,28 +1876,11 @@ class ConfigurationGuardrailTest {
      * {@code webhook_configs}(Alertmanager 고유 JSON)라 ops/17 의 예시대로 Slack · Discord 주소를 넣어도 형식으로 거절됐을 것이다.
      * 0.27 의 {@code discord_configs} 는 주소를 설정에 직접 적는 것만 받는다(비밀이 커밋된다) — 파일 읽기는 0.28 부터(amtool 로 확인).
      * ops/17 의 도달 시험은 discord 전달 지표를 본다. 로컬에서 0.28.1 + 가짜 Discord 로 ops/17 MODE=test 가 9/9 · embed 수신.
-     *
      * <p>[JA] B-96: アラートは Discord へ — 受信は {@code discord_configs} で、URL はファイル({@code webhook_url_file})から。Alertmanager は 0.28 以上。
-     *
      * <p>[JA] 2026-10-20 本番: 秘密ファイルが一度も作られず(9-24 から Docker が作った空ディレクトリ)アラートが 0 件配送だった。しかも受信が
      * {@code webhook_configs}(Alertmanager 固有の JSON)なので、ops/17 の例どおり Slack · Discord の URL を入れても形式で拒否されていたはずだ。
      * 0.27 の {@code discord_configs} は URL を設定に直接書くことしか受け付けない(秘密がコミットされる)— ファイル読み取りは 0.28 から(amtool で確認)。
      * ops/17 の到達試験は discord 配送の指標を見る。ローカルで 0.28.1 + 偽 Discord で ops/17 MODE=test が 9/9 · embed 受信。
-     *
-     * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
-     *
-     * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
-     *
-     * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
-     *
-     * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
-     *
-     * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
-     *
-     * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
-     *
-     * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
-     *
      * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
      *
      * <p>[JA] アラートは Discord へ — discord_configs でファイルから URL を読む。0.27 は直書きのみ、ファイルは 0.28 から。
@@ -1936,6 +1901,7 @@ class ConfigurationGuardrailTest {
             }
         }
         // critical 은 경보 이름으로만 묶는다 — 서비스마다 따로면 배포 · 노드 장애 때 같은 순간 수 통이 Discord 429 로 버려진다(2026-12-05)
+        // [JA] critical はアラート名だけでまとめる — サービスごとに分けると、デプロイ · ノード障害時に同じ瞬間の数通が Discord 429 で捨てられる(2026-12-05)
         Map<String, Object> route = (Map<String, Object>) am.get("route");
         Map<String, Object> critical = ((List<Map<String, Object>>) route.get("routes")).stream()
                 .filter(r -> "critical".equals(r.get("receiver"))).findFirst().orElseThrow();
@@ -1970,30 +1936,13 @@ class ConfigurationGuardrailTest {
      * 노드 IP 로 채운다 · 노드 쪽 덧씌우기가 수신을 켜고 기본 인자를 모두 다시 적는다 · 운영 설정은 개발 PC 타깃만 뺐다 · 지표가 통째로
      * 없으면 경보(ServiceMetricsMissing — 그때 ServiceDown 은 울릴 수 없다). 로컬에서 같은 v2.53.0 으로 렌더 · promtool · 에이전트 →
      * 수신(up=1, absent 해소)을 확인했다.
-     *
      * <p>[JA] B-95: 本番のサービス指標 — クラスター内のエージェントが収集してノードの Prometheus へ remote write する(docs/63 §5「サービス指標」)。
-     *
      * <p>[JA] 2026-10-20 本番: ノードの Prometheus が開発 PC 設定(host.docker.internal:80xx)で、過去 7 日サービス指標が 0 だった — JVM · 接続
      * プール · HTTP 指標とそのアラートが空で、ServiceDown だけが鳴った。守るもの: external オーバーレイ(本番 local · oci が継承)にエージェントがある ·
      * 指標を出すサービス(ビルドに micrometer-registry-prometheus)を正確に収集する · TLS を検証する(CA だけマウント)· 送り先は initContainer が
      * ノード IP で埋める · ノード側の上書きが受信を有効にし既定の引数をすべて書き直す · 本番設定は開発 PC のターゲットだけ外した · 指標が丸ごと
      * なければアラート(ServiceMetricsMissing — そのとき ServiceDown は鳴れない)。ローカルで同じ v2.53.0 でレンダー · promtool · エージェント →
      * 受信(up=1、absent 解消)を確認した。
-     *
-     * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
-     *
-     * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
-     *
-     * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
-     *
-     * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
-     *
-     * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
-     *
-     * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
-     *
-     * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
-     *
      * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
      *
      * <p>[JA] 本番のサービス指標 — クラスタ内のエージェントが集めてノードの Prometheus へ remote write する。以前は 7 日間 0 だった。
@@ -2111,38 +2060,28 @@ class ConfigurationGuardrailTest {
      * 울릴 수 없었다. 지키는 것: 덧씌우기의 jaeger 한도 · node-exporter(정확한 판 · textfile 수집기 · k8s/85 의 hostPath 를 읽기 전용 · 포트
      * 공개 없음) · 운영 Prometheus 가 그것을 긁는다 · 경보 규칙이 보는 지표 이름을 백업 Job 이 쓴다. 같은 판(v1.8.2)으로 그 인자를 띄워
      * {@code ecommerce_pg_backup_last_success_timestamp} 가 나오는 것을 확인했다.
-     *
      * <p>[JA] B-106: 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻(textfile)を読む
      * node_exporter がある。
-     *
      * <p>[JA] 🐛 2026-10-22 10 時(UTC)から約 30 時間、本番 Jaeger が既定ファイルの 512m で起動するやいなや OOM で死ぬのを 1,760 回繰り返した —
      * 一日 42 万 ~ 62 万スパン 7 日分(badger 1.4G)のインデックスを載せるだけで上限を超えた(1g 直後でも 965MiB)。同じ日 PostgresBackupMetricMissing:
      * バックアップ CronJob(k8s/85)は毎日成功してノードの /var/lib/node_exporter に成功時刻を書いていたが、それを読む node_exporter がなかった —
      * PostgresBackupStale は鳴れなかった。守るもの: 上書きの jaeger 上限 · node-exporter(正確な版 · textfile コレクター · k8s/85 の hostPath を
      * 読み取り専用 · ポート公開なし)· 本番 Prometheus がそれを収集する · アラートルールが見る指標名をバックアップ Job が書く。同じ版(v1.8.2)で
      * その引数で起動し {@code ecommerce_pg_backup_last_success_timestamp} が出ることを確認した。
-     *
      * <p>[JA] 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻の textfile を読む
      * node_exporter を置く(ポートは公開しない)。
-     *
      * <p>[JA] 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻の textfile を読む
      * node_exporter を置く(ポートは公開しない)。
-     *
      * <p>[JA] 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻の textfile を読む
      * node_exporter を置く(ポートは公開しない)。
-     *
      * <p>[JA] 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻の textfile を読む
      * node_exporter を置く(ポートは公開しない)。
-     *
      * <p>[JA] 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻の textfile を読む
      * node_exporter を置く(ポートは公開しない)。
-     *
      * <p>[JA] 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻の textfile を読む
      * node_exporter を置く(ポートは公開しない)。
-     *
      * <p>[JA] 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻の textfile を読む
      * node_exporter を置く(ポートは公開しない)。
-     *
      * <p>[JA] 本番ノードの観測上書き — Jaeger のメモリ上限は溜まった追跡に合わせ(≥ 1g)、バックアップ成功時刻の textfile を読む
      * node_exporter を置く(ポートは公開しない)。
      *
@@ -2199,35 +2138,25 @@ class ConfigurationGuardrailTest {
      * postgresql.conf(PVC 안)에 그 경로를 적었기 때문에, 첫 파드만 뜨고 파드를 다시 만들면 {@code FATAL: could not load server certificate
      * file} 로 CrashLoopBackOff 였다(2026-10-20 실습 클러스터 rollout restart — 노드 재부팅 · 축출 · ops/29 setup 도 같다). 경로의 디렉터리는
      * PGDATA 볼륨 안이거나, initContainer 가 같은 볼륨에 쓰는 마운트여야 한다.
-     *
      * <p>[JA] B-93: クラスター内 PostgreSQL の証明書パス(postgresql.conf の {@code ssl_cert_file} · {@code ssl_key_file})は Pod 起動のたびに埋まること。
-     *
      * <p>[JA] pg-init スクリプトは<b>空の PGDATA で一度だけ</b>動く。そのスクリプトが証明書を PVC の外(コンテナのファイルシステム)へ複製し、
      * postgresql.conf(PVC の中)にそのパスを書いていたので、最初の Pod だけが起動し、Pod を作り直すと {@code FATAL: could not load server
      * certificate file} で CrashLoopBackOff だった(2026-10-20 実習クラスターの rollout restart — ノード再起動 · 退避 · ops/29 setup も同じ)。
      * パスのディレクトリは PGDATA ボリュームの中か、initContainer が同じボリュームに書くマウントでなければならない。
-     *
      * <p>[JA] 証明書パスは Pod 起動のたびに埋まること。初期化スクリプトは空の PGDATA で一度だけ動くので、PVC の外へ複製すると
      * Pod の作り直しで起動できない。
-     *
      * <p>[JA] 証明書パスは Pod 起動のたびに埋まること。初期化スクリプトは空の PGDATA で一度だけ動くので、PVC の外へ複製すると
      * Pod の作り直しで起動できない。
-     *
      * <p>[JA] 証明書パスは Pod 起動のたびに埋まること。初期化スクリプトは空の PGDATA で一度だけ動くので、PVC の外へ複製すると
      * Pod の作り直しで起動できない。
-     *
      * <p>[JA] 証明書パスは Pod 起動のたびに埋まること。初期化スクリプトは空の PGDATA で一度だけ動くので、PVC の外へ複製すると
      * Pod の作り直しで起動できない。
-     *
      * <p>[JA] 証明書パスは Pod 起動のたびに埋まること。初期化スクリプトは空の PGDATA で一度だけ動くので、PVC の外へ複製すると
      * Pod の作り直しで起動できない。
-     *
      * <p>[JA] 証明書パスは Pod 起動のたびに埋まること。初期化スクリプトは空の PGDATA で一度だけ動くので、PVC の外へ複製すると
      * Pod の作り直しで起動できない。
-     *
      * <p>[JA] 証明書パスは Pod 起動のたびに埋まること。初期化スクリプトは空の PGDATA で一度だけ動くので、PVC の外へ複製すると
      * Pod の作り直しで起動できない。
-     *
      * <p>[JA] 証明書パスは Pod 起動のたびに埋まること。初期化スクリプトは空の PGDATA で一度だけ動くので、PVC の外へ複製すると
      * Pod の作り直しで起動できない。
      *
@@ -2308,36 +2237,26 @@ class ConfigurationGuardrailTest {
      * 토픽이 달라 재조정만 엮인다) 남긴다 — 이름을 바꾸면 오프셋이 처음부터라 따로 배포한다.
      *
      * <p>[JA] B-92: コンシューマーグループ id を二つのモジュールで共有しない — {@code GROUP_ID_CONFIG} · {@code groupId} · リスナー {@code id}(グループになる)。
-     *
      * <p>[JA] 同じトピックを同じグループで読むと二つのサービスがパーティションを分け合い、<b>互いのメッセージを黙って失う</b>。トピックが違っても
      * 片方のデプロイがもう片方のコンシューマーを再調整する。chat · user-service に使われていないファクトリが notification-service のグループ
      * {@code notification} であった(2026-10-16 削除)。{@code coupon} はすでに本番にある二つのグループなので(cart {@code coupon-use} · coupon
      * {@code coupon-rollback} — トピックが違い再調整だけが絡む)残す — 名前を変えるとオフセットが最初からになるので別にデプロイする。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
-     *
      * <p>[JA] コンシューマーグループ id を二つのモジュールで共有しない。同じトピックなら互いのメッセージを黙って失い、違っても片方の
      * デプロイがもう片方を再調整する。
      */
@@ -2452,35 +2371,25 @@ class ConfigurationGuardrailTest {
      * 클래스패스 밖이다. 그런데 파일이 있으면 읽는 사람은 그 설정({@code spring.cloud.config.uri} 등)이 살아 있다고 믿는다 — eureka ·
      * gateway 의 {@code src/main/resources/bootstrap.yml} 과 모듈 9곳의 루트 사본이 그랬다(pay 의 사본은 이름까지 order-service 였다,
      * 2026-10-15 삭제). 설정은 {@code application*.yml} 에 둔다.
-     *
      * <p>[JA] B-89: 読まれない {@code bootstrap.yml} を置かない。
-     *
      * <p>[JA] Boot 2.4 以降 {@code bootstrap.yml} は {@code spring-cloud-starter-bootstrap} があるときだけ読まれる。モジュール直下の写しはそもそも
      * クラスパスの外だ。それなのにファイルがあると、読む人はその設定({@code spring.cloud.config.uri} など)が生きていると信じる — eureka ·
      * gateway の {@code src/main/resources/bootstrap.yml} とモジュール 9 か所の直下の写しがそうだった(pay の写しは名前まで order-service だった、
      * 2026-10-15 削除)。設定は {@code application*.yml} に置く。
-     *
      * <p>[JA] 読まれない bootstrap.yml を置かない。spring-cloud-starter-bootstrap がなければ読まれず、モジュール直下の写しはクラスパスの
      * 外。あると設定が生きていると誤解される。
-     *
      * <p>[JA] 読まれない bootstrap.yml を置かない。spring-cloud-starter-bootstrap がなければ読まれず、モジュール直下の写しはクラスパスの
      * 外。あると設定が生きていると誤解される。
-     *
      * <p>[JA] 読まれない bootstrap.yml を置かない。spring-cloud-starter-bootstrap がなければ読まれず、モジュール直下の写しはクラスパスの
      * 外。あると設定が生きていると誤解される。
-     *
      * <p>[JA] 読まれない bootstrap.yml を置かない。spring-cloud-starter-bootstrap がなければ読まれず、モジュール直下の写しはクラスパスの
      * 外。あると設定が生きていると誤解される。
-     *
      * <p>[JA] 読まれない bootstrap.yml を置かない。spring-cloud-starter-bootstrap がなければ読まれず、モジュール直下の写しはクラスパスの
      * 外。あると設定が生きていると誤解される。
-     *
      * <p>[JA] 読まれない bootstrap.yml を置かない。spring-cloud-starter-bootstrap がなければ読まれず、モジュール直下の写しはクラスパスの
      * 外。あると設定が生きていると誤解される。
-     *
      * <p>[JA] 読まれない bootstrap.yml を置かない。spring-cloud-starter-bootstrap がなければ読まれず、モジュール直下の写しはクラスパスの
      * 外。あると設定が生きていると誤解される。
-     *
      * <p>[JA] 読まれない bootstrap.yml を置かない。spring-cloud-starter-bootstrap がなければ読まれず、モジュール直下の写しはクラスパスの
      * 外。あると設定が生きていると誤解される。
      *
@@ -2664,36 +2573,26 @@ class ConfigurationGuardrailTest {
      * CartRepository.findByUserId).
      *
      * <p>[JA] B-87: order · cart · coupon は open-in-view を切る(coupon は 2026-10-15 CP2)。
-     *
      * <p>[JA] Spring の既定値(オン)ではリクエスト中ずっと EntityManager が生きていて、最初の照会で取った DB 接続をリクエストが終わるまで放さない —
      * トランザクションの外に出した遠隔呼び出し(catalog · coupon · 決済プロバイダー)も接続を握ったまま待つ。プールが 5 個なので、遅い catalog
      * 一つが他のリクエストまで止めた。切った後は、トランザクションの外で使うエンティティを照会が関連と一緒に読む(@EntityGraph —
      * OrderRepository.findByTrackingId · CartRepository.findByUserId)。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
-     *
      * <p>[JA] order · cart は open-in-view を切る。既定(オン)ではリクエスト中ずっと接続を持ち、トランザクション外の遠隔呼び出しも
      * 接続を持ったまま待つ。
      */
@@ -2824,9 +2723,7 @@ class ConfigurationGuardrailTest {
      *       subPath 마운트는 ConfigMap 이 바뀌어도 갱신되지 않는다(재시작해야 반영 = 플래그의 의미가 없다)</li>
      *   <li>베이스 kustomization 에 들어 있다</li>
      * </ol>
-     *
      * <p>[JA] B-76: 機能フラグ(docs/74)— 定義ファイル · コード · マニフェストが噛み合い、使い終わったフラグが溜まらない。
-     *
      * <ol>
      *   <li>[JA] {@code k8s/15-feature-flags.yaml} の {@code flags.json} がサービスの読む形式どおりに読める — 誤っているとサービスは
      *       警告一行だけ残して<b>直前の定義</b>を使うので、直したものが本番に黙って反映されない</li>
@@ -2839,35 +2736,27 @@ class ConfigurationGuardrailTest {
      *       subPath マウントは ConfigMap が変わっても更新されない(再起動しないと反映されない = フラグの意味がない)</li>
      *   <li>ベースの kustomization に入っている</li>
      * </ol>
-     *
      * <p>[JA] 機能フラグ(docs/74) — 定義ファイル・コード・マニフェストが噛み合い、使い終わったフラグが溜まらない。フラグごとに
      * owner ・ expires が必要で、期限切れはこのガードが赤くなる。コードが参照するキーは定義ファイルに、定義ファイルの
      * フラグはコードにある。catalog は ConfigMap を<b>ディレクトリとして</b>マウントする(subPath は更新されない)。
-     *
      * <p>[JA] 機能フラグ(docs/74) — 定義ファイル・コード・マニフェストが噛み合い、使い終わったフラグが溜まらない。フラグごとに
      * owner ・ expires が必要で、期限切れはこのガードが赤くなる。コードが参照するキーは定義ファイルに、定義ファイルの
      * フラグはコードにある。catalog は ConfigMap を<b>ディレクトリとして</b>マウントする(subPath は更新されない)。
-     *
      * <p>[JA] 機能フラグ(docs/74) — 定義ファイル・コード・マニフェストが噛み合い、使い終わったフラグが溜まらない。フラグごとに
      * owner ・ expires が必要で、期限切れはこのガードが赤くなる。コードが参照するキーは定義ファイルに、定義ファイルの
      * フラグはコードにある。catalog は ConfigMap を<b>ディレクトリとして</b>マウントする(subPath は更新されない)。
-     *
      * <p>[JA] 機能フラグ(docs/74) — 定義ファイル・コード・マニフェストが噛み合い、使い終わったフラグが溜まらない。フラグごとに
      * owner ・ expires が必要で、期限切れはこのガードが赤くなる。コードが参照するキーは定義ファイルに、定義ファイルの
      * フラグはコードにある。catalog は ConfigMap を<b>ディレクトリとして</b>マウントする(subPath は更新されない)。
-     *
      * <p>[JA] 機能フラグ(docs/74) — 定義ファイル・コード・マニフェストが噛み合い、使い終わったフラグが溜まらない。フラグごとに
      * owner ・ expires が必要で、期限切れはこのガードが赤くなる。コードが参照するキーは定義ファイルに、定義ファイルの
      * フラグはコードにある。catalog は ConfigMap を<b>ディレクトリとして</b>マウントする(subPath は更新されない)。
-     *
      * <p>[JA] 機能フラグ(docs/74) — 定義ファイル・コード・マニフェストが噛み合い、使い終わったフラグが溜まらない。フラグごとに
      * owner ・ expires が必要で、期限切れはこのガードが赤くなる。コードが参照するキーは定義ファイルに、定義ファイルの
      * フラグはコードにある。catalog は ConfigMap を<b>ディレクトリとして</b>マウントする(subPath は更新されない)。
-     *
      * <p>[JA] 機能フラグ(docs/74) — 定義ファイル・コード・マニフェストが噛み合い、使い終わったフラグが溜まらない。フラグごとに
      * owner ・ expires が必要で、期限切れはこのガードが赤くなる。コードが参照するキーは定義ファイルに、定義ファイルの
      * フラグはコードにある。catalog は ConfigMap を<b>ディレクトリとして</b>マウントする(subPath は更新されない)。
-     *
      * <p>[JA] 機能フラグ(docs/74) — 定義ファイル・コード・マニフェストが噛み合い、使い終わったフラグが溜まらない。フラグごとに
      * owner ・ expires が必要で、期限切れはこのガードが赤くなる。コードが参照するキーは定義ファイルに、定義ファイルの
      * フラグはコードにある。catalog は ConfigMap を<b>ディレクトリとして</b>マウントする(subPath は更新されない)。
@@ -2959,7 +2848,6 @@ class ConfigurationGuardrailTest {
      * 그 자체로 가드를 깨뜨린다(이 가드를 쓰면서 실제로 겪었다).
      *
      * <p>문자열 리터럴 안의 {@code //} 를 주석으로 착각하지 않도록 리터럴을 먼저 건너뛴다.
-     *
      * <p>[JA] コメントを消す — コメント内のコード例まで違反として拾うと、事故を記録したコメントがそれ自体でガードを壊す(このガードを書きながら実際に経験した)。
      * 文字列リテラル内の {@code //} をコメントと誤認しないよう、リテラルを先に読み飛ばす。
      */
@@ -3004,7 +2892,6 @@ class ConfigurationGuardrailTest {
      * {@code /chat-service/chat/**} 는 {@code /chat-service/chat} 에도 걸린다.
      * PathPatternParser 로 실측해 확인했다. 이걸 모르고 {@code **} → {@code .*} 로만 옮기면
      * 멀쩡한 경로를 오탐으로 잡는다(STOMP 브로커 URL 이 정확히 그 모양이다).
-     *
      * <p>[JA] Spring の {@code PathPattern} 述語を正規表現に移す。
      * ⚠️ 末尾が {@code /**} のパターンは<b>親パス自体にもマッチする</b> — {@code /chat-service/chat/**} は {@code /chat-service/chat} にもかかる。
      * PathPatternParser で実測して確認した。これを知らずに {@code **} → {@code .*} とだけ移すと、正常なパスを誤検知する(STOMP ブローカー URL がまさにその形だ)。
@@ -3047,7 +2934,6 @@ class ConfigurationGuardrailTest {
      * <p>컴파일도, 단위 테스트도, 컨테이너 기동 테스트도 이걸 못 잡는다 — 값이 실제로 저장돼야
      * 드러난다. 그래서 소스를 대조한다: 엔티티의 문자열 enum 컬럼마다, 마이그레이션이 마지막으로
      * 정의한 CHECK 목록이 자바 enum 의 모든 상수를 담고 있어야 한다.
-     *
      * <p>[JA] 🐛 <b>Stripe 決済が永遠に NOT_PROCESSED だった。</b>
      * ベースラインは hbm2ddl の産物なので、{@code @Enumerated(STRING)} カラムごとにその時点の enum 値で
      * {@code check (payment_type in ('PAYPAL','CREDIT_CARD','CASH'))} が埋め込まれている。その後 enum に STRIPE・PORTONE を足したが制約はそのままだった。
@@ -3060,7 +2946,6 @@ class ConfigurationGuardrailTest {
     /**
      * 일부러 enum 보다 좁게 건 CHECK. 여기 적힌 값은 그 컬럼에 <b>저장될 수 없는 것이 설계</b>다 —
      * 코드가 그 값을 쓰지 않는다는 뜻이지, 제약이 낡았다는 뜻이 아니다. 새로 더할 때는 이유를 적을 것.
-     *
      * <p>[JA] わざと enum より狭くかけた CHECK。ここに書かれた値はそのカラムに<b>保存できないのが設計</b>だ —
      * コードがその値を書かないという意味であって、制約が古いという意味ではない。新しく足すときは理由を書くこと。
      */
@@ -3251,7 +3136,6 @@ class ConfigurationGuardrailTest {
     /**
      * 마이그레이션이 정의한 {@code check (<col> in (...))} — 버전 순으로 읽어 <b>마지막 정의</b>가
      * 남는다. 키는 {@code table.column}(스키마 없이, 소문자).
-     *
      * <p>[JA] マイグレーションが定義した {@code check (<col> in (...))} — バージョン順に読み、<b>最後の定義</b>が残る。
      * キーは {@code table.column}(スキーマなし、小文字)。
      */
@@ -3331,7 +3215,6 @@ class ConfigurationGuardrailTest {
      *
      * <p>태그를 고정하지 않는 오버레이({@code external}·{@code oci})는 대상이 아니다. 그쪽은
      * 부모의 태그를 그대로 물려받으므로 직접 apply 해도 되돌릴 태그가 없다.
-     *
      * <p>[JA] 🐛 <b>フロントエンドが数週間前のバージョンに戻った。</b>
      * 設定 1 行を反映しようと {@code kubectl apply -k k8s-overlays/local} を打った。ところがそのオーバーレイの {@code images:} には
      * 手書きの {@code newTag} が埋め込まれていて、apply は<b>全サービスをその古いタグに戻した。</b>デプロイが失敗したのでもロールバックが走ったのでもない —
@@ -3376,7 +3259,6 @@ class ConfigurationGuardrailTest {
     /**
      * 설정만 반영하는 길이 실제로 존재해야 한다. 없으면 사람은 결국 {@code apply -k} 로 돌아간다 —
      * B-56 의 경고문은 "그럼 어떻게 하라는 것이냐"에 답할 수 있을 때만 지켜진다.
-     *
      * <p>[JA] 設定だけを反映する手段が実際に存在しなければならない。なければ人は結局 {@code apply -k} に戻る —
      * B-56 の警告文は「ではどうしろというのか」に答えられるときだけ守られる。
      */
@@ -3425,7 +3307,6 @@ class ConfigurationGuardrailTest {
      * <p>공통 설정이 패턴을 정하므로 서비스 yml 의 {@code logging.pattern.*} 도 막는다. 두면 쓰이지
      * 않는데 고친 사람은 바뀌었다고 믿는다. 레벨({@code logging.level})과 파일 이름
      * ({@code logging.file.name})은 그대로 서비스가 정한다.
-     *
      * <p>[JA] 🔒 サービスが自前の logback 設定を置くと<b>そちらが勝つ</b> — 共通設定のマスキングが丸ごと抜け、メール・電話・トークンが再び平文で出力される。
      * eureka-server が実際にその状態だった(自前の logback-spring.xml が Netflix ロガーを DEBUG に固定し、運用用と称したファイルは名前が
      * {@code logback-psring-prd.xml} とタイポで誰も読んでいなかった)。
@@ -3476,7 +3357,6 @@ class ConfigurationGuardrailTest {
     /**
      * 공통 설정의 모든 텍스트 패턴은 메시지와 예외를 {@code %mask} 로 감싸야 한다. 새 appender 를
      * 더하면서 {@code %msg} 를 그대로 쓰면 그 출력으로만 평문이 샌다.
-     *
      * <p>[JA] 共通設定のすべてのテキストパターンは、メッセージと例外を {@code %mask} で包まなければならない。
      * 新しい appender を足すときに {@code %msg} をそのまま使うと、その出力からだけ平文が漏れる。
      */
@@ -3527,7 +3407,6 @@ class ConfigurationGuardrailTest {
      * 로그 수집기(Alloy)는 저장소 전체가 아니라 모듈마다 {@code logs} 디렉터리만 읽기 전용으로 붙인다
      * (루트를 통째로 붙이면 gitignore 된 비밀 파일까지 컨테이너에 보인다). 그래서 서비스를 하나 더하면
      * compose 에도 한 줄을 더해야 한다 — 잊으면 그 서비스의 로그만 Grafana 에 <b>조용히</b> 없다.
-     *
      * <p>[JA] ログコレクター(Alloy)はリポジトリ全体ではなく、モジュールごとの {@code logs} ディレクトリだけを読み取り専用でマウントする
      * (ルートを丸ごとマウントすると gitignore された秘密ファイルまでコンテナから見える)。そのためサービスを一つ足したら
      * compose にも 1 行足さなければならない — 忘れるとそのサービスのログだけが Grafana に<b>黙って</b>ない。
@@ -3566,7 +3445,6 @@ class ConfigurationGuardrailTest {
      * <b>파드 자신</b>이라, 설정을 안 넣으면 추적은 조용히 버려진다 — 오류도 없다(Zipkin 시절 :9411 에서 실제로 겪었다).
      * 그래서 공통 설정을 쓰는 서비스의 Deployment 는 노드 IP 를 downward API 로 받아({@code status.hostIP}) 그 노드의
      * Collector 로 보내야 한다. {@code $(HOST_IP)} 는 <b>앞에 정의된</b> 변수만 풀리므로 순서도 본다.
-     *
      * <p>[JA] k3s ポッドのトレースはノードの OTel Collector に届かなければならない(docs/51 §4d, docs/63)。
      * {@code management.otlp.tracing.endpoint} のデフォルト {@code localhost:4318} はポッド内では<b>ポッド自身</b>なので、
      * 設定を入れないとトレースは黙って捨てられる — エラーもない(Zipkin 時代の :9411 で実際に経験した)。
@@ -3615,7 +3493,6 @@ class ConfigurationGuardrailTest {
      * 추적만 조용히 사라지고, 전파 형식이 섞이면 서비스 사이에서 추적이 끊긴다. 또 공유 설정의 자리표시자 이름과
      * 매니페스트의 환경 변수 이름이 어긋나면 파드는 기본값(localhost)으로 보낸다. 관측 스택 쪽은 Collector 의 OTLP
      * 포트가 파드에서 닿아야 하고(루프백이면 안 된다), Jaeger UI 는 루프백에만 있어야 한다(공개 금지).
-     *
      * <p>[JA] トレースは OTLP → Collector の一本道だけだ(docs/63)。
      * Brave · Zipkin から OpenTelemetry に移した。半分戻ると(一つのサービスだけ Brave 依存 · zipkin 設定)そのサービスのトレースだけが黙って消え、
      * 伝播形式が混ざるとサービス間でトレースが途切れる。また共有設定のプレースホルダー名とマニフェストの環境変数名がずれると、ポッドはデフォルト(localhost)に送る。
@@ -3699,7 +3576,6 @@ class ConfigurationGuardrailTest {
      *   <li>서비스의 머리 샘플링은 1.0 이어야 한다. 낮추면 Collector 가 보기도 전에 버려져 오류 추적이 사라진다.</li>
      *   <li>Jaeger 저장은 볼륨에 남는 badger 다 — 메모리로 되돌리면 재시작마다 추적이 사라진다.</li>
      * </ul>
-     *
      * <p>[JA] テールサンプリングと RED メトリクスの順序、そしてトレースの保管(docs/63 §5)。
      * <ul>
      *   <li>span_metrics はサンプリング<b>前</b>のスパン全部で数える。サンプリングの後ろに移すと正常リクエストは 10% だけ、エラーは全部残り、
@@ -3779,26 +3655,8 @@ class ConfigurationGuardrailTest {
      *
      * <p>[JA] B-105: サービスメソッドごとの実行時間ログのアスペクトは既定オフ — {@code @ConditionalOnProperty(name = "EXECUTION_TIME_LOG_ENABLED",
      * havingValue = "true")}(値がなければ Bean がない)、マニフェストはその変数をオンにしておかない。
-     *
      * <p>[JA] 2026-10-23 実習 CPU プロファイル(docs/83 §5): 七つのサービスに同じようにあったこのアスペクトが、サービスパッケージの全メソッド
      * 呼び出しごとに INFO を一行書き、catalog CPU の 7.9% だった。実行時間は追跡(B-72)· HTTP 指標に残る。
-     *
-     * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
-     *
-     * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
-     *
-     * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
-     *
-     * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
-     *
-     * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
-     *
-     * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
-     *
-     * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
-     *
-     * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
-     *
      * <p>[JA] サービスメソッドごとの実行時間ログのアスペクトは既定オフ — 全メソッド呼び出しで INFO を書き catalog CPU の 7.9% だった。
      */
     @Test
@@ -3841,28 +3699,11 @@ class ConfigurationGuardrailTest {
      * <p>2026-10-23 실습 CPU 프로파일(capacity-steps 300 단계, ops/58 · docs/83 §5): catalog CPU 의 3.9% 가 누수 감지였다 — 켜 두면
      * Hikari 는 커넥션을 빌릴 때마다 {@code ProxyLeakTask} 를 만들며 스택 추적을 담은 예외를 하나씩 만든다. 2026-10-19 에 아홉 서비스
      * 모두 20초로 켰다. 끝나지 않는 읽기(죽은 연결)는 이제 소켓 상한이 끊는다(catalog {@code socketTimeout}).
-     *
      * <p>[JA] B-104: Hikari の接続リーク検出は既定オフ — 全サービス yml の {@code leak-detection-threshold} は {@code ${DB_LEAK_DETECTION_MS:0}}、
      * マニフェスト(k8s · オーバーレイ)はその変数をオンにしておかない。疑わしいときだけその Pod で一時的に有効にする。
-     *
      * <p>[JA] 2026-10-23 実習 CPU プロファイル(capacity-steps 300 段階、ops/58 · docs/83 §5): catalog CPU の 3.9% がリーク検出だった — 有効だと
      * Hikari は接続を借りるたびに {@code ProxyLeakTask} を作り、スタックトレースを含む例外を一つずつ作る。2026-10-19 に九つのサービス
      * すべてで 20 秒に設定していた。終わらない読み取り(死んだ接続)は今はソケット上限が切る(catalog {@code socketTimeout})。
-     *
-     * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
-     *
-     * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
-     *
-     * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
-     *
-     * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
-     *
-     * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
-     *
-     * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
-     *
-     * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
-     *
      * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
      *
      * <p>[JA] Hikari のリーク検出は既定オフ — 有効だと接続を借りるたびにスタックトレース付きの例外を作る(catalog CPU の 3.9%)。
@@ -4067,7 +3908,6 @@ class ConfigurationGuardrailTest {
      *   <li>order 가 부르는 대상(STOCK_GRPC_TARGET)이 그 Service 와 포트를 가리킨다.</li>
      *   <li>전송 스위치(STOCK_RPC_TRANSPORT)가 http · grpc 중 하나다 — 그 밖의 값이면 order 가 뜨지 않는다.</li>
      * </ol>
-     *
      * <p>[JA] B-73: gRPC は 4 つの端が合って初めてつながる(docs/66) — 一つでもずれると<b>テストは全部緑のまま</b>運用でだけ切れる
      * (単体テストは in-process · 任意ポートで動く)。
      * <ol>
@@ -4147,7 +3987,6 @@ class ConfigurationGuardrailTest {
      * 아웃박스를 건너는 추적 (docs/51 §4e). 세 아웃박스 모두 <b>네 끝</b>이 있어야 이어진다 —
      * 컬럼(마이그레이션), 엔티티 필드, 쓰는 쪽의 {@code capture()}, 릴레이의 {@code resume(...)}.
      * 하나라도 빠지면 오류 없이 추적만 조용히 끊긴다.
-     *
      * <p>[JA] アウトボックスをまたぐトレース(docs/51 §4e)。3 つのアウトボックスすべてに<b>4 つの端</b>があって初めてつながる —
      * カラム(マイグレーション)、エンティティのフィールド、書く側の {@code capture()}、リレーの {@code resume(...)}。
      * 一つでも欠けると、エラーなしにトレースだけが黙って途切れる。
@@ -4229,7 +4068,6 @@ class ConfigurationGuardrailTest {
      * ({@code recordHeaders(} 로 헤더를 꺼내 {@code openFrom(}/{@code continueFrom(} 으로 감싼다). 레코드 단위
      * 리스너는 팩토리의 {@code setObservationEnabled(true)} 가 이어받으므로 아래 목록에만 둔다. 새 리스너가
      * 이것을 빠뜨리면 그 리스너 안의 로그·아웃박스 행이 따로 떨어진 추적이 된다.
-     *
      * <p>[JA] B-60b: すべての Kafka リスナーが送信側のトレースを引き継ぐ(docs/51 §4h)。
      * バッチリスナーには Spring のコンシューマートレースがかからない — リスナーがレコードごとにヘッダーから引き継がなければならない
      * ({@code recordHeaders(} でヘッダーを取り出し {@code openFrom(}/{@code continueFrom(} で包む)。レコード単位のリスナーはファクトリーの
@@ -4290,7 +4128,6 @@ class ConfigurationGuardrailTest {
      * <b>조용히</b> 안 온다 — 평소엔 아무 증상이 없다가 정말 필요한 날 모른다. 코드의 log.error/warn 문구 중
      * "수동" 과 "필요" 가 함께 있는 것은 전부 규칙 파일의 {@code MANUAL_ACTION_REGEX} 에 걸려야 하고, 그
      * 정규식은 규칙의 expr 에 그대로 있어야 하며, compose 가 규칙 디렉터리를 테넌트 경로에 붙여야 한다.
-     *
      * <p>[JA] B-61:「人が手を入れるべき作業」のログ文言が Loki アラートの正規表現に引っかかる(docs/51 §4i)。
      */
     @Test
@@ -4367,7 +4204,6 @@ class ConfigurationGuardrailTest {
      * ({@code RedisRateLimiter})는 설정을 <b>라우트 id 로</b> 저장하므로, 같은 id 의 다른 라우트(전역 기본값 20/s)가
      * 로그인 경로의 강한 제한(1/s, 버스트 10)을 덮을 수 있었다. 무차별 대입 방어가 설정 한 줄로 사라지는 모양이고,
      * 평소에는 아무 증상이 없다.
-     *
      * <p>[JA] B-62: ゲートウェイのルート id は一意だ(docs/57 §4)。
      * 🐛 {@code user-service} が 2 回宣言されていた — 認証前のパス(ログイン・登録)と認証パス。レートリミッター({@code RedisRateLimiter})は
      * 設定を<b>ルート id で</b>保存するので、同じ id の別ルート(グローバルデフォルト 20/s)がログインパスの強い制限(1/s, バースト 10)を上書きし得た。
@@ -4406,7 +4242,6 @@ class ConfigurationGuardrailTest {
      * <p>🐛 켜져 있었다. Eureka 의 서비스마다 {@code /ORDER-SERVICE/**} 같은 라우트가 생기는데 JWT 필터가 없고, 전역 필터가 신원
      * 헤더를 지우므로 하위 서비스에는 "헤더 없음 = 내부 호출" 로 닿는다 — {@code InternalCallGuard.allowed} 가 통과시키는 모양이다.
      * 밖에서 닿지 않은 것은 터널이 소문자 접두사만 넘기기 때문이었다(설정 한 줄에 기댄 방어).
-     *
      * <p>[JA] B-64: ゲートウェイの自動ルート(discovery locator)は無効だ(docs/57 §9)。
      * 🐛 有効になっていた。Eureka のサービスごとに {@code /ORDER-SERVICE/**} のようなルートができるが JWT フィルターがなく、
      * グローバルフィルターが身元ヘッダーを消すので、下位サービスには「ヘッダーなし = 内部呼び出し」として届く — {@code InternalCallGuard.allowed} が通す形だ。
@@ -4436,7 +4271,6 @@ class ConfigurationGuardrailTest {
      * <p>🐛 {@code UserLifecycleProducer} 가 운영용·테스트용 생성자 둘을 갖고 어느 쪽에도 표시가 없었다. 스프링은 기본 생성자를
      * 찾다 "No default constructor found" 로 user-service 기동에 실패했다 — 단위 테스트는 생성자를 직접 불러 모두 초록이었고,
      * 컨텍스트 기동 테스트는 Docker 가 있어야 돌아 CI 에서 건너뛰었다. 배포하는 순간에야 드러났다(docs/57 §17).
-     *
      * <p>[JA] B-65: Spring Bean にコンストラクターが 2 つ以上あれば、一つに {@code @Autowired} があるか、引数なしのコンストラクターがなければならない。
      * 🐛 {@code UserLifecycleProducer} が運用用・テスト用の 2 つのコンストラクターを持ち、どちらにも印がなかった。Spring はデフォルトコンストラクターを探して
      * "No default constructor found" で user-service の起動に失敗した — 単体テストはコンストラクターを直接呼んで全部緑で、
@@ -4489,7 +4323,6 @@ class ConfigurationGuardrailTest {
      * <p>규칙은 사람이 적는 값이다. Feign 호출을 더하거나 다른 서비스로 옮기고 규칙을 잊으면, 규칙이 enforce 인 순간 그 호출이 403 으로
      * 끊긴다 — 테스트는 모두 초록인 채로(단위 테스트는 필터를 거치지 않는다). 규칙 대상 경로(내부 전용)를 부르는 Feign 메서드마다
      * 호출하는 모듈이 가장 긴 앞부분 규칙의 목록에 있는지 본다(docs/57 §16).
-     *
      * <p>[JA] B-67: サービスが Feign で呼ぶ内部パスは、ConfigMap のパスルール(INTERNAL_AUTH_PATH_RULES)がそのサービスを許可している。
      * ルールは人が書く値だ。Feign 呼び出しを足したり別サービスに移したりしてルールを忘れると、ルールが enforce になった瞬間その呼び出しが 403 で切れる —
      * テストは全部緑のまま(単体テストはフィルターを通らない)。ルール対象パス(内部専用)を呼ぶ Feign メソッドごとに、
@@ -4560,7 +4393,6 @@ class ConfigurationGuardrailTest {
      *
      * <p>하나라도 빠지면: Certificate 가 없으면 그 서비스만 손으로 만든 1년짜리 인증서로 남아 어느 날 만료되고, Reloader 주석이 없으면
      * 갱신된 인증서를 파드가 읽지 않아 옛 인증서가 만료되는 날 그 서비스의 호출만 끊긴다(docs/57 §18).
-     *
      * <p>[JA] B-68: バックエンドがマウントする身元 Secret(tls-id-*)ごとに、cert-manager の Certificate(k8s/96)が同じ名前で発行し、その Deployment に Reloader のアノテーションがある。
      * 一つでも欠けると: Certificate がなければそのサービスだけ手作りの 1 年証明書のまま残っていつか期限切れになり、Reloader のアノテーションがなければ
      * 更新された証明書をポッドが読まず、古い証明書が切れる日にそのサービスの呼び出しだけが途切れる(docs/57 §18)。
@@ -4597,7 +4429,6 @@ class ConfigurationGuardrailTest {
      * <p>🐛 order-service 가 {@code .productId(Long.parseLong(p.getId()))} 로 주문 품목을 만들었다. 줄 id 는 TSID 라 어느 상품도
      * 가리키지 않았고, 재고 예약이 모든 주문을 "품절" 로 막았다(그 전에는 결제 뒤 차감이 전량 부족 → 자동 환불). 상품 id 는
      * {@code getProductId()} 다(docs/59 §10).
-     *
      * <p>[JA] B-66: カート行({@code CartProductDto})の {@code id} は<b>カート行の</b> id だ — 商品 id の代わりに使わない。
      * 🐛 order-service が {@code .productId(Long.parseLong(p.getId()))} で注文品目を作っていた。行 id は TSID でどの商品も指さず、
      * 在庫予約がすべての注文を「品切れ」で止めた(その前は決済後の差し引きが全量不足 → 自動返金)。商品 id は {@code getProductId()} だ(docs/59 §10)。
@@ -4634,7 +4465,6 @@ class ConfigurationGuardrailTest {
      * <p>🐛 user-service 의 {@code Review} 가 {@code @SuperBuilder} 만 있고 인자 없는 생성자가 없었다. JPA 는 DB 에서 읽은 행으로
      * 엔티티를 만들 때 그 생성자를 쓴다 — 쓰기(빌더로 만들어 저장)는 되고 <b>읽기</b>가 실패한다. 단위 테스트는 엔티티를 빌더로
      * 만들어 목에 넣으므로 모두 초록이었고, 운영에서 상품에 첫 리뷰가 저장되는 순간 그 상품의 리뷰 목록이 400 이 됐다.
-     *
      * <p>[JA] B-69: すべての JPA エンティティに引数なしのコンストラクターがある({@code @NoArgsConstructor} または手書きの {@code Foo()})。
      * 🐛 user-service の {@code Review} が {@code @SuperBuilder} だけで引数なしのコンストラクターがなかった。JPA は DB から読んだ行でエンティティを作るときそのコンストラクターを使う —
      * 書き込み(ビルダーで作って保存)はできて<b>読み込み</b>が失敗する。単体テストはエンティティをビルダーで作ってモックに入れるので全部緑で、
@@ -4681,7 +4511,6 @@ class ConfigurationGuardrailTest {
      * <p>🐛 아웃박스 파티션은 V1 마이그레이션이 2027-01 까지만 만들었고 그 뒤를 만드는 장치가 없었다 — 2027-02 부터 모든 행이
      * DEFAULT 로 가고, 에러는 나지 않는다. 잡(common {@code OutboxPartitionAutoConfiguration})을 만들었어도, 새 파티션 테이블을
      * 더하면서 설정을 빠뜨리면 같은 일이 그 테이블에서 다시 일어난다.
-     *
      * <p>[JA] B-70: 月次パーティションテーブルを作るサービスは、そのテーブルをパーティションジョブ({@code outbox.partitions.tables})に登録する。
      * 🐛 アウトボックスのパーティションは V1 マイグレーションが 2027-01 までしか作らず、その先を作る仕組みがなかった — 2027-02 からすべての行が DEFAULT に行き、エラーは出ない。
      * ジョブ(common {@code OutboxPartitionAutoConfiguration})を作っても、新しいパーティションテーブルを足すときに設定を漏らすと同じことがそのテーブルで再び起きる。
@@ -4740,7 +4569,6 @@ class ConfigurationGuardrailTest {
      * <p>🐛 catalog 에 {@code V10__home_section.sql} 이 이미 있는데 재고 부족 아웃박스를 {@code V10__stock_shortage_outbox.sql}
      * 로 더했다(49a10fa). Flyway 는 같은 버전이 둘이면 <b>기동을 거부한다</b>("Found more than one migration with version 10") —
      * 단위 테스트는 Flyway 를 돌리지 않아 모두 초록이었고, 배포하는 순간 catalog 가 뜨지 않는다. V13 으로 옮겼다(docs/59 §0).
-     *
      * <p>[JA] B-63: 一つのサービスの Flyway バージョン番号は重複しない。
      * 🐛 catalog に {@code V10__home_section.sql} がすでにあるのに、在庫不足アウトボックスを {@code V10__stock_shortage_outbox.sql} で足した(49a10fa)。
      * Flyway は同じバージョンが 2 つあると<b>起動を拒否する</b>("Found more than one migration with version 10") —
@@ -4831,27 +4659,9 @@ class ConfigurationGuardrailTest {
      *
      * <p>[JA] B-98: JRE ベースイメージは正確な版 + ダイジェスト一つ — {@code ops/Dockerfile.runtime} にだけ書き、ビルドスクリプト(ops/19 · ops/13)は
      * その行を読み、E2E の既定値も同じ。
-     *
      * <p>[JA] 🐛 2026-10-21 実習 8 時間(docs/83 §2.8): 浮動タグ(`17-jre-jammy`)なのでビルドごとにその日の最新パッチが入り(本番 b7c5053 も
      * 17.0.20.1 — 2026-10-21 にやっと分かった)、JVM クラッシュ · C2 コンパイル停止が起きたイメージにどの JVM が入っていたかリポジトリからは
      * 分からなかった。
-     *
-     * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
-     *
-     * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
-     *
-     * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
-     *
-     * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
-     *
-     * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
-     *
-     * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
-     *
-     * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
-     *
-     * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
-     *
      * <p>[JA] JRE ベースイメージは正確な版 + ダイジェスト一つ — Dockerfile.runtime にだけ書き、ビルドスクリプトはその行を読む。
      */
     @Test
@@ -4928,27 +4738,11 @@ class ConfigurationGuardrailTest {
      * 'NGINX2Root'(CVE-2026-123007 HTTP/2 원격 코드 실행 외 넷) 수정판 아래로 내려가지 않는다 — 1.30 갈래는 1.30.7, 1.31 갈래는 1.31.9 부터,
      * 1.30 아래 갈래는 지원이 끝나 수정판이 없다(예전 1.27). 그리고 프론트 nginx 는 HTTP/1.1 만 듣는다 — 손님의 HTTP/2 · 3 은 Cloudflare 가
      * 받고 안쪽(cloudflared → traefik → frontend)은 HTTP/1.1 이라, 켤 까닭 없이 그 코드 경로를 열지 않는다(resolver · mail 도 쓰지 않는다).
-     *
      * <p>[JA] B-114: フロントの nginx イメージは正確な版 + ダイジェスト、三か所(二つの Dockerfile · ops/18 試験)が同じ行で、2026-11-18 公開の
      * 'NGINX2Root'(CVE-2026-123007 HTTP/2 リモートコード実行ほか四つ)の修正版未満に戻らない — 1.30 系は 1.30.7、1.31 系は 1.31.9 から、
      * 1.30 未満の系はサポートが終わって修正版がない(以前は 1.27)。そしてフロントの nginx は HTTP/1.1 だけを聞く — 客の HTTP/2 · 3 は
      * Cloudflare が受け、内側(cloudflared → traefik → frontend)は HTTP/1.1 なので、有効にする理由なくそのコードパスを開かない
      * (resolver · mail も使わない)。
-     *
-     * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
-     *
-     * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
-     *
-     * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
-     *
-     * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
-     *
-     * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
-     *
-     * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
-     *
-     * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
-     *
      * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
      *
      * <p>[JA] フロントの nginx イメージは正確な版 + ダイジェスト、三か所同じ行、NGINX2Root の修正版未満に戻さない。HTTP/1.1 だけを聞く。
@@ -4988,36 +4782,26 @@ class ConfigurationGuardrailTest {
      * 파드는 Ready 였다 — 컨테이너 프로브는 {@code liveness} · {@code readiness} 그룹만 보기 때문이다. 문제는 가용성이 아니라
      * **신호가 죽는 것**이다: DB 가 정말 끊겨도 같은 503 이라 그 엔드포인트로 사고를 구분할 수 없다. ES 를 띄운 환경에서는
      * 환경 변수로 켠다.
-     *
      * <p>[JA] B-116: Elasticsearch スターターを使うモジュールは {@code management.health.elasticsearch.enabled} を**明示**し、既定値はオフである。
-     *
      * <p>[JA] Boot はスターターがクラスパスにあると ES の health インジケーターを自動で作る。本番(OCI)には ES がないため(docs/74 — 機能フラグ
      * 第 1 段階、比率は ES を立ち上げてから)そのインジケーターが常に失敗し、{@code /actuator/health} が**恒久的に DOWN(503)**だった
      * (2026-11-19 確認)。Pod は Ready だった — コンテナのプローブは {@code liveness} · {@code readiness} グループしか見ないからだ。問題は
      * 可用性ではなく**信号が死ぬこと**である: DB が本当に切れても同じ 503 なので、そのエンドポイントで障害を区別できない。ES を立ち上げた
      * 環境では環境変数で有効にする。
-     *
      * <p>[JA] ES スターターを使うモジュールは health インジケーターを明示的に（既定はオフ）— ES のない環境で /actuator/health が
      * 恒久的に DOWN になり、信号として使えなくなるため。
-     *
      * <p>[JA] ES スターターを使うモジュールは health インジケーターを明示的に（既定はオフ）— ES のない環境で /actuator/health が
      * 恒久的に DOWN になり、信号として使えなくなるため。
-     *
      * <p>[JA] ES スターターを使うモジュールは health インジケーターを明示的に（既定はオフ）— ES のない環境で /actuator/health が
      * 恒久的に DOWN になり、信号として使えなくなるため。
-     *
      * <p>[JA] ES スターターを使うモジュールは health インジケーターを明示的に（既定はオフ）— ES のない環境で /actuator/health が
      * 恒久的に DOWN になり、信号として使えなくなるため。
-     *
      * <p>[JA] ES スターターを使うモジュールは health インジケーターを明示的に（既定はオフ）— ES のない環境で /actuator/health が
      * 恒久的に DOWN になり、信号として使えなくなるため。
-     *
      * <p>[JA] ES スターターを使うモジュールは health インジケーターを明示的に（既定はオフ）— ES のない環境で /actuator/health が
      * 恒久的に DOWN になり、信号として使えなくなるため。
-     *
      * <p>[JA] ES スターターを使うモジュールは health インジケーターを明示的に（既定はオフ）— ES のない環境で /actuator/health が
      * 恒久的に DOWN になり、信号として使えなくなるため。
-     *
      * <p>[JA] ES スターターを使うモジュールは health インジケーターを明示的に（既定はオフ）— ES のない環境で /actuator/health が
      * 恒久的に DOWN になり、信号として使えなくなるため。
      *
@@ -5126,30 +4910,12 @@ class ConfigurationGuardrailTest {
      *
      * <p>[JA] B-112: actuator の Web 公開は読み取りの四つ(health · info · metrics · prometheus)だけ — 全モジュールの設定ファイルと
      * マニフェスト · compose の環境変数。
-     *
      * <p>[JA] サービスの前にはゲートウェイの 404(InternalEndpointBlockFilter, docs/57 §7)とトンネルの経路(B-82)があるが、クラスター内では
      * Pod に直接届く(同じ名前空間 · kube-system — k8s/95)。ゲートウェイ · 大半のサービスには actuator を守る認証がない。
      * そのため {@code refresh}(POST で設定を読み直す)· {@code gateway}(POST でルート追加)· {@code env} · {@code configprops} ·
      * {@code heapdump} · {@code loggers} は入れない。2026-11-17: ゲートウェイ yml に {@code …, refresh, busrefresh} が残っていたが、
      * {@code spring.config.import} で読んだ application-common.yml が優先して実際には公開されていなかった(死んだ設定 — 消した)。その動作は
      * ゲートウェイの {@code ActuatorExposureTest} が実際の起動で守る。このガードは共通リストを含め、どこに入れても引っかかる。
-     *
-     * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
-     *
-     * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
-     *
-     * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
-     *
-     * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
-     *
-     * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
-     *
-     * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
-     *
-     * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
-     *
-     * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
-     *
      * <p>[JA] actuator の Web 公開は読み取りの四つだけ。クラスター内からは認証なしで届くので、refresh などの書き込み・秘密を出すものは入れない。
      */
     @Test
@@ -5222,29 +4988,11 @@ class ConfigurationGuardrailTest {
      * — 대기 복제본이 num.standby.replicas 와 짝)을 넣으면 replicas 가 기본값 1 이 된다.
      *
      * <p>[JA] B-111: prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。
-     *
      * <p>[JA] HPA が所有する Deployment に replicas が残っていると、{@code kubectl apply} のたびにマニフェストの値に落ちてから HPA がまた
      * 上げる(その間が障害だ)。🐛 chat-service は 2026-11-01 の Redis ファンアウト(B-107)で HPA 1 ~ 3 ができたのにこのリストに入っておらず、
      * 増えた状態でオーバーレイを apply すると 1 に落ちて接続中の STOMP セッションが切れうった(2026-11-14 文書点検で発見 — 本番は
      * ops/28 local でこのオーバーレイを apply しないため実際には起きなかった)。逆に HPA のないもの(eureka · saga-projection — 待機
      * レプリカが num.standby.replicas と対)を入れると replicas が既定値 1 になる。
-     *
-     * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
-     *
-     * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
-     *
-     * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
-     *
-     * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
-     *
-     * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
-     *
-     * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
-     *
-     * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
-     *
-     * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
-     *
      * <p>[JA] prod オーバーレイが replicas を消す Deployment = k8s/70 の HPA 対象。chat に HPA ができたのにリストになかった。
      */
     @Test
@@ -5274,36 +5022,26 @@ class ConfigurationGuardrailTest {
      * 옮기는 순간(docs/89 §2-1) 결제됐는데 결제 전인 주문 · 저장되지 않은 대화가 남을 수 있었다. 모두 다시 읽어도 안전하다(처리 원장 · 사가의
      * 상태 확인 · 앞으로만 가는 전이 · 같은 _id 저장). Kafka 의 기본값이 latest 이므로 그룹을 두는 팩토리는 값을 늘 적는다.
      * 허용: notification 의 접속 알림(presence) — 옛 접속을 다시 알리면 안 된다(N-M5).
-     *
      * <p>[JA] B-110: Kafka コンシューマーのオフセット既定値は earliest — {@code latest} は理由が書かれた許可リストだけ。
-     *
      * <p>[JA] オフセットがないとき(グループの初回起動 · 無活動 7 日で失効 · <b>新しい Kafka クラスターへ移行</b>){@code latest} はそれ以前に
      * 来たメッセージを飛ばす。🐛 2026-11-05 まで catalog(決済確定の在庫減算)· coupon 三つ · order 二つ(決済応答 · 配送状態)·
      * chat(メッセージ保存)が latest で、ブローカーを移す瞬間(docs/89 §2-1)に決済済みなのに決済前の注文 · 保存されない会話が残りえた。
      * どれも読み直しても安全だ(処理台帳 · サガの状態確認 · 前にだけ進む遷移 · 同じ _id の保存)。Kafka の既定値が latest なので、
      * グループを置くファクトリは値を常に書く。許可: notification の接続通知(presence)— 古い接続を再通知してはならない(N-M5)。
-     *
      * <p>[JA] Kafka コンシューマーのオフセット既定は earliest — latest は理由付きの許可リストだけ。オフセットがないとき latest はそれ以前の
      * メッセージを飛ばす。新しいクラスターへ移す瞬間に「決済済みなのに未決済」が残りうった。
-     *
      * <p>[JA] Kafka コンシューマーのオフセット既定は earliest — latest は理由付きの許可リストだけ。オフセットがないとき latest はそれ以前の
      * メッセージを飛ばす。新しいクラスターへ移す瞬間に「決済済みなのに未決済」が残りうった。
-     *
      * <p>[JA] Kafka コンシューマーのオフセット既定は earliest — latest は理由付きの許可リストだけ。オフセットがないとき latest はそれ以前の
      * メッセージを飛ばす。新しいクラスターへ移す瞬間に「決済済みなのに未決済」が残りうった。
-     *
      * <p>[JA] Kafka コンシューマーのオフセット既定は earliest — latest は理由付きの許可リストだけ。オフセットがないとき latest はそれ以前の
      * メッセージを飛ばす。新しいクラスターへ移す瞬間に「決済済みなのに未決済」が残りうった。
-     *
      * <p>[JA] Kafka コンシューマーのオフセット既定は earliest — latest は理由付きの許可リストだけ。オフセットがないとき latest はそれ以前の
      * メッセージを飛ばす。新しいクラスターへ移す瞬間に「決済済みなのに未決済」が残りうった。
-     *
      * <p>[JA] Kafka コンシューマーのオフセット既定は earliest — latest は理由付きの許可リストだけ。オフセットがないとき latest はそれ以前の
      * メッセージを飛ばす。新しいクラスターへ移す瞬間に「決済済みなのに未決済」が残りうった。
-     *
      * <p>[JA] Kafka コンシューマーのオフセット既定は earliest — latest は理由付きの許可リストだけ。オフセットがないとき latest はそれ以前の
      * メッセージを飛ばす。新しいクラスターへ移す瞬間に「決済済みなのに未決済」が残りうった。
-     *
      * <p>[JA] Kafka コンシューマーのオフセット既定は earliest — latest は理由付きの許可リストだけ。オフセットがないとき latest はそれ以前の
      * メッセージを飛ばす。新しいクラスターへ移す瞬間に「決済済みなのに未決済」が残りうった。
      *
@@ -5357,26 +5095,8 @@ class ConfigurationGuardrailTest {
      * 누구든 헤더 하나로 클래스패스의 아무 클래스나 만들게 할 수 있었다(Jackson 가젯의 입구, docs/57 §22).
      *
      * <p>[JA] B-115: Kafka JSON デシリアライズの信頼パッケージに {@code "*"} 禁止 — メッセージ DTO パッケージだけ({@code KafkaTrustedPackages})。
-     *
      * <p>[JA] 🐛 2026-11-19 まで 10 か所が {@code addTrustedPackages("*")} だった。コンシューマーがヘッダー({@code __TypeId__})に従うので、
      * トピックに書ける誰でもヘッダー一つでクラスパスの任意のクラスを作らせることができた(Jackson ガジェットの入口、docs/57 §22)。
-     *
-     * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
-     *
-     * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
-     *
-     * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
-     *
-     * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
-     *
-     * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
-     *
-     * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
-     *
-     * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
-     *
-     * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
-     *
      * <p>[JA] Kafka JSON デシリアライズの信頼パッケージに "*" 禁止 — メッセージ DTO パッケージだけ。
      */
     @Test

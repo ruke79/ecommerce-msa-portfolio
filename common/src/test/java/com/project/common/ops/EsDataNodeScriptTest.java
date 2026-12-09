@@ -54,6 +54,7 @@ class EsDataNodeScriptTest {
         Path bin = Files.createDirectories(tmp.resolve("bin"));
         Path real = realKubectl();
         // MODE 들: CLUSTER(lab · prod) · MMC(vm.max_map_count) · USED_MEM(데이터 노드에 잡힌 메모리 요청) · SECRETS(있음 1)
+        // [JA] MODE たち: CLUSTER(lab · prod) · MMC(vm.max_map_count) · USED_MEM(データノードに確保されたメモリ要求) · SECRETS(あり 1)
         String fake = """
                 #!/bin/bash
                 echo "kubectl $*" >> "$FAKE/calls.log"
@@ -137,13 +138,14 @@ class EsDataNodeScriptTest {
     void checkFailsOnRoomOrMaxMapCount() throws Exception {
         Run good = run(Map.of());
         assertThat(good.code()).isEqualTo(2);   // 인자 없음 → 사용법
+        // [JA] 引数なし → 使い方
         Run ok = run(Map.of(), "check");
         assertThat(ok.code()).as(ok.out()).isZero();
-        assertThat(ok.out()).contains("✅ 점검 통과", "10464Mi");
+        assertThat(ok.out()).contains("✅ 点検合格", "10464Mi");
 
         Run lowMem = run(Map.of("USED_MEM", "9500Mi"), "check");
         assertThat(lowMem.code()).as(lowMem.out()).isEqualTo(2);
-        assertThat(lowMem.out()).contains("메모리", "Pending");
+        assertThat(lowMem.out()).contains("メモリ", "Pending");
 
         Run lowMmc = run(Map.of("MMC", "65530"), "check");
         assertThat(lowMmc.code()).as(lowMmc.out()).isEqualTo(2);
@@ -175,13 +177,13 @@ class EsDataNodeScriptTest {
     void applyOnlyElasticsearch() throws Exception {
         Run noSecret = run(Map.of(), "apply");
         assertThat(noSecret.code()).isEqualTo(2);
-        assertThat(noSecret.out()).contains("먼저 secret");
+        assertThat(noSecret.out()).contains("先に secret");
 
         Map<String, String> window = new HashMap<>(Map.of("SECRETS", "1"));
         window.put("BACKUP_WINDOW_NOW", "0300");
         Run inWindow = run(window, "apply");
         assertThat(inWindow.code()).isEqualTo(2);
-        assertThat(inWindow.out()).contains("백업 창");
+        assertThat(inWindow.out()).contains("バックアップ窓");
 
         assumeTrue(realKubectl() != null, "kubectl(kustomize) 이 없다");
         Run r = run(Map.of("SECRETS", "1"), "apply");
@@ -192,7 +194,7 @@ class EsDataNodeScriptTest {
                 "es-credentials", "storage: 20Gi");
         assertThat(applied).containsPattern("name: xpack.security.enabled\\s+value: \"true\"");
         assertThat(file("role.json")).isEqualTo(Files.readString(repoRoot().resolve("k8s-overlays/es-data-node/search-app-role.json")));
-        assertThat(r.out()).contains("앱 계정 search_app", "SEARCH_ENGINE=es", "ops/03");
+        assertThat(r.out()).contains("アプリアカウント search_app", "SEARCH_ENGINE=es", "ops/03");
     }
 
     @Test
@@ -200,13 +202,13 @@ class EsDataNodeScriptTest {
     void oldPvcStopsBeforeApply() throws Exception {
         Run c = run(Map.of("PVC", "old"), "check");
         assertThat(c.code()).as(c.out()).isEqualTo(2);
-        assertThat(c.out()).contains("PVC es-data 가 이미 있다 — 크기 5Gi(원하는 것 20Gi) · 노드 instance-ampere", "remove")
-                .contains("노드 instance-ampere · 요청 200m · 768Mi(데이터 노드 몫이 아니라")
+        assertThat(c.out()).contains("PVC es-data がすでにある — サイズ 5Gi(望むもの 20Gi) · ノード instance-ampere", "remove")
+                .contains("ノード instance-ampere · 要求 200m · 768Mi(データノードの分ではない")
                 .contains("10464Mi").doesNotContain("11232Mi");
 
         Run a = run(Map.of("PVC", "old", "SECRETS", "1"), "apply");
         assertThat(a.code()).as(a.out()).isEqualTo(2);
-        assertThat(a.out()).contains("적용 전에 멈췄다");
+        assertThat(a.out()).contains("適用前に止めた");
         assertThat(file("calls.log")).doesNotContain("apply -l");
     }
 }

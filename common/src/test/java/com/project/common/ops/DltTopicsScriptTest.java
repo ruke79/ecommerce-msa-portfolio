@@ -102,6 +102,7 @@ class DltTopicsScriptTest {
     }
 
     /** 브로커 흉내 — kafka-topics 인자를 기록하고, --describe 는 STUB_PARTS("토픽=수 …")의 수를 낸다. 실제 모드로 돈다. */
+    // [JA] ブローカーの模倣 — kafka-topics の引数を記録し、--describe は STUB_PARTS(「トピック=数 …」)の数を返す。実モードで回る。
     private record Run(int exit, String out, String calls) {}
 
     private Run stubRun(String stubParts, String... env) throws Exception {
@@ -143,6 +144,7 @@ class DltTopicsScriptTest {
     @DisplayName("🔴 delivery-status 는 파티션 3 — 없으면 그 수로 만들고, 적으면 RAISE_PARTITIONS=1 일 때만 늘린다(DLT 먼저) — 파티션 1 이면 order 의 배송 이벤트를 한 스레드만 읽었다")
     void deliveryStatusPartitions() throws Exception {
         // 2026-12-08 실습 D: 자동 생성된 delivery-status 가 파티션 1 — order 파드가 셋이어도 한 스레드, 송장 → DISPATCHED p95 17.5초
+        // [JA] 2026-12-08 実習 D: 自動作成された delivery-status がパーティション 1 — order ポッドが三つでも 1 スレッド、送り状 → DISPATCHED p95 17.5秒
         Run missing = stubRun("");
         assertThat(missing.exit()).as(missing.out()).isZero();
         assertThat(missing.calls()).contains("--create --if-not-exists --topic delivery-status.DLT --partitions 3",
@@ -153,7 +155,7 @@ class DltTopicsScriptTest {
         Run shortNoRaise = stubRun("delivery-status=1 delivery-status.DLT=3");
         assertThat(shortNoRaise.exit()).as(shortNoRaise.out()).isZero();
         assertThat(shortNoRaise.calls()).doesNotContain("--alter --topic");
-        assertThat(shortNoRaise.out()).contains("delivery-status 파티션 1 < 3", "RAISE_PARTITIONS=1");
+        assertThat(shortNoRaise.out()).contains("delivery-status パーティション 1 < 3", "RAISE_PARTITIONS=1");
 
         Run raise = stubRun("delivery-status=1 delivery-status.DLT=1", "RAISE_PARTITIONS", "1");
         assertThat(raise.exit()).as(raise.out()).isZero();
@@ -166,6 +168,6 @@ class DltTopicsScriptTest {
 
         Run bad = stubRun("", "SCALE_TOPICS", "delivery-status");
         assertThat(bad.exit()).isNotZero();
-        assertThat(bad.out()).contains("<토픽>:<파티션 수>");
+        assertThat(bad.out()).contains("<トピック>:<パーティション数>");
     }
 }

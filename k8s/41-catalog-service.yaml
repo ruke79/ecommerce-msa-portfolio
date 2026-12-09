@@ -219,6 +219,8 @@ spec:
               value: "http://elasticsearch.elasticsearch.svc.cluster.local:9200"
             # 운영 ES(데이터 노드)는 보안을 켠다 — 앱 계정 search_app(products-* · ac-suggest* 만, ops/71 secret · apply, docs/112 §8).
             # Secret 이 없으면(실습 · 데모 — 보안 끈 ES) 이 둘이 없고 인증 없이 붙는다.
+            # [JA] 本番 ES(データノード)はセキュリティを有効にする — アプリアカウント search_app(products-* · ac-suggest* のみ, ops/71 secret · apply, docs/112 §8)。
+            #      Secret がなければ(実習 · デモ — セキュリティ無効の ES)この二つはなく認証なしで接続する。
             - name: SPRING_ELASTICSEARCH_USERNAME
               valueFrom: { secretKeyRef: { name: es-client, key: username, optional: true } }
             - name: SPRING_ELASTICSEARCH_PASSWORD

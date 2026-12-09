@@ -55,7 +55,6 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>모르는 상태는 발행자가 함께 보내는 {@code stage} 로 판정한다 — 배송 서비스가 상태를
  * 하나 더 만들어도 여기가 깨지지 않게.
- *
  * <p>[JA] 配送状態({@code delivery-status} トピック)を注文状態に反映する — サーガの最後の節。
  * {@code OrderStatus} の PROCESSING・DISPATCHED・DELIVERED は宣言だけあって誰も埋めて
  * いなかった値である(docs/25 §0)。注文は PAID で止まり、フロントの「発送済み」フィルタは永遠に
@@ -130,9 +129,6 @@ public class OrderDeliveryStatusService {
      * キーは {@link #ledgerKey 配送件 · 状態}だ。🐛 台帳がないとき「前にだけ進む」の外の配送取消が再び来ると、管理者が配送を作り直して
      * PROCESSING になった注文が PAID に戻った。配送を作り直すと配送番号が新しくできるので、新しい配送の状態は除かれない。
      * ledgerKey が null なら台帳を使わない(以前の動作 — 配送番号のないイベント)。
-     *
-     * [JA] 台帳キー付き — 同じキーを反映済みなら何もしない。配送を作り直すと配送番号が新しくなるので、新しい配送の状態は除かれない。
-     *
      * [JA] 台帳キー付き — 同じキーを反映済みなら何もしない。配送を作り直すと配送番号が新しくなるので、新しい配送の状態は除かれない。
      *
      * @param ledgerKey null 이면 원장을 쓰지 않는다(예전 동작 — 배송 건 번호가 없는 이벤트)
@@ -216,7 +212,6 @@ public class OrderDeliveryStatusService {
      * <p>{@code PROCESSING}(배송 준비) 이나 {@code DISPATCHED}(송장 등록) 였을 때만이다.
      * 배송 도메인이 발송 뒤의 취소를 막으므로 {@code DELIVERED} 에서 이 이벤트가 오는 일은
      * 없지만, 온다 해도 되돌리지 않는다 — 받은 물건을 "결제만 된 상태" 로 만들 수는 없다.
-     *
      * <p>[JA] 発送前の配送取消 → 注文を {@code PAID} に戻す。
      * {@code PROCESSING}(配送準備) か {@code DISPATCHED}(送り状登録) だった時だけである。
      * 配送ドメインが発送後の取消を防ぐので {@code DELIVERED} でこのイベントが来ることは

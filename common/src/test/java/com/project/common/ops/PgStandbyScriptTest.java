@@ -429,7 +429,7 @@ class PgStandbyScriptTest {
         Run r = run("remove", Map.of("TARGET", "db", "MANIFEST", repoRoot().resolve("k8s/92-postgres-db-node.yaml").toString(),
                 "FAKE_PRIMARY_CLAIMS", "pg-db-data pg-db-wal-archive"));
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("주 DB(postgres)가 쓰고 있다");
+        assertThat(r.out()).contains("主 DB(postgres)が使っている");
         assertThat(log()).doesNotContain("delete -f");
 
         Run before = run("remove", Map.of("TARGET", "db", "MANIFEST", repoRoot().resolve("k8s/92-postgres-db-node.yaml").toString()));
@@ -447,6 +447,6 @@ class PgStandbyScriptTest {
         assertThat(r.code()).as(r.out()).isZero();
         assertThat(log()).contains("get nodes -l ecommerce.io/db=true").contains("apply -f").contains("92-postgres-db-node.yaml");
         Run none = run("apply", Map.of("TARGET", "db", "FAKE_DB_NODE", ""));
-        assertThat(none.out()).contains("이미 있다");
+        assertThat(none.out()).contains("すでにある");
     }
 }

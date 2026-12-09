@@ -41,6 +41,7 @@ class SeventeenTrackRateGuardTest {
     }
 
     /** yml 의 {@code rate-per-second: ${DELIVERY_17TRACK_RATE_PER_SECOND:x}} 기본값. */
+    // [JA] yml の {@code rate-per-second: ${DELIVERY_17TRACK_RATE_PER_SECOND:x}} のデフォルト値。
     static double ymlDefaultRate(String yml) {
         Matcher m = Pattern.compile("rate-per-second:\\s*\\$\\{DELIVERY_17TRACK_RATE_PER_SECOND:([0-9.]+)}").matcher(yml);
         assertThat(m.find()).as("delivery yml 에 17TRACK rate-per-second 기본값이 없다 — 형식이 바뀌었으면 이 시험을 고친다").isTrue();
@@ -48,6 +49,7 @@ class SeventeenTrackRateGuardTest {
     }
 
     /** k8s/70 의 delivery-service HPA maxReplicas. */
+    // [JA] k8s/70 の delivery-service HPA maxReplicas。
     static int hpaMax(String autoscaling) {
         for (String doc : autoscaling.split("(?m)^---")) {
             if (doc.contains("kind: HorizontalPodAutoscaler") && doc.contains("name: delivery-service }")) {
@@ -60,6 +62,7 @@ class SeventeenTrackRateGuardTest {
     }
 
     /** 매니페스트 · 오버레이가 env 로 덮는 값(따옴표 있든 없든). */
+    // [JA] マニフェスト · オーバーレイが env で上書きする値(引用符の有無を問わず)。
     static List<Double> manifestOverrides(Path root) throws IOException {
         List<Double> out = new ArrayList<>();
         Pattern p = Pattern.compile("name:\\s*DELIVERY_17TRACK_RATE_PER_SECOND\\s*[,\\n]\\s*value:\\s*\"?([0-9.]+)");

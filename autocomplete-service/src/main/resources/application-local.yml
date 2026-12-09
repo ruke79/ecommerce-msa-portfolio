@@ -55,6 +55,7 @@ autocomplete:
     timeout: 500ms
     fuzzy: ${AUTOCOMPLETE_ES_FUZZY:true}
     # 운영 ES 는 보안을 켠다(docs/112 §8) — Secret es-client(ops/71 secret). 비면 인증 없이.
+    # [JA] 本番 ES はセキュリティを有効にする(docs/112 §8) — Secret es-client(ops/71 secret)。空なら認証なし。
     username: ${AUTOCOMPLETE_ES_USERNAME:}
     password: ${AUTOCOMPLETE_ES_PASSWORD:}
   build:

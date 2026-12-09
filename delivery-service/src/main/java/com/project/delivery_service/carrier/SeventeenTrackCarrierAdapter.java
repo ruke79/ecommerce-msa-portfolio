@@ -13,6 +13,7 @@ public class SeventeenTrackCarrierAdapter implements CarrierAdapter {
     private final int carrierKey;
     private final SeventeenTrackClient client;
     /** 조회 주기 상한 — 실습 모의 서버만(null = 상태별 기본 주기 그대로, 운영). */
+    // [JA] 照会周期の上限 — 実習のモックサーバーのみ(null = 状態別のデフォルト周期のまま、運用)。
     private final java.time.Duration pollIntervalCap;
 
     public SeventeenTrackCarrierAdapter(String carrierCode, int carrierKey, SeventeenTrackClient client) {
@@ -65,6 +66,7 @@ public class SeventeenTrackCarrierAdapter implements CarrierAdapter {
     }
 
     /** 여럿을 한 요청에 — 빈 번호는 부르지 않고 영구 실패. 표의 열쇠는 받은 번호 그대로(앞뒤 공백은 지워 묻는다). */
+    // [JA] 複数を一回のリクエストで — 空の番号は呼ばずに永久失敗。表のキーは受け取った番号そのまま(前後の空白は除いて問い合わせる)。
     @Override
     public java.util.Map<String, TrackingResult> trackAll(java.util.List<String> trackingNumbers, boolean international) {
         java.util.Map<String, TrackingResult> out = new java.util.LinkedHashMap<>();

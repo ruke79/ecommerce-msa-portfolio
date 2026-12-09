@@ -122,7 +122,6 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
      * 60 分後の同じ秒に切れて 20 秒間 DB に殺到し、そのとき再び埋まった 48 個がまた全部 17:15 に切れるところだった — 一度できた群れは
      * 毎時繰り返す。散らしておけば一巡で群れがほどける。
      * [JA] 一度に埋まったキーは一度に切れ、その群れは毎時繰り返す。キーごとに寿命を最大 20% 縮めて散らす。
-     * [JA] 一度に埋まったキーは一度に切れ、その群れは毎時繰り返す。キーごとに寿命を最大 20% 縮めて散らす。
      */
     static RedisCacheWriter.TtlFunction jittered(Duration base) {
         long millis = base.toMillis();
@@ -231,6 +230,7 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
         
 
         // 필터 메뉴 넷 — 48시간(다시 계산은 값의 계산 시각으로 24시간마다 뒤에서, FACETS_TTL)
+        // [JA] フィルタメニュー 4 つ — 48 時間(再計算は値の計算時刻から 24 時間ごとに裏で、FACETS_TTL)
         for (String facets : FACET_CACHES) {
             cacheConfigurations.put(facets, redisCacheConfiguration(FACETS_TTL));
         }
@@ -353,7 +353,6 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
      * 캐시 값 직렬화기. 기본 {@link GenericJackson2JsonRedisSerializer} 와 동일하게 타입 정보를
      * 남기되, {@link PageJacksonModule} 을 추가해 {@code Page} 를 되읽을 수 있게 한다.
      * 이것이 없으면 검색 캐시가 히트하는 순간 역직렬화에 실패해 500 이 된다(docs/16 B-27).
-     *
      * <p>[JA] キャッシュ値のシリアライザ。既定の {@link GenericJackson2JsonRedisSerializer} と同様に型情報を
      *      残しつつ、{@link PageJacksonModule} を追加して {@code Page} を読み戻せるようにする。
      *      これがないと検索キャッシュがヒットした瞬間にデシリアライズに失敗して 500 になる(docs/16 B-27)。

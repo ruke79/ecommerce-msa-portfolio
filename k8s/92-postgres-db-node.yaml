@@ -22,6 +22,8 @@
 ---
 # PGDATA — local-path 는 WaitForFirstConsumer: 파드가 뜬 DB 노드의 /var/lib/rancher/k3s/storage(= 블록 볼륨, ops/45 db-disk)에 만든다.
 # 운영 데이터 약 9GB(2026-12-06). 전환 뒤에는 이것이 주 DB 의 PGDATA 다.
+# [JA] PGDATA — local-path は WaitForFirstConsumer: Pod が起きた DB ノードの /var/lib/rancher/k3s/storage(= ブロックボリューム、ops/45 db-disk)に作る。
+#      本番データ約 9GB(2026-12-06)。切り替え後はこれが主 DB の PGDATA だ。
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -36,6 +38,8 @@ spec:
 ---
 # WAL 아카이브(PITR — ops/29) 자리. 스탠바이 때는 쓰지 않는다(archive_mode 는 주 DB 에서만 돈다). 전환 뒤 ops/74 가 Deployment
 # postgres 의 wal-archive 볼륨을 이것으로 바꾼다 — 옛 pg-wal-archive 는 Ampere 디스크에 남는다(확인 뒤 지움).
+# [JA] WAL アーカイブ(PITR — ops/29)の場所。スタンバイの間は使わない(archive_mode は主 DB でだけ動く)。切り替え後 ops/74 が Deployment
+#      postgres の wal-archive ボリュームをこれに替える — 旧 pg-wal-archive は Ampere のディスクに残る(確認後に消す)。
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -58,6 +62,7 @@ spec:
   replicas: 1
   strategy: { type: Recreate }
   # 첫 받기(수 GB)는 10분을 넘는다 — 기본 600초면 ops/65 apply 의 rollout status 가 APPLY_TIMEOUT 전에 끝난다(2026-12-07 운영)
+  # [JA] 最初の取得(数 GB)は 10 分を超える — 既定の 600 秒だと ops/65 apply の rollout status が APPLY_TIMEOUT の前に終わる(2026-12-07 本番)
   progressDeadlineSeconds: 3600
   selector: { matchLabels: { app: postgres-db } }
   template:
@@ -65,11 +70,13 @@ spec:
       labels: { app: postgres-db }
     spec:
       # DB 노드에만 — 그 노드의 테인트는 이것(과 전환 뒤의 postgres)만 허용한다
+      # [JA] DB ノードだけに — そのノードのテイントはこれ(と切り替え後の postgres)だけを許す
       nodeSelector: { ecommerce.io/db: "true" }
       tolerations:
         - { key: ecommerce.io/db, operator: Equal, value: "true", effect: NoSchedule }
       initContainers:
         # k8s/91 과 같다 — 인증서 · passfile 을 파드마다 메모리 볼륨에(B-93), 비밀번호는 디스크에 쓰지 않는다
+        # [JA] k8s/91 と同じ — 証明書 · passfile を Pod ごとにメモリボリュームへ(B-93)、パスワードはディスクに書かない
         - name: copy-secrets
           image: mirror.gcr.io/postgres:16-alpine
           command: ["sh", "-c"]
@@ -92,6 +99,7 @@ spec:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 64Mi }
         # 처음 한 번 — PGDATA 가 비어 있을 때만 받는다(k8s/91 과 같은 가드: 받은 것이면 건너뛰고, 낯선 내용이면 멈춘다)
+        # [JA] 最初の一回 — PGDATA が空のときだけ取得する(k8s/91 と同じガード: 取得済みならスキップし、見知らぬ内容なら止まる)
         - name: basebackup
           image: mirror.gcr.io/postgres:16-alpine
           command: ["sh", "-c"]
@@ -137,11 +145,14 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { memory: 1Gi }   # 🐛 2026-12-07 운영: 256Mi 에서 받기가 두 번 끊겼다 — 위 주석
+            # [JA] 🐛 2026-12-07 本番: 256Mi で取得が二度切れた — 上のコメント
       containers:
         - name: postgres
           image: mirror.gcr.io/postgres:16-alpine
           # 메모리는 전환 뒤의 주 DB 값(ops/74 SB · ECS 와 같게): 상한 12Gi 의 1/3 = shared_buffers 4GB — 상품 표(979MB) ·
           # 인덱스가 버퍼에 들어간다(docs/114 §3). 접속 설정은 명령줄로(파일에 남지 않는다).
+          # [JA] メモリは切り替え後の主 DB の値(ops/74 SB · ECS と同じに): 上限 12Gi の 1/3 = shared_buffers 4GB — 商品表(979MB) ·
+          #      インデックスがバッファに入る(docs/114 §3)。接続設定はコマンドラインで(ファイルに残らない)。
           args:
             - postgres
             - -c
@@ -171,4 +182,5 @@ spec:
         - { name: pg-tls-run, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
         - { name: pg-run, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
         # 병렬 질의 · VACUUM 의 동적 공유 메모리 — 컨테이너 기본 /dev/shm 64MB 에서는 병렬 VACUUM 이 실패했다(2026-10-25)
+        # [JA] 並列クエリ · VACUUM の動的共有メモリ — コンテナ既定の /dev/shm 64MB では並列 VACUUM が失敗した(2026-10-25)
         - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 1Gi } }

@@ -41,6 +41,7 @@ class SolapiSmsSenderTest {
     private static final String DATE = "2026-12-03T00:00:00Z";
     private static final String SALT = "0123456789abcdefghijklmnopqrstuv";
     /** python: hmac.new(b'test-secret', b'2026-12-03T00:00:00Z' + salt, sha256).hexdigest() — 구현과 독립으로 계산한 값. */
+    // [JA] python: hmac.new(b'test-secret', b'2026-12-03T00:00:00Z' + salt, sha256).hexdigest() — 実装とは独立に計算した値。
     private static final String SIGNATURE = "348a039b764c87942ffed5cd8c483442ba4e3fee935b65383be6d55dde65c032";
 
     private final ObjectMapper mapper = new ObjectMapper();
@@ -118,6 +119,7 @@ class SolapiSmsSenderTest {
     @DisplayName("일본: country=81 · type=SMS · 번호는 국가 번호 뒤(기본) — 한 건(70자)으로 자른다")
     void 일본_본문() throws IOException {
         String longText = "認証コード".repeat(20);   // 100자 — 해외는 LMS 가 없다
+        // [JA] 100 文字 — 海外は LMS がない
 
         sender(IntlNumberFormat.SIGNIFICANT).send("+819012345678", longText);
 
@@ -186,6 +188,7 @@ class SolapiSmsSenderTest {
         HttpServer closed = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         int port = closed.getAddress().getPort();
         closed.stop(0);   // 그 포트는 이제 아무도 듣지 않는다
+        // [JA] そのポートはもう誰も待ち受けていない
         SolapiSmsSender s = new SolapiSmsSender(
                 new SolapiConfig("http://127.0.0.1:" + port, "KEY123", SECRET, "025551234",
                         IntlNumberFormat.SIGNIFICANT, Duration.ofSeconds(1)),

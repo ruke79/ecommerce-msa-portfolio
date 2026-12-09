@@ -213,11 +213,6 @@ tasks.matching { it.name == 'test' && it.project.name == 'common' }.configureEac
 // [JA] DemoUserGeneratorIntegrationTest(docs/79)はモジュール外の ops/tools/generate-demo-users.py を実行する — 入力として宣言しないと、
 //      生成器を直してもテストが UP-TO-DATE としてスキップされる(実測: 変異確認がすべて「通過」した)。
 // [JA] モジュール外の生成器を実行するので入力として宣言する。
-// [JA] モジュール外の生成器を実行するので入力として宣言する。
-// [JA] モジュール外の生成器を実行するので入力として宣言する。
-// [JA] モジュール外の生成器を実行するので入力として宣言する。
-// [JA] モジュール外の生成器を実行するので入力として宣言する。
-// [JA] モジュール外の生成器を実行するので入力として宣言する。
 tasks.matching { it.name == 'test' && it.project.name == 'user-service' }.configureEach {
     inputs.file(file("${rootDir}/ops/tools/generate-demo-users.py"))
         .withPropertyName('demoUserGenerator').withPathSensitivity(PathSensitivity.RELATIVE)

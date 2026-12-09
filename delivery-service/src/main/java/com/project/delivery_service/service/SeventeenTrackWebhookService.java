@@ -44,20 +44,28 @@ public class SeventeenTrackWebhookService {
     /** 반영 결과 — 컨트롤러가 HTTP 상태로 바꾼다. [JA] 結果 — コントローラが HTTP 状態にする。 */
     public enum Outcome {
         /** 키가 없다 — 받지 않는다(503). */
+        // [JA] キーがない — 受け付けない(503)。
         DISABLED,
         /** 서명이 틀림(401). */
+        // [JA] 署名が違う(401)。
         BAD_SIGNATURE,
         /** 본문이 JSON 이 아니거나 송장 · 택배사 키가 없음(400). */
+        // [JA] 本文が JSON でないか、送り状 · 宅配業者キーがない(400)。
         BAD_BODY,
         /** 이력 갱신이 아닌 사건(추적 멈춤 등) — 200. */
+        // [JA] 履歴更新ではないイベント(追跡停止など) — 200。
         IGNORED,
         /** 우리 택배사 표에 없는 17TRACK 키 — 200. */
+        // [JA] うちの宅配業者表にない 17TRACK キー — 200。
         UNKNOWN_CARRIER,
         /** 우리 상자에 없는 송장 — 200. */
+        // [JA] うちの箱にない送り状 — 200。
         UNKNOWN_SHIPMENT,
         /** 반영했는데 상태는 그대로(이력만 더해졌거나 이미 있던 이력) — 200. */
+        // [JA] 反映したが状態はそのまま(履歴が追加されただけか、既存の履歴) — 200。
         UNCHANGED,
         /** 상태가 바뀌었다 — 200. */
+        // [JA] 状態が変わった — 200。
         CHANGED
     }
 
@@ -95,6 +103,7 @@ public class SeventeenTrackWebhookService {
         }
         if (!client.signatureMatches(body, sign)) {
             // 본문 · 머리는 남기지 않는다 — 누구나 보낼 수 있는 경로라 로그를 채우는 데 쓰인다. 길이만.
+            // [JA] 本文 · ヘッダは残さない — 誰でも送れる経路なのでログを埋めるのに使われる。長さだけ。
             log.warn("17TRACK 웹훅 서명 불일치 — 무시(본문 {}자)", body == null ? 0 : body.length());
             return Outcome.BAD_SIGNATURE;
         }

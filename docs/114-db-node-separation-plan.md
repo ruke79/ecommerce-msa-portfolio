@@ -1,6 +1,6 @@
 # 114. PostgreSQL のプライマリをアプリのノードから切り離す — 計画
 
-> 🗓️ 2026-12-06 作成 — 計画。2026-12-07 B に決定 · DB ノード(A1 2 OCPU / 16GB)作成 · `ops/45 --role db` · `db-disk`(§4-0)。やるかどうかは HPA 3 回目([docs/107 §7](107-hpa-trial-app-node.md))の数字で決め、やるなら **PG ベースライン v2 の前**に行う(PostgreSQL · ES の比較を同じインフラで — [docs/111](111-search-measurement-queries.md) · 112)。
+> 🗓️ 2026-12-06 作成 — 計画。2026-12-07 B に決定 · DB ノード(A1 2 OCPU / 16GB)作成 · `ops/45 --role db` · `db-disk`(§4-0)。やるかどうかは HPA 3 回目([docs/107 §7](107-hpa-trial-app-node.md))の数字で決め、やるなら **PG ベースライン v2 の前**に行う(PostgreSQL · ES の比較を同じインフラで — [docs/111](111-search-measurement-queries.md) · [112](112-es-product-search-design.md))。
 > 関連: [22 バックアップ](22-alerting-and-backup-automation.md) · [13 §2 レプリケーション · 昇格](13-secrets-dbha-es-search.md) · [15 バックアップ · DR](15-backup-and-dr.md) · [89 規模拡張](89-scale-out-migration-plan.md) · [86 自前データセンター](86-self-hosted-datacenter.md) · 97 CDC 障害試験(同じ再起動に `wal_level` を入れるか)。
 
 ## 0. 要約

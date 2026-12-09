@@ -132,6 +132,8 @@ class DeployLoadOverrideScriptTest {
         assumeTrue(bashAvailable(), "bash 가 없다");
         // 2026-12-04 운영 배포: k8s-overlays/local/catalog-db-pool.yaml 의 DB_POOL_SIZE 5 를 '측정용이 남아 있다' 고 알렸다.
         // 선언 줄이 앞쪽에 있고 뒤로 긴 매니페스트가 이어지면 grep -q 가 먼저 끝나 printf 가 141 로 죽는다.
+        // [JA] 2026-12-04 本番デプロイ: k8s-overlays/local/catalog-db-pool.yaml の DB_POOL_SIZE 5 を「測定用が残っている」と知らせた。
+        //      宣言行が前の方にあり、後ろに長いマニフェストが続くと grep -q が先に終わり、printf が 141 で死ぬ。
         String big = RENDERED + "            - name: DB_POOL_SIZE\n              value: \"5\"\n"
                 + "# filler line for a production-sized render ...........................................\n".repeat(1200);
         assertThat(big.length()).isGreaterThan(80_000);

@@ -135,6 +135,7 @@ public final class SearchDocuments {
     }
 
     /** 상세 키 — {@code 이름=값} 소문자(검색이 같은 함수로 만든다). */
+    // [JA] 詳細キー — {@code 名前=値} の小文字(検索が同じ関数で作る)。
     public static String detailKey(String name, String value) {
         return name.trim().toLowerCase(Locale.ROOT) + "=" + value.trim().toLowerCase(Locale.ROOT);
     }
@@ -156,6 +157,7 @@ public final class SearchDocuments {
     }
 
     /** 화면 가격 — PostgreSQL 검색 식(SearchService.shownPrice)과 같다. 반올림은 HALF_UP(PostgreSQL numeric round 와 같다 — 양수). */
+    // [JA] 画面価格 — PostgreSQL 検索式(SearchService.shownPrice)と同じ。丸めは HALF_UP(PostgreSQL numeric round と同じ — 正数)。
     public static BigDecimal shownPrice(BigDecimal price, int skuDiscount, int eventRate) {
         int rate = Math.min(Math.max(Math.max(skuDiscount, 0), eventRate), 100);
         return price.multiply(BigDecimal.valueOf(100 - rate)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);

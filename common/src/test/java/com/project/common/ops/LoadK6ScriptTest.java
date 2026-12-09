@@ -34,49 +34,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * 유입 제한을 운영 클러스터에서 바꾸지 않는다. k6 · kubectl 은 가짜 명령으로 바꿔 돌린다(bash · POSIX 가 없으면 건너뛴다).
  *
  * <p>[JA] k6 負荷シナリオ(ops/k6) · 実行器(ops/53-load-k6.sh) — docs/83。
- *
  * <p>[JA] 二つを守る。① シナリオが呼ぶアドレスは<b>画面が呼ぶアドレス</b>である(frontend/src に同じパスがあり、最初の区切りはゲートウェイのルート) —
  * 画面がアドレスを変えたのにシナリオだけ古いアドレスを叩くと 404 · 400 を測ることになる。② 実行器は本番に掛けず、パスワードをコマンドラインに載せず、
  * 流入制限を本番クラスタで変えない。k6 · kubectl は偽のコマンドに替えて実行する(bash · POSIX がなければスキップ)。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
- * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
- *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
@@ -167,6 +127,7 @@ class LoadK6ScriptTest {
                 .contains("/order-service/api/order/create", "/cart-service/api/cart/items", "/user-service/api/auth/public/signin");
         TreeSet<String> browser = frontendPaths();
         // 화면이 아니라 결제사가 부르는 경로(서버 간) — payment.js 가 Stripe 대신 웹훅을 보낸다(docs/109 §1 ①)
+        // [JA] 画面ではなく決済会社が呼ぶパス(サーバー間) — payment.js が Stripe の代わりに Webhook を送る(docs/109 §1 ①)
         Set<String> serverToServer = Set.of("/order-service/api/order/payment/stripe/webhook");
         List<String> unknown = k6.stream().filter(p -> !serverToServer.contains(p))
                 .filter(p -> browser.stream().noneMatch(b -> b.equals(p) || b.startsWith(p) && p.endsWith("/")))
@@ -270,6 +231,7 @@ class LoadK6ScriptTest {
         Path mod = tmp.resolve(module + ".mjs");
         Files.copy(repoRoot().resolve("ops/k6/" + module + ".js"), mod, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         // 모듈이 이웃 모듈을 불러올 수 있게(product-pick → edge-plan) — 순수 모듈 몇 개만 ESM 으로 곁에 둔다
+        // [JA] モジュールが隣のモジュールを読み込めるように(product-pick → edge-plan) — 純粋なモジュールいくつかだけ ESM として横に置く
         Files.writeString(tmp.resolve("package.json"), "{\"type\":\"module\"}");
         for (String sibling : List.of("edge-plan")) {
             Files.copy(repoRoot().resolve("ops/k6/" + sibling + ".js"), tmp.resolve(sibling + ".js"),
@@ -656,7 +618,7 @@ class LoadK6ScriptTest {
         assertThat(es.code()).as(es.out()).isZero();
         assertThat(read(tmp.resolve("kubectl.log"))).contains("set env deploy/catalog-service SEARCH_ENGINE=es FEATURE_FLAGS_FILE=")
                 .contains("rollout status deploy/catalog-service").doesNotContain("patch configmap");
-        assertThat(es.out()).as("색인이 비었으면 알린다").contains("색인(products-read)이 비었다");
+        assertThat(es.out()).as("색인이 비었으면 알린다").contains("インデックス(products-read)が空だ");
         Run counted = run(Map.of("FAKE_ES_COUNT", "10000000"), "search", "es");
         assertThat(counted.out()).contains("インデックス文書数: 10000000");
 
@@ -842,6 +804,7 @@ class LoadK6ScriptTest {
     @DisplayName("🔴 delivery 입금 대기 상한 거절은 errors_4xx 와 따로(deposit_cap_rejected) — 문구는 order 의 한국어 · 일본어와 같다, 다른 400 은 그대로 오류")
     void deliveryDepositCapCountedSeparately() throws Exception {
         // 2026-12-07 실습 D: bank_transfer_start 4xx 525건이 모두 손님마다 입금 대기 상한(3) — 보호 장치가 도는 것인데 오류로 보였다
+        // [JA] 2026-12-07 実習 D: bank_transfer_start 4xx 525件がすべて客ごとの入金待ち上限(3) — 保護装置が動いているのにエラーに見えた
         String java = read(repoRoot().resolve("order-service/src/main/java/com/project/order_service/service/BankTransferService.java"));
         assertThat(java).contains("TOO_MANY_PENDING_MESSAGE = \"입금을 기다리는 주문이 너무 많습니다.");
         assertThat(read(repoRoot().resolve("order-service/src/main/resources/i18n/client-text.ja.txt"))).contains("= 入金待ちの注文が多すぎます。");
@@ -863,6 +826,7 @@ class LoadK6ScriptTest {
     @DisplayName("🔴 k6 실패 문구 — 4xx · 5xx 본문의 message 를 VU 마다 3줄까지 화면에, 이메일은 가린다(429 · 기대한 상태는 빼고)")
     void failureNotesKeepServerMessage() throws Exception {
         // 2026-12-08 실습 D: 주문 생성 4xx 10건 — 실습 order 로그가 부하 중 회전해 회차 앞부분이 없었고 Loki 에도 없었다
+        // [JA] 2026-12-08 実習 D: 注文作成 4xx 10件 — 実習 order ログが負荷中にローテートして回の前半がなく、Loki にもなかった
         String lib = read(repoRoot().resolve("ops/k6/lib.js"));
         String ok = lib.substring(lib.indexOf("export function ok("), lib.indexOf("export function homeOrFail("));
         assertThat(ok).contains("res.status >= 400 && res.status !== 429 && res.status !== expected && failureNotes < FAILURE_NOTES_PER_VU")
@@ -876,10 +840,10 @@ class LoadK6ScriptTest {
                 console.log(s.failureNote('checkout', 400, null));
                 console.log(s.failureNote('x', 500, 'y'.repeat(300)).length);
                 """)).isEqualTo(String.join("\n",
-                "[실패] order_create 400 장바구니가 비어 있습니다. 다시",
-                "[실패] cart_add 503 <html>bad gateway for <email>",
-                "[실패] checkout 400 (본문 없음)",
-                String.valueOf("[실패] x 500 ".length() + 120)));
+                "[失敗] order_create 400 장바구니가 비어 있습니다. 다시",
+                "[失敗] cart_add 503 <html>bad gateway for <email>",
+                "[失敗] checkout 400 (本文なし)",
+                String.valueOf("[失敗] x 500 ".length() + 120)));
     }
 
     @Test
@@ -892,14 +856,19 @@ class LoadK6ScriptTest {
                 .contains("const CARRIER = (__ENV.CARRIER || 'SIMULATED').toUpperCase()").contains("operator_errors: ['count<1']");
         // 운영자 자리는 시나리오마다(VU 하나 · env OPERATOR_SLOT) — VU 번호(idInTest)는 손님 VU 와 함께 매겨져 두 운영자가 같은
         // 나머지를 받았다(2026-12-07 실습 C: 나머지 0 주문 120건을 아무도 확인하지 않음 → 입금 안내 1,572건 실패)
+        // [JA] 運用者の席はシナリオごと(VU 一つ · env OPERATOR_SLOT) — VU 番号(idInTest)は客 VU と一緒に振られ、二人の運用者が同じ
+        //      余りを受け取っていた(2026-12-07 実習 C: 余り 0 の注文 120件を誰も確認せず → 入金案内 1,572件失敗)
         assertThat(js).contains("scenarios: Object.assign({ buyer }, operatorScenarios())")
                 .contains("out[`operator${i}`] = {").contains("executor: 'constant-vus', vus: 1, exec: 'operate', env: { OPERATOR_SLOT: String(i) }")
                 .contains("n % OPERATORS === operatorSlot()").contains("data.admins[operatorSlot() % data.admins.length]");
         // 송장은 그 VU 가 입금 확인한 주문 번호로 바로 — 관리자 '송장 대기' 목록(오래된 순 100개)은 옛 배송이 채우면 새 주문에 닿지 못한다
         // (2026-12-07 실습 D: 결제 실습이 남긴 10,515건 → 송장 0건). 배송이 아직 없는 400 은 다시 시도(오류 아님 · 상한 뒤 오류)
+        // [JA] 送り状はその VU が入金確認した注文番号ですぐに — 管理者『送り状待ち』一覧(古い順 100件)は古い配送で埋まると新しい注文に届かない
+        //      (2026-12-07 実習 D: 決済実習が残した 10,515件 → 送り状 0件)。配送がまだない 400 は再試行(エラーではない · 上限後はエラー)
         String operate = js.substring(js.indexOf("export function operate("));
         assertThat(operate).contains("awaitingTracking.set(String(o.orderId), Date.now())")
                 // 이미 확인한 주문은 다시 확인하지 않는다 — PAID 전까지 UNPAID 목록에 남고 확인은 멱등 200 이라 송장을 두 번 걸었다(2026-12-07 D 재실행 46건)
+                // [JA] 確認済みの注文は再確認しない — PAID まで UNPAID 一覧に残り、確認は冪等 200 なので送り状を二度付けていた(2026-12-07 D 再実行 46件)
                 .contains("if (!mine(o.orderId) || depositConfirmed.has(String(o.orderId))) {").contains("depositConfirmed.add(String(o.orderId));")
                 .contains("for (const [orderId, confirmedAt] of awaitingTracking)")
                 .contains("http.expectedStatuses(200, 400)").contains("r.status === 400 && age < TRACKING_GIVE_UP_MS")
@@ -907,6 +876,7 @@ class LoadK6ScriptTest {
         String mine = js.substring(js.indexOf("function mine("), js.indexOf("export function operate("));
         assertThat(mine).doesNotContain("idInTest");
         // ops/53 delivery-report 가 같은 입금자명으로 시험 주문을 고른다
+        // [JA] ops/53 delivery-report が同じ入金者名で試験注文を選ぶ
         assertThat(read(repoRoot().resolve("ops/53-load-k6.sh"))).contains("depositor_name = '부하시험'");
     }
 
@@ -916,10 +886,10 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run noAdmin = run(Map.of("USERS", "5"), "delivery");
         assertThat(noAdmin.code()).isNotZero();
-        assertThat(noAdmin.out()).contains("ADMIN_ID 가 없다");
+        assertThat(noAdmin.out()).contains("ADMIN_ID が無い");
         Run inRange = run(Map.of("USERS", "5", "ADMIN_ID", "3"), "delivery");
         assertThat(inRange.code()).isNotZero();
-        assertThat(inRange.out()).contains("손님 범위");
+        assertThat(inRange.out()).contains("客の範囲");
         Run simOff = run(Map.of("USERS", "5", "ADMIN_ID", "99", "FAKE_SIM", "false"), "delivery");
         assertThat(simOff.code()).isNotZero();
         assertThat(simOff.out()).contains("DELIVERY_SIMULATED_ENABLED");
@@ -941,6 +911,7 @@ class LoadK6ScriptTest {
         assertThat(args).doesNotContain("CARRIER=");
 
         // 17TRACK 셋 — 모의 서버를 가리킬 때만(진짜 17TRACK 이면 시작하지 않는다), 시뮬레이터 스위치는 보지 않는다
+        // [JA] 17TRACK の三つ — モックサーバーを指すときだけ(本物の 17TRACK なら開始しない)、シミュレータのスイッチは見ない
         Run noMock = run(Map.of("USERS", "5", "ADMIN_ID", "99", "CARRIER", "YAMATO", "FAKE_SIM", "false"), "delivery");
         assertThat(noMock.code()).isNotZero();
         assertThat(noMock.out()).contains("carriermock on");
@@ -951,6 +922,7 @@ class LoadK6ScriptTest {
         assertThat(yamato.code()).as(yamato.out()).isZero();
         assertThat(Files.readString(tmp.resolve("k6.args"))).contains("CARRIER=YAMATO").contains("CARRIER_STEP_SECONDS=30");
         // k6 운영자는 그 택배사 · 모의 서버 번호로 송장을 단다
+        // [JA] k6 の運用者はその宅配業者 · モックサーバーの番号で送り状を付ける
         assertThat(read(repoRoot().resolve("ops/k6/delivery.js"))).contains("carrierCode: CARRIER, trackingNumber: trackingFor(orderId)")
                 .contains("`CM-${Math.floor(Date.now() / 1000)}-${CARRIER_STEP_SECONDS}-${orderId}`");
     }
@@ -962,35 +934,39 @@ class LoadK6ScriptTest {
         Path dir = Files.createDirectories(tmp.resolve("results/delivery-20261206T100000Z"));
         Files.writeString(dir.resolve("meta.txt"), "scenario=delivery\nstarted_utc=20261206T100000Z\n");
         // 주문 셋: 1 끝까지 · 2 배송 생성까지(송장 전) · 3 결제됐는데 배송 없음(멈춤)
+        // [JA] 注文三つ: 1 最後まで · 2 配送作成まで(送り状前) · 3 決済済みなのに配送なし(停止)
         Files.writeString(tmp.resolve("orders.tsv"), String.join("\n",
                 "1\tDELIVERED\t1000\t1030\t1200", "2\tPAID\t1000\t\t", "3\tPAID\t1000\t\t", ""));
         Files.writeString(tmp.resolve("deliveries.tsv"), String.join("\n",
                 "1\t1004\t1020\t1190\t0", "2\t1008\t\t\t0", ""));
         Run r = run(Map.of("REPORT_SETTLE_STEP", "1"), "delivery-report", dir.toString());
         assertThat(r.code()).as(r.out()).isEqualTo(1);
-        assertThat(r.out()).contains("시험 주문 3건").contains("DELIVERED 1 · PAID 2")
-                .contains("| 입금 확인 → 배송 생성 | 2 | 4.0 | 8.0 | 8.0 |")
-                .contains("| 송장 → 주문 DISPATCHED | 1 | 10.0 | 10.0 | 10.0 |")
-                .contains("| 택배 완료 → 주문 DELIVERED | 1 | 10.0 | 10.0 | 10.0 |")
-                .contains("멈춘 주문 1").contains("3: 결제됐는데 배송이 없다")
+        assertThat(r.out()).contains("試験注文 3件").contains("DELIVERED 1 · PAID 2")
+                .contains("| 入金確認 → 配送作成 | 2 | 4.0 | 8.0 | 8.0 |")
+                .contains("| 送り状 → 注文 DISPATCHED | 1 | 10.0 | 10.0 | 10.0 |")
+                .contains("| 宅配完了 → 注文 DELIVERED | 1 | 10.0 | 10.0 | 10.0 |")
+                .contains("止まった注文 1").contains("3: 決済済みなのに配送がない")
                 .contains("outbox_delivery_started 2");
         assertThat(dir.resolve("delivery-report.md")).exists();
         assertThat(Files.readString(tmp.resolve("orders.reads")).trim()).as("멈춘 주문 수가 그대로면(진짜 멈춤) 한 번 더 세고 끝낸다").isEqualTo("2");
         assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("-d orderdb").contains("-d deliverydb")
                 .contains("depositor_name = '부하시험' AND created_at >= '2026-12-06 10:00:00'")
                 // 송장 시각은 송장을 건 상자의 dispatched_at 만 — 상자 생성 시각으로 메우면 송장 0건 회차가 '송장 있음' 으로 보였다(2026-12-07 실습 D)
+                // [JA] 送り状時刻は送り状を付けた箱の dispatched_at だけ — 箱の作成時刻で埋めると送り状 0件の回が『送り状あり』に見えた(2026-12-07 実習 D)
                 .contains("min(s.dispatched_at)").doesNotContain("coalesce(s.dispatched_at, s.created_at)");
 
         // 앱 로그를 파드마다 받아 둔다 — 게이트웨이 폴백 예외가 HPA 가 지운 파드와 함께 사라졌다(2026-12-08 실습 D, docs/108 §8-3-11)
-        assertThat(r.out()).contains("앱 로그 2개를 받았다");
+        // [JA] アプリログをポッドごとに取っておく — ゲートウェイのフォールバック例外が HPA が消したポッドと一緒に消えた(2026-12-08 実習 D, docs/108 §8-3-11)
+        assertThat(r.out()).contains("アプリログ 2個を取得した");
         assertThat(gunzip(dir.resolve("logs/gw-a.log.gz"))).contains("Fallback triggered. Exception: io.github.resilience4j.bulkhead.BulkheadFullException");
         assertThat(dir.resolve("logs/gw-b.log.gz")).exists();
         assertThat(dir.resolve("logs/gw-a.previous.log.gz")).as("재시작 없는 파드는 앞 로그 파일을 남기지 않는다").doesNotExist();
         assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("get pods -l app=cart-service -o name")
                 .contains("logs gw-a --tail=-1 --timestamps");
         Run again = run(Map.of("REPORT_SETTLE_STEP", "1"), "delivery-report", dir.toString());
-        assertThat(again.out()).as("한 번만 — 회차 끝에 받은 것을 덮지 않는다").contains("앱 로그는 이미 받았다");
+        assertThat(again.out()).as("한 번만 — 회차 끝에 받은 것을 덮지 않는다").contains("アプリログは既に取得した");
         // 회차 끝(k6 직후 · HPA 축소 전)에 쓰기 시나리오는 스스로 받는다
+        // [JA] 回の終わり(k6 直後 · HPA 縮小前)に書き込みシナリオは自分で取る
         String ops53 = read(repoRoot().resolve("ops/53-load-k6.sh"));
         assertThat(ops53).contains("case \"$SCENARIO\" in delivery|payment|order|mixed|contention) save_run_logs \"$dir\" || true ;; esac")
                 .contains("RUN_LOG_APPS=\"${RUN_LOG_APPS:-gateway-server cart-service catalog-service order-service delivery-service}\"");
@@ -1001,6 +977,7 @@ class LoadK6ScriptTest {
 
 
         // 배송 꼬리 — 회차 직후에는 배달 완료인데 주문이 아직(멈춘 주문 1), 다시 세면 DELIVERED(2026-12-08 실습 D: 644 → 0)
+        // [JA] 配送の尻尾 — 回の直後は配達完了なのに注文がまだ(停止注文 1)、数え直すと DELIVERED(2026-12-08 実習 D: 644 → 0)
         Path tail = Files.createDirectories(tmp.resolve("results/delivery-20261206T120000Z"));
         Files.writeString(tail.resolve("meta.txt"), "scenario=delivery\nstarted_utc=20261206T120000Z\n");
         Files.writeString(tmp.resolve("orders.tsv"), String.join("\n", "1\tDISPATCHED\t1000\t1030\t", ""));
@@ -1009,15 +986,16 @@ class LoadK6ScriptTest {
         Files.deleteIfExists(tmp.resolve("orders.reads"));
         Run settled = run(Map.of("REPORT_SETTLE_STEP", "1", "RUN_LOGS", "0"), "delivery-report", tail.toString());
         assertThat(settled.code()).as(settled.out()).isZero();
-        assertThat(settled.out()).contains("멈춘 주문 1 — 배송 꼬리를 기다려 다시 센다").contains("## 멈춘 주문 0")
-                .contains("| 택배 완료 → 주문 DELIVERED | 1 | 10.0 | 10.0 | 10.0 |");
+        assertThat(settled.out()).contains("止まった注文 1 — 配送の尾を待って数え直す").contains("## 止まった注文 0")
+                .contains("| 宅配完了 → 注文 DELIVERED | 1 | 10.0 | 10.0 | 10.0 |");
         Files.deleteIfExists(tmp.resolve("orders.reads"));
         Run noWait = run(Map.of("REPORT_SETTLE_SECONDS", "0", "RUN_LOGS", "0"), "delivery-report", tail.toString());
         assertThat(noWait.code()).as("REPORT_SETTLE_SECONDS=0 이면 기다리지 않는다").isEqualTo(1);
-        assertThat(noWait.out()).doesNotContain("배송 꼬리를 기다려");
+        assertThat(noWait.out()).doesNotContain("配送の尾を待って");
         Files.delete(tmp.resolve("orders.next.tsv"));
 
         // 운영 클러스터에서는 읽기도 하지 않는다(lab_cluster_or_die)
+        // [JA] 本番クラスタでは読み取りもしない(lab_cluster_or_die)
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "delivery-report", dir.toString());
         assertThat(prod.code()).isNotZero();
         assertThat(prod.out()).contains("本番クラスタ");
@@ -1054,12 +1032,15 @@ class LoadK6ScriptTest {
                 .contains("payment_not_paid: ['count<1']").contains("second_tab_allowed: ['count<1']")
                 .contains("bad_signature_accepted: ['count<1']").contains("paymentMethod: 'stripe'")
                 // 통과는 2xx 만 — 과부하의 5xx 는 따로(2026-12-07 실습: 400 아닌 것을 모두 통과로 세어 5xx 9건이 보안 결함처럼 보였다)
+                // [JA] 合格は 2xx だけ — 過負荷の 5xx は別(2026-12-07 実習: 400 以外をすべて合格と数え、5xx 9件がセキュリティ欠陥のように見えた)
                 .contains("if (r.status >= 200 && r.status < 300) {\n      badSignatureAccepted.add(1);")
                 .contains("} else if (r.status !== 400) {\n      badSignatureOther.add(1);")
                 .contains("{ 'Payment-Attempt': attempt }").contains("http.batch(reqs)")
                 // Stripe 처럼 2xx 를 받을 때까지 웹훅을 다시 — 'return' 경로도 결제됨이 안 보이면 웹훅이 온다
+                // [JA] Stripe のように 2xx を受けるまで Webhook を再送 — 'return' パスも決済済みが見えなければ Webhook が来る
                 .contains("const WEBHOOK_RETRY_SECONDS = [2, 4, 8, 8, 8, 8, 8, 8];").contains("!paid && i < WEBHOOK_RETRY_SECONDS.length")
                 // 실패 흉내가 아니면 확정 · 웹훅 · 환불 실패도 0 · 지연 문턱, 실패 흉내면 결제 유실 0 만
+                // [JA] 失敗模倣でなければ確定 · Webhook · 返金の失敗も 0 · 遅延しきい値、失敗模倣なら決済消失 0 だけ
                 .contains("...(FAULTS ? {} : {").contains("confirm_failed: ['count<1'], webhook_failed: ['count<1'], refund_failed: ['count<1']");
     }
 
@@ -1071,7 +1052,7 @@ class LoadK6ScriptTest {
         Files.writeString(env, "STRIPE_SECRET_KEY=sk_test_abc\nSTRIPE_WEBHOOK_SECRET=whsec_lab123\n");
         Run real = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString()), "payment");
         assertThat(real.code()).isNotZero();
-        assertThat(real.out()).contains("모의 서버가 아니다").contains("paymock on");
+        assertThat(real.out()).contains("模擬サーバーではない").contains("paymock on");
         Run other = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString(), "FAKE_STRIPE_BASE", "https://api.stripe.com"), "payment");
         assertThat(other.code()).isNotZero();
         Run prod = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString(), "FAKE_URL", "https://www.ysyproject.com",
@@ -1082,7 +1063,7 @@ class LoadK6ScriptTest {
         Run r = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString(), "REFUND_SHARE", "0.2",
                 "FAKE_STRIPE_BASE", "http://pg-mock.ecommerce.svc.cluster.local:8080"), "payment");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("웹훅 서명 비밀 12자").doesNotContain("whsec_lab123");
+        assertThat(r.out()).contains("Webhook 署名シークレット 12文字").doesNotContain("whsec_lab123");
         String args = Files.readString(tmp.resolve("k6.args"));
         assertThat(args).contains("REFUND_SHARE=0.2").doesNotContain("whsec_").endsWith("payment.js\n");
         assertThat(Files.readString(tmp.resolve("k6.env"))).contains("STRIPE_WEBHOOK_SECRET=whsec_lab123");
@@ -1094,7 +1075,7 @@ class LoadK6ScriptTest {
         Run slow = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString(), "FAKE_PGMOCK_SLOW", "{...}",
                 "FAKE_STRIPE_BASE", "http://pg-mock.ecommerce.svc.cluster.local:8080"), "payment");
         assertThat(slow.code()).as(slow.out()).isZero();
-        assertThat(slow.out()).contains("실패 흉내=1");
+        assertThat(slow.out()).contains("失敗模倣=1");
         assertThat(Files.readString(tmp.resolve("k6.args"))).contains("FAULTS=1");
     }
 
@@ -1120,6 +1101,7 @@ class LoadK6ScriptTest {
         assertThat(prod.code()).isNotZero();
         assertThat(prod.out()).contains("本番クラスタ");
         // 매니페스트는 실습 전용 표시 · 요청 기록 끔 · 같은 네임스페이스 허용 포트(k8s/95 의 8080)
+        // [JA] マニフェストは実習専用の印 · リクエスト記録オフ · 同じネームスペースの許可ポート(k8s/95 の 8080)
         String manifest = read(repoRoot().resolve("ops/pg-mock/pg-mock.yaml"));
         assertThat(manifest).contains("ecommerce.io/lab-only: \"true\"").contains("--no-request-journal").contains("containerPort: 8080");
         assertThat(read(repoRoot().resolve("k8s/95-network-policy.yaml"))).contains("port: 8080 }");
@@ -1137,6 +1119,7 @@ class LoadK6ScriptTest {
                         + " DELIVERY_17TRACK_MOCK_KEY=carrier-mock DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS=60");
         assertThat(log).doesNotContain("carrier-mock/faults").doesNotContain("DELIVERY_17TRACK_RATE_PER_SECOND=")
                 .doesNotContain("DELIVERY_17TRACK_API_KEY")   // 진짜 키 자리(Secret 참조)는 건드리지 않는다
+                // [JA] 本物のキーの場所(Secret 参照)は触らない
                 .contains("rollout restart deploy/carrier-mock");
         Run slow = run(Map.of("CARRIER_RATE", "1"), "carriermock", "on", "slow");
         assertThat(slow.code()).as(slow.out()).isZero();
@@ -1159,6 +1142,7 @@ class LoadK6ScriptTest {
         String manifest = read(repoRoot().resolve("ops/carrier-mock/carrier-mock.yaml"));
         assertThat(manifest).contains("ecommerce.io/lab-only: \"true\"").contains("--no-request-journal").contains("containerPort: 8080");
         // 모의 키는 진짜 키가 없을 때만 — 진짜 키가 있으면 그쪽이 이긴다
+        // [JA] モックキーは本物のキーがないときだけ — 本物のキーがあればそちらが勝つ
         assertThat(read(repoRoot().resolve("delivery-service/src/main/resources/application-local.yml")))
                 .contains("api-key: ${DELIVERY_17TRACK_API_KEY:${DELIVERY_17TRACK_MOCK_KEY:}}");
     }
@@ -1171,7 +1155,7 @@ class LoadK6ScriptTest {
         Files.writeString(dir.resolve("meta.txt"), "scenario=payment\nstarted_utc=20261206T100000Z\n");
         Run r = run(Map.of(), "payment-report", dir.toString());
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("PAID 40 · REFUNDED 4").contains("PAID 로 두 번 바뀐 주문: 0").contains("결제가 붙지 않은 카드 주문: 1");
+        assertThat(r.out()).contains("PAID 40 · REFUNDED 4").contains("PAID に二回変わった注文: 0").contains("決済が付かなかったカード注文: 1");
         assertThat(dir.resolve("payment-report.md")).exists();
         assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("provider_payment_id LIKE 'cs_mock_%' AND created_at >= '2026-12-06 10:00:00'");
         Run twice = run(Map.of("FAKE_PAID_TWICE", "2"), "payment-report", dir.toString());
@@ -1204,6 +1188,7 @@ class LoadK6ScriptTest {
         try (Stream<Path> s = Files.walk(tmp.resolve("results"))) {
             for (Path f : s.filter(Files::isRegularFile).toList()) {
                 // 회차 끝 앱 로그(logs/*.gz — save_run_logs)도 풀어서 본다
+                // [JA] 回の終わりのアプリログ(logs/*.gz — save_run_logs)も展開して見る
                 assertThat(f.toString().endsWith(".gz") ? gunzip(f) : read(f)).as(f.toString()).doesNotContain("S3cret-demo-pw!9");
             }
         }
@@ -1259,6 +1244,7 @@ class LoadK6ScriptTest {
                 }
                 r.push(Math.round(inHot / draws * 100), Math.round(top / draws * 100), Math.round(uHot / draws * 100), outOfRange);
                 // 인기 상위가 id 앞쪽에 몰리지 않는다 — 앞 10개 순위의 id 가 이어져 있지 않다
+                // [JA] 人気上位が id の前方に偏らない — 上位 10 順位の id が連続していない
                 const firstIds = Array.from({ length: 10 }, (_, i) => Number(z.rankToId(i))).sort((a, b) => a - b);
                 r.push(firstIds[9] - firstIds[0] > 1000);
                 r.push(new Set(Array.from({ length: n }, (_, i) => z.rankToId(i))).size === n);
@@ -1268,7 +1254,7 @@ class LoadK6ScriptTest {
         String browse = read(repoRoot().resolve("ops/k6/browse.js"));
         assertThat(browse).as("상세의 상품은 고르기 함수로 — 기본 uniform")
                 .contains("export const PRODUCT_PICK = parseProductPick(__ENV.PRODUCT_PICK);")
-                .contains("return pickProduct();").contains("console.log(`상세 상품 고르기: ${pickProduct.describe}`);");
+                .contains("return pickProduct();").contains("console.log(`詳細の商品選び: ${pickProduct.describe}`);");
 
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run r = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "2000000", "PRODUCT_PICK", "zipf", "ZIPF", "1.2", "HOT_SHARE", "0.005"), "browse");
@@ -1280,7 +1266,7 @@ class LoadK6ScriptTest {
         }
         Run bad = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000", "PRODUCT_PICK", "pareto"), "browse");
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("PRODUCT_PICK 은 uniform 또는 zipf");
+        assertThat(bad.out()).contains("PRODUCT_PICK は uniform または zipf");
     }
 
     @Test
@@ -1442,6 +1428,7 @@ class LoadK6ScriptTest {
         assertThat(ok.group(1)).contains("errors5xx.add(1, { name })").contains("errors4xx.add(1, { name })")
                 .contains("noResponse.add(1, { name })").contains("res.status === 0").contains("res.status >= 500");
         TreeSet<String> libNames = matches(lib, "ok\\(res, '([a-z_]+)'\\)");   // signin · token_refresh — order 의 setup 이 부른다
+        // [JA] signin · token_refresh — order の setup が呼ぶ
         for (String scenario : List.of("browse", "order", "delivery")) {
             String js = read(repoRoot().resolve("ops/k6/" + scenario + ".js"));
             TreeSet<String> used = matches(js, "(?:\\)|ok\\(\\w+),\\s*'([a-z_]+)'\\)");
@@ -2371,7 +2358,7 @@ class LoadK6ScriptTest {
 
         Run empty = run(es, "ceiling", "browse");
         assertThat(empty.code()).isNotZero();
-        assertThat(empty.out()).contains("products-read 가 비었다", "PostgreSQL LIKE 로 폴백", "ops/03-enable-es-search.sh", "NAME_SEARCH=0");
+        assertThat(empty.out()).contains("products-read が空だ", "PostgreSQL LIKE にフォールバック", "ops/03-enable-es-search.sh", "NAME_SEARCH=0");
         assertThat(tmp.resolve("k6.calls")).as("k6 전에").doesNotExist();
         assertThat(run(with(es, "FAKE_ES_READY", ""), "ceiling", "mixed").code()).as("mixed 도 browse 를 부른다").isNotZero();
         assertThat(tmp.resolve("k6.calls")).doesNotExist();
@@ -2379,11 +2366,11 @@ class LoadK6ScriptTest {
         // [JA] ops/53 search es — デプロイの env が ConfigMap より優先し、フラグファイルを空にすると ConfigMap の比率(0%)に関係なく ES 100%
         Map<String, String> switched = with(with(es, "FAKE_SEARCH_ENGINE", "postgres"), "FAKE_FLAGS", flags(0));
         assertThat(run(with(switched, "FAKE_POOL", "SEARCH_ENGINE=es\nFEATURE_FLAGS_FILE=\n"), "ceiling", "browse").out())
-                .contains("products-read 가 비었다");
+                .contains("products-read が空だ");
 
         Run indexed = run(with(es, "FAKE_ES_COUNT", "10000000"), "ceiling", "browse");
         assertThat(indexed.code()).as(indexed.out()).isZero();
-        assertThat(indexed.out()).contains("ES 색인 products-read: 문서 10000000 (이름 검색 비율 0.2)");
+        assertThat(indexed.out()).contains("ES インデックス products-read: 文書 10000000 (名前検索比率 0.2)");
         assertThat(run(with(es, "FAKE_ES_COUNT", "4000000"), "ceiling", "browse").out()).contains("インデックス文書 4000000 < PRODUCTS 10000000");
 
         // 이름 검색이 PostgreSQL 로 가거나 없으면 확인하지 않는다
@@ -2469,12 +2456,12 @@ class LoadK6ScriptTest {
         assertThat(silenceMinutes(steps.out())).as("기본(30s · 3m) 계단 셋 — 예전 식(45분)보다 짧아지지 않는다").isEqualTo(46);
 
         Run bad = run(prodReadonly("CEILING_RATES", "100", "CEILING_HOLD", "1h"), "ceiling", "browse");
-        assertThat(bad.out()).contains("CEILING_HOLD · CEILING_RAMP 는");
-        assertThat(bad.out()).as("모양이 틀리면 묵음을 걸기 전에 멈춘다").doesNotContain("Alertmanager 묵음");
+        assertThat(bad.out()).contains("CEILING_HOLD · CEILING_RAMP は");
+        assertThat(bad.out()).as("모양이 틀리면 묵음을 걸기 전에 멈춘다").doesNotContain("Alertmanager サイレンス");
     }
 
     private static int silenceMinutes(String out) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Alertmanager 묵음 \\S+ — (\\d+)분").matcher(out);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Alertmanager サイレンス \\S+ — (\\d+)分").matcher(out);
         assertThat(m.find()).as(out).isTrue();
         return Integer.parseInt(m.group(1));
     }

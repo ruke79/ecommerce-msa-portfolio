@@ -26,10 +26,12 @@ spec:
             - { name: xpack.security.http.ssl.enabled, value: "false" }
             - { name: xpack.security.transport.ssl.enabled, value: "false" }
             # 스냅샷 · 모니터링 수집 없음 — PostgreSQL 에서 다시 만든다(docs/112 §8)
+            # [JA] スナップショット · モニタリング収集なし — PostgreSQL から作り直す(docs/112 §8)
             - { name: xpack.ml.enabled, value: "false" }
             - name: ELASTIC_PASSWORD
               valueFrom: { secretKeyRef: { name: es-credentials, key: elastic-password } }
             # 앱 계정의 비밀번호 — ops/71 apply 가 파드 안에서 이 변수로 계정을 만든다(명령줄 · 로그에 값이 남지 않게)
+            # [JA] アプリアカウントのパスワード — ops/71 apply がポッド内でこの変数からアカウントを作る(コマンドライン · ログに値が残らないように)
             - name: APP_PASSWORD
               valueFrom: { secretKeyRef: { name: es-credentials, key: app-password } }
           readinessProbe:

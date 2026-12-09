@@ -38,7 +38,6 @@ const PAGE_SIZE = 10;
  * 값이라 실제로 돌려주는 목록과 어긋날 수 있는데(중복 제거·권한 필터 등), 그때도
  * "아직 남았다"로 판단하면 빈 응답을 영원히 다시 부르는 무한 루프가 된다. 감시 대상이
  * 계속 화면에 남아 있으므로 브라우저가 멈출 때까지 요청이 나간다.
- *
  * <p>[JA] 次に呼ぶページ番号。もうなければ undefined(React Query が hasNextPage=false と読む)。空のページが来たら<b>無条件に</b>止める。
  * `totalProducts` はフィルタ条件で別に数えた値なので実際に返す一覧とずれることがあるが(重複除去・権限フィルタ等)、そのときも「まだ残っている」と
  * 判断すると空の応答を永遠に呼び直す無限ループになる。監視対象が画面に残り続けるので、ブラウザが固まるまでリクエストが出る。
@@ -98,7 +97,6 @@ const FILTER_PARAMS = [
  * @param {URLSearchParams} searchParams 제자리에서 바꾼다
  * @param {object} changes 바꿀 필터만 담은 객체
  * @returns {URLSearchParams} 같은 객체
- *
  * <p>[JA] URL のフィルタパラメータを変える — <b>言及されたものだけ</b>。🐛 カテゴリを選ぶと他のフィルタがすべて消えた(その逆も)。
  * ハンドラーは自分のフィルタ一つだけを渡す: `filter({ category })`。残りの 12 個は `undefined` である。ところがトグル関数が `!param` なら<b>消す</b>ように
  * 変わっていた — 元は「値がなければ何もしない」だったが、同じ値を再度押して切る機能を付けるときに「空なら消す」に統合された。そのため、`?category=3` で
@@ -120,7 +118,6 @@ const FILTER_PARAMS = [
  * @param {URLSearchParams} searchParams 지금 URL
  * @param {string|number} subCategory 누른 하위 id
  * @param {string|number|undefined} parentCategory 그 하위의 상위 id
- *
  * <p>[JA] サブカテゴリを押したときの変更。🐛 2026-10-26 本番: カテゴリ(consumer electronics)を選んだまま横のメニューで<b>別カテゴリのサブカテゴリ</b>(food › dairy products)を
  * 押すと `subCategory` だけが変わり二つの条件が AND で結ばれた — 合う商品は 0 なのにサーバーがカテゴリを最後まで走査して 5 秒後に 503
  * (「サーバーが一時的に応答していません」)、画面のカテゴリメニューまで消えた。今はサブカテゴリを押すと親もそのサブカテゴリの親に変える
@@ -168,6 +165,8 @@ const Browse = ({ }) => {
 
     // loader 가 가져온 1페이지. 아래 useInfiniteQuery 의 initialData 로 들어가므로
     // 첫 화면에서 같은 요청을 두 번 보내지 않는다. 검색이 끝내 실패했으면 표시(LOAD_FAILED)만 온다(loader 주석).
+    // [JA] loader が取得した 1 ページ目。下の useInfiniteQuery の initialData に入るので、
+    //      最初の画面で同じリクエストを二度送らない。検索が最後まで失敗したら表示(LOAD_FAILED)だけが来る(loader のコメント)。
     const loaderResult = useLoaderData();
     const loadFailed = loaderResult?.[LOAD_FAILED] === true;
     const loadBusy = loadFailed && loaderResult.busy === true;
@@ -196,6 +195,8 @@ const Browse = ({ }) => {
 
     // 필터를 바꾸면 URL 이 바뀌고 라우터 loader 가 다시 돈다. 그 동안 화면에 남아 있는
     // 목록은 **바뀌기 전 결과**다(docs/43 D5). 그 사실을 화면이 말하게 한다.
+    // [JA] フィルタを変えると URL が変わりルーターの loader が再実行される。その間画面に残っている
+    //      一覧は**変わる前の結果**である(docs/43 D5)。その事実を画面に語らせる。
     const isNavigating = useNavigation().state === "loading";
 
     /**
@@ -213,6 +214,7 @@ const Browse = ({ }) => {
     useEffect(() => () => clearTimeout(filterTimer.current), []);
     useEffect(() => {
         // 주소가 기다리던 조건이 되면 대기를 지운다(다른 이동으로 바뀐 경우는 타이머가 마저 보낸다)
+        // [JA] アドレスが待っていた条件になったら待機を消す(別の遷移で変わった場合はタイマーが残りを送る)
         if (pendingRef.current !== null && pendingRef.current === queryString) {
             pendingRef.current = null;
             setPendingQuery(null);
@@ -223,6 +225,7 @@ const Browse = ({ }) => {
         [pendingQuery, searchParams],
     );
     // 필터를 바꾸면 URL 이 바뀌고 라우터 loader 가 다시 돈다 — 그 동안(모아 보내는 동안 포함) 목록은 바뀌기 전 결과다.
+    // [JA] フィルタを変えると URL が変わりルーターの loader が再実行される — その間(まとめて送る間を含む)一覧は変わる前の結果だ。
     const isFiltering = isNavigating || pendingQuery !== null;
 
     /**
@@ -236,7 +239,6 @@ const Browse = ({ }) => {
      * (util/api.js) 2페이지 요청이 한 번 실패하면 예외가 ErrorBoundary 까지 올라가
      * <b>이미 보고 있던 1페이지까지 통째로 사라진다.</b> 더 불러오기 실패는 그 자리에
      * 다시 시도 버튼으로 보여 주는 편이 맞다.
-     *
      * <p>[JA] 無限スクロール。以前は MUI `Pagination` で、`hook/hooks.js` の `useInfiniteScroll` は<b>定義だけあって呼ぶところが一つもない死んだコード</b>だった
      * (`grep` で確認)。つまり無限スクロールは「正しく動かなかった」のではなく<b>一度もつながったことがない。</b>`throwOnError` をここでだけ切る。
      * グローバルの QueryClient は `throwOnError: true` なので(util/api.js)2 ページ目のリクエストが一度失敗すると例外が ErrorBoundary まで上がり、
@@ -251,10 +253,13 @@ const Browse = ({ }) => {
     } = useInfiniteQuery({
         queryKey: ["browse", queryString],
         // signal — 조건이 바뀌면 React Query 가 앞 조건의 요청을 끊는다(fetchBrowsePage 주석).
+        // [JA] signal — 条件が変わると React Query が前の条件のリクエストを切る(fetchBrowsePage のコメント)。
         queryFn: ({ pageParam, signal }) =>
             fetchBrowsePage(new URLSearchParams(queryString), pageParam, signal),
         // 검색이 끝내 실패한 조건은 여기서 다시 부르지 않는다 — 예전에는 loader 의 두 번 뒤에 React Query 가 두 번 더 보내고
         // '상품 없음' 을 그렸다. 다시 시도는 사람이(아래 안내의 버튼 → loader 다시).
+        // [JA] 検索が最後まで失敗した条件はここで再び呼ばない — 以前は loader の 2 回の後に React Query がさらに 2 回送り
+        //      '商品なし' を描いた。再試行は人が(下の案内のボタン → loader を再実行)。
         enabled: !loadFailed,
         initialPageParam: 1,
         getNextPageParam: nextPageParam,
@@ -269,6 +274,8 @@ const Browse = ({ }) => {
 
     // `data?.pages ?? []` 를 그대로 쓰면 data 가 없을 때 렌더마다 새 배열이 나와
     // 아래 useMemo 의 의존성이 매번 바뀐다.
+    // [JA] `data?.pages ?? []` をそのまま使うと data がないときレンダーごとに新しい配列ができ、
+    //      下の useMemo の依存が毎回変わる。
     //
     // 검색이 끝내 실패했으면(loadFailed) 직전에 성공한 목록을 그대로 보여 준다 — '조건에 맞는 상품이 없습니다' 는 거짓이다
     // (2026-12-04: 붐빈 503 이 '0건' 으로 보였다). 위에 '붐빔' 안내와 다시 시도 버튼.
@@ -334,7 +341,6 @@ const Browse = ({ }) => {
      * 페이징하는 것이다(catalog-service SearchService 는 아직 정렬 파라미터를 받지 않는다).
      * 정렬을 바꾸면 URL 의 sort 파라미터가 바뀌고 → queryKey 가 바뀌어 1페이지부터
      * 다시 받으므로, 적어도 "정렬이 이전 목록에만 적용되는" 상태로 남지는 않는다.
-     *
      * <p>[JA] これまで読み込んだページを一つにつなぐ。並べ替えを<b>ここで</b>行う。以前は loader の中でそのページの 10 件だけを並べ替えていた。
      * ページネーションのときは一度に 1 ページしか見えないのでそれらしく見えたが、無限スクロールではページの境目ごとに価格が先頭に跳ね戻るのが
      * そのまま見える。つなげた全体を並べ替える。それでもこれは<b>読み込んだ範囲内での並べ替え</b>である。本当の解決はサーバーが並べ替えてページングすること
@@ -374,7 +380,6 @@ const Browse = ({ }) => {
      *
      * <p>핸들러는 자기 필터 <b>하나만</b> 넘긴다(`filter({ category })`). 나머지는 건드리지
      * 않는다 — 카테고리를 고른다고 검색어·색상·브랜드가 지워지면 안 된다.
-     *
      * <p>[JA] フィルタを一つ変える。規則は {@link applyFilter} にある — そこがテスト対象である。ハンドラーは自分のフィルタ<b>一つだけ</b>を渡す
      * (`filter({ category })`)。残りは触らない — カテゴリを選んだからといって検索語・色・ブランドが消えてはならない。
      */
@@ -413,7 +418,6 @@ const Browse = ({ }) => {
      * <p>🐛 이 핸들러는 <b>없었다.</b> 하위 카테고리 목록은 화면에 그려지는데 클릭
      * 핸들러도, URL 파라미터도, 서버 쪽 조건도 없었다 — 기능이 어디에도 존재한 적이
      * 없다(ParentCategory 주석 참조).
-     *
      * <p>[JA] サブカテゴリフィルタ。🐛 このハンドラーは<b>なかった。</b>サブカテゴリ一覧は画面に描かれるのに、クリックハンドラーも URL パラメータも
      * サーバー側の条件もなかった — 機能がどこにも存在したことがない(ParentCategory のコメント参照)。
      */
@@ -450,7 +454,6 @@ const Browse = ({ }) => {
      * 동작하지 않았다.</b> 가격을 타이핑하면 글자 수만큼 검색 요청이 나갔다.
      *
      * <p>타이머 id 를 ref 에 두어 렌더가 바뀌어도 같은 타이머를 취소하도록 했다.
-     *
      * <p>[JA] 価格スライダー / 入力用のデバウンス。以前は `priceHandler` の中で `debounce(...)` を<b>呼ぶたびに新しく</b>作っていた。
      * デバウンスは前のタイマーを覚えるクロージャに依存するが、毎回新しいクロージャを作ると各呼び出しが自分だけのタイマーを持つ —
      * 取り消す前のタイマーがないので<b>デバウンスがまったく動いていなかった。</b>価格をタイプすると文字数だけ検索リクエストが出た。
@@ -660,6 +663,7 @@ const Browse = ({ }) => {
                           * 사라지고 레이아웃이 튄다. 흐리게 하고 클릭만 막으면 "이건 곧 바뀔
                           * 값" 이라는 뜻이 전달되면서 읽던 것은 그대로 남는다.
                           */}
+                        {/* [JA] フィルタを変えている間(= ルーターが loader を待つ間)今の一覧を**薄く**しておく(docs/43 D5)。🔴 このアプリのフィルタは URL を変え、するとルーターの loader が再実行される。データルーターはローダーが終わってから画面を変えるので、その間の一覧は**変わる前の結果**である。何の表示もなければユーザーはフィルタが効かなかったと思って再度押す。一覧を消したりスケルトンに替えたりはしない — すでに読んでいた結果が消えレイアウトが跳ねる。薄くしてクリックだけ防げば「これはもうすぐ変わる値」という意味が伝わり、読んでいたものはそのまま残る。 */}
                         {/*
                           * 흐리게만 하면 "필터가 안 먹었다" 로 보여 손님이 다시 누른다 — 그 겹친 요청이 검색 자리를 채워 503 이었다
                           * (2026-12-04 운영). 목록 위에 '불러오는 중' 을 띄운다. 메뉴 · 검색창은 막지 않는다(마지막 선택이 이긴다 —
@@ -733,6 +737,7 @@ const Browse = ({ }) => {
 
                         {/* 더 불러오기 실패. 전역 설정과 달리 화면을 날리지 않고(throwOnError:false)
                             여기서만 알린다 — 이미 본 목록은 그대로 남는다. 브라우저가 끊은 요청(Request aborted)은 실패가 아니다. */}
+                        {/* [JA] 追加読み込みの失敗。グローバル設定と違い画面を飛ばさず(throwOnError:false)ここでだけ知らせる — すでに見た一覧はそのまま残る。ブラウザが切ったリクエスト(Request aborted)は失敗ではない。 */}
                         {error && !isAbortedRequest(error) && (
                             <div className="w-full my-6 flex flex-col items-center gap-2">
                                 <span className="text-red-500">
@@ -788,12 +793,9 @@ export default Browse;
  * **컴포넌트에서** 불러야 하므로, loader 와 useInfiniteQuery 가 같은 함수를 쓰도록
  * 모듈 스코프로 끌어올렸다. 파라미터를 만드는 규칙이 두 군데로 갈라지면 1페이지와
  * 2페이지가 다른 조건으로 검색되는, 눈으로는 알아채기 어려운 버그가 된다.
- *
  * <p>[JA] 検索リクエスト / 並べ替え。以前はこのすべてが下の `loader` の中にあった。無限スクロールは 2 ページ目以降を**コンポーネントから**呼ばなければならないので、
  * loader と useInfiniteQuery が同じ関数を使うようにモジュールスコープへ引き上げた。パラメータを作る規則が二か所に分かれると、1 ページ目と
  * 2 ページ目が別の条件で検索される、目では気づきにくいバグになる。
- * ────────────────────────────────────────────────────────────────────────── */
- * ────────────────────────────────────────────────────────────────────────── */
  * ────────────────────────────────────────────────────────────────────────── */
 
 /**
@@ -821,7 +823,6 @@ export default Browse;
  *
  * <p>값은 `_` 로 이어 붙인 <b>목록</b>이다. 목록으로 다루면 위의 셋이 한꺼번에 사라진다 —
  * 문자열 검색을 할 이유가 처음부터 없었다.
- *
  * <p>[JA] 複数を選べるフィルタ(`色=Red_Blue`)で値を一つ入れたり切ったりする。`result` は新しいクエリ値で、最後の一つを外すと `{}` になる
  * (= このフィルタを消すという意味で `filter()` の `toggleParam` が読む値)。`active` は今入っているか。
  * 🐛 以前の実装は文字列を<b>正規表現</b>として読んでいた。`existedQeury.search(value)` — {@link String.prototype.search} の引数は<b>RegExp である。</b>
@@ -871,7 +872,6 @@ function createRegex(data, regex) {
  * <p>빈 값을 `{}` 로 두는 것과 `null` 로 두는 것이 섞여 있는데, 이는 기존 동작 그대로다.
  * axios 는 빈 객체를 쿼리스트링에 아무것도 싣지 않고 null 은 건너뛰므로 결과는 같다 —
  * 서버 계약을 건드리지 않으려고 표현을 바꾸지 않았다.
- *
  * <p>[JA] URL の検索条件を catalog-service が受け取るパラメータに変える。`page` は URL ではなく**引数で**受け取る。無限スクロールのページ番号は
  * React Query の pageParam が持つ。空の値を `{}` にするものと `null` にするものが混ざっているが、これは既存の動作のままである。
  * axios は空オブジェクトをクエリ文字列に何も載せず null は飛ばすので結果は同じ — サーバーとの契約に触れないよう表現を変えなかった。
@@ -943,7 +943,6 @@ export function buildSearchRequest(searchParams, page) {
      *
      * <p>비었으면 <b>보내지 않는다.</b> axios 가 undefined 를 쿼리스트링에서 빼고, 서버는
      * null 을 "그 경계는 없음"으로 읽는다 — 열린 범위가 그대로 표현된다.
-     *
      * <p>[JA] 価格の境界一つ。🐛 以前は `Number(priceQuery[1]) || 0` だった。<b>空の上限が 0 になる。</b>画面の「500 以上」(`price=500_`)と最小だけを入力した場合が
      * すべて `500 ~ 0` という不可能な範囲で出て行き、サーバーは何も見つけられなかった後その「なし」を再び<b>全商品</b>にひっくり返した
      * (SearchService 1 番目の条件)。結果は「価格帯を選んだら全部出る」だった。空なら<b>送らない。</b>axios が undefined をクエリ文字列から外し、
@@ -979,7 +978,6 @@ export function buildSearchRequest(searchParams, page) {
          * <p>바로 옆의 `shipping` 은 `shipping.shipping` 으로 풀어 보내고 있었다. 별점만
          * 빠뜨린 것이다. 이름을 `rate` → `rating` 으로 고친 뒤에도(docs/40) 이 한 겹이
          * 남아 있어서 별점 필터는 여전히 동작하지 않았다.
-         *
          * <p>[JA] 🐛 ここが `rating,` だった — 数値ではなく<b>オブジェクト</b>({rating: 4})をそのまま載せていた。axios はそれを `rating[rating]=4` とシリアライズするので、
          * サーバーには `rating` というパラメータが<b>まったく届かない。</b>Spring は float の既定値 0 でバインドし、`params.getRating() != 0.0f` は偽 — 条件が付かない。
          * すぐ隣の `shipping` は `shipping.shipping` に展開して送っていた。星評価だけ漏れていたのである。名前を `rate` → `rating` に直した後も(docs/40)この一層が
@@ -997,7 +995,6 @@ export function buildSearchRequest(searchParams, page) {
          * 전체와 하위 카테고리 전체를 읽는 `findAll()` 이다 — 화면은 첫 페이지 것만 쓰고
          * 나머지를 버렸다(아래 `firstPage` 참조). 무한 스크롤을 붙인 뒤로는 스크롤할 때마다
          * 쓰지도 않을 카테고리 전체가 따라왔다.
-         *
          * <p>[JA] フィルタメニュー(カテゴリ・サブカテゴリ・色・サイズ・詳細・ブランド)は<b>最初のページでだけ</b>受け取る。
          * 🐛 以前はサーバーが毎リクエストそれらを一緒に載せて送り — そのうち二つはカテゴリ全体とサブカテゴリ全体を読む `findAll()` である — 画面は
          * 最初のページのものだけを使い残りを捨てていた(下の `firstPage` 参照)。無限スクロールを付けてからは、スクロールのたびに使いもしないカテゴリ全体が付いてきた。
@@ -1022,7 +1019,6 @@ function sortSkusBySold(product) {
  * <p>예전 코드는 `sku.sizes.sort(...)` 로 캐시 안의 배열을 <b>제자리에서 뒤집은 뒤</b>
  * `sizes[0].price` 를 읽었다. sizes 가 비어 있으면 그 자리에서 TypeError 였고, skus 가
  * 비어 있으면 정렬 비교 함수 안에서 undefined 를 읽어 터졌다. 읽기만 한다.
- *
  * <p>[JA] 最初の sku の最低 / 最高価格。以前のコードは `sku.sizes.sort(...)` でキャッシュ内の配列を<b>その場で並べ替えた後</b> `sizes[0].price` を読んでいた。
  * sizes が空ならその場で TypeError で、skus が空なら並べ替えの比較関数の中で undefined を読んで落ちた。読むだけにする。
  */
@@ -1042,7 +1038,6 @@ function firstSkuPrice(product, pick) {
  * <p>예전에는 loader 안에서 `productsDB.product.content.sort(...)` 로 응답을 제자리에서
  * 정렬했다. 그 배열은 이제 React Query 캐시에 들어 있고, 캐시를 제자리에서 바꾸면 같은
  * 데이터를 보는 다른 렌더와 어긋난다.
- *
  * <p>[JA] 並べ替え。新しい配列を返し入力を変えない。以前は loader の中で `productsDB.product.content.sort(...)` で応答をその場で並べ替えていた。
  * その配列は今 React Query のキャッシュに入っており、キャッシュをその場で変えると同じデータを見る別のレンダーとずれる。
  */
@@ -1072,12 +1067,15 @@ export function sortProducts(products, sortQuery) {
 }
 
 /** 메뉴를 연달아 누를 때 모아 보내는 시간(Browse 의 filter). */
+// [JA] メニューを続けて押したときにまとめて送る時間(Browse の filter)。
 export const FILTER_DEBOUNCE_MS = 250;
 
 /** loader 가 검색에 끝내 실패했다는 표시 — null(결과 없음)과 구별한다. */
+// [JA] loader が検索に最後まで失敗したという表示 — null(結果なし)と区別する。
 export const LOAD_FAILED = "__browseLoadFailed";
 
 /** 검색이 503(자리 없음 · `Retry-After`)이면 한 번 더 보내기 전에 기다리는 시간 — 서버가 준 값, 길어도 1.5초. */
+// [JA] 検索が 503(空きなし · `Retry-After`)ならもう一度送る前に待つ時間 — サーバーがくれた値、長くても 1.5 秒。
 export const BUSY_RETRY_MAX_MS = 1500;
 
 export function busyRetryDelayMs(response) {
@@ -1135,14 +1133,20 @@ export async function loader({ request }) {
         // 무한 스크롤의 시작점은 언제나 1페이지다. URL 에 남아 있을 수 있는 `page` 는
         // 보지 않는다 — 예전 페이지네이션 링크를 북마크해 둔 경우 2페이지부터 시작해
         // 앞의 상품이 통째로 빠진 목록이 된다.
+        // [JA] 無限スクロールの開始点は常に 1 ページ目である。URL に残っているかもしれない `page` は
+        //      見ない — 以前のページネーションのリンクをブックマークしていた場合、2 ページ目から始まり
+        //      前の商品が丸ごと抜けた一覧になる。
         return await fetchBrowsePage(searchParams, 1, request.signal);
     } catch (err) {
         // 다른 조건으로 옮겨 가며 끊은 요청 — 실패가 아니다(그 결과는 React Router 가 버린다).
+        // [JA] 別の条件へ移る際に切ったリクエスト — 失敗ではない(その結果は React Router が捨てる)。
         if (request.signal?.aborted || isAbortedRequest(err)) {
             return null;
         }
         // 끝내 실패 — null('상품 없음')이 아니라 실패 표시. 화면은 직전 목록을 두고 안내한다(Browse 의 loadFailed).
         // 왜 실패했는지는 이 한 줄에만 남으므로 운영 번들에서 지워지면 안 된다.
+        // [JA] 最後まで失敗 — null('商品なし')ではなく失敗表示。画面は直前の一覧を残して案内する(Browse の loadFailed)。
+        //      なぜ失敗したかはこの一行にだけ残るので、本番バンドルから消されてはならない。
         const status = err?.response?.status;
         console.error("[browse] 목록을 불러오지 못했습니다", err);
         return { [LOAD_FAILED]: true, busy: status === 503 || status === 429 };

@@ -45,12 +45,14 @@ public final class EsProductQuery {
     }
 
     /** 이름 검색의 필드와 무게 — 이름 3 · 별칭 3 · 브랜드 2 · 설명 1. */
+    // [JA] 名前検索のフィールドと重み — 名前 3 · 別名 3 · ブランド 2 · 説明 1。
     public static final List<String> TEXT_FIELDS = List.of(
             "name^3", "name.english^3", "name.japanese^3", "nameKo^3", "nameJa^3",
             "brand^2", "brand.english^2", "brand.japanese^2",
             "description", "description.english", "description.japanese");
 
     /** 상세 메뉴 셋 — 요청 이름 → product_details.name(SearchService.detailGroups 와 같다). */
+    // [JA] 詳細メニュー三つ — リクエスト名 → product_details.name(SearchService.detailGroups と同じ)。
     static String[][] detailGroups(SearchParamsRequest params) {
         return new String[][] { { "Style", params.getStyle() }, { "Material", params.getMaterial() }, { "Gender", params.getGender() } };
     }
@@ -117,6 +119,8 @@ public final class EsProductQuery {
     /**
      * 가격 · 사이즈 · 색상. 가격이 없으면 키(색상만 · 사이즈만은 nested 없이 — 더 싸다), 둘이거나 가격이 있으면 {@code variants} 의 같은 줄.
      * 조건이 없으면 null.
+     * [JA] 価格 · サイズ · 色。価格がなければキー(色だけ · サイズだけは nested なし — より安い)、二つあるか価格があれば {@code variants} の同じ行。
+     * 条件がなければ null。
      */
     static Query skuFilter(SearchParamsRequest params) {
         BigDecimal low = params.getLowPrice();

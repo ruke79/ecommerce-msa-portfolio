@@ -17,6 +17,7 @@ public interface KnownSubcategoryValues {
     List<String> knownSubcategoryBrands(long subcategoryId);
 
     /** 상세(스타일 · 소재 · 성별 …)의 값 — 이름 없이. */
+    // [JA] 詳細(スタイル · 素材 · 性別 …)の値 — 名前なしで。
     List<String> knownSubcategoryDetailValues(long subcategoryId);
 
     // 카테고리 전체의 같은 넷 — 하위 카테고리를 고르지 않은 검색의 0건 판정(2026-12-05 운영: 카테고리 2 · 3 에 사이즈 M 이 0개인데

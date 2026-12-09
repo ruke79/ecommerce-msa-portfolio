@@ -130,6 +130,7 @@ public class SearchWarmup implements ApplicationRunner {
     }
 
     /** 데울 검색 — 매일 시험(docs/106)이 5xx 를 본 모양: 카테고리 목록 · 가격 필터 · 필터 키(성별 · 사이즈) · 이름 검색. */
+    // [JA] 温める検索 — 毎日の試験(docs/106)が 5xx を見た形: カテゴリ一覧 · 価格フィルター · フィルターキー(性別 · サイズ) · 名前検索。
     List<SearchParamsRequest> plan() {
         List<SearchParamsRequest> out = new ArrayList<>();
         List<Long> ids = categories.findAll().stream().map(Category::getCategoryId)
@@ -160,6 +161,7 @@ public class SearchWarmup implements ApplicationRunner {
     }
 
     /** 로그용 — 데우기가 채우는 칸만(검색어는 설정의 대표어라 그대로 적는다). */
+    // [JA] ログ用 — 温めが埋める欄だけ(検索語は設定の代表語なのでそのまま書く)。
     static String describe(SearchParamsRequest p) {
         StringBuilder b = new StringBuilder();
         if (p.getCategory() != null) {
@@ -190,6 +192,7 @@ public class SearchWarmup implements ApplicationRunner {
     }
 
     /** SearchParamsRequest 는 protected 기본 생성자 — 데우기 전용 하위 클래스. */
+    // [JA] SearchParamsRequest は protected の既定コンストラクタ — 温め専用のサブクラス。
     static final class WarmupParams extends SearchParamsRequest {
         WarmupParams() {
             super();
@@ -197,6 +200,7 @@ public class SearchWarmup implements ApplicationRunner {
     }
 
     /** STARTING 이면 UP 으로 바꾸고 게이트웨이가 알 시간을 기다린다. 이미 UP(설정이 UP) · Eureka 없음이면 아무것도 안 한다. */
+    // [JA] STARTING なら UP に変え、ゲートウェイが知る時間を待つ。既に UP(設定が UP) · Eureka なしなら何もしない。
     void markUp() {
         ApplicationInfoManager aim = eureka.getIfAvailable();
         if (aim == null || aim.getInfo() == null) {

@@ -55,7 +55,6 @@ public class SearchService {
      *
      * <p>여기를 빠뜨리면 같은 상품이 <b>검색 결과에서는 정가, 상세 화면에서는 할인가</b>로
      * 보인다. 사용자는 목록에서 보고 들어왔는데 가격이 달라진 것을 본다.
-     *
      * <p>[JA] 検索結果にも企画展割引を載せる。
      * <p>ここを漏らすと同じ商品が<b>検索結果では定価、詳細画面では割引価格</b>で見える。ユーザーは一覧で見て入ってきたのに価格が変わっているのを見ることになる。
      */
@@ -68,12 +67,15 @@ public class SearchService {
     /**
      * 하위 카테고리의 사이즈 · 색상 목록(필터 메뉴 캐시) — 고른 값이 그 하위에 하나도 없으면 DB 에 묻지 않고 0건
      * ({@link #filterValuesOutsideScope}). 선택 주입: 없으면(단위 시험) 판정하지 않는다.
+     * [JA] サブカテゴリのサイズ · 色の一覧(フィルタメニューキャッシュ) — 選んだ値がそのサブカテゴリに一つもなければ DB に問わず 0 件
+     *      ({@link #filterValuesOutsideScope})。任意注入: なければ(単体試験)判定しない。
      */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     @org.springframework.context.annotation.Lazy
     private KnownSubcategoryValues facets;
 
     /** 맞는 상품이 많은 이름 검색의 계획 고르기({@link #withPlanner}) — 필드 주입이라 단위 시험(직접 생성)에서는 null · 그대로. */
+    // [JA] ヒット商品が多い名前検索の計画選び({@link #withPlanner}) — フィールド注入なので単体試験(直接生成)では null · そのまま。
     @jakarta.persistence.PersistenceContext(unitName = "dataPersistenceUnit")
     private EntityManager entityManager;
 
@@ -106,68 +108,18 @@ public class SearchService {
      * <p>기획전 할인은 SQL 이 모르는 메모리의 맵이라, 펼치기 전의 규칙({@link EventPricing#rules()} — 상품 지정 · 카테고리 지정)을
      * 그 상품의 율을 고르는 CASE 로 싣는다. 높은 율부터 보므로 겹치면 높은 쪽 — {@code EventPricing.refresh} 와 같은 규칙이다.
      * 사이즈 · 색상은 값마다 앞부분 일치(대소문자 무시, 글자 그대로 — {@link #likeLiteral}).
-     *
      * <p>[JA] 価格 · サイズ · 色の条件 — その条件に合う SKU(サイズ行)が一つでもある商品。条件がなければ null(条件なし)。
-     *
      * <p>[JA] 価格は<b>画面に見える価格</b>で見る — サイズ定価に常時割引と企画展割引の大きい方を適用した値(商品画面 · 一覧カード · カートと
      * 同じ {@link ProductService#discounted} の式: {@code 定価 × (100 − 率) / 100}、小数 2 桁で四捨五入)。🐛 以前は定価で絞り込み、カードに
      * $70 と見える商品が「$80 以下」から抜けて「$90 以上」に出た(docs/40 §22)。
-     *
      * <p>[JA] 🐛 2026-10-19 データ規模測定(商品 100 万、docs/83 §5): 以前は条件に合う候補を<b>カテゴリに関係なく全部</b>アプリに読んでいた —
      * 価格帯は下限以上のサイズ行全部(数百万行)を読んで割引価格をアプリで判定し、合う商品 id を {@code IN (…)} で送り直していた。
      * フィルター検索を毎秒 3 回混ぜると catalog 3 個が 20 秒で {@code OutOfMemoryError: Java heap space} で倒れた(失敗 93.76%、ヒープ 512MB)。
      * 今は相関サブクエリ({@code EXISTS})で DB の中で判定する — 外側クエリのカテゴリ条件と一緒に動き、アプリに来るのはそのページの
      * 商品 10 個と件数だけだ。合うものがなければ 0 件である(「なし」が「全部」に反転しない)。
-     *
      * <p>[JA] 企画展割引は SQL が知らないメモリ上のマップなので、展開前のルール({@link EventPricing#rules()} — 商品指定 · カテゴリ指定)を
      * その商品の率を選ぶ CASE として載せる。高い率から見るので重なれば高い方 — {@code EventPricing.refresh} と同じルールだ。
      * サイズ · 色は値ごとに前方一致(大文字小文字無視、文字どおり — {@link #likeLiteral})。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      *
@@ -226,7 +178,6 @@ public class SearchService {
     /**
      * 그 상품의 기획전 할인율 — 상품 지정 · 카테고리 지정 중 높은 쪽, 없으면 0. 규칙이 없으면(대부분의 때) 상수 0.
      * 상품 지정은 많아야 수천 건이고 카테고리 지정은 카테고리 수만큼이라 바인드 변수 한도(65,535) 안이다 — 펼친 맵을 싣지 않는 이유.
-     *
      * <p>[JA] その商品の企画展割引率 — 商品指定・カテゴリ指定のうち高い方、なければ 0。ルールがなければ(ほとんどの時)定数 0。
      * 商品指定は多くても数千件、カテゴリ指定はカテゴリ数だけなのでバインド変数の上限(65,535)内である — 展開したマップを載せない理由。
      */
@@ -283,14 +234,12 @@ public class SearchService {
      *
      * <p>걸지 않았으면 SKU 조건을 <b>만들지 않는다.</b> 조건 없는 SKU 질의는 상품 전량을
      * 훑는데, 그 결과는 "모든 상품" 이라 필터로서 아무 의미가 없다.
-     *
      * <p>[JA] 価格・サイズ・色のどれか一つでも指定したか。
      * <p>指定していなければ SKU 条件を<b>作らない。</b>条件のない SKU クエリは商品全量を走査するが、その結果は「すべての商品」でフィルタとして何の意味もない。
      */
     /**
      * 하위 카테고리가 고른 카테고리에 속하지 않는다(없는 하위 포함) — 두 조건을 AND 로 묶으면 0건이 확실하다.
      * 카테고리가 이름이거나 둘 중 하나가 없으면 묻지 않는다.
-     *
      * <p>[JA] サブカテゴリが選んだカテゴリに属さない(存在しないサブを含む) — 二つの条件を AND で結べば 0 件が確実である。
      * カテゴリが名前か、二つのどちらかがなければ問い合わせない。
      */
@@ -344,6 +293,8 @@ public class SearchService {
         }
         // 브랜드는 대소문자 없는 앞부분 일치(brandStartsWithAny), 상세는 부분 일치로 넓게 본다(검색은 같음 — detailsFilter; 포함이
         // 아니면 같을 수도 없으니 0건 판정은 그대로 안전하다). 상세 셋(스타일 · 소재 · 성별)은 OR 라 고른 값 전부가 그 하위의 어느 상세 값에도 들지 않을 때만 0건이다.
+        // [JA] ブランドは大文字小文字なしの前方一致(brandStartsWithAny)、詳細は部分一致で広く見る(検索は等価 — detailsFilter; 含まれなければ
+        //      等しくもあり得ないので 0 件判定はそのまま安全)。詳細 3 つ(スタイル · 素材 · 性別)は OR なので、選んだ値すべてがそのサブカテゴリのどの詳細値にも含まれないときだけ 0 件。
         List<String> brands = filterValues(params.getBrand());
         if (!brands.isEmpty() && noneStartsWithIgnoreCase(sub ? facets.knownSubcategoryBrands(id) : facets.knownCategoryBrands(id), brands)) {
             return true;
@@ -357,6 +308,7 @@ public class SearchService {
     }
 
     /** exact 면 (대소문자 없이) 같은 값이 하나도 없다, 아니면 앞부분 — 필터 키 경로는 정확히 같음 · EXISTS 경로는 앞부분(검색과 같은 뜻). 목록을 모르면 false. */
+    // [JA] exact なら(大文字小文字なしで)同じ値が一つもない、そうでなければ前方 — フィルタキー経路は完全一致 · EXISTS 経路は前方(検索と同じ意味)。一覧を知らなければ false。
     static boolean noneMatchIgnoreCase(List<String> known, List<String> values, boolean exact) {
         if (!exact) {
             return noneStartsWithIgnoreCase(known, values);
@@ -379,6 +331,7 @@ public class SearchService {
     }
 
     /** 알려진 값 목록이 있고, 그 어느 것도 고른 앞부분 중 하나로 (대소문자 없이) 시작하지 않는다. 목록을 모르면 false. */
+    // [JA] 既知の値一覧があり、そのどれも選んだ前方部分のどれかで(大文字小文字なしで)始まらない。一覧を知らなければ false。
     static boolean noneStartsWithIgnoreCase(List<String> known, List<String> prefixes) {
         if (known == null) {
             return false;
@@ -398,6 +351,7 @@ public class SearchService {
     }
 
     /** 알려진 값 목록이 있고, 그 어느 것도 고른 값 중 하나를 (대소문자 없이) 품지 않는다. 목록을 모르면 false. */
+    // [JA] 既知の値一覧があり、そのどれも選んだ値のどれかを(大文字小文字なしで)含まない。一覧を知らなければ false。
     static boolean noneContainsIgnoreCase(List<String> known, List<String> needles) {
         if (known == null) {
             return false;
@@ -447,10 +401,8 @@ public class SearchService {
      *   <li>브랜드 · 스타일 · 소재 · 성별은 LIKE {@code '%^Nike|^Adidas%'} 가 됐다 — {@code ^} · {@code |} 를 글자로 찾으니
      *       <b>화면에서 고른 필터가 한 번도 맞지 않았다</b>(언제나 0건)</li>
      * </ul>
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue} — browse.jsx の createRegex)を<b>文字どおりの値リスト</b>にする。
      * 先頭の {@code ^} を外して {@code |} で分ける。正規表現としては読まない。
-     *
      * <p>[JA] 🐛 以前はこの文字列をそのまま使っていた:
      * <ul>
      *   <li>サイズ · 色は SQL {@code ~*} の<b>正規表現</b>になった — 匿名リクエストが正規表現を選べる。{@code size=(} は
@@ -458,52 +410,20 @@ public class SearchService {
      *   <li>ブランド · スタイル · 素材 · 性別は LIKE {@code '%^Nike|^Adidas%'} になった — {@code ^} · {@code |} を文字として探すので
      *       <b>画面で選んだフィルターが一度も合わなかった</b>(常に 0 件)</li>
      * </ul>
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      *
@@ -572,6 +492,7 @@ public class SearchService {
     boolean filterKeys;
 
     /** 필터 키 구분자 — chr(31)(SearchKeyFunctionContributor 의 filter_keys_any). */
+    // [JA] フィルタキーの区切り — chr(31)(SearchKeyFunctionContributor の filter_keys_any)。
     static final String FILTER_KEY_SEPARATOR = "\u001F";
 
     /**
@@ -601,6 +522,7 @@ public class SearchService {
     }
 
     /** 고른 상세(스타일 · 소재 · 성별)의 필터 키(V32) — 'd:항목=값' 소문자, 항목끼리 OR 라 한 목록. 없으면 null. */
+    // [JA] 選んだ詳細(スタイル · 素材 · 性別)のフィルタキー(V32) — 'd:項目=値' 小文字、項目同士は OR なので一つの一覧。なければ null。
     static List<String> detailFilterKeysOf(SearchParamsRequest params) {
         List<String> keys = new java.util.ArrayList<>();
         for (String[] group : detailGroups(params)) {
@@ -629,6 +551,7 @@ public class SearchService {
     boolean nameNgrams;
 
     /** 정규화 뒤 글자 · 숫자가 둘 이상 이어진 곳이 있는가 — 2글자 조각이 검색어를 거를 수 있다(한 글자뿐이면 조각이 공백 섞인 것뿐). */
+    // [JA] 正規化後に文字 · 数字が 2 つ以上続く箇所があるか — 2 文字断片で検索語を絞れる(1 文字だけなら断片は空白混じりのものだけ)。
     static boolean hasBigram(String term) {
         return longestLetterRun(term) >= 2;
     }
@@ -650,6 +573,7 @@ public class SearchService {
     }
 
     /** 브랜드 — 대소문자 없는 앞부분 일치 중 하나(lower(brand) LIKE '값%' ESCAPE '!' — V28 인덱스가 범위로 읽는다). 값이 없으면 null. */
+    // [JA] ブランド — 大文字小文字なしの前方一致のどれか(lower(brand) LIKE '値%' ESCAPE '!' — V28 索引が範囲で読む)。値がなければ null。
     static com.querydsl.core.types.Predicate brandStartsWithAny(com.querydsl.core.types.dsl.StringPath path, List<String> values) {
         if (values.isEmpty()) {
             return null;
@@ -662,7 +586,9 @@ public class SearchService {
     }
 
     /** 스타일 · 소재 · 성별 중 하나라도 값이 있는가 — {@link #buildSearchPredicate} 의 5번 조건이 생기는가와 같다. */
+    // [JA] スタイル・素材・性別のどれか一つでも値があるか — {@link #buildSearchPredicate} の 5 番の条件ができるかと同じ。
     /** 상세 메뉴 셋 — 요청 파라미터 → product_details.name(ProductDetailsRepository.MENU_NAMES 와 같은 이름). */
+    // [JA] 詳細メニュー 3 つ — リクエストパラメータ → product_details.name(ProductDetailsRepository.MENU_NAMES と同じ名前)。
     private static String[][] detailGroups(SearchParamsRequest params) {
         return new String[][] { { "Style", params.getStyle() }, { "Material", params.getMaterial() }, { "Gender", params.getGender() } };
     }
@@ -702,6 +628,7 @@ public class SearchService {
     }
 
     /** category 파라미터가 숫자 id면 Long으로, 이름이거나 비어있으면 null을 반환한다(이름 검색은 별도 경로). */
+    // [JA] category パラメータが数値 id なら Long で、名前か空なら null を返す(名前検索は別経路)。
     public static Long parseCategoryId(String category) {
         if (category == null || category.isBlank()) {
             return null;
@@ -763,9 +690,11 @@ public class SearchService {
     }
 
     /** ES 경로를 맡지 못해 PostgreSQL 로 간 요청 — 경보 CatalogSearchEsFallback. */
+    // [JA] ES 経路を引き受けられず PostgreSQL へ行ったリクエスト — 警報 CatalogSearchEsFallback。
     public static final String ES_FALLBACK_METRIC = "catalog.search.es.fallback";
 
     /** 기동 때 0 으로 — 첫 폴백에 생기면 increase() 가 0 으로 본다(B-101). */
+    // [JA] 起動時に 0 で — 最初のフォールバックで生まれると increase() が 0 と見る(B-101)。
     @jakarta.annotation.PostConstruct
     void registerAlertCounters() {
         for (String reason : new String[] { "error", "circuit_open", "deep" }) {
@@ -789,6 +718,7 @@ public class SearchService {
     }
 
     /** 번호 순서대로 상품(삭제 · 없는 것은 빠진다 — 색인이 몇 초 늦은 사이). */
+    // [JA] 番号順の商品(削除 · 存在しないものは抜ける — 索引が数秒遅れる間)。
     private List<Product> productsInOrder(List<Long> ids) {
         if (ids.isEmpty()) {
             return List.of();
@@ -800,10 +730,12 @@ public class SearchService {
     }
 
     /** search.engine=es 일 때만 있는 ES 검색(docs/112). 시험 주입을 위해 package-private. */
+    // [JA] search.engine=es のときだけある ES 検索(docs/112)。試験の注入のため package-private。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.project.catalog_service.search.EsCatalogSearch esCatalogSearch;
 
     /** ES 경로의 카드 읽기 — 읽기 전용 · 짧은 상한(기본 키 한 쪽). 관리자가 없으면(단위 시험) 트랜잭션 없이. */
+    // [JA] ES 経路のカード読み — 読み取り専用 · 短い上限(主キー 1 ページ)。マネージャーがなければ(単体試験)トランザクションなし。
     private org.springframework.transaction.support.TransactionOperations hydrateTx =
             org.springframework.transaction.support.TransactionOperations.withoutTransaction();
 
@@ -849,6 +781,7 @@ public class SearchService {
     }
 
     /** 두 진입점(캐시 · 캐시 없음)의 같은 몸통 — 트랜잭션 주석 없는 private(자기 호출로 프록시를 지나지 않는다, B-108). */
+    // [JA] 2 つの入口(キャッシュ · キャッシュなし)の同じ本体 — トランザクション注釈のない private(自己呼び出しでプロキシを通らない、B-108)。
     private SearchResultDto postgresPath(SearchParamsRequest params) {
         // 2글자 조각(V29)을 켜면 두 글자 말은 인덱스로 찾는다 — 짧은 상한은 한 글자짜리만.
         // [JA] 2 文字断片を有効にすると 2 文字の語は索引で引ける — 短い上限は 1 文字の語だけ。
@@ -925,6 +858,7 @@ public class SearchService {
     }
 
     /** 시간 초과로 찾지 못한 검색 — 경보 CatalogSearchTimedOut(503 이 200 이 되어 SLO 의 5xx 에서 빠진 몫을 여기서 본다). */
+    // [JA] 時間超過で見つけられなかった検索 — 警報 CatalogSearchTimedOut(503 が 200 になり SLO の 5xx から抜けた分をここで見る)。
     public static final String TIMED_OUT_METRIC = "catalog.search.timed_out";
     public static final String TIMED_OUT_SHORT_TERM = "short_term";
     public static final String TIMED_OUT_TOO_SLOW = "too_slow";
@@ -1026,11 +960,13 @@ public class SearchService {
 
         com.querydsl.jpa.impl.JPAQuery<Product> listQuery = queryFactory.selectFrom(product);
         // 먼저 읽기 — 이름 검색, 또는 (이름 없이) 브랜드 · 상세 필터 검색(probeFilterMatches 주석).
+        // [JA] 先読み — 名前検索、または(名前なしで)ブランド · 詳細フィルタ検索(probeFilterMatches の注釈)。
         List<Long> probed = emptyResult ? null
                 : hasSearchTerm(params) ? probeNameMatches(builder, indexableNameTerm(params.getSearch()))
                 : probesFilterFirst(params) ? probeFilterMatches(builder, params, categoryId)
                 : null;
         // 이름 검색인데 먼저 읽기가 상한을 넘었다(맞는 상품이 많다) — 최신순으로 거꾸로 읽다 한 쪽에서 멈추게 한다(withPlanner).
+        // [JA] 名前検索なのに先読みが上限を超えた(ヒットが多い) — 新しい順に逆から読み 1 ページで止まるようにする(withPlanner)。
         boolean manyNameMatches = !emptyResult && probed == null && hasSearchTerm(params);
         List<Product> products = emptyResult ? List.of()
                 : probed != null ? pageOfProbed(probed, pageRequest)
@@ -1061,7 +997,6 @@ public class SearchService {
          *
          * 필요 없다고 말한 요청에는 만들지 않는다. 기본값은 true 라 이 값을 모르는
          * 호출부의 동작은 그대로다.
-         *
          * <p>[JA] 3. フィルタメニューに表示する情報の照会
          * 🐛 以前は<b>条件なしに毎回</b>この六つをすべて読んでいた。うち二つは `findAll()` — カテゴリ全体とサブカテゴリ全体である。だが画面は最初のページのものだけ使い、残りは捨てる(browse.jsx は `pages[0]` からだけ読む)。
          * 無限スクロールを付けてからこれがより目立った — 2・3・4 ページを受け取るたびに使いもしないカテゴリ全体が付いてきた。商品 20 件を追加で受け取るために、カテゴリ・サブカテゴリ・色・サイズ・詳細・ブランドの六クエリを余分に回していたことになる。
@@ -1073,12 +1008,16 @@ public class SearchService {
 
         // 메뉴 넷(색상 · 사이즈 · 상세 · 브랜드)은 빈 목록으로 두고 SearchFilterFacets.attach 가 채운다 — 캐시된 이 결과에 넣으면
         // 60분 동안 그 메뉴가 그대로고, 계산이 늦으면 검색 전체가 그만큼 늦다.
+        // [JA] メニュー四つ(色・サイズ・詳細・ブランド)は空リストにしておき SearchFilterFacets.attach が埋める — キャッシュされるこの結果に入れると
+        //      60 分間そのメニューが変わらず、計算が遅れれば検索全体がその分遅れる。
         return menuShell(result, params.isIncludeFilters()).build();
     }
 
     /**
      * 옆 메뉴의 틀 — 첫 쪽이면 카테고리 · 하위 카테고리, 메뉴 넷(색상 · 사이즈 · 상세 · 브랜드)은 빈 목록으로 두고 {@code SearchFilterFacets.attach}
      * 가 채운다(결과 캐시에 넣으면 60분 동안 그 메뉴가 그대로). 다음 쪽이면 모두 빈 목록.
+     * [JA] 横メニューの枠 — 最初のページならカテゴリ · サブカテゴリ、メニュー 4 つ(色 · サイズ · 詳細 · ブランド)は空の一覧にして {@code SearchFilterFacets.attach}
+     *      が埋める(結果キャッシュに入れると 60 分間そのメニューのまま)。次のページならすべて空の一覧。
      */
     private SearchResultDto.SearchResultDtoBuilder menuShell(SearchResultDto.SearchResultDtoBuilder result, boolean includeFilters) {
         if (includeFilters) {
@@ -1106,6 +1045,7 @@ public class SearchService {
     }
 
     /** 평소 목록 질의 — 최신 등록 순 한 쪽 + 다음 쪽 확인 1. */
+    // [JA] 通常の一覧クエリ — 新しい登録順の 1 ページ + 次ページ確認 1。
     private List<Product> orderedPage(com.querydsl.jpa.impl.JPAQuery<Product> listQuery, BooleanBuilder builder, Pageable pageRequest) {
         QProduct product = QProduct.product;
         return listQuery
@@ -1120,8 +1060,10 @@ public class SearchService {
     }
 
     /** 맞는 상품이 많은 이름 검색의 목록 — 비트맵을 꺼 최신순 거꾸로 읽기(상품 번호 인덱스)만 남긴다. */
+    // [JA] ヒットが多い名前検索の一覧 — ビットマップを切って新しい順の逆読み(商品番号索引)だけ残す。
     private static final String[] BACKWARD_ONLY = { "enable_bitmapscan" };
     /** 이름 검색의 먼저 읽기 — 표 훑기 · 일반 인덱스 훑기를 꺼 trigram 비트맵(이름 · 별칭 셋의 BitmapOr)만 남긴다. */
+    // [JA] 名前検索の先読み — テーブル走査 · 通常索引走査を切って trigram ビットマップ(名前 · 別名 3 つの BitmapOr)だけ残す。
     private static final String[] BITMAP_ONLY = { "enable_seqscan", "enable_indexscan" };
 
     /**
@@ -1159,11 +1101,13 @@ public class SearchService {
     }
 
     /** 이름 검색어가 인덱스로 찾힐 수 있는가 — 세 글자 묶음이 있거나(trigram), 2글자 조각 스위치가 켜졌고 두 글자 말이다(V29). */
+    // [JA] 名前検索語が索引で引けるか — 3 文字の組があるか(trigram)、2 文字断片スイッチが有効で 2 文字の語か(V29)。
     private boolean indexableNameTerm(String term) {
         return !shortNameTerm(term) || (nameNgrams && hasBigram(term));
     }
 
     /** 이름 검색의 '먼저 세기' 상한 — 맞는 상품이 이만큼 이하면 모두 읽어 앱에서 최신순으로 자른다. */
+    // [JA] 名前検索の「先に数える」上限 — ヒットがこれ以下なら全部読んでアプリで新しい順に切る。
     static final int NAME_PROBE_LIMIT = 1000;
 
     /**
@@ -1181,6 +1125,7 @@ public class SearchService {
         QProduct product = QProduct.product;
         com.querydsl.jpa.impl.JPAQuery<Long> probe = queryFactory.select(product.productId).from(product);
         // 인덱스로 찾히는 말이면 trigram 비트맵만 남긴다(withPlanner — 세 글자 말이 표 훑기로 3 ~ 4초). 짧은 말은 그대로.
+        // [JA] 索引で引ける語なら trigram ビットマップだけ残す(withPlanner — 3 文字の語がテーブル走査で 3 ~ 4 秒)。短い語はそのまま。
         List<Long> ids = bitmapOnly
                 ? withPlanner(BITMAP_ONLY, () -> probe.where(builder).limit(NAME_PROBE_LIMIT + 1).fetch())
                 : probe.where(builder).limit(NAME_PROBE_LIMIT + 1).fetch();
@@ -1200,10 +1145,12 @@ public class SearchService {
     boolean probesFilterFirst(SearchParamsRequest params) {
         return !filterValues(params.getBrand()).isEmpty() || hasDetailsFilter(params)
                 // 필터 키(V31)를 켰으면 색상 · 사이즈도 — 키의 GIN 과 카테고리 인덱스의 교집합으로 먼저 읽는다(드문 겹침 15초 → 아래 표)
+                // [JA] フィルタキー(V31)を有効にしたら色 · サイズも — キーの GIN とカテゴリ索引の共通部分で先読みする(まれな重なり 15 秒 → 下の表)
                 || (filterKeys && filterKeysOf(params) != null);
     }
 
     /** 브랜드에서 출발하는 먼저 읽기의 상한 — 그 브랜드(+ 카테고리)의 상품이 이보다 많으면 흔한 브랜드라 플래너에 맡긴다. */
+    // [JA] ブランドから出発する先読みの上限 — そのブランド(+ カテゴリ)の商品がこれより多ければありふれたブランドなのでプランナーに任せる。
     static final int BRAND_DRIVER_LIMIT = 5000;
 
     /**
@@ -1232,6 +1179,7 @@ public class SearchService {
                     return List.of();
                 }
                 // 맞는 것은 많아야 brandIds 수(상한 이하)라 모두 읽어 앱에서 최신순으로 자른다(pageOfProbed)
+                // [JA] ヒットは多くても brandIds の数(上限以下)なので全部読んでアプリで新しい順に切る(pageOfProbed)
                 return queryFactory.select(product.productId).from(product)
                         .where(new BooleanBuilder(builder).and(product.productId.in(brandIds))).fetch();
             }
@@ -1242,6 +1190,7 @@ public class SearchService {
     }
 
     /** 먼저 센 id(전부)를 최신순으로 정렬해 한 쪽 + 다음 쪽 확인 1 만 읽는다 — 평소 질의와 같은 순서 · 같은 '더 있는가'. */
+    // [JA] 先に数えた id(全部)を新しい順に並べ 1 ページ + 次ページ確認 1 だけ読む — 通常クエリと同じ順序 · 同じ「まだあるか」。
     private List<Product> pageOfProbed(List<Long> probed, Pageable pageRequest) {
         List<Long> ordered = probed.stream().distinct().sorted(java.util.Comparator.reverseOrder()).collect(Collectors.toList());
         int from = (int) Math.min(pageRequest.getOffset(), ordered.size());
@@ -1340,16 +1289,22 @@ public class SearchService {
         // 4. brand 조건 — 대소문자 없는 앞부분 일치(lower(brand) LIKE '값%'), 인덱스 (category_id, lower(brand)) (catalog V28).
         //    🐛 예전에는 ILIKE '%값%'(어디든 포함)라 인덱스를 못 써, 하위 카테고리 안의 드문 브랜드가 최신 상품부터 수만 줄을 훑었다
         //    (2026-12-02 실습 점검 503 · 2 ~ 4초). 메뉴의 값은 정확한 이름이고 화면은 '^값'(앞부분)으로 보낸다 — 결과는 같다.
+        // [JA] 4. brand 条件 — 大文字小文字なしの前方一致(lower(brand) LIKE '値%')、索引 (category_id, lower(brand)) (catalog V28)。
+        //      🐛 以前は ILIKE '%値%'(どこでも含む)で索引が使えず、サブカテゴリ内のまれなブランドが新しい商品から数万行を走査した
+        //      (2026-12-02 実習点検 503 · 2 ~ 4 秒)。メニューの値は正確な名前で画面は '^値'(前方)で送る — 結果は同じ。
         com.querydsl.core.types.Predicate brand = brandStartsWithAny(product.brand, filterValues(params.getBrand()));
         if (brand != null) {
             builder.and(brand);
         }
 
         // 5. style, material, gender 조건 (OR 로직) — 그 항목(이름)의 값이 고른 값 중 하나와 같은 상품(detailsFilter, EXISTS).
+        // [JA] 5. style, material, gender 条件(OR ロジック) — その項目(名前)の値が選んだ値のどれかと等しい商品(detailsFilter, EXISTS)。
         com.querydsl.core.types.Predicate details = detailsFilter(product, params);
         if (details != null) {
             // 필터 키(V32 — 'd:항목=값')를 켰으면 키 조건만 — 항목끼리 OR 라 고른 값 전부 중 하나, detailsFilter 와 같은 뜻
             // (이름 같음 · 값 소문자 같음). EXISTS 를 함께 두면 플래너가 상세 표에서 출발한다(위 SKU 와 같은 까닭).
+            // [JA] フィルタキー(V32 — 'd:項目=値')を有効にしたらキー条件だけ — 項目同士は OR なので選んだ値すべてのどれか、detailsFilter と同じ意味
+            //      (名前が等しい · 値が小文字で等しい)。EXISTS も一緒に置くとプランナーが詳細表から出発する(上の SKU と同じ理由)。
             List<String> detailKeys = filterKeys ? detailFilterKeysOf(params) : null;
             builder.and(detailKeys != null ? filterKeysMatch(product, detailKeys) : details);
         }

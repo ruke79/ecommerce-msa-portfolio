@@ -57,6 +57,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 class SseAsyncDispatchSecurityTest {
 
     /** 운영 JwtAuthFilter 와 같은 모양 — OncePerRequestFilter 라 ASYNC 디스패치는 건너뛴다, 인증을 저장하지 않는다. */
+    // [JA] 本番 JwtAuthFilter と同じ形 — OncePerRequestFilter なので ASYNC ディスパッチは飛ばし、認証を保存しない。
     static class HeaderAuthFilter extends OncePerRequestFilter {
         @Override
         protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
@@ -76,6 +77,7 @@ class SseAsyncDispatchSecurityTest {
             SseEmitter emitter = new SseEmitter(60_000L);
             emitter.send(SseEmitter.event().name("INIT").data("connected"));
             emitter.complete(); // 운영에서는 토큰 만료 시간 초과 — 어느 쪽이든 끝나면 ASYNC 디스패치
+            // [JA] 本番ではトークン期限のタイムアウト — どちらでも終われば ASYNC ディスパッチ
             return emitter;
         }
     }

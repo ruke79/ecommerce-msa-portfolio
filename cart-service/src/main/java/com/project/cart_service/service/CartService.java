@@ -56,7 +56,6 @@ public class CartService {
      * 카트 상품 ID를 이용하여 상품 ID를 조회합니다.
      * @param cartProductId 카트 상품 ID
      * @return 상품 ID
-     *
      * <p>[JA] カート商品 ID を使って商品 ID を照会する。
      */
     @Transactional(readOnly = true)
@@ -74,7 +73,6 @@ public class CartService {
      * 했다. 그 호출에 쓸 토큰이 없어 사용자 액세스 토큰을 Kafka 메시지에 실어 날랐고(docs/54 §10.1), user-service 가
      * 멈추면 커밋이 끝난 뒤에 예외가 나 메시지가 재처리됐다. 이메일이 캐시 키(= Redis 키 이름)에 평문으로 남기도 했다.
      * id 면 그 호출이 전부 필요 없다(docs/48 §6-⑥).
-     *
      * <p>[JA] カートキャッシュのキー — <b>ユーザー id</b>。
      *      以前は {@code carts::<メール>} だった。カートは DB に id で保存されるのにキャッシュだけメールだったため、キャッシュを更新・削除する
      *      すべての経路(Kafka で来る cart-empty・coupon-use・cart-rollback を含む)が <b>user-service に id → メールを問い合わせる</b>
@@ -90,7 +88,6 @@ public class CartService {
      * 사용자의 장바구니. 캐시에서 먼저 조회하고, 없으면 DB에서 가져와 캐시에 저장합니다.
      * @param userId 게이트웨이가 검증한 토큰의 uid({@code User-Id} 헤더)
      * @return 카트 DTO, 없으면 null
-     *
      * <p>[JA] ユーザーのカート。まずキャッシュから照会し、なければ DB から取得してキャッシュに保存する。
      */
     // catalog(색상 · SKU)를 부른다 — 트랜잭션 밖에서(B-87). 장바구니는 줄과 함께 짧게 읽는다(findByUserId 의 @EntityGraph).
@@ -149,19 +146,14 @@ public class CartService {
      *
      * <p>catalog 는 트랜잭션 밖에서 부르고, 바뀐 줄이 있을 때만 짧은 트랜잭션으로 저장한다. catalog 에 닿지 못하면 저장된 가격 그대로 —
      * 주문을 막지는 않는다(경고를 남긴다).
-     *
      * <p>[JA] チェックアウト — 注文の根拠(order · coupon が {@code /checkout} で読む)。選んだ行の価格 · 送料を <b>catalog の現在値</b>に
      * 合わせ直してから返す。
-     *
      * <p>🐛 以前はカートに入れた時の価格をそのまま使っていた — セール中に入れておくと、セール終了後もセール価格で決済された(逆に値下がりしても
      * 古い値)。order はこの合計を決済金額として使う(OrderPricing)。
-     *
      * <p>catalog はトランザクションの外で呼び、変わった行があるときだけ短いトランザクションで保存する。catalog に届かなければ保存済みの価格のまま
      * — 注文は止めない(警告を残す)。
-     *
      * <p>[JA] チェックアウト — 選んだ行の価格 · 送料を catalog の現在値に合わせて返す。以前は入れた時の価格のままで、セール終了後も
      * セール価格で決済された。
-     *
      * <p>[JA] チェックアウト — 選んだ行の価格 · 送料を catalog の現在値に合わせて返す。以前は入れた時の価格のままで、セール終了後も
      * セール価格で決済された。
      *
@@ -302,6 +294,7 @@ public class CartService {
     }
 
     /** 낙관적 잠금 충돌 때 새 트랜잭션으로 다시 하는 횟수(처음 포함). */
+    // [JA] 楽観的ロック競合時に新しいトランザクションでやり直す回数(初回を含む)。
     static final int OPTIMISTIC_LOCK_ATTEMPTS = 3;
 
     /**
@@ -331,7 +324,6 @@ public class CartService {
      * 카트의 상품 정보를 업데이트합니다.
      * @param request 상품 정보 요청 DTO
      * @return 업데이트된 상품 정보 DTO 리스트
-     *
      * <p>[JA] カートの商品情報を更新する。
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // DB 를 쓰지 않고 catalog 만 부른다 ／ [JA] DB を使わず catalog だけを呼ぶ
@@ -353,7 +345,6 @@ public class CartService {
      * 사용자 ID를 이용하여 카트 정보를 불러옵니다.
      * @param userId 게이트웨이가 검증한 토큰의 uid
      * @return 상품 정보 DTO 리스트
-     *
      * <p>[JA] ユーザー ID を使ってカート情報を読み込む。
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 를 부른다 — 장바구니는 줄과 함께 짧게 읽는다 ／ [JA] catalog を呼ぶ — カートは行と一緒に短く読む
@@ -501,7 +492,6 @@ public class CartService {
      * 주문(order-service 가 읽는 /checkout)은 고른 줄로만 만든다.
      *
      * @return 장바구니, 고른 줄이 없으면 null(예전과 같다)
-     *
      * <p>[JA] チェックアウト — 選んだ行に印を付ける(カートに入った行は消さない)。
      *      🐛 以前はサーバーのカートを <b>選んだ行で丸ごと置き換えていた</b>(消して作り直す)。選ばなかった行はサーバーから消え、追加・数量・削除は
      *      ブラウザにしかなく、別の端末では古いカートが見えた(docs/40 0-b)。今は追加・数量・削除は {@link #putItem}・{@link #setItemQty}・
@@ -552,7 +542,6 @@ public class CartService {
      *
      * @return 지금 장바구니(loadCart 와 같은 모양)
      * @throws IllegalArgumentException 수량이 1 보다 작거나, 상품·색상·사이즈를 catalog 가 모른다
-     *
      * <p>[JA] 追加する — 同じ行(商品・色・サイズ)があれば数量をこの値に変える(画面の「カートに入れる」がそう動く)。新しく入れた行は選択済みである。
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 는 앞뒤로, 저장만 짧은 트랜잭션(B-87) ／ [JA] catalog は前後で、保存だけ短いトランザクション(B-87)
@@ -652,7 +641,6 @@ public class CartService {
      * <p>🐛 옛 스키마 때 만든 줄은 product_id 가 비어 있다. 이런 줄은 보여 줄 수도(catalog 에 물을 id 가 없다) 주문할 수도 없고,
      * 결제 뒤 비우기(상품·색상·사이즈로 맞춘다)에도 걸리지 않아 장바구니에 영영 남았다. 서버가 장바구니의 기준이 된 뒤로는 담기 응답이
      * 장바구니 전체를 읽다가 이 줄에서 NPE 가 나 <b>담기가 전부 400</b> 이 됐다.
-     *
      * <p>[JA] 商品 id のない行を消す — 書き込み経路(追加・数量・削除・チェックアウト)ごとに。
      *      🐛 旧スキーマ時代に作った行は product_id が空である。こういう行は表示も(catalog に問い合わせる id がない)注文もできず、
      *      決済後の削除(商品・色・サイズで照合する)にもかからず、カートに永久に残った。サーバーがカートの基準になってからは、追加の応答が
@@ -743,7 +731,6 @@ public class CartService {
      * 트랜잭션 커밋 후 캐시를 갱신합니다.
      * @param request 쿠폰 사용 요청 DTO
      * @return 업데이트된 카트 엔티티
-     *
      * <p>[JA] クーポン使用後のカート合計額を更新する。
      *      トランザクションのコミット後にキャッシュを更新する。
      */
@@ -769,7 +756,6 @@ public class CartService {
      * 카트의 모든 항목을 비웁니다.
      * 트랜잭션 커밋 후 캐시를 삭제합니다.
      * @param request 카트 비우기 요청 DTO
-     *
      * <p>[JA] カートのすべての項目を空にする。
      *      トランザクションのコミット後にキャッシュを削除する。
      */
@@ -810,7 +796,6 @@ public class CartService {
      * <p>같은 상품·사이즈·색상이 같은 줄이다(담기 규칙과 같다). 주문 수량만큼 줄이고, 0 이 되면
      * 줄을 지운다. 줄이 하나도 안 남으면 장바구니 자체를 지운다(예전과 같은 끝 상태).
      * 주문에는 있는데 장바구니에 없는 줄은 이미 뺀 것이다(재전달) — 조용히 넘어간다.
-     *
      * <p>[JA] 注文した品目だけをカートから外す。
      *      🐛 返金したら返金と無関係な品物まで消えた
      *      消えたのは返金のせいではなく <b>その前の決済の cart-empty</b> のせいだった。このイベントは
@@ -909,8 +894,6 @@ public class CartService {
      * は一度も適用されていなかった: NOT_SUPPORTED の経路(getCart · getCartForCheckout)ではリポジトリ呼び出し一つが自分のトランザクションで動き、
      * 行 · 関連は {@code findByUserId} が一緒に読む。
      * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
-     * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
-     * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
      */
     private Cart getCartByUserId(long userId) {
         return cartRepository.findByUserId(userId).orElse(null);
@@ -927,7 +910,6 @@ public class CartService {
 
     /**
      * 사용자 ID를 통해 카트를 삭제합니다.
-     *
      * <p>[JA] ユーザー ID でカートを削除する。
      */
     //@Transactional
@@ -937,7 +919,6 @@ public class CartService {
 
     /**
      * CartProduct를 CartProductDto로 매핑합니다.
-     *
      * <p>[JA] CartProduct を CartProductDto にマッピングする。
      */
     private CartProductDto mapToCartProductDto(CartProduct item, Map<String, ProductColorDto> colors) {
@@ -984,7 +965,6 @@ public class CartService {
     /**
      * 줄의 SKU 를 상품 정보에서 찾는다 — 스타일은 <b>색상 id</b> 로 고른다. 저장된 스타일 순번은 그사이 색상이 추가되면
      * 다른 스타일을 가리킬 수 있지만, 색상 id 는 줄을 식별하는 값이라 흔들리지 않는다.
-     *
      * <p>[JA] 行の SKU を商品情報から探す — スタイルは <b>色 id</b> で選ぶ。保存されたスタイルの順番はその間に色が追加されると
      *      別のスタイルを指しうるが、色 id は行を識別する値なので揺るがない。
      */
@@ -1004,7 +984,6 @@ public class CartService {
     /**
      * SKU 코드가 없는 고른 줄(코드가 생기기 전에 담긴 것)을 catalog 에서 채운다 — 주문 품목이 빈 SKU 로 남지 않게.
      * 전부 있으면 catalog 를 부르지 않는다. 조회가 실패해도 장바구니는 그대로 돌려준다(코드는 기록일 뿐 주문을 막을 이유가 아니다).
-     *
      * <p>[JA] SKU コードのない選択行(コードができる前に入れたもの)を catalog から埋める — 注文品目が空の SKU で残らないように。
      *      すべてあれば catalog を呼ばない。照会が失敗してもカートはそのまま返す(コードは記録にすぎず注文を止める理由ではない)。
      */
@@ -1044,7 +1023,6 @@ public class CartService {
      *
      * <p>같은 상품이 여러 줄(색상·사이즈만 다른)이면 id 는 한 번만 보낸다. 결과는 id 로 찾을 수
      * 있게 맵으로 돌려주고, catalog 가 모르는 id 는 맵에 없다.
-     *
      * <p>[JA] カートに入った商品を catalog-service から <b>一度に</b> 取得する。
      *      以前は項目ごとに {@code getProductInfo} を直列に呼んでいた — 項目 N 個なら Feign 往復 N 回、
      *      それぞれ接続 3 秒・読み取り 5 秒のタイムアウトを抱えて。スレッドプールで並列化する道は塞がっている:
@@ -1137,7 +1115,6 @@ public class CartService {
 
     /**
      * ProductInfoDto의 가격을 계산합니다.
-     *
      * <p>[JA] ProductInfoDto の価格を計算する。
      */
     private ProductInfoDto computeProductPrices(ProductInfoDto cartItem, Map<String, ProductDto> products) {
@@ -1157,7 +1134,6 @@ public class CartService {
 
     /**
      * CartProduct를 ProductInfoDto로 매핑합니다.
-     *
      * <p>[JA] CartProduct を ProductInfoDto にマッピングする。
      */
     private ProductInfoDto mapToProductInfoDto(CartProduct p, Map<String, ProductDto> products,
@@ -1206,7 +1182,6 @@ public class CartService {
 
     /**
      * 스타일과 사이즈에 따른 원가를 계산합니다.
-     *
      * <p>[JA] スタイルとサイズに応じた原価を計算する。
      */
     private BigDecimal computeOriginalPriceFromSkusByStyleAndSize(List<ProductSkuDto> skus, int style, String size) {
@@ -1264,7 +1239,6 @@ public class CartService {
 
     /**
      * 카트 총액을 계산합니다.
-     *
      * <p>[JA] カートの合計額を計算する。
      */
     private BigDecimal computeCartTotal(List<CartProduct> products) {
@@ -1279,7 +1253,6 @@ public class CartService {
 
     /**
      * CartProduct 엔티티를 생성합니다.
-     *
      * <p>[JA] CartProduct エンティティを生成する。
      */
     private CartProduct createCartProduct(ProductInfoDto cartItem, Cart cart, Map<String, ProductDto> products) {
@@ -1316,7 +1289,6 @@ public class CartService {
 
     /**
      * Cart 엔티티를 CartDto로 변환하는 도우미 메서드 (캐시용)
-     *
      * <p>[JA] Cart エンティティを CartDto に変換するヘルパーメソッド(キャッシュ用)
      */
     private CartDto convertCartToDto(Cart cart, Map<String, ProductDto> known) {

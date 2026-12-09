@@ -60,6 +60,7 @@ class SearchFilterKeysOverlayTest {
     @DisplayName("🔴 이름 2글자 조각 스위치 — 운영 파일은 true · kustomization 에 (주석이든 아니든) 그 줄, 베이스 k8s/10 · 다른 오버레이는 켜지 않는다")
     void nameNgramsOnlyInProduction() throws Exception {
         // 2026-12-09 운영 채우기 끝(빈 칸 0) — 실습 · 데모는 채우지 않았다(켜면 빈 칸 상품이 이름 검색에서 빠진다)
+        // [JA] 2026-12-09 本番の埋め込み完了(空き 0) — 実習 · デモは埋めていない(有効にすると空きの商品が名前検索から漏れる)
         Path local = root().resolve("k8s-overlays/local");
         String patch = Files.readString(local.resolve("search-name-ngrams.yaml"));
         assertThat(patch).contains("kind: ConfigMap").containsPattern("(?m)^  name: ecommerce-config$")

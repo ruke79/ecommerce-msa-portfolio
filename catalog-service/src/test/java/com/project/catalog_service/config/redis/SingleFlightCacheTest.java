@@ -33,7 +33,6 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
  * <p>[JA] キーごとに一度だけ計算(SingleFlightCache)— 同じキーの同時ミスは一つのスレッドだけが計算し、別のキーは互いに待たない。
  * 🐛 2026-10-19 mixed {@code 160904Z}(docs/83 §5): 同じ秒に期限切れになった検索キー 48 個ごとに来たリクエストがすべて DB へ行った —
  * {@code sync = true} は Spring Data Redis 3.x のロックしない writer では何もしていなかった(実際の Redis では {@code CacheStampedeRedisTest})。
- *
  * <p>[JA] キーごとに一度だけ計算 — 同じキーの同時ミスは一つのスレッドだけが計算し、別のキーは互いに待たない。
  */
 @DisplayName("키마다 한 번 계산 — SingleFlightCache")
@@ -145,5 +144,6 @@ class SingleFlightCacheTest {
         Method search = SearchService.class.getMethod("searchProducts", SearchParamsRequest.class, SearchEngine.class);
         assertThat(search.getAnnotation(Cacheable.class).sync()).as("search_cache").isTrue();
         // products_by_category 를 쓰던 findAllByCategory 는 2026-12-05 지웠다(엔티티를 그대로 내던 시험용 /api/search/category)
+        // [JA] products_by_category を使っていた findAllByCategory は 2026-12-05 に消した(エンティティをそのまま返していた試験用 /api/search/category)
     }
 }

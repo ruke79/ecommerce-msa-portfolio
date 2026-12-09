@@ -21,6 +21,7 @@ const toast = require("react-hot-toast").default;
 const TokenRefresher = require("util/TokenRefresher").default;
 
 /** 🔴 부른 쪽이 한 번 더 보낼 503(quietBusy — 상품 목록 검색)은 알리지 않는다 — 2026-12-04 메뉴를 연달아 고를 때의 알림. */
+// [JA] 🔴 呼び出し側がもう一度送る 503(quietBusy — 商品一覧検索)は通知しない — 2026-12-04 メニューを続けて選んだときの通知。
 describe("TokenRefresher — 503 알림", () => {
   beforeEach(() => {
     jest.clearAllMocks();

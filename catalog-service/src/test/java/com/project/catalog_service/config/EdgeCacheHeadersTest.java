@@ -75,6 +75,7 @@ class EdgeCacheHeadersTest {
         ResponseEntity<?> postSearch() { return ResponseEntity.ok(Map.of()); }
 
         /** 본문 없이 끝나는 응답 — 본문 advice 를 거치지 않으므로 인터셉터의 기본값만 남는다. */
+        // [JA] 本文なしで終わる応答 — 本文 advice を通らないので、インターセプターの既定値だけが残る。
         @GetMapping("/api/category/categories")
         void raw(jakarta.servlet.http.HttpServletResponse response) { response.setStatus(204); }
     }
@@ -116,6 +117,7 @@ class EdgeCacheHeadersTest {
         }
         assertThat(cacheControl(mvc.perform(post("/api/search")).andReturn())).containsExactly("no-store");
         // 본문 advice 를 거치지 않는 응답(예외 처리 · 직접 쓴 상태 코드)은 인터셉터의 기본값이 지킨다 — 목록의 경로여도
+        // [JA] 本文 advice を通らない応答(例外処理 · 直接書いたステータスコード)はインターセプターの既定値が守る — 一覧の経路でも
         assertThat(cacheControl(mvc.perform(get("/api/category/categories")).andReturn())).containsExactly("no-store");
     }
 

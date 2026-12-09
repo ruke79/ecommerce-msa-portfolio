@@ -41,12 +41,9 @@ import com.project.order_service.service.OrderDataService;
  *
  * <p>가장 중요한 것은 <b>실패할 때 아웃박스에 아무것도 들어가지 않는다</b>는 확인이다.
  * 예외를 던지더라도 그 전에 아웃박스에 넣었다면 결제는 이미 하류로 전파된 뒤다.
- *
  * <p>[JA] 決済検証の回帰テスト — docs/35。
- *
  * <p>直す前はこの経路が<b>リクエスト本文をそのまま信じていた。</b> 金額も決済状態もブラウザが決め、サーバーは何も確認していなかった。
  * つまり決済せずに curl 一回で注文を完了させられた。下のテストはそれぞれの攻撃が今は防がれるかを見る。
- *
  * <p>最も重要なのは<b>失敗時にアウトボックスに何も入らない</b>ことの確認である。例外を投げても、
  * その前にアウトボックスに入れていれば決済は既に下流へ伝播した後である。
  */
@@ -115,9 +112,7 @@ class PaypalPaymentVerificationTest {
      * 결제 상태가 들어 있었다. 이제 서버가 읽는 것은 <b>어느 주문의 어떤 결제 참조</b>
      * 둘뿐이다 — 나머지는 애초에 전달되지 않으므로 "본문을 믿지 않는다" 가 시그니처에
      * 드러난다.
-     *
      * <p>[JA] 決済を反映する。
-     *
      * <p>以前は {@code persisitPaypalPayment(request, token)} で、
      * リクエスト本文に金額・決済状態が入っていた。今サーバーが読むのは<b>どの注文のどの決済参照</b>の二つだけである —
      * 残りはそもそも渡されないので「本文を信じない」がシグネチャに表れる。
@@ -187,7 +182,6 @@ class PaypalPaymentVerificationTest {
     /**
      * 🔴 청구 통화가 상점 통화와 다른 주문 — 일본 테스트(JPY)나 포트원(KRW).
      * 대조 기준은 <b>주문에 저장된 청구</b>(통화·금액)이지 상점 통화의 total 이 아니다.
-     *
      * <p>[JA] 🔴 請求通貨がストア通貨と異なる注文 — 日本向けテスト(JPY)や PortOne(KRW)。
      * 照合基準は<b>注文に保存された請求</b>(通貨・金額)であって、ストア通貨の total ではない。
      */
@@ -349,7 +343,6 @@ class PaypalPaymentVerificationTest {
     /**
      * 같은 결제가 다시 오면(새로고침·웹훅과 복귀 검증이 겹친다) 한 번만 반영한다 — 두 번 발행하면 하류에서 결제가 두 건이
      * 된다. 예전에는 옛 컬럼(paypal_order_id)에만 기록된 결제도 여기서 함께 봤다. 그 값은 V17 이 새 컬럼으로 옮겼다.
-     *
      * <p>[JA] 同じ決済が再び来たら(再読み込み・Webhook と復帰検証が重なる)一度だけ反映する —
      * 二度発行すると下流で決済が二件になる。以前は旧列(paypal_order_id)にだけ記録された決済もここで一緒に見ていた。その値は V17
      * が新しい列へ移した。
@@ -369,7 +362,6 @@ class PaypalPaymentVerificationTest {
     /**
      * 옛 PayPal 전용 컬럼은 더 매핑하지 않는다. 다시 매핑하면 그 컬럼을 지우는 다음 마이그레이션 뒤 Hibernate validate
      * 에서 기동하지 못한다(docs/49 §3).
-     *
      * <p>[JA] 旧 PayPal 専用列はもうマッピングしない。再びマッピングすると、その列を消す次のマイグレーション後に Hibernate
      * validate で起動できない(docs/49 §3)。
      */
@@ -401,7 +393,6 @@ class PaypalPaymentVerificationTest {
     /**
      * 🔴 이미 결제가 붙은 주문에 다른 결제가 확인되면 — 예전에는 결제 참조를 두 번째 것으로 덮어써 첫 결제의 참조가 사라졌다(환불도 두
      * 번째 것만). 이제 덮지 않고 거절하며 세어 경보한다(OrderDuplicatePayment).
-     *
      * <p>[JA] 🔴 既に決済が付いた注文に別の決済が確認されると — 以前は決済参照を二つ目で上書きし、
      * 最初の決済の参照が消えていた(返金も二つ目だけ)。今は上書きせず拒否し、数えて警報を出す(OrderDuplicatePayment)。
      */
@@ -438,6 +429,7 @@ class PaypalPaymentVerificationTest {
                 .isInstanceOf(com.project.order_service.payment.PaymentVerificationException.class)
                 .hasMessage(OrderDataService.CONCURRENT_CHANGE_MESSAGE);
         // 결제사 조회는 이제 잠그기 전(트랜잭션 밖)이다 — 2026-12-07. 잠금 충돌이면 기록만 하지 않는다.
+        // [JA] 決済会社への照会は今はロック前(トランザクション外)だ — 2026-12-07。ロック競合なら記録だけしない。
         verify(outboxHelper, org.mockito.Mockito.never()).savePaymentOutbox(any(), any());
     }
 

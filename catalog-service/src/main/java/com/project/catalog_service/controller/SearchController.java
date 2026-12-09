@@ -35,6 +35,7 @@ public class SearchController {
     private final CategoryDocumentRepository categoryDocumentRepository;
 
     /** 전체 재색인 — 새 세대 + 별칭 바꾸기(docs/112 §6-3). search.engine=es 일 때만 있다. */
+    // [JA] 全体再インデックス — 新しい世代 + エイリアス切り替え(docs/112 §6-3)。search.engine=es のときだけ存在する。
     private final org.springframework.beans.factory.ObjectProvider<com.project.catalog_service.search.SearchIndexRebuilder> searchIndexRebuilder;
 
     /** 첫 쪽의 필터 메뉴 — 결과 캐시 밖에서 붙인다(계산은 요청 밖, 기다림은 짧게 — SearchFilterFacets). */
@@ -108,6 +109,7 @@ public class SearchController {
         dto = filterFacets.attach(dto, params);
 
         // 어느 엔진이 답했는가(es · postgres · postgres-fallback) — 앞단 캐시 키에는 넣지 않는다(헤더는 응답만). 확인 · 측정용.
+        // [JA] どのエンジンが答えたか(es · postgres · postgres-fallback) — 前段キャッシュのキーには入れない(ヘッダーは応答だけ)。確認 · 計測用。
         return ResponseEntity.ok().header("X-Search-Engine", served).body(withStock(dto));
 
     }
@@ -118,21 +120,10 @@ public class SearchController {
      * <p>🐛 2026-10-20 실습(상품 1,000만, docs/83 §2.8): 상한이 없어 필터 검색 하나가 75 ~ 195초 동안 커넥션을 쥐었다. 게이트웨이는 10초에
      * 포기하지만 catalog 의 스레드와 커넥션은 질의가 끝날 때까지 묶여, 파드마다 5개뿐인 풀이 차자 home · banners 까지 5초 대기 끝에 5xx 였다
      * (필터 검색 측정 실패 95.04%). 이제 비싼 검색만 실패하고 나머지는 산다.
-     *
      * <p>[JA] 検索照会が時間上限({@code catalog.search.query-timeout-seconds}、既定 5 秒)に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。
-     *
      * <p>[JA] 2026-10-20 実習(商品 1,000 万、docs/83 §2.8): 上限がなく、フィルター検索一つが 75 〜 195 秒間接続を握った。ゲートウェイは 10 秒で
      * 諦めるが catalog のスレッドと接続は照会が終わるまで縛られ、Pod ごとに 5 本しかないプールが埋まると home · banners まで 5 秒待ちの末 5xx だった
      * (フィルター検索の測定失敗 95.04%)。今は高い検索だけが失敗し、残りは生きる。
-     *
-     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
-     *
-     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
-     *
-     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
-     *
-     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
-     *
      * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      *
      * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
@@ -169,7 +160,6 @@ public class SearchController {
     /**
      * 시간 상한으로 끝난 질의인가 — 번역 계층마다 예외 종류가 달라 원인 사슬을 본다(PostgreSQL 은 SQLSTATE 57014). 소켓 읽기 상한
      * ({@link java.net.SocketTimeoutException} — 취소의 답도 오지 않은 죽은 연결)도 같다.
-     *
      * <p>[JA] 時間上限で終わったクエリか — 変換レイヤーごとに例外の種類が違うので原因チェーンを見る(PostgreSQL は SQLSTATE 57014)。ソケット読み取り上限
      * ({@link java.net.SocketTimeoutException} — キャンセルの応答も来ないデッド接続)も同じ扱い。
      */
@@ -237,6 +227,18 @@ public class SearchController {
      * <p>2026-12-04(docs/112 §6-3): 예전 배치 잡({@code indexingJob} — 여덟 스텝 · 동적 매핑 인덱스 · 이름 검색 후보만)이 아니라
      * {@link com.project.catalog_service.search.SearchIndexRebuilder}(명시 매핑 · 세대 · 외부 버전 — 재색인 중 바뀐 상품도 잃지 않는다).
      * ES 가 없는 배포(SEARCH_ENGINE=postgres)는 409.
+     * [JA] 全体再インデックスの起動。直したのは 2 点。
+     *      1. リクエストスレッドで同期実行していた — ブートの既定ランチャーは {@code SyncTaskExecutor} で {@code jobLauncher.run} がジョブ終了まで戻らない。
+     *      全商品を ES に索引する間応答が出ず、ゲートウェイ(10 秒)・フロント(15 秒)のタイムアウトに先にかかる。管理者は失敗と見るがジョブは回り続ける — だからもう一度押す。
+     *      2. 重複実行を防いでいなかった — リーダー Bean が {@code @StepScope} なしのシングルトン(ElasticsearchBatchConfig)なので、同じジョブが同時に 2 つ回ると
+     *      同じリーダーインスタンスを分け合って読む。読み位置が絡まり索引が途中から空になるか {@code ReaderNotOpenException} が出る。ProductImportService と同じ理由・同じ方式で一度に一つだけ回す。
+     *      🐛 ところがその「一度に一つ」がポッド内の {@code AtomicBoolean} だった — レプリカ 2 個では別ポッドへ行った 2 回目のリクエストがそのまま通り、
+     *      2026-11-20 実習でジョブ 2 つが 21 時間一緒に回った。今は Redis ロック({@link com.project.catalog_service.service.ReindexLock})なのでポッド数と無関係。
+     *      Redis に届かなければ拒否する(503) — 防げないまま 2 つ目のジョブを起動するほうが悪い。
+     *      202 ですぐ戻る。新しい世代に書いてからエイリアスを切り替える方式なので、失敗しても今の検索はそのまま — 再実行は安全。
+     *      2026-12-04(docs/112 §6-3): 以前のバッチジョブ({@code indexingJob} — 8 ステップ · 動的マッピング索引 · 名前検索候補だけ)ではなく
+     *      {@link com.project.catalog_service.search.SearchIndexRebuilder}(明示マッピング · 世代 · 外部バージョン — 再インデックス中に変わった商品も失わない)。
+     *      ES がないデプロイ(SEARCH_ENGINE=postgres)は 409。
      */
     @PostMapping("/products/sync")
     public ResponseEntity<String> syncProducts() {

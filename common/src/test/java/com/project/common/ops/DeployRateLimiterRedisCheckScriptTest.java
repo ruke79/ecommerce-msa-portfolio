@@ -81,7 +81,7 @@ class DeployRateLimiterRedisCheckScriptTest {
     void passesWithReadyPods() throws Exception {
         assumeTrue(Files.isExecutable(Path.of("/bin/bash")));
         Run r = run(SET, "10.42.3.21");
-        assertThat(r.out()).contains("준비됨").contains("done rc=0");
+        assertThat(r.out()).contains("準備済み").contains("done rc=0");
     }
 
     @Test

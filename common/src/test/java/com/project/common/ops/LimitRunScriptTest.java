@@ -72,6 +72,7 @@ class LimitRunScriptTest {
     }
 
     /** K1 은 2개만 돌려준다(정답 3 — 건수틀림), K0 은 503, 이름은 3개. engine 이 다르면 K1 의 순서를 바꾼다. */
+    // [JA] K1 は 2件だけ返す(正解 3 — 件数違い)、K0 は 503、名前は 3件。engine が違えば K1 の順序を変える。
     private HttpServer server(String engine, List<String> seen) throws IOException {
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         s.createContext("/catalog-service/api/search", ex -> {
@@ -127,21 +128,23 @@ class LimitRunScriptTest {
             assertThat(lines.get(3)).contains("\"id\": \"L002\"").contains("\"code\": 503").contains("\"retry_after\": \"2\"")
                     .contains("\"engine\": \"postgres\"");
             // 요약 — K1 은 정답 3 인데 2개(건수틀림 1, 세 회차 모두), K0 은 503 세 번
+            // [JA] 要約 — K1 は正解 3 なのに 2件(件数違い 1、三回とも)、K0 は 503 が三回
             assertThat(a.out()).containsPattern("K1\\s+db\\s+1\\s+1\\s+0\\s+0\\s+0\\s+\\d+\\s+\\d+\\s+\\d+\\s+1");
             assertThat(a.out()).containsPattern("K0\\s+db\\s+1\\s+0\\s+0\\s+1\\s+0");
             // 상한을 넘은 '찾지 못함' 200 — 200 칸이 아니라 못찾음 칸, 건수틀림에도 세지 않는다
+            // [JA] 上限を超えた『見つからない』200 — 200 欄ではなく未発見欄、件数違いにも数えない
             assertThat(a.out()).containsPattern("P0\\s+db\\s+1\\s+0\\s+1\\s+0\\s+0\\s+\\d+\\s+\\d+\\s+\\d+\\s+0");
             assertThat(Files.readAllLines(tmp.resolve("pg.jsonl")).get(9)).contains("\"timed_out\": \"too_slow\"");
 
             Run c = py(Map.of(), "compare", tmp.resolve("pg.jsonl").toString(), tmp.resolve("es.jsonl").toString());
             assertThat(c.code()).as(c.out()).isEqualTo(1);
-            assertThat(c.out()).contains("L001").contains("다름").contains("비교 못함(200 아님)")
-                    .contains("이름: 건수 A 3 · B 3 · 겹침 3").contains("같음 0 · 다름 1")
-                    .contains("비교 못함(찾지 못함 — A 예 · B 예)");
+            assertThat(c.out()).contains("L001").contains("違う").contains("比較不可(200 でない)")
+                    .contains("名前: 件数 A 3 · B 3 · 重なり 3").contains("同じ 0 · 違う 1")
+                    .contains("比較不可(見つからず — A はい · B はい)");
 
             Run same = py(Map.of(), "compare", tmp.resolve("pg.jsonl").toString(), tmp.resolve("pg.jsonl").toString());
             assertThat(same.code()).as(same.out()).isZero();
-            assertThat(same.out()).contains("같음 1 · 다름 0");
+            assertThat(same.out()).contains("同じ 1 · 違う 0");
         } finally {
             pg.stop(0);
             es.stop(0);
@@ -155,7 +158,7 @@ class LimitRunScriptTest {
         Files.writeString(tmp.resolve("set.tsv"), SET, StandardCharsets.UTF_8);
         Run r = py(Map.of("UTC_HHMM", "0400", "BASE", "http://127.0.0.1:9", "OUT", tmp.resolve("x.jsonl").toString()), "run");
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("백업");
+        assertThat(r.out()).contains("バックアップ");
         assertThat(tmp.resolve("x.jsonl")).doesNotExist();
     }
 
@@ -175,14 +178,14 @@ class LimitRunScriptTest {
             assertThat(r.code()).as(r.out()).isZero();
             assertThat(seen).hasSize(15);
             assertThat(seen.get(12)).startsWith("search=%EA%B0%80%EB%B0%A9&");
-            assertThat(r.out()).contains("5줄 × 세 번").containsPattern("BK\\s+db\\s+1\\s+1\\s+0\\s+0\\s+0\\s+\\d+\\s+\\d+\\s+\\d+\\s+0");
+            assertThat(r.out()).contains("5行 × 三回").containsPattern("BK\\s+db\\s+1\\s+1\\s+0\\s+0\\s+0\\s+\\d+\\s+\\d+\\s+\\d+\\s+0");
 
             Files.writeString(tmp.resolve("dup.tsv"), String.join("\n",
                     "id\tclass\tcategory\texpect\tsame\tquery\twhy", "L001\tBK\t\t\tno\tsearch=x\t겹침", ""), StandardCharsets.UTF_8);
             seen.clear();
             Run dup = py(Map.of("BASE", base, "OUT", tmp.resolve("dup.jsonl").toString(), "EXTRA", tmp.resolve("dup.tsv").toString()), "run");
             assertThat(dup.code()).isNotZero();
-            assertThat(dup.out()).contains("id 가 겹친다").contains("L001");
+            assertThat(dup.out()).contains("id が重なる").contains("L001");
             assertThat(seen).as("요청 전에 거절").isEmpty();
         } finally {
             pg.stop(0);

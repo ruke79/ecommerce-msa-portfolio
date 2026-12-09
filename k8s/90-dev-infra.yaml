@@ -165,20 +165,6 @@ metadata:
 #      (ConfigurationGuardrailTest B-93)。
 # [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
-# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
-#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
-# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
-#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
-# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
-#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
-# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
-#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
-# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
-#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
-# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
-#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
-# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
-#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -406,6 +392,11 @@ spec:
           #   300초에 100건, 60초에 1만 건" 이다. 로그아웃 블랙리스트처럼 **한 건이 곧
           #   보안 의미**인 쓰기가 몇 분씩 디스크에 닿지 않는다는 뜻이라 AOF 를 켠다.
           #   기록 위치는 작업 디렉터리(/data)이고 아래 볼륨이 거기다.
+          # [JA] $(VAR) は kubelet が env で置換する — パスワードがマニフェストに残らない
+          #      --appendonly yes: デフォルトは RDB スナップショットだけで、保存ポイントが「3600 秒に 1 件、
+          #        300 秒に 100 件、60 秒に 1 万件」である。ログアウトのブラックリストのように**1 件がそのまま
+          #        セキュリティ上の意味**を持つ書き込みが何分もディスクに届かないということなので AOF を有効にする。
+          #        書き込み先は作業ディレクトリ(/data)で、下のボリュームがそこである。
           #
           # --maxmemory $(REDIS_MAXMEMORY) + volatile-lru: 상한이 없으면(기본 0 · noeviction) 캐시가 쌓여 한도(limits)에서 OOMKilled →
           #   다시 뜰 때 AOF 로 같은 양을 읽어 또 죽는다(2026-12-02 실습: 검색 결과 캐시 한 건 ~65KB · 60분, 전수 점검의 서로 다른 검색
@@ -419,6 +410,7 @@ spec:
             - name: REDIS_PASSWORD
               valueFrom: { secretKeyRef: { name: redis-auth, key: password } }
             # limits.memory 384Mi 의 ~2/3 — 오버레이가 limits 를 바꾸면 이 값도(실습 오버레이의 redis 패치)
+            # [JA] limits.memory 384Mi の ~2/3 — オーバーレイが limits を変えたらこの値も(実習オーバーレイの redis パッチ)
             - name: REDIS_MAXMEMORY
               value: "256mb"
           ports: [ { containerPort: 6379 } ]

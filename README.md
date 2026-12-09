@@ -129,11 +129,11 @@ Spring Cloud ベースのマイクロサービス EC サイトです。**実際�
 | 運用 | k3s 5 ノード — OCI Ampere（arm64 · サーバー · アプリ · Kafka · Redis）· DB ノード（PostgreSQL 主 DB — 2026-12-08 から）· 同じ VCN のデータノード（PostgreSQL スタンバイ）· アプリノード（HPA 実験のときだけ）· 自宅のリモートノード（frontend だけ、k3s 内蔵 WireGuard）· **インバウンドポート 0**（Cloudflare Tunnel）· サービス間 **mTLS**（サービスごとの証明書、cert-manager で自動更新） |
 | セキュリティ | サービス間 mTLS · 身元ヘッダー enforce · **アクセストークンの即時失効**（ログアウト · パスワード変更の直後から 401）· 二段階認証（TOTP · SMS）とリカバリーコード · actuator は**管理ポートに分離** · 外向き接続の NetworkPolicy · 本番 Secret は **SOPS の暗号文**でリポジトリに |
 | 可観測性 | **SLO 5 つ**（可用性 · レイテンシ）と 14 日のエラーバジェット警報 · サイト外からの監視 · トレースから作る RED ダッシュボード · GC · コンシューマー遅延の指標 |
-| テスト | バックエンド **3,070 件** · フロントエンド **1,151 件** · 設定ガードレール **B-1 〜 B-73 · B-75 · B-76 · B-77 · B-78 · B-80 〜 B-108 · B-110 ~ B-121**（元に戻して失敗することを確認した回帰ガード） |
+| テスト | バックエンド **3,229 件** · フロントエンド **1,162 件** · 設定ガードレール **B-1 〜 B-73 · B-75 · B-76 · B-77 · B-78 · B-80 〜 B-108 · B-110 ~ B-121**（元に戻して失敗することを確認した回帰ガード） |
 | デプロイ | GitHub Actions — コミット SHA タグのイメージを**一度だけ**ビルド（amd64・arm64）→ 統合・受け入れテスト → **承認** → 本番ノードのランナーがデプロイ。スモーク失敗時は**自動ロールバック** |
 | 決済 | PayPal · Stripe · PortOne V1/V2 · 銀行振込 · バーチャル口座、部分返金 |
 | 多言語 | 韓国語 · 日本語（画面の文言 1,091 箇所、サーバー応答の文言 約 290 件） |
-| ドキュメント | 設計・障害分析 **95 本**（[docs/](docs/README.md)）· 設計仕様 **4 本**（ユースケース · クラス · 業務プロセス · シーケンス/状態 — [docs/design/](docs/design/01-use-cases.md)）· 運用スクリプト **59 本**（[ops/](ops/README.md)） |
+| ドキュメント | 設計・障害分析 **102 本**（[docs/](docs/README.md)）· 設計仕様 **4 本**（ユースケース · クラス · 業務プロセス · シーケンス/状態 — [docs/design/](docs/design/01-use-cases.md)）· 運用スクリプト **62 本**（[ops/](ops/README.md)） |
 
 ---
 
@@ -328,8 +328,8 @@ flowchart TB
 
 ## テストと品質の仕組み
 
-- **バックエンド 3,070 件** — 単体テストと実 JPA テスト（H2）です。CI の統合ステージでは、Testcontainers（PostgreSQL · Kafka · Redis など）と Saga の E2E がさらに走ります。
-- **フロントエンド 1,151 件** — 画面の動作テストのほかに、コードの構造を検査するガードがあります。
+- **バックエンド 3,229 件** — 単体テストと実 JPA テスト（H2）です。CI の統合ステージでは、Testcontainers（PostgreSQL · Kafka · Redis など）と Saga の E2E がさらに走ります。
+- **フロントエンド 1,162 件** — 画面の動作テストのほかに、コードの構造を検査するガードがあります。
   - 画面にハードコードされた文言がないか（構文木で探します）
   - import パスが webpack と jest で同じように解決されるか
 - **設定ガードレール（B-1 〜 B-73 · B-75 · B-76 · B-77 · B-78 · B-80 〜 B-108 · B-110 〜 B-121）** — 設定ファイルとコードを読み、「起動して初めてわかる欠陥」をビルドの段階で捕まえます。例:
@@ -356,7 +356,7 @@ flowchart TB
 | 自動補完の辞書 | ESCI の検索語のうち商品名にそのまま入るもの 501 · 日本語の別名に入る日本の Amazon 検索語 + カタログの語（英 · 韓 · 日） | 6,145 行（英語）+ 韓国語 · 日本語 | `esci-data.py seed` · `ops/69 seed` | 本番 · 実習 |
 
 - **ESCI**: [amazon-science/esci-data](https://github.com/amazon-science/esci-data) — Apache-2.0、商品 約 180 万 · 検索語 約 13 万（us · es · jp）。parquet は pip のない作業 PC でも読めるよう、標準ライブラリだけの読み取り器 `ops/tools/parquet_lite.py` で読みます。
-- **実習の比べ方**: 1,000 万件のうち id 1,000,001 〜 3,000,000 の 200 万件に ESCI の仕様を入れ、3,000,001 〜 の 200 万件（同じ生成器の分布）は入れずに、二つを交互に測ります。仕様の分だけ詳細の応答 +55% · catalog の CPU +14 〜 16%。
+- **実習の比べ方**: 1,000 万件のうち id 1,000,001 〜 3,000,000 の 200 万件に ESCI の仕様を入れ、3,000,001 〜 の 200 万件（同じ生成器の分布）は入れずに、二つを交互に測ります。仕様の分だけ詳細の応答 +55% · catalog の CPU +14 〜 16%（[docs/83 §2.9](docs/83-load-test.md)）。
 - 個人情報はありません。ユーザー · 注文のデモデータも生成器です。
 
 **インデックス**
@@ -366,13 +366,13 @@ flowchart TB
 | PostgreSQL · 名前検索 | `pg_trgm` GIN — `search_key(name)`（NFKC + 小文字）· `search_key(name_ko)` · `search_key(name_ja)` の三つを BitmapOr（V23 · V27） | 英 · 韓 · 日のどれで打っても同じ商品 |
 | PostgreSQL · 2 文字の語 | `name_ngrams` GIN（V29） | trigram が絞れない `가방` · `財布` |
 | PostgreSQL · 一覧 · 絞り込み | `(category_id, product_id)` · 生きている商品の部分インデックス（V20 · V21）· カテゴリ + ブランド（V28 · V30）· 色 · サイズ · 詳細の `filter_keys` 配列 GIN（V31 · V32） | カテゴリ一覧 · フィルター検索を最後まで走査しない |
-| Elasticsearch · 商品 | シャード 1 · レプリカ 0 · `korean_analyzer`（nori、`decompound_mode: mixed`）· `japanese_analyzer`（kuromoji）· standard の多言語フィールド · 正規化 `lc` · `dynamic: strict` · 色 · サイズ · 価格は nested · 世代 + 別名 `products-read` / `products-write` | 形態素 · 関連度 — PostgreSQL と同じ問い合わせで比べる |
+| Elasticsearch · 商品 | シャード 1 · レプリカ 0 · `korean_analyzer`（nori、`decompound_mode: mixed`）· `japanese_analyzer`（kuromoji）· standard の多言語フィールド · 正規化 `lc` · `dynamic: strict` · 色 · サイズ · 価格は nested · 世代 + 別名 `products-read` / `products-write`（[docs/112 §4](docs/112-es-product-search-design.md)） | 形態素 · 関連度 — PostgreSQL と同じ問い合わせで比べる |
 | 自動補完 | Trie（専用 Redis — 検索語 · 読み · カタカナをひらがなにした形の接頭辞）と ES completion（別名 `ac-suggest`） | ひらがな入力（変換前）でも候補が出る |
 
 **目的**
 - 生成した名前だけでは説明が短く、インデックス · 詳細画面の重さが実際と違う — 本物の文章の長さと分布で検索の費用を測る。
 - 多言語検索 — 韓国語 · 日本語の別名と日本の Amazon 検索語で、ハングル · ひらがな · カタカナ · 漢字の入力を試す。
-- PostgreSQL と Elasticsearch を、同じ商品 · 同じ問い合わせ（固定リスト）で比べる。
+- PostgreSQL と Elasticsearch を、同じ商品 · 同じ問い合わせ（`ops/tools/limit-set.py` の固定リスト）で比べる。
 
 **限界**: 訳は人が検収していません（生成器の語の組み合わせなので不自然な組み合わせもそのまま）。ESCI の箇条書きが種類とずれることがあります。Q&A は ESCI になく、仕様から作った短い形だけです。詳しくは [docs/105 §15-2 · §16](docs/105-autocomplete.md)。
 
@@ -392,7 +392,7 @@ flowchart TB
 
 ## 正直に — まだ足りないもの
 
-- **客の経路はまだ Ampere 1 台にあります。** 2026-12-08、PostgreSQL の主 DB を同じ VCN の DB ノードへ移しました（旧主 DB の最後の WAL まで受け取ってから昇格 — 書き込み停止は切り替えの瞬間だけ）。それでも k3s サーバー · アプリ 13 個（ほとんど 1 個ずつ）· Kafka · 共用 Redis · トンネル · 観測スタックは Ampere にあり、Ampere が落ちるとサイト全体が止まります。DB ノードが落ちると、データノードのスタンバイを手で昇格するまで書き込みが止まります（RPO 数秒）。そのため SLO は月 99.5%（検索 99%）までしか約束せず、99.9% は外部監視 · 昇格リハーサル · アプリノード常時化 · Kafka · Redis の切り離しの後に置いています。コストを優先した判断です（[docs/91](docs/91-slo-and-capacity.md) · [docs/23](docs/23-infrastructure-decision.md) · `k8s/91`）。
+- **客の経路はまだ Ampere 1 台にあります。** 2026-12-08、PostgreSQL の主 DB を同じ VCN の DB ノードへ移しました（旧主 DB の最後の WAL まで受け取ってから昇格 — 書き込み停止は切り替えの瞬間だけ）。それでも k3s サーバー · アプリ 13 個（ほとんど 1 個ずつ）· Kafka · 共用 Redis · トンネル · 観測スタックは Ampere にあり、Ampere が落ちるとサイト全体が止まります。DB ノードが落ちると、データノードのスタンバイを手で昇格するまで書き込みが止まります（RPO 数秒）。そのため SLO は月 99.5%（検索 99%）までしか約束せず、99.9% は外部監視 · 昇格リハーサル · アプリノード常時化 · Kafka · Redis の切り離しの後に置いています。コストを優先した判断です（[docs/91 §7](docs/91-slo-and-capacity.md) · [docs/114 §4-6](docs/114-db-node-separation-plan.md) · [docs/23](docs/23-infrastructure-decision.md) · `k8s/91`）。
 - **HPA は本番で実験しましたが、常時は有効にしていません。** アプリノード（x86 2 OCPU）を付けて gateway · catalog を 3 まで広げると、本番の読み取り天井は毎秒 94.5 → 945.6 リクエスト（p99 122ms）まで上がりました — 伸びたのは CPU ではなくバルクヘッドの枠です。2 回目は開始直後の集中 · 共用 Redis の AOF 書き込み停止（最大 734ms）· keep-alive の偏りで 5xx 0.102% と SLO を少し超え、その 3 つを直した 3 回目（2026-12-06 — 立ち上げ 3 分 · 流入制限専用 Redis · CPU 目標 120%）は毎秒約 490 リクエストを 60 分間 5xx 0.000% · p99 28ms で守りました（測定中に catalog の Pod を 1 つ退避させても 0）。常時にしない理由: アプリノードの常時起動（月 約 $55）は 99.9% へ向かう段階として残してあり、アプリノードのトレースが抜けます（[docs/107 §7](docs/107-hpa-trial-app-node.md)）。
 - **毎日の本番トラフィック試験が本番の弱点を見つけ、2026-12-04 に初めて基準を通りました。** 初回の自動実行（2026-11-30）で、catalog の接続プール 3 = 検索バルクヘッド 3 のため遅い検索 3 件がプールを丸ごと握り、ホーム · 商品まで約 1 分 503 になりました。閉じるまでに5つ直しています — バルクヘッド = min(設定, プール − 2)、catalog だけプール 5、サブカテゴリに無い値は DB に聞かない、ブランドを前方一致にしてインデックスに乗せる（同じ組み合わせが 8.2 秒 → 20ms）、名前検索の実行計画をそのクエリの間だけ固定（ラボ 1,000 万件 · 検索語 200 個で p95 4.03 → 0.35 秒）。最後まで残った「本番だけラボの4倍遅い」原因は **postgres Pod のメモリ上限 512Mi · `shared_buffers` 128MB** でした — 商品テーブル 979MB がバッファにも Pod のページキャッシュにも乗らず、`EXPLAIN (ANALYZE, BUFFERS)` が読んだブロックのほぼ全部をディスクから取っていました。3Gi · 1GB にしたところ、計測区間のエラー 1.93% → **0%（0 / 10,801）**· p99 1.35 秒 → **27ms**（名前検索の失敗 13% → 0 · p95 53ms）。実行計画は一文字も変えていません。自動タイマーはまだ戻していません — 通ったのは手で回した1回で、別件（通知の SSE が閉じるたびに出る偽の 500）を直したあと、アラートを黙らせずにもう一度通ったら戻します（[docs/106 §9](docs/106-daily-prod-traffic-test.md) · [docs/62 §20](docs/62-engineering-casebook.md)）。
 - **本番の PITR は有効にしましたが、本番での時点復旧訓練はまだです。** PostgreSQL · MongoDB のバックアップ CronJob が毎日、復元訓練が毎週回り、ノード外の写しは別の機械が毎日取りに来ます（30 日）。PITR（WAL アーカイブ）は 2026-12-08、主 DB を DB ノードへ移したのと同じ窓で本番に有効にしました（設定チェック通過）。新しい主 DB での初回バックアップの確認 · アーカイブ整理 CronJob の新しいボリュームへの付け替え · 本番での時点復旧訓練が残っています。Google ドライブへの週 1 回の写し（age 暗号化）は初回設定が残り、オブジェクトストレージへの保管はまだです（[docs/22 §2](docs/22-alerting-and-backup-automation.md) · [docs/15](docs/15-backup-and-dr.md)）。
@@ -412,8 +412,8 @@ flowchart TB
 |---|---|
 | **検索の自動補完** — Trie（専用 Redis）と Elasticsearch の completion を切り替えて比べる。辞書は Amazon ESCI（Apache-2.0）から | 実習クラスタで動作。本番投入の手順まで用意（[docs/105](docs/105-autocomplete.md)） |
 | **検索ログから提案を作る** — ゼロ件の検索語を集め、候補を出す。IP は週ごとの鍵で HMAC にして原文を残さない | 収集は本番に入れたところ（[docs/103](docs/103-ai-search-plan.md)） |
-| **Elasticsearch の本番導入** — いまの本番は PostgreSQL の全文検索。機能フラグで比率を変えて切り替える | フラグと実装はあり、本番にはまだ ES を置いていません（[docs/13](docs/13-secrets-dbha-es-search.md)） |
-| **PITR（WAL アーカイブ）** — 任意の時点への復旧 | 本番で有効（2026-12-08、主 DB の切り替えと同じ窓）— 本番での時点復旧訓練 · 新しいアーカイブの整理が残る（[docs/15 §2.4](docs/15-backup-and-dr.md)） |
+| **Elasticsearch の本番導入** — いまの本番は PostgreSQL の全文検索。機能フラグで比率を変えて切り替える | 検索全体(条件 · 順序 · ページ)を ES で行う経路 · 索引キュー · 世代再索引 · 要求ごとの PostgreSQL フォールバックまで実装 — 比率一つでいつでも切り替え(2026-12-04)。本番にはまだ ES を置いていません（[docs/112](docs/112-es-product-search-design.md)） |
+| **PITR（WAL アーカイブ）** — 任意の時点への復旧 | 本番で有効（2026-12-08、主 DB の切り替えと同じ窓）— 本番での時点復旧訓練 · 新しいアーカイブの整理が残る（[docs/15 §2.4](docs/15-backup-and-dr.md) · [docs/114 §4-6](docs/114-db-node-separation-plan.md)） |
 | **SMS 二段階認証の有効化** | コード · 画面はあり、事業者の接続待ち（[docs/24 §9](docs/24-sms-notifications.md)） |
 | **公開デモアカウント** — 誰でも触れるアカウント。書き込みはゲートウェイで制限し、毎日初期化 | 実装済み、本番ではまだ無効（[docs/100](docs/100-demo-accounts.md)） |
 | **Spring Boot 4 への更新** | 影響範囲の調査まで（[docs/104](docs/104-spring-boot-4-upgrade-plan.md)） |
@@ -473,7 +473,7 @@ cd frontend && npm ci && npm test && npm start
 | 2025.10 〜 2026.09 | **信頼性 · セキュリティ · 運用 · 品質** — 上の主な事例。配送 · 通知 · カスタマーサポート · 在庫予約 · 多言語 · 決済手段の拡張、OCI への本番デプロイと CI/CD |
 | 2026.10 | **規模 · 運用** — 実習クラスタで商品 100 万 · 1,000 万の負荷測定とゲームデイ（[docs/83](docs/83-load-test.md)）、サービスごとのレビュー修正をまとめた本番の一括リリース（[docs/85](docs/85-release-deploy-runbook.md)）、日本語入力の NFKC · 日本決済、CSP の強制、ストアのパスワード交換ツール（ops/59） |
 | 2026.11 | **SLO · セキュリティ強化** — SLO 5 つとエラーバジェット · 外部監視（[docs/91](docs/91-slo-and-capacity.md)）、JVM · GC の測定シナリオ（[docs/92](docs/92-jvm-measurement-scenarios.md)）、JRE · nginx のセキュリティ修正、アクセストークンの即時失効 · 二段階認証のリカバリーコード · SMS 二段階認証、Kafka デシリアライズの信頼パッケージ制限、actuator の管理ポート分離、外向き接続の NetworkPolicy、SOPS 暗号文の Secret、コードコメントの日本語併記。下旬: PostgreSQL スタンバイ（RPO 数秒）· 自宅リモートノードのハイブリッド · 外向き接続の本番適用 · 公開デモアカウント（[docs/100](docs/100-demo-accounts.md)）· Feign サーキットブレーカー（[docs/101](docs/101-feign-circuit-breakers.md)）· フィルターメニューの事前計算 · 本番の読み取り天井の測定|
-| 2026.12 | **DB ノード · 配送** — PostgreSQL の主 DB を DB ノードへ移し本番 PITR を有効化、HPA 3 回目で 60 分 SLO 内（[docs/107 §7](docs/107-hpa-trial-app-node.md)）、配送追跡を 17TRACK に（署名検証付き Webhook · モックサーバーでの配送試験 A ~ E 通過）、ES 検索経路（フラグの比率 · PostgreSQL フォールバック）、マルチノードでの SLO 再評価（[docs/91](docs/91-slo-and-capacity.md)） |
+| 2026.12 | **DB ノード · 配送** — PostgreSQL の主 DB を DB ノードへ移し本番 PITR を有効化（[docs/114](docs/114-db-node-separation-plan.md)）、HPA 3 回目で 60 分 SLO 内（[docs/107 §7](docs/107-hpa-trial-app-node.md)）、配送追跡を 17TRACK に（署名検証付き Webhook · モックサーバーでの配送試験 A ~ E 通過 — [docs/108 §8-3](docs/108-delivery-traffic-test.md)）、ES 検索経路（フラグの比率 · PostgreSQL フォールバック — [docs/112](docs/112-es-product-search-design.md)）、マルチノードでの SLO 再評価（[docs/91 §7](docs/91-slo-and-capacity.md)） |
 
 ## ERD
 

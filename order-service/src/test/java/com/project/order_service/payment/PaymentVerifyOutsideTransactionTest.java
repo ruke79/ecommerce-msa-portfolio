@@ -47,6 +47,7 @@ class PaymentVerifyOutsideTransactionTest {
     private static final String REF = "cs_mock_1";
 
     /** 트랜잭션이 열려 있는지 기록하는 가짜 관리자 — TransactionTemplate 이 부른다. */
+    // [JA] トランザクションが開いているかを記録する偽のマネージャー — TransactionTemplate が呼ぶ。
     static final class RecordingTxManager implements PlatformTransactionManager {
         boolean active;
         int begun;
@@ -86,6 +87,7 @@ class PaymentVerifyOutsideTransactionTest {
         order = Order.builder().orderId(1L).trackingId(TRACKING_ID).customerId(7L)
                 .total(new BigDecimal("10.00")).orderStatus(OrderStatus.NOT_PROCESSED).build();
         // 대조 기준은 주문에 저장된 청구(통화 · 금액) — Stripe 는 JPY 로 청구했다
+        // [JA] 照合の基準は注文に保存された請求(通貨 · 金額) — Stripe は JPY で請求した
         order.setCurrency("JPY");
         order.setChargedAmount(new BigDecimal("1500"));
         when(orderRepository.findByTrackingId(TRACKING_ID)).thenReturn(Optional.of(order));

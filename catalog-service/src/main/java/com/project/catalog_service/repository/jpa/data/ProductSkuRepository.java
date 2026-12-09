@@ -79,6 +79,11 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
         // 힙 부족, docs/83 §5). 두 경계를 따로 보는 규칙(한쪽만 준 가격 범위 — docs/40)은 skuFilter 가 그대로 지킨다.
         // 남아 있던 정렬판(findProductIDBySizeAndPriceAndColorOrderBySoldDesc — 사이즈 · 색상을 정규식 {@code ~*} 로 받았다, 부르는 곳 0)은
         // 2026-12-05 지웠다: 다시 불리면 익명 요청이 정규식을 고르는 길이 되살아난다(SearchService.filterValues 주석).
+        // [JA] 価格 · サイズ · 色フィルターは SearchService.skuFilter の相関サブクエリ(EXISTS)— 🐛 2026-10-19 まではここの二つのクエリ
+        //      (findProductIDBySizeAndPriceAndColor · findPriceCandidates)が候補をカテゴリと無関係に全部アプリへ読んでいた(100 万商品で
+        //      ヒープ不足、docs/83 §5)。二つの境界を別々に見る規則(片方だけの価格範囲 — docs/40)は skuFilter がそのまま守る。
+        //      残っていた並び替え版(findProductIDBySizeAndPriceAndColorOrderBySoldDesc — サイズ · 色を正規表現 {@code ~*} で受けた、呼び出し元 0)は
+        //      2026-12-05 に消した: また呼ばれると匿名リクエストが正規表現を選ぶ道が復活する(SearchService.filterValues のコメント)。
 
 
         /**
@@ -95,8 +100,6 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
          * {@code PSQLException: PreparedStatement can have at most 65,535 parameters} でその検索が毎回失敗した。
          * (その前の {@code unnest(CAST(:ids AS BIGINT[]))} は商品が一つでもあれば失敗した — "cannot cast type record to bigint[]"。)
          * 「全体」は {@link #findAllColors()}。
-         * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
-         * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
          * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
          */
         @Query(value = "select distinct b.color from product.product_sku a " +
@@ -129,6 +132,8 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
         /**
          * 하위 카테고리의 사이즈 — 메뉴가 그 하위에 없는 사이즈를 보여 주지 않고, 검색이 그런 사이즈를 DB 에 묻지 않게 한다
          * (2026-12-02 운영: 신발에서 M 을 누르면 0건인데 끝까지 훑어 5초 503). 인덱스 product_subcategory(subcategory_id, product_id).
+         * [JA] サブカテゴリのサイズ — メニューがそのサブにないサイズを見せず、検索がそのようなサイズを DB に問い合わせないようにする
+         * (2026-12-02 本番: 靴で M を押すと 0 件なのに最後まで走査して 5 秒 503)。インデックス product_subcategory(subcategory_id, product_id)。
          */
         @Query(value = "SELECT DISTINCT b.size FROM product.product_subcategory ps " +
                         "INNER JOIN product.product_sku a ON a.product_id = ps.product_id " +
@@ -138,6 +143,7 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
         List<String> findSizesBySubcategoryId(@Param("subcategoryId") Long subcategoryId);
 
         /** 하위 카테고리의 색상 — {@link #findSizesBySubcategoryId} 와 같은 까닭. */
+        // [JA] サブカテゴリの色 — {@link #findSizesBySubcategoryId} と同じ理由。
         @Query(value = "SELECT DISTINCT b.color FROM product.product_subcategory ps " +
                         "INNER JOIN product.product_sku a ON a.product_id = ps.product_id " +
                         "INNER JOIN product.product_color b ON a.color_id = b.color_id " +
@@ -182,7 +188,6 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
     /**
      * 이 트랜잭션 동안만 잠금 대기 상한을 둔다(SET LOCAL lock_timeout). 예약이 SKU 잠금을 호출자의 기한보다 오래 기다리지 않게 —
      * 기다림이 길어지면 PostgreSQL 이 55P03 으로 끊는다(StockReservationService.reserve).
-     *
      * <p>[JA] このトランザクションの間だけロック待ちの上限を設ける(SET LOCAL lock_timeout)。予約が SKU ロックを呼び出し元の期限より長く待たないように —
      * 待ちが長くなると PostgreSQL が 55P03 で切る(StockReservationService.reserve)。
      */

@@ -81,6 +81,7 @@ class SeventeenTrackMockContractTest {
     @AfterEach
     void resetJournalAndExtraStubs() throws Exception {
         // 시험마다 더한 매핑(429 · 5xx · 느림)을 지우고 저장소 매핑만 남긴다 · 요청 기록도 비운다
+        // [JA] テストごとに追加したマッピング(429 · 5xx · 遅延)を消してリポジトリのマッピングだけ残す · リクエスト記録も空にする
         send(HttpRequest.newBuilder(URI.create(base() + "/__admin/mappings/reset")).POST(HttpRequest.BodyPublishers.noBody()).build());
         send(HttpRequest.newBuilder(URI.create(base() + "/__admin/requests")).DELETE().build());
     }
@@ -89,6 +90,7 @@ class SeventeenTrackMockContractTest {
     @DisplayName("CM-<시작>-<단계>-… 송장: 지난 단계만큼 접수 → 집화 → 이동 → 배달 출발 → 완료, 시각은 시작 + 단계 × i (UTC)")
     void progressesWithElapsedTime() {
         long start = Instant.now().getEpochSecond() - 250;    // 단계 100초 → 0 · 1 · 2 단계가 지났다
+        // [JA] 段階 100 秒 → 0 · 1 · 2 段階が過ぎた
         TrackingResult r = adapter().track("CM-" + start + "-100-0001", false);
 
         assertThat(r.isOk()).isTrue();
@@ -112,6 +114,7 @@ class SeventeenTrackMockContractTest {
                 .path("requests");
         assertThat(requests).hasSize(2);
         // 기록은 최근 것이 앞
+        // [JA] 記録は新しいものが先
         assertThat(requests.get(1).path("request").path("url").asText()).isEqualTo("/track/v2.4/gettrackinfo");
         assertThat(requests.get(0).path("request").path("url").asText()).isEqualTo("/track/v2.4/register");
         assertThat(requests.get(0).path("request").path("headers").path("17token").asText()).isEqualTo("test-key");
@@ -161,6 +164,7 @@ class SeventeenTrackMockContractTest {
     @DisplayName("키를 안 보내면 모의 서버도 401 — 어댑터는 영구 실패(키 · IP 허용 확인)")
     void unauthorizedIsPermanent() throws Exception {
         // 어댑터는 키가 비면 아예 부르지 않는다 — 401 경로는 머리 없는 요청으로 모의 서버를 확인하고, 틀린 키 401 은 더한 매핑으로
+        // [JA] アダプターはキーが空なら呼びもしない — 401 経路はヘッダなしのリクエストでモックサーバーを確認し、誤ったキーの 401 は追加マッピングで
         HttpResponse<String> raw = send(HttpRequest.newBuilder(URI.create(base() + "/track/v2.4/gettrackinfo"))
                 .POST(HttpRequest.BodyPublishers.ofString("[]")).build());
         assertThat(raw.statusCode()).isEqualTo(401);
@@ -182,11 +186,13 @@ class SeventeenTrackMockContractTest {
         assertThat(adapter().track("CM-1-100-R503", false).status()).isEqualTo(TrackingResult.Status.RETRYABLE);
 
         // ops/53 carriermock on slow 의 실패 흉내 매핑 그대로(끝자리 0 ~ 2 는 0.5 ~ 6초) — 읽기 상한 0.3초면 시간 초과
+        // [JA] ops/53 carriermock on slow の失敗模倣マッピングそのまま(末尾 0 ~ 2 は 0.5 ~ 6 秒) — 読み取り上限 0.3 秒ならタイムアウト
         stub(Files.readString(root().resolve("ops/carrier-mock/faults/gettrackinfo-slow.json")));
         long start = Instant.now().getEpochSecond();
         TrackingResult slow = adapter("test-key", Duration.ofMillis(300)).track("CM-" + start + "-100-x0", false);
         assertThat(slow.status()).isEqualTo(TrackingResult.Status.RETRYABLE);
         // 끝자리 5 는 실패 흉내 밖 — 그대로 빠르다
+        // [JA] 末尾 5 は失敗模倣の外 — そのまま速い
         assertThat(adapter("test-key", Duration.ofMillis(3000)).track("CM-" + start + "-100-x5", false).isOk()).isTrue();
     }
 

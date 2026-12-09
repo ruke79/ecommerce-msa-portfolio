@@ -150,6 +150,8 @@ notification:
       api-secret: ${SOLAPI_API_SECRET:}
       # 해외(일본 등) 수신 번호 모양: significant = 9012345678(국가 번호 뒤) · national = 09012345678(국내 표기).
       # ⚠️ 일본 번호 한 건으로 실제 도착을 확인하기 전까지 확정이 아니다 — 안 오면 national 로 바꿔 다시(docs/24 §9-1).
+      # [JA] 海外(日本など)の受信番号の形: significant = 9012345678(国番号の後ろ) · national = 09012345678(国内表記)。
+      #      ⚠️ 日本の番号一件で実際の到着を確認するまでは確定ではない — 届かなければ national に変えて再試行(docs/24 §9-1)。
       intl-to-format: ${SOLAPI_INTL_TO_FORMAT:significant}
 
   mail:

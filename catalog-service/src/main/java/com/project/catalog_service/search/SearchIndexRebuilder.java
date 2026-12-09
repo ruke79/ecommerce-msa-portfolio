@@ -88,6 +88,7 @@ public class SearchIndexRebuilder {
                 Map<Long, String> bad = index.bulk(List.of(generation), docs, Set.of(), version[0]);
                 if (!bad.isEmpty()) {
                     // 한 번 더 — 일시 오류(거절 · 시간 초과)는 대개 지나간다. 남는 것은 세어 두고 계속한다(대기열 · 다음 재색인이 채운다).
+                    // [JA] もう一度 — 一時的なエラー(拒否 · タイムアウト)はたいてい過ぎる。残るものは数えておき続ける(キュー · 次の再索引が埋める)。
                     Map<Long, Map<String, Object>> retry = new java.util.LinkedHashMap<>();
                     bad.keySet().forEach(id -> retry.put(id, docs.get(id)));
                     retry.values().removeIf(java.util.Objects::isNull);

@@ -59,8 +59,10 @@ public class ProductSearchIndex {
     public static final String READ_ALIAS = "products-read";
     public static final String WRITE_ALIAS = "products-write";
     /** 세대 인덱스 이름의 앞부분 — 옛 배치의 {@code products-<시각>-products} · {@code product-alias} 와 겹치지 않게 {@code -g}. */
+    // [JA] 世代インデックス名の前半 — 旧バッチの {@code products-<時刻>-products} · {@code product-alias} と重ならないよう {@code -g}。
     public static final String PREFIX = "products-g";
     /** 매핑 판 — 매핑을 바꾸면 올린다(_meta · 재색인 안내). */
+    // [JA] マッピング版 — マッピングを変えたら上げる(_meta · 再索引の案内)。
     public static final int MAPPING_VERSION = 1;
 
     private static final DateTimeFormatter GENERATION = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -80,11 +82,13 @@ public class ProductSearchIndex {
     }
 
     /** 검색이 읽을 수 있는가 — 읽기 별칭이 있다(전체 재색인을 한 번 마쳤다). */
+    // [JA] 検索が読めるか — 読みエイリアスがある(全体再索引を一度終えた)。
     public boolean readable() throws IOException {
         return client.indices().existsAlias(a -> a.name(READ_ALIAS)).value();
     }
 
     /** 쓰기 별칭 뒤의 인덱스들(재색인 중이면 둘). 별칭이 없으면 빈 목록 — 릴레이는 아무것도 맡지 않는다. */
+    // [JA] 書きエイリアスの後ろのインデックス(再索引中なら二つ)。エイリアスがなければ空リスト — リレーは何も受け持たない。
     public List<String> writeTargets() throws IOException {
         return aliasIndices(WRITE_ALIAS);
     }
@@ -102,6 +106,8 @@ public class ProductSearchIndex {
 
     /**
      * 새 세대를 만들고 쓰기 별칭에 더한다 — 이때부터 릴레이가 옛 · 새 둘 다에 쓴다. 새로 고침은 끈다(재색인 끝에 켠다).
+     * [JA] 新しい世代を作り書きエイリアスに加える — この時からリレーが旧 · 新の両方に書く。リフレッシュは切る(再索引の終わりに入れる)。
+     * sourceCount: PostgreSQL の生きた商品数(_meta — エイリアス切り替え前の点検)。
      *
      * @param sourceCount PostgreSQL 의 살아 있는 상품 수(_meta — 별칭 바꾸기 전 점검)
      */
@@ -119,6 +125,7 @@ public class ProductSearchIndex {
         ObjectNode index = settings.has("index") ? (ObjectNode) settings.get("index") : settings.putObject("index");
         index.put("refresh_interval", "-1");
         // 깊은 쪽은 search_after(P3) 전까지 from + size — 결과 창 상한 기본 10,000 그대로(넘으면 PostgreSQL 로 간다).
+        // [JA] 深い側は search_after(P3)まで from + size — 結果ウィンドウ上限は既定の 10,000 のまま(超えると PostgreSQL へ行く)。
         ObjectNode analysis = settings.has("analysis") ? (ObjectNode) settings.get("analysis") : settings.putObject("analysis");
         ObjectNode normalizers = analysis.has("normalizer") ? (ObjectNode) analysis.get("normalizer") : analysis.putObject("normalizer");
         ObjectNode lc = normalizers.putObject("lc");
@@ -140,6 +147,8 @@ public class ProductSearchIndex {
     /**
      * 재색인을 마친 세대를 검색에 내놓는다 — 새로 고침을 켜고 · 한 번 새로 고친 뒤, 별칭 바꾸기 한 번(읽기는 새 세대만, 쓰기에서 옛 세대
      * 빼기). 옛 세대는 하나만 남기고(되돌리기 — 다음 재색인 때 지운다) 더 오래된 것은 지운다.
+     * [JA] 再索引を終えた世代を検索に出す — リフレッシュを入れ · 一度リフレッシュした後、エイリアス切り替え一回(読みは新世代だけ、書きから旧世代を
+     * 外す)。旧世代は一つだけ残し(ロールバック用 — 次の再索引で消す)、それより古いものは消す。
      */
     public void publish(String generation) throws IOException {
         client.indices().putSettings(p -> p.index(generation).settings(s -> s.refreshInterval(t -> t.time("1s"))));
@@ -167,6 +176,7 @@ public class ProductSearchIndex {
     }
 
     /** 재색인이 중간에 실패했다 — 그 세대를 쓰기 별칭에서 빼고 지운다(읽기는 옛 세대 그대로). */
+    // [JA] 再索引が途中で失敗した — その世代を書きエイリアスから外して消す(読みは旧世代のまま)。
     public void abandon(String generation) {
         try {
             client.indices().delete(d -> d.index(generation));
@@ -192,6 +202,8 @@ public class ProductSearchIndex {
 
     /**
      * 문서 쓰기 · 지우기를 인덱스마다 한 번의 bulk 로 — 버전은 외부 버전(읽기 직전 DB 시각, 마이크로초).
+     * [JA] 文書の書き込み · 削除をインデックスごとに一回の bulk で — バージョンは外部バージョン(読む直前の DB 時刻、マイクロ秒)。
+     * 戻り値: 失敗した商品番号 → 理由(バージョン衝突 409 は「既により新しい文書」なので失敗ではない)。
      *
      * @return 실패한 상품 번호 → 사유(버전 충돌 409 는 '이미 더 새 문서' 라 실패가 아니다)
      */

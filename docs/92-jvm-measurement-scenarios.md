@@ -397,7 +397,7 @@ GC ログの原本は 実習ホスト の `~/Documents/ecommerce-msa/gc-x2/G0 �
 
 ## 6. 残り(2026-11-28 整理し直し)
 
-**測定は Spring Boot 4 に上げた後で一度** — 今の版(3.5)で測るとバージョンアップ後に測り直しになる(Jackson 3 · Framework 7 · Tomcat · Netty が割り当て · GC の形を変える、[docs/104](104-spring-boot-4-upgrade-plan.md) · [docs/93 §0-3](93-remaining-work.md) の 6)。下の「高」·「中」は商用前のチェックリストの「Boot 4 の上で測るもの」欄へ移す。
+**測定は Spring Boot 4 に上げた後で一度** — 今の版(3.5)で測るとバージョンアップ後に測り直しになる(Jackson 3 · Framework 7 · Tomcat · Netty が割り当て · GC の形を変える、[docs/104](104-spring-boot-4-upgrade-plan.md) · docs/93 §0-3 の 6)。下の「高」·「中」は商用前のチェックリストの「Boot 4 の上で測るもの」欄へ移す。
 
 | 重要度 | 項目 | なぜ |
 |---|---|---|

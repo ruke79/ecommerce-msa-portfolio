@@ -39,6 +39,7 @@ public class FacetQueries {
     }
 
     /** 카테고리 없는 검색의 브랜드(전체). */
+    // [JA] カテゴリなし検索のブランド(全体)。
     public List<String> allBrands() {
         return productRepository.findAllDistinctBrands();
     }

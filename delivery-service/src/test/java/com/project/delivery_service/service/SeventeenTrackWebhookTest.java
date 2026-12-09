@@ -72,6 +72,7 @@ class SeventeenTrackWebhookTest {
         CarrierRegistry carriers = new CarrierRegistry(List.of(yamato, post));
         DeliveryEventRepository events = mock(DeliveryEventRepository.class);
         // 중복 제거는 저장된 이력의 키로 — 상자에 붙은 이벤트로 흉내 낸다(같은 이력이 두 번 와도 한 번만).
+        // [JA] 重複除去は保存された履歴のキーで — 箱に付いたイベントで模倣する(同じ履歴が二度来ても一度だけ)。
         when(events.findDedupKeys(any())).thenAnswer(inv -> shipment.getEvents().stream()
                 .map(DeliveryEvent::getDedupKey).collect(Collectors.toSet()));
         TrackingPoller poller = new TrackingPoller(shipments, events, carriers, publisher);
@@ -141,6 +142,7 @@ class SeventeenTrackWebhookTest {
         when(shipments.lockByTracking("KOREA_POST", "6012345678901")).thenReturn(Optional.of(postBox));
         Shipment yamatoBox = shipment;
         shipment = postBox; // 중복 제거 흉내가 이 상자의 이력을 보게
+        // [JA] 重複除去の模倣がこの箱の履歴を見るように
 
         String body = updated("6012345678901", KOREA_POST, "Delivered_Other");
         assertThat(service.handle(body, sign(body, KEY))).isEqualTo(Outcome.CHANGED);

@@ -7,6 +7,7 @@ rule_files:
 evaluation_interval: 1m
 tests:
 # ES 로 간 검색 분당 100(10분 1,000) 중 폴백 분당 10(10분 100 = 10%) — 울린다
+# [JA] ES に行った検索 毎分 100(10 分 1,000)のうちフォールバック 毎分 10(10 分 100 = 10%) — 鳴る
 - interval: 1m
   input_series:
   - series: catalog_search_es_seconds_count{outcome="success"}
@@ -24,6 +25,7 @@ tests:
         summary: "ES 로 고른 검색의 10% 가 PostgreSQL 로 갔습니다 (최근 10분)"
         description: "손님은 PostgreSQL 결과를 받고 있습니다(정렬 · 관련도만 다르다). catalog 로그의 \"ES 검색 실패\" · 지표 upstream_circuit_state{name=\"catalog-es-search\"}(1 = 열림) · ES 상태를 보세요. 오래가면 기능 플래그 catalog.search-engine 을 0 으로(ConfigMap feature-flags → ops/28 --config-only, 재시작 없음) — docs/112 §7."
 # 드문 실패(분당 100 중 10분에 3건) · 깊은 쪽(실패 아님)이 많아도 조용
+# [JA] まれな失敗(毎分 100 のうち 10 分に 3 件) · 深い側(失敗ではない)が多くても静か
 - interval: 1m
   input_series:
   - series: catalog_search_es_seconds_count{outcome="success"}
@@ -37,6 +39,7 @@ tests:
     alertname: CatalogSearchEsFallback
     exp_alerts: []
 # 대기열이 15분 넘게 비워지지 않음 — 나이가 900초를 넘은 채 15분
+# [JA] キューが 15 分以上空にならない — 年齢が 900 秒を超えたまま 15 分
 - interval: 1m
   input_series:
   - series: catalog_search_index_queue_oldest_seconds{pod="catalog-1"}
@@ -53,6 +56,7 @@ tests:
         summary: "검색 색인 대기열이 15분 넘게 비워지지 않습니다 (가장 오래된 줄 32m 0s)"
         description: "릴레이(SearchIndexRelay)가 멈췄거나, 쓰기 별칭(products-write)이 없거나(재색인을 한 번도 안 함), ES 가 오래 닿지 않습니다. catalog 로그의 \"검색 색인 릴레이\" 를 보세요. 별칭이 없으면 POST /catalog-service/api/products/sync(관리자) — docs/112 §6-3."
 # 검색 상한을 넘은 '찾지 못함'(200) — 분당 2(10분 20)면 울리고, 분당 0.5(10분 5) · 짧은 검색어(short_term)는 조용
+# [JA] 検索上限を超えた「見つからない」(200) — 毎分 2(10 分 20)なら鳴り、毎分 0.5(10 分 5) · 短い検索語(short_term)は静か
 - interval: 1m
   input_series:
   - series: catalog_search_timed_out_total{reason="too_slow",instance="catalog-1"}

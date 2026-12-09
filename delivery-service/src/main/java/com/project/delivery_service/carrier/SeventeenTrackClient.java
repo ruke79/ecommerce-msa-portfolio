@@ -51,16 +51,21 @@ import java.util.function.LongSupplier;
 public class SeventeenTrackClient {
 
     /** 등록 안 된 송장(조회 · 멈춤 · 다시 추적). */
+    // [JA] 未登録の送り状(照会 · 停止 · 再追跡)。
     static final int NOT_REGISTERED = -18019902;
     /** 이미 등록된 송장(등록). */
+    // [JA] 登録済みの送り状(登録)。
     static final int ALREADY_REGISTERED = -18019901;
     /** 아직 추적 정보 없음. */
+    // [JA] まだ追跡情報なし。
     static final int NO_INFO_YET = -18019909;
 
     /** 17TRACK 이 한 요청에 받는 송장 수 상한. */
+    // [JA] 17TRACK が一回のリクエストで受け付ける送り状数の上限。
     public static final int MAX_NUMBERS_PER_REQUEST = 40;
 
     /** 다시 물으면 지날 수 있는 거절 — 17TRACK 내부 오류 · 택배사 쪽 시간 초과 · 오류 · 하루 상한 · 쿼터. */
+    // [JA] 再度問い合わせれば通り得る拒否 — 17TRACK 内部エラー · 宅配業者側のタイムアウト · エラー · 1日上限 · クォータ。
     private static final Set<Integer> RETRYABLE_CODES = Set.of(-18010003, -18019815, -18019816, -18019907, -18019908);
 
     private final String baseUrl;
@@ -75,9 +80,11 @@ public class SeventeenTrackClient {
     private final int maxPerRequest;
     private long nextSlot;
     /** synchronized 대신(가상 스레드 — VirtualThreadReadinessTest). 안에서 I/O 는 없다 — 자리만 잡고 기다림은 잠금 밖. */
+    // [JA] synchronized の代わり(仮想スレッド — VirtualThreadReadinessTest)。中で I/O はしない — 枠だけ取り、待機はロックの外。
     private final java.util.concurrent.locks.ReentrantLock slotLock = new java.util.concurrent.locks.ReentrantLock();
 
     /** 시험에서 기다림을 흉내 내려고 뺐다. */
+    // [JA] テストで待機を模倣するために切り出した。
     interface Sleeper {
         void sleepNanos(long nanos) throws InterruptedException;
     }
@@ -88,6 +95,7 @@ public class SeventeenTrackClient {
     }
 
     /** @param maxPerRequest 한 요청의 송장 수(1 ~ {@value #MAX_NUMBERS_PER_REQUEST}) */
+    // [JA] @param maxPerRequest 一回のリクエストの送り状数(1 ~ {@value #MAX_NUMBERS_PER_REQUEST})
     public SeventeenTrackClient(String baseUrl, String apiKey, double ratePerSecond, Duration maxWait,
                                 Duration connectTimeout, Duration readTimeout, ObjectMapper objectMapper, int maxPerRequest) {
         this(baseUrl, apiKey, ratePerSecond, maxWait, connectTimeout, readTimeout, objectMapper, maxPerRequest,
@@ -155,6 +163,7 @@ public class SeventeenTrackClient {
     }
 
     /** 송장 하나의 이력. 등록 전이면 등록하고 '아직 없음'. */
+    // [JA] 送り状一件の履歴。登録前なら登録して「まだない」。
     public TrackingResult track(String trackingNumber, int carrierKey) {
         return trackAll(List.of(trackingNumber), carrierKey).get(trackingNumber);
     }
@@ -170,6 +179,7 @@ public class SeventeenTrackClient {
         List<String> numbers = trackingNumbers.stream().distinct().toList();
         if (!hasKey()) {
             // 조용히 빈 결과를 주지 않는다 — 그러면 '왜 갱신이 안 되지' 가 된다(우체국 어댑터와 같다).
+            // [JA] 黙って空の結果を返さない — そうすると「なぜ更新されないのか」になる(郵便局アダプターと同じ)。
             numbers.forEach(n -> out.put(n, TrackingResult.permanent("17TRACK API 키가 설정되지 않았습니다 (DELIVERY_17TRACK_API_KEY)")));
             return out;
         }
@@ -246,6 +256,7 @@ public class SeventeenTrackClient {
     /**
      * 응답에 그 번호가 없다. accepted · rejected 가 모두 비었으면 요청 형식 오류(data.errors)라 예전처럼 판정하고, 다른 번호는 왔는데 이것만
      * 없으면 다시 시도할 일이다.
+     * [JA] 応答にその番号がない。accepted · rejected がどちらも空ならリクエスト形式エラー(data.errors)なので従来どおり判定し、他の番号は来たのにこれだけないなら再試行対象だ。
      */
     private TrackingResult missing(String what, Map<String, JsonNode> accepted, Map<String, JsonNode> rejected, JsonNode body) {
         if (accepted.isEmpty() && rejected.isEmpty()) {
@@ -255,6 +266,7 @@ public class SeventeenTrackClient {
     }
 
     /** 응답 배열을 송장 번호로 — 순서를 믿지 않는다. 요청에 없는 번호(빈 번호 포함)는 찾을 일이 없어 그대로 남겨도 된다. */
+    // [JA] 応答配列を送り状番号で — 順序を信用しない。リクエストにない番号(空の番号を含む)は探されることがないのでそのまま残してよい。
     private static Map<String, JsonNode> byNumber(JsonNode array) {
         Map<String, JsonNode> map = new HashMap<>();
         for (JsonNode item : iterable(array)) {
@@ -269,6 +281,7 @@ public class SeventeenTrackClient {
     private TrackingResult rejection(String what, int code, JsonNode rejected, JsonNode body) {
         if (rejected == null) {
             // accepted · rejected 모두 없으면 요청 형식 오류(data.errors)다 — 다시 보내도 같다.
+            // [JA] accepted · rejected がどちらもなければリクエスト形式エラー(data.errors)だ — 再送しても同じ。
             JsonNode err = first(body.path("data").path("errors"));
             int errCode = err == null ? body.path("code").asInt(0) : err.path("code").asInt(0);
             return RETRYABLE_CODES.contains(errCode)
@@ -316,6 +329,7 @@ public class SeventeenTrackClient {
             return new Call(null, TrackingResult.retryable("interrupted"));
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             // 200 인데 JSON 이 아니다 — 앞단(프록시 · 점검 화면)일 수 있어 다시 시도로 둔다.
+            // [JA] 200 なのに JSON ではない — 前段(プロキシ · メンテナンス画面)の可能性があるので再試行にする。
             return new Call(null, TrackingResult.retryable("17TRACK 응답이 JSON 이 아님"));
         } catch (Exception e) {
             log.warn("17TRACK 호출 실패: {} {}", path, e.toString());
@@ -324,6 +338,7 @@ public class SeventeenTrackClient {
     }
 
     /** 다음 자리까지 기다린다. 기다림이 상한을 넘으면 부르지 않는다. */
+    // [JA] 次の枠まで待つ。待機が上限を超えるなら呼ばない。
     boolean acquire() {
         long wait;
         slotLock.lock();
@@ -387,6 +402,8 @@ public class SeventeenTrackClient {
      * <p>판단: 보관 중 받으러 오기(AvailableForPickup — 편의점 · 영업소 보관)는 IN_TRANSIT 로 둔다 — 표준 상태에 '받으러 오기' 가 없고,
      * ATTEMPT_FAILED · OUT_FOR_DELIVERY 는 손님 알림 문구('배달 실패' · '배달 출발')가 틀린다. 택배사 문구는 이벤트 설명으로 그대로 보인다.
      * 추적 만료(Expired — 오래 갱신 없음)는 EXCEPTION — 사람이 볼 일이다.
+     * <p>[JA] 17TRACK のサブ状態 → 標準状態。なければ段階(stage)で、それも不明なら IN_TRANSIT(郵便局アダプターと同じ理由 — 未知の値を EXCEPTION にすると文言一つで正常配送がすべて「問題あり」になる)。
+     * <p>[JA] 判断: 保管中の受け取り(AvailableForPickup — コンビニ · 営業所保管)は IN_TRANSIT にする — 標準状態に「受け取り」がなく、ATTEMPT_FAILED · OUT_FOR_DELIVERY は客への通知文言(「配達失敗」 · 「配達出発」)が誤る。宅配業者の文言はイベント説明としてそのまま見える。追跡期限切れ(Expired — 長く更新なし)は EXCEPTION — 人が見るべきことだ。
      */
     static DeliveryStatus mapStatus(String subStatus, String stage) {
         String s = subStatus != null ? subStatus : (stage != null ? stage : "");
@@ -407,6 +424,7 @@ public class SeventeenTrackClient {
     }
 
     /** time_iso(오프셋 있음)를 UTC 로, 없으면 time_utc. 둘 다 없으면 null — 타임라인에 놓을 수 없다. */
+    // [JA] time_iso(オフセットあり)を UTC に、なければ time_utc。どちらもなければ null — タイムラインに置けない。
     static LocalDateTime eventTime(JsonNode event) {
         for (String field : List.of("time_iso", "time_utc")) {
             String value = text(event, field);
@@ -420,6 +438,7 @@ public class SeventeenTrackClient {
                     return LocalDateTime.parse(value);
                 } catch (DateTimeParseException ignored) {
                     // 다음 필드로
+                    // [JA] 次のフィールドへ
                 }
             }
         }

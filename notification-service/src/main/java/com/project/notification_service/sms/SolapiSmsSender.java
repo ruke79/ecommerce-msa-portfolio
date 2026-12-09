@@ -61,10 +61,13 @@ import lombok.extern.slf4j.Slf4j;
 public class SolapiSmsSender implements SmsSender {
 
     /** 해외 번호의 {@code to} 모양. 국내 표기(앞 0 포함)인지, 국가 번호 뒤에 붙는 부분(앞 0 없음)인지. */
+    // [JA] 海外番号の {@code to} の形。国内表記(先頭 0 含む)か、国番号の後ろに続く部分(先頭 0 なし)か。
     public enum IntlNumberFormat {
         /** 국가 번호 뒤의 번호 — {@code +819012345678} → {@code 9012345678}. E.164 에서 국가 번호를 뗀 것. */
+        // [JA] 国番号の後ろの番号 — {@code +819012345678} → {@code 9012345678}。E.164 から国番号を除いたもの。
         SIGNIFICANT,
         /** 그 나라 국내 표기 — {@code +819012345678} → {@code 09012345678}. */
+        // [JA] その国の国内表記 — {@code +819012345678} → {@code 09012345678}。
         NATIONAL;
 
         public static IntlNumberFormat parse(String value) {
@@ -89,6 +92,7 @@ public class SolapiSmsSender implements SmsSender {
             Duration timeout) {
 
         /** 키 · 비밀이 로그 · 예외 메시지로 새지 않게 — record 의 기본 toString 은 모든 필드를 찍는다. */
+        // [JA] キー · シークレットがログ · 例外メッセージに漏れないように — record の既定 toString は全フィールドを出力する。
         @Override
         public String toString() {
             return "SolapiConfig[baseUrl=" + baseUrl + ", from=" + from
@@ -101,6 +105,7 @@ public class SolapiSmsSender implements SmsSender {
     private static final String SALT_CHARS = "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
     private static final int SALT_LENGTH = 32;
     /** 공급자 메시지에 섞여 올 수 있는 전화번호를 로그에서 가린다. */
+    // [JA] プロバイダーのメッセージに混ざりうる電話番号をログで伏せる。
     private static final Pattern DIGIT_RUN = Pattern.compile("\\d{7,}");
     private static final PhoneNumberUtil UTIL = PhoneNumberUtil.getInstance();
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -132,6 +137,7 @@ public class SolapiSmsSender implements SmsSender {
             item = messageItem(e164, message);
         } catch (IllegalArgumentException e) {
             // 번호를 읽지 못하면 몇 번을 다시 해도 같다.
+            // [JA] 番号を読めなければ何度やり直しても同じ。
             log.error("[SMS:permanent] to={} provider=solapi 번호 변환 실패", PhoneNumbers.mask(e164));
             return SmsResult.permanent("수신 번호 변환 실패");
         }
@@ -160,6 +166,7 @@ public class SolapiSmsSender implements SmsSender {
 
         } catch (java.net.http.HttpTimeoutException e) {
             // ⚠️ 타임아웃은 '안 갔다' 가 아니라 '모른다' — HttpSmsSender 와 같다(상위가 알림당 시도 횟수를 관리한다).
+            // [JA] ⚠️ タイムアウトは「送られなかった」ではなく「分からない」 — HttpSmsSender と同じ(上位が通知ごとの試行回数を管理する)。
             log.warn("[SMS:timeout] to={} provider=solapi — 접수 여부 불명", PhoneNumbers.mask(e164));
             return SmsResult.retryable("timeout");
 
@@ -179,6 +186,7 @@ public class SolapiSmsSender implements SmsSender {
             JsonNode failed = root.path("failedMessageList");
             if (failed.isArray() && !failed.isEmpty()) {
                 // 접수 단계에서 걸러진 것 — 발신번호 미등록 · 잔액 부족 · 해외 권한 없음 등. 다시 보내도 같다.
+                // [JA] 受付段階で弾かれたもの — 発信番号未登録 · 残高不足 · 海外権限なしなど。再送しても同じ。
                 JsonNode first = failed.get(0);
                 String detail = "solapi " + first.path("statusCode").asText("?") + " "
                         + scrub(first.path("statusMessage").asText(""));
@@ -199,11 +207,13 @@ public class SolapiSmsSender implements SmsSender {
             return SmsResult.retryable(detail.trim());
         }
         // 401 · 403(키 · 서명 · 시계 어긋남) · 400(본문) · 잔액 부족 — 사람이 고칠 때까지 같다.
+        // [JA] 401 · 403(キー · 署名 · 時計のずれ) · 400(本文) · 残高不足 — 人が直すまで同じ。
         log.error("[SMS:permanent] to={} provider=solapi {}", PhoneNumbers.mask(e164), detail);
         return SmsResult.permanent(detail.trim());
     }
 
     /** 메시지 한 건. 한국은 국내 표기 · 자동 유형, 해외는 국가 번호 · SMS 고정 · 한 건으로 자르기. */
+    // [JA] メッセージ一件。韓国は国内表記 · 自動タイプ、海外は国番号 · SMS 固定 · 一件に切り詰める。
     Map<String, Object> messageItem(String e164, String text) {
         PhoneNumber parsed;
         try {
@@ -231,6 +241,7 @@ public class SolapiSmsSender implements SmsSender {
     }
 
     /** {@code HMAC-SHA256 apiKey=…, date=…, salt=…, signature=…} — 공식 SDK 의 getAuthInfo 와 같다. */
+    // [JA] {@code HMAC-SHA256 apiKey=…, date=…, salt=…, signature=…} — 公式 SDK の getAuthInfo と同じ。
     String authorization(String date, String salt) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
@@ -287,6 +298,7 @@ public class SolapiSmsSender implements SmsSender {
     }
 
     /** 공급자 메시지는 길이를 자르고 긴 숫자(전화번호일 수 있다)를 가린다. */
+    // [JA] プロバイダーのメッセージは長さを切り詰め、長い数字(電話番号の可能性がある)を伏せる。
     static String scrub(String message) {
         if (message == null) {
             return "";

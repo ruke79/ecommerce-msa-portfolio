@@ -41,7 +41,6 @@ import lombok.extern.slf4j.Slf4j;
  *       조회 횟수만큼 중복된다.</li>
  *   <li><b>상태가 바뀔 때만 발행</b> — 폴링마다 발행하면 3시간마다 알림이 간다.</li>
  * </ul>
- *
  * <p>[JA] 宅配業者から配送の進捗状況を取得する。
  * 韓国の宅配業者の多くは Webhook を提供しないので、<b>ポーリングが現実</b>である。そのためこのクラスが気にするのはほとんど
  * 「どうすれば呼び出しを少なくしつつ取りこぼさないか」である。
@@ -125,6 +124,7 @@ public class TrackingPoller {
     }
 
     /** 한 묶음 — 선점한 상자 수를 돌려준다. */
+    // [JA] 1 バッチ — 確保した箱の数を返す。
     int pollOnce() {
         List<Claim> claims = inTx(this::claim);
         if (claims.isEmpty()) {
@@ -185,6 +185,7 @@ public class TrackingPoller {
             });
         } catch (RuntimeException e) {
             // 한 건의 실패가 배치 전체를 멈추면 안 된다. 그 건만 따로 백오프시키고 넘어간다.
+            // [JA] 一件の失敗がバッチ全体を止めてはならない。その件だけ個別にバックオフさせて先へ進む。
             log.warn("추적 결과 반영 중 예외: shipmentId={} {}", claim.shipmentId(), e.toString());
             try {
                 inTx(() -> {

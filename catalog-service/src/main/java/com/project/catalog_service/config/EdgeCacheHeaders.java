@@ -42,11 +42,9 @@ import org.springframework.web.util.pattern.PathPatternParser;
  * <p>끄기: {@code catalog.edge-cache.enabled=false}(모두 no-store) 또는 앞단의 캐시 규칙을 끈다.
  *
  * <p>[JA] エッジ(Cloudflare)キャッシュの指示 — 利用者を見ない公開 GET の 200 だけ {@code public}、ほかはすべて {@code no-store}(docs/91 §2-9)。
- *
  * <p>[JA] なぜサーバーが決めるのか: エッジのルールだけで {@code /catalog-service/api/*} をキャッシュすると在庫 · カート用の照会まで混ざり、指示のない
  * 応答はエッジの既定の寿命(200 なら数時間)で残る。だから<b>既定は no-store</b> で、下のリストのパスが 200 で答えるときだけ変える。
  * リストのエンドポイントは {@code User-Id} · Cookie · 言語を見ない(ガード {@code EdgeCacheHeadersTest} がコントローラーのシグネチャを見る)。
- *
  * <ul>
  *   <li>[JA] {@code max-age=0} — ブラウザーはこれまでどおり毎回取得する(管理者が直したもの · 在庫が再読み込みですぐ見える)。</li>
  *   <li>{@code s-maxage} — エッジだけ短く(既定 30 秒 — 最初の画面の Pod メモリキャッシュ {@code HomeViewCache} と同じ長さ)。在庫表示はその分
@@ -55,12 +53,9 @@ import org.springframework.web.util.pattern.PathPatternParser;
  *   <li>{@code probe} クエリがあれば no-store — 外部プローブ(site-probe)がキャッシュではなくオリジンを測るように。クエリが違えばエッジのキャッシュキーも違う。</li>
  *   <li>エラー(200 以外)は no-store — まれなフィルター組み合わせの 503 を 30 秒間全員に返さない。</li>
  * </ul>
- *
  * <p>[JA] 無効化: {@code catalog.edge-cache.enabled=false}(すべて no-store)またはエッジのキャッシュルールを切る。
- *
  * <p>[JA] エッジ(Cloudflare)キャッシュの指示 — 利用者を見ない公開 GET の 200 だけ public、ほかはすべて no-store。ブラウザーは
  * max-age=0 でこれまでどおり毎回取得し、エッジだけが短く(既定 30 秒)持つ。probe クエリ付きと 200 以外は no-store。
- *
  * <p>[JA] エッジ(Cloudflare)キャッシュの指示 — 利用者を見ない公開 GET の 200 だけ public、ほかはすべて no-store。ブラウザーは
  * max-age=0 でこれまでどおり毎回取得し、エッジだけが短く(既定 30 秒)持つ。probe クエリ付きと 200 以外は no-store。
  */
@@ -75,7 +70,6 @@ public class EdgeCacheHeaders implements HandlerInterceptor, ResponseBodyAdvice<
     /**
      * 캐시해도 되는 공개 GET(게이트웨이의 RewritePath 뒤 경로). 화면이 부르는 것만 — 서비스 사이 호출(/api/{id} · products/info ·
      * cart/* · stock · color*)과 관리자(/api/content/admin/**) · 내부(/api/internal/**)는 넣지 않는다.
-     *
      * <p>[JA] キャッシュしてよい公開 GET(ゲートウェイの RewritePath 後のパス)。画面が呼ぶものだけ — サービス間呼び出し(/api/{id} · products/info ·
      *      cart/* · stock · color*)と管理者(/api/content/admin/**) · 内部(/api/internal/**)は入れない。
      */

@@ -44,7 +44,6 @@ import com.project.common.dto.ProductSkuDto;
  *
  * <p>Flyway 로 올린 실제 카탈로그 스키마에 생성기를 돌리고, 운영의 {@link HomeSectionService}(V10 의 홈 섹션 · Hibernate
  * validate)가 첫 화면을 그리는지 본다 — 손으로 적은 기대값이 아니라 화면이 받는 응답으로.
- *
  * <p>[JA] 画像ストレージ(S3)のないデモクラスターに商品を入れる道 — {@code ops/44 PLACEHOLDER_IMAGE=…}(generate-catalog-data.py
  * {@code --placeholder-image})。
  * 🐛 以前: シードバッチジョブは S3 書き込み点検で止まり(デモ Secret は {@code AMAZON_*=demo-not-used})、生成器は {@code product_color} が

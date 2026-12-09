@@ -26,12 +26,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
  * 실제 풀 · 잠금으로 보는 쪽은 SearchFacetsTimeoutIntegrationTest.
  *
  * <p>[JA] 検索の隔壁 — 全体 3・フィルター検索 2、席を得られなければトランザクションを開かずに {@link SearchBulkhead.Busy}。
- *
  * <p>[JA] 2026-10-20 実習(商品 1,000 万 · フィルター検索比率 1): フィルター検索が接続を 1 〜 4 秒ずつ握ってプール 15 本が常に埋まり、home · 商品まで 5xx だった。
  * 実際のプール · ロックで確かめるのは SearchFacetsTimeoutIntegrationTest。
- *
- * <p>[JA] 検索の隔壁 — 全体 3・フィルター検索 2、席を得られなければトランザクションを開かずに Busy。
- *
  * <p>[JA] 検索の隔壁 — 全体 3・フィルター検索 2、席を得られなければトランザクションを開かずに Busy。
  */
 @DisplayName("검색 격벽 — 전체 3 · 필터 검색 2 · 넘치면 트랜잭션 전에 거절")

@@ -20,7 +20,6 @@ import lombok.extern.slf4j.Slf4j;
  * <p><b>기본값이 로깅 발송기인 것은 의도적이다.</b> SMS 는 건당 과금이고 되돌릴 수 없다.
  * 설정이 덜 된 채 배포됐을 때 "아무 문자도 안 나간다"가 "모르는 사이 요금이 나간다"보다 낫다.
  * 실제 발송은 {@code notification.sms.provider=http} 로 명시해야 켜진다.
- *
  * <p>[JA] 送信器の選択。
  * <b>既定がロギング送信器なのは意図的である。</b> SMS は件数課金で取り消せない。
  * 設定が不完全なままデプロイされたとき「何も送られない」方が「知らないうちに料金が発生する」よりましである。
@@ -58,6 +57,7 @@ public class SmsConfig {
     private long timeoutMs;
 
     // 솔라피(docs/24 §9-1) — 요청마다 HMAC 서명이라 http 발송기로는 안 된다(SolapiSmsSender).
+    // [JA] ソラピ(docs/24 §9-1) — 要求ごとに HMAC 署名なので http 送信器では使えない(SolapiSmsSender)。
     @Value("${notification.sms.solapi.base-url:https://api.solapi.com}")
     private String solapiBaseUrl;
 

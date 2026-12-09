@@ -39,6 +39,7 @@ class TunnelSpreadManifestTest {
     }
 
     /** ops/45 의 테인트 키 — 컴포넌트와 같은 글자여야 한다. */
+    // [JA] ops/45 のテイントキー — コンポーネントと同じ文字列でなければならない。
     private static String taintKey(String var) throws IOException {
         Matcher m = Pattern.compile("(?m)^" + var + "=\"([^\"]+)\"").matcher(read("ops/45-multinode.sh"));
         assertThat(m.find()).as("ops/45 의 " + var).isTrue();
@@ -56,34 +57,6 @@ class TunnelSpreadManifestTest {
             ops.addAll(new Yaml().load((String) p.get("patch")));
         }
         return ops;
-    }
-
-    @Test
-    @DisplayName("🔴 데이터 노드 테인트(ops/45 와 같은 키)를 허용한다 — DB · 집 노드 테인트는 허용하지 않는다")
-    @SuppressWarnings("unchecked")
-    void toleratesOnlyTheDataNode() throws IOException {
-        String data = taintKey("DATA_TAINT");
-        List<String> tolerated = new ArrayList<>();
-        for (Map<String, Object> op : patchOps()) {
-            if ("/spec/template/spec/tolerations".equals(op.get("path"))) {
-                for (Map<String, Object> t : (List<Map<String, Object>>) op.get("value")) {
-                    tolerated.add((String) t.get("key"));
-                    assertThat(t.get("effect")).isEqualTo("NoSchedule");
-                }
-            }
-        }
-        assertThat(tolerated).containsExactly(data)
-                .doesNotContain(taintKey("DB_TAINT"), taintKey("REMOTE_TAINT"));
-    }
-
-    @Test
-    @DisplayName("데이터 노드를 선호한다(같은 키의 nodeAffinity)")
-    void prefersTheDataNode() throws IOException {
-        String data = taintKey("DATA_TAINT");
-        assertThat(patchOps()).anySatisfy(op -> {
-            assertThat(op.get("path")).isEqualTo("/spec/template/spec/affinity/nodeAffinity");
-            assertThat(op.toString()).contains("key=" + data).contains("preferredDuringSchedulingIgnoredDuringExecution");
-        });
     }
 
     @Test

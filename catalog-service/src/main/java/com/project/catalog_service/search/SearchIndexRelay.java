@@ -84,6 +84,7 @@ public class SearchIndexRelay {
     }
 
     /** 기동 때 0 으로 — 첫 실패에 생기면 increase() 가 0 으로 본다(B-101). */
+    // [JA] 起動時に 0 で — 最初の失敗で生まれると increase() が 0 とみなす(B-101)。
     @jakarta.annotation.PostConstruct
     void registerAlertCounters() {
         Metrics.counter(FAILED_METRIC);
@@ -94,6 +95,7 @@ public class SearchIndexRelay {
     }
 
     /** 한 줄 — 맡을 때 읽은 enqueued_at(정리할 때 "그사이 또 바뀌었는가" 판정)과 시도 횟수. */
+    // [JA] 一行 — 受け持つときに読んだ enqueued_at(整理時に「その間にまた変わったか」の判定)と試行回数。
     record Claimed(long productId, Timestamp enqueuedAt, int attempts) {
     }
 
@@ -116,6 +118,7 @@ public class SearchIndexRelay {
     }
 
     /** 한 묶음 — 맡은 줄 수. 시험이 직접 부른다. */
+    // [JA] 一まとまり — 受け持った行数。試験が直接呼ぶ。
     int runOnce(List<String> targets) {
         List<Claimed> claimed = claim();
         if (claimed.isEmpty()) {
@@ -189,6 +192,7 @@ public class SearchIndexRelay {
                             .setParameter("id", c.productId()).setParameter("at", c.enqueuedAt()).executeUpdate();
                     if (removed == 0) {
                         release(c.productId()); // 맡은 뒤에 다시 들어왔다 — 남기고 리스만 푼다(다음 회차가 새 내용으로)
+                        // [JA] 受け持った後にまた入った — 残してリースだけ解く(次の回が新しい内容で)
                     }
                 } else {
                     long backoff = backoffSeconds(c.attempts() + 1);

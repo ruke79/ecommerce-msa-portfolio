@@ -138,6 +138,7 @@ describe("browse — 필터를 바꾸는 동안 '불러오는 중'", () => {
 });
 
 /** 서버를 바꾼다 — 브랜드 메뉴 둘(Acme · Zeta), 카테고리 2 는 `busy` 면 503(Retry-After 0.05초). */
+// [JA] サーバーを差し替える — ブランドメニュー二つ(Acme · Zeta)、カテゴリ 2 は `busy` なら 503(Retry-After 0.05 秒)。
 function serveWith({ busyCategory2 = false } = {}) {
     getRequest.mockImplementation((_url, { params }) => {
         const key = typeof params.category === "string" ? params.category : "";

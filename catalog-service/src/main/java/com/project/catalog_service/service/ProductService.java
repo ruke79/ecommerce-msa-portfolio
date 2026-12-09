@@ -61,7 +61,7 @@ import com.project.catalog_service.repository.jpa.data.ProductRepository;
 import com.project.catalog_service.repository.jpa.data.ProductSizeRepository;
 import com.project.catalog_service.repository.jpa.data.ProductSkuRepository;
 import com.project.catalog_service.repository.jpa.data.SubcategoryRepository;
-import com.project.catalog_service.util.CursorPagenation;
+import com.project.catalog_service.util.CursorPagination;
 import com.project.common.util.FileUtil;
 
 import jakarta.annotation.PostConstruct;
@@ -106,6 +106,7 @@ public class ProductService  {
     private final ImageService imageService;
 
     // 검색 색인 대기열(docs/112 §6) — search.engine=es 일 때만 있다. 같은 트랜잭션에 한 줄, ES 에 쓰는 것은 릴레이.
+    // [JA] 検索索引キュー(docs/112 §6)— search.engine=es のときだけある。同じトランザクションに一行、ES に書くのはリレー。
     private final org.springframework.beans.factory.ObjectProvider<com.project.catalog_service.search.SearchIndexQueue> searchIndexQueue;
 
     /**
@@ -118,7 +119,6 @@ public class ProductService  {
      *
      * <p>캐시에 합성된 값이 들어가지만, 기획전이 시작·종료할 때 {@code EventScheduler} 가
      * 상품 캐시를 비운다. 그래서 stale 구간은 상태 전환 시점 하나뿐이다.
-     *
      * <p>[JA] 進行中の企画展割引を照会結果に載せる。
      * <p>DB の {@code ProductSku.discount} は<b>企画展と無関係な常時割引</b>一つの意味だけを持つ。企画展開始時にその値を上書きすると、終了時の復元がその間の修正を上書きするからだ(EventPricing のコメント)。
      * 合成は {@link #convertToDto} 一か所だけで行う — 新しい照会経路ができても、その funnel を通れば自動で適用される。
@@ -156,7 +156,7 @@ public class ProductService  {
                     categoryName, cursor, pageRequest);
         }
 
-        CursorPagenation<Product> productCursor = CursorPagenation.of(products, pageSize);
+        CursorPagination<Product> productCursor = CursorPagination.of(products, pageSize);
         // ProductResponse 는 static 팩토리라 매퍼를 직접 쓴다 — convertToDto funnel 을 타지
         // 않으므로 여기서 기획전 할인을 얹는다.
         // [JA] ProductResponse は static ファクトリなのでマッパーを直接使う — convertToDto の funnel を通らないので、ここで企画展割引を載せる。
@@ -182,7 +182,6 @@ public class ProductService  {
      * 커서마다 키가 갈려 캐시 적중률도 낮다. 무엇보다 위의 Redis 문제가 캐시 때문이었다.
      *
      * @param cursor 마지막으로 받은 상품 id. 첫 페이지는 음수({@code -1}).
-     *
      * <p>[JA] 管理者の商品一覧 — カーソルページング。
      * <p>🐛 <b>以前は管理者画面がカタログ全体を一度に受け取っていた。</b>{@code GET /api/product/products} → {@code warmUpProductCaches(20)} だが、名前と違い全カテゴリ × 全サブカテゴリを回って
      * <b>全商品を一つの配列に</b>していた。しかも {@code @Cacheable(key = "'warmup'")} なので<b>カタログ全体が Redis キー一つ</b>に入った。商品が 250 個だから耐えていただけで、
@@ -196,14 +195,15 @@ public class ProductService  {
         // [JA] 上限を置く。pageSize=100000 が来れば結局全件照会になり、直した意味がない。
         int safeSize = Math.max(1, Math.min(pageSize, MAX_ADMIN_PAGE_SIZE));
 
-        // +1 을 더 읽어 "다음이 있는가" 를 판정한다(CursorPagenation).
+        // +1 을 더 읽어 "다음이 있는가" 를 판정한다(CursorPagination).
+        // [JA] +1 多く読んで「次があるか」を判定する(CursorPagination)。
         PageRequest pageRequest = PageRequest.of(0, safeSize + 1);
 
         Page<Product> page = (cursor == null || cursor < 0)
                 ? productRepository.findAllByOrderByProductIdDesc(pageRequest)
                 : productRepository.findAllByProductIdLessThanOrderByProductIdDesc(cursor, pageRequest);
 
-        CursorPagenation<Product> cursorPage = CursorPagenation.of(page.getContent(), safeSize);
+        CursorPagination<Product> cursorPage = CursorPagination.of(page.getContent(), safeSize);
 
         // 전체 건수는 목록에 "총 N개" 를 보여주기 위한 것이다. 커서 페이징은 총계를 몰라도
         // 동작하므로, 한 번만(첫 페이지에서만) 센다 — 페이지마다 count(*) 를 돌릴 이유가 없다.
@@ -301,7 +301,6 @@ public class ProductService  {
      * @param subcategoryName
      * @param page
      * @return
-     *
      * <p>[JA] カテゴリおよびサブカテゴリ別に商品を 10 件ずつページネーションして照会する。
      */
     // ⚠️ 키에 pageSize 가 **빠져 있었다.** /api/product/frontpage 는 pageSize=4 로,
@@ -353,7 +352,6 @@ public class ProductService  {
      * 없어진다. DB 한 번(IN 절) + {@code @BatchSize} 로 묶인 컬렉션 조회가 항목 수와 무관하게
      * 상수 번이라 그편이 낫다. 찾지 못한 id 는 결과에서 그냥 빠진다 — 호출자가 id 로 대조한다.
      * (DELETED 는 {@code @SQLRestriction} 이 거른다.)
-     *
      * <p>[JA] 複数の商品を<b>一度に</b>照会する — cart-service がカート項目の数だけ {@link #getProductById} を直列に呼んでいたのを置き換える(docs/38 §1.13)。
      * <p>キャッシュを通らない。{@code @Cacheable} は id 一つに DTO 一つを結び付ける構造で一覧には合わず、ここで項目ごとにキャッシュを探せば結局項目数だけ往復になりバッチの意味がなくなる。
      * DB 一回(IN 句)+ {@code @BatchSize} でまとめたコレクション照会が項目数と無関係に定数回なので、その方がよい。見つからない id は結果から抜けるだけ — 呼び出し側が id で突き合わせる。
@@ -387,23 +385,17 @@ public class ProductService  {
      * <p>🐛 2026-10-19 데이터 규모 측정(docs/83 §5 · §2.2): 예전에는 위 일곱 캐시를 {@code allEntries} 로 통째로 비웠다 — 리뷰 초당
      * 1건에 홈 카드 · 목록 · 검색 · 메뉴가 늘 캐시 밖이 되어 모든 요청이 DB 커넥션을 기다렸고(대기 37 ~ 47, 받기까지 1 ~ 2초), 실패
      * 0.25% → 79.90%. 그 전에는 반대로 products 를 비우지 않아 상세 별점이 영구 캐시에 옛 값으로 남았다 — 상세는 지금도 바로 맞는다.
-     *
      * <p>[JA] 評価 — user-service がレビューが変わるたびに(そして毎日の評価照合がレビューのある商品ごとに)呼ぶ。
-     *
      * <p>[JA] <b>その商品のキャッシュだけ</b>を合わせる: id の詳細(product)は新しい値に置き換え、slug の詳細 · 名前の照会(products の 'slug:' · 'name:')は
      * 消す。一覧 · 検索 · カテゴリ側(products の他のキー · search_cache · products_by_category)の評価は期限(30 · 60 分)まで古い値で、
      * 「評価 N 以上」フィルターもその分遅れる — 受け入れる。フィルターメニュー(colors · sizes · details · brands)は評価と関係ない。
-     *
      * <p>[JA] 2026-10-19 データ規模測定(docs/83 §5 · §2.2): 以前は上の七つのキャッシュを {@code allEntries} で丸ごと消していた — レビュー毎秒
      * 1 件でトップのカード · 一覧 · 検索 · メニューが常にキャッシュ外になり、すべてのリクエストが DB 接続を待ち(待ち 37 〜 47、取得まで 1 〜 2 秒)、失敗
      * 0.25% → 79.90%。その前は逆に products を消さず、詳細の評価が永続キャッシュに古い値で残っていた — 詳細は今もすぐ合う。
-     *
      * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
      * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
-     *
      * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
      * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
-     *
      * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
      * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
      *
@@ -419,6 +411,7 @@ public class ProductService  {
     public ProductDto updateRating(Long productId, float rating) {
         productRepository.updateRating(productId, rating);
         reindex(productId); // 별점 필터 · 정렬
+        // [JA] 評価フィルター · 並び替え
         Product product = productRepository.findById(productId).orElseThrow();
         return convertToDto(product);
     }
@@ -618,6 +611,7 @@ public class ProductService  {
         productRepository.save(product);
         ProductSku created = createSku(request, product, images, colorImage, true);
         // 색인은 SKU(이미지·가격)까지 저장된 뒤에 — 문서에 SKU 목록이 들어간다.
+        // [JA] 索引は SKU(画像 · 価格)まで保存した後で — 文書に SKU リストが入る。
         reindex(product.getProductId());
         return created;
     }
@@ -632,7 +626,6 @@ public class ProductService  {
      * <p>번호는 DB 시퀀스라 레플리카가 몇 개든 충돌하지 않는다. 그래도 존재 검사를
      * 하는 이유: 관리자가 손으로 넣은 SKU 가 우연히 같은 모양(예: FOO-000200)일 수
      * 있다. 그 경우 다음 번호로 넘어간다.
-     *
      * <p>[JA] SKU の自動生成: {@code <カテゴリ接頭辞 3 文字>-<シーケンス 6 桁>} — 例: {@code FOO-000123}。
      * <p>接頭辞は人が読むためのヒントにすぎない — カテゴリが変わっても SKU はそのままにする。属性をコードに刻んだ瞬間、属性が変わるとコードが嘘をつくので、
      * 信頼する情報はすべて DB にあり、コードは識別だけを担う。
@@ -656,7 +649,6 @@ public class ProductService  {
      * 카테고리 이름에서 접두사 3자를 뽑는다. ASCII 영숫자만 쓴다 — SKU 는 창고 라벨·
      * 전화 응대에서 불러 읽는 코드라 대문자 영숫자로 제한하는 것이 관례다. 한글 등
      * ASCII 밖 이름이라 3자를 못 채우면 중립 접두사 PRD 로 떨어진다.
-     *
      * <p>[JA] カテゴリ名から接頭辞 3 文字を取る。ASCII 英数字だけを使う — SKU は倉庫ラベル・電話対応で読み上げるコードなので、大文字英数字に限るのが慣例である。
      * ハングルなど ASCII 外の名前で 3 文字を満たせなければ中立の接頭辞 PRD に落ちる。
      */
@@ -673,7 +665,6 @@ public class ProductService  {
      *
      * <p>slug 는 **바꾸지 않는다** — 상세 페이지 URL 이라 바꾸면 검색엔진·공유 링크·
      * 장바구니의 기존 참조가 전부 404 가 된다. 이름을 고쳐도 주소는 남는다.
-     *
      * <p>[JA] 商品の基本情報の修正。空でないフィールドだけを反映する(部分修正)。
      * <p>slug は<b>変えない</b> — 詳細ページの URL なので、変えると検索エンジン・共有リンク・カートの既存参照がすべて 404 になる。名前を直してもアドレスは残る。
      */
@@ -713,7 +704,6 @@ public class ProductService  {
      *
      * <p>DELETED 로 바꾼 뒤에는 이 메서드로도 **되돌릴 수 없다** — @SQLRestriction 이
      * findById 에서 이미 걸러 "상품이 없습니다" 가 된다. 의도된 동작이다(V8 주석).
-     *
      * <p>[JA] 状態変更 — 品切れ(SOLD_OUT)・復帰(ACTIVE)・削除(DELETED)はすべてこの経路である。
      * <p>DELETED にした後はこのメソッドでも<b>元に戻せない</b> — @SQLRestriction が findById で既に除き、「商品がありません」になる。意図した動作である(V8 のコメント)。
      */
@@ -731,11 +721,13 @@ public class ProductService  {
         Product saved = productRepository.save(product);
 
         // 품절은 검색에 남긴다(목록과 같은 동작 — 보이되 담기지 않는다). 삭제는 릴레이가 상품을 읽지 못해(@SQLRestriction) 문서를 지운다.
+        // [JA] 品切れは検索に残す(一覧と同じ動作 — 見えるがカートには入らない)。削除はリレーが商品を読めず(@SQLRestriction)文書を消す。
         reindex(productId);
         return ProductMapper.toDto(saved);
     }
 
     /** 이 상품을 검색 색인 대기열에 — 삭제된 상품이면 릴레이가 문서를 지운다. ES 가 없는 배포는 아무 일도 하지 않는다. */
+    // [JA] この商品を検索索引キューへ — 削除された商品ならリレーが文書を消す。ES のない配備は何もしない。
     private void reindex(Long productId) {
         com.project.catalog_service.search.SearchIndexQueue queue = searchIndexQueue.getIfAvailable();
         if (queue != null) {
@@ -758,7 +750,6 @@ public class ProductService  {
      * 있을 수 있다. slug 는 상세 페이지 URL 이라 중복이면 {@code findBySlug} 가 여러
      * 건을 돌려주고 어느 것이 보일지는 우연이 정한다. V6 마이그레이션의 UNIQUE 제약이
      * 최후 방어선이고, 여기서는 충돌 시 "-2", "-3" … 를 붙여 제약에 걸리기 전에 피한다.
-     *
      * <p>[JA] slug を決め、<b>一意に</b>する。
      * <p>クライアントが渡す slug を信用しない理由: 空だったり、同名の商品がすでにあったりする。slug は詳細ページの URL なので、重複すると {@code findBySlug} が複数件を返し、
      * どれが見えるかは偶然が決める。V6 マイグレーションの UNIQUE 制約が最後の防衛線で、ここでは衝突時に "-2"、"-3" … を付けて制約に引っかかる前に避ける。
@@ -798,7 +789,6 @@ public class ProductService  {
      * {@code sku} 가 비면 {@code product_size.skuproduct_id} 가 NULL 로 저장된다. 그 사이즈는 어느 스타일에도
      * 속하지 않게 되어 <b>관리자가 등록한 상품은 사이즈가 없는 상품이 됐다</b> — 상세 화면에 가격이 없고 장바구니에
      * 담을 수 없다. 상세 · 질문도 같은 모양({@code mappedBy="product"})이라 함께 고친다.
-     *
      * <p>[JA] リクエストのサイズ群をエンティティに — <b>親(スタイル)を指したまま。</b>
      * <p>🐛 以前のコードは ① で毎回<b>新しいオブジェクト</b>を作って親を設定し、そのまま捨てていた。実際に保存されるのは ② が<b>改めて</b>作ったオブジェクトで、親が空だった。
      * {@code sizes} は {@code mappedBy="sku"} — 外部キーを持つのはサイズ側なので、サイズの {@code sku} が空だと {@code product_size.skuproduct_id} が NULL で保存される。
@@ -827,7 +817,6 @@ public class ProductService  {
      * <p>🐛 예전: 변형(기존 상품에 스타일 추가) · 대량 적재의 부모에서도 불렀고, 컬렉션을 통째로 갈아 끼워 flush 가
      * "orphan deletion 컬렉션" 예외로 거절됐다 — 변형 등록이 늘 500 이었다. 설령 통과했어도 부모의 상세를 변형 양식의
      * 빈 줄로 덮어썼을 것이다. 변형은 스타일을 더할 뿐 상품 정보를 바꾸지 않는다. 내용은 {@link Product#replaceDetails} 로 바꾼다.
-     *
      * <p>[JA] {@link #sizesOf} と同じ理由 — 保存されるオブジェクトに親を設定する。<b>新しい商品にだけ</b>使う。
      * <p>🐛 以前: バリエーション(既存商品へのスタイル追加)・大量投入の親でも呼び、コレクションを丸ごと差し替えたため flush が「orphan deletion コレクション」例外で拒否した
      * — バリエーション登録が常に 500 だった。仮に通っても、親の詳細をバリエーション様式の空行で上書きしていただろう。バリエーションはスタイルを足すだけで商品情報を変えない。
@@ -864,7 +853,6 @@ public class ProductService  {
      *
      * <p>함수는 DB 의 행을 고치므로 메모리의 엔티티는 모른다. 이 엔티티로 곧바로 응답 · 색인 · 캐시를 만들기 때문에
      * 채운 값을 다시 읽어 옮겨 적는다.
-     *
      * <p>[JA] いま保存したスタイルのサイズごとに SKU コードを埋める(V17 の DB 関数 — 規則はそこにだけある)。
      * <p>関数は DB の行を直すので、メモリ上のエンティティは知らない。このエンティティですぐ応答・索引・キャッシュを作るため、埋めた値を読み直して書き写す。
      */
@@ -1042,7 +1030,6 @@ public class ProductService  {
      * 색상 여러 개를 <b>한 번에</b> — order-service 가 주문 상품마다, cart-service 가 장바구니
      * 항목마다 {@link #getColorAttributeInfo} 를 부르던 것의 대체다(docs/38 §1.13). 주문 목록
      * 한 페이지(주문 10건 × 상품 3개)가 색상 조회 30번이었다. 못 찾은 id 는 결과에서 빠진다.
-     *
      * <p>[JA] 複数の色を<b>一度に</b> — order-service が注文商品ごと、cart-service がカート項目ごとに {@link #getColorAttributeInfo} を呼んでいたのの置き換えである(docs/38 §1.13)。
      * 注文一覧 1 ページ(注文 10 件 × 商品 3 個)で色の照会が 30 回だった。見つからない id は結果から抜ける。
      */
@@ -1098,7 +1085,6 @@ public class ProductService  {
      * 항목별 계산은 단건과 같은 {@link #toCartProductInfo} 를 쓴다. 못 찾은 항목(없는 상품,
      * 품절, 잘못된 스타일/사이즈 인덱스)은 결과 맵에서 빠질 뿐이다 — 한 항목 때문에 장바구니
      * 전체가 실패하지 않게 하고, 호출자가 키로 대조한다.
-     *
      * <p>[JA] カート項目複数の(商品、スタイル、サイズ)情報を<b>一度に</b> — cart-service の loadCart が項目ごとに {@link #getCartProductInfo} を呼んでいたのの置き換えである(docs/38 §1.13)。
      * <p>商品は重複のない id で一度に読み({@code findAllById} + {@code @BatchSize} コレクション)、項目ごとの計算は単件と同じ {@link #toCartProductInfo} を使う。
      * 見つからない項目(存在しない商品、品切れ、誤ったスタイル/サイズのインデックス)は結果マップから抜けるだけ — 一項目のためにカート全体が失敗しないようにし、呼び出し側がキーで突き合わせる。
@@ -1244,7 +1230,6 @@ public class ProductService  {
      *
      * <p>{@code RoundingMode.HALF_UP} · 소수점 2자리는 통화 금액의 관례다. 100 을 넘는 값이
      * 들어와도 가격이 음수가 되지 않게 자른다.
-     *
      * <p>[JA] 割引価格。{@code discountPercent} は<b>パーセント</b>である(シードデータが 5〜70 を入れる)。
      * <p>🐛 <b>以前の式は {@code price - price / discount} だった。</b>「定価から、定価を割引率で割った値を引く」という意味で何の意味もなく、結果として
      * <b>割引率が大きいほど割引幅が小さくなった</b>: 10,000 ウォンに 50% 割引なら 9,800 ウォン(=2% 割引)、70% 割引なら 9,857 ウォン(=1.4%)。
@@ -1265,7 +1250,6 @@ public class ProductService  {
      * 직접 불렀는데, 그러면 새 경로가 생길 때마다 합성을 한 줄씩 더해야 하고 빠뜨리면
      * <b>그 화면만 정가를 보여 준다</b> — 같은 상품이 목록에서는 30% 할인인데 상세에서는
      * 정가인 식이다. 통로를 하나로 두면 빠뜨릴 곳이 없다.
-     *
      * <p>[JA] エンティティ → DTO の<b>唯一の</b>通り道。
      * <p>企画展割引をここで載せる。以前は照会経路ごとに {@code ProductMapper::toDto} を直接呼んでいたが、それだと新しい経路ができるたびに合成を一行ずつ足す必要があり、
      * 忘れると<b>その画面だけ定価を見せる</b> — 同じ商品が一覧では 30% 割引なのに詳細では定価、というように。通り道を一つにすれば忘れる場所がない。
@@ -1486,7 +1470,6 @@ public class ProductService  {
 
     /**
      * 재고 목록. {@code soldOutOnly} 면 품절(0 이하)만 — "채울 것" 목록이다. 상품 id·사이즈 id 순.
-     *
      * <p>[JA] 在庫一覧。{@code soldOutOnly} なら品切れ(0 以下)だけ — 「補充すべきもの」の一覧である。商品 id・サイズ id 順。
      */
     @Transactional(readOnly = true)
@@ -1501,7 +1484,6 @@ public class ProductService  {
      * 재입고 알림을 신청한 손님에게 알림이 간다.
      *
      * @return 바뀐 줄. 그런 사이즈가 없으면 null
-     *
      * <p>[JA] 管理者が在庫を<b>決める</b>(加算ではなくその値に)。0 をまたぐと品切れ・再入荷が送られる — 補充すると再入荷通知を申し込んだ客に通知が行く。
      * 戻り値は変わった行。そのサイズがなければ null。
      */
@@ -1539,7 +1521,6 @@ public class ProductService  {
     /**
      * @CachePut 어노테이션을 사용하여 Redis 캐시를 갱신합니다.
      *           이 메서드는 오직 캐시를 업데이트하는 역할만 담당합니다.
-     *
      * <p>[JA] @CachePut アノテーションを使って Redis キャッシュを更新する。このメソッドはキャッシュの更新だけを担当する。
      */
     @Transactional
@@ -1572,7 +1553,6 @@ public class ProductService  {
      * 배정한 만큼만 오른다. 모자란 수는 결과의 {@code shortages} 로 돌려주고, 리스너가 같은 트랜잭션에서 부족
      * 기록(아웃박스)을 남긴다 — order 가 그 수만큼 자동 환불한다(docs/53 §초과 판매). 상품·SKU·사이즈를 찾지 못한
      * 줄은 전부 모자란 것으로 본다(보낼 수 없다).
-     *
      * <p>[JA] 注文決済後の在庫差し引き、そしてその<b>逆</b>である在庫復元(返金・返品入庫)。
      * <p>{@code request.restock} が真なら同じ項目リストを符号だけ変えて適用する — サイズ数量が戻り、販売数が減る。別経路を置かない理由: 差し引きと復元はまったく同じ SKU・サイズを探して
      * 同じ二つのフィールドを触る仕事で、経路が二つあると片方だけ直される日が来る(CAT-13 がその種の欠陥だった)。冪等性はリスナーの {@code eventId} が守る —
@@ -1597,7 +1577,6 @@ public class ProductService  {
     /**
      * @param held 이 차감이 쓸 수 없는 수 — <b>다른</b> 주문이 결제 전에 잡아 둔 수(docs/59). 결제 확정 차감은 자기 주문의
      *             예약을 쓰므로 그것은 빼고 넘어온다(StockReservationService.heldByOthers).
-     *
      * <p>[JA] held: この差し引きが使えない数 — <b>他の</b>注文が決済前に押さえた数(docs/59)。決済確定の差し引きは自分の注文の予約を使うので、それは除いて渡される(StockReservationService.heldByOthers)。
      */
     @Transactional
@@ -1670,17 +1649,9 @@ public class ProductService  {
      * 재고는 줄지 않은 채 예약이 만료되어 같은 수량이 다시 팔렸다.
      *
      * <p>[JA] ロック順序 — 仮押さえ(StockReservationService.Option.ORDER)と同じ (商品, 色, サイズ) 順で行を回る。
-     *
      * <p>[JA] 以前は注文行の順で SKU をロックしていた(仮押さえだけ並べていた)。[A, B] 注文と [B, A] 注文の減算 · 復元が重なると互いの
      * ロックを待ち、PostgreSQL が片方をデッドロック(40P01)で切り、切られた決済確定の減算は再試行を使い切ると DLT へ行った —
      * 在庫は減らないまま仮押さえが期限切れになり、同じ数量が再び売れた。
-     *
-     * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
-     *
-     * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
-     *
-     * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
-     *
      * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
      */
     static List<OrderProductRequest> inLockOrder(List<OrderProductRequest> lines) {
@@ -1694,7 +1665,6 @@ public class ProductService  {
 
     /**
      * 이 옵션의 남은 수량 — SKU 를 잠근 뒤에 읽는다. 없는 SKU·사이즈는 0. 음수(예전 초과 판매의 흔적)도 0 으로 본다.
-     *
      * <p>[JA] このオプションの残数 — SKU をロックした後に読む。存在しない SKU・サイズは 0。負数(以前の売り越しの痕跡)も 0 とみなす。
      */
     int availableForUpdate(Long productId, String size, Long colorId) {

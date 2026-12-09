@@ -75,6 +75,7 @@ class AutocompleteDataScriptTest {
                 "    *\"category_id || '|'\"*) echo '1|fashion' ;;",
                 "    *'min(product_id)'*) echo 10 ;;",
                 // MAXID 로 묶음 수를 늘린다(NAMES_BATCH_IDS=1 이면 id 10 ~ MAXID 가 묶음 하나씩)
+                // [JA] MAXID でバッチ数を増やす(NAMES_BATCH_IDS=1 なら id 10 ~ MAXID が一つずつバッチ)
                 "    *'max(product_id)'*) echo ${MAXID:-10} ;;",
                 // DB 볼륨 여유 'GB %' — FREE 가 둘이면 첫 번째는 시작 점검, 두 번째부터 묶음 점검(값은 'GB:%')
                 // [JA] DB ボリュームの空き『GB %』— FREE が二つなら一つ目は開始時の点検、二つ目からはバッチごとの点検（値は 'GB:%'）
@@ -83,6 +84,7 @@ class AutocompleteDataScriptTest {
                 "    *'SHOW archive_mode'*) echo ${ARCHIVE:-off} ;;",
                 "    *pg_replication_slots*) echo ${SLOTLAG:-0} ;;",
                 // 스탠바이 재생 뒤처짐(MB) — 슬롯(받은 위치)과 따로
+                // [JA] スタンバイの再生遅れ(MB) — スロット(受信位置)とは別
                 "    *pg_stat_replication*) echo ${REPLAYLAG:-0} ;;",
                 "    *'IS DISTINCT FROM product.product_filter_keys'*) echo ${MISMATCH:-0} ;;",
                 "    *'cardinality(p.filter_keys) = 0'*) echo ${EMPTYSKU:-0} ;;",
@@ -98,11 +100,13 @@ class AutocompleteDataScriptTest {
 
     private Run run(String action, Map<String, String> env) throws Exception {
         // env 의 BACKUP_WINDOW_NOW 가 아래 기본값(창 밖)을 덮는다
+        // [JA] env の BACKUP_WINDOW_NOW が下のデフォルト値(ウィンドウ外)を上書きする
         ProcessBuilder pb = new ProcessBuilder("bash", repoRoot().resolve("ops/69-autocomplete-data.sh").toString(), action)
                 .redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
         pb.environment().put("PATH", tmp.resolve("bin") + ":" + System.getenv("PATH"));
         pb.environment().put("WORK", tmp.resolve("work").toString());
         // 백업 창(02:45 ~ 05:15 UTC) 밖의 시각으로 고정 — 실행 시각에 따라 결과가 갈리지 않게
+        // [JA] バックアップウィンドウ(02:45 ~ 05:15 UTC)外の時刻に固定 — 実行時刻で結果が変わらないように
         pb.environment().put("BACKUP_WINDOW_NOW", "1200");
         pb.environment().putAll(env);
         Process p = pb.start();
@@ -176,6 +180,7 @@ class AutocompleteDataScriptTest {
     @DisplayName("🔴 names — VACUUM 은 바뀐 묶음 NAMES_VACUUM_EVERY 개마다(기본 5) + 남은 것이 있으면 마지막에 한 번 — 2026-12-03 실습: 묶음마다 47분 → 5개마다 31분")
     void namesVacuumsEveryNChangedBatches() throws Exception {
         // 묶음 일곱(id 10 ~ 16) — 모두 바뀜(가짜 UPDATE 는 1 줄)
+        // [JA] バッチ七つ(id 10 ~ 16) — すべて変更あり(偽の UPDATE は 1 行)
         Run byDefault = run("names", Map.of("NODES", "node/server-node", "FORCE", "1", "MAXID", "16", "NAMES_BATCH_IDS", "1"));
         assertThat(byDefault.code()).as(byDefault.out()).isZero();
         assertThat(vacuums()).as("기본 5 — 다섯째 묶음 뒤 · 끝에 남은 둘").isEqualTo(2);
@@ -192,7 +197,7 @@ class AutocompleteDataScriptTest {
 
         Run bad = run("names", Map.of("NODES", "node/server-node", "FORCE", "1", "NAMES_VACUUM_EVERY", "0"));
         assertThat(bad.code()).as(bad.out()).isNotZero();
-        assertThat(bad.out()).contains("NAMES_VACUUM_EVERY 는 1 이상의 정수");
+        assertThat(bad.out()).contains("NAMES_VACUUM_EVERY は 1 以上の整数");
     }
 
     @Test
@@ -231,17 +236,19 @@ class AutocompleteDataScriptTest {
         assertThat(Files.readString(calls)).as("모두 다시 — 빈 칸 조건 없음").doesNotContain("filter_keys IS NULL RETURNING");
 
         // 스탠바이 슬롯이 뒤처지면(운영 max_slot_wal_keep_size 10GB — 넘으면 슬롯이 무효) 묶음을 보내지 않고 멈춘다
+        // [JA] スタンバイのスロットが遅れると(本番 max_slot_wal_keep_size 10GB — 超えるとスロットが無効)バッチを送らずに止まる
         Files.writeString(calls, "");
         Run lagging = run("filterkeys", Map.of("NODES", "node/server-node", "SLOTLAG", "5000", "NAMES_SLOT_LAG_WAIT_S", "0"));
         assertThat(lagging.code()).as(lagging.out()).isNotZero();
-        assertThat(lagging.out()).contains("복제 슬롯이 5000MB 뒤처짐");
+        assertThat(lagging.out()).contains("レプリケーションスロットが 5000MB 遅れ");
         assertThat(Files.readString(calls)).as("뒤처지면 UPDATE 없음").doesNotContain("UPDATE product.product");
 
         // 슬롯은 따라오는데(받기) 스탠바이 재생이 밀리면 — 2026-12-09 운영 ngrams: 슬롯 112MB · 재생 36GB — 그것도 멈춘다
+        // [JA] スロットは追いついている(受信)のにスタンバイの再生が遅れると — 2026-12-09 本番 ngrams: スロット 112MB · 再生 36GB — それも止まる
         Files.writeString(calls, "");
         Run replaying = run("filterkeys", Map.of("NODES", "node/server-node", "SLOTLAG", "100", "REPLAYLAG", "36000", "NAMES_SLOT_LAG_WAIT_S", "0"));
         assertThat(replaying.code()).as(replaying.out()).isNotZero();
-        assertThat(replaying.out()).contains("스탠바이 재생이 36000MB 뒤처짐").doesNotContain("복제 슬롯이 100MB 뒤처짐");
+        assertThat(replaying.out()).contains("スタンバイの再生が 36000MB 遅れ").doesNotContain("レプリケーションスロットが 100MB 遅れ");
         assertThat(Files.readString(calls)).as("재생이 밀리면 UPDATE 없음").doesNotContain("UPDATE product.product");
 
         Files.writeString(calls, "");
@@ -265,6 +272,8 @@ class AutocompleteDataScriptTest {
         String log = Files.readString(calls);
         // 한 문장 = 한 트랜잭션: 그 묶음의 표본 상품만 지우고 넣는다
         // 필터 키 트리거(V31 · V32)는 그 문장에서 끈다 — 상세 줄마다 상품을 고쳐 쓰지 않게, 키는 뒤에서 묶음마다 다시 셈
+        // [JA] 1 文 = 1 トランザクション: そのバッチの標本商品だけ削除して挿入する
+        //      フィルタキーのトリガー(V31 · V32)はその文で切る — 詳細行ごとに商品を書き直さないように、キーは後でバッチごとに再計算
         Matcher m = Pattern.compile("WITH off AS \\(SELECT set_config\\('product.filter_keys_trigger', 'off', true\\) AS v\\),\\s*"
                 + "ids AS \\(SELECT DISTINCT product_id FROM product.esci_details_stage, off WHERE product_id BETWEEN 10 AND \\d+\\)"
                 + "(?s).*DELETE FROM product.product_details d USING ids.*DELETE FROM product.product_qa q USING ids"
@@ -299,7 +308,7 @@ class AutocompleteDataScriptTest {
 
         Run window = run("names", Map.of("NODES", "node/server-node", "BACKUP_WINDOW_NOW", "0300"));
         assertThat(window.code()).as(window.out()).isNotZero();
-        assertThat(window.out()).contains("백업 창(02:45 ~ 05:15 UTC)");
+        assertThat(window.out()).contains("バックアップ窓(02:45 ~ 05:15 UTC)");
 
         Files.deleteIfExists(tmp.resolve("free.calls"));
         Run mid = run("names", Map.of("NODES", "node/server-node", "FREE", "50:40 12:7"));
@@ -352,16 +361,16 @@ class AutocompleteDataScriptTest {
     void filterKeysVerifiesNotOnlyNull() throws Exception {
         Run empty = run("filterkeys", Map.of("NODES", "node/server-node", "EMPTYSKU", "7"));
         assertThat(empty.code()).as(empty.out()).isNotZero();
-        assertThat(empty.out()).contains("SKU 가 있는데 빈 배열 7").contains("FILTERKEYS_ALL=1").doesNotContain("필터 키 맞음");
+        assertThat(empty.out()).contains("SKU があるのに空配列 7").contains("FILTERKEYS_ALL=1").doesNotContain("フィルタキー正常");
 
         Run differ = run("filterkeys", Map.of("NODES", "node/server-node", "MISMATCH", "3"));
         assertThat(differ.code()).as(differ.out()).isNotZero();
-        assertThat(differ.out()).contains("키 함수와 다름 3");
+        assertThat(differ.out()).contains("キー関数と不一致 3");
 
         Files.writeString(calls, "");
         Run check = run("filterkeys-check", Map.of("NODES", "node/server-node"));
         assertThat(check.code()).as(check.out()).isZero();
-        assertThat(check.out()).contains("필터 키 맞음");
+        assertThat(check.out()).contains("フィルタキー正常");
         assertThat(Files.readString(calls)).as("읽기만").doesNotContain("UPDATE").doesNotContain("VACUUM");
         assertThat(run("filterkeys-check", Map.of("NODES", "node/instance-oci")).code()).as("운영은 ALLOW_PROD=1").isNotZero();
     }

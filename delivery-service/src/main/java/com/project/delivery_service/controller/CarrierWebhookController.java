@@ -34,6 +34,7 @@ public class CarrierWebhookController {
             return ResponseEntity.status(statusOf(seventeenTrack.handle(payload, sign))).build();
         } catch (RuntimeException e) {
             // 잠금 대기 · DB 같은 우리 쪽 일시 실패 — 17TRACK 이 다시 보낸다.
+            // [JA] ロック待ち · DB のような自分側の一時的失敗 — 17TRACK が再送する。
             log.error("17TRACK 웹훅 처리 실패(17TRACK 이 다시 보낸다): {}", e.toString());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }

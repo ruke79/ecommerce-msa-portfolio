@@ -161,6 +161,7 @@ class CatalogGeneratorShapeTest {
         Run g = gen("d");
         assertThat(g.code()).as(g.out()).isZero();
         // 표본(product_id · category_id · name · brand) · 카테고리(id|이름) — ops/69 prepare 가 DB 에서 뽑는 모양 그대로
+        // [JA] 標本(product_id · category_id · name · brand) · カテゴリー(id|名前) — ops/69 prepare が DB から抜き出す形そのまま
         Pattern field = Pattern.compile("\"((?:[^\"]|\"\")*)\"|([^,]*)");
         java.util.function.Function<String, List<String>> split = line -> {
             List<String> f = new ArrayList<>();
@@ -213,6 +214,7 @@ class CatalogGeneratorShapeTest {
         assertThat(java.util.Collections.max(perProduct.values())).as("ESCI 없이도 15줄 가까이").isGreaterThanOrEqualTo(13);
         assertThat(perProduct).hasSizeGreaterThan(2900);
         // 필터 메뉴(Style · Material · Gender)는 작은 낱말 목록 — 값이 수천이면 카테고리 메뉴가 부푼다
+        // [JA] フィルタメニュー(Style · Material · Gender)は小さな語のリスト — 値が数千だとカテゴリーメニューが膨らむ
         assertThat(menuValues.keySet()).containsExactlyInAnyOrder("Style", "Material", "Gender");
         menuValues.forEach((k, v) -> assertThat(v.size()).as(k).isLessThanOrEqualTo(200));
         Map<String, Integer> qaPerProduct = new HashMap<>();

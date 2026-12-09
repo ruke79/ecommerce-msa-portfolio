@@ -79,6 +79,8 @@ class RedisCacheResilienceTest {
         manager.afterPropertiesSet();
         // catalog.facets.refresh-after 기본값 — 앱이 쓰는 그 상수에서(2026-12-06 6 → 24시간). 흩어짐 뒤 가장 짧은 수명도 이보다 길어야
         // 다시 계산 때 옛 값을 내줄 수 있다 — 수명만 그대로 두고 주기를 늘리면 키가 먼저 사라져 첫 쪽이 메뉴를 기다린다.
+        // [JA] catalog.facets.refresh-after の既定値 — アプリが使うその定数から(2026-12-06 6 → 24 時間)。散らし後の最も短い寿命もこれより長くないと
+        //      再計算時に古い値を返せない — 寿命だけそのままで周期を延ばすとキーが先に消え、最初のページがメニューを待つ。
         Duration refreshAfter = org.springframework.boot.convert.DurationStyle.detectAndParse(
                 com.project.catalog_service.service.SearchFilterFacets.DEFAULT_REFRESH_AFTER);
         for (String name : java.util.List.of("brands_cache", "colors_cache", "sizes_cache", "details_cache")) {

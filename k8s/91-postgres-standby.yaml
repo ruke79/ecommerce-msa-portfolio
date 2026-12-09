@@ -97,6 +97,7 @@ spec:
   # [JA] primary と同じ理由 — 二つの postgres が同じ PGDATA を同時に開くと壊れる。
   strategy: { type: Recreate }
   # 첫 받기(수 GB)는 10분을 넘는다 — 기본 600초면 ops/65 apply 의 rollout status 가 APPLY_TIMEOUT 전에 끝난다(2026-12-07 운영)
+  # [JA] 最初の取得(数 GB)は 10 分を超える — 既定の 600 秒だと ops/65 apply の rollout status が APPLY_TIMEOUT の前に終わる(2026-12-07 本番)
   progressDeadlineSeconds: 3600
   selector: { matchLabels: { app: postgres-standby } }
   template:
@@ -185,6 +186,7 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { memory: 1Gi }   # 🐛 2026-12-07 운영: 256Mi 에서 받기가 두 번 끊겼다 — 위 주석
+            # [JA] 🐛 2026-12-07 本番: 256Mi で取得が二度切れた — 上のコメント
       containers:
         - name: postgres
           image: mirror.gcr.io/postgres:16-alpine

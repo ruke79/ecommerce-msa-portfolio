@@ -28,12 +28,14 @@ class RedisMemoryLimitTest {
     }
 
     /** "256mb" · "1Gi" · "384Mi" → 바이트. */
+    // [JA] "256mb" · "1Gi" · "384Mi" → バイト。
     static long bytes(String v) {
         Matcher m = Pattern.compile("(?i)^(\\d+)\\s*(mb|gb|mi|gi|m|g)$").matcher(v.trim());
         assertThat(m.matches()).as("크기 형식: " + v).isTrue();
         long n = Long.parseLong(m.group(1));
         return switch (m.group(2).toLowerCase()) {
             case "mb", "m" -> n * 1_000_000L;     // Redis 의 mb 는 1,048,576 이지만 보수적으로 1e6 이 아니라 아래에서 크게 잡는다
+            // [JA] Redis の mb は 1,048,576 だが、保守的に 1e6 ではなく下で大きく取る
             case "gb", "g" -> n * 1_000_000_000L;
             case "mi" -> n * 1_048_576L;
             case "gi" -> n * 1_073_741_824L;
@@ -42,6 +44,7 @@ class RedisMemoryLimitTest {
     }
 
     /** Redis 의 mb · gb 는 2^20 · 2^30(redis.conf 의 1mb = 1048576) — 상한 쪽은 크게 잡아 비교한다. */
+    // [JA] Redis の mb · gb は 2^20 · 2^30(redis.conf の 1mb = 1048576) — 上限側は大きく取って比較する。
     static long redisBytes(String v) {
         String s = v.trim().toLowerCase();
         if (s.endsWith("mb")) {
@@ -55,6 +58,7 @@ class RedisMemoryLimitTest {
 
     private static String redisDeployment(String yaml) {
         // 라벨이 있어야 `apply -l ecommerce.io/infra=redis` 로 이 블록만 고를 수 있다(없으면 아무것도 적용되지 않는다)
+        // [JA] ラベルがあってこそ `apply -l ecommerce.io/infra=redis` でこのブロックだけを選べる(なければ何も適用されない)
         int i = yaml.indexOf("kind: Deployment\nmetadata:\n  name: redis\n  namespace: redis\n  labels: { ecommerce.io/infra: redis }");
         assertThat(i).as("k8s/90 의 공용 redis Deployment").isNotNegative();
         int end = yaml.indexOf("\n---", i);
@@ -78,6 +82,7 @@ class RedisMemoryLimitTest {
     void baseHasMaxmemoryBelowLimit() throws Exception {
         String d = redisDeployment(Files.readString(root().resolve("k8s/90-dev-infra.yaml")));
         // 실행 인자(args: [...] — 주석은 빼고)만 본다
+        // [JA] 実行引数(args: [...] — コメントは除く)だけを見る
         Matcher a = Pattern.compile("(?s)\\n\\s*args: (\\[.*?\\])").matcher(d);
         assertThat(a.find()).as("args").isTrue();
         assertThat(a.group(1)).contains("\"--maxmemory\", \"$(REDIS_MAXMEMORY)\"").contains("\"--maxmemory-policy\", \"volatile-lru\"")

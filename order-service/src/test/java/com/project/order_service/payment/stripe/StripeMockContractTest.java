@@ -55,6 +55,7 @@ class StripeMockContractTest {
     }
 
     /** ops/53 paymock on slow 가 함께 싣는 실패 흉내 매핑 — 같은 mappings 폴더에 놓인다. */
+    // [JA] ops/53 paymock on slow が一緒に載せる障害模倣マッピング — 同じ mappings フォルダに置かれる。
     private static Path slowMapping() {
         return mappings().resolveSibling("faults").resolve("stripe-get-session-slow.json");
     }
@@ -107,6 +108,7 @@ class StripeMockContractTest {
         assertThat(r.refundId()).startsWith("re_mock_");
 
         // 소수 통화 — 최소 단위(센트)로 오가고 되돌아온다
+        // [JA] 小数通貨 — 最小単位(セント)でやり取りされ戻ってくる
         StripeCheckoutGateway usd = gateway("sk_test_loadmock", "USD");
         Order u = order("USD", "59.98");
         CheckoutSession su = usd.startCheckout(u, "https://shop.lab/r", "https://shop.lab/c");
@@ -118,6 +120,7 @@ class StripeMockContractTest {
     @DisplayName("실패 흉내(paymock on slow) — 주문 참조 끝자리 0 ~ 3 의 세션 조회만 1초 넘게 늦다(읽기 상한에 걸려 결제 확인 실패), 나머지는 그대로")
     void slowMappingDelaysOnlyItsShare() throws Exception {
         // 실습은 같은 mappings 폴더에 놓고 기동 때 읽는다 — 여기서는 같은 파일을 관리 API 로 올린다
+        // [JA] 実習は同じ mappings フォルダに置き起動時に読む — ここでは同じファイルを管理 API で登録する
         String json = Files.readString(slowMapping());
         var admin = java.net.http.HttpClient.newHttpClient();
         var res = admin.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(
@@ -136,6 +139,7 @@ class StripeMockContractTest {
             assertThatThrownBy(() -> impatient.verify(slowId)).isInstanceOf(PaymentVerificationException.class);
             assertThat(impatient.verify(fastId).completed()).isTrue();
             // 기다려 주면 늦을 뿐 같은 답 — 다시 시도하면 지나간다(그때그때의 지연)
+            // [JA] 待てば遅いだけで同じ答え — 再試行すれば通る(その都度の遅延)
             assertThat(gateway("sk_test_loadmock", "JPY", 9000).verify(slowId).amount()).isEqualByComparingTo("700");
         } finally {
             String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(res.body()).path("id").asText();

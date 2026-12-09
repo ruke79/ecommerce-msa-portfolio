@@ -76,28 +76,14 @@ import lombok.extern.slf4j.Slf4j;
  *       この Pod で計算する。</li>
  *   <li>[JA] 商品書き込みの {@code @CacheEvict}(ProductService)が消すと、次のリクエストが再び計算を任せる。</li>
  * </ul>
- *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
- *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
- *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
- *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
- *
- * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
- * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
- *
- * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
- * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
- *
- * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
- * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
- *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
  */
@@ -198,7 +184,6 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     /**
      * 첫 쪽 결과에 메뉴를 붙인 복사본. {@code includeFilters=false} 면 그대로. 네 가지를 먼저 모두 맡기고 한 기한(기본 1.5초) 안에서 모은다 —
      * 하나씩 기다리면 최악이 네 배다.
-     *
      * <p>[JA] 最初のページの結果にメニューを付けたコピー。{@code includeFilters=false} ならそのまま。四つを先にすべて依頼し、一つの期限(既定 1.5 秒)内で集める
      * — 一つずつ待つと最悪で四倍になる。
      */
@@ -252,6 +237,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     private volatile CategoryNames categoryNames;
 
     /** 이름(대소문자 무시) → 카테고리 번호, 모르면 null. 표를 읽지 못하면 null(메뉴만 빈다). */
+    // [JA] 名前(大文字小文字無視) → カテゴリ番号、知らなければ null。表を読めなければ null(メニューだけ空になる)。
     @Override
     public boolean knownCategoryNamesLoaded() {
         return categoryNames != null;
@@ -275,6 +261,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
                     return null;
                 }
                 names = new CategoryNames(names.ids(), now); // 옛 표로 한 간격 더 — 요청마다 다시 묻지 않는다
+                // [JA] 古い表でもう一間隔 — リクエストごとに問い直さない
                 categoryNames = names;
             }
         }
@@ -314,6 +301,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     }
 
     /** 그 하위 카테고리의 색상 · 사이즈를 미리 채운다(FacetWarmer — 카테고리 다음). */
+    // [JA] そのサブカテゴリの色 · サイズを先に埋める(FacetWarmer — カテゴリの次)。
     public CompletableFuture<Void> warmSubcategory(long subcategoryId) {
         return CompletableFuture.allOf(
                 quiet(warmEntry("colors_cache", "sub:" + subcategoryId, () -> queries.colorsBySubcategory(subcategoryId))),
@@ -359,6 +347,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     }
 
     /** 상세의 값만(이름은 버린다 — 검색의 스타일 · 소재 · 성별 조건은 값만 본다). */
+    // [JA] 詳細の値だけ(名前は捨てる — 検索のスタイル · 素材 · 性別条件は値だけを見る)。
     @Override
     public List<String> knownSubcategoryDetailValues(long subcategoryId) {
         return knownDetailValues(subDetails(subcategoryId));
@@ -479,6 +468,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     }
 
     /** 이보다 오래 걸린 메뉴 계산은 INFO 한 줄. */
+    // [JA] これより長くかかったメニュー計算は INFO 1 行。
     static final long SLOW_COMPUTE_LOG_MILLIS = 1000;
 
     /** 맡기를 확인하지 못해 이 파드에서 계산할 때의 표시 — 풀 것이 없다. */
@@ -518,6 +508,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
                     long took = clock.millis() - t0;
                     if (took >= SLOW_COMPUTE_LOG_MILLIS) {
                         // 무거운 메뉴 질의가 언제 · 얼마나 DB 를 쥐었는지 — 검색 지연과 시각을 맞춰 본다(2026-12-05 운영 503 의 조사에 없던 줄)
+                        // [JA] 重いメニュークエリがいつ · どれだけ DB を握ったか — 検索遅延と時刻を突き合わせて見る(2026-12-05 本番 503 の調査になかった行)
                         log.info("필터 메뉴 계산 {}ms cache={} key={}", took, cacheName, key);
                     }
                     FacetEntry computed = new FacetEntry(values, clock.millis());

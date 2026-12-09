@@ -62,6 +62,7 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
         "catalog.search.index.relay-initial-delay-ms=3600000",
         "catalog.search.es.read-timeout-ms=5000",
         // 기동 때 검색 데우기를 실제 컨텍스트에서 — 프록시 · 격벽 · 시간 상한 트랜잭션을 지나 뜨는가(빈 DB 라 결과는 0, Eureka 없음)
+        // [JA] 起動時の検索ウォームアップを実際のコンテキストで — プロキシ · 隔壁 · 時間上限トランザクションを通って立ち上がるか(空の DB なので結果は 0、Eureka なし)
         "catalog.search.warmup.enabled=true", "catalog.search.warmup.budget=20s" })
 @DisplayName("ES 검색 경로 — 재색인 · PostgreSQL 과 같은 결과 · 대기열 · 세대 (Testcontainers)")
 class EsCatalogSearchIntegrationTest {
@@ -79,6 +80,7 @@ class EsCatalogSearchIntegrationTest {
             .withExposedPorts(6379).withCommand("redis-server", "--requirepass", "testpw");
 
     // 인스턴스 하나(PER_CLASS)로 @BeforeAll 이 스프링 빈을 쓰므로 컨테이너는 클래스를 읽을 때 띄운다(@Container 는 컨텍스트보다 늦다).
+    // [JA] インスタンス一つ(PER_CLASS)で @BeforeAll が Spring Bean を使うので、コンテナはクラス読み込み時に起動する(@Container はコンテキストより遅い)。
     static {
         elasticsearch.start();
         postgres.start();
@@ -166,6 +168,7 @@ class EsCatalogSearchIntegrationTest {
                 jdbc.update("insert into product.product_sku (skuproduct_id, product_id, color_id, discount, sold, version) values (?, ?, ?, ?, 0, 0)",
                         sku, id, 8830 + r.nextInt(COLORS.length), r.nextInt(4) == 0 ? 30 : 0);
                 int sizes = r.nextInt(3); // 0 이면 사이즈 줄 없음(색상만)
+                // [JA] 0 ならサイズ行なし(色だけ)
                 for (int z = 0; z < sizes; z++) {
                     jdbc.update("insert into product.product_size (skuproduct_id, size, price, quantity, version) values (?, ?, ?, 5, 0)",
                             sku, SIZES[r.nextInt(SIZES.length)], new BigDecimal(10 + r.nextInt(190)));
@@ -184,11 +187,13 @@ class EsCatalogSearchIntegrationTest {
     }
 
     /** ES 경로의 결과 전부 — 한 번에(결과 창 안). */
+    // [JA] ES 経路の結果すべて — 一度に(結果ウィンドウ内)。
     private List<Long> esPage(SearchParamsRequest p) {
         return esSearch.page(p, 0, 5_000).ids();
     }
 
     /** PostgreSQL 경로의 결과 전부 — 쪽을 끝까지. */
+    // [JA] PostgreSQL 経路の結果すべて — ページを最後まで。
     private List<Long> pgIds(Params p) {
         List<Long> out = new ArrayList<>();
         for (int page = 1; page < 50; page++) {
@@ -365,6 +370,7 @@ class EsCatalogSearchIntegrationTest {
         assertThat(index.writeTargets()).containsExactlyInAnyOrder(first, second);
         index.abandon(second);
         Thread.sleep(1100); // 세대 이름은 초 단위
+        // [JA] 世代名は秒単位
         SearchIndexRebuilder.Result two = rebuilder.rebuild();
         assertThat(index.readTargets()).containsExactly(two.generation());
         assertThat(index.writeTargets()).containsExactly(two.generation());

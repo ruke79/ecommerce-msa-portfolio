@@ -37,6 +37,8 @@ public class SearchDocumentLoader {
     /**
      * 외부 버전 — 지금 DB 시각(에포크 마이크로초). <b>읽기 전에</b> 잰다: 이 시각 뒤에 커밋된 변경은 이 문서에 없을 수 있지만, 그 변경을 넣은
      * 대기열 줄은 더 늦게 읽혀 더 큰 버전으로 덮는다.
+     * [JA] 外部バージョン — 今の DB 時刻(エポックマイクロ秒)。<b>読む前に</b>測る: この時刻の後にコミットされた変更はこの文書にないかもしれないが、
+     * その変更を入れたキュー行はより遅く読まれ、より大きいバージョンで上書きする。
      */
     public long versionNow() {
         Object v = em.createNativeQuery("SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000 AS bigint)").getSingleResult();
@@ -44,6 +46,7 @@ public class SearchDocumentLoader {
     }
 
     /** id → 문서(있는 상품만, 요청 순서). */
+    // [JA] id → 文書(存在する商品だけ、リクエスト順)。
     public Map<Long, Map<String, Object>> load(Collection<Long> ids) {
         Map<Long, Map<String, Object>> out = new LinkedHashMap<>();
         if (ids.isEmpty()) {
@@ -72,6 +75,7 @@ public class SearchDocumentLoader {
     }
 
     /** 재색인의 다음 묶음 — {@code after} 보다 큰 살아 있는 상품 번호 {@code limit} 개(오름차순, 상품 번호 인덱스). */
+    // [JA] 再索引の次のまとまり — {@code after} より大きい生きた商品番号 {@code limit} 個(昇順、商品番号インデックス)。
     @SuppressWarnings("unchecked")
     public List<Long> nextIds(long after, int limit) {
         List<Object> rows = em.createNativeQuery("SELECT product_id FROM product.product WHERE product_id > :after"

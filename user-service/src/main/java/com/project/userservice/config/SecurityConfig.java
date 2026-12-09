@@ -310,7 +310,6 @@ public class SecurityConfig {
                 //      継承に頼っていた — そのクラスが UsernamePasswordAuthenticationFilter の継承をやめると起動が IllegalArgumentException で
                 //      死ぬ。標準の位置を直接指す(下の addFilterAt と同じ位置 · 同じ順序)。
                 // [JA] JWT フィルターはログインフィルターの位置の前。以前は AuthLoginFilter.class 基準で継承に頼っていた。
-                // [JA] JWT フィルターはログインフィルターの位置の前。以前は AuthLoginFilter.class 基準で継承に頼っていた。
                 http.addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);
 
                 http.addFilterBefore(new AuthLogoutFilter(jwtUtils, refreshTokenService), LogoutFilter.class);

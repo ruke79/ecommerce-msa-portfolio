@@ -68,6 +68,7 @@ public class EsCatalogSearch {
     }
 
     /** ES 가 맡지 않는 깊은 쪽 — 실패가 아니다. */
+    // [JA] ES が受け持たない深い側 — 失敗ではない。
     public static final class TooDeep extends RuntimeException {
         TooDeep() {
             super("ES result window exceeded", null, false, false);
@@ -78,6 +79,7 @@ public class EsCatalogSearch {
     }
 
     /** {@code offset} 부터 {@code size} 개(+ 1 로 '더 있는가'). 실패 · 서킷 열림이면 예외. */
+    // [JA] {@code offset} から {@code size} 個(+ 1 で「まだあるか」)。失敗 · サーキットが開いていれば例外。
     public PageIds page(SearchParamsRequest params, int offset, int size) {
         if (offset + size + 1 > MAX_WINDOW) {
             throw new TooDeep();

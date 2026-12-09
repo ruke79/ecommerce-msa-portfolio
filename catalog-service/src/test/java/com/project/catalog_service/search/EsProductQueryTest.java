@@ -113,6 +113,7 @@ class EsProductQueryTest {
     }
 
     // ── 문서 ─────────────────────────────────────────────────────────────────────────────────────────
+    // [JA] ── ドキュメント ──
 
     private static Product product() {
         Category cat = Category.builder().categoryId(7L).categoryName("Clothing").build();
@@ -149,6 +150,7 @@ class EsProductQueryTest {
         List<Map<String, Object>> variants = (List<Map<String, Object>>) d.get("variants");
         assertThat(variants).hasSize(3);
         // 상시 10% < 기획전 20% — 화면 가격은 20% 할인
+        // [JA] 常時 10% < 企画展 20% — 画面価格は 20% 割引
         assertThat(variants).anySatisfy(v -> {
             assertThat(v.get("color")).isEqualTo("red");
             assertThat(v.get("size")).isEqualTo("m");

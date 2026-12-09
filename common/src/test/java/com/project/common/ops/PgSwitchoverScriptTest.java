@@ -39,6 +39,8 @@ class PgSwitchoverScriptTest {
     /**
      * 상태 파일: nodesel(템플릿이 DB 노드) · p_rec(주 DB 복구 중 t/f) · n_rec · readonly · p_gone · n_gone · n_replicas · dslot · n_deleted.
      * 바꾸는 명령은 순서를 보려고 order.log 에 한 줄씩.
+     * [JA] 状態ファイル: nodesel(テンプレートが DB ノード) · p_rec(主 DB リカバリ中 t/f) · n_rec · readonly · p_gone · n_gone · n_replicas · dslot · n_deleted。
+     *      変更コマンドは順序を見るため order.log に一行ずつ。
      */
     private static final String FAKE_KUBECTL = """
             #!/usr/bin/env bash
@@ -169,6 +171,7 @@ class PgSwitchoverScriptTest {
         assertThat(patch).contains("\"claimName\":\"pg-db-data\"", "\"claimName\":\"pg-db-wal-archive\"",
                 "shared_buffers=4GB", "\"memory\":\"12Gi\"", "\"key\":\"ecommerce.io/db\"");
         // 지금 템플릿의 다른 인자는 지킨다 · 두 값만 바꾼다 · 옛 노드 조건은 통째로 버린다(2026-12-07 실습 리허설 준비)
+        // [JA] 今のテンプレートの他の引数は守る · 二つの値だけ変える · 古いノード条件は丸ごと捨てる(2026-12-07 実習リハーサル準備)
         assertThat(patch).contains("max_connections=300", "work_mem=16MB")
                 .doesNotContain("shared_buffers=1GB").doesNotContain("$patch").doesNotContain("nodeSelector").doesNotContain("ecommerce.io/data");
         assertThat(r.out()).contains("ops/29", "finish");
@@ -176,7 +179,7 @@ class PgSwitchoverScriptTest {
         Files.delete(fake.resolve("order.log"));
         Run again = run("run");
         assertThat(again.code()).as(again.out()).isZero();
-        assertThat(again.out()).contains("이미 바꿨다");
+        assertThat(again.out()).contains("既に替えた");
         assertThat(file("order.log")).isEmpty();
     }
 
@@ -185,7 +188,7 @@ class PgSwitchoverScriptTest {
     void lagAbortsAndUnfreezes() throws Exception {
         Run r = run("run", Map.of("FAKE_CAUGHT", "false"));
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("따라오지 못했다");
+        assertThat(r.out()).contains("追いつけなかった");
         assertThat(file("order.log").lines().toList()).containsExactly("freeze", "unfreeze");
     }
 
@@ -215,9 +218,11 @@ class PgSwitchoverScriptTest {
     @DisplayName("🔴 rollback(승격 전) — 저장한 템플릿을 resourceVersion 없이 덮고 · 쓰기를 열고 · 새 스탠바이를 다시 1")
     void rollbackBeforePromote() throws Exception {
         // run 이 템플릿까지 바꾼 뒤 멈춘 상태를 만든다: 승격 확인에서 끊는다
+        // [JA] run がテンプレートまで変えてから止まった状態を作る: 昇格確認で切る
         Run partial = run("run", Map.of("FAKE_REPLAY", "0/5000100"));
         assertThat(partial.code()).isZero();
         // 승격 전 상태로 되돌려 놓는다(가짜) — 템플릿은 DB 노드 · 복구 중
+        // [JA] 昇格前の状態に戻しておく(偽物) — テンプレートは DB ノード · リカバリ中
         Files.writeString(fake.resolve("p_rec"), "t\n");
         Files.delete(fake.resolve("order.log"));
         Run r = run("rollback");
@@ -234,7 +239,7 @@ class PgSwitchoverScriptTest {
         Files.delete(fake.resolve("order.log"));
         Run r = run("rollback");
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("이미 승격됐다");
+        assertThat(r.out()).contains("既に昇格した");
         assertThat(file("order.log")).isEmpty();
     }
 
@@ -279,6 +284,7 @@ class PgSwitchoverScriptTest {
     }
 
     // ---------------------------------------------------------------- 새 모양 매니페스트(k8s/90 + k8s-overlays/postgres-db-node)
+    // [JA] 新しい形のマニフェスト(k8s/90 + k8s-overlays/postgres-db-node)
 
     private static final String NEW_SHAPE = "claimName: pg-db-data\nclaimName: pg-db-wal-archive\necommerce.io/db: \"true\"\n";
 
@@ -315,6 +321,7 @@ class PgSwitchoverScriptTest {
         assertThat(Files.readString(dir.resolve("patch-wal-archive-prune.yaml")))
                 .contains("claimName: " + scriptDefault(script, "NEW_ARCHIVE_PVC") + " }");
         // k8s/90 의 postgres 네임스페이스 PVC(옛 자리)는 모두 덧씌우기가 뺀다
+        // [JA] k8s/90 の postgres ネームスペース PVC(古い場所)はすべてオーバーレイが外す
         String infra = Files.readString(repoRoot().resolve("k8s/90-dev-infra.yaml"));
         for (String old : List.of("pg-data", "pg-wal-archive")) {
             assertThat(infra).contains("name: " + old + "\n");
@@ -341,7 +348,7 @@ class PgSwitchoverScriptTest {
         Files.writeString(fake.resolve("render.yaml"), NEW_SHAPE);
         Run r = run("apply-manifest", Map.of("FAKE_DIFF_RC", "1"));
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("전환 전");
+        assertThat(r.out()).contains("切替前");
         assertThat(file("order.log")).doesNotContain("apply-manifest").doesNotContain("diff");
     }
 
@@ -352,7 +359,7 @@ class PgSwitchoverScriptTest {
         Files.writeString(fake.resolve("render.yaml"), NEW_SHAPE + "claimName: pg-data\n");
         Run r = run("apply-manifest", Map.of("FAKE_DIFF_RC", "1"));
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("옛 PVC");
+        assertThat(r.out()).contains("旧 PVC");
         assertThat(file("order.log")).doesNotContain("apply-manifest");
     }
 
@@ -363,7 +370,7 @@ class PgSwitchoverScriptTest {
         Files.writeString(fake.resolve("render.yaml"), NEW_SHAPE);
         Run same = run("apply-manifest", Map.of("FAKE_DIFF_RC", "0"));
         assertThat(same.code()).as(same.out()).isZero();
-        assertThat(same.out()).contains("적용할 것이 없다");
+        assertThat(same.out()).contains("適用するものがない");
         assertThat(file("order.log")).doesNotContain("apply-manifest");
 
         Run differs = run("apply-manifest", Map.of("FAKE_DIFF_RC", "1"));

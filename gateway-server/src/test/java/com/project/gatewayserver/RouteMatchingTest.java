@@ -32,20 +32,10 @@ import org.springframework.web.server.ServerWebExchange;
  * <p>🐛 예전: {@code user-service-public} 의 Path 를 여러 줄에 {@code , \} 로 이어 써, YAML 이 {@code \} 를 글자 그대로 남겼다 —
  * {@code "\ /user-service/registrationConfirm"} · {@code "\ /user-service/oauth2/**"} 가 아무것도 맞지 않아 가입 확인 메일 링크와 소셜
  * 로그인 시작이 게이트웨이에서 404 였다(2026-09-28 부터). 또 웹훅 · 공개 인증 라우트는 넓은 라우트에 덮이는데 선언 순서에만 기댔다.
- *
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  * 🐛 以前: {@code user-service-public} の Path を複数行に {@code , \} でつないで書き、YAML が {@code \} を文字のまま残した —
  * {@code "\ /user-service/registrationConfirm"} · {@code "\ /user-service/oauth2/**"} が何にも一致せず、登録確認メールのリンクとソーシャル
  * ログインの開始がゲートウェイで 404 だった(2026-09-28 から)。また Webhook · 公開認証ルートは広いルートに覆われるのに、宣言順だけに頼っていた。
- *
- * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
- *
- * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
- *
- * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
- *
- * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
- *
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  *
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
@@ -172,6 +162,7 @@ class RouteMatchingTest {
             assertThat(resolve(all, HttpMethod.GET, path)).as(path).isEqualTo("catalog-service");
         }
         // 쓰기 · 검색 비컨은 그대로
+        // [JA] 書き込み · 検索ビーコンはそのまま
         assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/search")).isEqualTo("catalog-service-write");
         assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/search-log")).isEqualTo("catalog-service-search-log");
 
@@ -196,6 +187,7 @@ class RouteMatchingTest {
             assertThat(resolve(all, HttpMethod.POST, path)).as(path).isEqualTo("order-service");
         }
         // 웹훅은 공개 라우트 그대로(JWT 없음) — 격벽만 결제 쪽
+        // [JA] Webhook は公開ルートのまま(JWT なし) — バルクヘッドだけ決済側
         assertThat(resolve(all, HttpMethod.POST, "/order-service/api/order/payment/stripe/webhook")).isEqualTo("order-service-stripe-webhook");
 
         java.util.function.Function<String, String> breaker = id -> all.stream().filter(r -> r.getId().equals(id)).findFirst().orElseThrow()
@@ -207,6 +199,7 @@ class RouteMatchingTest {
         }
         assertThat(breaker.apply("order-service")).isEqualTo("orderServiceCircuitBreaker");
         // 결제 경로도 로그인이 필요하다 — 따로 떼며 JWT 를 빠뜨리면 남의 주문에 결제 확정을 보낼 수 있다
+        // [JA] 決済経路もログインが必要だ — 切り出すときに JWT を抜かすと他人の注文に決済確定を送れてしまう
         assertThat(all.stream().filter(r -> r.getId().equals("order-service-payment")).findFirst().orElseThrow()
                 .getFilters().stream().map(f -> f.getName())).contains("JwtAuthorization");
     }

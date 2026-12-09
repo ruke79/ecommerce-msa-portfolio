@@ -100,6 +100,7 @@ class SearchFilterProbeTest {
         }
         jdbc.update("insert into product.category (category_id, category_name, slug) values (?, 'probe', 'probe')", CATEGORY);
         // 2만 개 · 브랜드 400개(돌아가며) · 색상 하나(#111111) — 드문 브랜드 'Rare Co' 셋은 #aa0000 SKU 도 가진다
+        // [JA] 2 万個 · ブランド 400 個(順繰り) · 色一つ(#111111) — 珍しいブランド 'Rare Co' の三つは #aa0000 の SKU も持つ
         jdbc.update("insert into product.product_color (color_id, color, version) values (9801, '#111111', 0), (9802, '#aa0000', 0)");
         jdbc.update("""
                 insert into product.product (product_id, category_id, name, slug, brand, status, rating, version)
@@ -119,8 +120,10 @@ class SearchFilterProbeTest {
                 values (9500001, 9500001, 9802, 0, 0, 0), (9500002, 9500002, 9802, 0, 0, 0), (9500003, 9500003, 9802, 0, 0, 0)
                 """);
         // 사이즈: 'rare men' 의 SKU 에만 XS(가격 10) — 카테고리 + 사이즈 + 색상의 드문 겹침
+        // [JA] サイズ: 'rare men' の SKU にだけ XS(価格 10) — カテゴリー + サイズ + 色の珍しい重なり
         jdbc.update("insert into product.product_size (skuproduct_id, size, price, quantity, version) values (9500001, 'XS', 10, 5, 0)");
         // 성별: 'rare men' 은 Men, 'rare women' 은 Women, 'rare feature' 는 다른 항목의 값에 'for men' 이 든다 · 2만 개 중 짝수는 Men
+        // [JA] 性別: 'rare men' は Men、'rare women' は Women、'rare feature' は別項目の値に 'for men' が入る · 2 万個のうち偶数は Men
         jdbc.update("""
                 insert into product.product_details (product_id, name, value, version)
                 values (9500001, 'Gender', 'Men', 0), (9500002, 'Gender', 'Women', 0), (9500003, 'Feature 1', 'Made for men', 0)
@@ -163,6 +166,7 @@ class SearchFilterProbeTest {
                         + ".{0,4000}?set_config\\('enable_seqscan', 'on', true\\).{0,400}?set_config\\('enable_indexscan', 'on', true\\)")
                 .as("브랜드에서 출발 — 브랜드 id(상한 5,000) 안에서만 나머지 조건(색상 EXISTS)을 본다(플래너 추정이 빗나가 성별에서 출발하던 것)")
                 // 한 문장 안에서(줄바꿈 없이) — 다음 문장(쪽 자르기의 product_id in)과 이어 맞지 않게
+                // [JA] 一つの文の中で(改行なしで) — 次の文(ページ切りの product_id in)とつながって一致しないように
                 .containsPattern("select p1_0\\.product_id from product\\.product p1_0 where [^\\n]{0,3000}?exists\\(select 1 from product\\.product_sku"
                         + "[^\\n]{0,3000}?p1_0\\.product_id in \\(")
                 .as("드문 브랜드는 최신부터 거꾸로 읽는 목록 질의로 가지 않는다")
@@ -174,6 +178,7 @@ class SearchFilterProbeTest {
     @DisplayName("맞는 상품이 많은 브랜드 · 색상만 건 검색은 평소 질의(최신순) — 순서 · 쪽은 같다")
     void manyMatchesAndColorOnlyKeepOrderedQuery() {
         // '^Brand 1' — Brand 1 · 10 ~ 19 · 100 ~ 199 의 111개 × 50 = 5,550개(상한 초과)
+        // [JA] '^Brand 1' — Brand 1 · 10 ~ 19 · 100 ~ 199 の 111 個 × 50 = 5,550 個(上限超過)
         List<String> expected = jdbc.queryForList("""
                 select name from product.product where status <> 'DELETED' and lower(brand) like 'brand 1%' order by product_id desc limit 20
                 """, String.class);
@@ -195,6 +200,7 @@ class SearchFilterProbeTest {
             c.setAutoCommit(false);
             try (var st = c.createStatement()) {
                 // V28 (category_id, lower(brand)) 를 통째로 훑는 길도 있다 — 이 인덱스가 쓰이는지만 보려고 한 트랜잭션 안에서 지우고 되돌린다
+                // [JA] V28 (category_id, lower(brand)) を丸ごと走査する道もある — このインデックスが使われるかだけを見るため、一つのトランザクション内で消して戻す
                 st.execute("drop index product.idx_product_category_brand_lower");
                 st.execute("set local enable_seqscan = off");
                 StringBuilder out = new StringBuilder();
@@ -261,6 +267,7 @@ class SearchFilterProbeTest {
             assertThat(names(Map.of("category", String.valueOf(CATEGORY), "size", "^xs", "color", "^#AA0000", "highPrice", "0.01")))
                     .as("가격은 키에 없다 — 가격이 있으면 SKU EXISTS 도").isEmpty();
             // 상세(V32 — d:gender=men): 카테고리 + 성별도 키로 먼저 읽는다 · 결과는 정확 비교와 같다
+            // [JA] 詳細(V32 — d:gender=men): カテゴリー + 性別もキーで先に読む · 結果は正確な比較と同じ
             before = PgStatementLog.inline(postgres.getLogs());
             assertThat(names(Map.of("category", String.valueOf(CATEGORY), "brand", "^Rare Co", "gender", "^Women"))).containsExactly("rare women");
             List<String> men = names(Map.of("category", String.valueOf(CATEGORY), "gender", "^Men", "pageSize", 5));

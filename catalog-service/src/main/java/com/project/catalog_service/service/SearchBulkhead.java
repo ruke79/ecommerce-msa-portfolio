@@ -189,7 +189,6 @@ public class SearchBulkhead {
     /**
      * 이 트랜잭션의 커넥션에 소켓 읽기 상한을 건다({@link java.sql.Connection#setNetworkTimeout}) — 넘으면 PgJDBC 가 연결을 버리고 08006.
      * Hikari 는 바꾼 값을 기억했다가 커넥션이 풀로 돌아올 때 되돌린다(다른 요청 · 필터 메뉴 계산 600초에는 번지지 않는다).
-     *
      * <p>[JA] このトランザクションのコネクションにソケット読み取りの上限をかける({@link java.sql.Connection#setNetworkTimeout}) — 超えると PgJDBC が接続を捨てて 08006。
      * Hikari は変えた値を覚えておき、コネクションがプールに戻るときに元に戻す(他のリクエスト・フィルタメニュー計算の 600 秒には波及しない)。
      */
@@ -209,7 +208,6 @@ public class SearchBulkhead {
      * 자리를 얻고(필터 검색이면 두 자리) 읽기 전용 · 시간 상한 트랜잭션 안에서 {@code search} 를 돌린다.
      *
      * @throws Busy 기다림 상한 안에 자리를 못 얻었다 — 커넥션을 잡기 전이다
-     *
      * <p>[JA] 枠を得て(フィルタ検索なら二枠)、読み取り専用・時間上限付きトランザクションの中で {@code search} を回す。
      * Busy: 待ち時間の上限内に枠を得られなかった — コネクションを取る前である。
      */

@@ -56,6 +56,7 @@ class PostgresDbNodeManifestTest {
     }
 
     /** ops/74 의 기본값 — `NAME="${NAME:-값}"` */
+    // [JA] ops/74 のデフォルト値 — `NAME="${NAME:-値}"`
     private static String scriptDefault(String name) throws IOException {
         Matcher m = Pattern.compile("(?m)^" + name + "=\"\\$\\{" + name + ":-([^}]*)}\"").matcher(read("ops/74-pg-switchover.sh"));
         assertThat(m.find()).as("ops/74 의 " + name + " 기본값").isTrue();
@@ -125,6 +126,7 @@ class PostgresDbNodeManifestTest {
         assertThat(read("k8s/kustomization.yaml")).doesNotContain("92-postgres-db-node");
     }
     /** 받기 initContainer 의 스크립트 — PGDATA 를 시험 디렉터리로, pg_basebackup 은 부르면 실패하는 가짜로 바꿔 sh 로 돌린다. */
+    // [JA] 受け取り initContainer のスクリプト — PGDATA を試験ディレクトリに、pg_basebackup は呼ぶと失敗する偽物に差し替えて sh で回す。
     @SuppressWarnings("unchecked")
     private static Process runBasebackupInit(String manifest, Path pgdata) throws IOException {
         Map<String, Object> d = null;
@@ -153,6 +155,7 @@ class PostgresDbNodeManifestTest {
     @DisplayName("🔴 받다가 끊긴 PGDATA(PG_VERSION 만 있고 global/pg_control 없음)는 건너뛰지 않고 멈춘다 — 끝까지 받은 것만 건너뛴다(k8s/91 · 92)")
     void interruptedBasebackupIsNotSkipped() throws Exception {
         // 2026-12-07 운영: 끊긴 받기를 PG_VERSION 만 보고 '이미 받음' — 본 컨테이너가 postgresql.conf 없이 10시간 CrashLoopBackOff
+        // [JA] 2026-12-07 本番: 途切れた受け取りを PG_VERSION だけ見て『受け取り済み』— 本体コンテナが postgresql.conf なしで 10時間 CrashLoopBackOff
         for (String manifest : List.of("k8s/91-postgres-standby.yaml", MANIFEST)) {
             Path partial = Files.createTempDirectory("pgdata-partial");
             Files.writeString(partial.resolve("PG_VERSION"), "16\n");
@@ -177,6 +180,7 @@ class PostgresDbNodeManifestTest {
     @DisplayName("🔴 첫 받기가 끝까지 간다 — 받기 컨테이너 상한 ≥ 1Gi · 진행 기한 ≥ ops/65 APPLY_TIMEOUT(k8s/91 · 92)")
     void basebackupHasRoomAndTime() throws IOException {
         // 2026-12-07 운영 db-node: 256Mi 에서 받기가 두 번 끊겼고(받는 쪽 프로세스가 죽음), 기본 진행 기한 600초에 apply 의 기다림도 끝났다
+        // [JA] 2026-12-07 本番 db-node: 256Mi で受け取りが二度途切れ(受け取り側プロセスが死んだ)、デフォルトの進行期限 600秒で apply の待ちも終わった
         Matcher t = Pattern.compile("APPLY_TIMEOUT=\"\\$\\{APPLY_TIMEOUT:-(\\d+)s}\"").matcher(read("ops/65-pg-standby.sh"));
         assertThat(t.find()).isTrue();
         int applyTimeout = Integer.parseInt(t.group(1));

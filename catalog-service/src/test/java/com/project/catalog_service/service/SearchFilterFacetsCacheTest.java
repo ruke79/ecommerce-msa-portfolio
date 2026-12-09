@@ -37,15 +37,9 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
  *
  * <p>[JA] フィルターメニュー — リクエストは計算しない(キャッシュを読み、なければ実行器に任せて短くだけ待つ)、キーごとに一度、古ければ古い値を
  * 返しつつ裏で計算し直す。
- *
  * <p>[JA] 🐛 2026-10-20 実習(商品 1,000 万): メニュークエリ(サイズ DISTINCT 76 秒)が検索リクエストの中で動いて接続を握り、キャッシュの期限切れの
  * たびにまた動いてプールが埋まり、home まで 5xx だった。キャッシュマネージャーは名前だけ同じメモリキャッシュ(本番は Redis — 往復は
  * SearchFacetsTimeoutIntegrationTest)。
- *
- * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
- *
- * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
- *
  * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
  */
 @DisplayName("필터 메뉴 — 요청 밖에서 계산 · 키마다 한 번 · 오래되면 뒤에서")
@@ -90,6 +84,8 @@ class SearchFilterFacetsCacheTest {
     /**
      * 🐛 2026-12-05 운영(배포 5분 뒤): 미리 채우기가 오래된 메뉴를 옛 값으로 바로 받고 다시 계산은 뒤로 맡기기만 해 — 한꺼번에 수백 개가
      * 실행기 대기열(64)을 넘쳤고 요약은 '0초', 받아들여진 계산이 그 뒤 이어지는 동안 검색이 5초 503. 미리 채우기는 계산이 끝날 때까지 기다린다.
+     * [JA] 🐛 2026-12-05 本番(デプロイ 5 分後): 先埋めが古いメニューを古い値ですぐ受け取り、再計算は裏に任せるだけだった — 一度に数百個が
+     *      実行器の待ち行列(64)を溢れ、要約は「0 秒」、受け付けられた計算がその後続く間、検索が 5 秒 503。先埋めは計算が終わるまで待つ。
      */
     @Test
     @DisplayName("🔴 미리 채우기는 오래된 메뉴의 다시 계산이 끝날 때까지 기다린다 — 한 카테고리의 넷만 맡기고 다음으로")
@@ -106,6 +102,7 @@ class SearchFilterFacetsCacheTest {
         SearchFilterFacets f = new SearchFilterFacets(q, caches, queued::add, Duration.ofMinutes(10), Duration.ofMillis(500), clock);
 
         // 처음 — 없으니 계산을 기다린다
+        // [JA] 最初 — ないので計算を待つ
         java.util.concurrent.CompletableFuture<Void> first = f.warm(7L);
         assertThat(first).isNotDone();
         assertThat(queued).hasSize(4);
@@ -115,10 +112,12 @@ class SearchFilterFacetsCacheTest {
         assertThat(first).isDone();
 
         // 새것이면 계산하지 않는다
+        // [JA] 新しければ計算しない
         assertThat(f.warm(7L)).isDone();
         assertThat(queued).isEmpty();
 
         // 오래되면(refresh-after 10분 넘음) 옛 값을 받고 끝나지 않는다 — 다시 계산이 끝나야 끝난다
+        // [JA] 古くなると(refresh-after 10 分超え)古い値を受け取って終わらない — 再計算が終わってから終わる
         now.addAndGet(Duration.ofMinutes(11).toMillis());
         java.util.concurrent.CompletableFuture<Void> stale = f.warm(7L);
         assertThat(stale).as("오래된 메뉴의 미리 채우기가 다시 계산을 기다리지 않았다").isNotDone();
@@ -244,6 +243,7 @@ class SearchFilterFacetsCacheTest {
         assertThat(java.util.Arrays.stream(SearchService.class.getDeclaredFields()).map(f -> f.getType()))
                 .doesNotContain((Class) SearchFilterFacets.class, (Class) FacetQueries.class);
         // 계산된 하위 카테고리 값 읽기(0건 판정)만 — 메뉴를 만드는 메서드는 없는 인터페이스다
+        // [JA] 計算済みのサブカテゴリ値の読み取り(0 件判定)だけ — メニューを作るメソッドはないインターフェースだ
         assertThat(java.util.Arrays.stream(KnownSubcategoryValues.class.getDeclaredMethods()).map(java.lang.reflect.Method::getName))
                 .allMatch(n -> n.startsWith("known"));
         for (var m : SearchService.class.getDeclaredMethods()) {

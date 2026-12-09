@@ -47,6 +47,7 @@ class LimitSetScriptTest {
     }
 
     /** 집계(A) — 카테고리 1(2만)만 고를 만큼 크다, 2 는 작다. */
+    // [JA] 集計(A) — カテゴリー 1(2 万)だけを選べるほど大きい、2 は小さい。
     private static final String AGG = String.join("\n",
             "@@ categories", "1\t20000", "2\t500",
             "@@ keys",
@@ -61,6 +62,7 @@ class LimitSetScriptTest {
             "@@ end", "");
 
     /** 가짜 kubectl — 보낸 SQL 을 sent-<표지>.sql 로 남기고 표지마다 답한다. 가격 첫 질의(p0)는 시간 초과(값 없음). */
+    // [JA] 偽の kubectl — 送った SQL を sent-<標識>.sql に残し、標識ごとに答える。価格の最初のクエリ(p0)はタイムアウト(値なし)。
     private static final String FAKE = String.join("\n",
             "#!/usr/bin/env python3",
             "import os, re, sys",
@@ -133,18 +135,23 @@ class LimitSetScriptTest {
 
         assertThat(rows().get(0)).isEqualTo("id\tclass\tcategory\texpect\tsame\tquery\twhy");
         // 같은 SKU 짝 — 메뉴에 둘 다 있는데 0 · 드문 겹침 7
+        // [JA] 同じ SKU の組 — メニューに両方あるのに 0 · 珍しい重なり 7
         assertThat(row("K0")).contains("\t1\t0\tyes\tcategory=1&color=%5E%23bbb&size=%5Exl\t");
         assertThat(row("K1")).contains("\t1\t7\tyes\tcategory=1&color=%5E%23aaa&size=%5Exl\t");
         // 이 카테고리에 3개뿐 · 다른 곳에 9만 — 작은 카테고리 2 는 행이 없다
+        // [JA] このカテゴリーに 3 個だけ · 他所に 9 万 — 小さいカテゴリー 2 は行がない
         assertThat(row("R1")).contains("\t1\t3\tyes\tcategory=1&color=%5E%23bbb\t");
         assertThat(rows()).noneMatch(x -> x.split("\t")[2].equals("2"));
         // 브랜드는 앞부분 일치 — Arbellu 는 Arbellu Co 의 Men 5 를 포함하므로 0 이 아니다
+        // [JA] ブランドは前方一致 — Arbellu は Arbellu Co の Men 5 を含むので 0 ではない
         assertThat(row("D0")).isNull();
         assertThat(row("D1")).contains("\t5\tyes\tcategory=1&brand=%5EArbellu&gender=%5Emen\t");
         // 가격: 범위 10 ~ 20 안의 빈 띠(붐비는 10 에 가장 가까운 11) — 그 건수 세기는 시간 초과 → ⏱
+        // [JA] 価格: 範囲 10 ~ 20 内の空き帯(混んでいる 10 に最も近い 11) — その件数カウントはタイムアウト → ⏱
         assertThat(row("P0")).contains("\t⏱\tyes\tcategory=1&lowPrice=11&highPrice=11.99\t");
         assertThat(row("P1")).contains("\t2\tyes\tcategory=1&lowPrice=13&highPrice=13.99\t");
         // 이름 — 드문 말 · 흔한 말 · 뒤집어 0건, 결과 비교 대상 아님(same=no)
+        // [JA] 名前 — 珍しい語 · ありふれた語 · 反転 0 件、結果比較の対象外(same=no)
         assertThat(row("N1")).contains("\tno\t");
         assertThat(row("NC")).contains("\t1001\tno\tsearch=cotton\t");
         assertThat(row("N0")).contains("\t0\tno\tsearch=shirt+cotton\t");
@@ -157,7 +164,7 @@ class LimitSetScriptTest {
         assumeTrue(python(), "python3 없음");
         Run r = run(Map.of("UTC_HHMM", "0300"));
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("백업");
+        assertThat(r.out()).contains("バックアップ");
         assertThat(tmp.resolve("sent-A.sql")).doesNotExist();
     }
 }

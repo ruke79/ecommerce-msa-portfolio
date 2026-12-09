@@ -124,7 +124,7 @@ class MeshTrialScriptTest {
         }
         Run empty = run("install", Map.of("PUBLIC_URL", ""));
         assertThat(empty.code()).isNotZero();
-        assertThat(empty.out()).contains("APP_PUBLIC_URL 이 비어 있다");
+        assertThat(empty.out()).contains("APP_PUBLIC_URL が空だ");
     }
 
     @Test
@@ -133,7 +133,7 @@ class MeshTrialScriptTest {
         assumeTrue(bashAvailable(), "bash 가 없다");
         Run unset = run("install", Map.of("LINKERD_VERSION", ""));
         assertThat(unset.code()).isNotZero();
-        assertThat(unset.out()).contains("LINKERD_VERSION 이 비었다");
+        assertThat(unset.out()).contains("LINKERD_VERSION が空だ");
         Run other = run("install", Map.of("CLI_VERSION", "edge-25.2.9"));
         assertThat(other.code()).isNotZero();
         assertThat(other.out()).contains("≠ LINKERD_VERSION");
@@ -166,7 +166,7 @@ class MeshTrialScriptTest {
         for (String port : List.of("5432", "6379", "9092", "27017", "9200", "25", "465", "587", "4318")) {
             assertThat(skip).as(port).matches(".*skip-outbound-ports=([0-9,]*,)?" + port + "(,[0-9,]*)?$");
         }
-        assertThat(r.out()).contains("프록시 붙은 파드 2 / 2");
+        assertThat(r.out()).contains("プロキシ付きポッド 2 / 2");
     }
 
     @Test
@@ -175,12 +175,12 @@ class MeshTrialScriptTest {
         assumeTrue(bashAvailable(), "bash 가 없다");
         Run noMarker = run("inject", Map.of("HAS_MARKER", "0"));
         assertThat(noMarker.code()).isNotZero();
-        assertThat(noMarker.out()).contains("install 먼저");
+        assertThat(noMarker.out()).contains("先に install");
         assertThat(noMarker.calls()).noneMatch(l -> l.contains("annotate"));
 
         Run proxied = run("uninstall", Map.of());
         assertThat(proxied.code()).isNotZero();
-        assertThat(proxied.out()).contains("uninject 먼저");
+        assertThat(proxied.out()).contains("先に uninject");
         assertThat(proxied.calls()).noneMatch(l -> l.startsWith("linkerd uninstall"));
 
         Run clean = run("uninstall", Map.of("PODS", "gateway-server-a gateway-server\\n"));

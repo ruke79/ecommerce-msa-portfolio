@@ -47,6 +47,7 @@ public record AutocompleteProperties(
 
     /**
      * @param username · password 비어 있지 않으면 기본 인증(운영 ES 는 보안을 켠다 — docs/112 §8, Secret es-client). 비면 인증 없이(실습 · 데모).
+     * [JA] @param username · password 空でなければ基本認証(本番 ES はセキュリティを有効にする — docs/112 §8, Secret es-client)。空なら認証なし(実習 · デモ)。
      */
     public record Es(
             @DefaultValue("false") boolean enabled,
@@ -58,6 +59,7 @@ public record AutocompleteProperties(
             @DefaultValue("") String password) {
 
         /** 기본 인증 머리 값 — 사용자가 없으면 null. */
+        // [JA] 基本認証ヘッダー値 — ユーザーがなければ null。
         public String basicAuth() {
             if (username == null || username.isBlank()) {
                 return null;

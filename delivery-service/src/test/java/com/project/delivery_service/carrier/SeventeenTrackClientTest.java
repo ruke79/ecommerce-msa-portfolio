@@ -48,6 +48,7 @@ class SeventeenTrackClientTest {
         assertThat(SeventeenTrackClient.mapStatus("AvailableForPickup_Other", null)).isEqualTo(DeliveryStatus.IN_TRANSIT);
         assertThat(SeventeenTrackClient.mapStatus("SomethingNew_X", null)).isEqualTo(DeliveryStatus.IN_TRANSIT);
         // 하위 상태가 없으면 단계로
+        // [JA] サブ状態がなければ段階で
         assertThat(SeventeenTrackClient.mapStatus(null, "Delivered")).isEqualTo(DeliveryStatus.DELIVERED);
         assertThat(SeventeenTrackClient.mapStatus(null, "PickedUp")).isEqualTo(DeliveryStatus.PICKED_UP);
     }
@@ -81,6 +82,7 @@ class SeventeenTrackClientTest {
     void webhookSignature() {
         String body = "{\"event\":\"TRACKING_UPDATED\"}";
         // 기대값은 이 시험 밖에서 계산한 것(python hashlib.sha256(b'<본문>/k')) — 구현을 그대로 베끼지 않으려고.
+        // [JA] 期待値はこのテストの外で計算したもの(python hashlib.sha256(b'<本文>/k')) — 実装をそのまま写さないため。
         String sign = "459f350518d77fe1fbd9f8c5652b2d5f309f249f5326e9135f3b13afeb466485";
         assertThat(client().signatureMatches(body, sign)).isTrue();
         assertThat(client().signatureMatches(body, sign.toUpperCase())).isTrue();
@@ -119,11 +121,16 @@ class SeventeenTrackClientTest {
         var c = new SeventeenTrackClient("http://unused", "k", 2, Duration.ofSeconds(1),
                 Duration.ofSeconds(1), Duration.ofSeconds(1), om, now::get, slept::add);
         assertThat(c.acquire()).isTrue();      // 바로
+        // [JA] すぐ
         assertThat(c.acquire()).isTrue();      // 0.5초 기다림
+        // [JA] 0.5 秒待つ
         assertThat(c.acquire()).isTrue();      // 1.0초 기다림(상한과 같음)
+        // [JA] 1.0 秒待つ(上限と同じ)
         assertThat(c.acquire()).isFalse();     // 1.5초 — 부르지 않는다
+        // [JA] 1.5 秒 — 呼ばない
         assertThat(slept).containsExactly(500_000_000L, 1_000_000_000L);
         now.addAndGet(2_000_000_000L);         // 시간이 지나면 다시 바로
+        // [JA] 時間が経てばまたすぐ
         assertThat(c.acquire()).isTrue();
         assertThat(slept).hasSize(2);
     }

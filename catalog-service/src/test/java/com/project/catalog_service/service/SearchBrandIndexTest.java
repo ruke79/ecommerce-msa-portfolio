@@ -96,6 +96,7 @@ class SearchBrandIndexTest {
         jdbc.update("insert into product.category (category_id, category_name, slug) values (?, 'brand', 'brand')", CATEGORY);
         jdbc.update("insert into product.subcategory (subcategory_id, subcategory_name, slug, category_id) values (?, 'sub', 'sub', ?)", SUB, CATEGORY);
         // 2만 개 · 브랜드 400개(돌아가며) · 짝수 상품만 하위 카테고리 — 'Rare Co' 는 하위 안에 세 개뿐
+        // [JA] 2 万個 · ブランド 400 個(順繰り) · 偶数の商品だけ下位カテゴリー — 'Rare Co' は下位の中に三つだけ
         jdbc.update("""
                 insert into product.product (product_id, category_id, name, slug, brand, status, rating, version)
                 select 9_900_000 + g, ?, 'item ' || g, 'b-' || g, 'Brand ' || (g % 400), 'ACTIVE', 0, 0 from generate_series(1, 20000) g
@@ -143,6 +144,7 @@ class SearchBrandIndexTest {
             c.setAutoCommit(false);
             try (var st = c.createStatement()) {
                 // 작은 표에서는 카테고리 인덱스로 훑는 쪽이 싸게 보인다 — 쓸 수 있는지만 보려고 한 트랜잭션 안에서 그 인덱스를 지우고 되돌린다
+                // [JA] 小さい表ではカテゴリーインデックスで走査する方が安く見える — 使えるかだけを見るため、一つのトランザクション内でそのインデックスを消して戻す
                 st.execute("drop index product.idx_product_category_live");
                 st.execute("set local enable_seqscan = off");
                 StringBuilder out = new StringBuilder();

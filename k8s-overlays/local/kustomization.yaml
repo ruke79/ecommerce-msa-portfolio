@@ -62,6 +62,7 @@ namespace: ecommerce
 resources:
   - ../external
 
+components:
   # 터널 두 번째 파드는 데이터 노드에(2026-12-08, docs/91 §7) — 아래 cloudflared 2. 되돌리기: 이 줄을 빼고 cloudflared 1.
   # [JA] トンネルの二つ目はデータノードへ(docs/91 §7)。戻すにはこの行を消して cloudflared 1。
   - ../tunnel-spread
@@ -118,7 +119,9 @@ replicas:
   - { name: saga-projection, count: 1 }
   - { name: autocomplete-service, count: 1 }
   # 터널은 두 노드에 하나씩(2026-12-08) — 예전에는 노드가 하나라 2개가 가용성을 주지 못해 1 이었다.
+  # [JA] トンネルは二つのノードに一つずつ(2026-12-08) — 以前はノードが一つで 2 個が可用性を与えられず 1 だった。
   - { name: cloudflared, count: 2 }       # Ampere 하나 · 데이터 노드 하나(../tunnel-spread, docs/91 §7)
+  # [JA] Ampere に一つ · データノードに一つ(../tunnel-spread, docs/91 §7)
 
 # ── 이미지 ─────────────────────────────────────────────────────────────
 #
@@ -187,12 +190,15 @@ patches:
   # [JA] patch-*.yaml は .gitignore(本番ノードの秘密パッチ) — このファイルはコミットする
 
   # 필터 키 검색 켬(운영만 — 채우기 끝 2026-12-05, 그 파일 머리말). 베이스 k8s/10 은 false(실습은 일부만 채움)
+  # [JA] フィルタキー検索を有効化(本番のみ — 充填完了 2026-12-05、そのファイルの冒頭)。ベース k8s/10 は false(実習は一部だけ充填)
   - path: search-filter-keys.yaml
 
   # 이름 2글자 조각 검색(운영만 — 채우기 끝 2026-12-09, 그 파일 머리말). v2b 직전에 주석을 푼다 — 그 전에 다른 --config-only 가 켜지 않게
+  # [JA] 名前 2 文字断片検索(本番のみ — 充填完了 2026-12-09、そのファイルの冒頭)。v2b の直前にコメントを外す — それまでに別の --config-only が有効にしないように
   # - path: search-name-ngrams.yaml
 
   # 게이트웨이 유입 제한만 전용 Redis(운영만 — docs/107 §7 H1, 그 파일 머리말의 순서). 베이스 k8s/10 은 빈 값(공용)
+  # [JA] ゲートウェイの流入制限だけ専用 Redis(本番のみ — docs/107 §7 H1、そのファイル冒頭の手順)。ベース k8s/10 は空値(共用)
   - path: ratelimit-redis.yaml
 
   # 실제 메일 발송. 베이스는 안전하게 "logging"(발송 안 함)이므로 여기서 켠다.

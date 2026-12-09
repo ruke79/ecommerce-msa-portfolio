@@ -195,7 +195,7 @@ class EnableEsSearchScriptTest {
         Run r = run(slow);
         assertThat(r.code()).as(r.out()).isEqualTo(1);
         assertThat(r.out()).contains("インデックス作成は **回っている**", "TIMEOUT", "409")
-                .doesNotContain("재색인이 멈췄습니다");
+                .doesNotContain("再索引が止まりました");
         assertThat(curlLog()).as("기다리는 동안 진행(문서 수)을 묻는다").contains("_cat/indices/products-g*?h=indexing.index_total");
 
         Files.deleteIfExists(tmp.resolve("curl.log"));
@@ -205,7 +205,7 @@ class EnableEsSearchScriptTest {
         dead.put("TIMEOUT", "12");
         Run d = run(dead);
         assertThat(d.code()).as(d.out()).isEqualTo(1);
-        assertThat(d.out()).contains("재색인이 멈췄습니다", "logs deploy/catalog-service")
+        assertThat(d.out()).contains("再索引が止まりました", "logs deploy/catalog-service")
                 .doesNotContain("回っている");
     }
 
@@ -233,6 +233,7 @@ class EnableEsSearchScriptTest {
                 "http://es.example:9200/products-read/_analyze");
         assertThat(r.out()).contains("1234");
         // 🔴 두 번째 재색인부터는 별칭이 이미 있다 — '있나' 가 아니라 '새 세대로 바뀌었나' 를 기다린다(옛 판은 바로 OK 였다)
+        // [JA] 🔴 二回目の再インデックスからはエイリアスがすでにある — 「あるか」ではなく「新しい世代に変わったか」を待つ(古い版はすぐ OK だった)
         assertThat(r.out()).contains("products-g20261204000001").contains("products-g20261204000002");
     }
 }

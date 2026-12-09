@@ -49,6 +49,8 @@ class SearchOriginHasherTest {
         String a = podA.hash("203.0.113.7");
         // 🐛 예전에는 doesNotContain("203") — 무작위 소금의 16진수 32자에 '203' 이 우연히 들 확률이 약 0.7% 라 가끔 실패했다
         //    (2026-12-04 CI 47266158335, 화면만 바꾼 커밋). 보려던 것은 'IP 원문이 남지 않는다' — 원문 전체 · 16진수만.
+        // [JA] 🐛 以前は doesNotContain("203") — ランダムな塩の 16 進数 32 文字に '203' が偶然入る確率が約 0.7% で、時々失敗した
+        //      (2026-12-04 CI 47266158335、画面だけ変えたコミット)。見たかったのは「IP の原文が残らない」こと — 原文全体 · 16 進数だけ。
         assertThat(a).hasSize(32).matches("[0-9a-f]{32}").doesNotContain("203.0.113.7");
         assertThat(podB.hash("203.0.113.7")).isEqualTo(a);
         assertThat(podA.hash("203.0.113.8")).isNotEqualTo(a);

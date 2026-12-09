@@ -48,6 +48,7 @@ class NameSearchExplainScriptTest {
     }
 
     /** psql 이 내는 모양 — 흔한 말(목록까지) · 먼저 읽기 시간 초과 · 작은따옴표 든 드문 말. */
+    // [JA] psql が出す形 — ありふれた語(一覧まで) · 先読みタイムアウト · 単引用符入りの珍しい語。
     private static final String PSQL_OUT = String.join("\n",
             "=== wireless earbuds",
             "--- probe",
@@ -108,10 +109,12 @@ class NameSearchExplainScriptTest {
         assertThat(sql).startsWith("set default_transaction_read_only = on;\nset statement_timeout = 7000;\n");
         assertThat(sql).doesNotContain("ON_ERROR_STOP 1");
         // 검색어 넷 — 각각 many 를 f 로 되돌린다
+        // [JA] 検索語四つ — それぞれ many を f に戻す
         assertThat(sql.split("\\\\set many f", -1)).hasSize(5);
         assertThat(sql).contains("\\echo '=== it''s'").contains("product.search_key('it''s')");
         assertThat(sql).contains("product.search_key('50!%!_off!!')");
         // 'hat' 은 세 글자 — 비트맵 고정, 앱(SearchService.BITMAP_ONLY)과 같다
+        // [JA] 'hat' は三文字 — ビットマップ固定、アプリ(SearchService.BITMAP_ONLY)と同じ
         String hat = sql.substring(sql.indexOf("=== hat"), sql.indexOf("=== it''s"));
         assertThat(hat).contains("set_config('enable_seqscan','off',true)").contains("set_config('enable_indexscan','off',true)");
         assertThat(sql).contains("set_config('enable_bitmapscan','off',true)");
@@ -127,13 +130,15 @@ class NameSearchExplainScriptTest {
         List<String> rows = r.out().lines().filter(l -> l.startsWith("hat") || l.startsWith("it's") || l.startsWith("wireless")).toList();
         assertThat(rows).hasSize(3);
         // 느린 순: 시간 초과(15000) → it's(392) → wireless earbuds(95.8 + 0.09)
-        assertThat(rows.get(0)).startsWith("hat").contains("15000").contains("⏱먼저");
+        // [JA] 遅い順: タイムアウト(15000) → it's(392) → wireless earbuds(95.8 + 0.09)
+        assertThat(rows.get(0)).startsWith("hat").contains("15000").contains("⏱先読");
         assertThat(rows.get(1)).startsWith("it's").contains("392.280").contains("2362");
         assertThat(rows.get(2)).startsWith("wireless earbuds").contains("1001").contains("95.812").contains("0.087")
                 .doesNotContain("⏱");
         // 먼저 읽기의 버퍼는 Limit 줄 바로 아래(계획 전체)의 것 — Planning 의 hit=7 이 아니다
+        // [JA] 先読みのバッファは Limit 行のすぐ下(プラン全体)のもの — Planning の hit=7 ではない
         assertThat(rows.get(2).split("\\s+")).contains("32", "5");
-        assertThat(r.out()).contains(">>> 3개 · 평균 5163ms · 300ms 넘음 2 · 1초 넘음 1 · 시간 초과(15000ms) 1 · 오류 0");
+        assertThat(r.out()).contains(">>> 3個 · 平均 5163ms · 300ms 超え 2 · 1秒超え 1 · タイムアウト(15000ms) 1 · エラー 0");
     }
 
     @Test
@@ -142,12 +147,12 @@ class NameSearchExplainScriptTest {
         assumeTrue(posix());
         Run window = run(Map.of("UTC_HHMM", "0300"));
         assertThat(window.code()).isNotZero();
-        assertThat(window.out()).contains("백업 · 정리 시간대");
+        assertThat(window.out()).contains("バックアップ · 整理の時間帯");
         assertThat(tmp.resolve("sent.sql")).doesNotExist();
 
         Run bad = run(Map.of("TIMEOUT_MS", "0"));
         assertThat(bad.code()).isNotZero();
-        assertThat(bad.out()).contains("TIMEOUT_MS 는 양의 정수");
+        assertThat(bad.out()).contains("TIMEOUT_MS は正の整数");
         assertThat(tmp.resolve("sent.sql")).doesNotExist();
     }
 }

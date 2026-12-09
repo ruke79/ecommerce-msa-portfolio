@@ -72,6 +72,7 @@ class EsSearchAppRoleIntegrationTest {
         redis.start();
         try {
             // ops/71 apply 와 같은 두 요청 — 역할(저장소 파일) · 사용자
+            // [JA] ops/71 apply と同じ二つのリクエスト — ロール(リポジトリのファイル) · ユーザー
             String role = Files.readString(repoFile("k8s-overlays/es-data-node/search-app-role.json"), StandardCharsets.UTF_8);
             assertThat(es("PUT", "/_security/role/search_app", role, "elastic", ELASTIC)).isEqualTo(200);
             assertThat(es("PUT", "/_security/user/search_app",
@@ -181,6 +182,7 @@ class EsSearchAppRoleIntegrationTest {
         assertThat(esSearch.page(teal, 0, 50).ids()).hasSize(5);
 
         // 역할 밖 — 다른 인덱스를 만들거나 읽지 못한다(ES 를 같이 쓰는 다른 것이 생겨도 앱 계정은 상품 · 자동완성만)
+        // [JA] ロール外 — 他のインデックスを作ったり読んだりできない(ES を共用する別のものができても、アプリのアカウントは商品 · 自動補完だけ)
         assertThat(es("PUT", "/other-index", "{}", "search_app", APP)).isEqualTo(403);
         assertThat(es("PUT", "/_security/user/x", "{\"password\":\"xxxxxxxx\",\"roles\":[]}", "search_app", APP)).isEqualTo(403);
     }

@@ -56,7 +56,6 @@ class ProductServiceTest {
      * 기획전 할인 합성. 이 테스트들은 기획전을 다루지 않으므로 <b>아무것도 바꾸지 않는</b>
      * 동작으로 스텁한다 — 기본 목은 apply() 가 null 을 돌려줘 조회 결과가 통째로 사라진다.
      * (합성 규칙 자체는 EventPricingTest 가 본다.)
-     *
      * <p>[JA] 企画展割引の合成。これらのテストは企画展を扱わないので<b>何も変えない</b>動作でスタブする — 既定のモックは apply() が null を返し、照会結果が丸ごと消える。
      * (合成規則そのものは EventPricingTest が見る。)
      */
@@ -346,7 +345,6 @@ class ProductServiceTest {
     /**
      * 🐛 삭제한 상품의 slug — findBySlug 는 @SQLRestriction 으로 DELETED 행을 보지 못해 "비었다" 고 했지만, 유니크 인덱스(V6)는 그 행에도
      * 걸려 같은 이름으로 다시 등록하면 500 이었다. 삭제된 행까지 보는 slugTaken 으로 판정한다.
-     *
      * <p>[JA] 🐛 削除した商品の slug — findBySlug は @SQLRestriction で DELETED 行を見られず「空いている」と言ったが、ユニークインデックス(V6)はその行にもかかり、
      * 同じ名前で再登録すると 500 だった。削除された行まで見る slugTaken で判定する。
      */
@@ -416,7 +414,6 @@ class ProductServiceTest {
     /**
      * 🐛 관리자가 등록한 상품의 사이즈가 어느 스타일에도 속하지 않았다. 부모를 <b>버려지는 객체</b>에 걸고, 실제로 저장되는
      * 객체는 다시 만들어 부모가 비어 있었다({@code product_size.skuproduct_id} = NULL). 상세 · 질문도 같은 모양이었다.
-     *
      * <p>[JA] 🐛 管理者が登録した商品のサイズがどのスタイルにも属していなかった。親を<b>捨てられるオブジェクト</b>に設定し、実際に保存されるオブジェクトは作り直されて親が空だった
      * ({@code product_size.skuproduct_id} = NULL)。詳細・質問も同じ形だった。
      */
@@ -604,6 +601,7 @@ class ProductServiceTest {
         productService.updateStatus(1L, "DELETED");
 
         // DB 조회는 @SQLRestriction 이 걸러 주지만 ES 는 별도 저장소다 — 대기열을 빠뜨리면 삭제된 상품이 검색에 유령으로 남는다.
+        // [JA] DB 照会は @SQLRestriction が除外するが ES は別の保存先だ — キューを漏らすと削除された商品が検索に幽霊として残る。
         verify(queue, org.mockito.Mockito.times(2)).enqueue(1L);
     }
 }

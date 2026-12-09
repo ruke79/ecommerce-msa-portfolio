@@ -69,15 +69,18 @@ class PitrArchiveTest {
                 "case \"$*\" in",
                 "    *'get cronjob wal-archive-prune'*) echo \"$PRUNE_CLAIM\" ;;",
                 // 동시 실행 — 떠 있는 복구 파드는 DRILL_PODS, 훈련 DB 가 이미 있으면 CREATE 가 실패(DRILL_DB_EXISTS=1)
+                // [JA] 同時実行 — 起動中の復旧ポッドは DRILL_PODS、訓練 DB が既にあれば CREATE が失敗(DRILL_DB_EXISTS=1)
                 "    *'get pods -l app=pitr-drill'*) printf '%s' \"$DRILL_PODS\" ;;",
                 "    *'CREATE DATABASE pitr_drill'*) if [ \"$DRILL_DB_EXISTS\" = 1 ]; then echo 'ERROR:  database \"pitr_drill\" already exists' >&2; exit 1; fi ;;",
                 "    *'SELECT 1'*) [ \"$PG_UP\" = 0 ] || echo 1 ;;",
                 // drill 끝까지 — 아카이브 켜짐 · 작은 클러스터 · 사고 WAL 이 아카이브됨 · primary 의 큰 max_connections
+                // [JA] drill を最後まで — アーカイブ有効 · 小さいクラスタ · 事故 WAL がアーカイブ済み · primary の大きな max_connections
                 "    *'SHOW server_version'*) [ \"$PG_UP\" = 0 ] || echo 16.4 ;;",
                 "    *'SHOW archive_mode'*) echo on ;;",
                 "    *pg_database_size*) echo 1048576 ;;",
                 "    *'SELECT now()'*) echo '2026-11-29 01:57:41.489811+00' ;;",
                 // 마지막 아카이브 나이(ARCHIVE_AGE) · 지금 위치까지 아카이브됐는가(WAL_IDLE) — 아래 줄보다 먼저(같은 낱말이 든다)
+                // [JA] 最後のアーカイブの経過時間(ARCHIVE_AGE) · 現在位置までアーカイブされたか(WAL_IDLE) — 下の行より先に(同じ単語を含む)
                 "    *'now() - last_archived_time'*) echo \"$ARCHIVE_AGE\" ;;",
                 "    *pg_current_wal_insert_lsn*) echo \"$WAL_IDLE\" ;;",
                 "    *pg_walfile_name*|*last_archived_wal*) echo 000000010000001800000012 ;;",
@@ -125,7 +128,7 @@ class PitrArchiveTest {
         Run r = run("setup", Map.of("MOUNT_VOL", "", "CLAIM", ""));
 
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("PVC がマウントされていません");
+        assertThat(r.out()).contains("PVC がマウントされていない");
         assertThat(kubectlCalls()).noneMatch(l -> l.contains("ALTER SYSTEM") || l.contains("rollout restart"));
     }
 
@@ -193,13 +196,14 @@ class PitrArchiveTest {
     @DisplayName("🔴 drill — 다른 훈련의 복구 파드가 떠 있으면 훈련 DB · base backup 을 건드리지 않는다")
     void drillRefusesWhileAnotherDrillPodRuns() throws Exception {
         // 2026-12-09 운영: 두 터미널에서 1분 차이로 돌려 서로의 훈련 DB · drill/ 을 지웠다 — 둘 다 실패
+        // [JA] 2026-12-09 本番: 二つの端末で 1分差で回し、互いの訓練 DB · drill/ を消した — 両方失敗
         Map<String, String> env = new HashMap<>(Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-db-wal-archive"));
         env.put("ALLOW_PROD", "1");
         env.put("DRILL_PODS", "pod/pitr-drill-113537");
         Run r = run("drill", env);
 
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("다른 시점 복구 훈련이 도는 중").contains("pitr-drill-113537");
+        assertThat(r.out()).contains("別の時点復旧訓練が実行中").contains("pitr-drill-113537");
         assertThat(kubectlCalls()).noneMatch(l -> l.contains("DATABASE") || l.contains("pg_basebackup") || l.contains("rm -rf"));
     }
 
@@ -212,7 +216,7 @@ class PitrArchiveTest {
         Run r = run("drill", env);
 
         assertThat(r.code()).as(r.out()).isNotZero();
-        assertThat(r.out()).contains("훈련 DB pitr_drill 을 만들지 못했습니다");
+        assertThat(r.out()).contains("訓練 DB pitr_drill を作れなかった");
         assertThat(kubectlCalls()).as("남의 훈련 DB 를 지우거나 base backup 을 덮지 않는다")
                 .noneMatch(l -> l.contains("DROP DATABASE") || l.contains("pg_basebackup") || l.contains("rm -rf"));
     }
@@ -273,7 +277,7 @@ class PitrArchiveTest {
         String prune = infra.substring(infra.indexOf("name: wal-archive-prune"));
         assertThat(prune.substring(0, prune.indexOf("\n---"))).contains("- { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }");
         assertThat(prune.substring(0, prune.indexOf("\n---"))).contains("- { key: ecommerce.io/db, operator: Exists, effect: NoSchedule }");
-        assertThat(script).contains("  tolerations:   # 아카이브 PVC 가 있는 노드").contains("    - { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }")
+        assertThat(script).contains("  tolerations:   # アーカイブ PVC があるノード").contains("    - { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }")
                 .contains("    - { key: ecommerce.io/db, operator: Exists, effect: NoSchedule }");
         assertThat(script).contains("restore_command = 'gunzip -c $ARCHIVE_DIR/%f.gz > %p'");
         // 복구 파드는 아카이브 PVC 를 같은 경로에 붙이고 거기서 base backup 을 푼다
@@ -302,7 +306,7 @@ class PitrArchiveTest {
     void pruneVerifiesAndRefuses() throws Exception {
         Run r = run("prune", Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-db-wal-archive", "PRUNE_CLAIM", "pg-wal-archive"));
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("기대 pg-db-wal-archive");
+        assertThat(r.out()).contains("期待 pg-db-wal-archive");
         Files.writeString(calls, "");
         Run none = run("prune", Map.of("MOUNT_VOL", "", "CLAIM", ""));
         assertThat(none.code()).isNotZero();
@@ -313,28 +317,29 @@ class PitrArchiveTest {
     @DisplayName("🔴 check — 정리 CronJob 이 다른 PVC 를 보면 실패로 센다(새 아카이브를 아무도 지우지 않는다)")
     void checkFlagsPruneOnOtherPvc() throws Exception {
         Run r = run("check", Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-db-wal-archive", "PRUNE_CLAIM", "pg-wal-archive"));
-        assertThat(r.out()).contains("❌ 정리 CronJob 은 PVC pg-wal-archive 을 본다").contains("ACTION=prune");
+        assertThat(r.out()).contains("❌ 整理 CronJob は PVC pg-wal-archive を見ている").contains("ACTION=prune");
         Run same = run("check", Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-db-wal-archive", "PRUNE_CLAIM", "pg-db-wal-archive"));
-        assertThat(same.out()).contains("✅ 정리 CronJob wal-archive-prune 도 PVC pg-db-wal-archive");
+        assertThat(same.out()).contains("✅ 整理 CronJob wal-archive-prune も PVC pg-db-wal-archive");
     }
 
     @Test
     @DisplayName("🔴 check — 마지막 아카이브가 오래돼도 그 뒤 쓰기가 없으면(지금 위치까지 아카이브됨) 실패가 아니다, 아카이브 못 한 WAL 이 있으면 실패")
     void checkTellsIdleFromStalled() throws Exception {
         // 2026-12-09 운영: 3,480초 ❌ — 12:06 전환 뒤 쓰기 0(지금 위치 1A/17000000 = 다음 세그먼트 맨 앞)
+        // [JA] 2026-12-09 本番: 3,480秒 ❌ — 12:06 切り替え後の書き込み 0(現在位置 1A/17000000 = 次のセグメントの先頭)
         Map<String, String> env = new HashMap<>(Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-db-wal-archive",
                 "PRUNE_CLAIM", "pg-db-wal-archive", "ARCHIVE_AGE", "3480"));
         env.put("WAL_IDLE", "true");
         Run idle = run("check", env);
-        assertThat(idle.out()).contains("✅ 마지막 아카이브 3480초 전 — 그 뒤 쓰기가 없다").doesNotContain("멈췄을");
+        assertThat(idle.out()).contains("✅ 最後のアーカイブ 3480秒前 — その後書き込みが無い").doesNotContain("止まっている");
 
         env.put("WAL_IDLE", "false");
         Run stalled = run("check", env);
-        assertThat(stalled.out()).contains("❌ 마지막 아카이브가 3480초 전인데 아카이브 안 된 WAL 이 있다");
+        assertThat(stalled.out()).contains("❌ 最後のアーカイブが 3480秒前なのにアーカイブされていない WAL がある");
         assertThat(stalled.code()).as(stalled.out()).isNotZero();
 
         env.put("ARCHIVE_AGE", "120");
         Run fresh = run("check", env);
-        assertThat(fresh.out()).contains("✅ 마지막 아카이브 120초 전");
+        assertThat(fresh.out()).contains("✅ 最後のアーカイブ 120 秒前");
     }
 }

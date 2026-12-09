@@ -43,6 +43,7 @@ class SearchNameI18nTest {
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
             .withDatabaseName("productdb").withUsername("product").withPassword("testpw")
             // 이름 검색이 보낸 SQL 을 본다(namesWithFewMatchesAreProbedWithoutOrder)
+            // [JA] 名前検索が送った SQL を見る(namesWithFewMatchesAreProbedWithoutOrder)
             .withCommand("postgres", "-c", "log_statement=all", "-c", "fsync=off");
 
     @Container
@@ -157,10 +158,13 @@ class SearchNameI18nTest {
             try (var st = c.createStatement()) {
                 st.execute("drop index product.idx_product_category_live");
                 // V28 의 (category_id, lower(brand)) 도 살아 있는 상품 전체를 담는 부분 인덱스라 같은 까닭으로 함께 뺀다
+                // [JA] V28 の (category_id, lower(brand)) も生きている商品全体を含む部分インデックスなので、同じ理由で一緒に外す
                 st.execute("drop index product.idx_product_category_brand_lower");
                 // V30 의 lower(brand) 도 같다(2026-12-04 — 실습 1,000만에서는 이름 검색 먼저 읽기가 그대로 trigram 셋을 쓴다)
+                // [JA] V30 の lower(brand) も同じ(2026-12-04 — 実習 1,000 万では名前検索の先読みがそのまま trigram 三つを使う)
                 st.execute("drop index product.idx_product_brand_lower");
                 // V31 의 필터 키 GIN 도 살아 있는 상품 전체를 담는 부분 인덱스(빈 배열 · NULL)라 같은 까닭으로
+                // [JA] V31 のフィルタキー GIN も生きている商品全体を含む部分インデックス(空配列 · NULL)なので、同じ理由で
                 st.execute("drop index product.idx_product_filter_keys");
                 st.execute("set local enable_seqscan = off");
                 StringBuilder out = new StringBuilder();
@@ -196,6 +200,7 @@ class SearchNameI18nTest {
     @DisplayName("🔴 맞는 상품이 상한(1000) 이하인 이름 검색은 순서 없이 먼저 읽고(인덱스 길) 앱에서 최신순으로 자른다 — 넘으면 비트맵을 끈 평소 질의(최신순 거꾸로 읽기), 쪽 · 순서는 같다(2026-12-02 · 12-03 운영 503)")
     void namesWithFewMatchesAreProbedWithoutOrder() {
         // 'filler item 99' — 99 · 990 ~ 999 · 9900 ~ 9999 의 111개(상한 이하): 둘째 쪽까지 최신순 그대로
+        // [JA] 'filler item 99' — 99 · 990 ~ 999 · 9900 ~ 9999 の 111 個(上限以下): 二ページ目まで最新順そのまま
         List<String> expected = jdbc.queryForList("""
                 select product_id::text from product.product where name like '%filler item 99%' order by product_id desc limit 20 offset 20
                 """, String.class);
@@ -211,6 +216,7 @@ class SearchNameI18nTest {
                         + ".{0,4000}?search_key.{0,2000}? fetch first \\$\\d+ rows only"
                         + ".{0,4000}?set_config\\('enable_seqscan', 'on', true\\).{0,400}?set_config\\('enable_indexscan', 'on', true\\)");
         // '채움' — 2만 개(상한 초과): 평소 질의(최신순 거꾸로 읽기)
+        // [JA] '채움' — 2 万個(上限超過): 通常クエリ(最新順の逆読み)
         List<String> many = jdbc.queryForList("""
                 select product_id::text from product.product where name_ko like '%채움%' order by product_id desc limit 20
                 """, String.class);
@@ -222,6 +228,7 @@ class SearchNameI18nTest {
                         + ".{0,4000}?set_config\\('enable_bitmapscan', 'on', true\\)");
         assertThat(ids("없는말없는말", 1)).isEmpty();
         // 'ab' — 세 글자 묶음이 없는 짧은 말(2글자 조각 스위치 꺼짐): 인덱스로 못 찾으니 먼저 읽기의 계획은 그대로
+        // [JA] 'ab' — 三文字の組がない短い語(2 文字片スイッチ off): インデックスで探せないので、先読みのプランはそのまま
         before = PgStatementLog.inline(postgres.getLogs());
         ids("ab", 1);
         assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).as("짧은 말은 비트맵만으로 강제하지 않는다(GIN 을 통째로 훑게 된다)")
@@ -239,6 +246,7 @@ class SearchNameI18nTest {
         assertThat(jdbc.queryForObject("select array_to_string(product.name_bigrams('ab'), ',')", String.class)).isEqualTo("ab");
 
         // 빈은 프록시(@Cacheable · 트랜잭션) — 필드는 대상 객체에
+        // [JA] Bean はプロキシ(@Cacheable · トランザクション) — フィールドは対象オブジェクトに
         SearchService target = org.springframework.test.util.AopTestUtils.getTargetObject(searchService);
         boolean was = target.nameNgrams;
         target.nameNgrams = true;
@@ -253,6 +261,7 @@ class SearchNameI18nTest {
             target.nameNgrams = was;
         }
         // 스위치를 끄면 예전 그대로(조각 조건 없음)
+        // [JA] スイッチを切ると以前のまま(片の条件なし)
         String before = PgStatementLog.inline(postgres.getLogs());
         ids("러닝화", 1);
         assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).doesNotContain("name_ngrams @>");

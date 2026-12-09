@@ -39,7 +39,6 @@ import com.querydsl.jpa.impl.JPAQueryFactory;
  *  - page=0(기본값)일 때 PageRequest.of(-1, ...) → IllegalArgumentException(500)
  *  - pageSize 무제한 → deep pagination/대량 조회 DoS
  *  - category에 이름(문자열)이 오면 Long.parseLong → NumberFormatException(500)
- *
  * <p>[JA] 検索パラメータ防御ロジックの回帰テスト(docs/06 CAT-3, CAT-4)。
  * 既存バグ:
  * - page=0(デフォルト)のとき PageRequest.of(-1, ...) → IllegalArgumentException(500)
@@ -91,6 +90,9 @@ class SearchServiceUnitTest {
         // 먼저 읽기(이름 · 브랜드 · 상세 필터 — select(productId) … limit)는 기본으로 '많다' — 평소 목록 질의(listQuery)로 간다.
         // 먼저 읽은 목록으로 자르는 길은 컨테이너 시험(SearchFilterProbeTest · SearchNameI18nTest)이 본다.
         // 브랜드 출발(BRAND_DRIVER_LIMIT 5,000)도 넘는 수 — 흔한 브랜드 · 맞는 것이 많은 검색으로 본다.
+        // [JA] 先読み(名前 · ブランド · 詳細フィルタ — select(productId) … limit)は既定で「多い」 — 通常の一覧クエリ(listQuery)へ行く。
+        //      先読みした一覧で切る経路はコンテナ試験(SearchFilterProbeTest · SearchNameI18nTest)が見る。
+        //      ブランド出発(BRAND_DRIVER_LIMIT 5,000)も超える数 — ありふれたブランド · ヒットが多い検索と見る。
         when(countQuery.fetch()).thenReturn(java.util.stream.LongStream.rangeClosed(1, 5001).boxed().map(Object.class::cast).toList());
         listQuery = mock(JPAQuery.class, withSettings().defaultAnswer(Answers.RETURNS_SELF));
         when(listQuery.fetch()).thenReturn(Collections.emptyList());
@@ -165,6 +167,7 @@ class SearchServiceUnitTest {
         serviceWithTwoBudgets();
         when(listQuery.fetch()).thenThrow(new org.springframework.dao.QueryTimeoutException("57014"));
         // 이름 검색은 먼저 순서 없이 읽는다(probeNameMatches) — 그 질의가 시간 상한에 걸린다
+        // [JA] 名前検索はまず順序なしで読む(probeNameMatches) — そのクエリが時間上限にかかる
         when(countQuery.fetch()).thenThrow(new org.springframework.dao.QueryTimeoutException("57014"));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.searchProducts(nameSearch("財布"), SearchEngine.POSTGRES))
@@ -242,11 +245,13 @@ class SearchServiceUnitTest {
 
         assertThatCode(() -> service.searchProducts(params, SearchEngine.POSTGRES)).doesNotThrowAnyException();
         // 🔴 메뉴 질의는 캐시된 이 계산 안에서 돌지 않는다 — 1,000만 상품에서 1분 넘는 질의가 검색 응답 · 커넥션을 붙잡았다(2026-10-20)
+        // [JA] 🔴 メニュークエリはキャッシュされたこの計算の中では走らない — 1,000 万商品で 1 分を超えるクエリが検索応答・コネクションを掴んでいた(2026-10-20)
         verify(productRepository, org.mockito.Mockito.never()).findAllDistinctBrands();
         verify(productSkuRepository, org.mockito.Mockito.never()).findAllSizes();
     }
 
     // ── ES 경로(docs/112) ─────────────────────────────────────────────────────────────────────────────
+    // [JA] ── ES 経路(docs/112) ──
 
     private com.project.catalog_service.search.EsCatalogSearch esReturning(List<Long> ids, boolean more) {
         com.project.catalog_service.search.EsCatalogSearch es = mock(com.project.catalog_service.search.EsCatalogSearch.class);
@@ -356,6 +361,7 @@ class SearchServiceUnitTest {
 
     /**
      * 🔴 ES 가 이 배포에 있어도 PostgreSQL 경로({@code searchProducts})는 ES 를 부르지 않는다 — 폴백이 다시 ES 로 가면 안 된다.
+     * [JA] 🔴 ES がこのデプロイにあっても PostgreSQL 経路({@code searchProducts})は ES を呼ばない — フォールバックが再び ES へ行ってはならない。
      */
     @Test
     @DisplayName("🔴 PostgreSQL 경로는 ES 빈이 있어도 ES 를 부르지 않고 LIKE 로 찾는다")
@@ -386,7 +392,6 @@ class SearchServiceUnitTest {
      * <p>여기서 보는 것은 <b>질의가 실행됐다</b>는 사실이 아니라 <b>필터를 건 요청이
      * 빈 결과를 냈을 때 무엇이 나오는가</b> 다. 목 JPAQuery 로는 최종 SQL 을 볼 수 없으므로
      * BooleanBuilder 를 직접 만들어 확인한다.
-     *
      * <p>[JA] 🔴 回帰対象: <b>合うものが一つもないとカタログ全体が出ていた。</b>
      * <p>以前の条件は {@code if (ids != null && !ids.isEmpty())} だった。価格・色・サイズフィルタが何も見つけられないとその条件を<b>丸ごと捨てる</b> — 「合うものがない」が「制限がない」に反転する。
      * <p>画面ではこう見える: 価格帯を絞るほど商品が減っていき、合うものがない区間を選んだ瞬間に<b>全商品</b>が返ってくる。「価格フィルタが動かない」という報告の半分がこれである(残り半分はフロントが空の上限を 0 で送っていたもの)。
@@ -419,7 +424,6 @@ class SearchServiceUnitTest {
      *
      * <p>조건 없는 그 질의는 상품 전량의 id 를 읽어 오는데, 결과가 "모든 상품" 이라
      * 필터로서 의미가 없다. 그런데도 매 요청 풀스캔 + 거대한 IN 절이 붙었다.
-     *
      * <p>[JA] 価格・色・サイズを一つもかけていなければそのクエリを<b>実行しない。</b>
      * <p>条件なしのそのクエリは全商品の id を読んでくるが、結果が「全商品」なのでフィルタとして意味がない。それなのに毎リクエストフルスキャン + 巨大な IN 句が付いていた。
      */
@@ -451,7 +455,6 @@ class SearchServiceUnitTest {
     /**
      * 할인가 계산은 이제 SQL 안이다 — 값의 판정(상시 30% · 기획전 · 겹침)은 실제 PostgreSQL 의 SearchSkuFilterScaleTest 가 본다.
      * 여기서는 기획전 규칙이 <b>높은 율부터</b> CASE 로 실리는지(겹치면 높은 쪽 — EventPricing.refresh 의 규칙)만 본다.
-     *
      * <p>[JA] 割引価格の計算は今は SQL の中である — 値の判定(常時 30%・企画展・重複)は実 PostgreSQL の SearchSkuFilterScaleTest が見る。
      * ここでは企画展規則が<b>高い率から</b> CASE で載るか(重なれば高い方 — EventPricing.refresh の規則)だけを見る。
      */
@@ -492,7 +495,6 @@ class SearchServiceUnitTest {
     /**
      * 🐛 2026-10-25 운영: 가격 "4 ~ 0"(하한 > 상한)은 맞는 SKU 가 없어 목록 질의가 카테고리의 상품을 끝까지 훑었다 — 5초 상한 503.
      * 그런 범위는 DB 에 묻지 않고 0건이다. 같은 값(4 ~ 4) · 0 ~ 0 · 상한만은 예전처럼 묻는다.
-     *
      * <p>[JA] 🐛 2026-10-25 本番: 価格「4 ~ 0」(下限 > 上限)は合う SKU がなく、一覧クエリがカテゴリの商品を最後まで走査した — 5 秒上限で 503。
      * そのような範囲は DB に問い合わせず 0 件である。同じ値(4 ~ 4)・0 ~ 0・上限のみは従来どおり問い合わせる。
      */
@@ -519,6 +521,8 @@ class SearchServiceUnitTest {
     /**
      * 🐛 2026-12-02 운영: 메뉴가 카테고리 전체의 사이즈를 보여 신발 하위 카테고리에서 M 을 누를 수 있었고, 그 0건 조합이 최신 상품부터
      * 끝까지 훑어 5초 503(그동안 필터 검색 자리 1개를 쥐어 다른 필터 검색도 곧바로 503). 하위 카테고리의 값 목록을 알면 DB 에 묻지 않는다.
+     * [JA] 🐛 2026-12-02 本番: メニューがカテゴリ全体のサイズを見せていたため靴のサブカテゴリで M を押せ、その 0 件の組み合わせが新しい商品から
+     *      最後まで走査して 5 秒 503(その間フィルタ検索の枠 1 つを握り、他のフィルタ検索もすぐ 503)。サブカテゴリの値一覧が分かれば DB に問わない。
      */
     @Test
     @DisplayName("🔴 고른 사이즈 · 색상이 그 하위 카테고리에 하나도 없으면(목록을 알 때) DB 에 묻지 않고 0건 — 앞부분이 맞는 값이 있으면 묻는다")
@@ -549,6 +553,7 @@ class SearchServiceUnitTest {
         verify(listQuery, org.mockito.Mockito.times(1)).fetch();
 
         // 대소문자 없이 — 메뉴 'Black' 에 '^black' 은 있는 값이다(검색도 무시한다). 🐛 2026-12-05 '^xs' 가 'XS' 메뉴에서 0건이었다
+        // [JA] 大文字小文字なしで — メニュー 'Black' に '^black' はある値だ(検索も無視する)。🐛 2026-12-05 '^xs' が 'XS' メニューで 0 件だった
         TestParams lower = new TestParams();
         lower.setPage(1);
         lower.setPageSize(10);
@@ -561,6 +566,8 @@ class SearchServiceUnitTest {
     /**
      * 🐛 2026-12-05 운영(기동 데우기 실패 한 줄): 카테고리 2 · 3 + 사이즈 M 이 5초 503 — 그 카테고리에 M 상품이 0개인데 플래너가
      * 카테고리의 상품 16만 · 26만을 모두 읽어 키를 비교했다(14초). 하위 카테고리에만 있던 0건 판정을 카테고리에도.
+     * [JA] 🐛 2026-12-05 本番(起動時ウォームアップ失敗 1 行): カテゴリ 2 · 3 + サイズ M が 5 秒 503 — そのカテゴリに M の商品が 0 個なのにプランナーが
+     *      カテゴリの商品 16 万 · 26 万をすべて読んでキーを比較した(14 秒)。サブカテゴリにだけあった 0 件判定をカテゴリにも。
      */
     @Test
     @DisplayName("🔴 고른 사이즈 · 색상 · 브랜드가 그 카테고리의 메뉴 값에 하나도 없으면(목록을 알 때) DB 에 묻지 않고 0건 — 하위 카테고리를 고르지 않아도")
@@ -570,6 +577,7 @@ class SearchServiceUnitTest {
         when(facets.knownCategoryColors(2L)).thenReturn(List.of("Black"));
         when(facets.knownCategoryBrands(2L)).thenReturn(List.of("Kalu"));
         when(facets.knownCategorySizes(3L)).thenReturn(null);   // 아직 계산 전(목 기본값은 빈 목록 — '값이 없다' 와 다르다)
+        // [JA] まだ計算前(モックの既定値は空の一覧 — 「値がない」とは違う)
         org.springframework.test.util.ReflectionTestUtils.setField(service, "facets", facets);
 
         for (String[] f : new String[][] {{"^M", null, null}, {null, "^Red", null}, {null, null, "^Arnex"}}) {
@@ -586,6 +594,7 @@ class SearchServiceUnitTest {
         verify(listQuery, org.mockito.Mockito.never()).fetch();
 
         // 있는 값이면 묻는다 · 그 카테고리의 목록을 아직 모르면(계산 전 — null) 예전처럼 묻는다
+        // [JA] ある値なら問う · そのカテゴリの一覧をまだ知らなければ(計算前 — null)以前どおり問う
         TestParams hit = new TestParams();
         hit.setPage(1);
         hit.setPageSize(10);
@@ -604,6 +613,8 @@ class SearchServiceUnitTest {
     /**
      * 🐛 2026-12-05 운영(1fd863a92 배포 뒤): 카테고리 2 + 사이즈 M 이 그대로 5초 503 — 메뉴의 'Medium' 이 '^M' 의 앞부분으로 맞아 0건 판정을
      * 지났다. 필터 키를 켜면 검색은 's:m' 과 정확히 같은 키만 찾으므로 판정도 정확히 같음(대소문자 없이). 키를 끄면 앞부분 그대로.
+     * [JA] 🐛 2026-12-05 本番(1fd863a92 デプロイ後): カテゴリ 2 + サイズ M がそのまま 5 秒 503 — メニューの 'Medium' が '^M' の前方として一致し 0 件判定を
+     *      すり抜けた。フィルタキーを有効にすると検索は 's:m' と完全に同じキーだけを探すので判定も完全一致(大文字小文字なし)。キーを無効にすると前方のまま。
      */
     @Test
     @DisplayName("필터 키를 켜면 0건 판정은 정확히 같은 값 — 메뉴 'Medium' 이 '^M' 을 통과시키지 않는다")
@@ -627,6 +638,7 @@ class SearchServiceUnitTest {
             verify(listQuery, org.mockito.Mockito.never()).fetch();
 
             // 메뉴에 있는 값(대소문자 없이)은 묻는다
+            // [JA] メニューにある値(大文字小文字なし)は問う
             for (String[] f : new String[][] {{"^medium", null}, {"^M|^xs", null}, {null, "^#2E5A4E"}}) {
                 TestParams hit = new TestParams();
                 hit.setPage(1);
@@ -645,6 +657,8 @@ class SearchServiceUnitTest {
     /**
      * 🐛 2026-12-05 운영(SQL 인젝션 점검 배포 뒤 확인): {@code category=%} 가 503 '검색이 오래 걸려 중단' — 이름 비교에 맞는 상품이 0이라
      * 목록 질의가 상품 200만을 끝까지 훑었다(5초 상한). 아무 글자나 보내면 5초짜리 검색 하나 · 검색 격벽 한 자리.
+     * [JA] 🐛 2026-12-05 本番(SQL インジェクション点検デプロイ後の確認): {@code category=%} が 503「検索が長くかかり中断」 — 名前比較に合う商品が 0 なので
+     *      一覧クエリが商品 200 万を最後まで走査した(5 秒上限)。任意の文字を送ると 5 秒の検索一つ · 検索バルクヘッド一枠。
      */
     @Test
     @DisplayName("🔴 모르는 카테고리 이름(%, _hoes, ' or '1'='1 …)은 DB 에 묻지 않고 0건 — 아는 이름은 번호로, 이름 표를 못 읽었으면 예전처럼 묻는다")
@@ -677,6 +691,7 @@ class SearchServiceUnitTest {
                 .doesNotContain("categoryName");
 
         // 이름 표를 한 번도 읽지 못했다 — '모름' 이 아니라 '판정 못 함': 예전처럼 이름 비교로 묻는다
+        // [JA] 名前表を一度も読めていない — 「知らない」ではなく「判定できない」: 以前どおり名前比較で問う
         when(facets.knownCategoryNamesLoaded()).thenReturn(false);
         TestParams undecided = new TestParams();
         undecided.setPage(1);
@@ -706,6 +721,7 @@ class SearchServiceUnitTest {
         verify(listQuery, org.mockito.Mockito.never()).fetch();
 
         // 브랜드는 앞부분 일치 — 'labs' 는 'Arnex Labs' 의 가운데라 맞지 않는다(검색도 lower(brand) LIKE 'labs%')
+        // [JA] ブランドは前方一致 — 'labs' は 'Arnex Labs' の中間なので合わない(検索も lower(brand) LIKE 'labs%')
         TestParams middle = new TestParams();
         middle.setPage(1);
         middle.setPageSize(10);
@@ -717,6 +733,7 @@ class SearchServiceUnitTest {
                 List.of("Arcor & Sons")).toString()).contains("lower(product.brand) like arcor & sons%");
 
         // 대소문자 없이 맞으면 묻는다 — 'arnex' 는 'Arnex Labs' 의 앞, 'cot' 는 'Cotton' 에 든다(0건 판정은 부분 일치로 넓게 — 검색은 같음 비교)
+        // [JA] 大文字小文字なしで合えば問う — 'arnex' は 'Arnex Labs' の前、'cot' は 'Cotton' に含まれる(0 件判定は部分一致で広く — 検索は等価比較)
         for (String[] f : new String[][] {{"^arnex", null}, {null, "^cot"}}) {
             TestParams params = new TestParams();
             params.setPage(1);
@@ -744,6 +761,7 @@ class SearchServiceUnitTest {
         verify(listQuery, org.mockito.Mockito.times(1)).fetch();
         org.assertj.core.api.Assertions.assertThat(SearchService.noneStartsWithIgnoreCase(List.of("Medium"), List.of("M"))).as("앞부분 일치 — LIKE 'M%' 와 같다").isFalse();
         // 대소문자 없이 — 검색도 무시한다(2026-12-05: 메뉴 'XS' 에 '^xs' 가 0건이었다)
+        // [JA] 大文字小文字なしで — 検索も無視する(2026-12-05: メニュー 'XS' に '^xs' が 0 件だった)
         org.assertj.core.api.Assertions.assertThat(SearchService.noneStartsWithIgnoreCase(List.of("XS", "Black"), List.of("xs"))).isFalse();
 
     }
@@ -751,7 +769,6 @@ class SearchServiceUnitTest {
     /**
      * 🐛 2026-10-25 운영: 하위 카테고리(lab equipment — 상품 6,073개)만 고른 검색이 늘 503 — 목록 10개는 16ms 인데 개수 세기가
      * 200만 상품을 상품 번호 순으로 훑었다. 이제 어떤 검색도 개수 질의를 돌리지 않고 한 쪽 + 1 로 "더 있는가" 만 본다.
-     *
      * <p>[JA] 🐛 2026-10-25 本番: サブカテゴリ(lab equipment — 商品 6,073 個)だけを選んだ検索が常に 503 — 一覧 10 件は 16ms なのに件数カウントが 200 万商品を商品番号順に走査した。今はどの検索も件数クエリを実行せず、1 ページ + 1 で「まだあるか」だけを見る。
      */
     @Test
@@ -781,7 +798,6 @@ class SearchServiceUnitTest {
     /**
      * 🐛 2026-10-26 운영: 카테고리(consumer electronics)를 고른 채 다른 카테고리의 하위(food › dairy products)를 누르면 AND 로 0건이
      * 확실한데 목록 질의가 카테고리를 끝까지 훑어 5초 상한 503. 다른 상위의 하위 · 없는 하위는 DB 에 묻지 않고 0건.
-     *
      * <p>[JA] 🐛 2026-10-26 本番: カテゴリ(consumer electronics)を選んだまま別カテゴリのサブカテゴリ(food › dairy products)を押すと AND で 0 件が確実なのに、一覧クエリがカテゴリを最後まで走査して 5 秒上限で 503。別の親のサブカテゴリ・存在しないサブカテゴリは DB に問い合わせず 0 件。
      */
     @Test
@@ -858,7 +874,6 @@ class SearchServiceUnitTest {
     /**
      * 🐛 {@code shipping} 은 <b>받기만 하고 한 번도 쓰이지 않았다.</b> 화면의 "무료배송"
      * 체크박스는 URL 을 바꾸고 요청에도 실려 갔지만 검색 조건에는 들어간 적이 없다.
-     *
      * <p>[JA] 🐛 {@code shipping} は<b>受け取るだけで一度も使われなかった。</b>画面の「送料無料」チェックボックスは URL を変えリクエストにも載っていたが、検索条件に入ったことはない。
      */
     @Test
@@ -963,6 +978,7 @@ class SearchServiceUnitTest {
                 .contains("exists").doesNotContain("%casual%")
                 .doesNotContain("^").doesNotContain("%nike|");
         // 상세 EXISTS 의 안 — 그 항목(Style)의 값이 고른 값과 같다(대소문자 없이), 포함 비교가 아니다(성별 Men 이 Women 에 맞던 것)
+        // [JA] 詳細 EXISTS の中 — その項目(Style)の値が選んだ値と等しい(大文字小文字なし)、包含比較ではない(性別 Men が Women に合っていたもの)
         com.querydsl.core.types.Operation<?> exists = (com.querydsl.core.types.Operation<?>) ((com.querydsl.core.BooleanBuilder)
                 SearchService.detailsFilter(com.project.catalog_service.model.QProduct.product, params)).getValue();
         String inner = ((com.querydsl.core.types.SubQueryExpression<?>) exists.getArg(0)).getMetadata().getWhere().toString();

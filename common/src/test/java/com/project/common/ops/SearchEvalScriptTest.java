@@ -71,6 +71,7 @@ class SearchEvalScriptTest {
     }
 
     /** 검색어에 'shoes' 가 있으면 등급이 다른 카드 넷, 'nothing' 이면 카드 하나(0건이 정답인 질의의 오답), 그 밖은 0건. */
+    // [JA] 検索語に 'shoes' があれば等級の違うカード四つ、'nothing' ならカード一つ(0件が正解のクエリの誤答)、それ以外は 0件。
     private HttpServer server(List<String> seen) throws IOException {
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         s.createContext("/catalog-service/api/search", ex -> {
@@ -80,9 +81,12 @@ class SearchEvalScriptTest {
             if (q.toLowerCase().contains("shoes")) {
                 content = String.join(",",
                         card(11, "Lumo Classic Hiking Boots H1", "#940800", 30, "260"),       // 0 — 종류가 다름
+                        // [JA] 0 — 種類が違う
                         card(12, "Lumo Classic Running Shoes R1", "#0368ef", 30, "260"),     // 1 — 색 계열이 다름(파랑)
+                        // [JA] 1 — 色系統が違う(青)
                         card(13, "Lumo Lightweight Running Shoes R2", "#940800", 39, "260"),  // 3 — must + soft
                         card(14, "Lumo Classic Running Shoes R3", "#c04f44", 40, "260"));     // 2 — must(#c04f44 = 빨강 계열)
+                        // [JA] 2 — must(#c04f44 = 赤系統)
             } else if (q.contains("nothing")) {
                 content = card(21, "Lumo Classic Tote Bag T1", "#1a1c08", 50, "");
             } else {
@@ -111,11 +115,12 @@ class SearchEvalScriptTest {
         assumeTrue(python(), "python3 이 없다");
         Run v = py(Map.of(), "validate");
         assertThat(v.code()).as(v.out()).isZero();
-        assertThat(v.out()).contains("통과").contains("plain", "synonym", "typo", "natural_filter", "mixed_lang", "semantic",
+        assertThat(v.out()).contains("合格").contains("plain", "synonym", "typo", "natural_filter", "mixed_lang", "semantic",
                 "zero_expected");
         List<String> lines = Files.readAllLines(repoRoot().resolve("ops/search-eval/golden.jsonl")).stream()
                 .filter(l -> !l.isBlank()).toList();
         assertThat(lines).hasSizeGreaterThanOrEqualTo(200);   // docs/103 §3 단계 0 의 목표
+        // [JA] docs/103 §3 段階 0 の目標
         assertThat(lines).anyMatch(l -> l.contains("\"lang\":\"ko\"")).anyMatch(l -> l.contains("\"lang\":\"ja\""))
                 .anyMatch(l -> l.contains("\"lang\":\"en\""));
         Run t = py(Map.of(), "selftest");
@@ -135,7 +140,7 @@ class SearchEvalScriptTest {
                 ""));
         Run r = py(Map.of(), "validate", bad.toString());
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("Flux Capacitor").contains("겹친다").contains("expect_zero").contains("Crimson");
+        assertThat(r.out()).contains("Flux Capacitor").contains("重なる").contains("expect_zero").contains("Crimson");
     }
 
     @Test
@@ -175,6 +180,7 @@ class SearchEvalScriptTest {
             assertThat(seen.get(0)).contains("search=Running Shoes").contains("highPrice=40").doesNotContain("color=")
                     .doesNotContain("under");
             assertThat(seen.get(1)).contains("search=nothing here");   // 0건 질의는 검색어 그대로
+            // [JA] 0件クエリは検索語そのまま
             assertThat(Files.readString(tmp.resolve("run.jsonl"))).contains("\"mode\": \"structured\"");
         } finally {
             s.stop(0);
@@ -195,6 +201,7 @@ class SearchEvalScriptTest {
         assertThat(r.code()).as(r.out()).isZero();
         String o = r.out().replace(" ", "").replace("\n", "");
         // 모은 정답 {1, 3} — a 는 1 만(0.5), b 는 둘 다(1.0); a 의 nDCG 는 모은 이상(3, 2) 대비라 1 보다 작다
+        // [JA] 集めた正解 {1, 3} — a は 1 だけ(0.5)、b は両方(1.0); a の nDCG は集めた理想(3, 2)比なので 1 より小さい
         assertThat(o).contains("\"a\":{\"all\":{\"queries\":1,\"errors\":0,\"zero_rate\":0.0,\"ndcg10\":0.3374")
                 .contains("\"recall50\":0.5").contains("\"recall50\":1.0");
     }
@@ -205,6 +212,6 @@ class SearchEvalScriptTest {
         assumeTrue(python(), "python3 이 없다");
         Run r = py(Map.of("UTC_HHMM", "0300", "BASE", "http://127.0.0.1:9"), "run");
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("백업");
+        assertThat(r.out()).contains("バックアップ");
     }
 }

@@ -88,6 +88,7 @@ spec:
             - name: AUTOCOMPLETE_ES_URL
               value: "http://elasticsearch.elasticsearch.svc.cluster.local:9200"
             # 운영 ES 의 앱 계정(ops/71, docs/112 §8) — Secret 이 없으면 인증 없이(실습 · 데모)
+            # [JA] 本番 ES のアプリアカウント(ops/71, docs/112 §8) — Secret がなければ認証なし(実習 · デモ)
             - name: AUTOCOMPLETE_ES_USERNAME
               valueFrom: { secretKeyRef: { name: es-client, key: username, optional: true } }
             - name: AUTOCOMPLETE_ES_PASSWORD

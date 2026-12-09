@@ -11,6 +11,7 @@ spec:
   template:
     spec:
       # DB 노드(A1 2 OCPU / 16GB · 블록 볼륨 — ops/45 --role db)에만. 그 노드의 테인트는 주 DB 만 허용한다.
+      # [JA] DB ノード(A1 2 OCPU / 16GB · ブロックボリューム — ops/45 --role db)だけに。そのノードのテイントは主 DB だけを許す。
       nodeSelector:
         ecommerce.io/db: "true"
       tolerations:
@@ -18,6 +19,7 @@ spec:
       containers:
         - name: postgres
           # 노드 16GB 의 주인 — 버퍼 4GB(상한의 1/3) · 나머지는 페이지 캐시(effective_cache_size 10GB)
+          # [JA] ノード 16GB の主 — バッファ 4GB(上限の 1/3) · 残りはページキャッシュ(effective_cache_size 10GB)
           args:
             - "-c"
             - "shared_buffers=4GB"
@@ -28,9 +30,11 @@ spec:
             limits: { memory: 12Gi }
           volumeMounts:
             # 병렬 쿼리 · 정렬이 /dev/shm 을 쓴다(컨테이너 기본 64MB 면 큰 표에서 'could not resize shared memory segment')
+            # [JA] 並列クエリ · ソートが /dev/shm を使う(コンテナ既定の 64MB だと大きな表で 'could not resize shared memory segment')
             - { name: dshm, mountPath: /dev/shm }
       volumes:
         # PVC 는 k8s/92 의 것(DB 노드의 블록 볼륨) — 이 덧씌우기는 만들지 않는다
+        # [JA] PVC は k8s/92 のもの(DB ノードのブロックボリューム) — このオーバーレイは作らない
         - { name: data, persistentVolumeClaim: { claimName: pg-db-data } }
         - { name: wal-archive, persistentVolumeClaim: { claimName: pg-db-wal-archive } }
         - name: dshm

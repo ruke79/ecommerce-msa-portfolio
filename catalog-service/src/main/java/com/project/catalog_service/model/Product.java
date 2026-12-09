@@ -187,7 +187,6 @@ public class Product extends BaseEntity {
      * ACTIVE · SOLD_OUT · DELETED (V8). 문자열로 두는 이유: 값 집합이 DB CHECK 와
      * 프론트엔드에도 있어, enum 을 셋이 공유할 방법이 없다 — 한 곳(마이그레이션)을
      * 정본으로 두고 나머지는 문자열을 따른다.
-     *
      * <p>[JA] ACTIVE · SOLD_OUT · DELETED(V8)。文字列にする理由: 値の集合が DB の CHECK とフロントエンドにもあり、enum を三者で共有する方法がない —
      * 一か所(マイグレーション)を正本とし、残りは文字列に従う。
      */

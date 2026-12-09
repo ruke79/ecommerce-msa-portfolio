@@ -59,7 +59,6 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          *
          * <p>정렬 기준이 id 내림차순인 이유: TSID 는 시간 순으로 증가하므로 최신 등록이
          * 먼저 온다. 관리자가 방금 올린 상품을 찾는 것이 가장 흔한 용도다.
-         *
          * <p>[JA] カテゴリの区別なく全体を id の降順で — 管理者一覧のカーソルページング用。
          * 既存のカーソルメソッドはどちらもカテゴリが必須で「全商品」を走査できなかった。そのため管理画面は warmUpProductCaches を経由して
          * カタログ全体を一つの配列で受け取っていた(そしてその結果が Redis のキー一つに丸ごと入っていた)。
@@ -79,7 +78,6 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          * 이 slug 를 쓰는 행이 있는가 — <b>삭제(DELETED)된 상품까지.</b> 엔티티의 {@code @SQLRestriction} 을 거치지 않으려고 네이티브다.
          * 🐛 {@code findBySlug} 로 보면 삭제한 상품의 slug 가 비어 보이는데 유니크 인덱스(V6 uq_product_slug)는 그 행에도 걸려,
          * 삭제한 상품과 같은 이름으로 다시 등록하면 500 이었다.
-         *
          * <p>[JA] この slug を使う行があるか — 削除(DELETED)された商品まで含めて。エンティティの @SQLRestriction を通らないようネイティブクエリにする。
          * 🐛 findBySlug で見ると削除した商品の slug は空いているように見えるが、ユニークインデックス(V6 uq_product_slug)はその行にもかかるため、
          * 削除した商品と同じ名前で再登録すると 500 だった。
@@ -95,7 +93,6 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          *
          * <p>{@code (categoryId, productId)} 를 함께 돌려주는 이유: 카테고리별로 할인율이
          * 다르므로 어느 카테고리에서 온 상품인지 알아야 한다.
-         *
          * <p>[JA] 複数カテゴリの商品を一度に。企画展の割引合成が使う。
          * カテゴリごとに上の単件クエリを呼ぶと進行中の企画展のカテゴリ数だけ往復になり、それが 1 分ごとに繰り返される。
          * (categoryId, productId) を一緒に返す理由: カテゴリごとに割引率が違うので、どのカテゴリから来た商品か分かる必要がある。
@@ -116,14 +113,12 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          * 全部読んで {@code IN (:ids)} で送り直していた — バインド変数 65,535 を超えるカテゴリで PSQLException、その検索は毎回失敗した。
          * 今はメニューは id をアプリへ持ってこず、DB の中で結合 + DISTINCT で作る(SearchFilterFacets)。
          * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
-         * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
-         * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
-         * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
          */
         @Query(value = "select distinct b.brand from product.product b where b.category_id = :categoryId", nativeQuery = true)
         public List<String> findDistinctBrandsByCategoryId(@Param("categoryId") Long categoryId);
 
         /** 하위 카테고리의 브랜드 — 메뉴가 그 하위에 없는 브랜드를 보이지 않고, 검색이 그런 브랜드를 DB 에 묻지 않게(2026-12-02 실습 점검: 남성 의류 + 없는 브랜드 5초 503). */
+        // [JA] サブカテゴリのブランド — メニューがそのサブにないブランドを見せず、検索がそのようなブランドを DB に問い合わせないように(2026-12-02 実習点検: 男性衣類 + 存在しないブランドで 5 秒 503)。
         @Query(value = "select distinct p.brand from product.product_subcategory ps " +
                         "inner join product.product p on p.product_id = ps.product_id " +
                         "where ps.subcategory_id = :subcategoryId", nativeQuery = true)

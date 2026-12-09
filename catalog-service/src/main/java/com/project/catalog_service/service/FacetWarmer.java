@@ -51,6 +51,7 @@ public class FacetWarmer {
     }
 
     /** 카테고리만(하위 카테고리는 채우지 않는다) — 시험용. */
+    // [JA] カテゴリだけ(サブカテゴリは埋めない)— 試験用。
     FacetWarmer(SearchFilterFacets facets, CategoryRepository categories, long perCategorySeconds) {
         this(facets, categories, null, perCategorySeconds);
     }
