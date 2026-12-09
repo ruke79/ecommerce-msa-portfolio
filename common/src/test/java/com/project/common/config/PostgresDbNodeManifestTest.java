@@ -124,4 +124,78 @@ class PostgresDbNodeManifestTest {
         assertThat(yaml).contains("image: " + m.group(1)).doesNotContain("pg_basebackup -R").doesNotContain("password=");
         assertThat(read("k8s/kustomization.yaml")).doesNotContain("92-postgres-db-node");
     }
+    /** 받기 initContainer 의 스크립트 — PGDATA 를 시험 디렉터리로, pg_basebackup 은 부르면 실패하는 가짜로 바꿔 sh 로 돌린다. */
+    @SuppressWarnings("unchecked")
+    private static Process runBasebackupInit(String manifest, Path pgdata) throws IOException {
+        Map<String, Object> d = null;
+        for (Object doc : new Yaml().loadAll(read(manifest))) {
+            if (doc instanceof Map<?, ?> m && "Deployment".equals(m.get("kind"))) {
+                d = (Map<String, Object>) m;
+            }
+        }
+        assertThat(d).as(manifest).isNotNull();
+        Map<String, Object> spec = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) d.get("spec")).get("template")).get("spec");
+        String script = null;
+        for (Map<String, Object> c : (List<Map<String, Object>>) spec.get("initContainers")) {
+            if ("basebackup".equals(c.get("name"))) {
+                script = ((List<String>) c.get("args")).get(0);
+            }
+        }
+        assertThat(script).as(manifest + " 의 basebackup").isNotNull().contains("D=/var/lib/postgresql/data");
+        script = script.replace("D=/var/lib/postgresql/data", "D='" + pgdata + "'")
+                .replace("su-exec postgres ", "")
+                .replace("chown postgres:postgres", "true");
+        String fake = "pg_basebackup() { echo CALLED_BASEBACKUP; exit 9; }\nSLOT=s\n";
+        return new ProcessBuilder("sh", "-c", fake + script).redirectErrorStream(true).start();
+    }
+
+    @Test
+    @DisplayName("🔴 받다가 끊긴 PGDATA(PG_VERSION 만 있고 global/pg_control 없음)는 건너뛰지 않고 멈춘다 — 끝까지 받은 것만 건너뛴다(k8s/91 · 92)")
+    void interruptedBasebackupIsNotSkipped() throws Exception {
+        // 2026-12-07 운영: 끊긴 받기를 PG_VERSION 만 보고 '이미 받음' — 본 컨테이너가 postgresql.conf 없이 10시간 CrashLoopBackOff
+        for (String manifest : List.of("k8s/91-postgres-standby.yaml", MANIFEST)) {
+            Path partial = Files.createTempDirectory("pgdata-partial");
+            Files.writeString(partial.resolve("PG_VERSION"), "16\n");
+            Process p = runBasebackupInit(manifest, partial);
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(p.waitFor()).as(manifest + " 끊긴 데이터: " + out).isEqualTo(1);
+            assertThat(out).contains("받다가 끊긴 데이터").doesNotContain("건너뛴다").doesNotContain("CALLED_BASEBACKUP");
+            assertThat(partial.resolve("PG_VERSION")).as("지우지 않는다").exists();
+
+            Path complete = Files.createTempDirectory("pgdata-complete");
+            Files.writeString(complete.resolve("PG_VERSION"), "16\n");
+            Files.createDirectories(complete.resolve("global"));
+            Files.write(complete.resolve("global/pg_control"), new byte[] {1, 2, 3});
+            p = runBasebackupInit(manifest, complete);
+            out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(p.waitFor()).as(manifest + " 끝까지 받은 데이터: " + out).isZero();
+            assertThat(out).contains("건너뛴다").doesNotContain("CALLED_BASEBACKUP");
+        }
+    }
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 첫 받기가 끝까지 간다 — 받기 컨테이너 상한 ≥ 1Gi · 진행 기한 ≥ ops/65 APPLY_TIMEOUT(k8s/91 · 92)")
+    void basebackupHasRoomAndTime() throws IOException {
+        // 2026-12-07 운영 db-node: 256Mi 에서 받기가 두 번 끊겼고(받는 쪽 프로세스가 죽음), 기본 진행 기한 600초에 apply 의 기다림도 끝났다
+        Matcher t = Pattern.compile("APPLY_TIMEOUT=\"\\$\\{APPLY_TIMEOUT:-(\\d+)s}\"").matcher(read("ops/65-pg-standby.sh"));
+        assertThat(t.find()).isTrue();
+        int applyTimeout = Integer.parseInt(t.group(1));
+        for (String manifest : List.of("k8s/91-postgres-standby.yaml", MANIFEST)) {
+            for (Object doc : new Yaml().loadAll(read(manifest))) {
+                if (!(doc instanceof Map<?, ?> m) || !"Deployment".equals(m.get("kind"))) {
+                    continue;
+                }
+                Map<String, Object> spec = (Map<String, Object>) m.get("spec");
+                assertThat(spec.get("progressDeadlineSeconds")).as(manifest + " progressDeadlineSeconds").isInstanceOf(Integer.class);
+                assertThat((Integer) spec.get("progressDeadlineSeconds")).as(manifest).isGreaterThanOrEqualTo(applyTimeout);
+                Map<String, Object> pod = (Map<String, Object>) ((Map<String, Object>) spec.get("template")).get("spec");
+                for (Map<String, Object> c : (List<Map<String, Object>>) pod.get("initContainers")) {
+                    if ("basebackup".equals(c.get("name"))) {
+                        String limit = (String) ((Map<String, Object>) ((Map<String, Object>) c.get("resources")).get("limits")).get("memory");
+                        assertThat(limit).as(manifest + " basebackup 상한").matches("([1-9]\\d*)Gi");
+                    }
+                }
+            }
+        }
+    }
 }

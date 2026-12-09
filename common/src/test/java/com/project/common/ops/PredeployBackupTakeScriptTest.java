@@ -68,7 +68,8 @@ class PredeployBackupTakeScriptTest {
               *pg_dumpall*)
                 touch "$FAKE_DIR/dumped"
                 echo 'CREATE DATABASE orderdb;'
-                [ "${FAKE_DUMP_TRUNC:-}" = 1 ] || echo '-- PostgreSQL database cluster dump complete' ;;
+                # 실제 pg_dumpall(16.15)의 끝 모양 — 끝 표시 뒤에 `--` · 빈 줄, 그 앞에 \\unrestrict(2026-12-07 운영에서 마지막 줄 비교가 거절)
+                [ "${FAKE_DUMP_TRUNC:-}" = 1 ] || printf '%s\\n' '--' '' 'unrestrict-line K' '' '--' '-- PostgreSQL database cluster dump complete' '--' '' ;;
               *" run "*) : ;;
               *" wait "*) : ;;
               *mongodump*)

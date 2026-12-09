@@ -41,6 +41,9 @@ MONGO_SECRET="${MONGO_SECRET:-ecommerce-secrets}" MONGO_KEY="${MONGO_KEY:-SPRING
 LATEST_GREEN="${LATEST_GREEN:-$REPO/ops/tools/latest-green.sh}"
 DUMP_SESSIONS_SQL="select count(*) from pg_stat_activity where application_name ~ '^pg_(dump|dumpall|basebackup)'"
 DUMP_COMPLETE='-- PostgreSQL database cluster dump complete'
+# 終了の印は最後の行ではない — 実際の pg_dumpall(16.15)は `-- … dump complete` の後に `--` · 空行で終わり, その前に `\unrestrict <キー>`
+# (16.10 から)が来る. 🐛 2026-12-07 本番: 最後の行だけ比べて最後まで取れたダンプ(exit 0 0)を「途切れた」として拒否した(試験の偽物がその行で終わっていた).
+dump_complete() { [ "$(zcat "$1" 2>/dev/null | tail -n 5 | grep -cxF -- "$DUMP_COMPLETE")" -ge 1 ]; }
 
 die()  { printf '⛔ %s\n' "$*" >&2; exit 1; }
 ok()   { printf '  ✅ %s\n' "$*"; }
@@ -120,7 +123,7 @@ verify_dir() {
         else echo "  ❌ pg-base.tar に backup_label がない(または tar が壊れている)"; bad=1; fi
     fi
     if [ -s "$d/pg-all.sql.gz" ]; then
-        if gzip -t "$d/pg-all.sql.gz" 2>/dev/null && [ "$(zcat "$d/pg-all.sql.gz" | tail -n 1)" = "$DUMP_COMPLETE" ]; then ok "pg-all.sql.gz — gzip · 'dump complete'"
+        if gzip -t "$d/pg-all.sql.gz" 2>/dev/null && dump_complete "$d/pg-all.sql.gz"; then ok "pg-all.sql.gz — gzip · 'dump complete'"
         else echo "  ❌ pg-all.sql.gz が壊れているか最後まで取れていない('dump complete' なし) — このダンプは使わない"; bad=1; fi
     fi
     if [ -e "$d/mongo.archive.gz" ]; then
@@ -193,7 +196,7 @@ take() {
     set -e
     [ "$st" = "0 0" ] || die "pg_dumpall | gzip exit=$st"
     gzip -t "$WORK/pg-all.sql.gz" || die "pg-all.sql.gz が壊れている"
-    [ "$(zcat "$WORK/pg-all.sql.gz" | tail -n 1)" = "$DUMP_COMPLETE" ] \
+    dump_complete "$WORK/pg-all.sql.gz" \
         || die "pg-all.sql.gz の最後に 'dump complete' がない — 途中で切れた(pg_dumpall は DB 名の順 — 後ろの DB が抜ける)"
     ok "pg-all.sql.gz $(du -h "$WORK/pg-all.sql.gz" | cut -f1) — 'dump complete'"
     local n

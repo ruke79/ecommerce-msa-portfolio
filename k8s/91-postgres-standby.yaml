@@ -96,6 +96,8 @@ spec:
   # primary 와 같은 이유 — 두 postgres 가 같은 PGDATA 를 동시에 열면 손상된다.
   # [JA] primary と同じ理由 — 二つの postgres が同じ PGDATA を同時に開くと壊れる。
   strategy: { type: Recreate }
+  # 첫 받기(수 GB)는 10분을 넘는다 — 기본 600초면 ops/65 apply 의 rollout status 가 APPLY_TIMEOUT 전에 끝난다(2026-12-07 운영)
+  progressDeadlineSeconds: 3600
   selector: { matchLabels: { app: postgres-standby } }
   template:
     metadata:
@@ -143,9 +145,18 @@ spec:
             - |
               set -eu
               D=/var/lib/postgresql/data
+              # 끝까지 받은 것만 건너뛴다 — 서버는 global/pg_control 을 맨 끝에 보낸다(PG_VERSION 은 일찍 온다). 따로 표지 파일을
+              # 두지 않는다: PGDATA 의 파일이라 이 사본에서 다시 받는 쪽에는 아무 순서로나 먼저 갈 수 있다. 🐛 2026-12-07 운영:
+              # 받다가 끊긴 PGDATA(postgresql.conf 없음)를 PG_VERSION 만 보고 건너뛰어 본 컨테이너가 10시간 CrashLoopBackOff.
+              # [JA] 最後まで受け取ったものだけ飛ばす — 途中で切れた PGDATA を PG_VERSION だけで受け取り済みと見ていた。
               if [ -s "$D/PG_VERSION" ]; then
-                echo "이미 받은 데이터(PG $(cat "$D/PG_VERSION")) — 건너뛴다"
-                exit 0
+                if [ -s "$D/global/pg_control" ]; then
+                  echo "이미 받은 데이터(PG $(cat "$D/PG_VERSION")) — 건너뛴다"
+                  exit 0
+                fi
+                echo "받다가 끊긴 데이터다(PG_VERSION 은 있고 global/pg_control 이 없다) — 멈춘다(지우지 않는다)." >&2
+                echo "  처음부터 다시: ops/65-pg-standby.sh remove → prepare → apply (TARGET=db 면 k8s/92)" >&2
+                exit 1
               fi
               if [ -n "$(ls -A "$D" 2>/dev/null)" ]; then
                 echo "PGDATA 가 비어 있지 않은데 PG_VERSION 이 없다 — 멈춘다(지우지 않는다): $(ls -A "$D" | head -5 | tr '\n' ' ')" >&2
@@ -167,9 +178,13 @@ spec:
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
             - { name: pg-run, mountPath: /var/lib/postgresql/run, readOnly: true }
+          # 받는 동안 디스크에 아직 안 쓴 페이지 캐시도 이 컨테이너의 메모리로 센다 — 블록 볼륨이 느리면 상한에 닿아 pg_basebackup 이
+          # 죽는다(2026-12-07 운영 db-node: 두 번 끊김 · 두 번째는 ~10분째, 주 DB 로그에 BASE_BACKUP · START_REPLICATION 두 연결이 같은 순간
+          # Connection reset by peer — 받는 쪽 프로세스가 죽은 모양). 요청은 작게 두고 상한만 넉넉히.
+          # [JA] 受信中の未書き込みページキャッシュもこのコンテナのメモリに数える — 256Mi で二度切れた。上限だけ広げる。
           resources:
             requests: { cpu: 50m, memory: 64Mi }
-            limits: { memory: 256Mi }
+            limits: { memory: 1Gi }   # 🐛 2026-12-07 운영: 256Mi 에서 받기가 두 번 끊겼다 — 위 주석
       containers:
         - name: postgres
           image: mirror.gcr.io/postgres:16-alpine
