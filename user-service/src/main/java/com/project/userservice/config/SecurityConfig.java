@@ -1,5 +1,7 @@
 package com.project.userservice.config;
 
+import jakarta.servlet.DispatcherType;
+
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.security.config.Customizer;
@@ -16,6 +18,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.session.SessionRegistry;
@@ -223,7 +226,7 @@ public class SecurityConfig {
                 // [JA] CSRF トークンは使わない。それでも CSRF が止まる理由: アクセストークンは Authorization ヘッダーで来る。Cookie で
                 //      身元を運ぶ要求はすべて POST で、その Cookie は SameSite=Lax(JwtUtils.createCookie)なので他サイト発の POST には載らない。
                 http.csrf(AbstractHttpConfigurer::disable);
-                http.authorizeHttpRequests((requests) -> requests
+                http.authorizeHttpRequests((requests) -> permitContainerDispatches(requests)
                                 .requestMatchers(CorsUtils::isPreFlightRequest).permitAll()
                                 // 컨테이너 프로브(liveness/readiness)와 Prometheus 스크레이프는 인증 없이 접근해야 한다.
                                 // anyRequest().authenticated() 만 있던 시절엔 /actuator/health/readiness 가 401 을 돌려줘
@@ -306,6 +309,7 @@ public class SecurityConfig {
                 // [JA] JWT フィルターはログインフィルターの位置(UsernamePasswordAuthenticationFilter)の前。以前は AuthLoginFilter.class を基準に与え
                 //      継承に頼っていた — そのクラスが UsernamePasswordAuthenticationFilter の継承をやめると起動が IllegalArgumentException で
                 //      死ぬ。標準の位置を直接指す(下の addFilterAt と同じ位置 · 同じ順序)。
+                // [JA] JWT フィルターはログインフィルターの位置の前。以前は AuthLoginFilter.class 基準で継承に頼っていた。
                 // [JA] JWT フィルターはログインフィルターの位置の前。以前は AuthLoginFilter.class 基準で継承に頼っていた。
                 http.addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);
 
@@ -459,4 +463,21 @@ public class SecurityConfig {
         //                 }
         //         };
         // }
+
+        /**
+         * 컨테이너가 다시 부르는 디스패치(ASYNC · ERROR)는 인가를 다시 하지 않는다 — 원래 요청(REQUEST)이 이미 통과했다.
+         *
+         * <p>🐛 2026-12-04 운영: 알림 SSE(`/api/sse`)가 토큰 만료(약 15분)에 닫힐 때마다 500 이 하나씩 났다. 스트림이 끝나면 톰캣이
+         * ASYNC 디스패치로 필터를 다시 지나는데, {@link JwtAuthFilter}(OncePerRequestFilter)는 그 디스패치를 건너뛰고 STATELESS 라
+         * 저장된 인증도 없다 → 익명 → `/api/sse` 의 hasAnyRole 이 AuthorizationDeniedException → 응답이 이미 나가 403 도 못 쓰고
+         * ERROR 디스패치(/error)마저 거절 → 지표 `status=500 uri=/error`. 손님이 적은 밤에는 이것만으로 user-service 5xx 비율이
+         * 5% 를 넘어 High5xxRate 가 울렸고, 매일 시험이 '울리는 경보' 로 건너뛰었다.
+         *
+         * <p>[JA] コンテナが再び呼ぶディスパッチ(ASYNC · ERROR)は再認可しない — 元の要求(REQUEST)が既に通っている。SSE が閉じるたびの
+         * ASYNC ディスパッチが匿名扱いで拒否され、500 として数えられていた(2026-12-04 本番、夜間に High5xxRate)。
+         */
+        static AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry permitContainerDispatches(
+                        AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry requests) {
+                return requests.dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll();
+        }
 }

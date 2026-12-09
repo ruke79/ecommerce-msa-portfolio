@@ -173,6 +173,8 @@ metadata:
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 # [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
+# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
+#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -255,6 +257,16 @@ spec:
               valueFrom: { secretKeyRef: { name: pg-credentials, key: password } }
             - name: PRODUCT_PASSWORD
               valueFrom: { secretKeyRef: { name: pg-credentials, key: password } }
+          # 메모리 — 2026-12-03 운영 매일 시험(docs/106 §9): 상한 512Mi · shared_buffers 기본 128MB 라 상품 표(979MB)가
+          # 버퍼에도 파드의 페이지 캐시(상한 안에서만 쓰인다)에도 못 올라가, 인기 검색어의 이름 검색이 매번 블록 ~1,000개를
+          # 디스크에서 읽었다(0.7초 — 같은 계획이 실습 6Gi · 1536MB 에서는 0.1초). 버퍼는 상한의 1/3, 나머지는 페이지 캐시 ·
+          # work_mem 몫. 실습 오버레이는 이 args 를 통째로 바꾼다. 가드 PostgresMemoryTest.
+          # [JA] メモリー — 512Mi · 既定 128MB では商品表がキャッシュに載らず名前検索が毎回ディスク読み。バッファは上限の 1/3。
+          args:
+            - "-c"
+            - "shared_buffers=1GB"
+            - "-c"
+            - "effective_cache_size=2GB"
           ports: [ { containerPort: 5432 } ]
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
@@ -265,8 +277,8 @@ spec:
             exec: { command: ["pg_isready", "-U", "postgres"] }
             periodSeconds: 5
           resources:
-            requests: { cpu: 100m, memory: 256Mi }
-            limits: { memory: 512Mi }
+            requests: { cpu: 100m, memory: 1536Mi }
+            limits: { memory: 3Gi }
       volumes:
         - { name: data, persistentVolumeClaim: { claimName: pg-data } }
         - { name: wal-archive, persistentVolumeClaim: { claimName: pg-wal-archive } }
