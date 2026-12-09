@@ -41,7 +41,9 @@ class SearchNameI18nTest {
 
     @Container
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
-            .withDatabaseName("productdb").withUsername("product").withPassword("testpw");
+            .withDatabaseName("productdb").withUsername("product").withPassword("testpw")
+            // 이름 검색이 보낸 SQL 을 본다(namesWithFewMatchesAreProbedWithoutOrder)
+            .withCommand("postgres", "-c", "log_statement=all", "-c", "fsync=off");
 
     @Container
     static GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
@@ -177,6 +179,66 @@ class SearchNameI18nTest {
         assertThat(plan).as(plan).contains("BitmapOr").contains("idx_product_name_ko_search_key_trgm")
                 .contains("idx_product_name_ja_search_key_trgm").contains("idx_product_name_search_key_trgm")
                 .doesNotContain("Seq Scan");
+    }
+
+    private List<String> ids(String search, int page) {
+        SearchParamsRequest params = mapper.convertValue(Map.of(
+                "search", search, "page", page, "pageSize", 20, "includeFilters", false), SearchParamsRequest.class);
+        return searchService.searchProducts(params, SearchEngine.POSTGRES).getProduct().getContent().stream()
+                .map(ProductDto::getId).toList();
+    }
+
+    @Test
+    @DisplayName("🔴 맞는 상품이 상한(1000) 이하인 이름 검색은 순서 없이 먼저 읽고(인덱스 길) 앱에서 최신순으로 자른다 — 넘으면 평소 질의, 쪽 · 순서는 같다(2026-12-02 운영 503)")
+    void namesWithFewMatchesAreProbedWithoutOrder() {
+        // 'filler item 99' — 99 · 990 ~ 999 · 9900 ~ 9999 의 111개(상한 이하): 둘째 쪽까지 최신순 그대로
+        List<String> expected = jdbc.queryForList("""
+                select product_id::text from product.product where name like '%filler item 99%' order by product_id desc limit 20 offset 20
+                """, String.class);
+        String before = postgres.getLogs();
+        assertThat(ids("filler item 99", 2)).isEqualTo(expected);
+        String sent = postgres.getLogs().substring(before.length());
+        assertThat(sent).as("순서 없는 먼저 읽기 — ORDER BY 없이 LIMIT 1001")
+                .containsPattern("(?s)select p1_0\\.product_id from product\\.product p1_0 where .{0,2000}?search_key.{0,2000}? fetch first \\$\\d+ rows only")
+                .doesNotContainPattern("(?s)search_key[^\\n]{0,2000}order by p1_0\\.product_id desc");
+        // '채움' — 2만 개(상한 초과): 평소 질의(최신순 거꾸로 읽기)
+        List<String> many = jdbc.queryForList("""
+                select product_id::text from product.product where name_ko like '%채움%' order by product_id desc limit 20
+                """, String.class);
+        before = postgres.getLogs();
+        assertThat(ids("채움", 1)).isEqualTo(many);
+        assertThat(postgres.getLogs().substring(before.length())).containsPattern("(?s)search_key[^\\n]{0,2000}order by p1_0\\.product_id desc");
+        assertThat(ids("없는말없는말", 1)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("🔴 V29 — 트리거가 이름 · 별칭의 2글자 조각을 채우고(넣을 때 · 별칭을 바꿀 때), 스위치를 켜면 두 글자 말도 인덱스(@>)로 찾는다")
+    void bigramArrayFindsTwoLetterTerms() {
+        assertThat(jdbc.queryForObject("select name_ngrams @> array['러닝','닝화','ラン'] from product.product where product_id = 9700001",
+                Boolean.class)).as("넣을 때 트리거").isTrue();
+        jdbc.update("update product.product set name_ko = name_ko || ' 운동화' where product_id = 9700002");
+        assertThat(jdbc.queryForObject("select name_ngrams @> array['운동','동화'] from product.product where product_id = 9700002",
+                Boolean.class)).as("별칭을 바꿀 때 트리거").isTrue();
+        assertThat(jdbc.queryForObject("select array_to_string(product.name_bigrams('ab'), ',')", String.class)).isEqualTo("ab");
+
+        // 빈은 프록시(@Cacheable · 트랜잭션) — 필드는 대상 객체에
+        SearchService target = org.springframework.test.util.AopTestUtils.getTargetObject(searchService);
+        boolean was = target.nameNgrams;
+        target.nameNgrams = true;
+        try {
+            String before = postgres.getLogs();
+            assertThat(ids("러닝", 1)).as("두 글자 한국어 별칭").containsExactly("9700001");
+            assertThat(ids("ラン", 1)).as("두 글자 일본어 별칭").containsExactly("9700001");
+            assertThat(ids("운동", 1)).as("트리거가 채운 새 별칭").containsExactly("9700002");
+            assertThat(ids("닝러", 1)).as("조각은 다 있어도 이어져 있지 않으면 LIKE 가 거른다").isEmpty();
+            assertThat(postgres.getLogs().substring(before.length())).contains("name_ngrams @> product.name_bigrams(product.search_key(");
+        } finally {
+            target.nameNgrams = was;
+        }
+        // 스위치를 끄면 예전 그대로(조각 조건 없음)
+        String before = postgres.getLogs();
+        ids("러닝화", 1);
+        assertThat(postgres.getLogs().substring(before.length())).doesNotContain("name_ngrams @>");
     }
 
     @Autowired

@@ -168,6 +168,9 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -460,6 +463,9 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
     static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -508,6 +514,43 @@ public class SearchService {
                 (com.querydsl.core.types.dsl.BooleanExpression) nameMatches(product.name, search),
                 (com.querydsl.core.types.dsl.BooleanExpression) nameMatches(product.nameKo, search),
                 (com.querydsl.core.types.dsl.BooleanExpression) nameMatches(product.nameJa, search));
+    }
+
+    /**
+     * 이름 · 별칭의 2글자 조각 배열(catalog V29 {@code name_ngrams})이 검색어의 조각을 모두 가졌는가 — {@code idx_product_name_ngrams}(GIN).
+     * [JA] 名前 · 別名の 2 文字断片配列が検索語の断片をすべて持つか。
+     */
+    static com.querydsl.core.types.Predicate nameNgramsMatch(QProduct product, String search) {
+        return com.querydsl.core.types.dsl.Expressions.booleanTemplate("name_ngrams_match({0}, {1})", product.nameNgrams, search);
+    }
+
+    /**
+     * 2글자 조각 검색(V29)을 켰는가 — {@code catalog.search.name-ngrams}(CATALOG_SEARCH_NAME_NGRAMS, 기본 false). 있는 상품을
+     * ops/69 ngrams 로 다 채운 뒤에만 켠다(빈 칸 상품은 빠진다). 테스트 주입을 위해 package-private.
+     * [JA] 2 文字断片検索を有効にしたか — 既存商品を ops/69 ngrams で埋めた後だけ有効にする(NULL の商品は漏れる)。
+     */
+    @org.springframework.beans.factory.annotation.Value("${catalog.search.name-ngrams:false}")
+    boolean nameNgrams;
+
+    /** 정규화 뒤 글자 · 숫자가 둘 이상 이어진 곳이 있는가 — 2글자 조각이 검색어를 거를 수 있다(한 글자뿐이면 조각이 공백 섞인 것뿐). */
+    static boolean hasBigram(String term) {
+        return longestLetterRun(term) >= 2;
+    }
+
+    private static int longestLetterRun(String term) {
+        if (term == null) {
+            return 0;
+        }
+        String key = java.text.Normalizer.normalize(term, java.text.Normalizer.Form.NFKC).toLowerCase(java.util.Locale.ROOT).trim();
+        int run = 0;
+        int best = 0;
+        for (int i = 0; i < key.length(); ) {
+            int cp = key.codePointAt(i);
+            run = Character.isLetterOrDigit(cp) ? run + 1 : 0;
+            best = Math.max(best, run);
+            i += Character.charCount(cp);
+        }
+        return best;
     }
 
     /** 값 중 하나라도 포함하면 참. 값이 없으면 null(조건 없음). */
@@ -601,7 +644,11 @@ public class SearchService {
         // [JA] ES(リモート HTTP)は隔壁の席 · トランザクション(DB 接続)を得る前に呼ぶ — 以前は席と接続を握ったまま ES を待ち、
         //      名前検索を混ぜると最初の段から他の検索 · ホームまで 5xx だった。
         List<Long> esIds = hasSearchTerm(params) ? searchIdsViaEs(params.getSearch(), engine) : null;
-        if (esIds == null && hasSearchTerm(params) && shortNameTerm(params.getSearch())) {
+        // 2글자 조각(V29)을 켜면 두 글자 말은 인덱스로 찾는다 — 짧은 상한은 한 글자짜리만.
+        // [JA] 2 文字断片を有効にすると 2 文字の語は索引で引ける — 短い上限は 1 文字の語だけ。
+        boolean shortTerm = hasSearchTerm(params) && shortNameTerm(params.getSearch())
+                && !(nameNgrams && hasBigram(params.getSearch()));
+        if (esIds == null && shortTerm) {
             // 짧은 검색어의 LIKE 는 trigram 인덱스를 못 써 상품을 끝까지 훑는다 — 짧은 시간 상한, 넘으면 503 대신 '더 길게'(컨트롤러).
             // 예외는 캐시되지 않는다(@Cacheable sync) — 빈 결과가 60분 남지 않는다.
             // [JA] 短い検索語は trigram 索引が使えず全件を走査する — 短い時間上限、超えたら 503 ではなく「もっと長く」(コントローラー)。
@@ -745,8 +792,10 @@ public class SearchService {
             listQuery.distinct().leftJoin(product.details, productDetails);
         }
         boolean relevance = hasSearchTerm(params) && esIds != null && !esIds.isEmpty();
+        List<Long> probed = emptyResult || relevance || !hasSearchTerm(params) ? null : probeNameMatches(builder, joinDetails);
         List<Product> products = emptyResult ? List.of()
                 : relevance ? pageInRelevanceOrder(builder, joinDetails, esIds, pageRequest)
+                : probed != null ? pageOfProbed(probed, pageRequest)
                 : listQuery
                 .where(builder)
                 // 🔒 순서를 고정한다 — 🐛 예전에는 ORDER BY 없이 OFFSET/LIMIT 이라, 무한 스크롤의 2페이지가 1페이지와 겹치거나
@@ -852,6 +901,43 @@ public class SearchService {
         return pageIds.stream().map(byId::get).filter(java.util.Objects::nonNull).collect(Collectors.toList());
     }
 
+    /** 이름 검색의 '먼저 세기' 상한 — 맞는 상품이 이만큼 이하면 모두 읽어 앱에서 최신순으로 자른다. */
+    static final int NAME_PROBE_LIMIT = 1000;
+
+    /**
+     * 이름 검색의 맞는 상품 id 를 <b>순서 없이</b> 상한 + 1 개까지 읽는다 — 상한 이하면 그 목록(전부), 넘으면 null(평소 질의로).
+     *
+     * <p>🐛 2026-12-02 운영(상품 200만 · 매일 시험 이름 검색 503 86%): 목록 질의는 {@code ORDER BY product_id DESC LIMIT} 이라 플래너가
+     * '최신 상품부터 거꾸로 읽다가 맞는 21개에서 멈춘다' 를 고른다. 흔한 말은 몇 ms 지만 맞는 것이 드물거나 없는 말은 표를 끝까지 읽는다 —
+     * 별칭(V27 name_ko · name_ja)을 채운 뒤 줄마다 비교가 셋이 되어 20초를 넘었다({@code paper shredder}). 순서 없는 LIMIT 은 trigram
+     * 인덱스 셋(BitmapOr)으로 찾는다 — 200만 줄 비교(2026-12-03, 이 질의 · 흔함 · 드묾 · 없음 열넷): 모두 1초 안, 시간 초과 0
+     * (지금 질의는 없는 말에서 10초 넘음 셋). 맞는 것이 많으면(상한 초과) 거꾸로 읽기가 금방 21개를 찾는다 — 평소 질의 그대로.
+     * [JA] 名前検索の一致 id を順序なしで上限 + 1 件まで読む — 上限以下なら全件(アプリで最新順に切る)、超えたら null(通常の問い合わせ)。
+     *      ORDER BY product_id DESC LIMIT は「新しい順に逆読みして 21 件で止まる」計画になり、まれな語・無い語は表を最後まで読んだ(本番 20 秒超)。
+     */
+    private List<Long> probeNameMatches(BooleanBuilder builder, boolean joinDetails) {
+        QProduct product = QProduct.product;
+        com.querydsl.jpa.impl.JPAQuery<Long> probe = queryFactory.select(product.productId).from(product);
+        if (joinDetails) {
+            probe.distinct().leftJoin(product.details, QProductDetails.productDetails);
+        }
+        List<Long> ids = probe.where(builder).limit(NAME_PROBE_LIMIT + 1).fetch();
+        return ids.size() > NAME_PROBE_LIMIT ? null : ids;
+    }
+
+    /** 먼저 센 id(전부)를 최신순으로 정렬해 한 쪽 + 다음 쪽 확인 1 만 읽는다 — 평소 질의와 같은 순서 · 같은 '더 있는가'. */
+    private List<Product> pageOfProbed(List<Long> probed, Pageable pageRequest) {
+        List<Long> ordered = probed.stream().distinct().sorted(java.util.Comparator.reverseOrder()).collect(Collectors.toList());
+        int from = (int) Math.min(pageRequest.getOffset(), ordered.size());
+        int to = Math.min(ordered.size(), from + pageRequest.getPageSize() + 1);
+        List<Long> pageIds = ordered.subList(from, to);
+        if (pageIds.isEmpty()) {
+            return List.of();
+        }
+        QProduct product = QProduct.product;
+        return queryFactory.selectFrom(product).where(product.productId.in(pageIds)).orderBy(product.productId.desc()).fetch();
+    }
+
     private BooleanBuilder buildSearchPredicate(SearchParamsRequest params, Long categoryId, com.querydsl.core.types.Predicate skuFilter,
             List<Long> esIds) {
         QProduct product = QProduct.product;
@@ -924,6 +1010,11 @@ public class SearchService {
                 // 전각 · 반각으로 친 검색어가 원문 그대로 저장된 이름을 찾는다(검색어는 SearchParamsRequest 가 이미 NFKC).
                 // [JA] 両側を product.search_key(NFKC + 小文字)で比較 — 全角 · 半角の検索語が原文の名前を見つける。
                 builder.and(nameMatchesAnyLocale(product, params.getSearch()));
+                if (nameNgrams && hasBigram(params.getSearch())) {
+                    // 2글자 조각 배열(V29)로 먼저 거른다 — 한 GIN 으로 이름 · 별칭 셋, 2글자 말도. 위 LIKE 는 그대로 확인(조각이 다 있어도
+                    // 이어져 있지 않을 수 있다). [JA] 2 文字断片の配列で先に絞る — 上の LIKE はそのまま確認する。
+                    builder.and(nameNgramsMatch(product, params.getSearch()));
+                }
             } else if (esIds.isEmpty()) {
                 // ES 가 "매칭 없음"이라고 답함 → 빈 결과 (IN () 는 SQL 오류이므로 불가능 조건 사용)
                 // [JA] ES が「一致なし」と答えた → 空の結果(IN () は SQL エラーなので不可能な条件を使う)

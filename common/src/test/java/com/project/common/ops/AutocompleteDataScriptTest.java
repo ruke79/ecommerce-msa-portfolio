@@ -65,6 +65,7 @@ class AutocompleteDataScriptTest {
                 // catalog V27 열 점검 — COLS=0 이면 열이 없는 옛 DB
                 // [JA] catalog V27 の列点検 — COLS=0 なら列のない古い DB
                 "    *\"column_name = 'reading'\"*) echo ${COLS:-1} ;;",
+                "    *\"column_name = 'name_ngrams'\"*) echo ${COLS:-1} ;;",
                 "    *\"IN ('name_ko', 'name_ja')\"*) [ \"${COLS:-1}\" = 0 ] && echo 0 || echo 2 ;;",
                 // names — 내보내기 · 카테고리 · id 범위
                 // [JA] names — エクスポート · カテゴリ · id 範囲
@@ -184,6 +185,25 @@ class AutocompleteDataScriptTest {
         Run bad = run("names", Map.of("NODES", "node/server-node", "FORCE", "1", "NAMES_VACUUM_EVERY", "0"));
         assertThat(bad.code()).as(bad.out()).isNotZero();
         assertThat(bad.out()).contains("NAMES_VACUUM_EVERY 는 1 이상의 정수");
+    }
+
+    @Test
+    @DisplayName("🔴 ngrams — 빈 칸(name_ngrams IS NULL)만 묶음으로 채우고 VACUUM · 빈 칸 0 이면 검색 스위치 안내, V29 전이면 DB 에 아무것도 바꾸지 않는다")
+    void ngramsFillsOnlyEmptyRowsInBatches() throws Exception {
+        Run r = run("ngrams", Map.of("NODES", "node/server-node", "MAXID", "12", "NAMES_BATCH_IDS", "1"));
+        assertThat(r.code()).as(r.out()).isZero();
+        String log = Files.readString(calls);
+        assertThat(log).contains("SET name_ngrams = product.product_name_ngrams(name, name_ko, name_ja)")
+                .contains("AND name_ngrams IS NULL RETURNING 1");
+        assertThat(log).as("묶음 셋(10 · 11 · 12)").contains("BETWEEN 10 AND 10").contains("BETWEEN 12 AND 12").doesNotContain(":lo").doesNotContain(":hi");
+        assertThat(vacuums()).as("셋 < 5 — 끝에 한 번").isEqualTo(1);
+        assertThat(r.out()).contains("CATALOG_SEARCH_NAME_NGRAMS");
+
+        Files.writeString(calls, "");
+        Run before = run("ngrams", Map.of("NODES", "node/server-node", "COLS", "0"));
+        assertThat(before.code()).as(before.out()).isNotZero();
+        assertThat(before.out()).contains("V29");
+        assertThat(Files.readString(calls)).doesNotContain("UPDATE");
     }
 
     private long vacuums() throws Exception {

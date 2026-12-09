@@ -20,5 +20,10 @@ public class SearchKeyFunctionContributor implements FunctionContributor {
     public void contributeFunctions(FunctionContributions functions) {
         functions.getFunctionRegistry().registerPattern("search_key", "product.search_key(?1)",
                 functions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.STRING));
+        // name_ngrams_match(조각 칸, 검색어) → 조각 칸 @> 검색어의 2글자 조각(catalog V29) — 연산자 꼴이어야 GIN(idx_product_name_ngrams)을 쓴다.
+        // [JA] 断片列 @> 検索語の 2 文字断片 — 演算子の形でなければ GIN を使えない。
+        functions.getFunctionRegistry().registerPattern("name_ngrams_match",
+                "(?1 @> product.name_bigrams(product.search_key(?2)))",
+                functions.getTypeConfiguration().getBasicTypeRegistry().resolve(StandardBasicTypes.BOOLEAN));
     }
 }

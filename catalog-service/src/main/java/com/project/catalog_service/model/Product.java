@@ -77,6 +77,15 @@ public class Product extends BaseEntity {
     @Column(name = "name_ja")
     private String nameJa;
 
+    /**
+     * 이름 · 별칭의 2글자 조각(catalog V29) — DB 트리거가 채운다(읽기 전용). 이름 검색만 쓴다({@code catalog.search.name-ngrams}).
+     * [JA] 名前 · 別名の 2 文字断片 — DB トリガーが埋める(読み取り専用)。名前検索だけが使う。
+     */
+    @JsonIgnore
+    @Column(name = "name_ngrams", insertable = false, updatable = false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
+    private String[] nameNgrams;
+
     @Column(length = 1000)
     private String description;
 

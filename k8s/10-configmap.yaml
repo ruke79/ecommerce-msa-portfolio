@@ -43,6 +43,9 @@ data:
   # [JA] 検索エンジンの選択(catalog-service): postgres(デフォルト、LIKE) | es(関連度検索、docs/13 §3)
   #      切り替えは ops/03-enable-es-search.sh が再インデックス・検証の後にこの値をパッチする。
   SEARCH_ENGINE: "postgres"
+  # 이름 검색의 2글자 조각 배열(catalog V29 name_ngrams — 두 글자 말도 인덱스로, docs/105 §16-1). 있는 상품을
+  # ops/69 ngrams 로 다 채운 뒤(빈 칸 0)에만 "true" → ops/28 --config-only --restart catalog-service. 먼저 켜면 빈 칸 상품이 빠진다.
+  CATALOG_SEARCH_NAME_NGRAMS: "false"
 
   # ---- Eureka / Config Server ----
   # config-server 는 32-config-server.yaml 로 배포됩니다. 다만 그 매니페스트의

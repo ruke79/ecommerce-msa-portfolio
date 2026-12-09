@@ -16,6 +16,8 @@
 #   ./ops/69-autocomplete-data.sh describe      # 説明を作って(なければ)バッチで入れる → カタログキャッシュ削除(ops/44、メニューは残す)
 #   ./ops/69-autocomplete-data.sh names         # 商品名の韓国語 · 日本語の別名(name_ko · name_ja、catalog V27)を全商品に — 語の表
 #                                               #   ops/tools/catalog-i18n.tsv で「ブランド 形容詞 名詞 モデル」を訳す(ESCI 不要、docs/105 §16)
+#   ./ops/69-autocomplete-data.sh ngrams        # 既存商品の名前 2文字断片(name_ngrams, catalog V29)を埋める — 全部埋めた後に検索スイッチ
+#                                               #   CATALOG_SEARCH_NAME_NGRAMS=true(docs/105 §16-1)
 #   ./ops/69-autocomplete-data.sh redis-secret  # Trie 専用 Redis のパスワード(autocomplete · ecommerce の二つのネームスペースに同じ値) — 長さだけ出力
 #   ./ops/69-autocomplete-data.sh redis-apply   # k8s/90 の autocomplete-redis ブロックだけ apply(-l) → ロールアウト待ち
 #   ./ops/69-autocomplete-data.sh status        # 辞書の行数(由来別) · 説明が ESCI の商品数 · Redis · 世代
@@ -217,12 +219,39 @@ db_free_gb() {   # PGDATA があるファイルシステムの『空きGB 空き
 # 🐛 2026-12-02 実習 2 回目: GB（6G）だけを見ていた — 160G のノードで空き 12G（7%）のとき kubelet が先に PostgreSQL を退去させた（PITR アーカイブ 55G）。
 #    ノードの退去ラインは割合なので、ディスクが大きいほど GB の線は遅れる — 両方を見る。
 
-names() {
-    echo "════ 商品名の別名 → product.product.name_ko · name_ja ════"
-    lab_or_allowed
-    outside_backup_window
-    [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name IN ('name_ko', 'name_ja')")" = "2" ] \
-        || die "product.product.name_ko · name_ja がありません — catalog V27 を含むイメージを先にデプロイする(docs/105 §16)"
+# id 幅(NAMES_BATCH_IDS)ごとに一トランザクションで UPDATE(SQL の :lo · :hi を差し替える — 'SELECT count(*)' で変えた行数を返す必要がある) ·
+# 束ごとに DB ボリュームの空きを見て足りなければ止まる · 変わった束 NAMES_VACUUM_EVERY 個ごとに VACUUM, 余れば最後に一回. 変えた行数は BATCH_DONE.
+# 途切れたり止まった後に再実行すると既に変わった行は SQL の条件が飛ばす(names · ngrams が共用する).
+BATCH_DONE=0
+batch_update() {
+    local lo="$1" max="$2" sql="$3" hi r changed=0 t0 free pct stmt
+    while [ "$lo" -le "$max" ]; do
+        read -r free pct <<<"$(db_free_gb)" || die "DB ボリュームの空きを測れませんでした(df) — 再実行すれば続きから"
+        { [ "$free" -ge "$NAMES_STOP_FREE_GB" ] && [ "${pct:-0}" -ge "$NAMES_STOP_FREE_PCT" ]; } \
+            || die "DB ボリュームの空き ${free}G(${pct}%) < ${NAMES_STOP_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — 止まる(id $lo から残り)。ディスクを増やすか WAL アーカイブを整理した後に再実行すれば続きから"
+        hi=$(( lo + NAMES_BATCH_IDS - 1 ))
+        t0=$SECONDS
+        stmt="${sql//:lo/$lo}"
+        r="$(q "${stmt//:hi/$hi}")" \
+            || die "バッチ $lo ~ $hi 失敗 — 再実行すれば続きから(同じ値は飛ばす)"
+        BATCH_DONE=$(( BATCH_DONE + r ))
+        # PARALLEL 0 — 並列 VACUUM はインデックスごとにワーカーが /dev/shm を使うが postgres ポッドの /dev/shm は 64MB(マウントなし)なので
+        # 'could not resize shared memory segment … No space left on device' で失敗する(2026-12-02 本番 names — 実習は通った).
+        # VACUUM は変わった束 NAMES_VACUUM_EVERY 個ごと — その間の死んだ行は次の VACUUM まで残る(空きの点検は束ごとにそのまま)
+        [ "$r" -gt 0 ] && changed=$(( changed + 1 ))
+        if [ "$r" -gt 0 ] && [ $(( changed % NAMES_VACUUM_EVERY )) -eq 0 ]; then
+            q "VACUUM (PARALLEL 0) product.product" >/dev/null || die "VACUUM 失敗 — もう一度実行すれば続きから"
+        fi
+        printf '  … id %s ~ %s : %s 行 (累計 %s · 空き %sG %s%% · %ss)\n' "$lo" "$hi" "$r" "$BATCH_DONE" "$free" "$pct" "$(( SECONDS - t0 ))"
+        lo=$(( hi + 1 ))
+    done
+    if [ $(( changed % NAMES_VACUUM_EVERY )) -ne 0 ]; then   # 最後の VACUUM の後に変わった束が残っている
+        q "VACUUM (PARALLEL 0) product.product" >/dev/null || die "最後の VACUUM 失敗 — 変えた行は入った、手で VACUUM (PARALLEL 0) product.product"
+    fi
+}
+
+# 束 UPDATE を始めてよいか — DB ボリュームの空き(GB · %) · PITR 案内 · NAMES_VACUUM_EVERY の値(names · ngrams が共用する).
+start_guard() {
     local free pct; read -r free pct <<<"$(db_free_gb)" || die "DB ボリュームの空きを測れませんでした(df)"
     [ -n "$pct" ] || die "DB ボリュームの空きを測れませんでした(df)"
     { [ "$free" -ge "$NAMES_MIN_FREE_GB" ] && [ "$pct" -ge "$NAMES_STOP_FREE_PCT" ]; } || [ "$FORCE" = "1" ] \
@@ -230,6 +259,39 @@ names() {
     [ "$(q "SHOW archive_mode")" = "on" ] && info "WAL アーカイブ(PITR)が有効 — 変えた行の分だけアーカイブも増える(整理 CronJob · ボリュームの空きを見る)"
     [[ "$NAMES_VACUUM_EVERY" =~ ^[1-9][0-9]*$ ]] || die "NAMES_VACUUM_EVERY は 1 以上の整数 — 受け取った値: $NAMES_VACUUM_EVERY"
     info "DB ボリュームの空き ${free}G(${pct}%) — 束 ${NAMES_BATCH_IDS} · 変わった束 ${NAMES_VACUUM_EVERY}個ごとに VACUUM · ${NAMES_STOP_FREE_GB}G か ${NAMES_STOP_FREE_PCT}% 未満なら止まる"
+}
+
+# 既存商品の 2文字片配列(catalog V29 name_ngrams)を埋める — 新商品 · 名前 · 別名が変わった商品はトリガーが埋める. 空欄(NULL)だけ変える
+# (再実行すると続きから). 埋め終えてから検索スイッチを入れる — 先に入れると空欄の商品が名前検索から漏れる(docs/105 §16-1).
+ngrams() {
+    echo "════ 商品名 2文字片 → product.product.name_ngrams ════"
+    lab_or_allowed
+    outside_backup_window
+    [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name = 'name_ngrams'")" = "1" ] \
+        || die "product.product.name_ngrams がない — catalog V29 を含むイメージを先にデプロイする(docs/105 §16-1)"
+    start_guard
+    local lo max left
+    lo="$(q "SELECT coalesce(min(product_id), 0) FROM product.product WHERE name_ngrams IS NULL")"
+    max="$(q "SELECT coalesce(max(product_id), -1) FROM product.product WHERE name_ngrams IS NULL")"
+    batch_update "$lo" "$max" "WITH u AS (UPDATE product.product SET name_ngrams = product.product_name_ngrams(name, name_ko, name_ja)
+                 WHERE product_id BETWEEN :lo AND :hi AND name_ngrams IS NULL RETURNING 1) SELECT count(*) FROM u"
+    q "ANALYZE product.product" >/dev/null && info "ANALYZE product.product"
+    left="$(q "SELECT count(*) FROM product.product WHERE status <> 'DELETED' AND name_ngrams IS NULL")"
+    if [ "$left" = "0" ]; then
+        ok "片 $BATCH_DONE 行埋めた — 空欄 0. 検索スイッチ: ConfigMap CATALOG_SEARCH_NAME_NGRAMS=\"true\" → ops/28 --config-only --restart catalog-service"
+    else
+        bad "片 $BATCH_DONE 行埋めた — まだ空欄 $left (スイッチを入れない — 再実行すると続きから)"
+        exit 1
+    fi
+}
+
+names() {
+    echo "════ 商品名の別名 → product.product.name_ko · name_ja ════"
+    lab_or_allowed
+    outside_backup_window
+    [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name IN ('name_ko', 'name_ja')")" = "2" ] \
+        || die "product.product.name_ko · name_ja がありません — catalog V27 を含むイメージを先にデプロイする(docs/105 §16)"
+    start_guard
     mkdir -p "$WORK"
     q "\copy (SELECT product_id, category_id, name, coalesce(brand, '') FROM product.product WHERE status <> 'DELETED' ORDER BY product_id) TO STDOUT" \
         > "$WORK/products-all.tsv" || die "商品を書き出せませんでした"
@@ -243,37 +305,15 @@ names() {
        CREATE UNLOGGED TABLE product.name_i18n_stage (product_id bigint PRIMARY KEY, name_ko varchar(255) NOT NULL, name_ja varchar(255) NOT NULL)" >/dev/null
     { echo "COPY product.name_i18n_stage FROM STDIN;"; cat "$WORK/names.tsv"; echo '\.'; } | psql_in >/dev/null \
         || die "待機テーブルに載せられませんでした"
-    local lo max hi done_rows=0 r changed=0 t0
+    local lo max
     lo="$(q "SELECT min(product_id) FROM product.name_i18n_stage")"
     max="$(q "SELECT max(product_id) FROM product.name_i18n_stage")"
-    # id 幅ごとに一トランザクション · 変わった行があれば VACUUM — 途切れたり止まった後に再実行すると最初からエクスポートするが、既に変わった行は飛ばす
-    while [ "$lo" -le "$max" ]; do
-        read -r free pct <<<"$(db_free_gb)" || die "DB ボリュームの空きを測れませんでした(df) — 再実行すれば続きから"
-        { [ "$free" -ge "$NAMES_STOP_FREE_GB" ] && [ "${pct:-0}" -ge "$NAMES_STOP_FREE_PCT" ]; } \
-            || die "DB ボリュームの空き ${free}G(${pct}%) < ${NAMES_STOP_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — 止まる(id $lo から残り)。ディスクを増やすか WAL アーカイブを整理した後に再実行すれば続きから"
-        hi=$(( lo + NAMES_BATCH_IDS - 1 ))
-        t0=$SECONDS
-        r="$(q "WITH u AS (UPDATE product.product p SET name_ko = s.name_ko, name_ja = s.name_ja FROM product.name_i18n_stage s
-                 WHERE s.product_id = p.product_id AND s.product_id BETWEEN $lo AND $hi
-                   AND (p.name_ko IS DISTINCT FROM s.name_ko OR p.name_ja IS DISTINCT FROM s.name_ja) RETURNING 1) SELECT count(*) FROM u")" \
-            || die "バッチ $lo ~ $hi 失敗 — 再実行すれば続きから(同じ値は飛ばす)"
-        done_rows=$(( done_rows + r ))
-        # PARALLEL 0 — 並列 VACUUM はインデックスごとにワーカーが /dev/shm を使うが postgres ポッドの /dev/shm は 64MB(マウントなし)なので
-        # 'could not resize shared memory segment … No space left on device' で失敗する(2026-12-02 本番 names — 実習は通った).
-        # VACUUM は変わった束 NAMES_VACUUM_EVERY 個ごと — その間の死んだ行は次の VACUUM まで残る(空きの点検は束ごとにそのまま)
-        [ "$r" -gt 0 ] && changed=$(( changed + 1 ))
-        if [ "$r" -gt 0 ] && [ $(( changed % NAMES_VACUUM_EVERY )) -eq 0 ]; then
-            q "VACUUM (PARALLEL 0) product.product" >/dev/null || die "VACUUM 失敗 — もう一度実行すれば続きから"
-        fi
-        printf '  … id %s ~ %s : %s 行 (累計 %s · 空き %sG %s%% · %ss)\n' "$lo" "$hi" "$r" "$done_rows" "$free" "$pct" "$(( SECONDS - t0 ))"
-        lo=$(( hi + 1 ))
-    done
-    if [ $(( changed % NAMES_VACUUM_EVERY )) -ne 0 ]; then   # 最後の VACUUM の後に変わった束が残っている
-        q "VACUUM (PARALLEL 0) product.product" >/dev/null || die "最後の VACUUM 失敗 — 別名は入った、手で VACUUM (PARALLEL 0) product.product"
-    fi
+    batch_update "$lo" "$max" "WITH u AS (UPDATE product.product p SET name_ko = s.name_ko, name_ja = s.name_ja FROM product.name_i18n_stage s
+                 WHERE s.product_id = p.product_id AND s.product_id BETWEEN :lo AND :hi
+                   AND (p.name_ko IS DISTINCT FROM s.name_ko OR p.name_ja IS DISTINCT FROM s.name_ja) RETURNING 1) SELECT count(*) FROM u"
     q "DROP TABLE product.name_i18n_stage" >/dev/null
     rm -f "$WORK/names.tsv"
-    ok "別名 $done_rows 行を変更(同じ値は飛ばした) — 生きている商品 $(q "SELECT count(*) FROM product.product WHERE status <> 'DELETED'") 中 name_ko $(q "SELECT count(name_ko) FROM product.product WHERE status <> 'DELETED'")"
+    ok "別名 $BATCH_DONE 行変更(同じ値は飛ばす) — 生きている商品 $(q "SELECT count(*) FROM product.product WHERE status <> 'DELETED'") 中 name_ko $(q "SELECT count(name_ko) FROM product.product WHERE status <> 'DELETED'")"
     q "ANALYZE product.product" >/dev/null && info "ANALYZE product.product"
     # 以前 0 件でキャッシュされた韓国語 · 日本語の検索結果を消す(フィルターメニューは残す)
     if KEEP_FACETS=1 "$ROOT/ops/44-bulk-catalog.sh" flush-cache >/dev/null 2>&1; then
@@ -339,6 +379,9 @@ status() {
     info "説明: ESCI 形(ブランドの後に箇条書き •)の商品 $(q "SELECT count(*) FROM product.product WHERE description LIKE '%•%'") 個"
     if [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name = 'name_ko'" 2>/dev/null)" = "1" ]; then
         info "名前の別名: $(q "SELECT 'name_ko ' || count(name_ko) || ' · name_ja ' || count(name_ja) || ' / 生きている商品 ' || count(*) FROM product.product WHERE status <> 'DELETED'")"
+        if [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name = 'name_ngrams'" 2>/dev/null)" = "1" ]; then
+            info "名前 2文字片: 空欄 $(q "SELECT count(*) FROM product.product WHERE status <> 'DELETED' AND name_ngrams IS NULL") (0 でないと検索スイッチを入れない)"
+        fi
     else
         info "名前の別名の列なし(catalog V27 以前)"
     fi
@@ -354,10 +397,11 @@ case "$ACTION" in
     seed)         seed ;;
     describe)     describe ;;
     names)        names ;;
+    ngrams)       ngrams ;;
     redis-secret) redis_secret ;;
     redis-apply)  redis_apply ;;
     status)       status ;;
-    *)            die "ACTION は prepare · seed · describe · names · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
+    *)            die "ACTION は prepare · seed · describe · names · ngrams · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
 esac
 echo
 echo "  合格 $pass · 失敗 $fail"

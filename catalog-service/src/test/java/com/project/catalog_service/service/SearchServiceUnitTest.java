@@ -160,6 +160,8 @@ class SearchServiceUnitTest {
     void shortNameTermTimeoutIsNotA503() {
         serviceWithTwoBudgets();
         when(listQuery.fetch()).thenThrow(new org.springframework.dao.QueryTimeoutException("57014"));
+        // 이름 검색은 먼저 순서 없이 읽는다(probeNameMatches) — 그 질의가 시간 상한에 걸린다
+        when(countQuery.fetch()).thenThrow(new org.springframework.dao.QueryTimeoutException("57014"));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.searchProducts(nameSearch("財布"), SearchEngine.POSTGRES))
                 .isInstanceOf(SearchService.ShortTermTimeout.class);
@@ -345,7 +347,8 @@ class SearchServiceUnitTest {
         org.mockito.Mockito.verifyNoInteractions(es);
         org.mockito.ArgumentCaptor<com.querydsl.core.types.Predicate> captor =
                 org.mockito.ArgumentCaptor.forClass(com.querydsl.core.types.Predicate.class);
-        verify(listQuery).where(captor.capture());
+        // 이름 검색은 먼저 순서 없이 읽는다(probeNameMatches — select(id) 질의) — 그 조건이 LIKE
+        verify(countQuery).where(captor.capture());
         org.assertj.core.api.Assertions.assertThat(captor.getValue().toString()).containsIgnoringCase("like");
     }
 
