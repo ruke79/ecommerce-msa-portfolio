@@ -118,6 +118,17 @@ sudo grep -n "<アプリノードのプライベート IP>" /etc/iptables/rules.
 - sed は合う行がなければ**何も入れずに黙って終わる** — 入れた後 grep で行数を見る(`rules.v4` は root しか読めない — `sudo grep`)。データノードの行がファイルになければ(別の方法で保たれているなら)、先にその方法を探す。
 - sed のアドレス内の `/` は `\/` と書く。
 
+**(ウ-2) 新しいノードの FORWARD — Pod 帯域の二行(2026-12-07 DB ノード)**
+
+OCI のイメージは FORWARD にも `-A FORWARD -j REJECT --reject-with icmp-host-prohibited` を入れている — k3s が参加した後もその REJECT が `FLANNEL-FWD` より**上**に残り、トンネルで入ってきた他ノードの Pod のパケットが捨てられる(ハンドシェイク · `kubectl top` は通り、`ops/45 check` のノード間 Pod 通信だけ失敗 — 2026-12-07 db-node)。Ampere は最初に `ops/23` が同じことをした(ルールは消さず Pod 帯域だけ許可):
+
+```bash
+sudo iptables -I FORWARD <REJECT の位置> -s 10.42.0.0/16 -j ACCEPT
+sudo iptables -I FORWARD <REJECT の位置 + 1> -d 10.42.0.0/16 -j ACCEPT
+sudo sed -i '/^-A FORWARD -j REJECT --reject-with icmp-host-prohibited/i -A FORWARD -s 10.42.0.0/16 -j ACCEPT\n-A FORWARD -d 10.42.0.0/16 -j ACCEPT' /etc/iptables/rules.v4
+sudo sh -c 'iptables-restore --test < /etc/iptables/rules.v4'
+```
+
 **(エ) セキュリティリスト — 送信元ポートは All**
 
 Ampere → アプリノード 10250 の受信規則は**送信元ポート All · 宛先ポート 10250**。送信元ポートに 10250 を書くと kubelet への接続(送信元ポートは任意)と合わず、`kubectl top` · `ops/68 check` で止まる(2026-11-30 その場で直した)。

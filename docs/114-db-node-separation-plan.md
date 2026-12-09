@@ -1,6 +1,6 @@
 # 114. PostgreSQL のプライマリをアプリのノードから切り離す — 計画
 
-> 🗓️ 2026-12-06 作成 — **計画のみ**(コード · 本番の変更なし)。やるかどうかは HPA 3 回目([docs/107 §7](107-hpa-trial-app-node.md))の数字で決め、やるなら **PG ベースライン v2 の前**に行う(PostgreSQL · ES の比較を同じインフラで — [docs/111](111-search-measurement-queries.md) · 112)。
+> 🗓️ 2026-12-06 作成 — 計画。2026-12-07 B に決定 · DB ノード(A1 2 OCPU / 16GB)作成 · `ops/45 --role db` · `db-disk`(§4-0)。やるかどうかは HPA 3 回目([docs/107 §7](107-hpa-trial-app-node.md))の数字で決め、やるなら **PG ベースライン v2 の前**に行う(PostgreSQL · ES の比較を同じインフラで — [docs/111](111-search-measurement-queries.md) · 112)。
 > 関連: [22 バックアップ](22-alerting-and-backup-automation.md) · [13 §2 レプリケーション · 昇格](13-secrets-dbha-es-search.md) · [15 バックアップ · DR](15-backup-and-dr.md) · [89 規模拡張](89-scale-out-migration-plan.md) · [86 自前データセンター](86-self-hosted-datacenter.md) · 97 CDC 障害試験(同じ再起動に `wal_level` を入れるか)。
 
 ## 0. 要約
@@ -8,7 +8,7 @@
 | | 決めたこと(案) |
 |---|---|
 | なぜ | プライマリがアプリ 13 個 · Kafka · Redis · 観測スタックと**一つのノード(Ampere)**で CPU · ディスク · メモリを分け合う — CPU requests はほぼ満杯、同じディスクの書き込み停止、DB のメモリ上限 3Gi(§1) |
-| やるか | **やらない — 判定 C(2026-12-06 HPA 3 回目、§2)**: 段 100 · 60 分 SLO 内、DB · ディスクはボトルネックではなかった(ディスクの集中はフィルターメニューの再計算)。オープン前(docs/110) · ES 比較の後に見直す。下の B 計画はその時のために残す |
+| やるか | **やる — B(2026-12-07 利用者の決定)**: HPA 3 回目の判定は C(DB · ディスクはボトルネックではなかった、§2)だったが、本番と同じ構成で試験するには(PG ベースライン v2 · ES 比較 · オープン前 docs/110)プライマリがアプリから離れている必要がある — 運用経験の面でデータノードを大きくする代わりにノードを増やす。順序は配送 · 決済の実習 → 切り替えリハーサル → 本番切り替え(§8) |
 | どうやって | 推奨 **B — 新しい DB ノードにプライマリ**、スタンバイはデータノードのまま、ES の場所(データノード)もそのまま(§3) |
 | いつ | HPA 3 回目 → 決定 → 実習リハーサル → 本番切り替え(+ PITR の再起動を同じ窓に) → **PG ベースライン v2** → 配送 · 決済の実習 → 17TRACK → ES(§8) |
 | 停止 | 計画された切り替え一回 — 書き込み停止数分(§4)。客の少ない時間 · バックアップ窓(02:00 〜 06:00 UTC)の外 |
@@ -77,9 +77,23 @@ B の新しいノード(案):
 
 `ops/65 promote` は**障害用**(プライマリが Ready なら拒否する)。計画された切り替え(switchover)には新しいコマンドが要る(§5)。
 
+### 4-0. DB ノードの準備(2026-12-07 — ノード作成済み · 参加前)
+
+- **A1(arm64)のみ** — 物理レプリケーション(ストリーミング · `pg_basebackup`)は同じアーキテクチャ同士でしかできない(Ampere · データノードは arm64)。コンソールは A1 の空きがないと形を E5(x86)に変えてしまう — 上限(A1 残りコア 244 · メモリ 1,630GB)は問題ではなく、東京 A1 の**空き**不足だった。`ops/26-oci-launch-retry.sh`(`OCI_OCPUS=2 OCI_MEMORY_GB=16 OCI_DISPLAY_NAME=db-node`、データノードと同じサブネット · Ubuntu 24.04 Minimal aarch64)で確保できた。
+- データ用ブロックボリューム(100GB · VPU 10)を db-node に付ける(paravirtualized — iSCSI コマンド不要)。
+- ファイアウォール二重 — docs/107 §3-2 のとおり: db-node はサブネット · 自宅 51820/udp の二行、Ampere は db-node のプライベート IP の 10250 · 51820 · 6443 の三行(データノードの行の直後)、メモリと `/etc/iptables/rules.v4` の両方。保存ファイルを直したら `sudo sh -c 'iptables-restore --test < /etc/iptables/rules.v4'`(リダイレクトは sudo の外なので `sudo iptables-restore --test < …` は Permission denied)。⚠️ 変数が空のまま `sed` を回して `-A INPUT -s  -j ACCEPT` が保存ファイルに入った(2026-12-07) — そのまま再起動すると `iptables-restore` がファイル全体を拒否する。バックアップに戻し、値を `echo` で見てからやり直す。
+- db-node 内でボリュームを local-path の場所に(参加の**前** — k3s がその場所を使い始めると拒否される):
+  ```bash
+  ./ops/45-multinode.sh db-disk /dev/sdb          # 点検 · 計画のみ
+  ./ops/45-multinode.sh db-disk /dev/sdb --yes    # ext4 ラベル ecommerce-db → /var/lib/rancher/k3s/storage (fstab UUID · noatime · nofail)
+  ```
+  ディスク全体 · パーティションなし · ファイルシステム署名なし · マウントなし · 20GiB 以上 · 場所が空 — 一つでも外れれば消さない(同じ日にデータノードへ別ノードのブートボリュームを一時的に付けた — ラベルが同じ `cloudimg-rootfs` でデバイス名を取り違えやすい)。
+- Ampere で `join-file --role db`(参加と同時に `ecommerce.io/db=true:NoSchedule` テイント · ラベル — データノードの `ecommerce.io/data` と別キーなので、データノード向けインフラ(スタンバイ · 流入制限 Redis · 自動補完 Redis · ES)も来ない) → db-node で実行 · 削除 → `prepare db-node --role db` → `check`。
+- SSH: 他のノードと同じ鍵にそろえる(作成時に別の公開鍵を入れたら、停止したノードからブートボリュームを外して別ノードに付け `authorized_keys` に一行 — 2026-12-07; ⚠️ `volume-attachment detach` の `--wait-for-state` は作業状態 `SUCCEEDED` で、`DETACHED` ではない)。
+
 ### 4-1. 事前(停止なし)
 
-1. 新しいノードを作って join(docs/107 §3 の方法、役割 `db`)。
+1. 新しいノードを作って join(§4-0、役割 `db`)。
 2. 新しいノードに**二つ目のスタンバイ**(ストリーミング · 自分のスロット) — プライマリに追いつかせておく。データノードのスタンバイはそのまま。
 3. デプロイ前のバックアップ · ノード外のコピーを確認(docs/72 §3)。
 4. 実習で同じ順序を一度(§6)。
@@ -109,7 +123,25 @@ B の新しいノード(案):
 - **⑥(書き込み再開)の前**: Service を旧プライマリ(Ampere)に戻して書き込みを開く — 旧プライマリは ① から書き込みがないので失うものはない。だから旧プライマリは確認が終わるまで**消しも起動もしない**(プライマリ二つ — スプリットブレイン)。
 - **⑥ の後**: 戻すとその後の書き込みを失う — 前へ直す。本当に戻す必要があれば、新しいプライマリを元に Ampere にスタンバイを作り直し、計画された切り替えを逆に。
 
-## 5. 作るもの(決定の後)
+## 4-5. ツールでの手順(2026-12-07 — k8s/92 · ops/74)
+
+§4-2 の表は最初の計画。実際のツールは **Service を変えない** — 同じ名前の Deployment `postgres` を DB ノード · 新しい PVC へ移す。だから Service `postgres`(セレクター app=postgres) · アプリ設定 · `deploy/postgres` を呼ぶ運用スクリプト(ops/29 · 32 · 34 · 48 · 53 · 57 · 69 · 72 · limit-set · name-search-explain)はそのまま。
+
+| 順序 | コマンド | 停止 |
+|---|---|---|
+| 事前 | `TARGET=db ./ops/65-pg-standby.sh prepare` → `apply` → `check` — DB ノードに二つ目のスタンバイ(`postgres-db` · スロット `standby_db` · PVC `pg-db-data` · 上限 12Gi · `shared_buffers` 4GB)。初回の受け取り約 9GB | なし |
+| 事前 | `./ops/74-pg-switchover.sh check` — 複製 streaming · 遅延 · DB ノード Ready | なし |
+| 切り替え | `./ops/74-pg-switchover.sh run`: ① 元のテンプレートを保存(`~/.ecommerce-msa/pg-switchover/`) ② 書き込み停止(`default_transaction_read_only` · 60 秒で終わらない書き込みトランザクションは切る) ③ CHECKPOINT 後の LSN まで新スタンバイが再生(追いつかなければ書き込みを再開して止まる) ④ データノードのスタンバイのスロット `standby_oci2` を新側に先に ⑤ 旧主 DB を 0(fast shutdown — 最後の WAL まで送る) · 新側の受信 = 再生を確認 ⑥ 新スタンバイを 0 ⑦ Deployment `postgres` のテンプレート → DB ノード · `pg-db-data` · `pg-db-wal-archive` · 12Gi · `/dev/shm` 1Gi(まだ復旧中) ⑧ 昇格 = 書き込み再開 | 書き込みだけ ②〜⑧(数分)、読み取りは ⑤〜⑦ の間止まる |
+| 確認 | スモーク(サイト · 注文一件 · health · 指標 11) → `./ops/74-pg-switchover.sh finish`(データノードのスタンバイのスロット active · `postgres-db` の Deployment だけ削除 — PVC は主 DB のデータ) | なし |
+| 同じ窓 | `ACTION=setup ./ops/29-enable-pitr-in-cluster.sh`(PITR — 再起動一回) | 数十秒 |
+| 後 | k8s/90 の postgres ブロックを新しい形でコミット(それまではそのブロックを apply しない — 旧ノード · 旧 PVC = 旧データ) · 一日後に旧 PVC(`pg-data` · `pg-wal-archive`)を整理 | なし |
+
+- **戻しの境界は ⑧(昇格)**: その前なら `./ops/74-pg-switchover.sh rollback` — 保存したテンプレートで旧主 DB を再起動し書き込みを開く(新スタンバイは 1 に戻す)。昇格後は拒否(FORCE=1 のみ) — 前へ直す。
+- 段階はファイルではなくクラスターから読む(テンプレートが DB ノードか · 復旧中か) — 途中で切れても `run` をもう一度回せば続きから、済んだ段階は二度としない。
+- ノード間の Pod 通信が先 — 2026-12-07 参加直後の `ops/45 check` で db-node だけ行き来できなかった: WireGuard のハンドシェイクは成功、OCI イメージの FORWARD REJECT が `FLANNEL-FWD` の上にあった → Pod 帯域の二行(docs/107 §3-2 (ウ-2))。これが解けるまでは `apply` の初回受け取りからできない。
+- 試験: `PgSwitchoverScriptTest`(8 — 順序 · 遅延失敗 · 受信 ≠ 再生 · 開始条件 · 戻し三つ · finish) · `PostgresDbNodeManifestTest`(5 — PVC · ノード · メモリ · スロットが ops/74 · ops/65 と同じ) · `PgStandbyScriptTest` +2(TARGET=db)。
+
+## 5. 作るもの(決定の後) — 2026-12-07 §4-5 として作った(書き込み停止は (イ) DB の `default_transaction_read_only` だけ、ゲートウェイの 503 は入れていない)
 
 | 何 | 内容 |
 |---|---|
@@ -123,6 +155,20 @@ B の新しいノード(案):
 
 - 実習の `data-node` を新しい DB ノードの役、`server-node` が今の Ampere の役。同じ順序(§4)を書き込み負荷(`ops/53 order` · `ops/48 load`)の間に一度、書き込み停止の時間 · 失った書き込み 0(注文数 · アウトボックス) · 戻し(⑥ の前)を測る。
 - 実習も同じホストに本番のリモートノードがあるので、負荷の間は docs/97 §1-1 のようにそのノードを空ける · 同じホストのほかの負荷を止める。
+
+### 6-1. 実習リハーサルの結果(2026-12-07 01:09 〜 01:18 UTC、実習)
+
+準備: agent3 を空けてディスク 24 → 100GB · `ops/45 prepare agent3 --role db` · 実習レジストリ VM 起動(空けた Pod がイメージを取れなかった)。実習の主 DB は data-node · 35GB · `max_connections=300`。スタンバイは k8s/92 を実習の大きさに(上限 6Gi · 実習主 DB と同じ引数) — `TARGET=db ops/65 prepare → apply` **35GB の受け取り 7 分**。書き込みプローブ: クラスター内の Pod が 0.2 秒ごとに番号付きで INSERT し、コミット確認を受けた番号を新しい主 DB と突き合わせる。前後に `ops/53 smoke`(注文一周)。
+
+| 回 | 内容 | 書き込み停止 | 確認済みの書き込みのうち消えたもの |
+|---|---|---|---|
+| 1 | ⑤(旧主 DB 停止)で止まる → rollback | 189 秒 — 🐛 下の ① | 0 / 423 |
+| 1b | ⑦(テンプレート変更 · 復旧中)まで → 昇格を拒否 → rollback(元のテンプレート · 新スタンバイを 1 に — 再受け取りなしで同じタイムラインを継続) | 21 秒 | 0 / 268 |
+| 2 | 最後まで — `run` **11 秒**(書き込み停止 → 昇格)、新しい主 DB は agent3 · タイムライン 2 · `max_connections` 300 のまま → `finish` | **11 秒**(read-only 2 · 接続失敗 7) | 0(三回の合計 541) |
+
+- 前後のスモーク 34/34 · 失敗 0。アプリ Pod の再起動 0(リハーサル中)。アプリの DB エラーは切り替えの瞬間(01:17:05 〜 13)だけ、その後は Hikari が古い接続を捨てる WARN のみ。
+- リハーサルが見つけた欠陥 — 四つとも本番にも当てはまり、直して試験(`PgSwitchoverScriptTest` 10): ① Pod の停止を数えるとき以前に死んだ `Error` Pod まで数え、書き込みを止めたまま 180 秒待って切れた → 終わった Pod は数えない ② テンプレート変更が引数を丸ごと替え `max_connections=300` などを失うところだった → 二つの値だけ替える ③ 旧 nodeSelector(`ecommerce.io/data`)が残り置き場がなくなるところだった → 丸ごと置き換え ④ データノードのスタンバイがないのにスロットを作るところだった(WAL を際限なく抱える) → あるときだけ。おまけ: 戻した後は元のテンプレートのファイルを片付ける(次の run が古い版を再利用した)。
+- ⚠️ 実習は今 **主 DB が agent3(pg-db-data)**。旧 `pg-data`(data-node)は古いデータ — 実習で `90-dev-infra` の postgres を再 apply するとそちらに戻る(本番 §4-5 の k8s/90 コミットと同じ罠)。戻すなら同じツールで逆向きに(data-node にスタンバイ → `ops/74`)。
 
 ## 7. 決めること
 

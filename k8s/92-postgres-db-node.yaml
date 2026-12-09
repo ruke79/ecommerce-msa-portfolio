@@ -1,0 +1,159 @@
+# 주 DB 노드의 스탠바이 — 계획된 주 DB 바꾸기(switchover)의 받침 (docs/114 B · 2026-12-07)
+# [JA] 主 DB ノードのスタンバイ — 計画された主 DB の交代(switchover)の土台(docs/114 B)
+#
+# 왜: 주 DB 가 앱 13개 · Kafka · Redis · 관측 스택과 한 노드(Ampere)를 나눠 쓴다(docs/114 §1). 같은 VCN 의 DB 전용 노드
+#     (A1 arm64 2 OCPU / 16GB · 라벨 · 테인트 ecommerce.io/db — ops/45 --role db · 블록 볼륨 100GB 가 local-path 자리 — ops/45 db-disk)
+#     에 먼저 **스트리밍 스탠바이**로 따라오게 두고, 전환 때 ops/74 가 Deployment `postgres` 를 이 노드 · 이 PVC 로 옮겨 승격한다.
+#     Service `postgres`(셀렉터 app=postgres) · 앱 설정 · 운영 스크립트의 `deploy/postgres` 는 그대로다 — 이름이 바뀌지 않는다.
+# [JA] まずストリーミングのスタンバイとして追従させ、切り替えで ops/74 が Deployment `postgres` をこのノード · この PVC へ移して昇格する。
+#      Service · アプリ設定 · 運用スクリプトの `deploy/postgres` はそのまま。
+#
+# 손으로 하지 않는다:
+#   TARGET=db ./ops/65-pg-standby.sh prepare     # primary 에 슬롯 standby_db(계정 · Secret 은 k8s/91 때 것 그대로)
+#   TARGET=db ./ops/65-pg-standby.sh apply       # 이 파일 적용 · 첫 받기 · 복제 확인
+#   ./ops/74-pg-switchover.sh check | run | rollback | finish
+#
+# 지켜야 할 것:
+#   · 라벨은 app=postgres-db — Service postgres(app=postgres)와 겹치면 앱의 쓰기가 읽기 전용 스탠바이로 간다.
+#   · 이 파일을 `kubectl delete -f` 하지 않는다 — 전환 뒤 두 PVC 는 주 DB 의 데이터다(ops/65 remove 가 그때 거절한다).
+#   · 이미지 · 메이저 · 아키텍처는 primary 와 같다(16-alpine · arm64 — 물리 복제의 조건).
+#   · 메모리는 전환 뒤의 주 DB 와 같게(ops/74 의 템플릿 바꾸기와 같은 값) — 스탠바이 때 이미 그 크기로 뜨는지 본다.
+#   · kustomization 밖(k8s/91 과 같다). 시험: PostgresDbNodeManifestTest
+---
+# PGDATA — local-path 는 WaitForFirstConsumer: 파드가 뜬 DB 노드의 /var/lib/rancher/k3s/storage(= 블록 볼륨, ops/45 db-disk)에 만든다.
+# 운영 데이터 약 9GB(2026-12-06). 전환 뒤에는 이것이 주 DB 의 PGDATA 다.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pg-db-data
+  namespace: postgres
+  labels: { ecommerce.io/infra: postgres-db }
+spec:
+  accessModes: [ ReadWriteOnce ]
+  resources:
+    requests:
+      storage: 60Gi
+---
+# WAL 아카이브(PITR — ops/29) 자리. 스탠바이 때는 쓰지 않는다(archive_mode 는 주 DB 에서만 돈다). 전환 뒤 ops/74 가 Deployment
+# postgres 의 wal-archive 볼륨을 이것으로 바꾼다 — 옛 pg-wal-archive 는 Ampere 디스크에 남는다(확인 뒤 지움).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pg-db-wal-archive
+  namespace: postgres
+  labels: { ecommerce.io/infra: postgres-db }
+spec:
+  accessModes: [ ReadWriteOnce ]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-db
+  namespace: postgres
+  labels: { ecommerce.io/infra: postgres-db }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: postgres-db } }
+  template:
+    metadata:
+      labels: { app: postgres-db }
+    spec:
+      # DB 노드에만 — 그 노드의 테인트는 이것(과 전환 뒤의 postgres)만 허용한다
+      nodeSelector: { ecommerce.io/db: "true" }
+      tolerations:
+        - { key: ecommerce.io/db, operator: Equal, value: "true", effect: NoSchedule }
+      initContainers:
+        # k8s/91 과 같다 — 인증서 · passfile 을 파드마다 메모리 볼륨에(B-93), 비밀번호는 디스크에 쓰지 않는다
+        - name: copy-secrets
+          image: mirror.gcr.io/postgres:16-alpine
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              cp /pg-tls/tls.crt /pg-tls/tls.key /var/lib/postgresql/tls/
+              chown postgres:postgres /var/lib/postgresql/tls/tls.crt /var/lib/postgresql/tls/tls.key
+              chmod 600 /var/lib/postgresql/tls/tls.key
+              umask 077
+              printf '%s:5432:replication:replicator:%s\n' "postgres.postgres.svc.cluster.local" "$(cat /pg-replication/password)" \
+                > /var/lib/postgresql/run/pgpass
+              chown postgres:postgres /var/lib/postgresql/run/pgpass
+          volumeMounts:
+            - { name: pg-tls, mountPath: /pg-tls, readOnly: true }
+            - { name: pg-replication, mountPath: /pg-replication, readOnly: true }
+            - { name: pg-tls-run, mountPath: /var/lib/postgresql/tls }
+            - { name: pg-run, mountPath: /var/lib/postgresql/run }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+        # 처음 한 번 — PGDATA 가 비어 있을 때만 받는다(k8s/91 과 같은 가드: 받은 것이면 건너뛰고, 낯선 내용이면 멈춘다)
+        - name: basebackup
+          image: mirror.gcr.io/postgres:16-alpine
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              D=/var/lib/postgresql/data
+              if [ -s "$D/PG_VERSION" ]; then
+                echo "이미 받은 데이터(PG $(cat "$D/PG_VERSION")) — 건너뛴다"
+                exit 0
+              fi
+              if [ -n "$(ls -A "$D" 2>/dev/null)" ]; then
+                echo "PGDATA 가 비어 있지 않은데 PG_VERSION 이 없다 — 멈춘다(지우지 않는다): $(ls -A "$D" | head -5 | tr '\n' ' ')" >&2
+                exit 1
+              fi
+              chown postgres:postgres "$D"
+              chmod 700 "$D"
+              echo "primary 에서 받기 시작 — 슬롯 $SLOT"
+              su-exec postgres pg_basebackup -h postgres.postgres.svc.cluster.local -p 5432 -U replicator \
+                -D "$D" -X stream -S "$SLOT" --checkpoint=fast -v
+              su-exec postgres touch "$D/standby.signal"
+              echo "받기 끝 — standby.signal 을 놓았다"
+          env:
+            - { name: SLOT, value: standby_db }
+            - { name: PGPASSFILE, value: /var/lib/postgresql/run/pgpass }
+            - { name: PGSSLMODE, value: require }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: pg-run, mountPath: /var/lib/postgresql/run, readOnly: true }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      containers:
+        - name: postgres
+          image: mirror.gcr.io/postgres:16-alpine
+          # 메모리는 전환 뒤의 주 DB 값(ops/74 SB · ECS 와 같게): 상한 12Gi 의 1/3 = shared_buffers 4GB — 상품 표(979MB) ·
+          # 인덱스가 버퍼에 들어간다(docs/114 §3). 접속 설정은 명령줄로(파일에 남지 않는다).
+          args:
+            - postgres
+            - -c
+            - shared_buffers=4GB
+            - -c
+            - effective_cache_size=10GB
+            - -c
+            - "primary_conninfo=host=postgres.postgres.svc.cluster.local port=5432 user=replicator passfile=/var/lib/postgresql/run/pgpass sslmode=require application_name=standby-db"
+            - -c
+            - primary_slot_name=standby_db
+          ports: [ { containerPort: 5432 } ]
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: pg-tls-run, mountPath: /var/lib/postgresql/tls, readOnly: true }
+            - { name: pg-run, mountPath: /var/lib/postgresql/run, readOnly: true }
+            - { name: dshm, mountPath: /dev/shm }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres"] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 500m, memory: 6Gi }
+            limits: { memory: 12Gi }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: pg-db-data } }
+        - { name: pg-tls, secret: { secretName: pg-tls } }
+        - { name: pg-replication, secret: { secretName: pg-replication } }
+        - { name: pg-tls-run, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+        - { name: pg-run, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+        # 병렬 질의 · VACUUM 의 동적 공유 메모리 — 컨테이너 기본 /dev/shm 64MB 에서는 병렬 VACUUM 이 실패했다(2026-10-25)
+        - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 1Gi } }

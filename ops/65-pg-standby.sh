@@ -17,6 +17,10 @@
 #   ./ops/65-pg-standby.sh monitor-remove   # タイマー・コピー・指標ファイルを外す(スタンバイを完全に外すとき)
 #   問い合わせが失敗したら指標ファイルをそのままにする — 最後の成功時刻が古くなり PgStandbyMetricsStale が鳴る(黙って '正常' に見えないように)。
 #
+#   二つ目のスタンバイ — 主 DB ノード(docs/114 B · k8s/92): 同じコマンドに TARGET=db を付ける(名前 · スロット · ノードラベルだけが変わる)。
+#   TARGET=db ./ops/65-pg-standby.sh prepare|apply|check|remove   # postgres-db · スロット standby_db · ecommerce.io/db ノード · PVC pg-db-data
+#   切替(計画された主 DB の入れ替え)は ops/74-pg-switchover.sh — このスタンバイを受けて Deployment postgres をそのノードへ移す。
+#
 # ガード — 事前にやったことを再実行しない:
 #   · Secret があれば新しく作らない(パスワードを変えるとすでに作ったアカウントと食い違う)
 #   · アカウントがあれば作らない。アカウントはあるのに Secret がなければ止まる(パスワードがわからない — 手で合わせる)
@@ -36,11 +40,23 @@ set -euo pipefail
 
 ACTION="${1:-check}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# TARGET=db — 主 DB ノードのスタンバイ(k8s/92)。個別の変数があればそれが勝つ。
+case "${TARGET:-data}" in
+    data) ;;
+    db)
+        STANDBY="${STANDBY:-postgres-db}"; SLOT="${SLOT:-standby_db}"; APP_NAME="${APP_NAME:-standby-db}"
+        PVC="${PVC:-pg-db-data}"; NODE_LABEL="${NODE_LABEL:-ecommerce.io/db}"
+        MANIFEST="${MANIFEST:-$HERE/../k8s/92-postgres-db-node.yaml}"
+        LOCK_FILE="${LOCK_FILE:-/tmp/ecommerce-pg-switchover.lock}" ;;
+    *) printf 'ERROR: TARGET は data · db\n' >&2; exit 1 ;;
+esac
 NS="${NS:-postgres}"
 PRIMARY="${PRIMARY:-postgres}"
 STANDBY="${STANDBY:-postgres-standby}"
 ROLE="${ROLE:-replicator}"
 SLOT="${SLOT:-standby_oci2}"
+PVC="${PVC:-pg-standby-data}"
+NODE_LABEL="${NODE_LABEL:-ecommerce.io/data}"
 SECRET="${SECRET:-pg-replication}"
 WAL_KEEP="${WAL_KEEP:-10GB}"
 MANIFEST="${MANIFEST:-$HERE/../k8s/91-postgres-standby.yaml}"
@@ -64,7 +80,8 @@ die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 [[ "$SLOT" =~ ^[a-z_][a-z0-9_]*$ ]] || die "SLOT の形がおかしい: $SLOT"
 [[ "$WAL_KEEP" =~ ^[1-9][0-9]*(MB|GB)$ ]] || die "WAL_KEEP は <数>MB · <数>GB: $WAL_KEEP"
 [[ "$APP_NAME" =~ ^[a-z0-9-]+$ ]] || die "APP_NAME の形がおかしい: $APP_NAME"
-for v in NS PRIMARY STANDBY SECRET; do [[ "${!v}" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "$v の形がおかしい: ${!v}"; done
+[[ "$NODE_LABEL" =~ ^ecommerce\.io/[a-z]+$ ]] || die "NODE_LABEL の形がおかしい: $NODE_LABEL"
+for v in NS PRIMARY STANDBY SECRET PVC; do [[ "${!v}" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "$v の形がおかしい: ${!v}"; done
 
 kc() { kubectl -n "$NS" "$@"; }
 # primary・スタンバイに問い合わせ一つ — 値だけ(ヘッダなし)。標準入力はつながない(-i なし)
@@ -76,10 +93,10 @@ role_state()     { sql "select rolreplication::text || ',' || rolcanlogin::text 
 slot_state()     { sql "select slot_type || ',' || active::text from pg_replication_slots where slot_name = '$SLOT'"; }       # "" | "physical,false" …
 keep_setting()   { sql "select current_setting('max_slot_wal_keep_size')"; }
 standby_exists() { kc get deploy "$STANDBY" >/dev/null 2>&1; }
-pvc_exists()     { kc get pvc pg-standby-data >/dev/null 2>&1; }
+pvc_exists()     { kc get pvc "$PVC" >/dev/null 2>&1; }
 svc_target()     { kc get svc "$PRIMARY" -o jsonpath='{.spec.selector.app}' 2>/dev/null || true; }
 primary_ready()  { local r; r="$(kc get deploy "$PRIMARY" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true)"; echo "${r:-0}"; }
-data_node()      { kubectl get nodes -l ecommerce.io/data=true --no-headers 2>/dev/null | awk '$2 == "Ready" { print $1; exit }'; }
+data_node()      { kubectl get nodes -l "$NODE_LABEL=true" --no-headers 2>/dev/null | awk '$2 == "Ready" { print $1; exit }'; }
 # 応答しなければ空の値 — set -e・pipefail の下で黙って終わらないように(取得中・停止は呼ぶ側が判断する)
 in_recovery()    { { sql_standby "select pg_is_in_recovery()" 2>/dev/null || true; } | tr -d '[:space:]'; }   # t | f | ""
 
@@ -115,7 +132,7 @@ check() {
     ks="$(keep_setting)"
     if [ "$ks" = "$WAL_KEEP" ]; then ok "max_slot_wal_keep_size=$ks"; else echo "  · max_slot_wal_keep_size=$ks(目標 $WAL_KEEP)"; fi
     node="$(data_node)"
-    if [ -n "$node" ]; then ok "データノード $node Ready"; else warn "Ready のデータノード(ecommerce.io/data=true)がない"; fi
+    if [ -n "$node" ]; then ok "ノード $node Ready($NODE_LABEL)"; else warn "Ready のノード($NODE_LABEL=true)が無い"; fi
     if standby_exists; then
         rec="$(in_recovery)"
         case "$rec" in
@@ -227,8 +244,8 @@ apply() {
     [ "$(svc_target)" = "$STANDBY" ] && die "Service $PRIMARY がスタンバイを指している — 昇格後の状態だ、新しいスタンバイは手で判断"
     local node
     node="$(data_node)"
-    [ -n "$node" ] || die "Ready のデータノード(ecommerce.io/data=true)がない — スタンバイが立つ場所がない"
-    say "スタンバイ適用 — $MANIFEST → データノード $node、最初の一度だけ primary から丸ごと受け取る"
+    [ -n "$node" ] || die "Ready のノード($NODE_LABEL=true — データノード · DB ノード)が無い — スタンバイが起動する場所が無い"
+    say "スタンバイ適用 — $MANIFEST → ノード $node、最初の一回は primary から丸ごと受け取る"
     confirm "スタンバイを作る(アプリはそのまま primary だけを見る)"
     kubectl apply -f "$MANIFEST"
     say "受信を待つ(最大 $APPLY_TIMEOUT) — 進行: kubectl -n $NS logs -f deploy/$STANDBY -c basebackup"
@@ -288,6 +305,10 @@ promote() {
 remove() {
     lock
     local target rec ss todo=()
+    # 切替(ops/74) 後はこの PVC が主 DB のデータだ — マニフェストごと消すと(delete -f) 本番 DB が消える
+    if kc get deploy "$PRIMARY" -o jsonpath='{.spec.template.spec.volumes[*].persistentVolumeClaim.claimName}' 2>/dev/null | tr ' ' '\n' | grep -qx "$PVC"; then
+        die "PVC $PVC を主 DB($PRIMARY)が使っている — 切替(ops/74) 後の状態だ。消さない"
+    fi
     target="$(svc_target)"
     [ "$target" = "$STANDBY" ] && die "Service $PRIMARY がスタンバイを指している — 昇格したスタンバイが現在の本番 DB だ。消さない"
     if standby_exists; then
@@ -300,7 +321,7 @@ remove() {
     ss="$(slot_state)"
     [ -n "$ss" ] && todo+=(slot)
     say "スタンバイの取り外し"
-    if [[ " ${todo[*]:-} " == *" deploy "* ]]; then echo "  · Deployment $STANDBY · PVC pg-standby-data(データノードのコピー) — 消す"; else skip "Deployment · PVC — ない"; fi
+    if [[ " ${todo[*]:-} " == *" deploy "* ]]; then echo "  · Deployment $STANDBY · PVC $PVC(そのノードのコピー) — 消す"; else skip "Deployment · PVC — 無い"; fi
     if [ -n "$ss" ]; then echo "  · スロット $SLOT — 消す(残すと primary が WAL を $WAL_KEEP まで溜める)"; else skip "スロット $SLOT — ない"; fi
     if [ "${#todo[@]}" -eq 0 ]; then
         ok "すでに外れている — やることなし"

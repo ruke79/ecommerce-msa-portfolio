@@ -79,9 +79,13 @@ class PgStandbyScriptTest {
               *"get svc postgres -o jsonpath={.spec.selector.app}"*) if f svc; then cat "$FAKE/svc"; else echo postgres; fi ;;
               *"get deploy postgres -o jsonpath={.status.readyReplicas}"*) printf '%s' "${FAKE_PRIMARY_READY-1}" ;;
               *"get deploy postgres -o jsonpath={.spec.replicas}"*) if f primary_replicas; then cat "$FAKE/primary_replicas"; else echo 1; fi ;;
+              *"get deploy postgres -o jsonpath={.spec.template.spec.volumes"*) echo "${FAKE_PRIMARY_CLAIMS-pg-data pg-wal-archive}" ;;
+              *"get pvc pg-db-data"*) f pvc || exit 1 ;;
+              *"get deploy postgres-db"*) f standby || exit 1 ;;
+              *"get nodes -l ecommerce.io/db=true --no-headers"*) printf '%s\\n' "${FAKE_DB_NODE-db-node Ready <none> 1d v1.30}" ;;
               *"get nodes -l ecommerce.io/data=true --no-headers"*) printf '%s\\n' "${FAKE_DATA_NODE-oci2 Ready <none> 1d v1.30}" ;;
               *"apply -f "*) touch "$FAKE/standby" "$FAKE/pvc"; echo t > "$FAKE/recovery" ;;
-              *"rollout status deploy/postgres-standby"*) echo "successfully rolled out" ;;
+              *"rollout status deploy/postgres-"*) echo "successfully rolled out" ;;
               *"scale deploy/postgres --replicas=0"*) echo 0 > "$FAKE/primary_replicas" ;;
               *"patch svc postgres"*) echo postgres-standby > "$FAKE/svc" ;;
               *"delete -f "*) rm -f "$FAKE/standby" "$FAKE/pvc" "$FAKE/recovery" ;;
@@ -416,5 +420,33 @@ class PgStandbyScriptTest {
         Run again = run("monitor-remove");
         assertThat(again.code()).as(again.out()).isZero();
         assertThat(again.out()).contains("やることなし");
+    }
+
+    @Test
+    @DisplayName("🔴 TARGET=db remove — 전환(ops/74) 뒤 주 DB 가 그 PVC(pg-db-data)를 쓰면 매니페스트째 지우지 않는다")
+    void dbTargetRemoveRefusesTheLivePrimaryPvc() throws Exception {
+        state("pvc", "");
+        Run r = run("remove", Map.of("TARGET", "db", "MANIFEST", repoRoot().resolve("k8s/92-postgres-db-node.yaml").toString(),
+                "FAKE_PRIMARY_CLAIMS", "pg-db-data pg-db-wal-archive"));
+        assertThat(r.code()).isNotZero();
+        assertThat(r.out()).contains("주 DB(postgres)가 쓰고 있다");
+        assertThat(log()).doesNotContain("delete -f");
+
+        Run before = run("remove", Map.of("TARGET", "db", "MANIFEST", repoRoot().resolve("k8s/92-postgres-db-node.yaml").toString()));
+        assertThat(before.code()).as(before.out()).isZero();
+        assertThat(log()).contains("delete -f").contains("k8s/92-postgres-db-node.yaml");
+    }
+
+    @Test
+    @DisplayName("TARGET=db apply — DB 노드(ecommerce.io/db) 자리를 보고 k8s/92 를 적용한다")
+    void dbTargetAppliesTheDbNodeManifest() throws Exception {
+        state("secret", "pw");
+        state("role", "true,true");
+        state("slot", "physical,false");
+        Run r = run("apply", Map.of("TARGET", "db", "MANIFEST", repoRoot().resolve("k8s/92-postgres-db-node.yaml").toString()));
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(log()).contains("get nodes -l ecommerce.io/db=true").contains("apply -f").contains("92-postgres-db-node.yaml");
+        Run none = run("apply", Map.of("TARGET", "db", "FAKE_DB_NODE", ""));
+        assertThat(none.out()).contains("이미 있다");
     }
 }
