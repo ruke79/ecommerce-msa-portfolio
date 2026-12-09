@@ -39,6 +39,7 @@
 | 62 | [技術事例集](62-engineering-casebook.md) | 事例 23 個 — 問題 · 対処 · 限界 · 改善点、事例ごとに参考書 1 冊 | ✅ |
 | 00 | [Before/After 総合索引](00-before-after.md) | 見つけた欠陥（B-1〜29 · FE · CAT …）と解決を 1 つの表に | 🟡 |
 | 54 | [改善の総まとめ — 実務基準との比較](54-improvements-vs-practice.md) | 領域ごとに何が足りず今はどうか、まだ足りないもの、教訓 10 個 | 🟡 |
+| 110 | [商用前チェックリスト](110-pre-launch-checklist.md) | 正式オープンを止めるものだけを規模別に(クローズドベータ · 小規模オープン · イベントのピーク) — 7 項目(実決済 · SMS · 配送 · 実際の商品 · Ampere 一台 · Redis 上限 · 検索)、(A) 実際に売る / (B) 契約さえあれば点けられる状態、契約なしで減らせる作業(法定ページ · 日本の配送業者 · 管理者の配達完了 · 実商品で一周) | 🟡 |
 | 03 | [アーキテクチャと信頼性](03-architecture-and-reliability.md) | 構成図 · Saga フロー · 障害シナリオ F-1〜9 と対応 | 🟡 |
 | 38 | [全体コードレビュー](38-code-review.md) | バックエンド · フロント · CDC の全数レビュー。本番で壊れていた 10 件と直す順序 | 🕰️ |
 | 57 | [残りの優先事項を閉じた記録](57-remaining-priorities.md) | 例外メッセージの漏洩 · トークン寿命の単位の取り違え · 星評価の上書き · mTLS のサービス別アイデンティティ · ストアのパスワード交換(ops/59、§16 — 2026-10-25 本番適用)· セキュリティヘッダーと CSP の強制(§19)· JRE · nginx の脆弱性修正(§20 · §21)など | 🟡 |
@@ -137,8 +138,8 @@
 | 105 | [検索語のオートコンプリート — ecommerce-msa に載せる道筋](105-autocomplete.md) | AI 検索(103)より先に — 0 件率を構造的になくし検索ログを溜める; 新サービス一つ + 集計 CronJob、コールドスタート辞書 → `search-performed` ログ、⚠️ Redis の追い出し方針(セッションを押し出しうる) · 日本語の読み(IME) · 前段キャッシュが最大のレバー; **§13 ES ベース**(completion suggester · `kuromoji_readingform` · データノード 2 OCPU·12GB) — ES を基本エンジンにすれば Trie · Redis 世代は消える; **§14 二つのエンジンの比較**(同じ入力 · 同じ入口 · フラグ、Trie はデータノードの専用 Redis — 品質 · 障害 · 運用の手間で決め、負けた方を消す) | 🟡 |
 | 106 | [本番の毎日の自動トラフィック試験 — 計画](106-daily-prod-traffic-test.md) | 客が少なく指標が溜まらない — クラスタ内の k6 Job(`ops/53 PROD_READONLY` · `k6-job.sh`)で毎日 20:00 UTC に読み取りだけ毎秒 20 · 10 分(ホーム · 一覧 · フィルター · 検索 · 詳細 · 自動補完)、開始前の点検五つ(デプロイ · アラート · 客 · 連続停止 · バックアップの窓)· `abortOnFail` · 遅延アラートだけサイレンス、結果は textfile → `DailyLoadRegression` · `DailyLoadMissing`; Actions の予約 · クラスタの CronJob は使わない(本番の資格情報 · RBAC)。2026-11-29 段階 1 実装 — `ops/70-daily-load.sh` · `ops/53 daily` · アラートグループ `daily-load`(§8)、本番適用は段階 2 から | 🟡 |
 | 107 | [HPA 実験 — アプリノードを点けている間だけ全サービス HPA](107-hpa-trial-app-node.md) | Ampere は CPU requests がほぼ満杯 — 最小 2 は +約 2.5 CPU なので新しいアプリノード(A1 4 OCPU / 24GB、停止中は OCPU · メモリの請求なし)を実験の時だけ点ける; `ops/68 up`(点検 · 印 · k8s/70) · `down`(cordon → HPA 削除 → アプリノードの Pod から減らす → 再配置 → drain → PDB 削除)、実験中の `ops/28` は replicas を今の値に固定; k8s/70 に behavior · chat PDB の重複削除 | 🟡 |
-| 116 | [common の分割計画 — インフラ · EC 契約](116-common-split-plan.md) | EC の外で再利用するために最初に — パッケージ名はそのままファイルだけ新モジュール `ec-contracts` へ(import · シリアライズの形 · デプロイ順そのまま)、実際の結合は dto · message · 状態定数 · Avro マッピング · gRPC · 割引 · パーティショナーの接頭辞、ガード `CommonInfraPurityTest` | 📝 |
-| 117 | [この基盤を EC の外へ — SNS の構成案(+ ストリーミングのメモ)](117-platform-reuse-sns.md) | そのまま使うもの · パターンのみ · ないもの; SNS のサービス構成(graph · post · media · feed · interaction · moderation)、フィードは書き込み時の展開 + 有名人は読み出し時の合成、カウンター、規模の段階 · SLO、ストリーミング(トランスコード · HLS · ライブ · 転送コスト) | 📝 |
+| 108 | [配送トラフィック試験 — 計画](108-delivery-traffic-test.md) | 決済後の経路(決済完了 → 配送作成 → 送り状 · シミュレーション配送業者 → 状態イベント → 注文状態)は負荷を受けたことがない — 実習だけ、振込 + 管理者の入金確認で PAID · `SIM-` 送り状、段階 4 つ(煙 · 定常 · 集中 · 溜まったポーリング — ポーラーの束 20 · 60 秒が最初の限界と見る) · 停止 4 つ · 実装項目(`ops/53 delivery` · k6 `delivery.js` · 後片付け) | 🟡 |
+| 109 | [実決済トラフィック試験 — 計画](109-real-payment-traffic-test.md) | 決済の防御(冪等キー · `Payment-Attempt` · 照合 · アラート)を実際の決済会社と同時に回したことがない — 3 層: ① 実習でサーバーだけを攻める(Webhook 署名の模倣) ② sandbox で端から端まで(ブラウザ自動化、同時 1 〜 3 · 返金含む) ③ 本番 live 数件 + 即時返金(人)。live の負荷はかけない | 🟡 |
 | 16 | [Saga E2E · 可観測性の実地検証](16-saga-e2e-and-observability-verification.md) | 実際のインフラで検証 — チャットの保存と ES 検索は一度も動作したことがなかった | 🕰️ |
 | 19 | [ローカルでのパフォーマンスチューニング](19-local-performance-tuning.md) | N+1 · コネクションプール総和の超過を実測、構造的な事実はビルドで固定 | 🟡 |
 
