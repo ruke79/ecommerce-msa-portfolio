@@ -1,0 +1,49 @@
+# 実習専用 — Linkerd メッシュ比較(docs/113)の間だけ追加する NetworkPolicy。kustomization の外 · 本番には適用しない。
+# ops/73-mesh-trial.sh inject が適用し uninject が消す。
+#
+# なぜ必要か: メッシュ内の呼び出しは相手 Pod の元のポートではなくプロキシ入口 4143 へ行く(クライアントプロキシ → サーバープロキシ mTLS)。
+#   k8s/95 は同じネームスペースでアプリポートだけを開けているので 4143 が塞がれ、k8s/97 の 'クラスター内のみ' グループは linkerd ネームスペース
+#   (制御面 — ID 発行 8080 · 宛先 8086 · ポリシー 8090)に届かない。ポリシーは和集合なのでこのファイルは追加するだけだ。
+# ⚠️ そのためメッシュ内ではポート単位の制限(例: 管理ポート 9180 は metrics-agent のみ)が 4143 ひとつにまとまる — 4143 を開けた Pod は
+#   サーバープロキシを経て 9180 にも届く。メッシュを本番に入れるにはこの制限を Linkerd 認可ポリシー(Server · AuthorizationPolicy)へ
+#   移す必要がある(docs/113 §3-2)。
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mesh-trial-allow-linkerd-inbound
+  namespace: ecommerce
+  labels: { ecommerce.io/mesh-trial: linkerd }
+spec:
+  podSelector: {}
+  policyTypes: [ Ingress ]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: linkerd }
+      ports:
+        - { protocol: TCP, port: 4143 }   # プロキシ入口(mTLS)
+        - { protocol: TCP, port: 4191 }   # プロキシ管理(メトリクス · 準備状態)
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mesh-trial-allow-linkerd-egress
+  namespace: ecommerce
+  labels: { ecommerce.io/mesh-trial: linkerd }
+spec:
+  podSelector: {}
+  policyTypes: [ Egress ]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: linkerd }
+      ports:
+        - { protocol: TCP, port: 8080 }   # identity
+        - { protocol: TCP, port: 8086 }   # destination
+        - { protocol: TCP, port: 8090 }   # policy
+    - to:
+        - podSelector: {}
+      ports:
+        - { protocol: TCP, port: 4143 }
