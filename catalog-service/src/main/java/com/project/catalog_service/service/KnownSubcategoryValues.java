@@ -13,4 +13,9 @@ public interface KnownSubcategoryValues {
     List<String> knownSubcategorySizes(long subcategoryId);
 
     List<String> knownSubcategoryColors(long subcategoryId);
+
+    List<String> knownSubcategoryBrands(long subcategoryId);
+
+    /** 상세(스타일 · 소재 · 성별 …)의 값 — 이름 없이. */
+    List<String> knownSubcategoryDetailValues(long subcategoryId);
 }

@@ -154,6 +154,8 @@ class SearchNameI18nTest {
             c.setAutoCommit(false);
             try (var st = c.createStatement()) {
                 st.execute("drop index product.idx_product_category_live");
+                // V28 의 (category_id, lower(brand)) 도 살아 있는 상품 전체를 담는 부분 인덱스라 같은 까닭으로 함께 뺀다
+                st.execute("drop index product.idx_product_category_brand_lower");
                 st.execute("set local enable_seqscan = off");
                 StringBuilder out = new StringBuilder();
                 try (var rs = st.executeQuery("""

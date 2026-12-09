@@ -1,5 +1,7 @@
 package com.project.catalog_service.service;
 
+import com.project.common.dto.ProductDetailsDto;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -98,6 +100,9 @@ class FacetWarmerTest {
         when(q.sizes(1L)).thenReturn(List.of("M", "250"));
         when(q.sizesBySubcategory(4L)).thenReturn(List.of("250", "260"));
         when(q.colorsBySubcategory(4L)).thenReturn(List.of("Black"));
+        when(q.brandsBySubcategory(4L)).thenReturn(List.of("Kalu"));
+        when(q.detailsBySubcategory(4L)).thenReturn(List.of(ProductDetailsDto.builder().name("material").value("Cotton").build()));
+        when(q.brands(1L)).thenReturn(List.of("Kalu", "Arcor & Sons"));
         SearchFilterFacets f = facets();
         org.mockito.Mockito.when(q.sizesBySubcategory(9L)).thenReturn(List.of("S"));
         assertThat(f.knownSubcategorySizes(9L)).as("처음 묻는 하위 — 바로 계산이 끝나는 시험 실행기라 값이 있다").containsExactly("S");
@@ -105,6 +110,8 @@ class FacetWarmerTest {
         new FacetWarmer(f, categories, subs, 5).warmAll();
         verify(q).sizesBySubcategory(4L);
         verify(q).colorsBySubcategory(4L);
+        verify(q).brandsBySubcategory(4L);
+        verify(q).detailsBySubcategory(4L);
         assertThat(f.knownSubcategorySizes(4L)).containsExactly("250", "260");
 
         SearchParamsRequest p = new SearchParamsRequest() { };
@@ -114,6 +121,10 @@ class FacetWarmerTest {
         SearchResultDto menu = f.attach(empty(), p);
         assertThat(menu.getSizes()).as("하위를 고르면 그 하위의 사이즈 — 카테고리의 M 은 없다").containsExactly("250", "260");
         assertThat(menu.getColors()).containsExactly("Black");
+        assertThat(menu.getBrandsDB()).as("브랜드도 그 하위의 것").containsExactly("Kalu");
+        assertThat(menu.getDetails()).extracting(ProductDetailsDto::getValue).as("상세도 그 하위의 것").containsExactly("Cotton");
+        assertThat(f.knownSubcategoryBrands(4L)).containsExactly("Kalu");
+        assertThat(f.knownSubcategoryDetailValues(4L)).containsExactly("Cotton");
         p.setSubCategory(null);
         assertThat(f.attach(empty(), p).getSizes()).as("하위를 고르지 않으면 카테고리 전체").containsExactly("M", "250");
     }

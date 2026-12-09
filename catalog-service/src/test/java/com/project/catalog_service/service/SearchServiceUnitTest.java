@@ -527,6 +527,49 @@ class SearchServiceUnitTest {
     }
 
     @Test
+    @DisplayName("🔴 고른 브랜드 · 상세 값이 그 하위 카테고리에 하나도 없으면 DB 에 묻지 않고 0건 — 비교는 검색과 같은 대소문자 없는 부분 일치(실습 점검: 남성 의류 + 없는 브랜드 5초 503)")
+    void brandAndDetailValuesOutsideSubcategorySkipTheDatabase() {
+        KnownSubcategoryValues facets = mock(KnownSubcategoryValues.class);
+        when(facets.knownSubcategoryBrands(1L)).thenReturn(List.of("Arnex Labs", "Kalu"));
+        when(facets.knownSubcategoryDetailValues(1L)).thenReturn(List.of("Cotton", "Men"));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "facets", facets);
+
+        for (String[] f : new String[][] {{"^Arcor & Sons", null}, {null, "^Leather"}}) {
+            TestParams params = new TestParams();
+            params.setPage(1);
+            params.setPageSize(10);
+            params.setSubCategory("1");
+            params.setBrand(f[0]);
+            params.setMaterial(f[1]);
+            service.searchProducts(params, SearchEngine.POSTGRES);
+        }
+        verify(listQuery, org.mockito.Mockito.never()).fetch();
+
+        // 브랜드는 앞부분 일치 — 'labs' 는 'Arnex Labs' 의 가운데라 맞지 않는다(검색도 lower(brand) LIKE 'labs%')
+        TestParams middle = new TestParams();
+        middle.setPage(1);
+        middle.setPageSize(10);
+        middle.setSubCategory("1");
+        middle.setBrand("^labs");
+        service.searchProducts(middle, SearchEngine.POSTGRES);
+        verify(listQuery, org.mockito.Mockito.never()).fetch();
+        org.assertj.core.api.Assertions.assertThat(SearchService.brandStartsWithAny(com.project.catalog_service.model.QProduct.product.brand,
+                List.of("Arcor & Sons")).toString()).contains("lower(product.brand) like arcor & sons%");
+
+        // 대소문자 없이 맞으면 묻는다 — 'arnex' 는 'Arnex Labs' 의 앞, 'cot' 는 'Cotton' 에 든다(상세는 부분 일치 그대로)
+        for (String[] f : new String[][] {{"^arnex", null}, {null, "^cot"}}) {
+            TestParams params = new TestParams();
+            params.setPage(1);
+            params.setPageSize(10);
+            params.setSubCategory("1");
+            params.setBrand(f[0]);
+            params.setMaterial(f[1]);
+            service.searchProducts(params, SearchEngine.POSTGRES);
+        }
+        verify(listQuery, org.mockito.Mockito.times(2)).fetch();
+    }
+
+    @Test
     @DisplayName("하위 카테고리의 값 목록을 아직 모르면(계산 중) 예전처럼 DB 에 묻는다 — 요청은 그 계산을 기다리지 않는다")
     void unknownSubcategoryValuesStillQuery() {
         KnownSubcategoryValues facets = mock(KnownSubcategoryValues.class);
@@ -738,7 +781,7 @@ class SearchServiceUnitTest {
     }
 
     @Test
-    @DisplayName("🔴 브랜드 · 스타일은 값마다 포함 검색 — 예전에는 LIKE '%^Nike|^Adidas%' 라 늘 0건")
+    @DisplayName("🔴 브랜드는 값마다 대소문자 없는 앞부분(V28 인덱스), 스타일은 값마다 포함 검색 — 예전에는 LIKE '%^Nike|^Adidas%' 라 늘 0건")
     void brandAndDetailsMatchEachValue() {
         TestParams params = new TestParams();
         params.setPage(1);
@@ -753,7 +796,7 @@ class SearchServiceUnitTest {
         verify(listQuery).where(captor.capture());
         String where = captor.getValue().toString();
         org.assertj.core.api.Assertions.assertThat(where)
-                .contains("%nike%").contains("%adi!_das%").contains("%casual%")
+                .contains("lower(product.brand) like nike%").contains("like adi!_das%").doesNotContain("%nike%").contains("%casual%")
                 .doesNotContain("^").doesNotContain("%nike|");
     }
 

@@ -20,11 +20,18 @@ public interface ProductDetailsRepository extends JpaRepository<ProductDetails, 
      * 🐛 2026-10-19 データ規模計測(docs/83 §5): 以前はカテゴリの商品 id を全部読み、{@code findDistinctAllByProductProductIdIn(ids)} で
      * 詳細<b>エンティティ</b>を商品ごとに読んでいた — 画面は名前 · 値だけを使い、重複を消す(browse.jsx {@code removeDublicates})。
      * 商品が 65,535 個を超えるカテゴリではバインド変数の上限で失敗した。
+     * [JA] フィルターメニューの詳細 — カテゴリ内の (名前, 値) の組を重複なしに。以前は商品ごとにエンティティを読み、65,535 を超えると失敗した。
      */
     @Query(value = "select distinct d.name, d.value from product.product_details d " +
             "inner join product.product p on p.product_id = d.product_id " +
             "where p.category_id = :categoryId", nativeQuery = true)
     List<Object[]> findDistinctNameValuesByCategoryId(@Param("categoryId") Long categoryId);
+
+    /** 하위 카테고리의 상세(이름 · 값) — 브랜드와 같은 까닭(SearchFilterFacets · SearchService.filterValuesOutsideSubcategory). */
+    @Query(value = "select distinct d.name, d.value from product.product_subcategory ps " +
+            "inner join product.product_details d on d.product_id = ps.product_id " +
+            "where ps.subcategory_id = :subcategoryId", nativeQuery = true)
+    List<Object[]> findDistinctNameValuesBySubcategoryId(@Param("subcategoryId") Long subcategoryId);
 
     /** 카테고리 없는 검색의 상세 메뉴 — 전체의 (이름, 값) 쌍, 중복 없이(예전 {@code select distinct d} 는 엔티티라 행마다였다). */
     // [JA] カテゴリなし検索の詳細メニュー — 全体の(名前, 値)の組を重複なしで(以前の select distinct d はエンティティなので行ごとだった)。

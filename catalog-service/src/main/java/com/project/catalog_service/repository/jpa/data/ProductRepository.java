@@ -117,9 +117,16 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          * 今はメニューは id をアプリへ持ってこず、DB の中で結合 + DISTINCT で作る(SearchFilterFacets)。
          * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
          * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
+         * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
          */
         @Query(value = "select distinct b.brand from product.product b where b.category_id = :categoryId", nativeQuery = true)
         public List<String> findDistinctBrandsByCategoryId(@Param("categoryId") Long categoryId);
+
+        /** 하위 카테고리의 브랜드 — 메뉴가 그 하위에 없는 브랜드를 보이지 않고, 검색이 그런 브랜드를 DB 에 묻지 않게(2026-12-02 실습 점검: 남성 의류 + 없는 브랜드 5초 503). */
+        @Query(value = "select distinct p.brand from product.product_subcategory ps " +
+                        "inner join product.product p on p.product_id = ps.product_id " +
+                        "where ps.subcategory_id = :subcategoryId", nativeQuery = true)
+        public List<String> findDistinctBrandsBySubcategoryId(@Param("subcategoryId") Long subcategoryId);
 
         // PostgreSQL does not support MATCH AGAINST.
         // We will use the ILIKE operator for case-insensitive pattern matching.

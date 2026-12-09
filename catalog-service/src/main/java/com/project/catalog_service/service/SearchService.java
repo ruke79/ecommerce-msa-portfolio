@@ -165,6 +165,9 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -297,7 +300,7 @@ public class SearchService {
     }
 
     /**
-     * 고른 사이즈(또는 색상)가 그 하위 카테고리에 하나도 없다 — 0건이 확실하다. 하위 카테고리의 값 목록이 이미 계산돼 있을 때만 판정한다
+     * 고른 사이즈 · 색상 · 브랜드 · 상세 값이 그 하위 카테고리에 하나도 없다 — 0건이 확실하다. 하위 카테고리의 값 목록이 이미 계산돼 있을 때만 판정한다
      * (없으면 계산을 맡기고 예전처럼 묻는다 — 요청이 기다리지 않는다). 비교는 검색과 같은 앞부분 일치(LIKE '값%').
      * 🐛 2026-12-02 운영: 메뉴가 카테고리 전체의 사이즈를 보여 신발에서 M 을 누를 수 있었고, 그 0건 조합이 최신 상품부터 끝까지 훑어
      * 5초 503 — 그동안 필터 검색 자리(운영 1개)를 쥐어 다른 손님의 필터 검색도 곧바로 503 이었다.
@@ -313,7 +316,58 @@ public class SearchService {
             return true;
         }
         List<String> colors = filterValues(params.getColor());
-        return !colors.isEmpty() && noneStartsWith(facets.knownSubcategoryColors(subCategoryId), colors);
+        if (!colors.isEmpty() && noneStartsWith(facets.knownSubcategoryColors(subCategoryId), colors)) {
+            return true;
+        }
+        // 브랜드는 대소문자 없는 앞부분 일치(brandStartsWithAny), 상세는 대소문자 없는 부분 일치(ILIKE '%값%', containsAny) — 검색과 같은
+        // 규칙으로. 상세 셋(스타일 · 소재 · 성별)은 OR 라 고른 값 전부가 그 하위의 어느 상세 값에도 들지 않을 때만 0건이다.
+        List<String> brands = filterValues(params.getBrand());
+        if (!brands.isEmpty() && noneStartsWithIgnoreCase(facets.knownSubcategoryBrands(subCategoryId), brands)) {
+            return true;
+        }
+        List<String> detailValues = new java.util.ArrayList<>();
+        for (String raw : new String[] { params.getStyle(), params.getMaterial(), params.getGender() }) {
+            detailValues.addAll(filterValues(raw));
+        }
+        return !detailValues.isEmpty() && noneContainsIgnoreCase(facets.knownSubcategoryDetailValues(subCategoryId), detailValues);
+    }
+
+    /** 알려진 값 목록이 있고, 그 어느 것도 고른 앞부분 중 하나로 (대소문자 없이) 시작하지 않는다. 목록을 모르면 false. */
+    static boolean noneStartsWithIgnoreCase(List<String> known, List<String> prefixes) {
+        if (known == null) {
+            return false;
+        }
+        for (String v : known) {
+            if (v == null) {
+                continue;
+            }
+            String lv = v.toLowerCase(java.util.Locale.ROOT);
+            for (String p : prefixes) {
+                if (lv.startsWith(p.toLowerCase(java.util.Locale.ROOT))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** 알려진 값 목록이 있고, 그 어느 것도 고른 값 중 하나를 (대소문자 없이) 품지 않는다. 목록을 모르면 false. */
+    static boolean noneContainsIgnoreCase(List<String> known, List<String> needles) {
+        if (known == null) {
+            return false;
+        }
+        for (String v : known) {
+            if (v == null) {
+                continue;
+            }
+            String lv = v.toLowerCase(java.util.Locale.ROOT);
+            for (String n : needles) {
+                if (lv.contains(n.toLowerCase(java.util.Locale.ROOT))) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** 알려진 값 목록이 있고, 그 어느 것도 고른 앞부분 중 하나로 시작하지 않는다. 목록을 모르면 false. */
@@ -403,6 +457,9 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
     static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -462,6 +519,18 @@ public class SearchService {
         BooleanBuilder any = new BooleanBuilder();
         for (String v : values) {
             any.or(path.likeIgnoreCase("%" + likeLiteral(v) + "%", '!'));
+        }
+        return any;
+    }
+
+    /** 브랜드 — 대소문자 없는 앞부분 일치 중 하나(lower(brand) LIKE '값%' ESCAPE '!' — V28 인덱스가 범위로 읽는다). 값이 없으면 null. */
+    static com.querydsl.core.types.Predicate brandStartsWithAny(com.querydsl.core.types.dsl.StringPath path, List<String> values) {
+        if (values.isEmpty()) {
+            return null;
+        }
+        BooleanBuilder any = new BooleanBuilder();
+        for (String v : values) {
+            any.or(path.lower().like(likeLiteral(v.toLowerCase(java.util.Locale.ROOT)) + "%", '!'));
         }
         return any;
     }
@@ -864,9 +933,10 @@ public class SearchService {
             }
         }
 
-        // 4. brand 조건
-        // [JA] 4. brand 条件
-        com.querydsl.core.types.Predicate brand = containsAny(product.brand, filterValues(params.getBrand()));
+        // 4. brand 조건 — 대소문자 없는 앞부분 일치(lower(brand) LIKE '값%'), 인덱스 (category_id, lower(brand)) (catalog V28).
+        //    🐛 예전에는 ILIKE '%값%'(어디든 포함)라 인덱스를 못 써, 하위 카테고리 안의 드문 브랜드가 최신 상품부터 수만 줄을 훑었다
+        //    (2026-12-02 실습 점검 503 · 2 ~ 4초). 메뉴의 값은 정확한 이름이고 화면은 '^값'(앞부분)으로 보낸다 — 결과는 같다.
+        com.querydsl.core.types.Predicate brand = brandStartsWithAny(product.brand, filterValues(params.getBrand()));
         if (brand != null) {
             builder.and(brand);
         }

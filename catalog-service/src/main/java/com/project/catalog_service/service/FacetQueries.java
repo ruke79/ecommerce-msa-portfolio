@@ -58,9 +58,20 @@ public class FacetQueries {
         return productSkuRepository.findSizesBySubcategoryId(subcategoryId);
     }
 
+    public List<String> brandsBySubcategory(long subcategoryId) {
+        return productRepository.findDistinctBrandsBySubcategoryId(subcategoryId);
+    }
+
+    public List<ProductDetailsDto> detailsBySubcategory(long subcategoryId) {
+        return toDetails(productDetailsRepository.findDistinctNameValuesBySubcategoryId(subcategoryId));
+    }
+
     public List<ProductDetailsDto> details(Long categoryId) {
-        List<Object[]> rows = categoryId == null ? productDetailsRepository.findDistinctNameValues()
-                : productDetailsRepository.findDistinctNameValuesByCategoryId(categoryId);
+        return toDetails(categoryId == null ? productDetailsRepository.findDistinctNameValues()
+                : productDetailsRepository.findDistinctNameValuesByCategoryId(categoryId));
+    }
+
+    private static List<ProductDetailsDto> toDetails(List<Object[]> rows) {
         List<ProductDetailsDto> out = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
             out.add(ProductDetailsDto.builder().name((String) row[0]).value((String) row[1]).build());

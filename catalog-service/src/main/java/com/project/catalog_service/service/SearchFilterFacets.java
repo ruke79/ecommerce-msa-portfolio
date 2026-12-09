@@ -88,6 +88,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
+ *
+ * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
+ * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
  */
 @Slf4j
 @Service
@@ -185,18 +188,20 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
         }
         Long categoryId = SearchService.parseCategoryId(params.getCategory());
         String all = categoryId == null ? "all" : String.valueOf(categoryId);
-        CompletableFuture<List<Object>> brands = categoryId != null
+        Long subcategoryId = SearchService.parseCategoryId(params.getSubCategory());
+        CompletableFuture<List<Object>> brands = subcategoryId != null ? subBrands(subcategoryId)
+                : categoryId != null
                 ? lookup("brands_cache", "id:" + categoryId, () -> queries.brands(categoryId))
                 : lookup("brands_cache", "name:" + params.getCategory(), () -> queries.brandsByCategoryName(params.getCategory()));
-        // 하위 카테고리를 골랐으면 색상 · 사이즈는 그 하위의 것 — 카테고리 전체의 것을 보이면 그 하위에 없는 값(신발의 M)을 고를 수 있고,
-        // 그 조합은 0건인데 목록이 끝까지 훑었다(2026-12-02 운영 503). 브랜드 · 상세는 카테고리 그대로.
+        // 하위 카테고리를 골랐으면 메뉴 넷(브랜드 · 색상 · 사이즈 · 상세) 모두 그 하위의 것 — 카테고리 전체의 것을 보이면 그 하위에 없는
+        // 값(신발의 M · 남성 의류에 없는 브랜드)을 고를 수 있고, 그 조합은 0건인데 목록이 끝까지 훑었다(2026-12-02 운영 · 실습 점검 503).
         // [JA] サブカテゴリを選んだら色 · サイズはそのサブカテゴリのもの — 全体のものだと無い値を選べ、0 件なのに最後まで走査していた。
-        Long subcategoryId = SearchService.parseCategoryId(params.getSubCategory());
         CompletableFuture<List<Object>> colors = subcategoryId != null ? subColors(subcategoryId)
                 : lookup("colors_cache", all, () -> queries.colors(categoryId));
         CompletableFuture<List<Object>> sizes = subcategoryId != null ? subSizes(subcategoryId)
                 : lookup("sizes_cache", all, () -> queries.sizes(categoryId));
-        CompletableFuture<List<Object>> details = lookup("details_cache", all, () -> queries.details(categoryId));
+        CompletableFuture<List<Object>> details = subcategoryId != null ? subDetails(subcategoryId)
+                : lookup("details_cache", all, () -> queries.details(categoryId));
 
         long deadline = System.nanoTime() + waitBudget.toNanos();
         return dto.toBuilder()
@@ -223,7 +228,16 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
 
     /** 그 하위 카테고리의 색상 · 사이즈를 미리 채운다(FacetWarmer — 카테고리 다음). */
     public CompletableFuture<Void> warmSubcategory(long subcategoryId) {
-        return CompletableFuture.allOf(quiet(subColors(subcategoryId)), quiet(subSizes(subcategoryId)));
+        return CompletableFuture.allOf(quiet(subColors(subcategoryId)), quiet(subSizes(subcategoryId)),
+                quiet(subBrands(subcategoryId)), quiet(subDetails(subcategoryId)));
+    }
+
+    private CompletableFuture<List<Object>> subBrands(long subcategoryId) {
+        return lookup("brands_cache", "sub:" + subcategoryId, () -> queries.brandsBySubcategory(subcategoryId));
+    }
+
+    private CompletableFuture<List<Object>> subDetails(long subcategoryId) {
+        return lookup("details_cache", "sub:" + subcategoryId, () -> queries.detailsBySubcategory(subcategoryId));
     }
 
     private CompletableFuture<List<Object>> subColors(long subcategoryId) {
@@ -247,6 +261,31 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     @Override
     public List<String> knownSubcategoryColors(long subcategoryId) {
         return known(subColors(subcategoryId));
+    }
+
+    @Override
+    public List<String> knownSubcategoryBrands(long subcategoryId) {
+        return known(subBrands(subcategoryId));
+    }
+
+    /** 상세의 값만(이름은 버린다 — 검색의 스타일 · 소재 · 성별 조건은 값만 본다). */
+    @Override
+    public List<String> knownSubcategoryDetailValues(long subcategoryId) {
+        CompletableFuture<List<Object>> f = subDetails(subcategoryId);
+        if (!f.isDone() || f.isCompletedExceptionally()) {
+            return null;
+        }
+        List<Object> v = f.getNow(null);
+        if (v == null) {
+            return null;
+        }
+        List<String> out = new java.util.ArrayList<>(v.size());
+        for (Object o : v) {
+            if (o instanceof ProductDetailsDto d) {
+                out.add(d.getValue());
+            }
+        }
+        return out;
     }
 
     private static List<String> known(CompletableFuture<List<Object>> f) {
