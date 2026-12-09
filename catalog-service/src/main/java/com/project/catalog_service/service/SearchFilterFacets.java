@@ -40,7 +40,7 @@ import lombok.extern.slf4j.Slf4j;
  * 함께 들어 있어 오래 그대로였다 — 이제 결과 캐시에는 넣지 않고 매 요청 이 빈이 붙인다({@link #attach}).
  *
  * <ul>
- *   <li>값과 계산 시각을 함께 둔다({@link FacetEntry}, 캐시 24시간). {@code catalog.facets.refresh-after}(기본 6시간)가 지나면 옛 값을
+ *   <li>값과 계산 시각을 함께 둔다({@link FacetEntry}, 캐시 48시간). {@code catalog.facets.refresh-after}(기본 24시간 — 2026-12-06 전 6시간)가 지나면 옛 값을
  *       내주면서 뒤에서 다시 계산한다 — 만료 순간 요청이 질의를 기다리지 않는다. 🐛 2026-11-21 운영(상품 200만): 기본 10분이었는데
  *       카테고리 하나의 메뉴 질의 넷이 약 100초(사이즈 59 · 색상 28 · 브랜드 16초)라 방문된 카테고리마다 10분에 100초씩 DB 를 썼다.
  *       메뉴는 상품 쓰기에서만 바뀌고 그때 캐시를 지운다 — 이 주기는 안전망이다. 미리 채우기는 {@link FacetWarmer}.</li>
@@ -97,6 +97,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
+ *
+ * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
+ * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
  */
 @Slf4j
 @Service
@@ -105,6 +108,17 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     private final FacetQueries queries;
     private final CacheManager cacheManager;
     private final Executor executor;
+    /**
+     * 다시 계산 주기 기본값 — 24시간(2026-12-06 전 6시간). 메뉴는 상품 쓰기에서만 바뀌고 관리자 등록 · 변형 추가는 캐시를 지운다 — 이 주기는
+     * 그 밖의 변화(상태 바뀜 등)를 거두는 안전망이다. 🐛 2026-12-06 운영 HPA 3회차(docs/107 §7-1): 6시간이면 키마다 계산 시각이 흩어져 매시
+     * 회차마다 약 1/6 을 다시 계산했다 — catalog 파드마다 매시간 5 ~ 7분, DB 가 디스크를 분당 1.5 ~ 1.7GB 읽고(%util 85 ~ 90%) 새 파드가
+     * 뜰 때마다 그 몫이 바로 돌았다. 손님 5xx 는 0 이었지만 PG 기준선 · ES 비교 측정을 흔든다. Redis 수명
+     * ({@code RedisCacheConfig.FACETS_TTL}, 흩어짐 뒤 최소)은 이보다 길어야 옛 값이 남는다(RedisCacheResilienceTest).
+     * [JA] 再計算周期の既定 — 24 時間(以前 6 時間)。6 時間では毎時の回ごとに約 1/6 を再計算し、Pod ごとに毎時 5 〜 7 分 DB がディスクを
+     *      読み続けた。Redis の寿命(散らした後の最小)はこれより長くなければならない。
+     */
+    public static final String DEFAULT_REFRESH_AFTER = "24h";
+
     private final Duration refreshAfter;
     private final Duration waitBudget;
     private final Clock clock;
@@ -130,7 +144,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
 
     @Autowired
     public SearchFilterFacets(FacetQueries queries, @Qualifier("redisCacheManager") CacheManager cacheManager,
-            @Value("${catalog.facets.refresh-after:6h}") Duration refreshAfter,
+            @Value("${catalog.facets.refresh-after:" + DEFAULT_REFRESH_AFTER + "}") Duration refreshAfter,
             @Value("${catalog.facets.wait:1500ms}") Duration wait,
             @Value("${catalog.facets.threads:1}") int threads,
             @Value("${catalog.facets.local-ttl:60s}") Duration localTtl,

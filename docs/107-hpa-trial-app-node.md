@@ -197,7 +197,7 @@ timeout 5 bash -c "</dev/tcp/<アプリノードのプライベート IP>/10250"
 
 ## 7. 最初の実験(2026-11-30、本番 · アプリノード x86 E5 2 OCPU)
 
-> **3 回目の準備(2026-12-06 — 最後までやると決めた)**: H1 流入制限専用 Redis — 本番オーバーレイ `k8s-overlays/local/ratelimit-redis.yaml` で値を入れ、`ops/28` はその Service に準備済みの Pod がなければデプロイを止める(`check_ratelimit_redis` — 順序: `apply -l ecommerce.io/infra=ratelimit-redis` → Ready → デプロイまたは `--config-only --restart gateway-server`)· H2 keep-alive — ゲートウェイの接続一本に要求 1000(`server.netty.max-keep-alive-requests`、`GATEWAY_MAX_KEEP_ALIVE_REQUESTS`)— 超えたら Connection: close で新しい接続がポッドを選び直す(試験 `GatewayKeepAliveTest`)· H3 目標(実測で)· H4 開始時の集中 · H5 アプリノードのトレース · H6 PDB が止める場面 — 残り。
+> **3 回目の準備(2026-12-06 — 最後までやると決めた)**: H1 流入制限専用 Redis — 本番オーバーレイ `k8s-overlays/local/ratelimit-redis.yaml` で値を入れ、`ops/28` はその Service に準備済みの Pod がなければデプロイを止める(`check_ratelimit_redis` — 順序: `apply -l ecommerce.io/infra=ratelimit-redis` → Ready → デプロイまたは `--config-only --restart gateway-server`)· H2 keep-alive — ゲートウェイの接続一本に要求 1000(`server.netty.max-keep-alive-requests`、`GATEWAY_MAX_KEEP_ALIVE_REQUESTS`)— 超えたら Connection: close で新しい接続がポッドを選び直す(試験 `GatewayKeepAliveTest`)· H3 目標(実測で — **済み**: 2 回目 60 分 Pod あたり catalog 〜167 リクエスト/秒 · 平均 0.19 〜 0.33 コア(requests の 〜94%、Ampere の Pod は最大 1.0 = 上限)、gateway 196 · 265 · 34 リクエスト/秒 · 0.37 · 0.24 · 0.09 コア → gateway · catalog の目標 70 → **120%**(Pod 平均 0.3 コア ≈ 200 リクエスト/秒で増やす、requests はそのまま — Ampere の空き)、他のサービスは browse で負荷 0 なので根拠なし · 70 のまま、最小 2 · 最大 3 のまま(2 回目と比べるため) — ガード `AutoscalingManifestTest` +1。ついで: **同じリクエストに Ampere の Pod がアプリノードの Pod の 〜2 倍の CPU**(100 リクエスト/秒あたり 0.20 対 0.11 — docs/114 の根拠の一つ)) · H4 開始時の集中(コードなしで `CEILING_RAMP=3m` — 2 回目は 30 秒) · H5 アプリノードのトレース(任意に — トレースが抜けるだけでリクエストは失敗しない) · H6 PDB が止める場面(2 回目の前の退去試験で見た — 3 回目にもう一度)。3 回目の間 Ampere のディスク · DB の CPU も測る — プライマリを切り離すかを決める根拠([docs/114 §2](114-db-node-separation-plan.md))。
 
 
 条件: Ampere(A1 4 OCPU) + アプリノード(E5 2 OCPU = 物理 2 コア × HT → allocatable 4000m)、`ops/68 up` の後 HPA 最小 2 · 最大 3 · 目標 requests 250m の 70%。負荷はすべてクラスター内の k6 Job · `ceiling browse`(docs/91 §4-2)。
@@ -224,3 +224,19 @@ timeout 5 bash -c "</dev/tcp/<アプリノードのプライベート IP>/10250"
 - **PDB の確認(2 回目の前)**: catalog の 2 Pod に eviction を順に — 1 つ目は退避 · 2 つ目は `TooManyRequests: Cannot evict pod as it would violate the pod's disruption budget`、`ALLOWED DISRUPTIONS 0` → 新しい Pod の Ready 後に 1。selector · `maxUnavailable: 1` が実際の Pod で動く。
 - **⑥ は PDB が「止める」場面を見ていない**(→ 上の 2 回目の前の確認で埋めた)。 Deployment ごとにアプリノードの Pod が一つだけだったので、同時に追い出しても `maxUnavailable: 1` を超えなかった(拒否イベント 0)。確かめたのは「ノード一つを空けても別ノードの複製が受けて無停止」まで。PDB 自体は次の実験で、2 個のものの 2 Pod に eviction API を順に送り、2 つ目が 429 になるかを見る(§4)。
 - ツール: 60 分の維持は k6 Job の時間上限(既定 3600 秒)で切れて要約なしに終わった(負荷は最後まで回った — 数字は Prometheus から)。`ops/53 ceiling` は今、段の長さ + 10 分(最小 3600)を渡す。アプリノードの Pod のトレースは抜ける(コレクター `10.0.0.206:4318` 接続拒否 — §3 で述べた通り)。
+
+### 7-1. 3 回目(2026-12-06 15:03 〜 16:07 UTC — H1 〜 H6 適用後、段 100 · 上げ 3 分 · 維持 60 分)
+
+| | 2 回目(11-30) | **3 回目** |
+|---|---|---|
+| リクエスト/秒 · p99 | ~500 · — | **488.7 · 28ms** |
+| 5xx | 0.102%(1,183 件 — SLO 超過) | **0.000%** |
+| catalog コネクション待ち(最大) | 31 | 6 |
+| catalog GC 停止(最大) | 477ms | 546ms(5xx 0) |
+| Pod(最大) | gateway · catalog 3 | gateway · catalog 3 · 他 2(最小) — gateway · catalog は Pod あたり ~167 リクエスト/秒 · CPU 平均 32 · 37% |
+
+- **SLO 内 — 2 回目の三つの塊がすべて消えた**: 開始の集中(H4 上げ 3 分)、共用 Redis のディスク停止(H1 流入制限専用 Redis)、keep-alive の偏り(H2)。測定中に catalog Pod を一つ退避(H6 — 三つのうち一つ 201 · 二つ 429 `disruption budget`)し、新 Pod が起動した後も 5xx 0。
+- **ディスク · DB(docs/114 §2 — Ampere で iostat · pidstat 5 秒)**: 平均 `%util` 13 〜 15% · `w_await` 2.3ms、postgres CPU 平均 0.31 コア(最大 0.70)、DB 接続(アプリ Hikari の合計)最大 45 — `max_connections` 100 のまま。ディスクが 84 〜 90% の瞬間は二回(15:07 〜 15:10 · 15:47 〜 15:51、読み取り 1.5 〜 1.7GB/分 — 書き込みは小さい): **フィルターメニューの事前計算**(`FacetWarmer`)が新しい catalog Pod(HPA 拡張 15:04 · 退避後 15:41)の起動 5 分後に走り、その間に 6 時間(`catalog.facets.refresh-after`)を過ぎたメニューを再計算した(ログ `필터 메뉴 계산 2 〜 11 秒` · 同時刻の pidstat の読み取り上位は postgres)。欠陥ではない — 毎時の回が常に 277 〜 450 秒(Pod ごと)なのも同じ理由: キーごとに計算時刻が散らばり、毎時約 1/6 が 6 時間を超える。二つの瞬間も客の 5xx 0 · p99 28ms。Redis の追い出し 0(4.78MB / 256MB)。
+- 同じ瞬間 postgres の CPU 待ちが実行の ~2 倍(Ampere 4 コアを JVM 起動 · メニュー計算と分け合う)— 短い集中、客への影響なし。
+- ツール(今回直した): ① `ops/53 ceiling` の本番サイレンスが「段の数 × 5 + 30 分」で、維持 60 分に 35 分 — 手でもう一つ掛けた → 段ごとに(上げ + 維持 + 100 秒)+ 30 分 ② k6 Job がアプリノードに載った — 測定の終わる前に `down` すると測定が消える → `ops/tools/k6-job.sh` が `ecommerce.io/role=app` のノードを避ける(`K6_AVOID_ROLES`)。試験 `LoadK6ScriptTest` +2(変異二つ)。③ `kubectl get hpa -w` の記録(`hpa3-hpa.log`)は残せなかった — Pod 数は ceiling 表の最大値だけ。
+- **結論**: アプリノード + HPA(gateway · catalog 目標 120%)で段 100(~490 リクエスト/秒)を一時間 SLO 内。プライマリを切り離す根拠はない — docs/114 の判定 **C**。

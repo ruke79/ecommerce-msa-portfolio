@@ -89,7 +89,7 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
     static final Duration PRODUCTS_TTL = Duration.ofMinutes(30);
 
     /**
-     * 필터 메뉴 캐시(brands · colors · sizes · details)의 수명 — 값에 계산 시각이 있어 10분({@code catalog.facets.refresh-after})이 지나면
+     * 필터 메뉴 캐시(brands · colors · sizes · details)의 수명 — 값에 계산 시각이 있어 다시 계산 주기({@code catalog.facets.refresh-after}, 기본 24시간)가 지나면
      * 옛 값을 내주며 뒤에서 다시 계산한다({@code SearchFilterFacets}). 수명은 그보다 훨씬 길어야 그 '옛 값' 이 남아 있다.
      *
      * <p>🐛 2026-10-20 ~ 21 실습 8시간(1,000만 · 넓힘, docs/83 §2.8): 이 넷이 설정 맵에 없어 기본 10분(흩어져 8 ~ 10분)이었다. 다시 계산할
@@ -97,7 +97,9 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
      * 빈 메뉴로 나갔다 — 밤새 검색 p95 1,513ms. [JA] フィルターメニューのキャッシュの寿命 — 設定マップになく既定 10 分で、再計算の時刻より
      * 先に Redis から消え、カテゴリごとに 8〜10 分に一度、1 ページ目がメニューを 1.5 秒待って空で返っていた。
      */
-    static final Duration FACETS_TTL = Duration.ofHours(24);
+    // 48시간(2026-12-06 전 24시간): 다시 계산 주기가 6 → 24시간이 되어, 흩어짐(최대 20%) 뒤 최소 38.4시간 > 24시간으로 옛 값이 남게.
+    // [JA] 48 時間 — 再計算周期が 24 時間になり、散らした後の最小 38.4 時間 > 24 時間で古い値が残るように。
+    static final Duration FACETS_TTL = Duration.ofHours(48);
 
     /** 필터 메뉴 캐시 이름 — SearchFilterFacets 가 쓴다. */
     // [JA] フィルタメニューのキャッシュ名 — SearchFilterFacets が使う。
@@ -119,6 +121,7 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
      * (flush-cache · 企画展境界の {@code EventScheduler} · 以前の評価更新)再び埋まった {@code search_cache} キー 48 個が、ちょうど
      * 60 分後の同じ秒に切れて 20 秒間 DB に殺到し、そのとき再び埋まった 48 個がまた全部 17:15 に切れるところだった — 一度できた群れは
      * 毎時繰り返す。散らしておけば一巡で群れがほどける。
+     * [JA] 一度に埋まったキーは一度に切れ、その群れは毎時繰り返す。キーごとに寿命を最大 20% 縮めて散らす。
      * [JA] 一度に埋まったキーは一度に切れ、その群れは毎時繰り返す。キーごとに寿命を最大 20% 縮めて散らす。
      */
     static RedisCacheWriter.TtlFunction jittered(Duration base) {
@@ -227,8 +230,7 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
 
         
 
-        // 필터 메뉴 넷 — 24시간(다시 계산은 값의 계산 시각으로 10분마다 뒤에서, FACETS_TTL)
-        // [JA] フィルタメニュー 4 つ — 24 時間(再計算は値の計算時刻を基準に 10 分ごとに裏で、FACETS_TTL)
+        // 필터 메뉴 넷 — 48시간(다시 계산은 값의 계산 시각으로 24시간마다 뒤에서, FACETS_TTL)
         for (String facets : FACET_CACHES) {
             cacheConfigurations.put(facets, redisCacheConfiguration(FACETS_TTL));
         }

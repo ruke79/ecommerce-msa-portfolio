@@ -1526,6 +1526,7 @@ cmd_ceiling() {
     [ -n "${PROM:-${PROM_RW:-}}" ] || [ "${CEILING_NO_PROM:-}" = "1" ] \
         || die "PROM がない — サーバー側の数字(CPU · コネクション待ち · GC)が天井の '詰まった箇所' だ。PROM=http://<obs-vm>:9090 を渡すか, k6 側だけなら CEILING_NO_PROM=1"
     [[ "$rates" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]] || die "CEILING_RATES はカンマで区切った正の整数(例 10,20,50)"
+    [[ "$hold" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$ramp" =~ ^[1-9][0-9]*[sm]$ ]] || die "CEILING_HOLD · CEILING_RAMP は 30s · 3m の形"
     # 本番のサイレンスをかける前に — ここで止まるとかけたサイレンスが残る
     case "$scenario" in browse|mixed) ceiling_es_guard ;; esac
     local prod_url; prod_url="$(cluster_public_url)"
@@ -1533,9 +1534,13 @@ cmd_ceiling() {
         prod_readonly_guard "$scenario" "${rates##*,}"
         local n_steps; n_steps="$(tr ',' '\n' <<< "$rates" | wc -l)"
         prod_confirm "ceiling $scenario · 段 $rates"
-        prod_silence_start $(( n_steps * 5 + 30 ))
+        # サイレンス = 階段ごと(上げ + 維持 + 下げ 10秒 + Job 起動 · 仕上げ 90秒) + 30分(消費率ウィンドウが落ち着くまで)。
+        # 🐛 2026-12-06 本番 HPA 3回目(階段 100 · 維持 60m · 上げ 3m): 以前の式 '階段数 × 5 + 30' は維持時間を見ず 35分 —
+        #    64分の測定の後半がサイレンス外だった(手でサイレンスをもう一つかけた)。
+        #    以前は維持時間を見ず 35 分で、64 分の測定の後半がサイレンス外だった。
+        local step_s; step_s=$(( $(duration_seconds "$ramp") + $(duration_seconds "$hold") + 10 + 90 ))
+        prod_silence_start $(( (n_steps * step_s + 59) / 60 + 30 ))
     fi
-    [[ "$hold" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$ramp" =~ ^[1-9][0-9]*[sm]$ ]] || die "CEILING_HOLD · CEILING_RAMP は 30s · 3m の形"
     [[ "$CEILING_P99_MS" =~ ^[1-9][0-9]*$ ]] || die "CEILING_P99_MS は正の整数(ms)"
     [[ "$max5xx" =~ ^0(\.[0-9]+)?$ ]] || die "CEILING_MAX_5XX は 0 ~ 1 未満の比率(例 0.001)"
     [ -z "${CEILING_TARGET_RPS:-}" ] || [[ "$CEILING_TARGET_RPS" =~ ^[1-9][0-9]*$ ]] || die "CEILING_TARGET_RPS は正の整数(リクエスト/秒)"

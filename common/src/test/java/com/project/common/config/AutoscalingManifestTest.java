@@ -67,6 +67,28 @@ class AutoscalingManifestTest {
         return docs().stream().filter(d -> kind.equals(d.get("kind"))).toList();
     }
 
+    /**
+     * 읽기 경로(gateway · catalog)의 HPA 목표는 실측으로 정했다(docs/107 §7 H3) — 2026-11-30 2회차에 파드당 ~167 요청/초가 평균 0.23코어
+     * (requests 250m 의 ~94%)라 70% 목표면 내내 최대에 붙었다. 목표를 requests 의 100% 아래로 되돌리면 같은 꼴이다. 상한(limit 1000m = 400%)을
+     * 넘는 목표는 늘리기 전에 CPU 제한에 걸린다.
+     * [JA] 読み取り経路の HPA 目標は実測で決めた — 70% だと常に最大に張り付いた。100% 未満に戻すと同じ形になる。
+     */
+    @Test
+    @DisplayName("🔴 gateway · catalog 의 CPU 목표는 실측(파드당 ~167 요청/초 = requests 의 ~94%)보다 위 · 상한(400%) 아래")
+    void readPathTargetsFollowMeasurement() throws IOException {
+        for (Map<String, Object> hpa : ofKind("HorizontalPodAutoscaler")) {
+            String n = name(hpa);
+            if (!List.of("gateway-server", "catalog-service").contains(n)) {
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> metric = ((List<Map<String, Object>>) map(hpa, "spec").get("metrics")).get(0);
+            Object util = map(map(metric, "resource"), "target").get("averageUtilization");
+            assertThat(util).as(n + " averageUtilization").isInstanceOf(Integer.class);
+            assertThat((Integer) util).as(n + " — 100% 아래면 평소 부하에서 내내 최대(docs/107 §7 H3)").isGreaterThan(100).isLessThan(400);
+        }
+    }
+
     @Test
     @DisplayName("🔴 같은 (종류, 이름)이 두 번 없다 — 2026-11-29 chat-service PDB 가 두 번 적혀 있었다")
     void noDuplicateObjects() throws IOException {

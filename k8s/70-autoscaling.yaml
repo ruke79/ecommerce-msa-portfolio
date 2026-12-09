@@ -40,7 +40,10 @@ spec:
       policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
-      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+      # 120% = 파드 평균 0.3코어(약 200 요청/초)에서 늘린다 — 2026-11-30 HPA 2회차 실측(docs/107 §7 H3): 파드당 ~167 요청/초에
+      # 평균 0.23코어(requests 250m 의 ~94%)라 70% 면 내내 최대에 붙었다. requests 는 Ampere 자리 때문에 그대로.
+      # [JA] 120% = Pod 平均 0.3 コア(約 200 リクエスト/秒)で増やす — 2 回目の実測で 70% だと常に最大に張り付いた。
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 120 } }
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -80,7 +83,10 @@ spec:
       policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
   metrics:
     - type: Resource
-      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+      # 120% = 파드 평균 0.3코어(약 200 요청/초)에서 늘린다 — 2026-11-30 HPA 2회차 실측(docs/107 §7 H3): 파드당 ~167 요청/초에
+      # 평균 0.23코어(requests 250m 의 ~94%)라 70% 면 내내 최대에 붙었다. requests 는 Ampere 자리 때문에 그대로.
+      # [JA] 120% = Pod 平均 0.3 コア(約 200 リクエスト/秒)で増やす — 2 回目の実測で 70% だと常に最大に張り付いた。
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 120 } }
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler

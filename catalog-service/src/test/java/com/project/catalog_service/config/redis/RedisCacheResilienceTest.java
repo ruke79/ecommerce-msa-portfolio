@@ -69,7 +69,7 @@ class RedisCacheResilienceTest {
     }
 
     @Test
-    @DisplayName("🔴 필터 메뉴 캐시 넷은 다시 계산 시각(10분)보다 훨씬 오래 남는다 — 옛 값을 내주며 뒤에서 다시 계산할 수 있게(예전: 기본 10분)")
+    @DisplayName("🔴 필터 메뉴 캐시 넷은 다시 계산 주기(기본 24시간)보다 12시간 넘게 오래 남는다(흩어짐 뒤에도) — 옛 값을 내주며 뒤에서 다시 계산할 수 있게(예전: 기본 10분)")
     void facetCachesOutliveTheirRefresh() {
         // 🐛 2026-10-20 ~ 21 실습 8시간: 기본 10분(흩어져 8 ~ 10분)이라 다시 계산할 때가 오기 전에 사라져, 카테고리마다 8 ~ 10분에 한 번
         //    첫 쪽이 메뉴를 1.5초 기다린 뒤 빈 채로 나갔다(밤새 검색 p95 1,513ms)
@@ -77,16 +77,27 @@ class RedisCacheResilienceTest {
         //      最初のページがメニューを 1.5 秒待った後に空のまま返っていた(夜通し検索 p95 1,513ms)
         RedisCacheManager manager = new RedisCacheConfig(null).redisCacheManager(mock(RedisConnectionFactory.class));
         manager.afterPropertiesSet();
-        Duration refreshAfter = Duration.ofMinutes(10);   // catalog.facets.refresh-after 기본값 ／ [JA] catalog.facets.refresh-after の既定値
+        // catalog.facets.refresh-after 기본값 — 앱이 쓰는 그 상수에서(2026-12-06 6 → 24시간). 흩어짐 뒤 가장 짧은 수명도 이보다 길어야
+        // 다시 계산 때 옛 값을 내줄 수 있다 — 수명만 그대로 두고 주기를 늘리면 키가 먼저 사라져 첫 쪽이 메뉴를 기다린다.
+        Duration refreshAfter = org.springframework.boot.convert.DurationStyle.detectAndParse(
+                com.project.catalog_service.service.SearchFilterFacets.DEFAULT_REFRESH_AFTER);
         for (String name : java.util.List.of("brands_cache", "colors_cache", "sizes_cache", "details_cache")) {
             var config = manager.getCacheConfigurations().get(name);
             assertThat(config).as(name + " — 설정 맵에 있다(없으면 기본 10분)").isNotNull();
             for (int i = 0; i < 200; i++) {
                 assertThat(config.getTtlFunction().getTimeToLive("k" + i, "v")).as(name)
                         .isGreaterThanOrEqualTo(Duration.ofHours(12))
-                        .isGreaterThan(refreshAfter.multipliedBy(10));
+                        .isGreaterThan(refreshAfter.plusHours(12));
             }
         }
+    }
+
+    @Test
+    @DisplayName("🔴 필터 메뉴 다시 계산 기본 주기는 24시간 이상 — 6시간이면 매시 회차마다 약 1/6 을 다시 계산해 파드마다 매시간 5 ~ 7분 DB 디스크를 몰아 읽었다(2026-12-06 HPA 3회차)")
+    void facetRefreshIsDaily() {
+        Duration refreshAfter = org.springframework.boot.convert.DurationStyle.detectAndParse(
+                com.project.catalog_service.service.SearchFilterFacets.DEFAULT_REFRESH_AFTER);
+        assertThat(refreshAfter).isGreaterThanOrEqualTo(Duration.ofHours(24));
     }
 
     @Test

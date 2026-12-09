@@ -70,6 +70,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -2283,6 +2285,31 @@ class LoadK6ScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 운영 읽기 천장 — 묵음은 측정 전체를 덮는다: 계단마다 (올리기 + 유지 + 마무리) + 30분 — 유지 60분 · 올리기 3분 한 계단이면 95분(2026-12-06 HPA 3회차는 35분이었다)")
+    void productionReadonlyCeilingSilenceCoversTheHold() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run soak = run(prodReadonly("CEILING_RATES", "100", "CEILING_HOLD", "60m", "CEILING_RAMP", "3m", "FAKE_SUMMARY", "1",
+                "FAKE_MS_PER_RATE", "2", "PROM", "http://localhost:9090"), "ceiling", "browse");
+        assertThat(soak.code()).as(soak.out()).isZero();
+        assertThat(silenceMinutes(soak.out())).as("유지 60m + 올리기 3m + 10초 + 90초 → 65분 + 30분").isEqualTo(95);
+
+        Run steps = run(prodReadonly("CEILING_RATES", "10,50,100", "FAKE_SUMMARY", "1", "FAKE_MS_PER_RATE", "2",
+                "PROM", "http://localhost:9090"), "ceiling", "browse");
+        assertThat(steps.code()).as(steps.out()).isZero();
+        assertThat(silenceMinutes(steps.out())).as("기본(30s · 3m) 계단 셋 — 예전 식(45분)보다 짧아지지 않는다").isEqualTo(46);
+
+        Run bad = run(prodReadonly("CEILING_RATES", "100", "CEILING_HOLD", "1h"), "ceiling", "browse");
+        assertThat(bad.out()).contains("CEILING_HOLD · CEILING_RAMP 는");
+        assertThat(bad.out()).as("모양이 틀리면 묵음을 걸기 전에 멈춘다").doesNotContain("Alertmanager 묵음");
+    }
+
+    private static int silenceMinutes(String out) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Alertmanager 묵음 \\S+ — (\\d+)분").matcher(out);
+        assertThat(m.find()).as(out).isTrue();
+        return Integer.parseInt(m.group(1));
+    }
+
+    @Test
     @DisplayName("🔴 운영 읽기 — 묵음을 못 만들면 멈춘다(SILENCED=1 이면 손으로 건 것으로 보고 진행) · 보통 회차도 묵음을 건다")
     void productionReadonlyNeedsSilence() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
@@ -2429,5 +2456,31 @@ class LoadK6ScriptTest {
         Run secret = k6Job(Map.of("DEMO_PASSWORD", "S3cret-demo-pw!9"), "run", repoRoot().resolve("ops/k6/browse.js").toString());
         assertThat(secret.code()).isNotZero();
         assertThat(secret.out()).contains("秘密").doesNotContain("S3cret-demo-pw!9");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 k6-job.sh — 앱 노드(ecommerce.io/role=app)에는 k6 파드를 두지 않는다(실험 뒤 drain · Stop 하는 노드 — 2026-12-06 HPA 3회차) · K6_AVOID_ROLES 로 바꾸고 빈 값이면 제한 없음")
+    void k6JobAvoidsTheAppNode() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        String browse = repoRoot().resolve("ops/k6/browse.js").toString();
+        Run r = k6Job(Map.of(), "run", "-e", "GATEWAY=" + IN_CLUSTER, browse);
+        assertThat(r.code()).as(r.out()).isZero();
+        Map<String, Object> job = new org.yaml.snakeyaml.Yaml().load(Files.readString(tmp.resolve("job.yaml")));
+        Map<String, Object> pod = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) job.get("spec")).get("template")).get("spec");
+        Map<String, Object> required = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) pod.get("affinity"))
+                .get("nodeAffinity")).get("requiredDuringSchedulingIgnoredDuringExecution");
+        Map<String, Object> expr = ((List<Map<String, Object>>) ((List<Map<String, Object>>) required.get("nodeSelectorTerms")).get(0)
+                .get("matchExpressions")).get(0);
+        assertThat(expr).containsEntry("key", "ecommerce.io/role").containsEntry("operator", "NotIn");
+        assertThat((List<String>) expr.get("values")).containsExactly("app");
+
+        k6Job(Map.of("K6_AVOID_ROLES", "app,remote"), "run", browse);
+        assertThat(Files.readString(tmp.resolve("job.yaml"))).contains("values: [\"app\", \"remote\"]");
+        k6Job(Map.of("K6_AVOID_ROLES", ""), "run", browse);
+        assertThat(Files.readString(tmp.resolve("job.yaml"))).doesNotContain("affinity");
+        Run bad = k6Job(Map.of("K6_AVOID_ROLES", "app\"]}"), "run", browse);
+        assertThat(bad.code()).isNotZero();
+        assertThat(bad.out()).contains("K6_AVOID_ROLES");
     }
 }

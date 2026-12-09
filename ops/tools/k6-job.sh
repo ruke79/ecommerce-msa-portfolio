@@ -12,7 +12,7 @@
 #    ゲートウェイ証明書の SAN に *.ecommerce.svc.cluster.local がある(ops/07)。パスワードのような秘密は渡さない —
 #    -e DEMO_PASSWORD が来たら拒否する(Job の仕様 · イベントに残る)。ログインシナリオはこの代役では動かさない。
 #
-# 環境変数: APP_NS=ecommerce  K6_IMAGE=grafana/k6:0.54.0  K6_CPU=1  K6_MEMORY=1Gi  K6_TIMEOUT_SECONDS=3600  KEEP_JOB=0
+# 環境変数: APP_NS=ecommerce  K6_IMAGE=grafana/k6:0.54.0  K6_CPU=1  K6_MEMORY=1Gi  K6_TIMEOUT_SECONDS=3600  K6_AVOID_ROLES=app  KEEP_JOB=0
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,6 +22,9 @@ K6_IMAGE="${K6_IMAGE:-grafana/k6:0.54.0}"
 K6_CPU="${K6_CPU:-1}"
 K6_MEMORY="${K6_MEMORY:-1Gi}"
 K6_TIMEOUT_SECONDS="${K6_TIMEOUT_SECONDS:-3600}"
+# k6 Pod を置かないノード役割(ラベル ecommerce.io/role — ops/45)。🐛 2026-12-06 本番 HPA 3回目: k6 Pod がアプリノード(ops/68 — 実験後 drain ·
+# Stop するノード)に載った。測定終了前に down すると測定が丸ごと飛び、負荷生成器が測る対象と同じノードの CPU を奪い合う。空値なら制限なし。
+K6_AVOID_ROLES="${K6_AVOID_ROLES-app}"
 BEGIN_MARK="=====K6-SUMMARY-BEGIN====="
 END_MARK="=====K6-SUMMARY-END====="
 
@@ -32,6 +35,7 @@ shift
 command -v kubectl >/dev/null 2>&1 || die "kubectl が必要"
 [[ "$K6_IMAGE" =~ ^[a-z0-9./-]+:[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "K6_IMAGE は正確な版(例 grafana/k6:0.54.0)"
 [[ "$K6_CPU" =~ ^[0-9]+(\.[0-9]+|m)?$ ]] && [[ "$K6_MEMORY" =~ ^[0-9]+(Mi|Gi)$ ]] || die "K6_CPU · K6_MEMORY の形式(例 1 · 1Gi)"
+[[ "$K6_AVOID_ROLES" =~ ^([a-z0-9-]+(,[a-z0-9-]+)*)?$ ]] || die "K6_AVOID_ROLES はカンマ区切りの役割名(例 app,remote)または空値"
 
 # 引数 — 要約のパスとシナリオだけ変えて残りはそのまま渡す
 summary=""; script=""; args=(); prev=""
@@ -65,6 +69,13 @@ files=()
 for f in "$K6_DIR"/*.js "$K6_DIR"/*.txt; do if [ -f "$f" ]; then files+=("--from-file=$(basename "$f")=$f"); fi; done
 kubectl -n "$APP_NS" create configmap "$cm" "${files[@]}" >/dev/null
 
+# 役割ラベルが K6_AVOID_ROLES のノードを避ける(ラベルのないノードは NotIn に合う — サーバー · 実習ノードはそのまま選べる)
+affinity_yaml() {
+    [ -n "$K6_AVOID_ROLES" ] || return 0
+    local values; values="$(printf '%s' "$K6_AVOID_ROLES" | sed 's/,/", "/g')"
+    printf '      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n              - matchExpressions:\n                  - { key: ecommerce.io/role, operator: NotIn, values: ["%s"] }\n' "$values"
+}
+
 # コンテナ引数 — sh -c のスクリプト、$0、その次に k6 run の引数。JSON 配列で(引用符 · 空白が混ざってもそのまま)
 runner="k6 \"\$@\"; rc=\$?; echo $BEGIN_MARK; cat /out/summary.json 2>/dev/null; echo; echo $END_MARK; exit \$rc"
 args_json="$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$runner" k6 run "${args[@]}")"
@@ -86,6 +97,7 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+$(affinity_yaml)
       securityContext: { runAsNonRoot: true, runAsUser: 12345 }
       containers:
         - name: k6
