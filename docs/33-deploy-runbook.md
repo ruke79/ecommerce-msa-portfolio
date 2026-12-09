@@ -1521,3 +1521,116 @@ Neon のワイルドカード DNS、ポッドのない Service の ClusterIP、�
 Cloudflare（DNS）→ トンネル → traefik（Ingress）→ frontend の 4 つのどこが切れても、残りの 3 つは
 青信号である。層を 1 つずつ飛ばしながら叩いてみるのが唯一の速い方法である:
 クラスター内で traefik を直接 → トンネル経由で公開 URL → ブラウザ。
+
+## 14. 【Ampere】 GitHub トークンの交換 — 期限の前に、2 か所
+
+本番ノードは GitHub トークンを **2 か所**で使う。期限の日にどちらも静かに止まるので、期限の前に替える
+(2026-12-04 整理 — そのとき本番ノードの classic PAT `repo` は 2026-12-30 15:00 UTC 期限だった)。
+
+| 使う所 | 何が止まるか | トークンの種類 |
+|---|---|---|
+| git 資格情報ストア(`credential.helper=store` · `~/.git-credentials`) | `git fetch` · `ops/28 local latest`(`ops/tools/latest-green.sh` が Actions を読む) · デプロイタグ `prod/<UTC>-<SHA12>` の push(失敗しても警告だけ) | **fine-grained** — このリポジトリだけ · Contents 読み書き · Actions 読み取り |
+| pull secret `ecommerce/ghcr`(`kubernetes.io/dockerconfigjson`) | GHCR パッケージが private なら**新しいポッドがイメージを取れない**(`ImagePullBackOff` — デプロイ · 再起動 · ノード移動すべて) | **classic** — `read:packages` だけ(§6: fine-grained は GHCR に使えない) |
+
+### 14-1. 今の状態を見る — 値は出力しない
+
+```bash
+git config --get credential.helper                      # store
+grep -l GITHUB_TOKEN ~/.bashrc ~/.profile 2>/dev/null    # 環境変数にも置いたか(あればその行も替える)
+kubectl -n ecommerce get sa default -o jsonpath='{.imagePullSecrets}'; echo   # [{"name":"ghcr"}] ならその Secret を使う
+
+# パッケージが private か — 匿名トークンで 403 なら private(存在しない名前も 403 — §8「ポッドがイメージを取得できないとき」)。
+# 404 はリポジトリ名の形が違うという意味(`<USER>` をそのまま残すと 404 — 2026-12-04)。U はリモート URL から取る。
+U=$(git remote get-url origin | sed -E 's#.*github\.com[:/]([^/]+)/.*#\1#'); echo "$U"
+t=$(curl -s "https://ghcr.io/token?scope=repository:$U/ecommerce-msa/frontend:pull" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("token",""))')
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $t" "https://ghcr.io/v2/$U/ecommerce-msa/frontend/tags/list?n=1"
+```
+
+2 つのトークンの**期限 · 接頭辞 · 長さ**だけを見る(GitHub が応答ヘッダー `github-authentication-token-expiration` で教えてくれる):
+
+```bash
+# git 資格情報のトークン
+tok=$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill | sed -n 's/^password=//p')
+echo "git: ${tok:0:4}… 長さ ${#tok}"
+curl -sI -H "Authorization: token $tok" https://api.github.com/user | grep -iE '^HTTP|token-expiration|x-oauth-scopes'
+unset tok
+
+# pull secret のトークン
+tok=$(kubectl -n ecommerce get secret ghcr -o jsonpath='{.data.\.dockerconfigjson}' | base64 -d \
+  | python3 -c 'import sys,json,base64;a=json.load(sys.stdin)["auths"];print(base64.b64decode(next(iter(a.values()))["auth"]).decode().split(":",1)[1])')
+echo "ghcr: ${tok:0:4}… 長さ ${#tok}"
+curl -sI -H "Authorization: token $tok" https://api.github.com/user | grep -iE '^HTTP|token-expiration|x-oauth-scopes'
+unset tok
+```
+
+`ghp_` は classic、`github_pat_` は fine-grained。`HTTP/2 401` なら**すでに死んだトークン**(削除か期限切れ — そのとき期限 · スコープの行はどちらも出ない)。200 で期限の行がなければ期限のないトークン。
+`x-oauth-scopes` に `repo` があれば、このアカウントの**すべてのリポジトリ**を読み書きできるトークン — 交換の対象。
+
+### 14-2. git 資格情報 — fine-grained に
+
+GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
+
+| 項目 | 値 |
+|---|---|
+| Expiration | 最大 1 年 — 期限をカレンダーに |
+| Repository access | **Only select repositories** → `ecommerce-msa` 一つ |
+| Contents | **Read and write**(fetch · デプロイタグ push) |
+| Actions | **Read-only**(`latest-green.sh`) |
+| Metadata | Read-only(自動) |
+
+本番ノードで:
+
+```bash
+cd ~/ecommerce-msa
+printf 'protocol=https\nhost=github.com\n\n' | git credential reject   # 古い値を消す
+git fetch origin     # Username = GitHub ユーザー名、Password = 新しいトークン(貼っても画面に出ない) — 成功すれば store が保存
+```
+
+値をコマンドラインに書かないのでシェル履歴に残らない。`GITHUB_TOKEN` をシェル設定にも置いていたらその行を消す(スクリプトはなければ store を読む)。
+
+確認 — 3 つとも通ること:
+
+```bash
+git fetch origin && echo "fetch OK"
+./ops/tools/latest-green.sh                                         # 12 桁の SHA → Actions 読み取り OK
+git push --dry-run origin HEAD:refs/tags/token-check-$(date +%s)    # 書き込み権限(作りはしない) — 403 なら Contents 書き込みが抜けている
+```
+
+### 14-3. pull secret — classic `read:packages`
+
+GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token (classic) → スコープ **`read:packages` 一つ**、期限最大 1 年。
+(ビルド · push 用の `write:packages` とは分ける — ノードは取得するだけ。)
+
+本番ノードで — `read` は**単独の 1 行で**(複数行の貼り付けの中に置くと次の行を値として読む、§13):
+
+```bash
+printf 'GHCR read PAT: '; read -rs GHCR_PULL; echo
+echo "${#GHCR_PULL}"     # 長さだけ
+```
+
+```bash
+kubectl -n ecommerce create secret docker-registry ghcr \
+  --docker-server=ghcr.io --docker-username="${U:?14-1 の U= 行を先に}" --docker-password="$GHCR_PULL" \
+  --dry-run=client -o yaml | kubectl apply -f -
+unset GHCR_PULL
+```
+
+名前が同じなので ServiceAccount は直さない。すでに動いているポッドはイメージを取り直さないので影響はなく、次の pull から新しいトークンを使う。
+
+確認 — 今の本番イメージを**キャッシュなしで** 1 回取ってみる:
+
+```bash
+img=$(kubectl -n ecommerce get deploy frontend -o jsonpath='{.spec.template.spec.containers[0].image}')
+kubectl -n ecommerce run ghcr-check --image="$img" --image-pull-policy=Always --restart=Never --command -- nginx -v
+kubectl -n ecommerce get events --field-selector involvedObject.name=ghcr-check | grep -iE 'pulled|failed'
+kubectl -n ecommerce delete pod ghcr-check
+```
+
+`Successfully pulled` なら完了、`401` · `403` ならスコープかユーザー名(`<USER>` はメールではなくユーザー名)を見る。
+失敗したら、古いトークンがまだ生きているうちに同じコマンドに古い値を入れて戻す。
+
+### 14-4. 仕上げ
+
+- 14-2 · 14-3 の確認がすべて通ったら GitHub で**古いトークンを Delete** する — 期限を待たない。順序を逆にするとそのトークンを持つ所がその場で止まる(2026-12-04: 古い classic を 14-3 の前に消して pull secret が死んだ — 新しいポッド · 新しいデプロイが `ImagePullBackOff`、14-3 で復旧)。消す前にトークン一覧の **Last used** でまだ使う所(Actions secret `GHCR_PAT` など)がないか見る。
+- 新しい期限を運用記録に残す。期限の 2 週間前にこの節をもう一度回す。
+- リポジトリ Actions の secret `GHCR_PAT`(CI のイメージ push · GHCR 整理)はノード外の別のトークン — 期限があればその日付も同じ所に書く。
