@@ -141,6 +141,16 @@ notification:
       text-field: ${SMS_TEXT_FIELD:text}
       from-field: ${SMS_FROM_FIELD:from}
       timeout-ms: ${SMS_TIMEOUT_MS:5000}
+    solapi:
+      # SMS_PROVIDER=solapi 일 때 — 솔라피(옛 CoolSMS)는 요청마다 HMAC 서명이라 위 http 로는 안 된다(SolapiSmsSender, docs/24 §9-1).
+      # 키 · 비밀은 k8s/20-secret.yaml 에만(대화 · 커밋 금지). 발신번호는 위 http.from(SMS_FROM) — 솔라피에 등록한 번호.
+      # [JA] SOLAPI はリクエストごとの HMAC 署名 — キーは 20-secret のみ。発信番号は SMS_FROM(登録済み番号)。
+      base-url: ${SOLAPI_BASE_URL:https://api.solapi.com}
+      api-key: ${SOLAPI_API_KEY:}
+      api-secret: ${SOLAPI_API_SECRET:}
+      # 해외(일본 등) 수신 번호 모양: significant = 9012345678(국가 번호 뒤) · national = 09012345678(국내 표기).
+      # ⚠️ 일본 번호 한 건으로 실제 도착을 확인하기 전까지 확정이 아니다 — 안 오면 national 로 바꿔 다시(docs/24 §9-1).
+      intl-to-format: ${SOLAPI_INTL_TO_FORMAT:significant}
 
   mail:
     # ⚠️ 기본값이 logging 인 것도 의도적이다. 메일은 대개 공짜지만 **되돌릴 수 없고 평판이 남는다** —

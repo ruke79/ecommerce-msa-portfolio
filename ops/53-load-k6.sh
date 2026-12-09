@@ -101,6 +101,7 @@
 #   RATE · STAGES · DURATION        # 負荷の形(シナリオの既定値は ops/k6/<シナリオ>.js の先頭)
 #   ALLOW_RATE_LIMIT=1              # 流入制限を上げないまま回す(制限自体を測るとき) — なければ開始前の確認が 429 で止まる
 #   PRODUCTS  PRODUCT_ID_OFFSET=1000000  DEEP_PAGES=50  NAME_SEARCH=0.2   # browse · spike のデータ規模モード(docs/83 §2.1)
+#   PRODUCT_PICK=uniform|zipf  ZIPF=1.0  HOT_SHARE=0.01   # データ規模モードの詳細商品選び — zipf は人気上位の分に照会が集中する(ops/k6/product-pick.js)
 #   SPREAD=1  NAME_PAGES=50  FILTER_SEARCH=0   # データ規模モードで検索の組み合わせを広げキャッシュ外を測る(深いページ既定 1000) · フィルター検索の割合
 #   BROWSE_MIX=origin | 'product_cold:81,search_deep:14,product:3'   # browse の 1 反復 = 比重どおりのリクエスト 1 つ(ops/k6/browse-mix.js、
 #                                    docs/91 §4-1-2) — origin = 前段キャッシュの後にオリジンへ残る形。到着率がリクエスト/秒になる(段をその分大きく)
@@ -1820,6 +1821,7 @@ replicas_line() {   # replicas_line <キー> <PromQL> → meta.txt の一行
     echo "products=${PRODUCTS:-ホームの商品のみ} product_id_offset=${PRODUCT_ID_OFFSET:-1000000} deep_pages=${DEEP_PAGES:-default} name_search=${NAME_SEARCH:-default}"
     echo "spread=${SPREAD:-0} name_pages=${NAME_PAGES:-default} filter_search=${FILTER_SEARCH:-0}"
     echo "browse_mix=${BROWSE_MIX:-}"
+    echo "product_pick=${PRODUCT_PICK:-uniform} zipf=${ZIPF:-1.0} hot_share=${HOT_SHARE:-0.01}"
     [ "$SCENARIO" != "connections" ] || echo "connections=$USERS ramp=${RAMP:-2m} hold=${HOLD:-5m} probe_rate=${PROBE_RATE:-5} probe_p99_ms=${PROBE_P99_MS:-300}"
     [ "$SCENARIO" != "mixed" ] || echo "review_rate=${REVIEW_RATE:-1}"
     [ "$CLIENT_IPS" = "0" ] || echo "client_ips=$CLIENT_IPS client_ip_offset=$CLIENT_IP_OFFSET"
@@ -1873,7 +1875,12 @@ if [ -n "${BROWSE_MIX:-}" ]; then
     [[ "$BROWSE_MIX" =~ ^[a-z_]+(:[0-9]+(\.[0-9]+)?)?(,[a-z_]+:[0-9]+(\.[0-9]+)?)*$ ]] || die "BROWSE_MIX は origin または '種類:比重,…'"
     args+=(-e "BROWSE_MIX=$BROWSE_MIX")
 fi
-for v in PRODUCTS PRODUCT_ID_OFFSET DEEP_PAGES NAME_SEARCH SPREAD NAME_PAGES FILTER_SEARCH REVIEW_RATE \
+if [ -n "${PRODUCT_PICK:-}" ]; then
+    # 詳細の商品選び — uniform(既定) | zipf(ZIPF · HOT_SHARE と共に、ops/k6/product-pick.js)。
+    [[ "$PRODUCT_PICK" =~ ^(uniform|zipf)$ ]] || die "PRODUCT_PICK は uniform または zipf"
+    args+=(-e "PRODUCT_PICK=$PRODUCT_PICK")
+fi
+for v in PRODUCTS PRODUCT_ID_OFFSET DEEP_PAGES NAME_SEARCH SPREAD NAME_PAGES FILTER_SEARCH REVIEW_RATE ZIPF HOT_SHARE \
          CONTENTION_PRODUCT STOCK ROUNDS HOLD_SECONDS ROUND_GAP_SECONDS; do
     if [ -n "${!v:-}" ]; then
         [[ "${!v}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "$v は数字"

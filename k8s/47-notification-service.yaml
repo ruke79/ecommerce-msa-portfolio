@@ -101,6 +101,17 @@ spec:
             #      知らないうちに料金が発生するより、何も出ないほうが安全である(docs/24)。
             - name: SMS_PROVIDER
               value: "logging"
+            # 솔라피로 켤 때(SMS_PROVIDER=solapi, docs/24 §9-1): 발신번호(솔라피에 등록한 번호) · 키 · 비밀이 모두 있어야 기동한다.
+            # 키 · 비밀은 Secret 에만 — 없으면 비어 있고(optional), logging 이면 읽지 않는다.
+            # [JA] SOLAPI を使うとき: 発信番号 · キー · シークレットが揃わないと起動しない。キーは Secret のみ。
+            - name: SMS_FROM
+              value: ""
+            - name: SOLAPI_API_KEY
+              valueFrom:
+                secretKeyRef: { name: ecommerce-secrets, key: SOLAPI_API_KEY, optional: true }
+            - name: SOLAPI_API_SECRET
+              valueFrom:
+                secretKeyRef: { name: ecommerce-secrets, key: SOLAPI_API_SECRET, optional: true }
             # 인증번호 해시에 섞는 값. 없으면 6자리 코드가 100만 개짜리 표로 즉시 역산된다.
             # [JA] 認証番号のハッシュに混ぜる値。なければ 6 桁のコードが 100 万個の表で即座に逆算される。
             - name: SMS_CODE_PEPPER

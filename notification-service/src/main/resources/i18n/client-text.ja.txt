@@ -75,6 +75,18 @@ notification.mail.provider=smtp 이지만 notification.mail.from 이 비어 있�
 notification.sms.provider=http 이지만 url 또는 from 이 비어 있습니다. 한국에서는 from 이 사전 등록된 발신번호여야 합니다.
 = -
 
+notification.sms.provider=solapi 이지만 SOLAPI_API_KEY · SOLAPI_API_SECRET · SMS_FROM 중 비어 있는 것이 있습니다. SMS_FROM 은 솔라피에 등록한 발신번호여야 합니다.
+= -
+
+notification.sms.solapi.intl-to-format 는 significant 또는 national: {}
+= -
+
+E.164 가 아니다
+= -
+
+HMAC-SHA256 서명 실패
+= -
+
 # ── 운영자용: Kafka 리스너 처리 실패(DLT 로 가는 레코드) ────────────────────────────
 notice-published 알림 처리 실패
 = -

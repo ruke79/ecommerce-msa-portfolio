@@ -15,6 +15,7 @@ import { sleep, fail } from 'k6';
 import { get, getWhenReachable, ok, json, homeOrFail, limitsRaisedOrFail, errorThresholds, purchasable, categories, pick, rate, stages } from './lib.js';
 import { deepSearchPath, nameSearchPath, filterSearchPath } from './spread.js';
 import { parseBrowseMix, pickKind } from './browse-mix.js';
+import { parseProductPick, productPicker } from './product-pick.js';
 
 const PEAK = rate(100);
 
@@ -33,9 +34,14 @@ export const MIX = parseBrowseMix(__ENV.BROWSE_MIX, SCALE);
 const NAME_TERMS = ['Hoodie', 'Laptop', 'Novel', 'Sofa', 'Earbuds', 'Backpack', 'Olive Oil', 'Sneakers', 'Blender', 'Serum',
   'Tablet', 'Desk', 'Cookbook', 'Jacket', 'Camera', 'Pillow'];
 
+// 詳細の商品選び(PRODUCT_PICK) — uniform(既定 · 以前の結果と比べられる) | zipf(ZIPF の偏り · HOT_SHARE 人気の割合、product-pick.js)
+export const PRODUCT_PICK = parseProductPick(__ENV.PRODUCT_PICK);
+const pickProduct = SCALE ? productPicker({ products: PRODUCTS, offset: PRODUCT_ID_OFFSET, mode: PRODUCT_PICK,
+  zipf: Number(__ENV.ZIPF || 1.0), hotShare: Number(__ENV.HOT_SHARE || 0.01) }) : null;
+
 /** データ規模モードの商品 id — 文字列(TSID と同様にブラウザへは文字列)。詳細は数値 id でも開ける(ProductController)。 */
 export function coldProductId() {
-  return String(PRODUCT_ID_OFFSET + 1 + Math.floor(Math.random() * PRODUCTS));
+  return pickProduct();
 }
 
 export const options = {
@@ -103,6 +109,7 @@ export function setup() {
     console.log(`BROWSE_MIX ${__ENV.BROWSE_MIX} → ${JSON.stringify(MIX)} — 反復 1 回 = リクエスト 1 つ(到着率 = リクエスト/秒)`);
   }
   if (SCALE) {
+    console.log(`詳細の商品選び: ${pickProduct.describe}`);
     // 組み合わせ数 — リクエスト数よりずっと小さいと大半がキャッシュから出る(search_cache 60 分 — 回の間に ops/44 flush-cache)
     console.log(`検索の組み合わせ: 深いページ ${cats.length} × ${Math.max(1, DEEP_PAGES - 1)} · 名前検索 ${NAME_TERMS.length} × ${NAME_PAGES}`
       + (FILTER_SEARCH > 0 ? ` · フィルター検索の比率 ${FILTER_SEARCH}(価格帯 ${201 * 481}通り × 色 · サイズ)` : ''));

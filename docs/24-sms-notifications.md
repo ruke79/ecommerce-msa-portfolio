@@ -138,7 +138,7 @@ Kafka の消費が滞り、送信失敗をコンシューマーのリトライ�
 
 | # | 項目 | 状態 | 今のコード | 残りの作業 |
 |---|---|---|---|---|
-| ① | 実際のプロバイダー接続（CoolSMS · Aligo · NHN Cloud / Twilio など） | 🔴 | `HttpSmsSender` は**固定ヘッダー一つ + フラットな JSON POST** しか知らない。CoolSMS はリクエストごとの HMAC 署名（日時 · salt）、Twilio は form エンコード + Basic 認証、Aligo は form フィールド認証なので、**設定だけではたいてい合わない** | プロバイダーを選び（韓国は送信元番号の事前登録 — 電気通信事業法）、その API の形のアダプター一つ + 偽 HTTP サーバーでのテスト（2xx 受付 · 4xx 恒久 · 5xx 再試行）。キーは `k8s/20-secret.yaml` のみ。これが終わって初めて携帯電話認証 · SMS 2 段階認証 · 通知 SMS が実際に送られる |
+| ① | 実際のプロバイダー接続（CoolSMS · Aligo · NHN Cloud / Twilio など） | 🟡 SOLAPI アダプター（2026-12-03、§9-1）— キー · 送信元番号を入れて実機確認待ち | `HttpSmsSender` は**固定ヘッダー一つ + フラットな JSON POST** しか知らない（CoolSMS はリクエストごとの HMAC 署名 · Twilio は form + Basic · Aligo は form フィールド認証）。SOLAPI（旧 CoolSMS）は専用の `SolapiSmsSender`（`SMS_PROVIDER=solapi`） | SOLAPI: 送信元番号の登録 · キーを Secret に · 韓国の番号で一件 → 日本への送信権限の承認後に日本の番号で一件（§9-1）。日本の正式サービスは日本国内ルートの事業者（Twilio · AWS など）を二つ目の送信器として検討 |
 | ② | 配信レポート（DLR）Webhook | 🔴 | なし — `SmsStatus` は `SENT`（プロバイダー受付）で止まる | ① の後。署名検証はプロバイダーごとに違う。公開パスができるのでゲートウェイのルート · トンネルのパス（B-82）· 署名検証 · `DELIVERED`/`UNDELIVERED` 状態（Flyway） |
 | ③ | フレンドのログインイベント発行 | 🔴 | 受け側（`NotificationEventListener` の `user-presence`、`latest` 許可リスト B-110）だけがある。送るコードはどこにもない | chat の STOMP CONNECT でフレンドごとに一件（`watcherId`）— フレンド関係がどのサービスにあるかを先に確認、再接続の嵐の抑制（例: Redis `SET NX` ユーザーごと 10 分） |
 | ④ | 通知設定画面 | 🔴 | API（`GET · PATCH /api/notifications/preferences`）とフロントの関数（`getPreferences` · `updatePreferences`）はあるが、**呼ぶ画面がない** | セキュリティ画面かプロフィールに SMS 受信 · メール受信のトグル + 「セキュリティ通知は止められない」（§4）。i18n ko · ja、トグル後の PATCH 本文を見るテスト |
@@ -151,6 +151,31 @@ Kafka の消費が滞り、送信失敗をコンシューマーのリトライ�
 `/api/notifications/internal/two-factor=user-service` · `FEIGN_NOTIFICATION_URL`。notification を user より先に上げる — 旧
 notification は新しい内部パスが 404 なので、user は「届かない」（503）で止める（通さない）。誰も有効にしていない状態で入るので、
 既存のログインには影響しない。
+
+### 9-1. SOLAPI アダプター（2026-12-03）
+
+`SolapiSmsSender` — `SMS_PROVIDER=solapi` で有効にする（既定はそのまま logging）。署名 · パス · 本文の形は公式 SDK（npm `solapi` 6.1.0 の
+`getAuthInfo` · `MessageService.send`）から移した — 開発者ドキュメントのサイトは作業環境から開けなかった。
+
+| 何 | どうする |
+|---|---|
+| パス | `POST https://api.solapi.com/messages/v4/send-many/fast`、本文 `{"messages":[{…}]}` |
+| 認証 | `Authorization: HMAC-SHA256 apiKey=…, date=…, salt=…, signature=…` — signature = hex(HMAC-SHA256(API Secret, date + salt))、salt は英数字 32 文字、date は ISO-8601 · リクエストごとに新しく。サーバーの時計が大きくずれると 401 |
+| 韓国（+82） | `to` は国内表記（`01012345678`）· `country` · `type` なし — SOLAPI が長さで SMS · LMS を選ぶ |
+| 海外（日本 +81） | `country: "81"` · `type: "SMS"`（海外は LMS · MMS なし）· 本文は一通（UCS-2 70 文字）に切る · `to` は `SOLAPI_INTL_TO_FORMAT` — `significant`（既定、`9012345678`）または `national`（`09012345678`） |
+| 応答 | 2xx + `failedMessageList` が空 → 受付、**2xx でも `failedMessageList` があれば恒久失敗**（送信元番号未登録 · 残高 · 海外権限）、429 · 5xx · タイムアウト → 再試行、その他の 4xx → 恒久。ログはマスクした番号とコードだけ（プロバイダーのメッセージ中の 7 桁を超える数字は隠す） |
+| 起動時の検査 | キー · シークレット · `SMS_FROM` のどれかが空か `REPLACE_ME` なら起動失敗（料金の経路を半端な設定で有効にしない） |
+
+有効にする順序:
+1. SOLAPI のコンソールで **送信元番号を登録**（韓国の番号 — 電気通信事業法）。日本へ送るには **海外送信権限（国番号 81）** を別途申請する — 2026-03 から承認制 · 既定の上限 100 件、受信者には送信者が `NURIGO` と表示され、海外の失敗分は返金されない。
+2. `k8s/20-secret.yaml`（SOPS なら暗号文）に `SOLAPI_API_KEY` · `SOLAPI_API_SECRET` — 会話 · コミットに書かない。
+3. `k8s/47` の `SMS_FROM` に登録番号、`SMS_PROVIDER` を `solapi` に → デプロイ（`ops/28`）。起動ログ `SMS 발송기: solapi → …`。
+4. **韓国の番号で一件**（携帯電話認証）→ 到着を確認。次に **日本の番号で一件** — 届かなければ `SOLAPI_INTL_TO_FORMAT=national` に変えてもう一件、届いた形式をこの表に書く。
+5. 外へ出る経路はすでに開いている（`egress-public-no-private` が notification の 443 を許可、k8s/97）。
+
+残る限界: SOLAPI の告知（2026-11）の「国外 IP からのアクセス遮断」はウェブコンソール基準とされているが、API にもかかるかは本番サーバーの場所から最初の送信で確かめる。
+日本の正式サービスは国際ルート（送信者 NURIGO · フィルタリング · 返金なし）なので到達率が弱い — 日本国内ルートの事業者を二つ目の `SmsSender` に置き、番号の国で選ぶのが次の段階である。
+テスト `SolapiSmsSenderTest`（偽 HTTP サーバー — 署名は実装と別に計算した値、戻すと失敗: 受付失敗の判定 · 署名の順序 · 海外の SMS 種別）。
 
 ## 10. SMS 2 段階認証 — 二つ目の手段（2026-11-19）
 

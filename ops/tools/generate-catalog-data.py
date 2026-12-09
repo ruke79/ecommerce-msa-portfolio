@@ -702,6 +702,9 @@ class PgSink:
                 cur.execute("DELETE FROM product.product_size s USING product.product_sku k "
                             "WHERE s.skuproduct_id = k.skuproduct_id AND k.product_id BETWEEN %s AND %s", (a, b))
                 cur.execute("DELETE FROM product.product_sku WHERE product_id BETWEEN %s AND %s", (a, b))
+                # スペック · 問答(ops/69 details が入れる — 商品の FK の子): 先に消さないと商品の削除が FK で失敗する
+                cur.execute("DELETE FROM product.product_details WHERE product_id BETWEEN %s AND %s", (a, b))
+                cur.execute("DELETE FROM product.product_qa WHERE product_id BETWEEN %s AND %s", (a, b))
                 cur.execute("DELETE FROM product.product_subcategory WHERE product_id BETWEEN %s AND %s", (a, b))
                 cur.execute("DELETE FROM product.product WHERE product_id BETWEEN %s AND %s", (a, b))
                 total += cur.rowcount
@@ -709,7 +712,7 @@ class PgSink:
                 # バッチごとに出力する — 🐛 以前は終わるまで何も出力せず止まったのと区別できなかった(catalog V22 以前はバッチ一つが数時間)
                 print(f"  id {a:,} ~ {b:,} 削除 — 商品 {cur.rowcount:,}件 · {time.monotonic() - t0:.0f}秒"
                       f"(累計 {total:,}件 · {time.monotonic() - started:.0f}秒)", flush=True)
-        print(f"  商品 {total:,}件とその SKU · サイズ · 紐付けを消した。領域は VACUUM の後に再利用される"
+        print(f"  商品 {total:,}個とその SKU · サイズ · 連結 · スペック · 問答を消した。領域は VACUUM の後で再利用される"
               f"(ディスクに返してもらうには VACUUM FULL — 表をロックする)。")
         self.conn.close()
 

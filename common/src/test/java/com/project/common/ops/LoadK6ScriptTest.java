@@ -63,6 +63,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -251,6 +253,12 @@ class LoadK6ScriptTest {
     private String node(String module, String body) throws Exception {
         Path mod = tmp.resolve(module + ".mjs");
         Files.copy(repoRoot().resolve("ops/k6/" + module + ".js"), mod, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        // 모듈이 이웃 모듈을 불러올 수 있게(product-pick → edge-plan) — 순수 모듈 몇 개만 ESM 으로 곁에 둔다
+        Files.writeString(tmp.resolve("package.json"), "{\"type\":\"module\"}");
+        for (String sibling : List.of("edge-plan")) {
+            Files.copy(repoRoot().resolve("ops/k6/" + sibling + ".js"), tmp.resolve(sibling + ".js"),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
         Path script = tmp.resolve("check.mjs");
         Files.writeString(script, "import * as s from './" + module + ".mjs';\n" + body, StandardCharsets.UTF_8);
         Process p = new ProcessBuilder("node", script.toString()).directory(tmp.toFile()).redirectErrorStream(true).start();
@@ -837,6 +845,53 @@ class LoadK6ScriptTest {
         Run bad = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1e6; rm -rf /"), "browse");
         assertThat(bad.code()).isNotZero();
         assertThat(bad.out()).contains("PRODUCTS は数字");
+    }
+
+    @Test
+    @DisplayName("🔴 PRODUCT_PICK — uniform(기본 · 예전 그대로) · zipf(인기 상위 HOT_SHARE 에 조회가 몰린다 — s=1 · 1% 면 약 62%, 순위 → id 는 흩어진 순열) · ops/53 이 넘기고 meta 에 남긴다")
+    void productPickZipfConcentratesOnHotProducts() throws Exception {
+        assumeTrue(hasNode(), "node 가 없다");
+        String out = node("product-pick", """
+                let x = 12345; const rnd = () => { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648; };
+                const r = [];
+                r.push(s.parseProductPick(undefined), s.parseProductPick('ZIPF'));
+                try { s.parseProductPick('pareto'); r.push('ok'); } catch (e) { r.push(e.message.split(' ')[0]); }
+                const n = 100000, off = 1000000;
+                const u = s.productPicker({ products: n, offset: off, mode: 'uniform', rnd });
+                const z = s.productPicker({ products: n, offset: off, mode: 'zipf', zipf: 1.0, hotShare: 0.01, rnd });
+                r.push(z.hotCount, Math.round(z.hotMass * 100));
+                const hot = new Set(Array.from({ length: z.hotCount }, (_, i) => z.rankToId(i)));
+                let inHot = 0, top = 0, uHot = 0, outOfRange = 0;
+                const draws = 200000;
+                for (let i = 0; i < draws; i++) {
+                  const id = z(); if (hot.has(id)) inHot++; if (id === z.rankToId(0)) top++;
+                  const v = Number(id); if (v <= off || v > off + n) outOfRange++;
+                  if (hot.has(u())) uHot++;
+                }
+                r.push(Math.round(inHot / draws * 100), Math.round(top / draws * 100), Math.round(uHot / draws * 100), outOfRange);
+                // 인기 상위가 id 앞쪽에 몰리지 않는다 — 앞 10개 순위의 id 가 이어져 있지 않다
+                const firstIds = Array.from({ length: 10 }, (_, i) => Number(z.rankToId(i))).sort((a, b) => a - b);
+                r.push(firstIds[9] - firstIds[0] > 1000);
+                r.push(new Set(Array.from({ length: n }, (_, i) => z.rankToId(i))).size === n);
+                console.log(r.join('|'));
+                """);
+        assertThat(out).isEqualTo("uniform|zipf|PRODUCT_PICK|1000|62|63|8|1|0|true|true");
+        String browse = read(repoRoot().resolve("ops/k6/browse.js"));
+        assertThat(browse).as("상세의 상품은 고르기 함수로 — 기본 uniform")
+                .contains("export const PRODUCT_PICK = parseProductPick(__ENV.PRODUCT_PICK);")
+                .contains("return pickProduct();").contains("console.log(`상세 상품 고르기: ${pickProduct.describe}`);");
+
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run r = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "2000000", "PRODUCT_PICK", "zipf", "ZIPF", "1.2", "HOT_SHARE", "0.005"), "browse");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(read(tmp.resolve("k6.args"))).contains("PRODUCT_PICK=zipf").contains("ZIPF=1.2").contains("HOT_SHARE=0.005");
+        try (Stream<Path> st = Files.walk(tmp.resolve("results"))) {
+            Path meta = st.filter(x -> x.getFileName().toString().equals("meta.txt")).findFirst().orElseThrow();
+            assertThat(read(meta)).contains("product_pick=zipf zipf=1.2 hot_share=0.005");
+        }
+        Run bad = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000", "PRODUCT_PICK", "pareto"), "browse");
+        assertThat(bad.code()).isNotZero();
+        assertThat(bad.out()).contains("PRODUCT_PICK 은 uniform 또는 zipf");
     }
 
     @Test

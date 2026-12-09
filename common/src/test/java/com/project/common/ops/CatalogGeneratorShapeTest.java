@@ -153,4 +153,77 @@ class CatalogGeneratorShapeTest {
             assertThat(rows).as("검색어 " + term).anySatisfy(r -> assertThat(r[0].toLowerCase()).contains(term));
         }
     }
+
+    @Test
+    @DisplayName("🔴 esci-data.py details — 상품마다 스펙 5 ~ 15줄(브랜드 · 메뉴 셋은 작은 낱말 목록에서) · 255자 안 · 문답은 치우치게(대부분 0, 많아야 3) · 다시 돌려도 같다")
+    void detailsHaveRealisticShape() throws Exception {
+        assumeTrue(python(), "python3 가 없다");
+        Run g = gen("d");
+        assertThat(g.code()).as(g.out()).isZero();
+        // 표본(product_id · category_id · name · brand) · 카테고리(id|이름) — ops/69 prepare 가 DB 에서 뽑는 모양 그대로
+        Pattern field = Pattern.compile("\"((?:[^\"]|\"\")*)\"|([^,]*)");
+        java.util.function.Function<String, List<String>> split = line -> {
+            List<String> f = new ArrayList<>();
+            Matcher m = field.matcher(line);
+            int pos = 0;
+            while (pos <= line.length() && m.find(pos)) {
+                f.add(m.group(1) != null ? m.group(1).replace("\"\"", "\"") : m.group(2));
+                pos = m.end() + 1;
+            }
+            return f;
+        };
+        List<String> sample = new ArrayList<>();
+        List<String> prod = Files.readAllLines(tmp.resolve("d/products.csv"));
+        for (String line : prod.subList(1, prod.size())) {
+            List<String> f = split.apply(line);
+            sample.add(f.get(0) + "\t" + f.get(5) + "\t" + f.get(1) + "\t" + f.get(3));
+        }
+        Files.write(tmp.resolve("sample.tsv"), sample);
+        List<String> cats = new ArrayList<>();
+        List<String> cat = Files.readAllLines(tmp.resolve("d/categories.csv"));
+        for (String line : cat.subList(1, cat.size())) {
+            List<String> f = split.apply(line);
+            cats.add(f.get(0) + "|" + f.get(1));
+        }
+        Files.write(tmp.resolve("categories.tsv"), cats);
+        for (String n : List.of("1", "2")) {
+            Process p = new ProcessBuilder("python3", "-I", "ops/tools/esci-data.py", "details", "--sample", tmp.resolve("sample.tsv").toString(),
+                    "--categories", tmp.resolve("categories.tsv").toString(), "--out", tmp.resolve("details" + n + ".tsv").toString(),
+                    "--qa-out", tmp.resolve("qa" + n + ".tsv").toString()).directory(repoRoot().toFile()).redirectErrorStream(true).start();
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(p.waitFor(120, TimeUnit.SECONDS) && p.exitValue() == 0).as(out).isTrue();
+        }
+        List<String> details = Files.readAllLines(tmp.resolve("details1.tsv"));
+        assertThat(details).as("같은 표본이면 같은 결과(이어 넣기 · 다시 넣기)").isEqualTo(Files.readAllLines(tmp.resolve("details2.tsv")));
+        Map<String, Integer> perProduct = new HashMap<>();
+        Map<String, java.util.Set<String>> menuValues = new HashMap<>();
+        for (String line : details) {
+            String[] f = line.split("\t", -1);
+            assertThat(f).as(line).hasSize(3);
+            assertThat(f[1].length()).isBetween(1, 255);
+            assertThat(f[2].length()).isBetween(1, 255);
+            perProduct.merge(f[0], 1, Integer::sum);
+            if (List.of("Style", "Material", "Gender").contains(f[1])) {
+                menuValues.computeIfAbsent(f[1], k -> new java.util.HashSet<>()).add(f[2]);
+            }
+        }
+        assertThat(perProduct.values()).allSatisfy(c -> assertThat(c).isBetween(5, 15));
+        assertThat(perProduct.values().stream().distinct().count()).as("줄 수가 상품마다 다르다").isGreaterThanOrEqualTo(5);
+        assertThat(java.util.Collections.min(perProduct.values())).isEqualTo(5);
+        assertThat(java.util.Collections.max(perProduct.values())).as("ESCI 없이도 15줄 가까이").isGreaterThanOrEqualTo(13);
+        assertThat(perProduct).hasSizeGreaterThan(2900);
+        // 필터 메뉴(Style · Material · Gender)는 작은 낱말 목록 — 값이 수천이면 카테고리 메뉴가 부푼다
+        assertThat(menuValues.keySet()).containsExactlyInAnyOrder("Style", "Material", "Gender");
+        menuValues.forEach((k, v) -> assertThat(v.size()).as(k).isLessThanOrEqualTo(200));
+        Map<String, Integer> qaPerProduct = new HashMap<>();
+        for (String line : Files.readAllLines(tmp.resolve("qa1.tsv"))) {
+            String[] f = line.split("\t", -1);
+            assertThat(f).as(line).hasSize(3);
+            qaPerProduct.merge(f[0], 1, Integer::sum);
+        }
+        double withQa = qaPerProduct.size() / (double) perProduct.size();
+        assertThat(withQa).as("문답 있는 상품은 소수(약 15%)").isBetween(0.08, 0.25);
+        assertThat(qaPerProduct.values()).allSatisfy(c -> assertThat(c).isBetween(1, 3));
+        assertThat(qaPerProduct.values()).contains(3);
+    }
 }

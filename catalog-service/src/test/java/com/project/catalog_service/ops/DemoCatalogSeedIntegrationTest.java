@@ -52,6 +52,9 @@ import com.project.common.dto.ProductSkuDto;
  * アドレスで埋める。
  * Flyway で上げた本物のカタログスキーマに生成器を流し、本番の {@link HomeSectionService}(V10 のホームセクション · Hibernate validate)が
  * トップ画面を描くかを見る — 手で書いた期待値ではなく、画面が受け取る応答で。
+ *
+ * <p>[JA] S3 のないデモクラスターに商品を入れる道。以前はシードバッチも生成器も止まり、shop.lab に商品を入れられなかった。
+ * 生成器を本物のスキーマに流し、本番の HomeSectionService がトップ画面を描けるかを見る。
  */
 @Tag("containers")
 @Testcontainers
@@ -214,6 +217,22 @@ class DemoCatalogSeedIntegrationTest {
         assertThat(again.code()).as(again.out()).isZero();
         assertThat(count("SELECT count(*) FROM product.product_color")).isEqualTo(509);
         assertThat(count("SELECT count(*) FROM product.product WHERE product_id > " + OFFSET)).isEqualTo(PRODUCTS);
+    }
+
+    @Test
+    @DisplayName("🔴 --purge 는 스펙 · 문답(ops/69 details 가 넣는 FK 자식)부터 지운다 — 안 그러면 상품 삭제가 FK 로 실패한다")
+    void purgeDeletesDetailsAndQaFirst() throws Exception {
+        Run r = generate("--placeholder-image", PLACEHOLDER);
+        assertThat(r.code()).as(r.out()).isZero();
+        sql("INSERT INTO product.product_details (product_id, name, value, createdat, version) "
+                + "SELECT product_id, 'Material', 'Mesh', now(), 0 FROM product.product WHERE product_id > " + OFFSET + " LIMIT 5");
+        sql("INSERT INTO product.product_qa (product_id, question, answer, createdat, version) "
+                + "SELECT product_id, 'What is the material?', 'Mesh', now(), 0 FROM product.product WHERE product_id > " + OFFSET + " LIMIT 3");
+        Run purge = generate("--purge");
+        assertThat(purge.code()).as(purge.out()).isZero();
+        assertThat(count("SELECT count(*) FROM product.product WHERE product_id > " + OFFSET)).isZero();
+        assertThat(count("SELECT count(*) FROM product.product_details")).isZero();
+        assertThat(count("SELECT count(*) FROM product.product_qa")).isZero();
     }
 
     @Test

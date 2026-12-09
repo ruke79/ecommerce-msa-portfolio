@@ -81,6 +81,7 @@ class AutocompleteDataScriptTest {
                         + "set -- ${FREE:-50:40}; v=$1; [ \"$n\" -ge 1 ] && [ -n \"$2\" ] && v=$2; echo \"$v\" | tr ':' ' ' ;;",
                 "    *'SHOW archive_mode'*) echo ${ARCHIVE:-off} ;;",
                 "    *'WITH u AS (UPDATE'*) echo 1 ;;",
+                "    *'WITH ids AS'*) echo 3 ;;",
                 "    *count*) echo 0 ;;",
                 "esac",
                 "exit 0") + "\n", StandardCharsets.UTF_8);
@@ -204,6 +205,30 @@ class AutocompleteDataScriptTest {
         assertThat(before.code()).as(before.out()).isNotZero();
         assertThat(before.out()).contains("V29");
         assertThat(Files.readString(calls)).doesNotContain("UPDATE");
+    }
+
+    @Test
+    @DisplayName("🔴 details — 스펙 · 문답을 대기 표 둘에 COPY → 묶음마다 한 문장으로 그 표본 상품의 옛 행을 지우고 넣는다(두 벌 없음) · 두 표를 VACUUM · ANALYZE")
+    void detailsReplacesSampleProductsRowsInOneStatement() throws Exception {
+        Path work = Files.createDirectories(tmp.resolve("work"));
+        Files.writeString(work.resolve("details.tsv"), "10\tBrand\tArbel Co.\n10\tMaterial\tMesh\n");
+        Files.writeString(work.resolve("qa.tsv"), "10\tWhat is the material of this running shoes?\tIt is Mesh.\n");
+        Run r = run("details", Map.of("NODES", "node/server-node"));
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(Files.readString(stdin))
+                .contains("COPY product.esci_details_stage FROM STDIN;\n10\tBrand\tArbel Co.\n10\tMaterial\tMesh\n\\.\n")
+                .contains("COPY product.esci_qa_stage FROM STDIN;\n10\tWhat is the material of this running shoes?\tIt is Mesh.\n\\.\n");
+        String log = Files.readString(calls);
+        // 한 문장 = 한 트랜잭션: 그 묶음의 표본 상품만 지우고 넣는다
+        Matcher m = Pattern.compile("WITH ids AS \\(SELECT DISTINCT product_id FROM product.esci_details_stage WHERE product_id BETWEEN 10 AND \\d+\\)"
+                + "(?s).*DELETE FROM product.product_details d USING ids.*DELETE FROM product.product_qa q USING ids"
+                + ".*INSERT INTO product.product_details \\(product_id, name, value, createdAt, version\\)"
+                + ".*INSERT INTO product.product_qa \\(product_id, question, answer, createdAt, version\\)").matcher(log);
+        assertThat(m.find()).as(log).isTrue();
+        assertThat(log).contains("VACUUM (PARALLEL 0) product.product_details, product.product_qa")
+                .contains("ANALYZE product.product_details, product.product_qa")
+                .contains("DROP TABLE product.esci_details_stage, product.esci_qa_stage")
+                .doesNotContain(":lo").doesNotContain(":hi");
     }
 
     private long vacuums() throws Exception {

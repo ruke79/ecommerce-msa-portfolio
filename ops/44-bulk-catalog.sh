@@ -245,7 +245,7 @@ cmd_purge() {
     open_db
     run_gen_db --purge --yes
     info "VACUUM ANALYZE — 消した領域を再利用できるように(ディスクに返してもらうには VACUUM FULL — 表をロックする)"
-    psql_in -c "VACUUM ANALYZE product.product, product.product_sku, product.product_size, product.product_subcategory"
+    psql_in -c "VACUUM ANALYZE product.product, product.product_sku, product.product_size, product.product_subcategory, product.product_details, product.product_qa"
     flush_cache
     status
 }

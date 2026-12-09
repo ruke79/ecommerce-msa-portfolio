@@ -14,6 +14,8 @@
 #   ESCI=~/Documents/esci-data ./ops/69-autocomplete-data.sh prepare   # 標本(カテゴリごとに同じ数) · カテゴリ名を WORK に
 #   ./ops/69-autocomplete-data.sh seed          # 辞書を作って(なければ)入れる — catalog · esci 由来だけを置き換える(manual はそのまま)
 #   ./ops/69-autocomplete-data.sh describe      # 説明を作って(なければ)バッチで入れる → カタログキャッシュ削除(ops/44、メニューは残す)
+#   ./ops/69-autocomplete-data.sh details       # 標本商品のスペック(product_details) · 問答(product_qa)を ESCI と同じ種類の箇条書きで — 再実行しても
+#                                               #   その商品の古い行を消して入れる(二重無し)。標本 × 約 10行(ESCI が無ければ構造行 · 生成文のみ)
 #   ./ops/69-autocomplete-data.sh names         # 商品名の韓国語 · 日本語の別名(name_ko · name_ja、catalog V27)を全商品に — 語の表
 #                                               #   ops/tools/catalog-i18n.tsv で「ブランド 形容詞 名詞 モデル」を訳す(ESCI 不要、docs/105 §16)
 #   ./ops/69-autocomplete-data.sh ngrams        # 既存商品の名前 2文字断片(name_ngrams, catalog V29)を埋める — 全部埋めた後に検索スイッチ
@@ -206,6 +208,57 @@ describe() {
     info "ES 商品インデックスの説明は次の再インデックスで変わる(名前検索 · 自動補完は説明を使わない)"
 }
 
+# ── details ─────────────────────────────────────────────────────────────
+# 標本商品(prepare の sample.tsv — カテゴリごとに同数, TOTAL)のスペック(product_details) · Q&A(product_qa)を ESCI と同種の箇条書きで
+# (esci-data.py details). 待機表(UNLOGGED) → id 幅ごとに一トランザクション: その標本商品の古いスペック · Q&A を消して新しいものを入れる(再実行しても
+# 二重にならない) → ANALYZE → キャッシュ消去. id は identity 列が作る(シーケンス補正不要). 行数 = 標本 × 約 10(200万なら約 2,000万 ·
+# 数 GB · WAL も — 本番はユーザーが: ディスク · デプロイ前バックアップ · バックアップ窓の外 · ALLOW_PROD=1).
+details() {
+    echo "════ 商品スペック · Q&A → product.product_details · product_qa (標本 $TOTAL) ════"
+    lab_or_allowed
+    outside_backup_window
+    if [ ! -s "$WORK/details.tsv" ]; then
+        [ -s "$WORK/sample.tsv" ] || prepare
+        local esci_arg=()
+        if [ -f "$ESCI/shopping_queries_dataset/shopping_queries_dataset_products.parquet" ]; then
+            esci_arg=(--esci "$ESCI")
+        else
+            info "ESCI がない($ESCI) — 構造行 · 生成文のみ(ESCI=<パス> で作り直すなら $WORK/details.tsv を消す)"
+        fi
+        tool details "${esci_arg[@]}" --sample "$WORK/sample.tsv" --categories "$WORK/categories.tsv" \
+            --total "$TOTAL" --out "$WORK/details.tsv" --qa-out "$WORK/qa.tsv"
+    fi
+    start_guard
+    info "スペック $(wc -l < "$WORK/details.tsv") 行 · Q&A $(wc -l < "$WORK/qa.tsv") 行 — 待機テーブルに載せる"
+    q "DROP TABLE IF EXISTS product.esci_details_stage, product.esci_qa_stage;
+       CREATE UNLOGGED TABLE product.esci_details_stage (product_id bigint NOT NULL, name varchar(255) NOT NULL, value varchar(255) NOT NULL);
+       CREATE UNLOGGED TABLE product.esci_qa_stage (product_id bigint NOT NULL, question varchar(255) NOT NULL, answer varchar(255) NOT NULL)" >/dev/null
+    { echo "COPY product.esci_details_stage FROM STDIN;"; cat "$WORK/details.tsv"; echo '\.';
+      echo "COPY product.esci_qa_stage FROM STDIN;"; cat "$WORK/qa.tsv"; echo '\.'; } | psql_in >/dev/null \
+        || die "待機テーブルに載せられませんでした"
+    q "CREATE INDEX ON product.esci_details_stage (product_id); CREATE INDEX ON product.esci_qa_stage (product_id)" >/dev/null
+    local lo max
+    lo="$(q "SELECT coalesce(min(product_id), 0) FROM product.esci_details_stage")"
+    max="$(q "SELECT coalesce(max(product_id), -1) FROM product.esci_details_stage")"
+    # 一文(データを変える CTE 四つ) = 一トランザクション — その束の標本商品だけ消して入れる(管理者が入れた他の商品のスペックはそのまま)
+    batch_update "$lo" "$max" "WITH ids AS (SELECT DISTINCT product_id FROM product.esci_details_stage WHERE product_id BETWEEN :lo AND :hi),
+             dd AS (DELETE FROM product.product_details d USING ids WHERE d.product_id = ids.product_id RETURNING 1),
+             qd AS (DELETE FROM product.product_qa q USING ids WHERE q.product_id = ids.product_id RETURNING 1),
+             di AS (INSERT INTO product.product_details (product_id, name, value, createdAt, version)
+                    SELECT product_id, name, value, now(), 0 FROM product.esci_details_stage WHERE product_id BETWEEN :lo AND :hi RETURNING 1),
+             qi AS (INSERT INTO product.product_qa (product_id, question, answer, createdAt, version)
+                    SELECT product_id, question, answer, now(), 0 FROM product.esci_qa_stage WHERE product_id BETWEEN :lo AND :hi RETURNING 1)
+             SELECT (SELECT count(*) FROM di) + (SELECT count(*) FROM qi)" "product.product_details, product.product_qa"
+    q "DROP TABLE product.esci_details_stage, product.esci_qa_stage" >/dev/null
+    q "ANALYZE product.product_details, product.product_qa" >/dev/null && info "ANALYZE product_details · product_qa"
+    ok "スペック · Q&A $BATCH_DONE 行投入 — スペックのある商品 $(q "SELECT count(DISTINCT product_id) FROM product.product_details") · Q&A $(q "SELECT count(*) FROM product.product_qa")"
+    if KEEP_FACETS=1 "$ROOT/ops/44-bulk-catalog.sh" flush-cache >/dev/null 2>&1; then
+        ok "カタログキャッシュ消去(商品詳細 · 検索 — フィルタメニューは残す: Style · Material メニューは次の更新(最大 6時間) または ops/44 flush-cache)"
+    else
+        bad "キャッシュを空にできませんでした — KEEP_FACETS=1 ./ops/44-bulk-catalog.sh flush-cache"
+    fi
+}
+
 # ── names ───────────────────────────────────────────────────────────────
 # すべての生きている商品の名前を語の表で訳して name_ko · name_ja に(catalog V27 — インデックス含む)。標本ではなく全部 — 200 万なら
 # エクスポート約 150MB · 別名ファイル約 200MB(WORK、終われば消す)、バッチ UPDATE の WAL は数 GB(説明と同じ — デプロイ前のバックアップの後 · 客の少ない時間)。
@@ -224,7 +277,7 @@ db_free_gb() {   # PGDATA があるファイルシステムの『空きGB 空き
 # 途切れたり止まった後に再実行すると既に変わった行は SQL の条件が飛ばす(names · ngrams が共用する).
 BATCH_DONE=0
 batch_update() {
-    local lo="$1" max="$2" sql="$3" hi r changed=0 t0 free pct stmt
+    local lo="$1" max="$2" sql="$3" vac="${4:-product.product}" hi r changed=0 t0 free pct stmt
     while [ "$lo" -le "$max" ]; do
         read -r free pct <<<"$(db_free_gb)" || die "DB ボリュームの空きを測れませんでした(df) — 再実行すれば続きから"
         { [ "$free" -ge "$NAMES_STOP_FREE_GB" ] && [ "${pct:-0}" -ge "$NAMES_STOP_FREE_PCT" ]; } \
@@ -240,13 +293,13 @@ batch_update() {
         # VACUUM は変わった束 NAMES_VACUUM_EVERY 個ごと — その間の死んだ行は次の VACUUM まで残る(空きの点検は束ごとにそのまま)
         [ "$r" -gt 0 ] && changed=$(( changed + 1 ))
         if [ "$r" -gt 0 ] && [ $(( changed % NAMES_VACUUM_EVERY )) -eq 0 ]; then
-            q "VACUUM (PARALLEL 0) product.product" >/dev/null || die "VACUUM 失敗 — もう一度実行すれば続きから"
+            q "VACUUM (PARALLEL 0) $vac" >/dev/null || die "VACUUM 失敗 — 再実行すると続きから"
         fi
         printf '  … id %s ~ %s : %s 行 (累計 %s · 空き %sG %s%% · %ss)\n' "$lo" "$hi" "$r" "$BATCH_DONE" "$free" "$pct" "$(( SECONDS - t0 ))"
         lo=$(( hi + 1 ))
     done
     if [ $(( changed % NAMES_VACUUM_EVERY )) -ne 0 ]; then   # 最後の VACUUM の後に変わった束が残っている
-        q "VACUUM (PARALLEL 0) product.product" >/dev/null || die "最後の VACUUM 失敗 — 変えた行は入った、手で VACUUM (PARALLEL 0) product.product"
+        q "VACUUM (PARALLEL 0) $vac" >/dev/null || die "最後の VACUUM 失敗 — 変えた行は入った, 手で VACUUM (PARALLEL 0) $vac"
     fi
 }
 
@@ -398,10 +451,11 @@ case "$ACTION" in
     describe)     describe ;;
     names)        names ;;
     ngrams)       ngrams ;;
+    details)      details ;;
     redis-secret) redis_secret ;;
     redis-apply)  redis_apply ;;
     status)       status ;;
-    *)            die "ACTION は prepare · seed · describe · names · ngrams · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
+    *)            die "ACTION は prepare · seed · describe · details · names · ngrams · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
 esac
 echo
 echo "  合格 $pass · 失敗 $fail"

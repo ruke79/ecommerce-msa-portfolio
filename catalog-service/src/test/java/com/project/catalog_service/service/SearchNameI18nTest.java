@@ -242,6 +242,29 @@ class SearchNameI18nTest {
     }
 
     @Autowired
+    private FacetQueries facetQueries;
+
+    @Test
+    @DisplayName("🔴 필터 메뉴의 상세는 Style · Material · Gender 만 — 스펙(ESCI 글머리 · Feature N)은 메뉴에 나오지 않는다(2026-12-03 ops/69 details)")
+    void detailMenuShowsOnlyFilterNames() {
+        jdbc.update("delete from product.product_details where product_id = 9700001");
+        jdbc.update("""
+                insert into product.product_details (product_id, name, value, createdat, version) values
+                  (9700001, 'Style', 'Lightweight', now(), 0), (9700001, 'Material', 'Mesh', now(), 0),
+                  (9700001, 'Gender', 'Unisex', now(), 0), (9700001, 'Feature 1', 'Grippy outsole for wet or dry ground.', now(), 0),
+                  (9700001, 'Model', 'A123', now(), 0)
+                """);
+        try {
+            var names = facetQueries.details(CATEGORY).stream().map(d -> d.getName() + "=" + d.getValue()).sorted().toList();
+            assertThat(names).containsExactly("Gender=Unisex", "Material=Mesh", "Style=Lightweight");
+            var all = facetQueries.details(null).stream().map(d -> d.getName()).distinct().sorted().toList();
+            assertThat(all).containsExactly("Gender", "Material", "Style");
+        } finally {
+            jdbc.update("delete from product.product_details where product_id = 9700001");
+        }
+    }
+
+    @Autowired
     private DataSource dataSource;
 
     @Test

@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.notification_service.sms.HttpSmsSender;
 import com.project.notification_service.sms.LoggingSmsSender;
 import com.project.notification_service.sms.SmsSender;
+import com.project.notification_service.sms.SolapiSmsSender;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -56,11 +57,27 @@ public class SmsConfig {
     @Value("${notification.sms.http.timeout-ms:5000}")
     private long timeoutMs;
 
+    // 솔라피(docs/24 §9-1) — 요청마다 HMAC 서명이라 http 발송기로는 안 된다(SolapiSmsSender).
+    @Value("${notification.sms.solapi.base-url:https://api.solapi.com}")
+    private String solapiBaseUrl;
+
+    @Value("${notification.sms.solapi.api-key:}")
+    private String solapiApiKey;
+
+    @Value("${notification.sms.solapi.api-secret:}")
+    private String solapiApiSecret;
+
+    @Value("${notification.sms.solapi.intl-to-format:significant}")
+    private String solapiIntlToFormat;
+
     @Bean
     public SmsSender smsSender(ObjectMapper objectMapper) {
+        if ("solapi".equalsIgnoreCase(provider)) {
+            return solapi(objectMapper);
+        }
         if (!"http".equalsIgnoreCase(provider)) {
             log.warn("SMS 발송기: logging (실제로 발송하지 않습니다). "
-                    + "실제 발송은 notification.sms.provider=http 로 켜세요.");
+                    + "실제 발송은 notification.sms.provider=solapi 또는 http 로 켜세요.");
             return new LoggingSmsSender();
         }
 
@@ -91,6 +108,29 @@ public class SmsConfig {
         return new HttpSmsSender(
                 new HttpSmsSender.HttpConfig(url, authHeader, authValue, from,
                         toField, textField, fromField, Duration.ofMillis(timeoutMs)),
+                objectMapper);
+    }
+
+    /**
+     * 솔라피 — 키 · 비밀 · 발신번호(한국은 사전 등록 번호)가 모두 있어야 켜진다. 반쯤 된 설정으로 켜면
+     * 매 발송이 401 · 발신번호 미등록으로 영구 실패하며 인증번호가 하나도 안 나간다 — 기동에서 막는다.
+     * [JA] キー · シークレット · 発信番号が揃わなければ起動を止める。
+     */
+    SmsSender solapi(ObjectMapper objectMapper) {
+        if (solapiApiKey.isBlank() || solapiApiSecret.isBlank() || from.isBlank()) {
+            throw new IllegalStateException(
+                    "notification.sms.provider=solapi 이지만 SOLAPI_API_KEY · SOLAPI_API_SECRET · SMS_FROM 중 비어 있는 것이 있습니다. "
+                    + "SMS_FROM 은 솔라피에 등록한 발신번호여야 합니다.");
+        }
+        Placeholders.rejectUnfilled("notification.sms.provider=solapi", Placeholders.pairs(
+                "notification.sms.solapi.api-key (SOLAPI_API_KEY)", solapiApiKey,
+                "notification.sms.solapi.api-secret (SOLAPI_API_SECRET)", solapiApiSecret,
+                "notification.sms.http.from (SMS_FROM)", from));
+        SolapiSmsSender.IntlNumberFormat intl = SolapiSmsSender.IntlNumberFormat.parse(solapiIntlToFormat);
+        log.info("SMS 발송기: solapi → {} (실제 발송, 요금이 발생합니다 · 해외 번호 형식 {})", solapiBaseUrl, intl);
+        return new SolapiSmsSender(
+                new SolapiSmsSender.SolapiConfig(solapiBaseUrl, solapiApiKey, solapiApiSecret, from, intl,
+                        Duration.ofMillis(timeoutMs)),
                 objectMapper);
     }
 }
