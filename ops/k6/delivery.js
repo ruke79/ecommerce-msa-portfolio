@@ -1,0 +1,221 @@
+// 配送トラフィック試験(docs/108) — 決済後の道に負荷: 注文 → 銀行振込入金案内 → (運営者) 入金確認 → 配送作成 → (運営者) 送り状登録
+// → シミュレーション宅配段階 → 注文状態。実行: ./ops/53-load-k6.sh delivery (実習のみ — 本番なら ops/53 が拒否する)。
+//
+// 二系統に分ける — 一つの VU が配送作成 · 状態反映まで待つと VU 数が到着率 × 数十秒になりアカウント · ログインが耐えられない:
+//   buyer    客(デモアカウント、ops/48) — 画面と同じ購入 → 銀行振込入金案内(入金者名 '부하시험')。入金取消はしない(order.js と違う点)。
+//   operator 管理者(ops/30 で昇格したデモアカウント一つ、ADMIN_ID) — 実際の運営者のように一覧を見て処理する:
+//            入金待ち(UNPAID · デモのメール · 入金期限あり) → 入金確認、送り状待ちの配送(その客のもの) → シミュレーション送り状(SIMULATED)。
+//            運営者 VU 同士は注文番号の剰余で分け同じ注文を二度処理しない。
+// 遅延(入金確認 → 配送作成、送り状 → 注文 DISPATCHED、宅配完了 → 注文 DELIVERED)は k6 ではなく DB の時刻で測る —
+// ./ops/53-load-k6.sh delivery-report <結果フォルダー>。k6 が数えるのはリクエストの成功 · 遅延と運営者が処理した数だ。
+//
+// 段階(DELIVERY_STAGE, docs/108 §2): a スモーク 1件 · b 一定 毎秒 1 · 30分 · c 集中 毎秒 10 · 3分 · d 積み上げ(RATE 毎秒 · COUNT 件 — ポーラー限界)。
+// RATE · DURATION を与えると段階の値の代わりにそれで(b · c · d)。
+import http from 'k6/http';
+import { sleep, fail } from 'k6';
+import exec from 'k6/execution';
+import { Counter, Trend } from 'k6/metrics';
+import { loginSetupTimeout, GATEWAY, getWhenReachable, ok, json, homeOrFail, limitsRaisedOrFail, errorThresholds, authHeaders, loginSessions,
+  login, demoEmail, refresh, purchasable, pick, idempotencyKey, FALLBACK_ADDRESS } from './lib.js';
+import { stagePlan } from './delivery-plan.js';
+
+const USERS = Number(__ENV.USERS || 100);
+const ID_OFFSET = Number(__ENV.ID_OFFSET || 0);
+const OPERATORS = Math.max(1, Math.min(8, Number(__ENV.OPERATORS || 2)));
+const PLAN = stagePlan(__ENV.DELIVERY_STAGE || 'a', __ENV.RATE, __ENV.DURATION, __ENV.COUNT);
+// 運営者は客が終わった後も DRAIN の間、残った入金 · 送り状を処理する
+const DRAIN_SECONDS = Number(__ENV.DRAIN_SECONDS || 180);
+export const DEPOSITOR = '부하시험';
+// 画面(frontend/src/api/deliveryApi.js)と同じベースアドレス
+const DELIVERIES = '/delivery-service/api/deliveries';
+
+const purchase = new Trend('purchase_duration', true);
+const depositsConfirmed = new Counter('deposits_confirmed');
+const trackingsRegistered = new Counter('trackings_registered');
+const operatorErrors = new Counter('operator_errors');
+
+const buyer = PLAN.kind === 'once'
+  ? { executor: 'per-vu-iterations', vus: 1, iterations: 1, maxDuration: '2m', exec: 'buy' }
+  : {
+    executor: 'constant-arrival-rate', rate: PLAN.rate, timeUnit: '1s', duration: `${PLAN.seconds}s`,
+    preAllocatedVUs: Math.min(USERS, Math.max(5, PLAN.rate * 4)), maxVUs: USERS, exec: 'buy',
+  };
+
+export const options = {
+  setupTimeout: loginSetupTimeout(USERS),   // + 管理者 OPERATORS 回 — 上限の 60秒余裕内
+  scenarios: {
+    buyer,
+    operator: {
+      executor: 'constant-vus', vus: OPERATORS, exec: 'operate',
+      duration: `${(PLAN.kind === 'once' ? 120 : PLAN.seconds) + DRAIN_SECONDS}s`,
+    },
+  },
+  thresholds: {
+    http_req_failed: ['rate<0.01'],
+    'http_req_duration{name:order_create}': ['p(95)<2000'],
+    'http_req_duration{name:deposit_confirm}': ['p(95)<2000'],
+    'http_req_duration{name:tracking_register}': ['p(95)<2000'],
+    purchase_duration: ['p(95)<6000'],
+    operator_errors: ['count<1'],
+    checks: ['rate>0.99'],
+    not_json: ['count<1'],
+    ...errorThresholds(['signin', 'token_refresh', 'cart_info', 'cart_add', 'cart_save', 'checkout', 'address', 'order_create',
+      'order_detail', 'bank_transfer_start', 'cart_remove', 'admin_orders', 'deposit_confirm', 'admin_deliveries', 'tracking_register']),
+  },
+  summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
+};
+
+export function setup() {
+  const password = __ENV.DEMO_PASSWORD;
+  if (!password) {
+    fail('DEMO_PASSWORD がない — ops/53 が PASSWORD_FILE から渡す');
+  }
+  const adminId = Number(__ENV.ADMIN_ID);
+  if (!Number.isInteger(adminId) || adminId < 0) {
+    fail('ADMIN_ID がない — ops/30 で ROLE_ADMIN を与えたデモアカウント番号(客範囲外)');
+  }
+  const home = homeOrFail(getWhenReachable('/catalog-service/api/content/home', { tags: { name: 'home' } }));
+  limitsRaisedOrFail();
+  const products = purchasable(home);
+  if (!products.length) {
+    fail('カートに入れられる商品がない(SKU 1 つ · 在庫 5 以上) — 先に ops/44 load');
+  }
+  const sessions = loginSessions(password, USERS, ID_OFFSET);
+  // 運営者 — 同じ管理者アカウントで VU ごとに別々にログイン(リフレッシュトークンが回転する — 一つのセッションは一つの VU だけが更新)
+  const admins = [];
+  for (let i = 0; i < OPERATORS; i++) {
+    const s = login(demoEmail(adminId), password, `198.19.255.${10 + i}`);
+    if (s.error) {
+      fail(`管理者ログイン失敗 ${demoEmail(adminId)}: ${s.error} — ops/30 promote をしたか · 二段階認証が切れているか`);
+    }
+    admins.push(s);
+  }
+  // 本当に管理者か — でなければ運営者が 403 だけ数えて終わる
+  const probe = http.get(`${GATEWAY}/order-service/api/order/admin/orders?status=UNPAID&size=1`,
+    { headers: authHeaders(admins[0].access), tags: { name: 'admin_orders' } });
+  if (probe.status !== 200) {
+    fail(`管理者注文一覧が ${probe.status} — ${demoEmail(adminId)} に ROLE_ADMIN がない(./ops/30-admin-account.sh promote)`);
+  }
+  return { products, sessions, admins, startedAt: Date.now() };
+}
+
+// ── 客 ────────────────────────────────────────────────────────────────
+let session = null;
+
+function fresh(s) {
+  // アクセストークン 15分 — 13分過ぎたら更新
+  if (Date.now() - s.at > 13 * 60 * 1000 && !refresh(s)) {
+    fail('トークン更新失敗 — 同じアカウントを二つの VU が使っていないか(USERS ≥ maxVUs)');
+  }
+  return s;
+}
+
+function send(s, method, path, body, name, extra = {}) {
+  const params = { headers: Object.assign(authHeaders(s.access), extra), tags: { name } };
+  return http.request(method, `${GATEWAY}${path}`, body === null ? null : JSON.stringify(body), params);
+}
+
+export function buy(data) {
+  if (!session) {
+    session = Object.assign({}, data.sessions[(exec.vu.idInTest - 1) % data.sessions.length]);
+  }
+  const s = fresh(session);
+  const started = Date.now();
+  const p = pick(data.products);
+  const infoRes = send(s, 'GET', `/catalog-service/api/cart/${encodeURIComponent(p.id)}?style=${p.style}&size=${p.size}`, null, 'cart_info');
+  if (!ok(infoRes, 'cart_info')) {
+    return;
+  }
+  const info = json(infoRes);
+  const line = Object.assign({}, info, { qty: 1, _uid: `${p.id}_${p.style}_${p.size}` });
+  const addRes = send(s, 'PUT', '/cart-service/api/cart/items', line, 'cart_add');
+  if (!ok(addRes, 'cart_add')) {
+    return;
+  }
+  const mine = (json(addRes) || []).filter((l) => String(l.id) === String(p.id) && String(l.size) === String(info.size));
+  ok(send(s, 'POST', '/cart-service/api/cart/savecart', { products: mine.length ? mine : [line] }, 'cart_save'), 'cart_save');
+  ok(send(s, 'GET', '/cart-service/api/cart/checkout', null, 'checkout'), 'checkout');
+  const addrRes = send(s, 'GET', '/user-service/api/user/profile/address', null, 'address');
+  ok(addrRes, 'address');
+  const saved = (json(addrRes) || []).find((a) => a && a.active) || null;
+
+  const createRes = send(s, 'POST', '/order-service/api/order/create',
+    { shippingAddress: saved || FALLBACK_ADDRESS, paymentMethod: 'cash', couponApplied: '' },
+    'order_create', { 'Idempotency-Key': idempotencyKey() });
+  if (!ok(createRes, 'order_create')) {
+    return;
+  }
+  const orderId = (json(createRes) || {}).orderId;
+  const detailRes = send(s, 'GET', `/order-service/api/order/${encodeURIComponent(orderId)}`, null, 'order_detail');
+  ok(detailRes, 'order_detail');
+  const trackingId = (json(detailRes) || {}).trackingId;
+  if (!trackingId) {
+    return;
+  }
+  ok(send(s, 'POST', '/order-service/api/order/payment/bank-transfer/start', { trackingId, depositorName: DEPOSITOR },
+    'bank_transfer_start'), 'bank_transfer_start');
+  purchase.add(Date.now() - started);
+  // 注文した行はカートから外す(決済後 cart-empty が外すが、入金確認前に同じ客が再度買うと行が重なる)
+  const colorId = info.color && info.color.id;
+  ok(send(s, 'DELETE', `/cart-service/api/cart/items?productId=${encodeURIComponent(p.id)}&colorId=${encodeURIComponent(colorId)}`
+    + `&size=${encodeURIComponent(info.size || '')}`, null, 'cart_remove'), 'cart_remove');
+}
+
+// ── 運営者 ──────────────────────────────────────────────────────────────
+let admin = null;
+const demoCustomers = new Set();   // この VU が見たデモ客 — 送り状待ちの配送をその客のものだけ選ぶ
+
+function mine(orderId) {
+  // 運営者 VU 同士で分ける — 同じ注文を二つの VU が確認すると遅い方が 400(既に決済)
+  const n = Number(String(orderId).slice(-6));
+  return Number.isFinite(n) && n % OPERATORS === (exec.vu.idInTest - 1) % OPERATORS;
+}
+
+export function operate(data) {
+  if (!admin) {
+    admin = Object.assign({}, data.admins[(exec.vu.idInTest - 1) % data.admins.length]);
+  }
+  const a = fresh(admin);
+
+  // ① 入金待ち → 入金確認
+  const listRes = send(a, 'GET', '/order-service/api/order/admin/orders?status=UNPAID&size=100', null, 'admin_orders');
+  if (ok(listRes, 'admin_orders')) {
+    for (const o of ((json(listRes) || {}).content || [])) {
+      if (!o || !o.depositDeadline || !String(o.customerEmail || '').endsWith('@demo.invalid')) {
+        continue;
+      }
+      demoCustomers.add(String(o.customerId));
+      if (!mine(o.orderId)) {
+        continue;
+      }
+      const r = send(a, 'POST', '/order-service/api/order/admin/deposit-confirmed',
+        { trackingId: o.trackingId, depositReference: `load-${o.orderId}` }, 'deposit_confirm');
+      if (ok(r, 'deposit_confirm')) {
+        depositsConfirmed.add(1);
+      } else {
+        operatorErrors.add(1, { step: 'deposit_confirm' });
+      }
+    }
+  }
+
+  // ② 送り状待ちの配送 → シミュレーション送り状(番号は空でよい — SIMULATED だけ)
+  const delRes = send(a, 'GET', `${DELIVERIES}/admin?awaiting=true&size=100`, null, 'admin_deliveries');
+  if (ok(delRes, 'admin_deliveries')) {
+    for (const d of (json(delRes) || [])) {
+      const orderId = d && d.delivery && d.delivery.orderId;
+      if (!orderId || !demoCustomers.has(String(d.customerId)) || !mine(orderId)) {
+        continue;
+      }
+      const r = send(a, 'POST', `${DELIVERIES}/order/${encodeURIComponent(orderId)}/tracking`,
+        { carrierCode: 'SIMULATED', trackingNumber: '' }, 'tracking_register');
+      if (ok(r, 'tracking_register')) {
+        trackingsRegistered.add(1);
+      } else {
+        operatorErrors.add(1, { step: 'tracking_register' });
+      }
+    }
+  }
+  sleep(1);
+}
+
+export default buy;

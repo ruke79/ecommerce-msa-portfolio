@@ -1,5 +1,6 @@
 # 109. 実決済トラフィック試験 — 計画
 
+> 🛠️ 2026-12-06 **決定(§4) · ① 実装済み(§6)** — PG モック(WireMock、`ops/pg-mock`) · `ops/53 paymock` · `payment` · `payment-report`。ES 切り替えの前に実習で回す。
 > 🗓️ 2026-12-03 作成 — 計画のみ(実装なし)。今の負荷試験は金が動かない — `ops/k6/order.js` は銀行振込を開始してからキャンセルし、
 > カード · PayPal · PortOne の決済は一度も自動で回ったことがない(偽のカード決済器はない — `DisabledPaypalOrderVerifier` は検証を飛ばすだけで返金はできない)。
 > 関連: [35 決済検証](35-payment-verification.md) · [49 決済手段](49-payment-providers.md) · [70 決済のアトミック性](70-2fa-secret-and-payment-atomicity.md) ·
@@ -63,10 +64,10 @@
 
 | 何を | 選択肢 | 推奨 |
 |---|---|---|
-| ① の決済の真似 | (ア) 実習専用の偽カード手段(order コード · 本番イメージにも入るがスイッチで無効) (イ) Webhook の署名の真似だけ(コードなし、確定の経路の一部は測れない) | (イ) でまず Webhook の経路を測り、確定の経路が必要なら (ア) |
-| ② に使う手段 | Stripe · PayPal · 銀行振込(PortOne はテストサーバーが解消された後) | 本番で実際に有効にした手段から — 本番の設定を先に確認する |
-| ③ をやるか · いつ | 決済関連のデプロイごと / 四半期ごと / やらない | 決済関連のデプロイの後 + 四半期 |
-| ブラウザ自動化ツール | Playwright(フロントの試験にすでにあるか確認) / k6 browser | Playwright — 決済会社の画面操作が安定している |
+| ① の決済の真似 | (ア) 実習専用の偽カード手段(order コード · 本番イメージにも入るがスイッチで無効) (イ) Webhook の署名の真似だけ(コードなし、確定の経路の一部は測れない) | ✅ **2026-12-06 決定 — (ウ) PG モック**: 実習の order-service の `STRIPE_API_BASE_URL` だけを WireMock に(本番コードそのまま · 本物の接続コードが負荷を受ける)+ k6 が署名した Webhook。業界標準(負荷は PG を呼ばない — 速度制限 · 約款 · 費用)。stripe-mock は固定応答で当方の金額照合を通らないので使わない |
+| ② に使う手段 | Stripe · PayPal · 銀行振込(PortOne はテストサーバーが解消された後) | ✅ **カード(Stripe test)** — 決済画面(Checkout)は API で完了できないので Playwright がテストカードを入れる、ケース(3DS · 拒否 · 返金)を埋めるためだけ(数十件 · 同時 1 〜 3 — Stripe はホスト型決済画面の自動化を推奨しない、開始前に文書確認)。PayPal は購入者のログインが必要 — 人が一度ログインした状態(storageState、リポジトリ外)で数件 |
+| ③ をやるか · いつ | 決済関連のデプロイごと / 四半期ごと / やらない | ✅ **本番は sandbox(Stripe test · PayPal sandbox)** — ③ は「live 確認」ではなく「本番 sandbox 確認」(本番 Webhook 登録 · サーバーのキーとフロントの client id が同じ環境 · egress · メール): 手段ごとに決済 1 + 全額返金 · Webhook 到着、決済関連のデプロイごと(費用 0)。ケース全体は ① ② — ③ は固定セット、設定に触れたデプロイだけそのケース 1 件を足す。**実決済(live)は docs/110 §3-1** — オープン時に許可リスト + 手段ごとに決済 1 · 即時返金 |
+| ブラウザ自動化ツール | Playwright(フロントの試験にすでにあるか確認) / k6 browser | ✅ Playwright(② だけ — ① はブラウザなし) |
 
 ## 5. 段階
 
@@ -77,3 +78,33 @@
 | 3 | ② の自動化(手段ごとに 50 件 · 返金 10) · 実習 | すべての注文の決済 · 返金が決済会社コンソールと合う |
 | 4 | ③ のチェックリスト · 本番で数件(ユーザー) | 返金まで確認 · 手数料を記録 |
 | 5 | 結果を docs/35 · docs/49 · docs/91 に | — |
+
+## 6. ① 実装(2026-12-06) — PG モック + カード決済の負荷
+
+| 場所 | 何 |
+|---|---|
+| `ops/pg-mock/mappings/stripe-*.json` | WireMock のマッピング三つ — セッション作成(セッション id = `cs_mock_<金額>_<通貨>_<trackingId>` — 状態なしで照会が同じ金額 · 注文参照を返す) · 照会(常に paid) · 返金(要求金額のまま)。遅延 lognormal 中央 120 〜 200ms。**`sk_test_` キーにだけ応答する**(live キーなら 404 — 実習設定のミスでも決済が「成功」しない) |
+| `ops/pg-mock/pg-mock.yaml` | Deployment · Service `pg-mock`(ecommerce 名前空間 · 8080 — k8s/95 の同一名前空間で許可されたポートなのでポリシーを直さない · リクエスト記録オフ) |
+| `ops/53 paymock on\|off\|status` | 実習のみ — マッピングの ConfigMap · モック → order-service の `STRIPE_API_BASE_URL` をそちらへ(再起動)、off はアドレスを消して下ろす |
+| `ops/k6/payment.js` · `payment-plan.js` | カート → 注文(stripe) → 在庫確保の更新(`Payment-Attempt`) → セッション → 確定経路(復帰 40 · Webhook 20 · 同時 30 · Webhook 二回 + 復帰 10 %) → 決済済みまでの時間(`payment_paid_ms`) → 返金 10%。揺さぶり: 別ウィンドウの決済開始 5%(400 であるべき) · 誤った署名の Webhook 5%(400 であるべき)。判定: 決済の消失 · 別ウィンドウの通過 · 誤署名の通過 0 |
+| `ops/53 payment` | 実習 · order-service がモックを向いているときだけ(本物の Stripe なら k6 の前に止まる)、Webhook の秘密は実習の `stripe-test.env` から k6 の環境変数でだけ |
+| `ops/53 payment-report` | モック決済の注文(`cs_mock_`)の状態 · PAID に二回変わった注文(あれば終了 1) · 決済が付かなかったカード注文 |
+
+- 試験: `StripeMockContractTest`(コンテナ — リポジトリのマッピングを載せた WireMock に**本物の `StripeCheckoutGateway`**: セッション → 照会(金額 · 注文参照) → 返金 → Webhook 経路、JPY · USD 小数、live キー拒否 — 変異: 金額を壊すと失敗) · `LoadK6ScriptTest` +5(署名 = StripeWebhookVerifier の規則 · 経路の比率 · ガード · paymock · 報告 — 変異三つ)。
+- **失敗の真似(同日追加)** — `paymock on slow`: `ops/pg-mock/faults` も載せ、注文参照の末尾 0 〜 3(約 25%)のセッション照会を 1 〜 7 秒に(order の読み取り上限 5 秒 → その一部がタイムアウト — その都度なので再試行すると大抵通る)。5xx · 429 も当方のコードでは同じ経路(`RestClientException` → 決済確認の失敗)なので遅延一つでその経路を通る。k6 は Stripe のように 2xx を受けるまで Webhook を再送する(2 · 4 · 8 · 8 … 秒 — 実際は三日)、「return」経路も決済済みが見えなければ Webhook が来る(Stripe は登録された Webhook を必ず送る)、返金はもう一度。判定は **決済の消失 0** だけ(確定 · Webhook · 返金の失敗 · 遅延しきい値は失敗の真似でないときだけ) — `ops/53` がモックのマッピングを見て `FAULTS` を渡す。試験 `StripeMockContractTest` +1(その分だけ遅く、待てば同じ答え — 変異: 末尾の範囲) · `LoadK6ScriptTest` 補強(変異: slow が faults を載せなければ失敗)。
+- この試験が明らかにしうること(実習前のメモ): 確定がタイムアウトなら画面は「反映が遅れている」だけを見せ、確定をやり直さない(`StripeReturn.jsx`) — その後は Webhook だけ。Webhook のセッション照会の失敗は `PaymentVerificationException`(DomainException) → **400** で、コントローラーのコメントは「400 なら Stripe は再試行しない」と書いている — Stripe は 2xx 以外なら再送すると理解しているので結果は同じかもしれないが、一時的な失敗(PG の遅延)を恒久的な失敗に分類するのは正しくない。実習の結果で確認してから直す(一時的な失敗 → 500)。
+- まだのもの: PayPal のマッピング — ② の後。
+
+### 6-1. 実行(実習 — ユーザー)
+
+```bash
+# 一度だけ: 実習の Stripe キーファイル(本物の Stripe を呼ばないので値は形式だけ — sk_test_… · whsec_…)、アプリ Secret に載せる
+#   ~/.ecommerce-msa/demo/stripe-test.env  →  STRIPE_SECRET_KEY=sk_test_loadmock  STRIPE_WEBHOOK_SECRET=whsec_<任意 32 文字>
+# 実習の Secret に STRIPE_ENABLED=true とテストキーを載せる
+./ops/53-load-k6.sh paymock on                  # モック + order-service のアドレス
+./ops/53-load-k6.sh limits load
+USERS=200 ./ops/53-load-k6.sh payment           # 既定の階段(最高毎秒 10) · RATE · STAGES で変える
+./ops/53-load-k6.sh payment-report load-results/payment-<UTC>
+./ops/53-load-k6.sh limits default
+./ops/53-load-k6.sh paymock off                 # 必ず — 有効のままだと実習の Stripe 決済が常に「成功」
+```

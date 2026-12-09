@@ -15,6 +15,18 @@
 #                                              # 普通は ops/70-daily-load.sh run が呼ぶ(開始前点検 · 結果 · 指標)。本番は PROD_READONLY=1 で(下) — サイレンスは遅延アラートだけ
 #   ./ops/53-load-k6.sh mixed                  # browse + ログインユーザーのレビュー書き込み(毎秒 REVIEW_RATE) — レビューごとに catalog の星評価更新(docs/83 §2.2)
 #   ./ops/53-load-k6.sh contention             # 在庫競合: USERS 人が在庫 STOCK 個の一つの商品を同じ瞬間に注文 — 受理された注文 ≤ STOCK(docs/83 §2.3)
+#   ADMIN_ID=<デモ番号> DELIVERY_STAGE=a|b|c|d ./ops/53-load-k6.sh delivery   # 配送トラフィック試験(docs/108) — 実習のみ。客が注文 · 入金案内、
+#                                              # 運営者 VU(OPERATORS=2 · ops/30 で ROLE_ADMIN を与えたデモアカウント ADMIN_ID — 客の範囲外)が入金確認 ·
+#                                              # シミュレーション送り状。段階 a 1件 · b 毎秒 1 · 30分 · c 毎秒 10 · 3分 · d 毎秒 RATE · COUNT 件(ポーラーの限界)。
+#                                              # 開始前に ConfigMap DELIVERY_SIMULATED_ENABLED=true · 短い DELIVERY_SIMULATED_STEP_MS(60000) を確認する
+#   ./ops/53-load-k6.sh paymock on [slow]|off|status   # slow — セッション照会の約 25% を 1 ~ 7秒に(order 読み取り上限 5秒 → 一部タイムアウト、再試行 · Webhook 再送を見る)
+#                                              # 決済業者模擬サーバー(ops/pg-mock — WireMock)を起動し order-service の STRIPE_API_BASE_URL をそちらへ —
+#                                              # 実習のみ。終われば off(アドレスを消し模擬サーバーを落とす)。実習 Stripe キー(sk_test_ · whsec_ — STRIPE_ENV_FILE)が必要
+#   ./ops/53-load-k6.sh payment                # カード決済負荷(docs/109 §1 ①) — 注文 → 決済セッション → 復帰 · Webhook(署名) · 同時 · 二回、別ウィンドウ · 誤った署名で揺さぶる、
+#                                              # 一部返金。order-service が模擬サーバーを指す時のみ(Stripe を呼ばない)
+#   ./ops/53-load-k6.sh payment-report <結果フォルダー>   # その回の模擬決済注文(cs_mock_) — 状態分布 · PAID 二回 · 決済されていないカード注文、問題があれば終了 1
+#   ./ops/53-load-k6.sh delivery-report <結果フォルダー>   # その回の遅延を DB 時刻で: 入金確認 → 配送作成 · 送り状 → 注文 DISPATCHED ·
+#                                              # 配達完了 → 注文 DELIVERED(p50 · p95 · 最大)、止まった注文(決済済みなのに配送無し等) · 遅れたポーリング · アウトボックス STARTED
 #
 #   ./ops/53-load-k6.sh stock set <数> [商品 id]   # 競合させる商品の在庫を合わせる(なければ SKU が一つの商品を選ぶ) — 実習クラスターだけ、
 #                                              # 元の数量を ~/.ecommerce-msa/stock/ に残し contention の実行行を教える
@@ -155,7 +167,7 @@ usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' 
 
 SCENARIO="${1:-}"
 case "$SCENARIO" in
-    browse|daily|order|spike|smoke|mixed|contention|connections|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
+    browse|daily|order|spike|smoke|mixed|contention|connections|delivery|delivery-report|payment|payment-report|paymock|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
     *) usage ;;
 esac
 
@@ -675,6 +687,59 @@ cmd_search() {
 }
 if [ "$SCENARIO" = "search" ]; then
     cmd_search "$@"
+    exit 0
+fi
+
+# ── 決済業者模擬サーバー(docs/109 §1 ①) — 実習のみ ─────────────────────────────────────
+#
+# 決済負荷は PG を呼ばない(レート制限 · 規約 · 費用、測るのは自分のサーバー)。order-service の Stripe アドレスだけをクラスタ内 WireMock へ
+# 向け替え、応答はリポジトリ ops/pg-mock/mappings(StripeMockContractTest が実際の StripeCheckoutGateway との噛み合いを見る)。戻すのは off。
+PGMOCK_URL="http://pg-mock.${APP_NS}.svc.cluster.local:8080"
+STRIPE_ENV_FILE="${STRIPE_ENV_FILE:-$HOME/.ecommerce-msa/demo/stripe-test.env}"
+order_stripe_base() {   # order-service に設定された STRIPE_API_BASE_URL(無ければ空値)
+    kubectl -n "$APP_NS" get deploy order-service \
+        -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="STRIPE_API_BASE_URL")].value}' 2>/dev/null || true
+}
+pgmock_faults() {   # 模擬サーバーに失敗模倣マッピングが載ったか → 1 | 0
+    [ -n "$(kubectl -n "$APP_NS" get configmap pg-mock-mappings -o jsonpath='{.data.stripe-get-session-slow\.json}' 2>/dev/null)" ] \
+        && echo 1 || echo 0
+}
+cmd_paymock() {
+    lab_cluster_or_die "決済業者模擬サーバー"
+    case "${2:-status}" in
+        on)
+            local from=(--from-file="$HERE/pg-mock/mappings")
+            case "${3:-}" in
+                "") ;;
+                slow) from+=(--from-file="$HERE/pg-mock/faults"); info "失敗模倣: セッション照会の約 25% を 1 ~ 7秒に(ops/pg-mock/faults)" ;;
+                *) die "paymock on [slow]" ;;
+            esac
+            kubectl -n "$APP_NS" create configmap pg-mock-mappings "${from[@]}" --dry-run=client -o yaml \
+                | kubectl -n "$APP_NS" apply -f - >/dev/null
+            kubectl -n "$APP_NS" apply -f "$HERE/pg-mock/pg-mock.yaml" >/dev/null
+            # マッピングは起動時に読む — ConfigMap が変わったら再起動する(on ↔ on slow)
+            kubectl -n "$APP_NS" rollout restart deploy/pg-mock >/dev/null
+            kubectl -n "$APP_NS" rollout status deploy/pg-mock --timeout=300s
+            info "order-service の Stripe アドレス → $PGMOCK_URL (再起動) — 終われば ./ops/53-load-k6.sh paymock off"
+            kubectl -n "$APP_NS" set env deploy/order-service STRIPE_API_BASE_URL="$PGMOCK_URL" >/dev/null
+            kubectl -n "$APP_NS" rollout status deploy/order-service --timeout=600s
+            ;;
+        off)
+            info "order-service の Stripe アドレスを消す(設定既定 = 本物の Stripe) · 模擬サーバーを落とす"
+            kubectl -n "$APP_NS" set env deploy/order-service STRIPE_API_BASE_URL- >/dev/null
+            kubectl -n "$APP_NS" rollout status deploy/order-service --timeout=600s
+            kubectl -n "$APP_NS" delete -f "$HERE/pg-mock/pg-mock.yaml" --ignore-not-found >/dev/null
+            kubectl -n "$APP_NS" delete configmap pg-mock-mappings --ignore-not-found >/dev/null
+            ;;
+        status)
+            echo "order-service STRIPE_API_BASE_URL=$(order_stripe_base) · 失敗模倣=$(pgmock_faults)"
+            kubectl -n "$APP_NS" get deploy pg-mock --no-headers 2>/dev/null || echo "pg-mock 無し"
+            ;;
+        *) die "paymock on | off | status" ;;
+    esac
+}
+if [ "$SCENARIO" = "paymock" ]; then
+    cmd_paymock "$@"
     exit 0
 fi
 
@@ -1345,6 +1410,89 @@ if [ "$SCENARIO" = "report" ]; then
     exit 0
 fi
 
+# ── 配送トラフィック試験の遅延(docs/108 §1) — DB の時刻で ─────────────────────────
+#
+# k6 はリクエストしか見ない — 決済応答 → 配送作成 · 配達段階 → 注文状態は非同期なので DB に残った時刻で測る。試験注文は入金者名 '부하시험' ·
+# その回の開始(meta.txt started_utc) 後に作ったもの。注文側の時刻は order-status アウトボックス行(OrderStatusChanger が状態を変えた同じ
+# トランザクション)、配送側は delivery.delivery · shipment。読み取りのみ — 実習クラスタのみ。
+pgdb() {   # pgdb <db> <SQL> — タブ区切りの値のみ(管理アカウント、読み取りのみ)
+    kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -- psql -U "${PG_ADMIN:-postgres}" -d "$1" -v ON_ERROR_STOP=1 -tA -F $'\t' -c "$2"
+}
+cmd_delivery_report() {
+    local d="${2:-}" from
+    [ -n "$d" ] && [ -f "$d/meta.txt" ] || die "使い方: $0 delivery-report <結果フォルダー(meta.txt がある)>"
+    grep -qx 'scenario=delivery' "$d/meta.txt" || die "$d は delivery の回ではない"
+    from="$(sed -n 's/^started_utc=//p' "$d/meta.txt")"
+    [[ "$from" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "meta.txt の started_utc を読めなかった: $from"
+    from="${from:0:4}-${from:4:2}-${from:6:2} ${from:9:2}:${from:11:2}:${from:13:2}"
+    lab_cluster_or_die "配送試験報告(読み取り)"
+    info "試験注文(入金者名 '부하시험', $from UTC 以降) — orderdb · deliverydb"
+    pgdb orderdb "WITH t AS (SELECT order_id, order_status FROM orders.orders
+                              WHERE depositor_name = '부하시험' AND created_at >= '$from'),
+                       e AS (SELECT aggregate_id, payload->>'status' AS st, min(created_at) AS at FROM orders.payment_outbox_event
+                              WHERE event_type = 'order-status' AND created_at >= '$from'
+                                AND payload->>'status' IN ('PAID', 'DISPATCHED', 'DELIVERED')
+                                AND aggregate_id IN (SELECT order_id::text FROM t) GROUP BY 1, 2)
+                  SELECT t.order_id, t.order_status,
+                         coalesce(extract(epoch FROM (SELECT at FROM e WHERE e.aggregate_id = t.order_id::text AND st = 'PAID'))::text, ''),
+                         coalesce(extract(epoch FROM (SELECT at FROM e WHERE e.aggregate_id = t.order_id::text AND st = 'DISPATCHED'))::text, ''),
+                         coalesce(extract(epoch FROM (SELECT at FROM e WHERE e.aggregate_id = t.order_id::text AND st = 'DELIVERED'))::text, '')
+                    FROM t" > "$d/delivery-orders.tsv" || die "orderdb を読めなかった"
+    pgdb deliverydb "SELECT d.order_id, extract(epoch FROM d.created_at),
+                            coalesce(extract(epoch FROM min(coalesce(s.dispatched_at, s.created_at)))::text, ''),
+                            coalesce(extract(epoch FROM max(s.delivered_at))::text, ''),
+                            count(s.shipment_id) FILTER (WHERE s.delivered_at IS NULL AND s.next_poll_at < now() - interval '2 minutes')
+                       FROM delivery.delivery d LEFT JOIN delivery.shipment s ON s.delivery_id = d.delivery_id
+                      WHERE d.created_at >= timestamp '$from' - interval '1 minute' GROUP BY d.order_id, d.created_at" \
+        > "$d/delivery-deliveries.tsv" || die "deliverydb を読めなかった"
+    {
+        printf 'outbox_order_started\t%s\n' "$(pgdb orderdb "SELECT count(*) FROM orders.payment_outbox_event WHERE outbox_status = 'STARTED' AND created_at >= '$from'")"
+        printf 'outbox_delivery_started\t%s\n' "$(pgdb deliverydb "SELECT count(*) FROM delivery.outbox_event WHERE outbox_status = 'STARTED' AND created_at >= '$from'")"
+    } > "$d/delivery-outbox.tsv" || die "アウトボックスを読めなかった"
+    python3 -I "$HERE/tools/delivery-report.py" "$d"
+}
+if [ "$SCENARIO" = "delivery-report" ]; then
+    cmd_delivery_report "$@"
+    exit 0
+fi
+
+# ── カード決済負荷の結果(docs/109 §2) — 模擬決済(cs_mock_) 注文のみ、DB で ───────────────
+cmd_payment_report() {
+    local d="${2:-}" from rows paid2 lost
+    [ -n "$d" ] && [ -f "$d/meta.txt" ] || die "使い方: $0 payment-report <結果フォルダー(meta.txt がある)>"
+    grep -qx 'scenario=payment' "$d/meta.txt" || die "$d は payment の回ではない"
+    from="$(sed -n 's/^started_utc=//p' "$d/meta.txt")"
+    [[ "$from" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "meta.txt の started_utc を読めなかった: $from"
+    from="${from:0:4}-${from:4:2}-${from:6:2} ${from:9:2}:${from:11:2}:${from:13:2}"
+    lab_cluster_or_die "決済試験報告(読み取り)"
+    rows="$(pgdb orderdb "SELECT order_status, count(*) FROM orders.orders
+                           WHERE provider_payment_id LIKE 'cs_mock_%' AND created_at >= '$from' GROUP BY 1 ORDER BY 1")" \
+        || die "orderdb を読めなかった"
+    # 同じ注文が決済済みに二回変わったか(order-status アウトボックスの PAID 行 — 状態変更と同じトランザクション)
+    paid2="$(pgdb orderdb "SELECT count(*) FROM (SELECT aggregate_id FROM orders.payment_outbox_event
+                            WHERE event_type = 'order-status' AND created_at >= '$from' AND payload->>'status' = 'PAID'
+                              AND aggregate_id IN (SELECT order_id::text FROM orders.orders
+                                                    WHERE provider_payment_id LIKE 'cs_mock_%' AND created_at >= '$from')
+                            GROUP BY 1 HAVING count(*) > 1) x")" || die "orderdb を読めなかった"
+    # カードで注文したのに決済が付かなかったもの — k6 が途中で止まった反復(セッション前の失敗)もここに入る: k6 の payment_not_paid と比べる
+    lost="$(pgdb orderdb "SELECT count(*) FROM orders.orders WHERE payment_method = 'stripe' AND provider_payment_id IS NULL
+                           AND created_at >= '$from'")" || die "orderdb を読めなかった"
+    {
+        echo "# カード決済負荷報告 — $(basename "$d")"
+        echo
+        echo "- 模擬決済注文の状態: $(printf '%s\n' "$rows" | awk -F'\t' 'NF { printf "%s%s %s", (n++ ? " · " : ""), $1, $2 }')"
+        echo "- PAID に二回変わった注文: $paid2"
+        echo "- 決済が付かなかったカード注文: $lost (k6 の payment_not_paid · セッション前の失敗と比べる)"
+        echo
+        echo "> 実習 · 模擬 PG 基準。二重決済アラート(OrderDuplicatePayment) · 決済照合(OrderPaymentUnconfirmed)はその時間帯の Alertmanager で見る(docs/109 §2)."
+    } | tee "$d/payment-report.md"
+    [ "$paid2" = "0" ] || exit 1
+}
+if [ "$SCENARIO" = "payment-report" ]; then
+    cmd_payment_report "$@"
+    exit 0
+fi
+
 # ── 天井探し(docs/91 §4 · docs/89 段階 0) ────────────────────────────────────────
 #
 # 到着率を階段で上げながら段ごとにこのスクリプトを一回ずつ呼び直す(同じ検査 · 同じ meta.txt)。段が終わるたびに k6 の要約で SLO を
@@ -1770,8 +1918,41 @@ fi
 [ "$SCENARIO" = "smoke" ] && USERS=1
 
 # デモのパスワード — ログインするシナリオだけ。長さだけを知らせる。
+if [ "$SCENARIO" = "delivery" ]; then
+    # 配送試験(docs/108) — 実習のみ(本番は上の prod_readonly_guard が拒否)、管理者デモアカウント · シミュレーション宅配 · 段階値
+    lab_cluster_or_die "配送試験"
+    [[ "${ADMIN_ID:-}" =~ ^[0-9]+$ ]] || die "ADMIN_ID が無い — ops/30-admin-account.sh promote demo<番号>@demo.invalid で ROLE_ADMIN を与えたデモアカウントの番号"
+    if [ "$ADMIN_ID" -ge "$ID_OFFSET" ] && [ "$ADMIN_ID" -lt $(( ID_OFFSET + USERS )) ]; then
+        die "ADMIN_ID($ADMIN_ID)が客の範囲(demo$ID_OFFSET ~ $(( ID_OFFSET + USERS - 1 )))内だ — 同じアカウントを二つの VU が使うとリフレッシュトークンが切れる"
+    fi
+    DELIVERY_STAGE="${DELIVERY_STAGE:-a}"
+    [[ "$DELIVERY_STAGE" =~ ^[abcd]$ ]] || die "DELIVERY_STAGE は a · b · c · d(docs/108 §2)"
+    [ -z "${STAGES:-}" ] || die "delivery は STAGES の代わりに DELIVERY_STAGE · RATE · DURATION · COUNT で"
+    for v in OPERATORS COUNT DRAIN_SECONDS; do
+        [ -z "${!v:-}" ] || [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v は整数"
+    done
+    sim="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.DELIVERY_SIMULATED_ENABLED}' 2>/dev/null)"
+    [ "$sim" = "true" ] || die "ConfigMap DELIVERY_SIMULATED_ENABLED が '$sim' — シミュレーション宅配を有効にして(docs/108 §4) ops/28 --config-only --restart delivery-service"
+    step="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.DELIVERY_SIMULATED_STEP_MS}' 2>/dev/null)"
+    [[ "$step" =~ ^[0-9]+$ ]] || die "ConfigMap DELIVERY_SIMULATED_STEP_MS を読めなかった: '$step'"
+    [ "$step" -le 600000 ] || warn "DELIVERY_SIMULATED_STEP_MS=$step — 一段階 $(( step / 60000 ))分では DELIVERED まで この回の中に来ない(60000 推奨、docs/108 §4)"
+fi
+
+if [ "$SCENARIO" = "payment" ]; then
+    # カード決済負荷(docs/109 §1 ①) — 実習 · 模擬 PG でのみ。本物の Stripe(設定既定アドレス)なら開始しない
+    lab_cluster_or_die "決済負荷"
+    base="$(order_stripe_base)"
+    [ "$base" = "$PGMOCK_URL" ] || die "order-service の STRIPE_API_BASE_URL が模擬サーバーではない('${base:-設定既定 = api.stripe.com}') — 先に ./ops/53-load-k6.sh paymock on"
+    [ -f "$STRIPE_ENV_FILE" ] || die "$STRIPE_ENV_FILE が無い — 実習 Stripe キー(sk_test_ · whsec_)を入れる"
+    STRIPE_WEBHOOK_SECRET="$(sed -n 's/^STRIPE_WEBHOOK_SECRET=//p' "$STRIPE_ENV_FILE" | tail -1)"
+    [[ "$STRIPE_WEBHOOK_SECRET" == whsec_* ]] || die "$STRIPE_ENV_FILE に STRIPE_WEBHOOK_SECRET=whsec_… が無い"
+    export STRIPE_WEBHOOK_SECRET   # k6 の環境変数としてのみ(コマンドライン · 結果ファイルに書かない)
+    PAY_FAULTS="$(pgmock_faults)"
+    info "Webhook 署名シークレット ${#STRIPE_WEBHOOK_SECRET}文字 · Stripe → $base · 失敗模倣=$PAY_FAULTS"
+fi
+
 if [ "$SCENARIO" = "order" ] || [ "$SCENARIO" = "smoke" ] || [ "$SCENARIO" = "mixed" ] || [ "$SCENARIO" = "contention" ] \
-   || [ "$SCENARIO" = "connections" ]; then
+   || [ "$SCENARIO" = "connections" ] || [ "$SCENARIO" = "delivery" ] || [ "$SCENARIO" = "payment" ]; then
     [ -f "$PASSWORD_FILE" ] || die "$PASSWORD_FILE がない — 先に USERS=$USERS ./ops/48-bulk-users.sh load"
     DEMO_PASSWORD="$(cat "$PASSWORD_FILE")"
     [ -n "$DEMO_PASSWORD" ] || die "$PASSWORD_FILE が空だ"
@@ -1824,6 +2005,8 @@ replicas_line() {   # replicas_line <キー> <PromQL> → meta.txt の一行
     echo "product_pick=${PRODUCT_PICK:-uniform} zipf=${ZIPF:-1.0} hot_share=${HOT_SHARE:-0.01}"
     [ "$SCENARIO" != "connections" ] || echo "connections=$USERS ramp=${RAMP:-2m} hold=${HOLD:-5m} probe_rate=${PROBE_RATE:-5} probe_p99_ms=${PROBE_P99_MS:-300}"
     [ "$SCENARIO" != "mixed" ] || echo "review_rate=${REVIEW_RATE:-1}"
+    [ "$SCENARIO" != "payment" ] || echo "payment_pg=$base faults=$PAY_FAULTS refund_share=${REFUND_SHARE:-0.1} second_tab=${SECOND_TAB:-0.05} bad_signature=${BAD_SIGNATURE:-0.05}"
+    [ "$SCENARIO" != "delivery" ] || echo "delivery_stage=$DELIVERY_STAGE admin_id=$ADMIN_ID operators=${OPERATORS:-2} count=${COUNT:-} drain_seconds=${DRAIN_SECONDS:-180} sim_step_ms=$step"
     [ "$CLIENT_IPS" = "0" ] || echo "client_ips=$CLIENT_IPS client_ip_offset=$CLIENT_IP_OFFSET"
     [ -z "${ENGINE:-}" ] || echo "engine=$ENGINE"
     [ "$SPLIT_OF" = "1" ] || echo "split=$SPLIT_PART/$SPLIT_OF total_rate=$TOTAL_RATE start_at=${START_AT:-}"
@@ -1881,7 +2064,8 @@ if [ -n "${PRODUCT_PICK:-}" ]; then
     args+=(-e "PRODUCT_PICK=$PRODUCT_PICK")
 fi
 for v in PRODUCTS PRODUCT_ID_OFFSET DEEP_PAGES NAME_SEARCH SPREAD NAME_PAGES FILTER_SEARCH REVIEW_RATE ZIPF HOT_SHARE \
-         CONTENTION_PRODUCT STOCK ROUNDS HOLD_SECONDS ROUND_GAP_SECONDS; do
+         CONTENTION_PRODUCT STOCK ROUNDS HOLD_SECONDS ROUND_GAP_SECONDS ADMIN_ID OPERATORS COUNT DRAIN_SECONDS \
+         REFUND_SHARE SECOND_TAB BAD_SIGNATURE; do
     if [ -n "${!v:-}" ]; then
         [[ "${!v}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "$v は数字"
         args+=(-e "$v=${!v}")
@@ -1892,6 +2076,8 @@ if [ -n "${PROM_RW:-}" ]; then
     export K6_PROMETHEUS_RW_TREND_STATS="${K6_PROMETHEUS_RW_TREND_STATS:-p(50),p(95),p(99),max}"
     args+=(-o experimental-prometheus-rw --tag "testid=$SCENARIO-$stamp")
 fi
+[ "$SCENARIO" != "delivery" ] || args+=(-e "DELIVERY_STAGE=$DELIVERY_STAGE")
+[ "$SCENARIO" != "payment" ] || args+=(-e "FAULTS=$PAY_FAULTS")
 # daily はタイマー(journal)で回る — 1 秒ごとの進捗行の代わりに要約だけ(-q)。
 if [ "$SCENARIO" = "daily" ]; then args+=(--quiet); fi
 args+=("$K6_DIR/$SCENARIO.js")

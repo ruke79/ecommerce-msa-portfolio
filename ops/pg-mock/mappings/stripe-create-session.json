@@ -1,0 +1,16 @@
+{
+  "name": "Stripe Checkout 세션 만들기 — 세션 id 에 금액 · 통화 · 주문 참조를 싣는다(상태 없이 조회가 같은 값을 돌려주게)",
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/checkout/sessions",
+    "headers": { "Authorization": { "matches": "Bearer sk_test_.+" } },
+    "bodyPatterns": [ { "matches": ".*unit_amount%5D=[0-9]+.*" }, { "matches": ".*client_reference_id=[0-9a-f-]{36}.*" } ]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "body": "{{regexExtract request.body 'unit_amount%5D=([0-9]+)' 'a'}}{{regexExtract request.body 'currency%5D=([a-z]{3})' 'c'}}{{regexExtract request.body 'client_reference_id=([0-9a-f-]{36})' 'r'}}{\"id\":\"cs_mock_{{a.0}}_{{c.0}}_{{r.0}}\",\"object\":\"checkout.session\",\"url\":\"https://checkout.mock.invalid/c/pay/cs_mock_{{a.0}}_{{c.0}}_{{r.0}}\",\"payment_status\":\"unpaid\",\"status\":\"open\",\"amount_total\":{{a.0}},\"currency\":\"{{c.0}}\",\"client_reference_id\":\"{{r.0}}\"}",
+    "delayDistribution": { "type": "lognormal", "median": 150, "sigma": 0.4 },
+    "transformers": [ "response-template" ]
+  }
+}

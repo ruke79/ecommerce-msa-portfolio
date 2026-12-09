@@ -1,0 +1,16 @@
+{
+  "name": "Stripe 환불 — 요청한 금액 그대로 succeeded(통화는 비워 둔다 — 실제 Stripe 처럼 order 가 요청 통화로 읽는다)",
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/refunds",
+    "headers": { "Authorization": { "matches": "Bearer sk_test_.+" } },
+    "bodyPatterns": [ { "matches": ".*payment_intent=pi_mock_.*" }, { "matches": ".*amount=[0-9]+.*" } ]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "body": "{{regexExtract request.body '(?:^|&)amount=([0-9]+)' 'm'}}{\"id\":\"re_mock_{{randomValue length=16 type='ALPHANUMERIC'}}\",\"object\":\"refund\",\"amount\":{{m.0}},\"currency\":\"\",\"status\":\"succeeded\"}",
+    "delayDistribution": { "type": "lognormal", "median": 200, "sigma": 0.4 },
+    "transformers": [ "response-template" ]
+  }
+}

@@ -1,5 +1,6 @@
 # 108. 配送トラフィック試験 — 計画
 
+> 🛠️ 2026-12-06 **実装済み(§8)** — `ops/k6/delivery.js` · `ops/53 delivery` · `delivery-report`。ユーザー決定(同日): **ES 切り替えの前に**この試験と docs/109 を実習で回す。
 > 🗓️ 2026-12-03 作成 — 計画のみ(実装なし)。今の負荷ツールは決済の前で止まる: `ops/k6/order.js` は銀行振込を開始してから**キャンセル**し
 > (顧客あたり入金待ち 3 件 · 在庫が約 49 時間確保される)、配送は一度も作られない — `ops/k6` · `ops/53` · `e2e-tests` のどこにも配送の負荷がない。
 > 関連: [25 配送設計](25-delivery-service-design.md) · [83 負荷測定](83-load-test.md) · [91 SLO · 容量](91-slo-and-capacity.md) ·
@@ -87,3 +88,37 @@ k6 ─ POST /order/create (cash, Idempotency-Key)
 
 - D のポーラーの限界が実際の本番で問題か: 本番は一日の注文数が小さいので今は問題ではない。セール · デモアカウント公開(docs/100)の前に数字で決める。
 - 配送作成が order を Feign で呼ぶ — order が遅いと配送が詰まって DLT に行く(約 3 分の再試行)。C でその境界を見る。
+
+## 8. 実装(2026-12-06)
+
+計画(§1 · §6)と違う点 — **k6 ではなく DB の時刻で測る**: 一つの VU が配送作成 · 状態反映まで待つと VU 数が到着率 × 数十秒(毎秒 10 なら数百)になり、アカウント · ログインがもたない。そのため二つに分けた。
+
+| 系統 | 誰が | すること |
+|---|---|---|
+| `buyer`(到着率) | デモ顧客(ops/48) | カート → チェックアウト → 注文 → 銀行振込の案内(入金者名 `부하시험`) — order.js と違い**キャンセルしない**、入れた行だけ外す |
+| `operator`(VU 2、`OPERATORS`) | 管理者に昇格したデモアカウント一つ(`ADMIN_ID`) | 実際の運用者のように一覧を見る: UNPAID · デモのメール · 入金期限あり → 入金確認、送り状待ちの配送(その顧客のもの) → シミュレーション送り状(`SIMULATED`、番号なし)。運用者同士は注文番号の剰余で分ける |
+
+- 遅延は `./ops/53-load-k6.sh delivery-report <結果フォルダー>` が orderdb · deliverydb を読んで計算する(読み取りだけ · 実習のみ): 入金確認(order-status アウトボックスの PAID 行) → `delivery.created_at` · 最初の送り状 → 注文の DISPATCHED 行 · 宅配の配達完了 → 注文の DELIVERED 行の p50 · p95 · 最大、**止まった注文**(決済済みなのに配送なし · 送り状があるのに DISPATCHED でない · 配達済みなのに DELIVERED でない — あれば終了 1)、溜まったポーリング(次の照会時刻が 2 分以上過ぎた送り状)、まだ STARTED のアウトボックス行。結果 `delivery-report.md`(同じフォルダー)。運用者の処理遅延(一覧を見る間隔 1 秒)はシステムの遅延ではないので区間から外した。
+- k6 側の判定: リクエスト失敗 < 1% · 注文 · 入金確認 · 送り状 p95 < 2 秒 · 運用者の処理失敗 0(`operator_errors`)。
+- 段階は `DELIVERY_STAGE=a|b|c|d`(`ops/k6/delivery-plan.js` — 上限毎秒 50 · 2 時間)。顧客が終わった後、運用者は `DRAIN_SECONDS`(180)さらに残りを処理する。
+
+### 8-1. 実行(実習 — ユーザー)
+
+```bash
+# 一度だけ: 管理者のデモアカウント(顧客範囲外の番号)、シミュレーション宅配 60 秒、顧客アカウント
+USERS=601 ./ops/48-bulk-users.sh load                       # 顧客 demo0000000 〜 demo0000599 + 管理者に使う demo0000600
+./ops/30-admin-account.sh promote demo0000600@demo.invalid  # 管理者(二段階認証オフ — デモアカウントの既定)
+#   ConfigMap: DELIVERY_SIMULATED_ENABLED=true · DELIVERY_SIMULATED_STEP_MS=60000 → ./ops/28-deploy.sh demo --config-only --restart delivery-service
+./ops/53-load-k6.sh limits load                             # 流入制限(測定の間だけ)
+
+ADMIN_ID=600 USERS=200 DELIVERY_STAGE=a ./ops/53-load-k6.sh delivery   # A スモーク 1 件
+./ops/53-load-k6.sh delivery-report load-results/delivery-<UTC>         # 運用者が終わった後(段階の長さ + 3 分) — シミュレーションが DELIVERED まで行くにはさらに段階 × 60 秒
+ADMIN_ID=600 USERS=200 DELIVERY_STAGE=b ./ops/53-load-k6.sh delivery   # B 一定(30 分)
+ADMIN_ID=600 USERS=600 DELIVERY_STAGE=c ./ops/53-load-k6.sh delivery   # C 集中 — 顧客 1 人は入金待ち 3 件まで: 毎秒 10 · 運用者の確認数秒なら 600 で余裕
+ADMIN_ID=600 USERS=600 DELIVERY_STAGE=d COUNT=10000 ./ops/53-load-k6.sh delivery   # D 積み上げ → ポーラーの一周は delivery-report を時間をおいて何回か
+./ops/53-load-k6.sh limits default
+```
+
+- 負荷段階(B · C · D)の間は同じホストのほかの負荷を止める(docs/97 §1-1)。
+- ⚠️ **宅配会社の応答時間を除く**(2026-12-06): シミュレーション宅配はアプリ内のアダプターで HTTP を通らない — 流れ(決済 → 配送 → 送り状 → 状態 → 注文)はそのまま測れるが、D のポーラー一周は実際(送り状数 × 宅配会社の応答時間)より短く出て、宅配会社の遅延 · 5xx · 429 の再試行は測らない。決済(docs/109 §6 — PG モック)と同じ方式の**宅配会社 HTTP モックは 17TRACK アダプターと一緒に**作る(ユーザー決定 — 109 の次 · ES の前): 本物のアダプター ↔ WireMock の契約試験、遅延 · 毎秒 3 の制限 · 429、17TRACK のプッシュ Webhook(署名)の負荷、その上で D をもう一度。今の郵便局アダプターは実際のキーで検証されたことがない(フィールド名は推測)ので、その形式では作らない。
+- 終わると試験注文が残る(決済 · 配送 · 在庫減算まで — 実際の販売のように)。後始末ツール(§6 3. `delivery-purge`)はまだない — 実習 DB なので残しておき、注文表の大きさが次の測定に影響したらそのとき作る。

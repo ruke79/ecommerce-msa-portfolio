@@ -1,0 +1,15 @@
+{
+  "name": "Stripe Checkout 세션 조회 — 손님이 결제를 마친 것으로(paid), 금액 · 통화 · 주문 참조는 세션 id 에서",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v1/checkout/sessions/cs_mock_[0-9]+_[a-z]{3}_[0-9a-f-]{36}",
+    "headers": { "Authorization": { "matches": "Bearer sk_test_.+" } }
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "body": "{{regexExtract request.pathSegments.[3] 'cs_mock_([0-9]+)_([a-z]{3})_([0-9a-f-]{36})' 'p'}}{\"id\":\"{{request.pathSegments.[3]}}\",\"object\":\"checkout.session\",\"payment_status\":\"paid\",\"status\":\"complete\",\"amount_total\":{{p.0}},\"currency\":\"{{p.1}}\",\"client_reference_id\":\"{{p.2}}\",\"payment_intent\":\"pi_mock_{{p.2}}\"}",
+    "delayDistribution": { "type": "lognormal", "median": 120, "sigma": 0.4 },
+    "transformers": [ "response-template" ]
+  }
+}

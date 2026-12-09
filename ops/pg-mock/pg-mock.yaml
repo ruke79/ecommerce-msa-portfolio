@@ -1,0 +1,43 @@
+# 決済代行(PG)模擬サーバー — 実習専用(docs/109 §1 ①)。決済負荷試験が Stripe(後で PayPal)を呼ばないよう order-service の
+# STRIPE_API_BASE_URL をこのサーバーへ向ける(ops/53 paymock on — そのコマンドでのみ適用 · 戻す、本番クラスターは拒否)。
+# 応答はリポジトリの ops/pg-mock/mappings(ConfigMap pg-mock-mappings — ops/53 が作る)。状態なし — セッション id に金額 · 通貨 · 注文参照。
+# ポート 8080 — 同じネームスペースの許可ポート(k8s/95 — user-service · frontend と同じ番号)なので受信ポリシーを直さない。
+# リクエスト記録(journal)は切る — 負荷中にメモリへリクエストが際限なく溜まる。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pg-mock
+  labels: { app: pg-mock, ecommerce.io/lab-only: "true" }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: pg-mock } }
+  template:
+    metadata:
+      labels: { app: pg-mock }
+    spec:
+      containers:
+        - name: wiremock
+          image: wiremock/wiremock:3.9.1
+          args: [ "--port", "8080", "--disable-banner", "--no-request-journal", "--async-response-enabled", "true",
+                  "--container-threads", "100" ]
+          ports: [ { name: http, containerPort: 8080 } ]
+          resources:
+            requests: { cpu: 250m, memory: 384Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          readinessProbe:
+            httpGet: { path: /__admin/mappings, port: 8080 }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: mappings, mountPath: /home/wiremock/mappings, readOnly: true }
+      volumes:
+        - name: mappings
+          configMap: { name: pg-mock-mappings }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pg-mock
+  labels: { app: pg-mock }
+spec:
+  selector: { app: pg-mock }
+  ports: [ { name: http, port: 8080, targetPort: 8080 } ]

@@ -1,0 +1,28 @@
+{
+  "name": "실패 흉내(paymock on slow) — 주문 참조 끝자리 0 ~ 3(약 25%)의 세션 조회를 1 ~ 7초로 늦춘다. order 의 읽기 상한 5초라 그중 일부가 시간 초과 — 그때그때라 다시 시도하면 대개 지난다(Stripe 의 일시 지연 · 5xx · 429 와 같은 처리 경로: RestClientException → 결제 확인 실패)",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v1/checkout/sessions/cs_mock_[0-9]+_[a-z]{3}_[0-9a-f-]{35}[0-3]",
+    "headers": {
+      "Authorization": {
+        "matches": "Bearer sk_test_.+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{{regexExtract request.pathSegments.[3] 'cs_mock_([0-9]+)_([a-z]{3})_([0-9a-f-]{36})' 'p'}}{\"id\":\"{{request.pathSegments.[3]}}\",\"object\":\"checkout.session\",\"payment_status\":\"paid\",\"status\":\"complete\",\"amount_total\":{{p.0}},\"currency\":\"{{p.1}}\",\"client_reference_id\":\"{{p.2}}\",\"payment_intent\":\"pi_mock_{{p.2}}\"}",
+    "delayDistribution": {
+      "type": "uniform",
+      "lower": 1000,
+      "upper": 7000
+    },
+    "transformers": [
+      "response-template"
+    ]
+  },
+  "priority": 1
+}

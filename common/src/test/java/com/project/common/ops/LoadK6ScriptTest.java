@@ -13,6 +13,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -37,6 +38,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] 二つを守る。① シナリオが呼ぶアドレスは<b>画面が呼ぶアドレス</b>である(frontend/src に同じパスがあり、最初の区切りはゲートウェイのルート) —
  * 画面がアドレスを変えたのにシナリオだけ古いアドレスを叩くと 404 · 400 を測ることになる。② 実行器は本番に掛けず、パスワードをコマンドラインに載せず、
  * 流入制限を本番クラスタで変えない。k6 · kubectl は偽のコマンドに替えて実行する(bash · POSIX がなければスキップ)。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
@@ -155,7 +158,10 @@ class LoadK6ScriptTest {
         assertThat(k6).as("시나리오의 경로를 읽었다")
                 .contains("/order-service/api/order/create", "/cart-service/api/cart/items", "/user-service/api/auth/public/signin");
         TreeSet<String> browser = frontendPaths();
-        List<String> unknown = k6.stream().filter(p -> browser.stream().noneMatch(b -> b.equals(p) || b.startsWith(p) && p.endsWith("/")))
+        // 화면이 아니라 결제사가 부르는 경로(서버 간) — payment.js 가 Stripe 대신 웹훅을 보낸다(docs/109 §1 ①)
+        Set<String> serverToServer = Set.of("/order-service/api/order/payment/stripe/webhook");
+        List<String> unknown = k6.stream().filter(p -> !serverToServer.contains(p))
+                .filter(p -> browser.stream().noneMatch(b -> b.equals(p) || b.startsWith(p) && p.endsWith("/")))
                 .toList();
         assertThat(unknown).as("화면이 부르지 않는 경로 — 화면의 주소(util/api.js 등)로 맞춘다").isEmpty();
 
@@ -683,7 +689,7 @@ class LoadK6ScriptTest {
         Path bin = Files.createDirectories(tmp.resolve("bin"));
         exe(bin.resolve("k6"), """
                 printf '%s\\n' "$@" > "$FAKE/k6.args"
-                { echo "DEMO_PASSWORD=${DEMO_PASSWORD:-}"; echo "SSL_CERT_FILE=${SSL_CERT_FILE:-}"; echo "K6_TIMEOUT_SECONDS=${K6_TIMEOUT_SECONDS:-}"; } > "$FAKE/k6.env"
+                { echo "DEMO_PASSWORD=${DEMO_PASSWORD:-}"; echo "SSL_CERT_FILE=${SSL_CERT_FILE:-}"; echo "K6_TIMEOUT_SECONDS=${K6_TIMEOUT_SECONDS:-}"; echo "STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-}"; } > "$FAKE/k6.env"
                 echo "$*" >> "$FAKE/k6.calls"
                 # FAKE_SUMMARY=1 이면 요약을 쓴다(ceiling 시험) — p99 = 도착률 × FAKE_MS_PER_RATE, order_create 는 그 세 배,
                 # FAKE_5XX_FROM · FAKE_DROP_FROM 이상의 도착률에서 5xx 50건 · 버린 반복 500
@@ -713,6 +719,17 @@ class LoadK6ScriptTest {
                   *"coalesce(sum(qty), 0)"*) printf '%s' "${FAKE_HELD:-0}" ;;
                   *"'size ' || s.size_id"*) printf 'size 11 (S) 수량 20 · 예약 0\n' ;;
                   *"get configmap ecommerce-config"*"SEARCH_ENGINE"*) printf '%s' "${FAKE_SEARCH_ENGINE:-postgres}" ;;
+                  *"get configmap ecommerce-config"*"DELIVERY_SIMULATED_ENABLED"*) printf '%s' "${FAKE_SIM-true}" ;;
+                  *"get configmap ecommerce-config"*"DELIVERY_SIMULATED_STEP_MS"*) printf '%s' "${FAKE_STEP-60000}" ;;
+                  *"-d orderdb"*"WITH t AS"*) cat "$FAKE/orders.tsv" ;;
+                  *"get deploy order-service"*"STRIPE_API_BASE_URL"*) printf '%s' "${FAKE_STRIPE_BASE:-}" ;;
+                  *"get configmap pg-mock-mappings"*) printf '%s' "${FAKE_PGMOCK_SLOW:-}" ;;
+                  *"-d orderdb"*"GROUP BY 1 ORDER BY 1"*) printf 'PAID\t40\nREFUNDED\t4\n' ;;
+                  *"-d orderdb"*"HAVING count(*) > 1"*) printf '%s' "${FAKE_PAID_TWICE:-0}" ;;
+                  *"-d orderdb"*"provider_payment_id IS NULL"*) printf '1' ;;
+                  *"-d deliverydb"*"delivery.delivery d"*) cat "$FAKE/deliveries.tsv" ;;
+                  *"-d orderdb"*"outbox_status = 'STARTED'"*) printf '0' ;;
+                  *"-d deliverydb"*"outbox_status = 'STARTED'"*) printf '2' ;;
                   *"get configmap feature-flags"*) printf '%s' "${FAKE_FLAGS:-}" ;;
                   *"get configmap ecommerce-config"*) printf '%s' "${FAKE_URL-https://shop.lab}" ;;
                   *"exec "*" -- java -version"*) printf 'openjdk version "%s" 2026-10-21\nOpenJDK Runtime Environment Temurin\n' "${FAKE_JAVA:-21.0.13}" ;;
@@ -790,6 +807,204 @@ class LoadK6ScriptTest {
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(p.waitFor(60, TimeUnit.SECONDS)).isTrue();
         return new Run(p.exitValue(), out);
+    }
+
+    @Test
+    @DisplayName("🔴 delivery 단계 모양(docs/108 §2) — a 1건 · b 초당 1 · 30분 · c 초당 10 · 3분 · d 초당 20 · COUNT 건, 뜻 없는 값 · 상한 밖은 거절")
+    void deliveryStagePlan() throws Exception {
+        assumeTrue(hasNode(), "node 가 없다");
+        assertThat(node("delivery-plan", """
+                const show = (...a) => { try { const p = s.stagePlan(...a); return `${p.kind}:${p.rate}:${p.seconds}:${p.orders}`; } catch (e) { return 'ERR'; } };
+                console.log([show('a'), show('b'), show('c'), show('d'), show('d', '25', '', '1000'), show('c', '5', '2m'),
+                  show('a', '2'), show('b', '', '', '10'), show('d', '', '5m'), show('c', '51'), show('b', '1', '3h'), show('e'), show('c', '', 'xx')].join(' '))
+                """).trim()).isEqualTo("once:0:0:1 rate:1:1800:1800 rate:10:180:1800 rate:20:500:10000 rate:25:40:1000 rate:5:120:600 "
+                + "ERR ERR ERR ERR ERR ERR ERR");
+    }
+
+    @Test
+    @DisplayName("🔴 delivery.js — 손님은 입금 안내까지(입금자명 '부하시험' · 취소 없음), 운영자는 데모 이메일 주문 · 그 손님의 배송만 · 주문 번호로 나눠 한 번씩")
+    void deliveryScenarioShape() throws IOException {
+        String js = read(repoRoot().resolve("ops/k6/delivery.js"));
+        assertThat(js).contains("export const DEPOSITOR = '부하시험';").contains("depositorName: DEPOSITOR")
+                .doesNotContain("bank-transfer/cancel")
+                .contains("endsWith('@demo.invalid')").contains("demoCustomers.has(String(d.customerId))")
+                .contains("n % OPERATORS === (exec.vu.idInTest - 1) % OPERATORS")
+                .contains("carrierCode: 'SIMULATED'").contains("operator_errors: ['count<1']");
+        // ops/53 delivery-report 가 같은 입금자명으로 시험 주문을 고른다
+        assertThat(read(repoRoot().resolve("ops/53-load-k6.sh"))).contains("depositor_name = '부하시험'");
+    }
+
+    @Test
+    @DisplayName("🔴 ops/53 delivery — 실습만 · ADMIN_ID 는 손님 범위 밖 · 시뮬레이션 택배가 켜져 있어야 · 단계 · 관리자 번호를 k6 에 넘기고 meta 에 남긴다")
+    void deliveryRunGuards() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run noAdmin = run(Map.of("USERS", "5"), "delivery");
+        assertThat(noAdmin.code()).isNotZero();
+        assertThat(noAdmin.out()).contains("ADMIN_ID 가 없다");
+        Run inRange = run(Map.of("USERS", "5", "ADMIN_ID", "3"), "delivery");
+        assertThat(inRange.code()).isNotZero();
+        assertThat(inRange.out()).contains("손님 범위");
+        Run simOff = run(Map.of("USERS", "5", "ADMIN_ID", "99", "FAKE_SIM", "false"), "delivery");
+        assertThat(simOff.code()).isNotZero();
+        assertThat(simOff.out()).contains("DELIVERY_SIMULATED_ENABLED");
+        Run badStage = run(Map.of("USERS", "5", "ADMIN_ID", "99", "DELIVERY_STAGE", "z"), "delivery");
+        assertThat(badStage.code()).isNotZero();
+        Run prod = run(Map.of("USERS", "5", "ADMIN_ID", "99", "FAKE_URL", "https://www.ysyproject.com"), "delivery");
+        assertThat(prod.code()).isNotZero();
+        assertThat(tmp.resolve("k6.args")).doesNotExist();
+
+        Run r = run(Map.of("USERS", "5", "ADMIN_ID", "99", "DELIVERY_STAGE", "c", "OPERATORS", "3"), "delivery");
+        assertThat(r.code()).as(r.out()).isZero();
+        String args = Files.readString(tmp.resolve("k6.args"));
+        assertThat(args).contains("ADMIN_ID=99").contains("OPERATORS=3").contains("DELIVERY_STAGE=c").endsWith("delivery.js\n");
+        assertThat(Files.readString(tmp.resolve("k6.env"))).contains("DEMO_PASSWORD=S3cret-demo-pw!9");
+        try (Stream<Path> dirs = Files.list(tmp.resolve("results"))) {
+            Path dir = dirs.filter(d -> d.getFileName().toString().startsWith("delivery-")).findFirst().orElseThrow();
+            assertThat(Files.readString(dir.resolve("meta.txt"))).contains("delivery_stage=c admin_id=99 operators=3").contains("sim_step_ms=60000");
+        }
+    }
+
+    @Test
+    @DisplayName("🔴 delivery-report — 입금 확인 → 배송 생성 · 송장 → DISPATCHED · 택배 완료 → DELIVERED 를 DB 시각으로, 멈춘 주문이 있으면 종료 1")
+    void deliveryReport() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Path dir = Files.createDirectories(tmp.resolve("results/delivery-20261206T100000Z"));
+        Files.writeString(dir.resolve("meta.txt"), "scenario=delivery\nstarted_utc=20261206T100000Z\n");
+        // 주문 셋: 1 끝까지 · 2 배송 생성까지(송장 전) · 3 결제됐는데 배송 없음(멈춤)
+        Files.writeString(tmp.resolve("orders.tsv"), String.join("\n",
+                "1\tDELIVERED\t1000\t1030\t1200", "2\tPAID\t1000\t\t", "3\tPAID\t1000\t\t", ""));
+        Files.writeString(tmp.resolve("deliveries.tsv"), String.join("\n",
+                "1\t1004\t1020\t1190\t0", "2\t1008\t\t\t0", ""));
+        Run r = run(Map.of(), "delivery-report", dir.toString());
+        assertThat(r.code()).as(r.out()).isEqualTo(1);
+        assertThat(r.out()).contains("시험 주문 3건").contains("DELIVERED 1 · PAID 2")
+                .contains("| 입금 확인 → 배송 생성 | 2 | 4.0 | 8.0 | 8.0 |")
+                .contains("| 송장 → 주문 DISPATCHED | 1 | 10.0 | 10.0 | 10.0 |")
+                .contains("| 택배 완료 → 주문 DELIVERED | 1 | 10.0 | 10.0 | 10.0 |")
+                .contains("멈춘 주문 1").contains("3: 결제됐는데 배송이 없다")
+                .contains("outbox_delivery_started 2");
+        assertThat(dir.resolve("delivery-report.md")).exists();
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("-d orderdb").contains("-d deliverydb")
+                .contains("depositor_name = '부하시험' AND created_at >= '2026-12-06 10:00:00'");
+
+        // 운영 클러스터에서는 읽기도 하지 않는다(lab_cluster_or_die)
+        Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "delivery-report", dir.toString());
+        assertThat(prod.code()).isNotZero();
+        assertThat(prod.out()).contains("本番クラスタ");
+    }
+
+    @Test
+    @DisplayName("🔴 payment-plan — 확정 경로 몫(복귀 · 웹훅 · 동시 · 두 번) · Stripe 서명이 StripeWebhookVerifier 규칙(키 = whsec_ 그대로, 본문 = t.payload)과 같다")
+    void paymentPlanSignature() throws Exception {
+        assumeTrue(hasNode(), "node 가 없다");
+        String out = node("payment-plan", """
+                const c = require('crypto');
+                const hex = (k, m) => c.createHmac('sha256', k).update(m).digest('hex');
+                const body = s.completedEvent('cs_mock_1500_jpy_x', 'evt_1');
+                console.log([s.payMode(0), s.payMode(0.39), s.payMode(0.4), s.payMode(0.59), s.payMode(0.6), s.payMode(0.89), s.payMode(0.9),
+                  s.payMode(0.999)].join(' '));
+                console.log(body);
+                console.log(s.stripeSignature(body, 'whsec_test', 1700000000, hex));
+                """.replace("const c = require('crypto');", "import c from 'crypto';"));
+        String[] lines = out.trim().split("\n");
+        assertThat(lines[0]).isEqualTo("return return webhook webhook both both dup dup");
+        assertThat(lines[1]).contains("\"type\":\"checkout.session.completed\"").contains("\"id\":\"cs_mock_1500_jpy_x\"");
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec("whsec_test".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String expected = java.util.HexFormat.of().formatHex(mac.doFinal(("1700000000." + lines[1]).getBytes(StandardCharsets.UTF_8)));
+        assertThat(lines[2]).isEqualTo("t=1700000000,v1=" + expected);
+    }
+
+    @Test
+    @DisplayName("🔴 payment.js — 400 이 정상인 흔들기(다른 창 · 틀린 서명)는 요청 실패에 넣지 않는다 · 결제 유실 · 다른 창 통과 · 틀린 서명 통과는 0 이어야")
+    void paymentScenarioShape() throws IOException {
+        String js = read(repoRoot().resolve("ops/k6/payment.js"));
+        assertThat(js).contains("tags: { name: 'second_tab' }, responseCallback: http.expectedStatuses(400)")
+                .contains("bad.params.responseCallback = http.expectedStatuses(400)")
+                .contains("payment_not_paid: ['count<1']").contains("second_tab_allowed: ['count<1']")
+                .contains("bad_signature_accepted: ['count<1']").contains("paymentMethod: 'stripe'")
+                .contains("{ 'Payment-Attempt': attempt }").contains("http.batch(reqs)")
+                // Stripe 처럼 2xx 를 받을 때까지 웹훅을 다시 — 'return' 경로도 결제됨이 안 보이면 웹훅이 온다
+                .contains("const WEBHOOK_RETRY_SECONDS = [2, 4, 8, 8, 8, 8, 8, 8];").contains("!paid && i < WEBHOOK_RETRY_SECONDS.length")
+                // 실패 흉내가 아니면 확정 · 웹훅 · 환불 실패도 0 · 지연 문턱, 실패 흉내면 결제 유실 0 만
+                .contains("...(FAULTS ? {} : {").contains("confirm_failed: ['count<1'], webhook_failed: ['count<1'], refund_failed: ['count<1']");
+    }
+
+    @Test
+    @DisplayName("🔴 ops/53 payment — order-service 가 모의 PG 를 가리킬 때만(진짜 Stripe 면 k6 전에 멈춤) · 웹훅 비밀은 k6 의 환경 변수로만 · 운영 거절")
+    void paymentRunGuards() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Path env = tmp.resolve("stripe-test.env");
+        Files.writeString(env, "STRIPE_SECRET_KEY=sk_test_abc\nSTRIPE_WEBHOOK_SECRET=whsec_lab123\n");
+        Run real = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString()), "payment");
+        assertThat(real.code()).isNotZero();
+        assertThat(real.out()).contains("모의 서버가 아니다").contains("paymock on");
+        Run other = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString(), "FAKE_STRIPE_BASE", "https://api.stripe.com"), "payment");
+        assertThat(other.code()).isNotZero();
+        Run prod = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString(), "FAKE_URL", "https://www.ysyproject.com",
+                "FAKE_STRIPE_BASE", "http://pg-mock.ecommerce.svc.cluster.local:8080"), "payment");
+        assertThat(prod.code()).isNotZero();
+        assertThat(tmp.resolve("k6.args")).doesNotExist();
+
+        Run r = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString(), "REFUND_SHARE", "0.2",
+                "FAKE_STRIPE_BASE", "http://pg-mock.ecommerce.svc.cluster.local:8080"), "payment");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).contains("웹훅 서명 비밀 12자").doesNotContain("whsec_lab123");
+        String args = Files.readString(tmp.resolve("k6.args"));
+        assertThat(args).contains("REFUND_SHARE=0.2").doesNotContain("whsec_").endsWith("payment.js\n");
+        assertThat(Files.readString(tmp.resolve("k6.env"))).contains("STRIPE_WEBHOOK_SECRET=whsec_lab123");
+        try (Stream<Path> dirs = Files.list(tmp.resolve("results"))) {
+            Path dir = dirs.filter(d -> d.getFileName().toString().startsWith("payment-")).findFirst().orElseThrow();
+            assertThat(Files.readString(dir.resolve("meta.txt"))).contains("payment_pg=http://pg-mock.").doesNotContain("whsec_");
+        }
+        assertThat(args).contains("FAULTS=0");
+        Run slow = run(Map.of("USERS", "5", "STRIPE_ENV_FILE", env.toString(), "FAKE_PGMOCK_SLOW", "{...}",
+                "FAKE_STRIPE_BASE", "http://pg-mock.ecommerce.svc.cluster.local:8080"), "payment");
+        assertThat(slow.code()).as(slow.out()).isZero();
+        assertThat(slow.out()).contains("실패 흉내=1");
+        assertThat(Files.readString(tmp.resolve("k6.args"))).contains("FAULTS=1");
+    }
+
+    @Test
+    @DisplayName("🔴 paymock on · off — 실습에서만, 모의 서버를 띄우고 order-service 의 Stripe 주소를 그리로 · off 는 주소를 지우고 내린다")
+    void paymockOnOff() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run on = run(Map.of(), "paymock", "on");
+        assertThat(on.code()).as(on.out()).isZero();
+        String log = Files.readString(tmp.resolve("kubectl.log"));
+        assertThat(log).contains("create configmap pg-mock-mappings --from-file=").contains("pg-mock/pg-mock.yaml")
+                .contains("set env deploy/order-service STRIPE_API_BASE_URL=http://pg-mock.ecommerce.svc.cluster.local:8080");
+        assertThat(log).doesNotContain("pg-mock/faults").contains("rollout restart deploy/pg-mock");
+        Run slow = run(Map.of(), "paymock", "on", "slow");
+        assertThat(slow.code()).as(slow.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("--from-file=" + repoRoot().resolve("ops/pg-mock/faults"));
+        assertThat(run(Map.of(), "paymock", "on", "fast").code()).isNotZero();
+        Run off = run(Map.of(), "paymock", "off");
+        assertThat(off.code()).as(off.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("set env deploy/order-service STRIPE_API_BASE_URL-")
+                .contains("delete configmap pg-mock-mappings");
+        Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "paymock", "on");
+        assertThat(prod.code()).isNotZero();
+        assertThat(prod.out()).contains("本番クラスタ");
+        // 매니페스트는 실습 전용 표시 · 요청 기록 끔 · 같은 네임스페이스 허용 포트(k8s/95 의 8080)
+        String manifest = read(repoRoot().resolve("ops/pg-mock/pg-mock.yaml"));
+        assertThat(manifest).contains("ecommerce.io/lab-only: \"true\"").contains("--no-request-journal").contains("containerPort: 8080");
+        assertThat(read(repoRoot().resolve("k8s/95-network-policy.yaml"))).contains("port: 8080 }");
+    }
+
+    @Test
+    @DisplayName("🔴 payment-report — 모의 결제 주문의 상태 · PAID 로 두 번 바뀐 주문 · 결제가 붙지 않은 카드 주문, 두 번이면 종료 1")
+    void paymentReport() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Path dir = Files.createDirectories(tmp.resolve("results/payment-20261206T100000Z"));
+        Files.writeString(dir.resolve("meta.txt"), "scenario=payment\nstarted_utc=20261206T100000Z\n");
+        Run r = run(Map.of(), "payment-report", dir.toString());
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).contains("PAID 40 · REFUNDED 4").contains("PAID 로 두 번 바뀐 주문: 0").contains("결제가 붙지 않은 카드 주문: 1");
+        assertThat(dir.resolve("payment-report.md")).exists();
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("provider_payment_id LIKE 'cs_mock_%' AND created_at >= '2026-12-06 10:00:00'");
+        Run twice = run(Map.of("FAKE_PAID_TWICE", "2"), "payment-report", dir.toString());
+        assertThat(twice.code()).isEqualTo(1);
     }
 
     @ParameterizedTest
@@ -1017,7 +1232,7 @@ class LoadK6ScriptTest {
         assertThat(fn.find()).as("lib.js 에 limitsRaisedOrFail").isTrue();
         assertThat(fn.group(1)).contains("__ENV.SCENARIO === 'smoke'").contains("__ENV.ALLOW_RATE_LIMIT === '1'")
                 .contains("http.batch").contains("429").contains("fail(");
-        for (String scenario : List.of("browse", "order")) {
+        for (String scenario : List.of("browse", "order", "delivery")) {
             String js = read(repoRoot().resolve("ops/k6/" + scenario + ".js"));
             Matcher setup = Pattern.compile("export function setup\\(\\) \\{(.*?)\\n\\}", Pattern.DOTALL).matcher(js);
             assertThat(setup.find()).as(scenario + " setup").isTrue();
@@ -1054,11 +1269,11 @@ class LoadK6ScriptTest {
         assertThat(ok.find()).isTrue();
         assertThat(ok.group(1)).contains("errors5xx.add(1, { name })").contains("errors4xx.add(1, { name })")
                 .contains("noResponse.add(1, { name })").contains("res.status === 0").contains("res.status >= 500");
-        TreeSet<String> libNames = matches(lib, "ok\\(res, '([a-z_]+)'\\)");   // signin · token_refresh — order 의 setup 이 부른다 ／ [JA] signin · token_refresh — order の setup が呼ぶ
-        for (String scenario : List.of("browse", "order")) {
+        TreeSet<String> libNames = matches(lib, "ok\\(res, '([a-z_]+)'\\)");   // signin · token_refresh — order 의 setup 이 부른다
+        for (String scenario : List.of("browse", "order", "delivery")) {
             String js = read(repoRoot().resolve("ops/k6/" + scenario + ".js"));
             TreeSet<String> used = matches(js, "(?:\\)|ok\\(\\w+),\\s*'([a-z_]+)'\\)");
-            if (scenario.equals("order")) {
+            if (!scenario.equals("browse")) {
                 used.addAll(libNames);
             }
             Matcher list = Pattern.compile("errorThresholds\\(\\[(.*?)\\]\\)", Pattern.DOTALL).matcher(js);
