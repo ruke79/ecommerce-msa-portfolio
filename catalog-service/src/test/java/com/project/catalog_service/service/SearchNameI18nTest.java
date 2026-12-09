@@ -189,7 +189,7 @@ class SearchNameI18nTest {
     }
 
     @Test
-    @DisplayName("🔴 맞는 상품이 상한(1000) 이하인 이름 검색은 순서 없이 먼저 읽고(인덱스 길) 앱에서 최신순으로 자른다 — 넘으면 평소 질의, 쪽 · 순서는 같다(2026-12-02 운영 503)")
+    @DisplayName("🔴 맞는 상품이 상한(1000) 이하인 이름 검색은 순서 없이 먼저 읽고(인덱스 길) 앱에서 최신순으로 자른다 — 넘으면 비트맵을 끈 평소 질의(최신순 거꾸로 읽기), 쪽 · 순서는 같다(2026-12-02 · 12-03 운영 503)")
     void namesWithFewMatchesAreProbedWithoutOrder() {
         // 'filler item 99' — 99 · 990 ~ 999 · 9900 ~ 9999 의 111개(상한 이하): 둘째 쪽까지 최신순 그대로
         List<String> expected = jdbc.queryForList("""
@@ -200,15 +200,28 @@ class SearchNameI18nTest {
         String sent = postgres.getLogs().substring(before.length());
         assertThat(sent).as("순서 없는 먼저 읽기 — ORDER BY 없이 LIMIT 1001")
                 .containsPattern("(?s)select p1_0\\.product_id from product\\.product p1_0 where .{0,2000}?search_key.{0,2000}? fetch first \\$\\d+ rows only")
-                .doesNotContainPattern("(?s)search_key[^\\n]{0,2000}order by p1_0\\.product_id desc");
+                .doesNotContainPattern("(?s)search_key[^\\n]{0,2000}order by p1_0\\.product_id desc")
+                .as("맞는 것이 적으면 목록 계획(비트맵 끄기)은 건드리지 않는다").doesNotContain("enable_bitmapscan")
+                .as("먼저 읽기는 trigram 비트맵만 — 표 훑기 · 일반 인덱스 훑기를 끄고 되돌린다(2026-12-03 세 글자 말 3 ~ 4초)")
+                .containsPattern("(?s)set_config\\('enable_seqscan', 'off', true\\).{0,400}?set_config\\('enable_indexscan', 'off', true\\)"
+                        + ".{0,4000}?search_key.{0,2000}? fetch first \\$\\d+ rows only"
+                        + ".{0,4000}?set_config\\('enable_seqscan', 'on', true\\).{0,400}?set_config\\('enable_indexscan', 'on', true\\)");
         // '채움' — 2만 개(상한 초과): 평소 질의(최신순 거꾸로 읽기)
         List<String> many = jdbc.queryForList("""
                 select product_id::text from product.product where name_ko like '%채움%' order by product_id desc limit 20
                 """, String.class);
         before = postgres.getLogs();
         assertThat(ids("채움", 1)).isEqualTo(many);
-        assertThat(postgres.getLogs().substring(before.length())).containsPattern("(?s)search_key[^\\n]{0,2000}order by p1_0\\.product_id desc");
+        assertThat(postgres.getLogs().substring(before.length()))
+                .as("맞는 것이 많으면 비트맵을 끄고(최신순 거꾸로 읽기) 평소 질의 → 되돌림 — 2026-12-03 운영 인기 검색어 5초")
+                .containsPattern("(?s)set_config\\('enable_bitmapscan', 'off', true\\).{0,4000}?search_key[^\\n]{0,2000}order by p1_0\\.product_id desc"
+                        + ".{0,4000}?set_config\\('enable_bitmapscan', 'on', true\\)");
         assertThat(ids("없는말없는말", 1)).isEmpty();
+        // 'ab' — 세 글자 묶음이 없는 짧은 말(2글자 조각 스위치 꺼짐): 인덱스로 못 찾으니 먼저 읽기의 계획은 그대로
+        before = postgres.getLogs();
+        ids("ab", 1);
+        assertThat(postgres.getLogs().substring(before.length())).as("짧은 말은 비트맵만으로 강제하지 않는다(GIN 을 통째로 훑게 된다)")
+                .doesNotContain("enable_seqscan");
     }
 
     @Test

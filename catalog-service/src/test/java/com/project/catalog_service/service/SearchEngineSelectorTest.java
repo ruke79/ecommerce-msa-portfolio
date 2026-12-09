@@ -130,6 +130,11 @@ class SearchEngineSelectorTest {
 
         @Bean ConcurrentMapCacheManager redisCacheManager() { return new ConcurrentMapCacheManager(); }
 
+        /** SearchService 의 {@code @PersistenceContext(unitName = "dataPersistenceUnit")} — 이 시험은 JPA 를 띄우지 않는다(이름으로 찾는다). */
+        @Bean(name = "dataPersistenceUnit") jakarta.persistence.EntityManagerFactory dataPersistenceUnit() {
+            return mock(jakarta.persistence.EntityManagerFactory.class, Answers.RETURNS_DEEP_STUBS);   // 계획 고르기(set_config)는 아무 일 없이
+        }
+
         @SuppressWarnings({ "rawtypes", "unchecked" })
         @Bean SearchService searchService() {
             JPAQueryFactory qf = mock(JPAQueryFactory.class);

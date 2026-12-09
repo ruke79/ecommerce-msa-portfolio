@@ -73,6 +73,10 @@ public class SearchService {
     @org.springframework.context.annotation.Lazy
     private KnownSubcategoryValues facets;
 
+    /** 맞는 상품이 많은 이름 검색의 계획 고르기({@link #withPlanner}) — 필드 주입이라 단위 시험(직접 생성)에서는 null · 그대로. */
+    @jakarta.persistence.PersistenceContext(unitName = "dataPersistenceUnit")
+    private EntityManager entityManager;
+
     // 첫 쪽의 필터 메뉴(브랜드 · 색상 · 사이즈 · 상세)는 여기서 만들지 않는다 — 결과 캐시 밖에서 SearchFilterFacets.attach 가 붙인다
     // (SearchController). 🐛 2026-10-20 전에는 이 캐시된 계산 안에서 돌아 1,000만 상품에서 질의 하나가 1분 넘게 커넥션을 쥐었다.
     // [JA] 最初のページのフィルタメニュー(ブランド・色・サイズ・詳細)はここでは作らない — 結果キャッシュの外で SearchFilterFacets.attach が付ける(SearchController)。
@@ -138,6 +142,9 @@ public class SearchService {
      * <p>[JA] 企画展割引は SQL が知らないメモリ上のマップなので、展開前のルール({@link EventPricing#rules()} — 商品指定 · カテゴリ指定)を
      * その商品の率を選ぶ CASE として載せる。高い率から見るので重なれば高い方 — {@code EventPricing.refresh} と同じルールだ。
      * サイズ · 色は値ごとに前方一致(大文字小文字無視、文字どおり — {@link #likeLiteral})。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
@@ -433,6 +440,9 @@ public class SearchService {
      *   <li>ブランド · スタイル · 素材 · 性別は LIKE {@code '%^Nike|^Adidas%'} になった — {@code ^} · {@code |} を文字として探すので
      *       <b>画面で選んだフィルターが一度も合わなかった</b>(常に 0 件)</li>
      * </ul>
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
@@ -792,19 +802,16 @@ public class SearchService {
             listQuery.distinct().leftJoin(product.details, productDetails);
         }
         boolean relevance = hasSearchTerm(params) && esIds != null && !esIds.isEmpty();
-        List<Long> probed = emptyResult || relevance || !hasSearchTerm(params) ? null : probeNameMatches(builder, joinDetails);
+        List<Long> probed = emptyResult || relevance || !hasSearchTerm(params) ? null
+                : probeNameMatches(builder, joinDetails, !joinDetails && indexableNameTerm(params.getSearch()));
+        // 이름 검색인데 먼저 읽기가 상한을 넘었다(맞는 상품이 많다) — 최신순으로 거꾸로 읽다 한 쪽에서 멈추게 한다(withPlanner).
+        // 상세 조인이 걸린 검색은 계획을 건드리지 않는다(조인 · distinct 의 계획까지 바뀐다).
+        boolean manyNameMatches = !emptyResult && !relevance && probed == null && hasSearchTerm(params) && !joinDetails;
         List<Product> products = emptyResult ? List.of()
                 : relevance ? pageInRelevanceOrder(builder, joinDetails, esIds, pageRequest)
                 : probed != null ? pageOfProbed(probed, pageRequest)
-                : listQuery
-                .where(builder)
-                // 🔒 순서를 고정한다 — 🐛 예전에는 ORDER BY 없이 OFFSET/LIMIT 이라, 무한 스크롤의 2페이지가 1페이지와 겹치거나
-                //    상품을 건너뛸 수 있었다(PostgreSQL 은 순서 없는 결과의 순서를 보장하지 않는다 — 계획 · 갱신에 따라 바뀐다).
-                //    최신 등록 순. [JA] 順序を固定する — 以前は ORDER BY なしの OFFSET/LIMIT で、ページが重複 · 欠落し得た。
-                .orderBy(product.productId.desc())
-                .offset(pageRequest.getOffset())
-                .limit(pageRequest.getPageSize() + 1)
-                .fetch();
+                : manyNameMatches ? withPlanner(BACKWARD_ONLY, () -> orderedPage(listQuery, builder, pageRequest))
+                : orderedPage(listQuery, builder, pageRequest);
         boolean more = products.size() > pageRequest.getPageSize();
         if (more) {
             products = products.subList(0, pageRequest.getPageSize());
@@ -901,6 +908,64 @@ public class SearchService {
         return pageIds.stream().map(byId::get).filter(java.util.Objects::nonNull).collect(Collectors.toList());
     }
 
+    /** 평소 목록 질의 — 최신 등록 순 한 쪽 + 다음 쪽 확인 1. */
+    private List<Product> orderedPage(com.querydsl.jpa.impl.JPAQuery<Product> listQuery, BooleanBuilder builder, Pageable pageRequest) {
+        QProduct product = QProduct.product;
+        return listQuery
+                .where(builder)
+                // 🔒 순서를 고정한다 — 🐛 예전에는 ORDER BY 없이 OFFSET/LIMIT 이라, 무한 스크롤의 2페이지가 1페이지와 겹치거나
+                //    상품을 건너뛸 수 있었다(PostgreSQL 은 순서 없는 결과의 순서를 보장하지 않는다 — 계획 · 갱신에 따라 바뀐다).
+                //    최신 등록 순. [JA] 順序を固定する — 以前は ORDER BY なしの OFFSET/LIMIT で、ページが重複 · 欠落し得た。
+                .orderBy(product.productId.desc())
+                .offset(pageRequest.getOffset())
+                .limit(pageRequest.getPageSize() + 1)
+                .fetch();
+    }
+
+    /** 맞는 상품이 많은 이름 검색의 목록 — 비트맵을 꺼 최신순 거꾸로 읽기(상품 번호 인덱스)만 남긴다. */
+    private static final String[] BACKWARD_ONLY = { "enable_bitmapscan" };
+    /** 이름 검색의 먼저 읽기 — 표 훑기 · 일반 인덱스 훑기를 꺼 trigram 비트맵(이름 · 별칭 셋의 BitmapOr)만 남긴다. */
+    private static final String[] BITMAP_ONLY = { "enable_seqscan", "enable_indexscan" };
+
+    /**
+     * 이 트랜잭션에서 {@code action} 동안만 플래너의 길 몇 개를 끈다 — 이름 검색 두 질의가 늘 같은 계획을 쓰게.
+     *
+     * <p>🐛 2026-12-03 운영 매일 시험(상품 200만, 이름 검색 503 68% · p95 5초)에서 플래너의 추정이 두 번 빗나갔다(실습 1,000만 · 검색어 200개로 재현):
+     * <ul>
+     *   <li>맞는 상품이 많은 목록({@code ORDER BY product_id DESC LIMIT}) — trigram 비트맵으로 맞는 상품을 <b>모두</b> 읽고 정렬했다. 맞는 줄이
+     *       표 전체에 흩어져 블록마다 무작위 읽기({@code headphones} 5만 2천 줄 4초). 거꾸로 읽으면 한 쪽에서 멈춘다(0.05 ~ 0.48초, 다섯째 쪽도).
+     *       드문 말이면 거꾸로 읽기가 끝까지 훑지만(97개 13초) 그 경우는 먼저 읽기(상한 이하)가 맡아 여기 오지 않는다 — 상한을 막 넘은
+     *       1,700개가 가장 나쁜 쪽(실습 1초 · 운영 200만은 맞는 비율이 다섯 배라 더 짧다). → {@link #BACKWARD_ONLY}</li>
+     *   <li>먼저 읽기(순서 없는 {@code LIMIT 1001}) — 세 글자 말({@code rpg} · {@code ssd} · {@code hat} …)은 표 훑기나 다른 인덱스 통째 훑기를
+     *       골라 3 ~ 4초(맞는 줄 1,001개를 60만 줄 훑어 찾음). 이름 · 별칭 셋의 비트맵이면 0.08 ~ 0.12초 · 열네 개 모두 0.33초 안.
+     *       표 훑기만 끄면 다른 인덱스 통째 훑기로 30초를 넘었다 — 둘 다 끈다. → {@link #BITMAP_ONLY}</li>
+     * </ul>
+     * 실습 검색어 200개(매일 시험의 것): 503 4 → 0 · 2초 넘음 78 → 5(먼저 읽기를 고치기 전) · p50 1.78 → 0.19초.
+     * {@code set_config(…, true)} 는 트랜잭션 안에서만 — 끝에 되돌리고, 실패해도 트랜잭션이 끝나면 사라진다.
+     * [JA] このトランザクションで action の間だけプランナーの経路をいくつか切る。一致が多い一覧はビットマップを切って逆順読み
+     *      (人気語 4 秒 → 0.05 〜 0.48 秒)、先読みは表走査 · 通常インデックス走査を切って trigram ビットマップだけ(3 文字語 3 〜 4 秒 → 0.1 秒)。
+     */
+    private <T> T withPlanner(String[] off, java.util.function.Supplier<T> action) {
+        if (entityManager == null) {
+            return action.get();
+        }
+        for (String name : off) {
+            entityManager.createNativeQuery("select set_config('" + name + "', 'off', true)").getSingleResult();
+        }
+        try {
+            return action.get();
+        } finally {
+            for (String name : off) {
+                entityManager.createNativeQuery("select set_config('" + name + "', 'on', true)").getSingleResult();
+            }
+        }
+    }
+
+    /** 이름 검색어가 인덱스로 찾힐 수 있는가 — 세 글자 묶음이 있거나(trigram), 2글자 조각 스위치가 켜졌고 두 글자 말이다(V29). */
+    private boolean indexableNameTerm(String term) {
+        return !shortNameTerm(term) || (nameNgrams && hasBigram(term));
+    }
+
     /** 이름 검색의 '먼저 세기' 상한 — 맞는 상품이 이만큼 이하면 모두 읽어 앱에서 최신순으로 자른다. */
     static final int NAME_PROBE_LIMIT = 1000;
 
@@ -915,13 +980,16 @@ public class SearchService {
      * [JA] 名前検索の一致 id を順序なしで上限 + 1 件まで読む — 上限以下なら全件(アプリで最新順に切る)、超えたら null(通常の問い合わせ)。
      *      ORDER BY product_id DESC LIMIT は「新しい順に逆読みして 21 件で止まる」計画になり、まれな語・無い語は表を最後まで読んだ(本番 20 秒超)。
      */
-    private List<Long> probeNameMatches(BooleanBuilder builder, boolean joinDetails) {
+    private List<Long> probeNameMatches(BooleanBuilder builder, boolean joinDetails, boolean bitmapOnly) {
         QProduct product = QProduct.product;
         com.querydsl.jpa.impl.JPAQuery<Long> probe = queryFactory.select(product.productId).from(product);
         if (joinDetails) {
             probe.distinct().leftJoin(product.details, QProductDetails.productDetails);
         }
-        List<Long> ids = probe.where(builder).limit(NAME_PROBE_LIMIT + 1).fetch();
+        // 인덱스로 찾히는 말이면 trigram 비트맵만 남긴다(withPlanner — 세 글자 말이 표 훑기로 3 ~ 4초). 짧은 말 · 상세 조인은 그대로.
+        List<Long> ids = bitmapOnly
+                ? withPlanner(BITMAP_ONLY, () -> probe.where(builder).limit(NAME_PROBE_LIMIT + 1).fetch())
+                : probe.where(builder).limit(NAME_PROBE_LIMIT + 1).fetch();
         return ids.size() > NAME_PROBE_LIMIT ? null : ids;
     }
 
