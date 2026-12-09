@@ -1,0 +1,44 @@
+# 운영 ES — 데이터 노드에 PostgreSQL 스탠바이와 함께(docs/112 §8 A안, 2026-12-04 사용자 결정). 원본은 k8s/90 의 ES 블록 — 여기는 다른 것만.
+#   · 데이터 노드(라벨 · 테인트 ecommerce.io/data, A1 2 OCPU / 12GB) — 스탠바이 · 자동완성 Redis · 유입 제한 Redis 와 나눠 쓴다
+#   · 힙 2g · 상한 4Gi(나머지 2Gi 는 파일 캐시 · 오프힙) · CPU 요청 500m — ops/71 check 가 노드의 남은 자리를 먼저 본다
+#   · 보안 켬(기본 인증 — single-node 라 전송 TLS 는 필요 없다). elastic 비밀번호 · 앱 계정(search_app) 비밀번호는 Secret es-credentials
+#     (ops/71 secret — 길이만 출력), 앱 계정은 ops/71 apply 가 역할(products-* · ac-suggest*)과 함께 만든다
+#   · 준비 확인은 인증을 붙여(httpGet 은 401)
+# 적용은 ./ops/71-es-data-node.sh apply 로만 — k8s/90 을 통째로 apply 하지 않는다(다른 인프라가 원본으로 돌아간다, B-120).
+# [JA] 本番 ES — データノードにスタンバイと一緒に。ヒープ 2g · 上限 4Gi · セキュリティ有効(基本認証)。適用は ops/71 apply だけ。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elasticsearch
+  namespace: elasticsearch
+spec:
+  template:
+    spec:
+      nodeSelector:
+        ecommerce.io/data: "true"
+      tolerations:
+        - { key: ecommerce.io/data, operator: Equal, value: "true", effect: NoSchedule }
+      containers:
+        - name: elasticsearch
+          env:
+            - { name: ES_JAVA_OPTS, value: "-Xms2g -Xmx2g" }
+            - { name: xpack.security.enabled, value: "true" }
+            - { name: xpack.security.http.ssl.enabled, value: "false" }
+            - { name: xpack.security.transport.ssl.enabled, value: "false" }
+            # 스냅샷 · 모니터링 수집 없음 — PostgreSQL 에서 다시 만든다(docs/112 §8)
+            - { name: xpack.ml.enabled, value: "false" }
+            - name: ELASTIC_PASSWORD
+              valueFrom: { secretKeyRef: { name: es-credentials, key: elastic-password } }
+            # 앱 계정의 비밀번호 — ops/71 apply 가 파드 안에서 이 변수로 계정을 만든다(명령줄 · 로그에 값이 남지 않게)
+            - name: APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: es-credentials, key: app-password } }
+          readinessProbe:
+            httpGet: null
+            exec:
+              command: ["bash", "-c", "curl -fsS -u \"elastic:$ELASTIC_PASSWORD\" 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s' >/dev/null"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 500m, memory: 3Gi }
+            limits: { memory: 4Gi }

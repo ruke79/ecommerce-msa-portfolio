@@ -68,6 +68,10 @@ public class EsSuggestEngine implements SuggestEngine {
     private JsonNode call(String method, String path, String body, Duration timeout) {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url(path))).timeout(timeout)
                 .header("Content-Type", path.endsWith("_bulk") ? "application/x-ndjson" : "application/json");
+        String auth = props.es().basicAuth();
+        if (auth != null) {
+            b.header("Authorization", auth);
+        }
         b.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         try {

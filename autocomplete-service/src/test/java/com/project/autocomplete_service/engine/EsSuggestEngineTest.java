@@ -35,7 +35,7 @@ class EsSuggestEngineTest {
     private static AutocompleteProperties props(boolean fuzzy) {
         return new AutocompleteProperties(10, 10, 30, Duration.ofSeconds(1),
                 new AutocompleteProperties.Redis(false, "localhost", 1, "", false, Duration.ofSeconds(1), 0.4, Duration.ofDays(1)),
-                new AutocompleteProperties.Es(true, "http://" + es.getHttpHostAddress(), "ac-suggest", Duration.ofSeconds(5), fuzzy),
+                new AutocompleteProperties.Es(true, "http://" + es.getHttpHostAddress(), "ac-suggest", Duration.ofSeconds(5), fuzzy, "", ""),
                 new AutocompleteProperties.Build(true, Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1), 2, 6));
     }
 

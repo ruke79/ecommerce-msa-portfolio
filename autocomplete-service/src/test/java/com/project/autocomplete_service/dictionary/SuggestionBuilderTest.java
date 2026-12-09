@@ -31,7 +31,7 @@ class SuggestionBuilderTest {
 
     private static final AutocompleteProperties PROPS = new AutocompleteProperties(10, 10, 30, Duration.ofSeconds(1),
             new AutocompleteProperties.Redis(true, "x", 1, "", false, Duration.ofSeconds(1), 0.4, Duration.ofDays(1)),
-            new AutocompleteProperties.Es(true, "", "ac-suggest", Duration.ofSeconds(1), true),
+            new AutocompleteProperties.Es(true, "", "ac-suggest", Duration.ofSeconds(1), true, "", ""),
             new AutocompleteProperties.Build(true, Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1), 2, 6));
 
     private final FakeEngine trie = new FakeEngine("trie", true);

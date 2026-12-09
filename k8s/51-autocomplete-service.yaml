@@ -87,6 +87,11 @@ spec:
             # [JA] ES エンジン — 有効化は ConfigMap の AUTOCOMPLETE_ES_ENABLED(本番 OCI は ES がないので false)。アドレスは catalog の ES と同じ(平文 · クラスタ内)。
             - name: AUTOCOMPLETE_ES_URL
               value: "http://elasticsearch.elasticsearch.svc.cluster.local:9200"
+            # 운영 ES 의 앱 계정(ops/71, docs/112 §8) — Secret 이 없으면 인증 없이(실습 · 데모)
+            - name: AUTOCOMPLETE_ES_USERNAME
+              valueFrom: { secretKeyRef: { name: es-client, key: username, optional: true } }
+            - name: AUTOCOMPLETE_ES_PASSWORD
+              valueFrom: { secretKeyRef: { name: es-client, key: password, optional: true } }
             # 기능 플래그 정의(docs/74, k8s/15-feature-flags.yaml) — autocomplete.engine(trie · es 의 비율).
             # [JA] 機能フラグ定義(docs/74, k8s/15-feature-flags.yaml) — autocomplete.engine(trie · es の比率)。
             - name: FEATURE_FLAGS_FILE

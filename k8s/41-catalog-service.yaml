@@ -217,6 +217,12 @@ spec:
             #      TLS で ES に接続するならソースのタイプミスを直したイメージをビルドすること。
             - name: SPRING_ELASTICSEARCH_URIS
               value: "http://elasticsearch.elasticsearch.svc.cluster.local:9200"
+            # 운영 ES(데이터 노드)는 보안을 켠다 — 앱 계정 search_app(products-* · ac-suggest* 만, ops/71 secret · apply, docs/112 §8).
+            # Secret 이 없으면(실습 · 데모 — 보안 끈 ES) 이 둘이 없고 인증 없이 붙는다.
+            - name: SPRING_ELASTICSEARCH_USERNAME
+              valueFrom: { secretKeyRef: { name: es-client, key: username, optional: true } }
+            - name: SPRING_ELASTICSEARCH_PASSWORD
+              valueFrom: { secretKeyRef: { name: es-client, key: password, optional: true } }
             # 기능 플래그 정의(docs/74, k8s/15-feature-flags.yaml). 바꾸면 재시작 없이 1분 안팎에 반영된다.
             # [JA] 機能フラグ定義(docs/74)。変更すると再起動なしで 1 分前後で反映される。
             - name: FEATURE_FLAGS_FILE

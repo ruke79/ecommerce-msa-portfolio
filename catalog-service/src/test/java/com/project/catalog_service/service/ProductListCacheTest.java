@@ -50,6 +50,8 @@ import com.project.catalog_service.repository.jpa.data.ProductRepository;
  *   <li>存在しない slug · カテゴリの空の結果も期限なしで保存され、匿名リクエストだけで共有 Redis を埋められた</li>
  *   <li>商品登録 · 色追加 · 星評価 · 一括登録 · カタログ初期化が products を消さず、新商品 · 新しい色が出なかった</li>
  * </ul>
+ *
+ * <p>[JA] 商品一覧 · 詳細キャッシュ — キーが混ざらず、空の結果は残らず、書き込みのたびに消える。
  */
 @SpringJUnitConfig(ProductListCacheTest.Config.class)
 @DisplayName("상품 목록 캐시 — 키 · 빈 결과 · 무효화")
@@ -82,7 +84,7 @@ class ProductListCacheTest {
                     mock(com.project.catalog_service.repository.jpa.data.ProductSkuRepository.class),
                     mock(com.project.catalog_service.repository.jpa.data.ProductColorRepository.class),
                     mock(com.project.catalog_service.repository.jpa.data.ProductQARepository.class),
-                    mock(ImageService.class), mock(ProductIndexService.class), mock(EventPricing.class),
+                    mock(ImageService.class), new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(com.project.catalog_service.search.SearchIndexQueue.class), mock(EventPricing.class),
                     mock(com.project.catalog_service.message.producer.StockEventProducer.class));
         }
     }

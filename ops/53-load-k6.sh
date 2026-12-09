@@ -128,7 +128,7 @@
 #   CEILING_TARGET_RPS             # スループット目標(リクエスト/秒、docs/91 §2-5) — browse · mixed の既定 1000(平常時のピーク)、order はなし。天井と比べる
 #   CEILING_GC_OVERHEAD=0.10       # 詰まった箇所の候補として書く GC 負担(jvm_gc_overhead、0 ~ 1) — 1 コアの Pod は SerialGC(docs/91 §4-3)
 #   CEILING_ES_CHECK=0             # browse · mixed の事前点検を飛ばす — 既定は名前検索が ES に行くのに(SEARCH_ENGINE=es · フラグ es > 0)
-#                                  # インデックス product-alias が空なら k6 の前に止まる(そのまま測ると PostgreSQL フォールバックの遅延が天井になる)
+#                                  # インデックス products-read が空なら k6 の前に止まる(そのまま測ると PostgreSQL フォールバックの遅延が天井になる)
 #
 # 🔒 デモアカウントはすべて同じパスワードだ — ファイルから読んで k6 の環境変数でだけ渡す(ps に見えるコマンドライン引数ではない)。
 #    結果ファイルにはパスワード · トークンを書かない。
@@ -574,8 +574,8 @@ fi
 # ES は検索語がある検索(name_search)にだけ使われる — カテゴリ一覧 · フィルターは常に PostgreSQL だ。本番クラスターは拒否する。
 ES_NS="${ES_NS:-elasticsearch}"
 FLAGS_FILE_DEFAULT="/app/flags/flags.json"   # k8s/41-catalog-service.yaml の FEATURE_FLAGS_FILE(ガード LoadK6ScriptTest)
-es_count() {   # エイリアス product-alias のドキュメント数(なければ空の値) — ES Pod 内の curl(デモはセキュリティを切った単一ノード、k8s/90)
-    kubectl -n "$ES_NS" exec deploy/elasticsearch -- curl -s --max-time 10 "http://localhost:9200/product-alias/_count" 2>/dev/null \
+es_count() {   # エイリアス products-read の文書数(無ければ空値) — ES ポッド内の curl(デモはセキュリティを切った単一ノード、k8s/90)
+    kubectl -n "$ES_NS" exec deploy/elasticsearch -- curl -s --max-time 10 "http://localhost:9200/products-read/_count" 2>/dev/null \
         | python3 -I -c 'import json, sys
 try:
     print(json.load(sys.stdin).get("count", ""))
@@ -629,18 +629,18 @@ ceiling_es_guard() {   # browse · mixed の ceiling の前に — 名前検索�
     local share count
     share="$(name_search_share)"
     python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)' "$share" 2>/dev/null || return 0
-    command -v kubectl >/dev/null 2>&1 || { warn "kubectl がない — ES インデックス(product-alias)を確認できなかった(loadgen ならホストで ./ops/53-load-k6.sh search status)"; return 0; }
+    command -v kubectl >/dev/null 2>&1 || { warn "kubectl が無い — ES インデックス(products-read)を確認できなかった(loadgen ならホストで ./ops/53-load-k6.sh search status)"; return 0; }
     name_search_uses_es || return 0
     count="$(es_count)"
     if [ -z "$count" ] || [ "$count" = "0" ]; then
-        die "名前検索(NAME_SEARCH=$share)が ES へ行くのにインデックス product-alias が空だ(文書 ${count:-なし}) — このままだと catalog が PostgreSQL LIKE にフォールバックし、その遅延を天井として測る。
-       再インデックス: ./ops/03-enable-es-search.sh(docs/13 §3) — 終わったら product-alias/_count が商品数と同じでなければならない。
+        die "名前検索(NAME_SEARCH=$share)が ES へ行くのにインデックス products-read が空だ(文書 ${count:-無し}) — このままでは catalog が PostgreSQL LIKE にフォールバックしその遅延を天井として測る。
+       再インデックス: ./ops/03-enable-es-search.sh(docs/13 §3) — 終われば products-read/_count が商品数と同じでなければならない。
        名前検索なしで測るなら NAME_SEARCH=0 · 確認を飛ばすなら CEILING_ES_CHECK=0"
     fi
     if [ "${PRODUCTS:-0}" -gt 0 ] 2>/dev/null && [ "$count" -lt "$PRODUCTS" ] 2>/dev/null; then
         warn "インデックス文書 $count < PRODUCTS $PRODUCTS — インデックス外の商品は名前検索に出ない(再インデックスの後に商品を足したか)"
     fi
-    info "ES インデックス product-alias: 文書 $count (名前検索の比率 $share)"
+    info "ES インデックス products-read: 文書 $count (名前検索比率 $share)"
 }
 cmd_search() {
     lab_cluster_or_die "検索エンジン"
@@ -654,11 +654,11 @@ cmd_search() {
             kubectl -n "$APP_NS" rollout status deploy/catalog-service --timeout=600s
             count="$(es_count)"
             if [ -z "$count" ] || [ "$count" = "0" ]; then
-                warn "インデックス(product-alias)が空だ — 管理者アカウントで POST /catalog-service/api/products/sync を一度(docs/13 §3, ops/03 の 1 ~ 4段階 · RUN_K8S_PATCH は使わない)。空なら ES 検索は 0件だ"
+                warn "インデックス(products-read)が空だ — 管理者アカウントで POST /catalog-service/api/products/sync を一回(docs/13 §3, ops/03 の 1 ~ 4段階 · RUN_K8S_PATCH は使わない)。空なら ES 検索が 0件だ"
             else
                 info "インデックス文書数: $count — 商品数と比べる(PRODUCTS=… ./ops/44-bulk-catalog.sh status)"
             fi
-            echo "  負荷 VM で: ENGINE=es NAME_SEARCH=0.5 PRODUCTS=… ./ops/53-load-k6.sh browse   (ES は検索語のある検索のみ)"
+            echo "  負荷 VM で: ENGINE=es NAME_SEARCH=0.5 PRODUCTS=… ./ops/53-load-k6.sh browse   (2026-12-04 からフィルター検索も ES — docs/112)"
             ;;
         default)
             info "検索エンジン → 既定値(SEARCH_ENGINE = ConfigMap, フラグファイル $FLAGS_FILE_DEFAULT)"

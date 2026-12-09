@@ -100,18 +100,47 @@ class SearchEngineSelectorTest {
     }
 
     @Test
-    @DisplayName("검색어가 없으면 평가하지 않는다 — 엔진이 결과에 영향이 없다")
-    void noSearchTermNeverEvaluates() {
-        Client client = mock(Client.class);
-        SearchEngineSelector s = new SearchEngineSelector(client, true);
+    @DisplayName("🔴 검색어 없는 필터 검색도 나눈다 — 쪽 번호 · 메뉴 여부가 달라도 같은 조건이면 같은 엔진(무한 스크롤이 어긋나지 않게)")
+    void filterOnlySearchesAreSplitByConditions() throws Exception {
+        SearchEngineSelector s = new SearchEngineSelector(flags(50), true);
 
-        assertThat(s.select(new Params(null))).isEqualTo(SearchEngine.POSTGRES);
-        assertThat(s.select(new Params("   "))).isEqualTo(SearchEngine.POSTGRES);
-        verifyNoInteractions(client);
+        long es = IntStream.range(0, 2_000).filter(i -> {
+            Params p = new Params(null);
+            p.setCategory(String.valueOf(i));
+            return s.select(p) == SearchEngine.ES;
+        }).count();
+        assertThat(es).as("카테고리 2,000개의 약 절반").isBetween(800L, 1_200L);
+
+        for (int i = 0; i < 50; i++) {
+            Params first = new Params(null);
+            first.setCategory(String.valueOf(i));
+            first.setColor("^Red");
+            Params later = new Params(null);
+            later.setCategory(String.valueOf(i));
+            later.setColor("^Red");
+            later.setPage(7);
+            later.setIncludeFilters(false);
+            assertThat(s.select(later)).isEqualTo(s.select(first));
+        }
     }
 
     @Test
-    @DisplayName("플래그 파일이 없으면 플래그 이전의 동작 — ES 가 있으면 ES")
+    @DisplayName("열쇠는 쪽 · 쪽 크기를 빼고 조건(검색어 대소문자 · 공백 무시)만")
+    void targetingKeyIgnoresPaging() {
+        Params a = new Params("  Nike  Air ");
+        a.setCategory("3");
+        a.setPage(1);
+        Params b = new Params("nike air");
+        b.setCategory("3");
+        b.setPage(9);
+        b.setPageSize(50);
+        assertThat(SearchEngineSelector.targetingKey(a)).isEqualTo(SearchEngineSelector.targetingKey(b));
+        b.setBrand("^Acme");
+        assertThat(SearchEngineSelector.targetingKey(a)).isNotEqualTo(SearchEngineSelector.targetingKey(b));
+    }
+
+    @Test
+    @DisplayName("플래그 파일이 없으면 플래그 이전의 동작 — ES 가 있으면 ES(실습 ops/53 search es 가 이렇게 쓴다 · 색인이 없으면 폴백)")
     void missingFlagKeepsThePreviousBehaviour() {
         api = OpenFeatureAPI.createIsolated();
         api.setProviderAndWait(new FileFlagProvider(dir.resolve("none.json"), Duration.ofSeconds(5)));
@@ -152,26 +181,31 @@ class SearchEngineSelectorTest {
     }
 
     /**
-     * 🔴 같은 검색이라도 엔진이 다르면 <b>다른 캐시 항목</b>이다. 키에 엔진이 없으면 비율을 바꾼 뒤 최대 60분 동안
-     * 반대쪽 엔진의 결과가 나가고, 추적의 변형 태그와 실제 결과가 어긋난다.
-     *
-     * <p>[JA] 🔴 同じ検索でもエンジンが違えば<b>別のキャッシュ項目</b>である。キーにエンジンがないと、比率を変えた後最大 60 分間反対側のエンジンの結果が返り、トレースのバリアントタグと実際の結果が食い違う。
+     * 🔴 PostgreSQL 경로는 캐시하고(같은 검색 두 번 = 질의 한 번) ES 경로는 캐시하지 않는다 — ES 경로를 60분 캐시하면 색인 지연(초)보다
+     * 캐시가 신선도를 더 해친다(docs/112 §5-4). 폴백도 PostgreSQL 경로 · 같은 캐시를 쓴다.
      */
     @Test
-    @DisplayName("🔴 검색 캐시 키에 엔진이 들어간다 — 엔진이 바뀌면 캐시가 맞지 않는다")
-    void cacheKeyIncludesTheEngine() {
+    @DisplayName("🔴 PostgreSQL 경로는 캐시, ES 경로(searchViaEs)는 캐시하지 않는다")
+    void onlyThePostgresPathIsCached() {
         try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(CacheConfig.class)) {
             SearchService svc = ctx.getBean(SearchService.class);
             Params p = new Params("nike");
 
             svc.searchProducts(p, SearchEngine.POSTGRES);
             svc.searchProducts(p, SearchEngine.POSTGRES);
-            svc.searchProducts(p, SearchEngine.ES);
-
-            // 처음 한 번 + 엔진이 바뀐 한 번 = 2. 같은 엔진의 두 번째는 캐시에서 나온다.
-            // [JA] 最初の 1 回 + エンジンが変わった 1 回 = 2。同じエンジンの 2 回目はキャッシュから返る。
-            org.mockito.Mockito.verify(CacheConfig.queryFactory, org.mockito.Mockito.times(2))
+            org.mockito.Mockito.verify(CacheConfig.queryFactory, org.mockito.Mockito.times(1))
                     .selectFrom(org.mockito.ArgumentMatchers.any());
+
+            com.project.catalog_service.search.EsCatalogSearch es = mock(com.project.catalog_service.search.EsCatalogSearch.class);
+            org.mockito.Mockito.when(es.page(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt(),
+                    org.mockito.ArgumentMatchers.anyInt()))
+                    .thenReturn(new com.project.catalog_service.search.EsCatalogSearch.PageIds(java.util.List.of(), false));
+            Object target = org.springframework.test.util.AopTestUtils.getTargetObject(svc);
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "esCatalogSearch", es);
+            svc.searchViaEs(p);
+            svc.searchViaEs(p);
+            org.mockito.Mockito.verify(es, org.mockito.Mockito.times(2)).page(org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
         }
     }
 }

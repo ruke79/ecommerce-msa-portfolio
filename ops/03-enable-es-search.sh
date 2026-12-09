@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # 運用アクション ③ — 検索の ES 切り替え(docs/13 §3 手順の実行版)
 #
-# 手順: 再インデックスのトリガー → alias 確認 → 文書数確認 → アナライザー確認 → 切り替え案内
+# 手順: 再索引トリガー → 読み取りエイリアスが新しい世代に替わるのを待機 → 文書数確認 → アナライザ確認 → 切替の案内
+#
+# 2026-12-04(docs/112): 再索引は世代インデックス products-g<UTC 時刻> + エイリアス products-read(検索) · products-write(リレー)だ —
+#   旧バッチ(product-alias · products-<時刻>-products)ではない。二回目の再索引からはエイリアスがすでにあるので「エイリアスができたか」ではなく
+#   「エイリアスが新しい世代に替わったか」を待つ(以前の版は二回目からすぐ OK で終わっていた)。
 #
 # ⚠️ 再インデックスは**ゲートウェイを経由して管理者トークンで**呼ぶ。
 #
@@ -23,8 +27,8 @@ set -euo pipefail
 GATEWAY="${GATEWAY:-}"
 SYNC_URL="${SYNC_URL:-${GATEWAY:+$GATEWAY/catalog-service/api/products/sync}}"
 ES_URL="${ES_URL:-https://localhost:9200}"
-ALIAS="${ALIAS:-product-alias}"
-TIMEOUT="${TIMEOUT:-7200}"   # 1,000 万商品 · バッチ全体 1 時間 51 分(2026-11-23 実習、docs/13) — エイリアスは最後に付く
+ALIAS="${ALIAS:-products-read}"
+TIMEOUT="${TIMEOUT:-7200}"   # 1,000万商品 · 旧バッチ全体 1時間 51分(2026-11-23 実習、docs/13) — エイリアスは最後に替わる
 DRY_RUN="${DRY_RUN:-0}"
 
 die() { echo "🔴 $*" >&2; exit 2; }
@@ -40,13 +44,20 @@ ES_AUTH=()
 
 run() { if [ "$DRY_RUN" = "1" ]; then echo "[DRY_RUN] $*"; else "$@"; fi }
 
+# 今の読み取りエイリアスが指す世代 — 再索引が終わるとこれと違う世代を指す(初回なら空)。
+alias_index() {
+    "${CURL[@]}" "${ES_AUTH[@]}" "$ES_URL/_alias/$ALIAS" 2>/dev/null | grep -o '"products-g[0-9]*"' | tr -d '"' | sort | tail -1
+}
+BEFORE=""
+[ "$DRY_RUN" = "1" ] || BEFORE="$(alias_index || true)"
+
 echo ">>> 1) 再インデックスのトリガー (ゲートウェイ経由 · 管理者トークン — 202 ですぐ戻り、インデックス作成は裏で回る)"
 # トークンは Authorization ヘッダーでだけ — コマンドラインに出さない(シェル履歴 · ps)。
 run "${CURL[@]}" -X POST -H "Authorization: Bearer $ADMIN_TOKEN" "$SYNC_URL"
 echo
 
 if [ "$DRY_RUN" != "1" ]; then
-    echo ">>> 2) alias '$ALIAS' 待ち (最大 ${TIMEOUT}s) — 30秒ごとにインデックス中の文書数も書く"
+    echo ">>> 2) alias '$ALIAS' が新しい世代に替わるのを待機 (今 ${BEFORE:-なし} · 最大 ${TIMEOUT}s) — 30秒ごとに索引した文書数を一緒に記す"
     # 🐛 2026-11-20: 以前は点(.)だけを打っていた。実習の 1,000 万商品では既定の 300 秒では終わらず
     #    「alias 未作成 — バッチジョブのログを確認してください」で終わったが、そのメッセージでは**遅いのか死んでいるのかを
     #    区別できない**(そのときインデックスは毎秒 5.7 万件で問題なく回っていた)。今は進行中のインデックスの
@@ -55,13 +66,13 @@ if [ "$DRY_RUN" != "1" ]; then
     # 🐛 2026-11-25: 「約 3 分」は商品文書だけを測った値だった — バッチは SKU 1,700 万 · サイズ 2,951 万まで回り、1,000 万商品で 1 時間 51 分
     #    (2026-11-23 実習)。30 分の上限ではインデックスは問題なく回っているのにスクリプトが「タイムアウト」で終わった → 既定 2 時間(7200)。
     #    上限が長くても失うものはない — エイリアスができればすぐ終わり、待つ間は 30 秒ごとに文書数を書く。
-    docs_now() {   # インデックス中の products-*-products の文書数(なければ空値)
-        "${CURL[@]}" "${ES_AUTH[@]}" "$ES_URL/_cat/indices/products-*-products?h=docs.count" 2>/dev/null \
+    docs_now() {   # 世代インデックスに索引した数(なければ空) — 再索引中はリフレッシュが切れて docs.count が 0 なので索引回数を数える
+        "${CURL[@]}" "${ES_AUTH[@]}" "$ES_URL/_cat/indices/products-g*?h=indexing.index_total" 2>/dev/null \
             | tr -d ' ' | tr '\n' '+' | sed 's/+$//'
     }
     deadline=$(( $(date +%s) + TIMEOUT ))
     first_docs="$(docs_now)"; last_docs="$first_docs"; ticks=0
-    until "${CURL[@]}" "${ES_AUTH[@]}" "$ES_URL/_alias/$ALIAS" >/dev/null 2>&1; do
+    until now_index="$(alias_index || true)"; [ -n "$now_index" ] && [ "$now_index" != "$BEFORE" ]; do
         if [ "$(date +%s)" -ge "$deadline" ]; then
             echo
             last_docs="$(docs_now)"
@@ -70,7 +81,7 @@ if [ "$DRY_RUN" != "1" ]; then
                 echo "       遅いだけだ — TIMEOUT を延ばして(例: TIMEOUT=10800) 再び待つか、"
                 echo "       alias ができるまで様子を見てください。今 sync を再び呼ぶと 409(重複実行の防止)です。"
             else
-                echo "ERROR: alias 未作成 · 文書数も増えていません(${last_docs:-なし}) — バッチジョブが死にました。"
+                echo "ERROR: alias がそのまま · 索引数も増えません(${last_docs:-なし}) — 再索引が止まりました(失敗するとその世代は消え、検索は旧世代のまま)。"
                 echo "       kubectl -n ecommerce logs deploy/catalog-service --tail=-1 | grep -v otel-collector | tail -40"
             fi
             exit 1
@@ -110,10 +121,12 @@ cat <<'GUIDE'
      ./ops/28-deploy.sh <環境> --config-only --restart catalog-service
      (この値は "ES Bean · インデックスがある" だけを決める — これだけでは検索は ES へ行かない)
 
-  ② 検索を ES へ送る比率を上げる — 機能フラグ catalog.search-engine(docs/74)
+  ② 検索を ES へ送る比率を上げる — 機能フラグ catalog.search-engine(docs/74 · docs/112 §7)
      k8s/15-feature-flags.yaml の fractional を [["es", 10], ["postgres", 90]] のように
      ./ops/28-deploy.sh <環境> --config-only        # 再起動なしで 1 分前後で反映される
+     確認: 応答ヘッダ X-Search-Engine(es · postgres · postgres-fallback) · 指標 catalog_search_es_fallback_total
 
   戻し方: ② の比率を 0 に(いちばん速い · 再起動なし) → その次に ① を postgres に.
-  ES が死んでも EsProductSearchService が警告を出して LIKE 経路にフォールバックする — 比率を 0 にしておけばより確実だ.
+  ES を選んだ検索も ES が受けられなければ(索引なし · タイムアウト 1秒 · サーキットオープン) その要求だけ PostgreSQL へ行く — だから比率は
+  いつ上げ下げしても客は結果を受け取る(警報 CatalogSearchEsFallback は 10分で 5% 超がフォールバックのとき)。
 GUIDE

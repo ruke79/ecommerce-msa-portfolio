@@ -39,7 +39,7 @@ class SuggestControllerTest {
                 new PrefixTable.Entry("rain jacket", 3)), 10, 30).prefixes();
         AutocompleteProperties props = new AutocompleteProperties(10, 10, 30, Duration.ofMinutes(1),
                 new AutocompleteProperties.Redis(true, "x", 1, "", false, Duration.ofSeconds(1), 0.4, Duration.ofDays(1)),
-                new AutocompleteProperties.Es(false, "", "ac-suggest", Duration.ofSeconds(1), true),
+                new AutocompleteProperties.Es(false, "", "ac-suggest", Duration.ofSeconds(1), true, "", ""),
                 new AutocompleteProperties.Build(true, Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1), 2, 6));
         meters = new SimpleMeterRegistry();
         SuggestService service = new SuggestService(props,

@@ -63,7 +63,7 @@ class ProductServiceUnitTest {
     @Mock ProductColorRepository productColorRepository;
     @Mock ProductQARepository productQARepository;
     @Mock ImageService imageService;
-    @Mock com.project.catalog_service.service.ProductIndexService productIndexService;
+    @Mock org.springframework.beans.factory.ObjectProvider<com.project.catalog_service.search.SearchIndexQueue> searchIndexQueue;
     // 기획전 할인 합성. 이 테스트들은 할인을 다루지 않지만 생성자에 필요하다 —
     // 합성 규칙 자체는 EventPricingTest 가 본다.
     // [JA] 企画展割引の合成。これらのテストは割引を扱わないがコンストラクタに必要である —
@@ -80,7 +80,7 @@ class ProductServiceUnitTest {
         service = spy(new ProductService(
                 categoryRepository, subCategoryRepository, productRepository,
                 productSizeRepository, productskuRepository, productColorRepository,
-                productQARepository, imageService, productIndexService, eventPricing,
+                productQARepository, imageService, searchIndexQueue, eventPricing,
                 stockEvents));
     }
 

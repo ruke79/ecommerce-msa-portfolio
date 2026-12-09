@@ -62,7 +62,7 @@ class RatingCacheTest {
                     mock(com.project.catalog_service.repository.jpa.data.ProductSkuRepository.class),
                     mock(com.project.catalog_service.repository.jpa.data.ProductColorRepository.class),
                     mock(com.project.catalog_service.repository.jpa.data.ProductQARepository.class),
-                    mock(ImageService.class), mock(ProductIndexService.class), pricing,
+                    mock(ImageService.class), new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(com.project.catalog_service.search.SearchIndexQueue.class), pricing,
                     mock(com.project.catalog_service.message.producer.StockEventProducer.class));
         }
     }

@@ -14,7 +14,7 @@
 |---|---|---|
 | 何が決めるか | `search.engine` — 起動時に一度 | `search.engine=es` は「ES が**あるか**」、フラグ `catalog.search-engine` は「あるなら**この検索に使うか**」 |
 | 変更方法 | ConfigMap 修正 + `ops/28 --config-only --restart catalog-service` | `k8s/15-feature-flags.yaml` の比重を修正 → `ops/28 --config-only`(**再起動なし**、1 分前後) |
-| 変更範囲 | すべて一度に | 検索語の 0 〜 100% |
+| 変更範囲 | すべて一度に | 検索(ページ番号を除いた条件 — 2026-12-04 からフィルターだけの検索も、docs/112 §13)の 0 〜 100%。ES が担えなかった要求は PostgreSQL へフォールバック(応答ヘッダー `X-Search-Engine`) |
 | どちらで動いたか | 分からない | サーバースパンの `feature_flag.result.variant`、メトリクス `feature_flag.evaluations`、span_metrics の変形別 RED |
 | フラグ定義が無い・誤っている | — | コードのデフォルト値 = フラグ導入前の動作(ES があれば ES) |
 

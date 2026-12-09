@@ -1,0 +1,54 @@
+# promtool 단위 시험 — ES 상품 검색(alert-rules.yml 의 CatalogSearch*, docs/112). 실행: SloRulesPromtoolTest(컨테이너) 또는
+#   docker run --rm -v "$PWD/observability:/o" --entrypoint promtool prom/prometheus:v2.53.0 test rules /o/tests/es-search-rules.test.yml
+# 폴백은 비율(ES 로 고른 검색의 5% 넘게 · 10분에 5건 이상)일 때만 — 한두 번의 시간 초과 · 깊은 쪽(deep, 실패 아님)은 조용하다.
+# [JA] promtool の単体テスト — ES 商品検索。フォールバックは比率(5% 超 · 10 分で 5 件以上)のときだけ。深いページは静か。
+rule_files:
+- ../alert-rules.yml
+evaluation_interval: 1m
+tests:
+# ES 로 간 검색 분당 100(10분 1,000) 중 폴백 분당 10(10분 100 = 10%) — 울린다
+- interval: 1m
+  input_series:
+  - series: catalog_search_es_seconds_count{outcome="success"}
+    values: 0+100x20
+  - series: catalog_search_es_fallback_total{reason="error"}
+    values: 0+10x20
+  - series: catalog_search_es_fallback_total{reason="deep"}
+    values: 0x20
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: CatalogSearchEsFallback
+    exp_alerts:
+    - exp_labels: { severity: warning }
+      exp_annotations:
+        summary: "ES 로 고른 검색의 10% 가 PostgreSQL 로 갔습니다 (최근 10분)"
+        description: "손님은 PostgreSQL 결과를 받고 있습니다(정렬 · 관련도만 다르다). catalog 로그의 \"ES 검색 실패\" · 지표 upstream_circuit_state{name=\"catalog-es-search\"}(1 = 열림) · ES 상태를 보세요. 오래가면 기능 플래그 catalog.search-engine 을 0 으로(ConfigMap feature-flags → ops/28 --config-only, 재시작 없음) — docs/112 §7."
+# 드문 실패(분당 100 중 10분에 3건) · 깊은 쪽(실패 아님)이 많아도 조용
+- interval: 1m
+  input_series:
+  - series: catalog_search_es_seconds_count{outcome="success"}
+    values: 0+100x20
+  - series: catalog_search_es_fallback_total{reason="error"}
+    values: 0 0 0 0 0 0 0 1 1 2 2 3 3 3 3 3 3 3 3 3 3
+  - series: catalog_search_es_fallback_total{reason="deep"}
+    values: 0+50x20
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: CatalogSearchEsFallback
+    exp_alerts: []
+# 대기열이 15분 넘게 비워지지 않음 — 나이가 900초를 넘은 채 15분
+- interval: 1m
+  input_series:
+  - series: catalog_search_index_queue_oldest_seconds{pod="catalog-1"}
+    values: 0+60x40
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: CatalogSearchIndexStalled
+    exp_alerts: []
+  - eval_time: 32m
+    alertname: CatalogSearchIndexStalled
+    exp_alerts:
+    - exp_labels: { severity: warning }
+      exp_annotations:
+        summary: "검색 색인 대기열이 15분 넘게 비워지지 않습니다 (가장 오래된 줄 32m 0s)"
+        description: "릴레이(SearchIndexRelay)가 멈췄거나, 쓰기 별칭(products-write)이 없거나(재색인을 한 번도 안 함), ES 가 오래 닿지 않습니다. catalog 로그의 \"검색 색인 릴레이\" 를 보세요. 별칭이 없으면 POST /catalog-service/api/products/sync(관리자) — docs/112 §6-3."

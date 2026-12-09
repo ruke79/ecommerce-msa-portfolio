@@ -1,0 +1,6 @@
+{
+  "cluster": ["monitor"],
+  "indices": [
+    { "names": ["products-*", "ac-suggest*"], "privileges": ["all"] }
+  ]
+}

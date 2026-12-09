@@ -45,12 +45,32 @@ public record AutocompleteProperties(
             @DefaultValue("7d") Duration generationTtl) {
     }
 
+    /**
+     * @param username · password 비어 있지 않으면 기본 인증(운영 ES 는 보안을 켠다 — docs/112 §8, Secret es-client). 비면 인증 없이(실습 · 데모).
+     */
     public record Es(
             @DefaultValue("false") boolean enabled,
             @DefaultValue("http://localhost:9200") String url,
             @DefaultValue("ac-suggest") String alias,
             @DefaultValue("500ms") Duration timeout,
-            @DefaultValue("true") boolean fuzzy) {
+            @DefaultValue("true") boolean fuzzy,
+            @DefaultValue("") String username,
+            @DefaultValue("") String password) {
+
+        /** 기본 인증 머리 값 — 사용자가 없으면 null. */
+        public String basicAuth() {
+            if (username == null || username.isBlank()) {
+                return null;
+            }
+            return "Basic " + java.util.Base64.getEncoder().encodeToString(
+                    (username + ":" + (password == null ? "" : password)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public String toString() {
+            return "Es[enabled=" + enabled + ", url=" + url + ", alias=" + alias + ", user=" + (username == null || username.isBlank() ? "-" : username)
+                    + ", password=" + (password == null || password.isEmpty() ? "-" : "(" + password.length() + ")") + "]";
+        }
     }
 
     /**

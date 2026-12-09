@@ -38,7 +38,7 @@ class SearchShortTermControllerTest {
         when(search.shortTermTimedOut(any())).thenReturn(empty);
         com.project.catalog_service.service.SearchFilterFacets facets = mock(com.project.catalog_service.service.SearchFilterFacets.class);
         when(facets.attach(any(), any())).thenAnswer(i -> i.getArgument(0));
-        SearchController controller = new SearchController(search, null, null, null, null, facets,
+        SearchController controller = new SearchController(search, null, null, null, facets,
                 mock(com.project.catalog_service.service.SearchEngineSelector.class),
                 com.project.catalog_service.service.ReindexLock.LOCAL);
 

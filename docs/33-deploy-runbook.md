@@ -1522,14 +1522,15 @@ Cloudflare（DNS）→ トンネル → traefik（Ingress）→ frontend の 4 �
 青信号である。層を 1 つずつ飛ばしながら叩いてみるのが唯一の速い方法である:
 クラスター内で traefik を直接 → トンネル経由で公開 URL → ブラウザ。
 
-## 14. 【Ampere】 GitHub トークンの交換 — 期限の前に、2 か所
+## 14. 【Ampere】 GitHub トークンの交換 — 期限の前に、3 か所
 
-本番ノードは GitHub トークンを **2 か所**で使う。期限の日にどちらも静かに止まるので、期限の前に替える
+本番ノードは GitHub トークンを **3 か所**で使う。期限の日にどちらも静かに止まるので、期限の前に替える
 (2026-12-04 整理 — そのとき本番ノードの classic PAT `repo` は 2026-12-30 15:00 UTC 期限だった)。
 
 | 使う所 | 何が止まるか | トークンの種類 |
 |---|---|---|
 | git 資格情報ストア(`credential.helper=store` · `~/.git-credentials`) | `git fetch` · `ops/28 local latest`(`ops/tools/latest-green.sh` が Actions を読む) · デプロイタグ `prod/<UTC>-<SHA12>` の push(失敗しても警告だけ) | **fine-grained** — このリポジトリだけ · Contents 読み書き · Actions 読み取り |
+| ノードの docker ログイン(`~/.docker/config.json` — `docker login ghcr.io`) | `ops/28` のデプロイ前のイメージ確認(`docker manifest inspect`) — パッケージが private ならイメージ 15 個がすべて「なし」になりデプロイが止まる(2026-12-04 — 古いトークンを消した後) | classic `read:packages` — pull secret と同じトークンでよい: `echo "$TOKEN" \| docker login ghcr.io -u <USER> --password-stdin`(値は `read -rs` で) |
 | pull secret `ecommerce/ghcr`(`kubernetes.io/dockerconfigjson`) | GHCR パッケージが private なら**新しいポッドがイメージを取れない**(`ImagePullBackOff` — デプロイ · 再起動 · ノード移動すべて) | **classic** — `read:packages` だけ(§6: fine-grained は GHCR に使えない) |
 
 ### 14-1. 今の状態を見る — 値は出力しない

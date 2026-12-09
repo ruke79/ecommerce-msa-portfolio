@@ -74,14 +74,16 @@ class EnableEsSearchScriptTest {
                         dead) echo "" ;;
                         *)    echo "1234" ;;
                       esac ;;
-                  *_alias/product-alias*)
-                      case "${MODE:-ready}" in
-                        slow|dead) exit 22 ;;
-                        *) echo '{"products-1":{"aliases":{"product-alias":{}}}}' ;;
-                      esac ;;
+                  *_alias/products-read*)
+                      # 재색인 전에는 옛 세대(g1), 재색인(sync)을 부른 뒤에는 새 세대(g2) — 느림 · 죽음은 옛 세대 그대로
+                      if [ -f "$FAKE/synced" ] && [ "${MODE:-ready}" = ready ]; then
+                        echo '{"products-g20261204000002":{"aliases":{"products-read":{}}}}'
+                      else
+                        echo '{"products-g20261204000001":{"aliases":{"products-read":{}}}}'
+                      fi ;;
                   *_count*)   echo '{"count":1234}' ;;
                   *_analyze*) echo '{"tokens":[{"token":"운동"},{"token":"화"}]}' ;;
-                  *products/sync*) echo 'Batch synchronization job started: products-1' ;;
+                  *products/sync*) touch "$FAKE/synced"; echo 'Search reindex started' ;;
                   *) echo '{}' ;;
                 esac
                 """);
@@ -193,8 +195,8 @@ class EnableEsSearchScriptTest {
         Run r = run(slow);
         assertThat(r.code()).as(r.out()).isEqualTo(1);
         assertThat(r.out()).contains("インデックス作成は **回っている**", "TIMEOUT", "409")
-                .doesNotContain("バッチジョブが死にました");
-        assertThat(curlLog()).as("기다리는 동안 진행(문서 수)을 묻는다").contains("_cat/indices/products-*-products");
+                .doesNotContain("재색인이 멈췄습니다");
+        assertThat(curlLog()).as("기다리는 동안 진행(문서 수)을 묻는다").contains("_cat/indices/products-g*?h=indexing.index_total");
 
         Files.deleteIfExists(tmp.resolve("curl.log"));
         Files.deleteIfExists(tmp.resolve("n"));
@@ -203,7 +205,7 @@ class EnableEsSearchScriptTest {
         dead.put("TIMEOUT", "12");
         Run d = run(dead);
         assertThat(d.code()).as(d.out()).isEqualTo(1);
-        assertThat(d.out()).contains("バッチジョブが死にました", "logs deploy/catalog-service")
+        assertThat(d.out()).contains("재색인이 멈췄습니다", "logs deploy/catalog-service")
                 .doesNotContain("回っている");
     }
 
@@ -226,9 +228,11 @@ class EnableEsSearchScriptTest {
     void checksAliasCountAndAnalyzer() throws Exception {
         Run r = run(ok());
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(curlLog()).contains("http://es.example:9200/_alias/product-alias",
-                "http://es.example:9200/product-alias/_count",
-                "http://es.example:9200/product-alias/_analyze");
+        assertThat(curlLog()).contains("http://es.example:9200/_alias/products-read",
+                "http://es.example:9200/products-read/_count",
+                "http://es.example:9200/products-read/_analyze");
         assertThat(r.out()).contains("1234");
+        // 🔴 두 번째 재색인부터는 별칭이 이미 있다 — '있나' 가 아니라 '새 세대로 바뀌었나' 를 기다린다(옛 판은 바로 OK 였다)
+        assertThat(r.out()).contains("products-g20261204000001").contains("products-g20261204000002");
     }
 }

@@ -256,6 +256,32 @@ groups:
           summary: "chat 이 실시간 메시지를 Redis 로 퍼뜨리지 못했습니다 (최근 30분 {{ $value }}건)"
           description: "chat-service 로그의 \"STOMP 팬아웃 발행 실패\" 에 주소와 예외 종류가 있습니다. 그 메시지는 저장됐고 소비한 파드의 구독자만 실시간으로 받았습니다 — 다른 파드에 붙은 사람은 다시 열면 이력에서 봅니다. Redis 상태를 먼저 보세요(docs/21 §2)."
 
+      # ES 상품 검색(docs/112) — ES 가 없는 배포(SEARCH_ENGINE=postgres)에는 이 지표가 없다(울리지 않는다).
+      - alert: CatalogSearchIndexFailing
+        expr: sum(increase(catalog_search_index_failed_total[30m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "검색 색인 대기열의 상품을 ES 에 쓰지 못했습니다 (최근 30분 {{ $value }}건)"
+          description: "catalog-service 로그의 \"검색 색인 실패\" 에 상품 번호와 사유가 있습니다. 그 상품은 물러섰다가(최대 1시간) 다시 쓰입니다 — 그동안 ES 검색은 옛 내용입니다. ES 상태를 먼저 보고, 매핑 오류(strict)면 product.search_index_queue 의 last_error 를 보세요(docs/112 §6)."
+
+      - alert: CatalogSearchIndexStalled
+        expr: max(catalog_search_index_queue_oldest_seconds) > 900
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "검색 색인 대기열이 15분 넘게 비워지지 않습니다 (가장 오래된 줄 {{ $value | humanizeDuration }})"
+          description: "릴레이(SearchIndexRelay)가 멈췄거나, 쓰기 별칭(products-write)이 없거나(재색인을 한 번도 안 함), ES 가 오래 닿지 않습니다. catalog 로그의 \"검색 색인 릴레이\" 를 보세요. 별칭이 없으면 POST /catalog-service/api/products/sync(관리자) — docs/112 §6-3."
+
+      - alert: CatalogSearchEsFallback
+        expr: |
+          sum(increase(catalog_search_es_fallback_total{reason!="deep"}[10m]))
+            / clamp_min(sum(increase(catalog_search_es_seconds_count[10m])), 1) > 0.05
+          and sum(increase(catalog_search_es_fallback_total{reason!="deep"}[10m])) >= 5
+        labels: { severity: warning }
+        annotations:
+          summary: "ES 로 고른 검색의 {{ $value | humanizePercentage }} 가 PostgreSQL 로 갔습니다 (최근 10분)"
+          description: "손님은 PostgreSQL 결과를 받고 있습니다(정렬 · 관련도만 다르다). catalog 로그의 \"ES 검색 실패\" · 지표 upstream_circuit_state{name=\"catalog-es-search\"}(1 = 열림) · ES 상태를 보세요. 오래가면 기능 플래그 catalog.search-engine 을 0 으로(ConfigMap feature-flags → ops/28 --config-only, 재시작 없음) — docs/112 §7."
+
       - alert: StockShortageRefundNotAutomatic
         expr: sum by (outcome) (increase(order_stock_shortage_total{outcome=~"manual|unknown_order"}[30m])) > 0
         labels: { severity: critical }
@@ -415,6 +441,7 @@ groups:
   #      (OTLP エクスポートは失敗したバッチを捨てて続ける)。そのため「トレースが見えない」を人が先に気付く前にここで捉える。
   #      Collector の指標名はバージョンによって _total が付くこともあるので両方受ける。
   #      アラートが出ていけない — このアラート自身も出ていけないかもしれない(同じ経路)。そのため ops/05 · Grafana で見えるようにしておく(docs/22 §1)。
+  # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
@@ -613,6 +640,7 @@ groups:
   #      エラー = 5xx のみ(4xx は客側)。遅延 = 境界を超えた要求の割合(5xx 含む)。
   #      バーンレート警報(Google SRE workbook 5 章): 速い 1h · 5m が 14.4 倍、遅い 6h · 30m が 6 倍。窓は 14 日 — 本番 Prometheus の保持が
   #      15 日なので 30 日予算は数えられない(docs/91 §2-4)。要求が少なければ(1 時間平均 毎秒 0.03 = 毎時約 100 未満)鳴らない。
+  # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。

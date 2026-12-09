@@ -88,7 +88,7 @@ class StockOnCardsControllerTest {
         when(sizes.liveAndHeld(anyCollection(), any())).thenReturn(List.<Object[]>of(new Object[] {"L", 11L, null, null, null, 2L}));
         com.project.catalog_service.service.SearchFilterFacets facets = mock(com.project.catalog_service.service.SearchFilterFacets.class);
         when(facets.attach(any(), any())).thenAnswer(i -> i.getArgument(0));
-        SearchController controller = new SearchController(search, availability, null, null, null, facets,
+        SearchController controller = new SearchController(search, availability, null, null, facets,
                 mock(com.project.catalog_service.service.SearchEngineSelector.class),
                 com.project.catalog_service.service.ReindexLock.LOCAL);
 

@@ -105,8 +105,45 @@ public class EventPricing {
      * そのカテゴリの商品全部)は SQL に載せられないが、展開前の規則はカテゴリ数個と商品指定数千個である。
      * {@code discounts} と同じ更新で作る(二つのフィールドを別々に変えるので、更新の瞬間に一つの要求が両者を食い違って見ることがある —
      * フィルターだけの話である)。
+     *
+     * <p>[JA] 展開前の規則(商品指定 · カテゴリ指定の割引率)。価格フィルターが SQL で同じ割引を計算するのに使う。以前は候補を全部アプリに読み
+     *      catalog がヒープ不足で倒れた。
      */
     private volatile Rules rules = Rules.NONE;
+
+    /**
+     * 할인이 바뀐 상품 — 검색 색인 대기열이 받는다(docs/112 §6-2, {@code SearchIndexQueue}). 화면 가격이 문서에 들어가므로
+     * 기획전이 시작 · 끝나면 그 상품을 다시 색인한다. 기동 때의 첫 읽기는 알리지 않는다(이전 값이 없다 — 이미 색인된 문서와 비교할 수 없다).
+     * [JA] 割引が変わった商品 — 検索索引キューが受ける。起動時の最初の読み込みは知らせない。
+     */
+    public record DiscountsChanged(java.util.Set<Long> productIds) {
+    }
+
+    private org.springframework.context.ApplicationEventPublisher events;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEventPublisher(org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
+    }
+
+    /** 첫 읽기를 마쳤는가 — 그 뒤의 변경만 알린다. */
+    private volatile boolean loaded;
+
+    /** 두 맵에서 율이 다른 상품(한쪽에만 있는 것 포함). */
+    static java.util.Set<Long> changedProducts(Map<Long, Integer> before, Map<Long, Integer> after) {
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        before.forEach((id, rate) -> {
+            if (!rate.equals(after.get(id))) {
+                out.add(id);
+            }
+        });
+        after.forEach((id, rate) -> {
+            if (!rate.equals(before.get(id))) {
+                out.add(id);
+            }
+        });
+        return out;
+    }
 
     /** 펼치기 전의 기획전 할인 규칙 — productId → 율, categoryId → 율(각각 겹치면 높은 쪽). */
     // [JA] 展開前の企画展割引規則 — productId → 率、categoryId → 率(それぞれ重なれば高い方)。
@@ -121,6 +158,7 @@ public class EventPricing {
     /** 진행 중인 기획전의 할인을 다시 읽는다. 스케줄러가 1분마다 부른다. */
     // [JA] 進行中の企画展の割引を読み直す。スケジューラが 1 分ごとに呼ぶ。
     /**
+    /**
      * 기동하면서 한 번 읽는다 — 첫 스케줄 실행(10초 뒤)을 기다리지 않는다. ProductService 가 이 빈을 받기 전에 끝나므로 기동 워밍업
      * (ProductWarmUpService)도 할인이 얹힌 값으로 공유 캐시를 채운다.
      *
@@ -131,6 +169,8 @@ public class EventPricing {
      * 起動ウォームアップ(ProductWarmUpService)も割引を載せた値で共有キャッシュを埋める。
      * 🐛 以前は起動後 10 秒間マップが空だった — その間のウォームアップ · 要求が企画展割引なしの価格を共有 Redis に入れ、他のインスタンスは
      * 変わったものがないので空けず、キャッシュ満了(最大 60 分)まで定価が出ていた。DB を読めなくても起動は続ける(スケジュールが読み直す)。
+     *
+     * <p>[JA] 起動時に一度読む — 以前は起動後 10 秒間マップが空で、その間のウォームアップ · 要求が割引なしの価格を共有キャッシュに入れた。
      */
     @jakarta.annotation.PostConstruct
     void loadOnStartup() {
@@ -177,7 +217,11 @@ public class EventPricing {
         boolean changed = !before.equals(discounts);
         if (changed) {
             log.info("기획전 할인 갱신: 대상 {}건 (이전 {}건)", next.size(), before.size());
+            if (loaded && events != null) {
+                events.publishEvent(new DiscountsChanged(changedProducts(before, discounts)));
+            }
         }
+        loaded = true;
         return changed;
     }
 

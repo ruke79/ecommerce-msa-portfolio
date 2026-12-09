@@ -61,7 +61,7 @@ import com.project.catalog_service.repository.jpa.data.ProductRepository;
 import com.project.catalog_service.repository.jpa.data.ProductSizeRepository;
 import com.project.catalog_service.repository.jpa.data.ProductSkuRepository;
 import com.project.catalog_service.repository.jpa.data.SubcategoryRepository;
-import com.project.catalog_service.util.CursorPagination;
+import com.project.catalog_service.util.CursorPagenation;
 import com.project.common.util.FileUtil;
 
 import jakarta.annotation.PostConstruct;
@@ -105,9 +105,8 @@ public class ProductService  {
 
     private final ImageService imageService;
 
-    // 실시간 ES 반영. search.engine=es 가 아니면 내부에서 no-op 이다.
-    // [JA] リアルタイム ES 反映。search.engine=es でなければ内部で no-op である。
-    private final ProductIndexService productIndexService;
+    // 검색 색인 대기열(docs/112 §6) — search.engine=es 일 때만 있다. 같은 트랜잭션에 한 줄, ES 에 쓰는 것은 릴레이.
+    private final org.springframework.beans.factory.ObjectProvider<com.project.catalog_service.search.SearchIndexQueue> searchIndexQueue;
 
     /**
      * 진행 중인 기획전 할인을 조회 결과에 얹는다.
@@ -157,7 +156,7 @@ public class ProductService  {
                     categoryName, cursor, pageRequest);
         }
 
-        CursorPagination<Product> productCursor = CursorPagination.of(products, pageSize);
+        CursorPagenation<Product> productCursor = CursorPagenation.of(products, pageSize);
         // ProductResponse 는 static 팩토리라 매퍼를 직접 쓴다 — convertToDto funnel 을 타지
         // 않으므로 여기서 기획전 할인을 얹는다.
         // [JA] ProductResponse は static ファクトリなのでマッパーを直接使う — convertToDto の funnel を通らないので、ここで企画展割引を載せる。
@@ -197,15 +196,14 @@ public class ProductService  {
         // [JA] 上限を置く。pageSize=100000 が来れば結局全件照会になり、直した意味がない。
         int safeSize = Math.max(1, Math.min(pageSize, MAX_ADMIN_PAGE_SIZE));
 
-        // +1 을 더 읽어 "다음이 있는가" 를 판정한다(CursorPagination).
-        // [JA] 1 件多く読んで「次があるか」を判定する(CursorPagination)。
+        // +1 을 더 읽어 "다음이 있는가" 를 판정한다(CursorPagenation).
         PageRequest pageRequest = PageRequest.of(0, safeSize + 1);
 
         Page<Product> page = (cursor == null || cursor < 0)
                 ? productRepository.findAllByOrderByProductIdDesc(pageRequest)
                 : productRepository.findAllByProductIdLessThanOrderByProductIdDesc(cursor, pageRequest);
 
-        CursorPagination<Product> cursorPage = CursorPagination.of(page.getContent(), safeSize);
+        CursorPagenation<Product> cursorPage = CursorPagenation.of(page.getContent(), safeSize);
 
         // 전체 건수는 목록에 "총 N개" 를 보여주기 위한 것이다. 커서 페이징은 총계를 몰라도
         // 동작하므로, 한 번만(첫 페이지에서만) 센다 — 페이지마다 count(*) 를 돌릴 이유가 없다.
@@ -408,6 +406,9 @@ public class ProductService  {
      *
      * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
      * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
+     *
+     * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
+     * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
      */
     @Caching(
             put = @CachePut(value = "product", key = "#productId"),
@@ -417,6 +418,7 @@ public class ProductService  {
             })
     public ProductDto updateRating(Long productId, float rating) {
         productRepository.updateRating(productId, rating);
+        reindex(productId); // 별점 필터 · 정렬
         Product product = productRepository.findById(productId).orElseThrow();
         return convertToDto(product);
     }
@@ -555,7 +557,7 @@ public class ProductService  {
 
             ProductSku newSku = createSku(request, parent, images, colorImage, false);   // 변형 — 상품 정보는 그대로 ／ [JA] バリエーション — 商品情報はそのまま
             productRepository.save(parent);
-            productIndexService.index(parent);
+            reindex(parent.getProductId());
             return newSku;
         }
 
@@ -616,8 +618,7 @@ public class ProductService  {
         productRepository.save(product);
         ProductSku created = createSku(request, product, images, colorImage, true);
         // 색인은 SKU(이미지·가격)까지 저장된 뒤에 — 문서에 SKU 목록이 들어간다.
-        // [JA] 索引は SKU(画像・価格)まで保存された後に — ドキュメントに SKU 一覧が入る。
-        productIndexService.index(product);
+        reindex(product.getProductId());
         return created;
     }
 
@@ -703,7 +704,7 @@ public class ProductService  {
         }
 
         Product saved = productRepository.save(product);
-        productIndexService.index(saved);
+        reindex(saved.getProductId());
         return ProductMapper.toDto(saved);
     }
 
@@ -729,17 +730,17 @@ public class ProductService  {
         product.setStatus(status);
         Product saved = productRepository.save(product);
 
-        // 품절은 검색에 남긴다(목록과 같은 동작 — 보이되 담기지 않는다).
-        // 삭제만 색인에서 뺀다 — DB 조회는 @SQLRestriction 이 걸러 주지만 ES 는
-        // 별도 저장소라 직접 지워야 한다.
-        // [JA] 品切れは検索に残す(一覧と同じ動作 — 見えるがカートに入らない)。
-        //      削除だけ索引から外す — DB 照会は @SQLRestriction が除いてくれるが、ES は別ストレージなので直接消す必要がある。
-        if ("DELETED".equals(status)) {
-            productIndexService.remove(productId);
-        } else {
-            productIndexService.index(saved);
-        }
+        // 품절은 검색에 남긴다(목록과 같은 동작 — 보이되 담기지 않는다). 삭제는 릴레이가 상품을 읽지 못해(@SQLRestriction) 문서를 지운다.
+        reindex(productId);
         return ProductMapper.toDto(saved);
+    }
+
+    /** 이 상품을 검색 색인 대기열에 — 삭제된 상품이면 릴레이가 문서를 지운다. ES 가 없는 배포는 아무 일도 하지 않는다. */
+    private void reindex(Long productId) {
+        com.project.catalog_service.search.SearchIndexQueue queue = searchIndexQueue.getIfAvailable();
+        if (queue != null) {
+            queue.enqueue(productId);
+        }
     }
 
     private static Long parseId(String raw, String field) {
@@ -1673,6 +1674,8 @@ public class ProductService  {
      * <p>[JA] 以前は注文行の順で SKU をロックしていた(仮押さえだけ並べていた)。[A, B] 注文と [B, A] 注文の減算 · 復元が重なると互いの
      * ロックを待ち、PostgreSQL が片方をデッドロック(40P01)で切り、切られた決済確定の減算は再試行を使い切ると DLT へ行った —
      * 在庫は減らないまま仮押さえが期限切れになり、同じ数量が再び売れた。
+     *
+     * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
      *
      * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
      *

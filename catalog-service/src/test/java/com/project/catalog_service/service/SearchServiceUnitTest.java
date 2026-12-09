@@ -174,17 +174,6 @@ class SearchServiceUnitTest {
     }
 
     @Test
-    @DisplayName("ES 가 이름 검색을 맡으면(후보 id) 짧은 검색어도 보통 상한 — IN 조건이라 훑지 않는다")
-    void shortNameTermWithEsUsesNormalBudget() {
-        serviceWithTwoBudgets();
-        EsProductSearchService es = mock(EsProductSearchService.class);
-        when(es.searchProductIds(eq("財布"), org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of(1L));
-        service.esProductSearchService = es;
-        service.searchProducts(nameSearch("財布"), SearchEngine.ES);
-        assertThat(List.of(shortTx.opened.get(), normalTx.opened.get())).containsExactly(0, 1);
-    }
-
-    @Test
     @DisplayName("시간 초과의 답 — 상품 없음 · searchTimedOut · 첫 쪽이면 카테고리 메뉴는 그대로")
     void shortTermTimedOutResult() {
         TestParams params = nameSearch("財布");
@@ -238,30 +227,47 @@ class SearchServiceUnitTest {
         verify(productSkuRepository, org.mockito.Mockito.never()).findAllSizes();
     }
 
+    // ── ES 경로(docs/112) ─────────────────────────────────────────────────────────────────────────────
+
+    private com.project.catalog_service.search.EsCatalogSearch esReturning(List<Long> ids, boolean more) {
+        com.project.catalog_service.search.EsCatalogSearch es = mock(com.project.catalog_service.search.EsCatalogSearch.class);
+        when(es.page(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(new com.project.catalog_service.search.EsCatalogSearch.PageIds(ids, more));
+        return es;
+    }
+
+    private static com.project.catalog_service.model.Product product(long id) {
+        com.project.catalog_service.model.Product p = mock(com.project.catalog_service.model.Product.class);
+        when(p.getProductId()).thenReturn(id);
+        return p;
+    }
+
     @Test
-    @DisplayName("ES 활성화 시 텍스트 검색은 ES 관련도 검색(searchProductIds)을 사용한다 (docs/07 R-C1)")
-    void esEnabled_textSearch_usesEs() {
-        EsProductSearchService es = mock(EsProductSearchService.class);
-        org.mockito.Mockito.when(es.searchProductIds(org.mockito.ArgumentMatchers.eq("shoes"),
-                org.mockito.ArgumentMatchers.anyInt()))
-                .thenReturn(java.util.List.of(1L, 2L));
-        service.esProductSearchService = es;
+    @DisplayName("🔴 ES 경로 — ES 가 준 순서 그대로 카드(기본 키로 읽은 순서와 무관), 쪽 + 1 로 '더 있음', 첫 쪽이면 메뉴 틀")
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void esPathKeepsEsOrder() {
+        service.esCatalogSearch = esReturning(List.of(3L, 1L, 2L), true);
+        List<com.project.catalog_service.model.Product> byPk = List.of(product(1L), product(2L), product(3L));
+        when(listQuery.fetch()).thenReturn((List) byPk);
+        when(eventPricing.apply(org.mockito.ArgumentMatchers.anyList())).thenAnswer(i -> i.getArgument(0));
+        TestParams params = nameSearch("sofa");
+        params.setIncludeFilters(true);
 
-        TestParams params = new TestParams();
-        params.setPage(1);
-        params.setPageSize(10);
-        params.setSearch("shoes");
+        SearchResultDto r = service.searchViaEs(params);
 
-        assertThatCode(() -> service.searchProducts(params, SearchEngine.ES)).doesNotThrowAnyException();
-        verify(es).searchProductIds(org.mockito.ArgumentMatchers.eq("shoes"),
-                org.mockito.ArgumentMatchers.anyInt());
+        assertThat(r).isNotNull();
+        assertThat(r.getProduct().getContent()).extracting(com.project.common.dto.ProductDto::getId)
+                .as("ES 순서 그대로 — 기본 키 읽기의 순서(1 · 2 · 3)가 아니다").containsExactly("3", "1", "2");
+        assertThat(r.getTotalProducts()).as("한 쪽 + 1 — 더 있다").isEqualTo(4);
+        assertThat(r.getCategories()).isNotNull();
+        org.mockito.Mockito.verify(service.esCatalogSearch).page(any(), org.mockito.ArgumentMatchers.eq(0),
+                org.mockito.ArgumentMatchers.eq(10));
     }
 
     @Test
     @DisplayName("🔴 ES 는 격벽 자리 · 트랜잭션(= DB 커넥션) 밖에서 부른다 — 쥔 채 ES 를 기다리면 다른 검색 · home 까지 막힌다")
     void esIsCalledOutsideBulkheadAndTransaction() {
-        // 🐛 2026-11-24 실습(상품 1,000만): 이름 검색 비율 0.2 를 섞자 첫 계단부터 검색 격벽 거절 561 · 커넥션 대기 26 ·
-        //    게이트웨이 fallback 619(catalog CPU 52%). ES 를 search() 안 — 자리와 커넥션을 쥔 채 — 불렀다.
+        // 🐛 2026-11-24 실습(상품 1,000만): ES 를 자리와 커넥션을 쥔 채 불러 첫 계단부터 격벽 거절 561 · 게이트웨이 fallback 619.
         // [JA] ES は隔壁の席 · トランザクションの外で呼ぶ。
         java.util.concurrent.atomic.AtomicBoolean inTransaction = new java.util.concurrent.atomic.AtomicBoolean();
         org.springframework.transaction.support.TransactionOperations tx =
@@ -276,8 +282,6 @@ class SearchServiceUnitTest {
                         }
                     }
                 };
-        // 자리 하나 · 기다림 0 — ES 를 부르는 동안 자리를 쥐고 있으면 그 안에서 다른 검색이 Busy 로 거절된다
-        // [JA] 席一つ · 待ち 0 — ES を呼ぶ間に席を握っていると、その中で別の検索が Busy で拒否される
         SearchBulkhead bulkhead = new SearchBulkhead(tx, 1, 1, java.time.Duration.ZERO,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         service = new SearchService(categoryRepository, subCategoryRepository,
@@ -285,73 +289,66 @@ class SearchServiceUnitTest {
 
         java.util.List<Boolean> txDuringEs = new java.util.ArrayList<>();
         java.util.List<String> otherSearchDuringEs = new java.util.ArrayList<>();
-        EsProductSearchService es = mock(EsProductSearchService.class);
-        org.mockito.Mockito.when(es.searchProductIds(org.mockito.ArgumentMatchers.eq("sofa"),
-                org.mockito.ArgumentMatchers.anyInt()))
-                .thenAnswer(i -> {
-                    txDuringEs.add(inTransaction.get());
-                    try {
-                        otherSearchDuringEs.add(bulkhead.run(false, () -> "자리 있음"));
-                    } catch (SearchBulkhead.Busy busy) {
-                        otherSearchDuringEs.add("Busy");
-                    }
-                    return java.util.List.of(1L, 2L);
-                });
-        service.esProductSearchService = es;
+        com.project.catalog_service.search.EsCatalogSearch es = mock(com.project.catalog_service.search.EsCatalogSearch.class);
+        when(es.page(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt())).thenAnswer(i -> {
+            txDuringEs.add(inTransaction.get());
+            try {
+                otherSearchDuringEs.add(bulkhead.run(false, () -> "자리 있음"));
+            } catch (SearchBulkhead.Busy busy) {
+                otherSearchDuringEs.add("Busy");
+            }
+            return new com.project.catalog_service.search.EsCatalogSearch.PageIds(List.of(), false);
+        });
+        service.esCatalogSearch = es;
 
-        TestParams params = new TestParams();
-        params.setPage(1);
-        params.setPageSize(10);
-        params.setSearch("sofa");
-        assertThatCode(() -> service.searchProducts(params, SearchEngine.ES)).doesNotThrowAnyException();
-
+        assertThat(service.searchViaEs(nameSearch("sofa"))).isNotNull();
         assertThat(txDuringEs).as("ES 를 부르는 동안 트랜잭션(커넥션)이 열려 있으면 안 된다").containsExactly(false);
         assertThat(otherSearchDuringEs).as("ES 를 부르는 동안 격벽 자리를 쥐고 있으면 안 된다").containsExactly("자리 있음");
     }
 
     @Test
-    @DisplayName("ES 장애 시 예외 없이 기존 LIKE 경로로 폴백한다")
-    void esFailure_fallsBackToLike() {
-        EsProductSearchService es = mock(EsProductSearchService.class);
-        org.mockito.Mockito.when(es.searchProductIds(org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyInt()))
-                .thenThrow(new RuntimeException("es down"));
-        service.esProductSearchService = es;
+    @DisplayName("🔴 ES 가 맡지 못하면 null(부르는 쪽이 PostgreSQL) — 실패 · 서킷 열림 · 깊은 쪽, 폴백 계수기의 까닭")
+    void esFailureReturnsNullForFallback() {
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        io.micrometer.core.instrument.Metrics.addRegistry(meters);
+        try {
+            com.project.catalog_service.search.EsCatalogSearch es = mock(com.project.catalog_service.search.EsCatalogSearch.class);
+            when(es.page(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt()))
+                    .thenThrow(new IllegalStateException("es down"))
+                    .thenThrow(io.github.resilience4j.circuitbreaker.CallNotPermittedException.createCallNotPermittedException(
+                            io.github.resilience4j.circuitbreaker.CircuitBreaker.ofDefaults("t")));
+            service.esCatalogSearch = es;
 
-        TestParams params = new TestParams();
-        params.setPage(1);
-        params.setPageSize(10);
-        params.setSearch("shoes");
+            assertThat(service.searchViaEs(nameSearch("shoes"))).isNull();
+            assertThat(service.searchViaEs(nameSearch("shoes"))).isNull();
+            assertThat(meters.counter(SearchService.ES_FALLBACK_METRIC, "reason", "error").count()).isEqualTo(1.0);
+            assertThat(meters.counter(SearchService.ES_FALLBACK_METRIC, "reason", "circuit_open").count()).isEqualTo(1.0);
+            org.mockito.Mockito.verifyNoInteractions(listQuery);
+        } finally {
+            io.micrometer.core.instrument.Metrics.removeRegistry(meters);
+        }
+    }
 
-        assertThatCode(() -> service.searchProducts(params, SearchEngine.ES)).doesNotThrowAnyException();
+    @Test
+    @DisplayName("ES 가 없는 배포(빈 없음)의 searchViaEs 는 null — 늘 PostgreSQL")
+    void noEsBeanMeansPostgres() {
+        assertThat(service.searchViaEs(nameSearch("shoes"))).isNull();
     }
 
     /**
-     * 🔴 ES 가 이 배포에 있어도(빈 존재), 이 검색의 엔진이 POSTGRES 면 ES 를 부르지 않는다(docs/74).
-     *
-     * <p>예전에는 빈이 있으면 무조건 ES 였다. 기능 플래그로 일부 검색만 ES 로 보내려면 이 분기가 엔진을 따라야
-     * 한다 — 따르지 않으면 플래그를 0% 로 내려도 모든 검색이 ES 로 가고, 추적의 변형 태그(postgres)는 거짓말이 된다.
-     *
-     * <p>[JA] 🔴 ES がこのデプロイにあっても(Bean が存在)、この検索のエンジンが POSTGRES なら ES を呼ばない(docs/74)。
-     * <p>以前は Bean があれば無条件に ES だった。機能フラグで一部の検索だけ ES に送るにはこの分岐がエンジンに従わなければならない — 従わないとフラグを 0% に下げてもすべての検索が ES に行き、トレースのバリアントタグ(postgres)は嘘になる。
+     * 🔴 ES 가 이 배포에 있어도 PostgreSQL 경로({@code searchProducts})는 ES 를 부르지 않는다 — 폴백이 다시 ES 로 가면 안 된다.
      */
     @Test
-    @DisplayName("🔴 ES 빈이 있어도 엔진이 POSTGRES 면 LIKE 경로로 간다 (기능 플래그 docs/74)")
-    void esDeployedButEnginePostgres_usesLike() {
-        EsProductSearchService es = mock(EsProductSearchService.class);
-        service.esProductSearchService = es;
+    @DisplayName("🔴 PostgreSQL 경로는 ES 빈이 있어도 ES 를 부르지 않고 LIKE 로 찾는다")
+    void postgresPathNeverCallsEs() {
+        com.project.catalog_service.search.EsCatalogSearch es = mock(com.project.catalog_service.search.EsCatalogSearch.class);
+        service.esCatalogSearch = es;
 
-        TestParams params = new TestParams();
-        params.setPage(1);
-        params.setPageSize(10);
-        params.setSearch("shoes");
-
-        service.searchProducts(params, SearchEngine.POSTGRES);
+        service.searchProducts(nameSearch("shoes"), SearchEngine.POSTGRES);
 
         org.mockito.Mockito.verifyNoInteractions(es);
         org.mockito.ArgumentCaptor<com.querydsl.core.types.Predicate> captor =
                 org.mockito.ArgumentCaptor.forClass(com.querydsl.core.types.Predicate.class);
-        // 이름 검색은 먼저 순서 없이 읽는다(probeNameMatches — select(id) 질의) — 그 조건이 LIKE
         verify(countQuery).where(captor.capture());
         org.assertj.core.api.Assertions.assertThat(captor.getValue().toString()).containsIgnoringCase("like");
     }

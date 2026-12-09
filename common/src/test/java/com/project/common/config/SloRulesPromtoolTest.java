@@ -85,4 +85,10 @@ class SloRulesPromtoolTest {
     void pgStandbyAlertsFireOnlyWhenTheyShould() {
         assertThat(promtool("test", "rules", "/o/tests/pg-standby-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
     }
+
+    @Test
+    @DisplayName("🔴 promtool test rules — ES 상품 검색(docs/112): 폴백 비율 5% · 10분 5건 이상만(깊은 쪽 · 드문 실패는 조용), 색인 대기열 15분 멈춤")
+    void esSearchAlertsFireOnlyWhenTheyShould() {
+        assertThat(promtool("test", "rules", "/o/tests/es-search-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
+    }
 }

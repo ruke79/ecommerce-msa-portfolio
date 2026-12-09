@@ -198,3 +198,22 @@ catalog.edge-cache: s-maxage 는 0 보다 커야 하고 stale-while-revalidate �
 # ── 검색 기록 보존(SearchLogRetention — 기동 실패, 운영자용) ─────────────
 catalog.search-log.retention-days 는 7 이상 — 한 주의 출처를 다 세기 전에 지운다
 = -
+
+# ── ES 상품 검색(docs/112 — 재색인 · ES 경로 예외 · 운영자용) ─────────────
+이 배포에는 ES 가 없습니다(SEARCH_ENGINE=postgres) — 재색인할 것이 없습니다.
+= -
+
+Search reindex started — 진행은 catalog 로그 '재색인'
+= -
+
+ES 검색 실패: {}
+= -
+
+ES 검색 시간 초과({})
+= -
+
+재색인 문서 수 {} < 원본 {} × {} — 내놓지 않는다
+= -
+
+enqueued_at 형식: {}
+= -

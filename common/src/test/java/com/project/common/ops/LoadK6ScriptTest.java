@@ -65,6 +65,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -640,7 +642,7 @@ class LoadK6ScriptTest {
         assertThat(es.code()).as(es.out()).isZero();
         assertThat(read(tmp.resolve("kubectl.log"))).contains("set env deploy/catalog-service SEARCH_ENGINE=es FEATURE_FLAGS_FILE=")
                 .contains("rollout status deploy/catalog-service").doesNotContain("patch configmap");
-        assertThat(es.out()).as("색인이 비었으면 알린다").contains("インデックス(product-alias)が空だ");
+        assertThat(es.out()).as("색인이 비었으면 알린다").contains("색인(products-read)이 비었다");
         Run counted = run(Map.of("FAKE_ES_COUNT", "10000000"), "search", "es");
         assertThat(counted.out()).contains("インデックス文書数: 10000000");
 
@@ -705,7 +707,7 @@ class LoadK6ScriptTest {
                   *"get deploy "*" -o json") [ -f "$FAKE/deploy.json" ] && cat "$FAKE/deploy.json" ;;
                   *"HAVING count(*) = 1"*) printf '1000123' ;;
                   *"get deploy elasticsearch"*) printf '%s' "${FAKE_ES_READY-1}" ;;
-                  *"product-alias/_count"*) printf '{"count":%s}' "${FAKE_ES_COUNT:-0}" ;;
+                  *"products-read/_count"*) printf '{"count":%s}' "${FAKE_ES_COUNT:-0}" ;;
                   *"count(*) FROM product.product_sku WHERE product_id"*) printf '%s' "${FAKE_SKUS:-1}" ;;
                   *"s.size_id || '=' || s.quantity"*) printf '11=7\n12=3\n' ;;
                   *"coalesce(sum(qty), 0)"*) printf '%s' "${FAKE_HELD:-0}" ;;
@@ -1982,7 +1984,7 @@ class LoadK6ScriptTest {
 
         Run empty = run(es, "ceiling", "browse");
         assertThat(empty.code()).isNotZero();
-        assertThat(empty.out()).contains("product-alias が空だ", "PostgreSQL LIKE にフォールバック", "ops/03-enable-es-search.sh", "NAME_SEARCH=0");
+        assertThat(empty.out()).contains("products-read 가 비었다", "PostgreSQL LIKE 로 폴백", "ops/03-enable-es-search.sh", "NAME_SEARCH=0");
         assertThat(tmp.resolve("k6.calls")).as("k6 전에").doesNotExist();
         assertThat(run(with(es, "FAKE_ES_READY", ""), "ceiling", "mixed").code()).as("mixed 도 browse 를 부른다").isNotZero();
         assertThat(tmp.resolve("k6.calls")).doesNotExist();
@@ -1990,11 +1992,11 @@ class LoadK6ScriptTest {
         // [JA] ops/53 search es — デプロイの env が ConfigMap より優先し、フラグファイルを空にすると ConfigMap の比率(0%)に関係なく ES 100%
         Map<String, String> switched = with(with(es, "FAKE_SEARCH_ENGINE", "postgres"), "FAKE_FLAGS", flags(0));
         assertThat(run(with(switched, "FAKE_POOL", "SEARCH_ENGINE=es\nFEATURE_FLAGS_FILE=\n"), "ceiling", "browse").out())
-                .contains("product-alias が空だ");
+                .contains("products-read 가 비었다");
 
         Run indexed = run(with(es, "FAKE_ES_COUNT", "10000000"), "ceiling", "browse");
         assertThat(indexed.code()).as(indexed.out()).isZero();
-        assertThat(indexed.out()).contains("ES インデックス product-alias: 文書 10000000 (名前検索の比率 0.2)");
+        assertThat(indexed.out()).contains("ES 색인 products-read: 문서 10000000 (이름 검색 비율 0.2)");
         assertThat(run(with(es, "FAKE_ES_COUNT", "4000000"), "ceiling", "browse").out()).contains("インデックス文書 4000000 < PRODUCTS 10000000");
 
         // 이름 검색이 PostgreSQL 로 가거나 없으면 확인하지 않는다

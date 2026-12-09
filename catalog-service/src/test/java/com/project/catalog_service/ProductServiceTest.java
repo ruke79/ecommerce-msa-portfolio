@@ -48,7 +48,8 @@ class ProductServiceTest {
     @Mock private ProductColorRepository productColorRepository;
     @Mock private ProductQARepository productQARepository;
     @Mock private ImageService imageService;
-    @Mock private com.project.catalog_service.service.ProductIndexService productIndexService;
+    @Mock private org.springframework.beans.factory.ObjectProvider<com.project.catalog_service.search.SearchIndexQueue> searchIndexQueue;
+    @Mock private com.project.catalog_service.search.SearchIndexQueue queue;
     @Mock private FileUtil fileUtil;
 
     /**
@@ -593,18 +594,16 @@ class ProductServiceTest {
     }
 
     @Test
-    @DisplayName("updateStatus: DELETED 는 ES 색인에서 빠지고, 그 외 상태는 재색인된다")
+    @DisplayName("updateStatus: 어느 상태든 검색 색인 대기열에 — 삭제는 릴레이가 상품을 읽지 못해(@SQLRestriction) 문서를 지운다")
     void updateStatus_syncsSearchIndex() {
         when(productRepository.findById(1L)).thenReturn(Optional.of(product));
         when(productRepository.save(any(Product.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(searchIndexQueue.getIfAvailable()).thenReturn(queue);
 
         productService.updateStatus(1L, "SOLD_OUT");
-        verify(productIndexService).index(any(Product.class));
-
         productService.updateStatus(1L, "DELETED");
-        // DB 조회는 @SQLRestriction 이 걸러 주지만 ES 는 별도 저장소다 — 직접 지워야
-        // 삭제된 상품이 검색에 유령으로 남지 않는다.
-        // [JA] DB 照会は @SQLRestriction が除いてくれるが ES は別ストレージである — 直接消さないと削除された商品が検索に幽霊として残る。
-        verify(productIndexService).remove(1L);
+
+        // DB 조회는 @SQLRestriction 이 걸러 주지만 ES 는 별도 저장소다 — 대기열을 빠뜨리면 삭제된 상품이 검색에 유령으로 남는다.
+        verify(queue, org.mockito.Mockito.times(2)).enqueue(1L);
     }
 }

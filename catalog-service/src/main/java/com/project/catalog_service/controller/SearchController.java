@@ -3,10 +3,6 @@ package com.project.catalog_service.controller;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.batch.core.Job;
-import org.springframework.batch.core.JobParameters;
-import org.springframework.batch.core.JobParametersBuilder;
-import org.springframework.batch.core.launch.JobLauncher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,11 +36,8 @@ public class SearchController {
     private final com.project.catalog_service.service.StockAvailability stockAvailability;
     private final CategoryDocumentRepository categoryDocumentRepository;
 
-    private final JobLauncher jobLauncher;
-    // @Qualifier("productIndexingJob") // 이 라인을 추가
-    // private final Job productIndexingJob;
-    // [JA] @Qualifier("productIndexingJob") // この行を追加 / private final Job productIndexingJob;
-    private final Map<String, Job> allJobs; // List<Job> 대신 Map<String, Job>을 사용하여 Job 이름으로 특정 Job을 주입 ／ [JA] List<Job> の代わりに Map<String, Job> を使い、Job 名で特定の Job を注入する
+    /** 전체 재색인 — 새 세대 + 별칭 바꾸기(docs/112 §6-3). search.engine=es 일 때만 있다. */
+    private final org.springframework.beans.factory.ObjectProvider<com.project.catalog_service.search.SearchIndexRebuilder> searchIndexRebuilder;
 
     /** 첫 쪽의 필터 메뉴 — 결과 캐시 밖에서 붙인다(계산은 요청 밖, 기다림은 짧게 — SearchFilterFacets). */
     // [JA] 最初のページのフィルタメニュー — 結果キャッシュの外で付ける(計算はリクエスト外、待ちは短く — SearchFilterFacets)。
@@ -83,9 +76,18 @@ public class SearchController {
         // 엔진은 캐시(@Cacheable) 밖에서 정한다 — 여기서 평가해야 이 요청의 서버 스팬에 변형이 남고(docs/74),
         // 캐시가 맞아도 매 요청 기록된다. [JA] エンジンはキャッシュの外で決める — ここで評価すればこのリクエストの
         // サーバースパンに変形が残り、キャッシュヒットでも毎回記録される。
-        SearchResultDto dto;
+        SearchResultDto dto = null;
+        String served = "postgres";
         try {
-            dto = searchService.searchProducts(params, searchEngineSelector.select(params));
+            // ES 로 고른 검색은 ES 경로 — 맡지 못하면(색인 없음 · 시간 초과 · 서킷 열림 · 깊은 쪽) null 이고 같은 요청을 PostgreSQL 로(docs/112 §7).
+            // [JA] ES を選んだ検索は ES 経路 — 担えなければ null で、同じ要求を PostgreSQL へ。
+            if (searchEngineSelector.select(params) == com.project.catalog_service.service.SearchEngine.ES) {
+                dto = searchService.searchViaEs(params);
+                served = dto != null ? "es" : "postgres-fallback";
+            }
+            if (dto == null) {
+                dto = searchService.searchProducts(params, com.project.catalog_service.service.SearchEngine.POSTGRES);
+            }
         } catch (com.project.catalog_service.service.SearchService.ShortTermTimeout e) {
             // 짧은 이름 검색어(1 ~ 2 글자)가 짧은 상한(기본 1초)을 넘었다 — 503 대신 200 · 빈 결과 · searchTimedOut, 화면은 '더 길게'.
             // 🐛 2026-11-28 운영 HAR: 일본어 두 글자 검색이 5초 뒤 503 두 번(SearchBulkhead.runShortTerm).
@@ -95,7 +97,8 @@ public class SearchController {
         }
         dto = filterFacets.attach(dto, params);
 
-        return new ResponseEntity<>(withStock(dto), HttpStatus.OK);
+        // 어느 엔진이 답했는가(es · postgres · postgres-fallback) — 앞단 캐시 키에는 넣지 않는다(헤더는 응답만). 확인 · 측정용.
+        return ResponseEntity.ok().header("X-Search-Engine", served).body(withStock(dto));
 
     }
 
@@ -111,6 +114,8 @@ public class SearchController {
      * <p>[JA] 2026-10-20 実習(商品 1,000 万、docs/83 §2.8): 上限がなく、フィルター検索一つが 75 〜 195 秒間接続を握った。ゲートウェイは 10 秒で
      * 諦めるが catalog のスレッドと接続は照会が終わるまで縛られ、Pod ごとに 5 本しかないプールが埋まると home · banners まで 5 秒待ちの末 5xx だった
      * (フィルター検索の測定失敗 95.04%)。今は高い検索だけが失敗し、残りは生きる。
+     *
+     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      *
      * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      *
@@ -213,25 +218,17 @@ public class SearchController {
      * 이제 Redis 잠금({@link com.project.catalog_service.service.ReindexLock})이라 파드 수와 무관하다.
      * Redis 에 닿지 못하면 <b>거절한다</b>(503) — 막지 못한 채 두 번째 잡을 띄우는 것이 더 나쁘다.
      *
-     * <p>202 로 즉시 돌아온다. 이 잡은 새 인덱스에 쓴 뒤 별칭을 바꾸는 방식이라
-     * (newIndexName) 실패해도 현재 검색은 그대로다 — 임포트와 달리 재실행이 안전하다.
+     * <p>202 로 즉시 돌아온다. 새 세대에 쓴 뒤 별칭을 바꾸는 방식이라 실패해도 지금 검색은 그대로다 — 재실행이 안전하다.
      *
-     * <p>[JA] 全件再インデックスの起動。二点を直した。
-     * 1. リクエストスレッドで同期実行されていた。Boot のデフォルトランチャーは SyncTaskExecutor なので jobLauncher.run はジョブが終わるまで戻らない。
-     * 全商品を ES にインデックスする間レスポンスが出ないため、ゲートウェイのタイムアウト(10 秒)・フロントのタイムアウト(15 秒)に先に引っかかる。
-     * 管理者は失敗と見るがジョブは動き続ける — だからもう一度押す。
-     * 2. 重複実行を防いでいなかった。リーダー Bean が @StepScope のないシングルトンなので(ElasticsearchBatchConfig)、同じジョブが同時に二つ動くと
-     * 同じリーダーインスタンスを分け合って読む。読み取り位置が絡み合い、インデックスが途中から空になったり ReaderNotOpenException が出たりする。
-     * ProductImportService と同じ理由・同じ方式で一度に一つだけ動かす。
-     * 202 で即座に返る。このジョブは新しいインデックスに書いてからエイリアスを切り替える方式なので(newIndexName)、失敗しても現在の検索はそのまま —
-     * インポートと違って再実行が安全である。
+     * <p>2026-12-04(docs/112 §6-3): 예전 배치 잡({@code indexingJob} — 여덟 스텝 · 동적 매핑 인덱스 · 이름 검색 후보만)이 아니라
+     * {@link com.project.catalog_service.search.SearchIndexRebuilder}(명시 매핑 · 세대 · 외부 버전 — 재색인 중 바뀐 상품도 잃지 않는다).
+     * ES 가 없는 배포(SEARCH_ENGINE=postgres)는 409.
      */
     @PostMapping("/products/sync")
     public ResponseEntity<String> syncProducts() {
-        Job productIndexingJob = allJobs.get("indexingJob");
-
-        if (productIndexingJob == null) {
-            return ResponseEntity.internalServerError().body("Product indexing job not found!");
+        com.project.catalog_service.search.SearchIndexRebuilder rebuilder = searchIndexRebuilder.getIfAvailable();
+        if (rebuilder == null) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body("이 배포에는 ES 가 없습니다(SEARCH_ENGINE=postgres) — 재색인할 것이 없습니다.");
         }
 
         boolean acquired;
@@ -247,28 +244,19 @@ public class SearchController {
                     .body("색인 작업이 이미 진행 중입니다(클러스터 전체).");
         }
 
-        String newIndexName = "products-" + System.currentTimeMillis();
-        JobParameters jobParameters = new JobParametersBuilder()
-                .addLong("time", System.currentTimeMillis())
-                .addString("newIndexName", newIndexName)
-                .toJobParameters();
-
         // 재색인을 시작한 요청의 traceId 를 색인 스레드로 넘긴다(docs/51 §3).
         // [JA] 再インデックスを開始したリクエストの traceId をインデックス用スレッドへ渡す(docs/51 §3)。
         indexingExecutor.submit(com.project.common.logging.MdcTaskDecorator.wrap(() -> {
             try {
-                jobLauncher.run(productIndexingJob, jobParameters);
-                log.info("ES 재색인 완료: {}", newIndexName);
+                rebuilder.rebuild();
             } catch (Exception e) {
-                // 잡 실패는 BATCH_JOB_EXECUTION 에 남는다. 여기서는 원인만 로그로 남긴다.
-                // [JA] ジョブの失敗は BATCH_JOB_EXECUTION に残る。ここでは原因だけをログに残す。
-                log.error("ES 재색인 실패: {}", e.getMessage(), e);
+                log.error("ES 재색인 실패 — 검색은 옛 세대(또는 PostgreSQL) 그대로: {}", e.getMessage(), e);
             } finally {
                 reindexLock.release();
             }
         }));
 
-        return ResponseEntity.accepted().body("Batch synchronization job started: " + newIndexName);
+        return ResponseEntity.accepted().body("Search reindex started — 진행은 catalog 로그 '재색인'");
     }
 
     // Test

@@ -1,0 +1,55 @@
+{
+  "dynamic": "strict",
+  "properties": {
+    "pid": { "type": "long" },
+    "status": { "type": "keyword" },
+    "name": {
+      "type": "text", "analyzer": "korean_analyzer",
+      "fields": {
+        "english": { "type": "text", "analyzer": "standard" },
+        "japanese": { "type": "text", "analyzer": "japanese_analyzer" }
+      }
+    },
+    "nameKo": { "type": "text", "analyzer": "korean_analyzer" },
+    "nameJa": { "type": "text", "analyzer": "japanese_analyzer" },
+    "description": {
+      "type": "text", "analyzer": "korean_analyzer",
+      "fields": {
+        "english": { "type": "text", "analyzer": "standard" },
+        "japanese": { "type": "text", "analyzer": "japanese_analyzer" }
+      }
+    },
+    "brand": {
+      "type": "text", "analyzer": "korean_analyzer",
+      "fields": {
+        "english": { "type": "text", "analyzer": "standard" },
+        "japanese": { "type": "text", "analyzer": "japanese_analyzer" }
+      }
+    },
+    "brandKey": { "type": "keyword", "normalizer": "lc" },
+    "categoryId": { "type": "long" },
+    "categoryName": { "type": "keyword", "normalizer": "lc" },
+    "subcategoryIds": { "type": "long" },
+    "details": { "type": "keyword", "normalizer": "lc" },
+    "colorKeys": { "type": "keyword", "normalizer": "lc" },
+    "sizeKeys": { "type": "keyword", "normalizer": "lc" },
+    "variants": {
+      "type": "nested",
+      "properties": {
+        "skuId": { "type": "long" },
+        "color": { "type": "keyword", "normalizer": "lc" },
+        "size": { "type": "keyword", "normalizer": "lc" },
+        "price": { "type": "scaled_float", "scaling_factor": 100 },
+        "shownPrice": { "type": "scaled_float", "scaling_factor": 100 }
+      }
+    },
+    "minShownPrice": { "type": "scaled_float", "scaling_factor": 100 },
+    "maxShownPrice": { "type": "scaled_float", "scaling_factor": 100 },
+    "eventRate": { "type": "byte" },
+    "rating": { "type": "float" },
+    "shipping": { "type": "float" },
+    "sold": { "type": "long" },
+    "createdAt": { "type": "date", "format": "epoch_millis" },
+    "updatedMillis": { "type": "long" }
+  }
+}

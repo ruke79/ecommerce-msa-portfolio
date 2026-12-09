@@ -91,26 +91,6 @@ public class SearchService {
     }
 
     /**
-     * ES 관련도 검색으로 후보 productId 를 조회한다.
-     * @return 이 검색이 ES 로 가지 않음(엔진 POSTGRES · ES 빈 없음) 또는 조회 실패 시 null (호출자가 LIKE 경로로 폴백),
-     *         정상 조회 시 id 목록(비어 있을 수 있음 — "매칭 없음" 의미)
-     *
-     * <p>[JA] ES の関連度検索で候補の productId を照会する。
-     * 戻り値: この検索が ES に行かない(エンジン POSTGRES・ES Bean なし)か照会失敗なら null(呼び出し側が LIKE 経路へフォールバック)、正常なら id リスト(空もありうる — 「一致なし」の意味)。
-     */
-    private List<Long> searchIdsViaEs(String term, SearchEngine engine) {
-        if (engine != SearchEngine.ES || esProductSearchService == null) {
-            return null;
-        }
-        try {
-            return esProductSearchService.searchProductIds(term, ES_CANDIDATE_LIMIT);
-        } catch (Exception e) {
-            log.warn("ES 검색 실패 — Postgres LIKE 경로로 폴백합니다: {}", e.getMessage());
-            return null;
-        }
-    }
-
-    /**
      * 가격·사이즈·색상 조건 — 그 조건에 맞는 SKU(사이즈 줄)가 하나라도 있는 상품. 조건이 없으면 null(조건 없음).
      *
      * <p>가격은 <b>화면에 보이는 가격</b>으로 본다 — 사이즈 정가에 상시 할인과 기획전 할인 중 큰 쪽을 적용한 값
@@ -142,6 +122,9 @@ public class SearchService {
      * <p>[JA] 企画展割引は SQL が知らないメモリ上のマップなので、展開前のルール({@link EventPricing#rules()} — 商品指定 · カテゴリ指定)を
      * その商品の率を選ぶ CASE として載せる。高い率から見るので重なれば高い方 — {@code EventPricing.refresh} と同じルールだ。
      * サイズ · 色は値ごとに前方一致(大文字小文字無視、文字どおり — {@link #likeLiteral})。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
@@ -488,8 +471,11 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
-    static List<String> filterValues(String raw) {
+    public static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
@@ -681,8 +667,7 @@ public class SearchService {
     }
 
     /** category 파라미터가 숫자 id면 Long으로, 이름이거나 비어있으면 null을 반환한다(이름 검색은 별도 경로). */
-    // [JA] category パラメータが数値 id なら Long で、名前か空なら null を返す(名前検索は別経路)。
-    static Long parseCategoryId(String category) {
+    public static Long parseCategoryId(String category) {
         if (category == null || category.isBlank()) {
             return null;
         }
@@ -699,25 +684,107 @@ public class SearchService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DEFAULT_PAGE_SIZE = 20;
 
-    // ES 관련도 검색으로 가져올 후보 productId 상한 (파셋/필터가 이후 Postgres 에서 더 걸러냄)
-    // [JA] ES の関連度検索で持ってくる候補 productId の上限(ファセット/フィルタがその後 Postgres でさらに絞る)
-    private static final int ES_CANDIDATE_LIMIT = 1000;
+    /**
+     * ES 검색 경로(docs/112) — 상품 번호 한 쪽을 ES 에서({@link com.project.catalog_service.search.EsCatalogSearch}), 카드는 그 번호로
+     * PostgreSQL 기본 키 한 쪽(쪽 크기 + 1). <b>캐시하지 않는다</b>(색인 지연이 목표 안이면 60분 캐시가 신선도를 더 해친다 — 앞단 30초는 그대로).
+     * 격벽 · 시간 상한 트랜잭션 밖(DB 를 쥐는 것은 기본 키 읽기 하나뿐).
+     *
+     * @return 결과, 또는 이 검색을 ES 가 맡지 못했으면 null — 부르는 쪽이 PostgreSQL 경로({@link #searchProducts})로 한다(폴백: ES 없음 ·
+     *         색인 없음 · 시간 초과 · 서킷 열림 · 결과 창 10,000 넘는 깊은 쪽). 폴백 수는 {@value #ES_FALLBACK_METRIC}{reason}.
+     *         [JA] ES 検索経路 — 商品番号の一ページを ES で、カードはその番号で PostgreSQL の主キー読み。キャッシュしない。ES が担えなければ
+     *         null(呼び出し側が PostgreSQL 経路へ)。
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public SearchResultDto searchViaEs(SearchParamsRequest params) {
+        if (esCatalogSearch == null) {
+            return null;
+        }
+        int safePage = Math.max(1, params.getPage()) - 1;
+        int safeSize = params.getPageSize() <= 0 ? DEFAULT_PAGE_SIZE : Math.min(params.getPageSize(), MAX_PAGE_SIZE);
+        Pageable pageRequest = createPageRequest(safePage, safeSize);
+        com.project.catalog_service.search.EsCatalogSearch.PageIds ids;
+        try {
+            ids = esCatalogSearch.page(params, (int) Math.min(pageRequest.getOffset(), Integer.MAX_VALUE), safeSize);
+        } catch (com.project.catalog_service.search.EsCatalogSearch.TooDeep e) {
+            esFallback("deep");
+            return null;
+        } catch (io.github.resilience4j.circuitbreaker.CallNotPermittedException e) {
+            esFallback("circuit_open");
+            return null;
+        } catch (RuntimeException e) {
+            esFallback("error");
+            log.warn("ES 검색 실패 — 이 요청은 PostgreSQL 경로로 ({})", rootName(e));
+            return null;
+        }
+        return hydrateTx.execute(status -> {
+            List<Product> products = productsInOrder(ids.ids());
+            long total = pageRequest.getOffset() + products.size() + (ids.more() ? 1 : 0);
+            List<ProductDto> content = eventPricing.apply(products.stream().map(ProductMapper::toDto).collect(Collectors.toList()));
+            SearchResultDto.SearchResultDtoBuilder result = SearchResultDto.builder()
+                    .product(new PageImpl<>(content, pageRequest, total))
+                    .totalProducts((int) Math.min(total, Integer.MAX_VALUE));
+            return menuShell(result, params.isIncludeFilters()).build();
+        });
+    }
 
-    // (docs/07 R-C1) search.engine=es 일 때만 존재하는 선택적 빈.
-    // 존재하고 이 검색의 엔진이 ES 면(docs/74 — 기능 플래그) 텍스트 검색을 "ES 관련도 검색 → id IN 조건" 으로 전환하고,
-    // ES 장애 시에는 기존 LIKE 경로로 폴백한다. 테스트 주입을 위해 package-private.
-    // [JA] (docs/07 R-C1) search.engine=es のときだけ存在する任意の Bean。
-    //      存在し、この検索のエンジンが ES なら(docs/74 — 機能フラグ)テキスト検索を「ES 関連度検索 → id IN 条件」に切り替え、ES 障害時は既存の LIKE 経路へフォールバックする。
-    //      テストで注入するため package-private。
+    /** ES 경로를 맡지 못해 PostgreSQL 로 간 요청 — 경보 CatalogSearchEsFallback. */
+    public static final String ES_FALLBACK_METRIC = "catalog.search.es.fallback";
+
+    /** 기동 때 0 으로 — 첫 폴백에 생기면 increase() 가 0 으로 본다(B-101). */
+    @jakarta.annotation.PostConstruct
+    void registerAlertCounters() {
+        for (String reason : new String[] { "error", "circuit_open", "deep" }) {
+            io.micrometer.core.instrument.Metrics.counter(ES_FALLBACK_METRIC, "reason", reason);
+        }
+    }
+
+    private void esFallback(String reason) {
+        io.micrometer.core.instrument.Metrics.counter(ES_FALLBACK_METRIC, "reason", reason).increment();
+    }
+
+    private static String rootName(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null && t.getCause() != t) {
+            t = t.getCause();
+        }
+        return t.getClass().getSimpleName();
+    }
+
+    /** 번호 순서대로 상품(삭제 · 없는 것은 빠진다 — 색인이 몇 초 늦은 사이). */
+    private List<Product> productsInOrder(List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        QProduct product = QProduct.product;
+        java.util.Map<Long, Product> byId = queryFactory.selectFrom(product).where(product.productId.in(ids)).fetch().stream()
+                .collect(Collectors.toMap(Product::getProductId, java.util.function.Function.identity(), (a, b) -> a));
+        return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).collect(Collectors.toList());
+    }
+
+    /** search.engine=es 일 때만 있는 ES 검색(docs/112). 시험 주입을 위해 package-private. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    EsProductSearchService esProductSearchService;
+    com.project.catalog_service.search.EsCatalogSearch esCatalogSearch;
+
+    /** ES 경로의 카드 읽기 — 읽기 전용 · 짧은 상한(기본 키 한 쪽). 관리자가 없으면(단위 시험) 트랜잭션 없이. */
+    private org.springframework.transaction.support.TransactionOperations hydrateTx =
+            org.springframework.transaction.support.TransactionOperations.withoutTransaction();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setTransactionManager(org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        org.springframework.transaction.support.TransactionTemplate t =
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        t.setReadOnly(true);
+        t.setTimeout(5);
+        t.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.hydrateTx = t;
+    }
 
     /**
-     * @param engine 텍스트 검색 엔진 — {@link SearchEngineSelector} 가 정한다(docs/74). <b>캐시 키에 들어간다.</b>
-     *               같은 검색이라도 ES 와 LIKE 의 결과는 다르다. 키에 없으면 비율을 바꾼 뒤 최대 60분(search_cache TTL)
-     *               동안 반대쪽 엔진의 결과가 나가고, 추적의 변형 태그와 실제 결과가 어긋난다.
-     *               [JA] キャッシュキーに含まれる。同じ検索でも ES と LIKE の結果は違う。キーになければ比率を変えた後
-     *               最大 60 分間、反対側のエンジンの結果が返り、トレースの変形タグと実際の結果が食い違う。
+     * PostgreSQL 검색 경로.
+     *
+     * @param engine 캐시 키의 일부(docs/74). ES 경로({@link #searchViaEs})는 캐시하지 않으므로 여기 오는 것은 PostgreSQL 결과다 —
+     *               ES 로 골랐다가 폴백한 요청도 이 경로 · 같은 캐시를 쓴다(부르는 쪽이 {@code POSTGRES} 를 넘긴다).
+     *               [JA] キャッシュキーの一部。ES 経路はキャッシュしないので、ここに来るのは PostgreSQL の結果。
      *
      * <p>{@code sync = true} — 만료 순간 같은 검색을 파드마다 한 번만 계산한다({@code SingleFlightCache}). 🐛 2026-10-19 mixed
      * {@code 160904Z}(docs/83 §5): 한꺼번에 채워진 키 48개가 같은 초에 만료되자 키마다 들어온 요청이 모두 DB 에서 다시 계산해 20초 동안
@@ -730,24 +797,16 @@ public class SearchService {
     @Cacheable(value = "search_cache", cacheManager = "redisCacheManager", sync = true)
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public SearchResultDto searchProducts(SearchParamsRequest params, SearchEngine engine) {
-        // ES 관련도 검색(원격 HTTP)은 격벽 자리 · 트랜잭션(= DB 커넥션)을 얻기 **전에** 한다.
-        // 🐛 2026-11-24 실습(상품 1,000만): 예전에는 search() 안 — 자리와 커넥션을 쥔 채 ES 를 기다렸다. 부하 없이는 이름 검색
-        //    23 ~ 47ms 인데, 이름 검색 비율 0.2 를 섞자 첫 계단(초당 100 반복)부터 검색 격벽 거절 561 · 커넥션 대기 26 · 게이트웨이
-        //    fallback 619(catalog CPU 52% — 계산이 아니라 기다림이 자리를 막았다), name_search p99 3.2초. 일반 · 깊은 쪽 검색과
-        //    home · 상품까지 5xx 였다. 원격 호출은 트랜잭션 밖(B-87 과 같은 원칙).
-        // [JA] ES(リモート HTTP)は隔壁の席 · トランザクション(DB 接続)を得る前に呼ぶ — 以前は席と接続を握ったまま ES を待ち、
-        //      名前検索を混ぜると最初の段から他の検索 · ホームまで 5xx だった。
-        List<Long> esIds = hasSearchTerm(params) ? searchIdsViaEs(params.getSearch(), engine) : null;
         // 2글자 조각(V29)을 켜면 두 글자 말은 인덱스로 찾는다 — 짧은 상한은 한 글자짜리만.
         // [JA] 2 文字断片を有効にすると 2 文字の語は索引で引ける — 短い上限は 1 文字の語だけ。
         boolean shortTerm = hasSearchTerm(params) && shortNameTerm(params.getSearch())
                 && !(nameNgrams && hasBigram(params.getSearch()));
-        if (esIds == null && shortTerm) {
+        if (shortTerm) {
             // 짧은 검색어의 LIKE 는 trigram 인덱스를 못 써 상품을 끝까지 훑는다 — 짧은 시간 상한, 넘으면 503 대신 '더 길게'(컨트롤러).
             // 예외는 캐시되지 않는다(@Cacheable sync) — 빈 결과가 60분 남지 않는다.
             // [JA] 短い検索語は trigram 索引が使えず全件を走査する — 短い時間上限、超えたら 503 ではなく「もっと長く」(コントローラー)。
             try {
-                return searchBulkhead.runShortTerm(hasSkuFilter(params), () -> search(params, null));
+                return searchBulkhead.runShortTerm(hasSkuFilter(params), () -> search(params));
             } catch (RuntimeException e) {
                 if (com.project.catalog_service.controller.SearchController.isQueryTimeout(e)) {
                     throw new ShortTermTimeout(e);
@@ -755,7 +814,7 @@ public class SearchService {
                 throw e;
             }
         }
-        return searchBulkhead.run(hasSkuFilter(params), () -> search(params, esIds));
+        return searchBulkhead.run(hasSkuFilter(params), () -> search(params));
     }
 
     /** 짧은 이름 검색어가 짧은 시간 상한을 넘었다 — SearchController 가 200 · 빈 결과 · {@code searchTimedOut} 으로 답한다. [JA] 短い名前検索語が短い時間上限を超えた — SearchController が 200 · 空の結果 · {@code searchTimedOut} で答える。 */
@@ -814,9 +873,7 @@ public class SearchService {
         return params.getSearch() != null && !params.getSearch().isEmpty();
     }
 
-    /** @param esIds 이름 검색의 ES 후보 — null 이면 ES 를 쓰지 않음(엔진 POSTGRES · ES 빈 없음 · ES 실패 → LIKE), 빈 목록이면 매칭 없음 */
-    // [JA] @param esIds 名前検索の ES 候補 — null なら ES を使わない(エンジン POSTGRES · ES の Bean なし · ES 失敗 → LIKE)、空のリストなら一致なし
-    private SearchResultDto search(SearchParamsRequest params, List<Long> esIds) {
+    private SearchResultDto search(SearchParamsRequest params) {
         // category는 숫자 id 또는 이름(name)일 수 있다. 숫자가 아니면 id로 파싱하지 않고 null 처리
         // (기존 Long.parseLong은 이름 검색 시 NumberFormatException → 500을 유발했다).
         // [JA] category は数値 id か名前(name)でありうる。数値でなければ id として解析せず null とする
@@ -837,7 +894,7 @@ public class SearchService {
         // [JA] 2. Querydsl ですべての検索条件(商品名、ブランド、詳細情報、評価)を組み合わせて最終的な商品一覧を照会する。
         //      SKU 条件は相関サブクエリ(EXISTS)として同じ WHERE に入る。
         QProduct product = QProduct.product;
-        BooleanBuilder builder = buildSearchPredicate(params, categoryId, skuFilter, esIds);
+        BooleanBuilder builder = buildSearchPredicate(params, categoryId, skuFilter);
 
         // 상세(스타일 · 소재 · 성별) 필터는 EXISTS 다(detailsFilter) — 🐛 예전에는 상세 표를 조인해 상품마다 상세 줄 수만큼 불린 뒤
         // select distinct 로 다시 접었다(2026-12-04 까지). 이제 어느 질의도 조인 · DISTINCT 가 없다.
@@ -880,16 +937,14 @@ public class SearchService {
                 || skuValuesOutsideSubcategory(params);
 
         com.querydsl.jpa.impl.JPAQuery<Product> listQuery = queryFactory.selectFrom(product);
-        boolean relevance = hasSearchTerm(params) && esIds != null && !esIds.isEmpty();
         // 먼저 읽기 — 이름 검색, 또는 (이름 없이) 브랜드 · 상세 필터 검색(probeFilterMatches 주석).
-        List<Long> probed = emptyResult || relevance ? null
+        List<Long> probed = emptyResult ? null
                 : hasSearchTerm(params) ? probeNameMatches(builder, indexableNameTerm(params.getSearch()))
                 : probesFilterFirst(params) ? probeFilterMatches(builder, params, categoryId)
                 : null;
         // 이름 검색인데 먼저 읽기가 상한을 넘었다(맞는 상품이 많다) — 최신순으로 거꾸로 읽다 한 쪽에서 멈추게 한다(withPlanner).
-        boolean manyNameMatches = !emptyResult && !relevance && probed == null && hasSearchTerm(params);
+        boolean manyNameMatches = !emptyResult && probed == null && hasSearchTerm(params);
         List<Product> products = emptyResult ? List.of()
-                : relevance ? pageInRelevanceOrder(builder, esIds, pageRequest)
                 : probed != null ? pageOfProbed(probed, pageRequest)
                 : manyNameMatches ? withPlanner(BACKWARD_ONLY, () -> orderedPage(listQuery, builder, pageRequest))
                 : orderedPage(listQuery, builder, pageRequest);
@@ -930,9 +985,15 @@ public class SearchService {
 
         // 메뉴 넷(색상 · 사이즈 · 상세 · 브랜드)은 빈 목록으로 두고 SearchFilterFacets.attach 가 채운다 — 캐시된 이 결과에 넣으면
         // 60분 동안 그 메뉴가 그대로고, 계산이 늦으면 검색 전체가 그만큼 늦다.
-        // [JA] メニュー四つ(色・サイズ・詳細・ブランド)は空リストにしておき SearchFilterFacets.attach が埋める — キャッシュされるこの結果に入れると
-        //      60 分間そのメニューが変わらず、計算が遅れれば検索全体がその分遅れる。
-        if (params.isIncludeFilters()) {
+        return menuShell(result, params.isIncludeFilters()).build();
+    }
+
+    /**
+     * 옆 메뉴의 틀 — 첫 쪽이면 카테고리 · 하위 카테고리, 메뉴 넷(색상 · 사이즈 · 상세 · 브랜드)은 빈 목록으로 두고 {@code SearchFilterFacets.attach}
+     * 가 채운다(결과 캐시에 넣으면 60분 동안 그 메뉴가 그대로). 다음 쪽이면 모두 빈 목록.
+     */
+    private SearchResultDto.SearchResultDtoBuilder menuShell(SearchResultDto.SearchResultDtoBuilder result, boolean includeFilters) {
+        if (includeFilters) {
             List<CategoryDto> categoryDtos = categoryRepository.findAll().stream().map(CategoryMapper::toDto).collect(Collectors.toList());
             List<SubCategoryDto> subCategoryDtos = subCategoryRepository.findAll().stream().map(SubcategoryMapper::toDto).collect(Collectors.toList());
 
@@ -953,37 +1014,7 @@ public class SearchService {
                   .details(List.of())
                   .brandsDB(List.of());
         }
-
-        // 4. 결과 DTO 구성 및 반환
-        // [JA] 4. 結果 DTO の構成と返却
-        return result.build();
-    }
-
-    /**
-     * ES 이름 검색의 한 쪽 — **ES 가 준 관련도 순서** 그대로(한 쪽 + 다음 쪽 확인 1).
-     *
-     * <p>🐛 2026-11-25: 예전에는 ES 후보(관련도 순, 최대 {@code ES_CANDIDATE_LIMIT})로 {@code IN} 을 건 뒤 목록을 {@code ORDER BY
-     * product_id DESC} 로 다시 정렬했다 — 관련도가 사라져 첫 쪽에 '가장 맞는 상품' 이 아니라 '후보 중 최근 등록' 이 나왔다.
-     * 이제 다른 조건(카테고리 · 필터 · 상태)에 맞는 후보의 id 만 먼저 읽고(많아야 후보 수), ES 순서로 쪽을 잘라 그 상품만 읽는다.
-     * 순서는 ES 가 정하므로 쪽이 바뀌어도 같은 검색이면 겹치거나 빠지지 않는다.
-     *
-     * <p>[JA] ES 名前検索の一ページ — ES の関連度順のまま。以前は候補で IN を掛けた後 product_id DESC で並べ直し、関連度が消えて
-     *      いた。条件に合う候補の id だけ先に読み、ES の順でページを切ってその商品だけ読む。
-     */
-    private List<Product> pageInRelevanceOrder(BooleanBuilder builder, List<Long> esIds, Pageable pageRequest) {
-        QProduct product = QProduct.product;
-        com.querydsl.jpa.impl.JPAQuery<Long> idQuery = queryFactory.select(product.productId).from(product);
-        java.util.Set<Long> matching = new java.util.HashSet<>(idQuery.where(builder).fetch());
-        List<Long> ordered = esIds.stream().distinct().filter(matching::contains).collect(Collectors.toList());
-        int from = (int) Math.min(pageRequest.getOffset(), ordered.size());
-        int to = Math.min(ordered.size(), from + pageRequest.getPageSize() + 1);
-        List<Long> pageIds = ordered.subList(from, to);
-        if (pageIds.isEmpty()) {
-            return List.of();
-        }
-        java.util.Map<Long, Product> byId = queryFactory.selectFrom(product).where(product.productId.in(pageIds)).fetch().stream()
-                .collect(Collectors.toMap(Product::getProductId, java.util.function.Function.identity(), (a, b) -> a));
-        return pageIds.stream().map(byId::get).filter(java.util.Objects::nonNull).collect(Collectors.toList());
+        return result;
     }
 
     /** 평소 목록 질의 — 최신 등록 순 한 쪽 + 다음 쪽 확인 1. */
@@ -1135,8 +1166,7 @@ public class SearchService {
         return queryFactory.selectFrom(product).where(product.productId.in(pageIds)).orderBy(product.productId.desc()).fetch();
     }
 
-    private BooleanBuilder buildSearchPredicate(SearchParamsRequest params, Long categoryId, com.querydsl.core.types.Predicate skuFilter,
-            List<Long> esIds) {
+    private BooleanBuilder buildSearchPredicate(SearchParamsRequest params, Long categoryId, com.querydsl.core.types.Predicate skuFilter) {
         QProduct product = QProduct.product;
         BooleanBuilder builder = new BooleanBuilder();
 
@@ -1207,27 +1237,15 @@ public class SearchService {
                     .exists());
         }
 
-        // 3. name 조건 — 이 검색의 엔진이 ES 면 관련도 검색으로 구한 후보 id(searchProducts 가 격벽 · 트랜잭션 밖에서 미리 구한다)로
-        //    IN 으로 좁힌다 (docs/07 R-C1, docs/74). POSTGRES · ES 장애 시에는 기존 LIKE 경로 유지(폴백).
-        // [JA] 3. name 条件 — この検索のエンジンが ES なら、関連度検索で求めた候補 id(searchProducts がバルクヘッド · トランザクションの外で先に求める)で
-        // [JA]    IN で絞る(docs/07 R-C1、docs/74)。POSTGRES · ES 障害時は既存の LIKE の経路を保つ(フォールバック)。
+        // 3. name 조건 — 선행 와일드카드 LIKE. 양쪽을 product.search_key(NFKC + 소문자, V23)로 비교한다 — 전각 · 반각으로 친 검색어가
+        //    원문 그대로 저장된 이름을 찾는다(검색어는 SearchParamsRequest 가 이미 NFKC). ES 경로는 이 함수를 거치지 않는다(searchViaEs).
+        // [JA] 両側を product.search_key(NFKC + 小文字)で比較 — 全角 · 半角の検索語が原文の名前を見つける。ES 経路はここを通らない。
         if (hasSearchTerm(params)) {
-            if (esIds == null) {
-                // ES 비활성 또는 실패 → 선행 와일드카드 LIKE. 양쪽을 product.search_key(NFKC + 소문자, V23)로 비교한다 —
-                // 전각 · 반각으로 친 검색어가 원문 그대로 저장된 이름을 찾는다(검색어는 SearchParamsRequest 가 이미 NFKC).
-                // [JA] 両側を product.search_key(NFKC + 小文字)で比較 — 全角 · 半角の検索語が原文の名前を見つける。
-                builder.and(nameMatchesAnyLocale(product, params.getSearch()));
-                if (nameNgrams && hasBigram(params.getSearch())) {
-                    // 2글자 조각 배열(V29)로 먼저 거른다 — 한 GIN 으로 이름 · 별칭 셋, 2글자 말도. 위 LIKE 는 그대로 확인(조각이 다 있어도
-                    // 이어져 있지 않을 수 있다). [JA] 2 文字断片の配列で先に絞る — 上の LIKE はそのまま確認する。
-                    builder.and(nameNgramsMatch(product, params.getSearch()));
-                }
-            } else if (esIds.isEmpty()) {
-                // ES 가 "매칭 없음"이라고 답함 → 빈 결과 (IN () 는 SQL 오류이므로 불가능 조건 사용)
-                // [JA] ES が「一致なし」と答えた → 空の結果(IN () は SQL エラーなので不可能な条件を使う)
-                builder.and(product.productId.eq(-1L));
-            } else {
-                builder.and(product.productId.in(esIds));
+            builder.and(nameMatchesAnyLocale(product, params.getSearch()));
+            if (nameNgrams && hasBigram(params.getSearch())) {
+                // 2글자 조각 배열(V29)로 먼저 거른다 — 한 GIN 으로 이름 · 별칭 셋, 2글자 말도. 위 LIKE 는 그대로 확인(조각이 다 있어도
+                // 이어져 있지 않을 수 있다). [JA] 2 文字断片の配列で先に絞る — 上の LIKE はそのまま確認する。
+                builder.and(nameNgramsMatch(product, params.getSearch()));
             }
         }
 
