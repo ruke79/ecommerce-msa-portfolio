@@ -141,6 +141,19 @@ B の新しいノード(案):
 - ノード間の Pod 通信が先 — 2026-12-07 参加直後の `ops/45 check` で db-node だけ行き来できなかった: WireGuard のハンドシェイクは成功、OCI イメージの FORWARD REJECT が `FLANNEL-FWD` の上にあった → Pod 帯域の二行(docs/107 §3-2 (ウ-2))。これが解けるまでは `apply` の初回受け取りからできない。
 - 試験: `PgSwitchoverScriptTest`(8 — 順序 · 遅延失敗 · 受信 ≠ 再生 · 開始条件 · 戻し三つ · finish) · `PostgresDbNodeManifestTest`(5 — PVC · ノード · メモリ · スロットが ops/74 · ops/65 と同じ) · `PgStandbyScriptTest` +2(TARGET=db)。
 
+## 4-6. 運用での切替結果(2026-12-08 12:1x 〜 12:35 UTC — ユーザーが運用ノードで、段階ごとに判定)
+
+| 段階 | 結果 |
+|---|---|
+| `check` | before · DB ノード Ready · 新スタンバイ streaming · 遅延 0 バイト |
+| `run` | 書き込み停止 → 開いた書き込み 0 → 再生 ≥ `19/E3000F88` → スロット `standby_oci2` を新側に → 旧主 DB 0 → **受信 = 再生 = `19/E3001000`**(旧主 DB の最後の WAL) → 新スタンバイ 0 → テンプレート → 昇格・書き込み再開。新主 DB Pod 開始 12:13:10 UTC |
+| スモーク | Pod 異常 0 · メトリクス 12 up · アプリの接続エラーは切替の瞬間だけ(1 分窓で 8 サービス 0) · サイト 200 · 検索 0.49 秒 · **注文 1 件(12:20:29 UTC · 振込案内 12:22:37) — 新主 DB(`pg_is_in_recovery = f`)にそのアウトボックス行** |
+| `finish` | 🐛 最初は「段階 before」で拒否 — 下記。直した後、データノードのスタンバイのスロット active · `postgres-db` Deployment 削除(PVC は残す) |
+| PITR | `ACTION=setup ./ops/29` — アーカイブ PVC `pg-db-wal-archive` · 合格 9 · 失敗 0 · 再起動後もデータノードのスタンバイは streaming |
+
+- 🐛 **テンプレートの nodeSelector が空になった** — `run` の strategic パッチが nodeSelector を `{"$patch": "replace", "ecommerce.io/db": "true"}` で送ったが、k3s v1.30 は一緒に入れたキーまで消した。段階は nodeSelector で読むので `before` → `finish` 拒否。Pod は local-path PV のノード条件で db-node に起動した(データの危険なし)。運用は手で JSON パッチ(`op add /spec/template/spec/nodeSelector`、再起動 1 回) → `check` promoted → `finish`。修正: nodeSelector は JSON パッチでマップごと(旧主 DB 0 のときに先に — Pod は 1 回だけ起動) · 変更後にテンプレートを読み直し、違えば昇格前に止める。試験 `PgSwitchoverScriptTest`(偽 kubectl が運用と同じく `$patch` でキーを消す — 旧方式なら 6 件失敗)。
+- 残り: ① k8s/90 の postgres ブロックはまだ旧形 — 運用・実習に apply 禁止(ブロック冒頭 ⛔)、新形はオーバーレイに分ける ② `wal-archive-prune` CronJob が旧 `pg-wal-archive` を見ている — 新アーカイブ(`pg-db-wal-archive`、db-node)は整理されない: PVC と許容(ecommerce.io/db)を直す(数日内) ③ 03:00 UTC の `postgres-backup` が新主 DB で成功するか ④ 1 日後に旧 PVC(`pg-data` · `pg-wal-archive`、Ampere)整理 — ノード外のコピー確認後 ⑤ 復元訓練(`ACTION=drill`)は ④ で Ampere のディスク(90%)を取り戻した後 ⑥ PG 基準線 v2a(docs/111 §2-8 — 2 文字断片の埋め込み前に)。
+
 ## 5. 作るもの(決定の後) — 2026-12-07 §4-5 として作った(書き込み停止は (イ) DB の `default_transaction_read_only` だけ、ゲートウェイの 503 は入れていない)
 
 | 何 | 内容 |

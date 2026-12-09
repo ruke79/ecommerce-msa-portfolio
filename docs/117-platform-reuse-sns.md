@@ -30,7 +30,7 @@
 | **feed** | 新規 | ホームフィードの生成 · 読み出し(§3) | Redis ソート済みセット(ユーザーごと最近 800) + 本体は post |
 | **interaction** | 新規 | いいね · コメント · 閲覧数 — 高頻度カウンター(§4) | PG(いいね行 · コメント) + Redis カウンター |
 | **moderation** | 新規 | 通報キュー · 非表示 · アカウント制限 · 禁止語(catalog の `search_blocklist` パターン) | PG |
-| search | **パターン** | 人 · 投稿の検索 — ES の世代交代 · キュー · フォールバック(商品検索と同じ仕組み)を投稿のマッピングで | ES |
+| search | **パターン** | 人 · 投稿の検索 — ES の世代交代 · キュー · フォールバック(docs/112)を投稿のマッピングで | ES |
 
 イベント(アウトボックス → Kafka、キー = 集約 id — `AggregateKeyPartitioner` の接頭辞設定、docs/116): `post-created` · `post-deleted` · `follow-changed` · `like-changed` · `comment-created` · `report-filed` · `media-processed`。消費: feed(ファンアウト) · notification · search(索引) · moderation。
 
@@ -53,7 +53,7 @@
 
 | 段階 | 規模(概算) | 必要なもの |
 |---|---|---|
-| 0 — 今の基盤 | アクティブ数千 · 毎秒投稿数件 | 今の構成(ノード数台) + 上のサービス。SLO 99.5%(客の経路の大半がまだ一台のノードにあるため — docs/91) |
+| 0 — 今の基盤 | アクティブ数千 · 毎秒投稿数件 | 今の構成(ノード数台) + 上のサービス。SLO 99.5%(docs/91 §7 と同じ理由) |
 | 1 | 数万 · フィード読み毎秒数百 | Redis を Ampere から外して二つ以上 · Kafka 3 ブローカー · アプリ 2 個ずつ二ノード(docs/89 段階 1 · 2) |
 | 2 | 数十万 | フィード Redis クラスター(ユーザー id でシャード) · post · interaction の PG 読み取り複製 · メディアは CDN が大半 |
 | 3 | それ以上 | post · graph のシャーディング · 地域分散 — このリポジトリの範囲外 |

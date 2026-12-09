@@ -227,7 +227,7 @@ setup() {
     echo "════ PITR 設定の適用 ($PG_NS/$PG_DEPLOY) ════"
     local claim
     claim="$(archive_pvc)" \
-        || die "$ARCHIVE_DIR に PVC がマウントされていません — 何も変えていません。kubectl diff で先に見た後 kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=postgres"
+        || die "$ARCHIVE_DIR に PVC がマウントされていない — 何も変えていない。kubectl diff で先に見た後 kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=postgres — ⚠️ ただし主 DB を DB ノードへ移した後(ops/74 · 本番 2026-12-08~)は k8s/90 の postgres を apply しない(古いノード · 古い PVC = 古いデータに戻る): その時は kubectl -n $PG_NS get deploy $PG_DEPLOY -o yaml の wal-archive ボリュームを見る"
     ok "アーカイブ PVC: $claim"
     pg_ready || die "PostgreSQL が応答しません(Pod が Pending · 再起動中?) — 何も変えていません。kubectl -n $PG_NS get pods"
     warn "この作業は PostgreSQL の Pod を **再起動** します。その間すべてのサービスの DB 接続が切れます。"

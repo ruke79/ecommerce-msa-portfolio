@@ -1,0 +1,200 @@
+{"id":"ko-01","lang":"ko","kind":"plain","q":"러닝화","must":{"noun":["Running Shoes"]}}
+{"id":"ko-02","lang":"ko","kind":"plain","q":"무선 이어폰","must":{"noun":["Earbuds"]},"soft":{"adj":["Wireless"]}}
+{"id":"ko-03","lang":"ko","kind":"synonym","q":"운동화","must":{"noun":["Running Shoes","Canvas Sneakers"]},"note":"이름은 '러닝화' · '캔버스 운동화' — '운동화' 하나로 둘 다"}
+{"id":"ko-04","lang":"ko","kind":"synonym","q":"노트북 가방","must":{"noun":["Backpack","Tote Bag","Duffel Bag"]},"note":"노트북(상품)이 아니라 가방 — 질의 이해가 풀어야 할 것"}
+{"id":"ko-05","lang":"ko","kind":"natural_filter","q":"5만원 이하 빨간 러닝화","must":{"noun":["Running Shoes"],"color":["Red"],"price_max":37},"note":"가격은 상점 통화 — 5만원 ≈ 37(1달러 1,350원)"}
+{"id":"ko-06","lang":"ko","kind":"natural_filter","q":"270 사이즈 등산화","must":{"noun":["Hiking Boots"],"size":["270"]}}
+{"id":"ko-07","lang":"ko","kind":"natural_filter","q":"검은색 백팩","must":{"noun":["Backpack"],"color":["Black"]}}
+{"id":"ko-08","lang":"ko","kind":"typo","q":"런닝화","must":{"noun":["Running Shoes"]},"note":"표기 흔들림(러닝 ↔ 런닝)"}
+{"id":"ko-09","lang":"ko","kind":"typo","q":"스마트워치ㅣ","must":{"noun":["Smartwatch"]},"note":"끝 글자 오타"}
+{"id":"ko-10","lang":"ko","kind":"mixed_lang","q":"gaming 노트북","must":{"noun":["Gaming Laptop"]}}
+{"id":"ko-11","lang":"ko","kind":"semantic","q":"겨울 캠핑 준비물","must":{"noun":["Tent","Sleeping Bag","Camping Stove"]},"note":"이름에 없는 말 — 의미 검색의 몫"}
+{"id":"ko-12","lang":"ko","kind":"zero_expected","q":"냉장고 부품 ㅋㅋ","expect_zero":true,"note":"카탈로그에 없는 것 — 아무거나 내면 오답"}
+{"id":"ja-01","lang":"ja","kind":"plain","q":"ランニングシューズ","must":{"noun":["Running Shoes"]}}
+{"id":"ja-02","lang":"ja","kind":"plain","q":"ワイヤレスイヤホン","must":{"noun":["Earbuds"]},"soft":{"adj":["Wireless"]}}
+{"id":"ja-03","lang":"ja","kind":"synonym","q":"スニーカー","must":{"noun":["Canvas Sneakers","Running Shoes"]},"note":"名前は 'キャンバススニーカー' — 前方一致では取れない"}
+{"id":"ja-04","lang":"ja","kind":"synonym","q":"ノートPC","must":{"noun":["Laptop","Gaming Laptop","Ultrabook","2-in-1 Laptop"]},"note":"名前は 'ノートパソコン'"}
+{"id":"ja-05","lang":"ja","kind":"natural_filter","q":"5000円以下の黒いリュック","must":{"noun":["Backpack"],"color":["Black"],"price_max":34},"note":"店の通貨 — 5000円 ≈ 34(1ドル 147円)"}
+{"id":"ja-06","lang":"ja","kind":"natural_filter","q":"Lサイズのパーカー","must":{"noun":["Hoodie"],"size":["L"]}}
+{"id":"ja-07","lang":"ja","kind":"natural_filter","q":"赤いトートバッグ","must":{"noun":["Tote Bag"],"color":["Red"]}}
+{"id":"ja-08","lang":"ja","kind":"typo","q":"とざんぐつ","must":{"noun":["Hiking Boots"]},"note":"ひらがな読み(V27 の reading)"}
+{"id":"ja-09","lang":"ja","kind":"typo","q":"スマートウオッチ","must":{"noun":["Smartwatch"]},"note":"ォ → オ の表記ゆれ"}
+{"id":"ja-10","lang":"ja","kind":"mixed_lang","q":"ノイズキャンセリング headphones","must":{"noun":["Over-Ear Headphones","Earbuds"]},"soft":{"adj":["Noise-Cancelling"]}}
+{"id":"ja-11","lang":"ja","kind":"semantic","q":"出張に便利なもの","must":{"noun":["Carry-On Spinner","Duffel Bag","Garment Bag","Backpack"]},"note":"名前にない言葉"}
+{"id":"ja-12","lang":"ja","kind":"zero_expected","q":"fっdっfcdsw","expect_zero":true,"note":"2026-11-25 運用で本や浴衣が出た検索語(docs/13 §3)"}
+{"id":"en-01","lang":"en","kind":"plain","q":"running shoes","must":{"noun":["Running Shoes"]}}
+{"id":"en-02","lang":"en","kind":"plain","q":"noise-cancelling headphones","must":{"noun":["Over-Ear Headphones"]},"soft":{"adj":["Noise-Cancelling"]}}
+{"id":"en-03","lang":"en","kind":"synonym","q":"sneakers","must":{"noun":["Canvas Sneakers","Running Shoes"]}}
+{"id":"en-04","lang":"en","kind":"synonym","q":"suitcase","must":{"noun":["Carry-On Spinner","Checked Suitcase"]}}
+{"id":"en-05","lang":"en","kind":"natural_filter","q":"red running shoes under $40","must":{"noun":["Running Shoes"],"color":["Red"],"price_max":40}}
+{"id":"en-06","lang":"en","kind":"natural_filter","q":"black hoodie size M","must":{"noun":["Hoodie"],"color":["Black"],"size":["M"]}}
+{"id":"en-07","lang":"en","kind":"natural_filter","q":"laptop 512GB","must":{"noun":["Laptop","Gaming Laptop","Ultrabook","2-in-1 Laptop"],"size":["512GB"]}}
+{"id":"en-08","lang":"en","kind":"typo","q":"runing shoes","must":{"noun":["Running Shoes"]}}
+{"id":"en-09","lang":"en","kind":"typo","q":"backpak","must":{"noun":["Backpack"]}}
+{"id":"en-10","lang":"en","kind":"plain","q":"lightweight rain jacket","must":{"noun":["Rain Jacket"]},"soft":{"adj":["Lightweight"]}}
+{"id":"en-11","lang":"en","kind":"semantic","q":"gift for a runner","must":{"noun":["Running Shoes","Fitness Tracker","GPS Watch","Running Shorts"]}}
+{"id":"en-12","lang":"en","kind":"zero_expected","q":"refrigerator compressor part","expect_zero":true}
+{"id":"ko-13","lang":"ko","kind":"plain","q":"후드티","must":{"noun":["Hoodie"]}}
+{"id":"ko-14","lang":"ko","kind":"plain","q":"트렌치코트","must":{"noun":["Trench Coat"]}}
+{"id":"ko-15","lang":"ko","kind":"plain","q":"크로스백","must":{"noun":["Crossbody Bag"]}}
+{"id":"ko-16","lang":"ko","kind":"plain","q":"에어프라이어","must":{"noun":["Air Fryer"]}}
+{"id":"ko-17","lang":"ko","kind":"plain","q":"로봇청소기","must":{"noun":["Robot Vacuum"]}}
+{"id":"ko-18","lang":"ko","kind":"plain","q":"요가 매트","must":{"noun":["Yoga Mat"]}}
+{"id":"ko-19","lang":"ko","kind":"plain","q":"텐트","must":{"noun":["Tent"]}}
+{"id":"ko-20","lang":"ko","kind":"plain","q":"기계식 키보드","must":{"noun":["Mechanical Keyboard"]}}
+{"id":"ko-21","lang":"ko","kind":"plain","q":"선크림","must":{"noun":["Sunscreen"]}}
+{"id":"ko-22","lang":"ko","kind":"plain","q":"샴푸","must":{"noun":["Shampoo"]}}
+{"id":"ko-23","lang":"ko","kind":"plain","q":"스탠딩 책상","must":{"noun":["Standing Desk"]}}
+{"id":"ko-24","lang":"ko","kind":"plain","q":"전동칫솔","must":{"noun":["Electric Toothbrush"]}}
+{"id":"ko-25","lang":"ko","kind":"plain","q":"강아지 방석","must":{"noun":["Dog Bed"]}}
+{"id":"ko-26","lang":"ko","kind":"plain","q":"유모차","must":{"noun":["Stroller"]}}
+{"id":"ko-27","lang":"ko","kind":"plain","q":"무선 드릴","must":{"noun":["Cordless Drill"]}}
+{"id":"ja-13","lang":"ja","kind":"plain","q":"カーディガン","must":{"noun":["Cardigan"]}}
+{"id":"ja-14","lang":"ja","kind":"plain","q":"チェルシーブーツ","must":{"noun":["Chelsea Boots"]}}
+{"id":"ja-15","lang":"ja","kind":"plain","q":"リュック","must":{"noun":["Backpack"]}}
+{"id":"ja-16","lang":"ja","kind":"plain","q":"エスプレッソマシン","must":{"noun":["Espresso Machine"]}}
+{"id":"ja-17","lang":"ja","kind":"plain","q":"炊飯器","must":{"noun":["Rice Cooker"]}}
+{"id":"ja-18","lang":"ja","kind":"plain","q":"寝袋","must":{"noun":["Sleeping Bag"]}}
+{"id":"ja-19","lang":"ja","kind":"plain","q":"ワイヤレスマウス","must":{"noun":["Wireless Mouse"]}}
+{"id":"ja-20","lang":"ja","kind":"plain","q":"保湿クリーム","must":{"noun":["Moisturizer"]}}
+{"id":"ja-21","lang":"ja","kind":"plain","q":"口紅","must":{"noun":["Lipstick"]}}
+{"id":"ja-22","lang":"ja","kind":"plain","q":"オフィスチェア","must":{"noun":["Office Chair"]}}
+{"id":"ja-23","lang":"ja","kind":"plain","q":"マットレス","must":{"noun":["Mattress"]}}
+{"id":"ja-24","lang":"ja","kind":"plain","q":"キャットタワー","must":{"noun":["Cat Tree"]}}
+{"id":"ja-25","lang":"ja","kind":"plain","q":"ベビーモニター","must":{"noun":["Baby Monitor"]}}
+{"id":"ja-26","lang":"ja","kind":"plain","q":"エレキギター","must":{"noun":["Electric Guitar"]}}
+{"id":"ja-27","lang":"ja","kind":"plain","q":"万年筆","must":{"noun":["Fountain Pen"]}}
+{"id":"en-13","lang":"en","kind":"plain","q":"polo shirt","must":{"noun":["Polo Shirt"]}}
+{"id":"en-14","lang":"en","kind":"plain","q":"leather loafers","must":{"noun":["Leather Loafers"]}}
+{"id":"en-15","lang":"en","kind":"plain","q":"shoulder bag","must":{"noun":["Shoulder Bag"]}}
+{"id":"en-16","lang":"en","kind":"plain","q":"blender","must":{"noun":["Blender"]}}
+{"id":"en-17","lang":"en","kind":"plain","q":"cordless vacuum","must":{"noun":["Cordless Vacuum"]}}
+{"id":"en-18","lang":"en","kind":"plain","q":"kettlebell","must":{"noun":["Kettlebell"]}}
+{"id":"en-19","lang":"en","kind":"plain","q":"headlamp","must":{"noun":["Headlamp"]}}
+{"id":"en-20","lang":"en","kind":"plain","q":"webcam","must":{"noun":["Webcam"]}}
+{"id":"en-21","lang":"en","kind":"plain","q":"serum","must":{"noun":["Serum"]}}
+{"id":"en-22","lang":"en","kind":"plain","q":"bath towel set","must":{"noun":["Bath Towel Set"]}}
+{"id":"en-23","lang":"en","kind":"plain","q":"bookshelf","must":{"noun":["Bookshelf"]}}
+{"id":"en-24","lang":"en","kind":"plain","q":"water flosser","must":{"noun":["Water Flosser"]}}
+{"id":"en-25","lang":"en","kind":"plain","q":"cat litter","must":{"noun":["Cat Litter"]}}
+{"id":"en-26","lang":"en","kind":"plain","q":"gas grill","must":{"noun":["Gas Grill"]}}
+{"id":"ko-28","lang":"ko","kind":"synonym","q":"청바지 재킷","must":{"noun":["Denim Jacket"]},"note":"데님 ↔ 청"}
+{"id":"ko-29","lang":"ko","kind":"synonym","q":"맨투맨","must":{"noun":["Hoodie","Knit Sweater"]},"note":"이름에 없는 흔한 말"}
+{"id":"ko-30","lang":"ko","kind":"synonym","q":"원피스","must":{"noun":["Midi Dress"]}}
+{"id":"ko-31","lang":"ko","kind":"synonym","q":"슬리퍼","must":{"noun":["Sandals"]}}
+{"id":"ko-32","lang":"ko","kind":"synonym","q":"에어팟 같은 이어폰","must":{"noun":["Earbuds"]},"note":"상표명으로 찾기"}
+{"id":"ko-33","lang":"ko","kind":"synonym","q":"무선청소기","must":{"noun":["Cordless Vacuum"]}}
+{"id":"ko-34","lang":"ko","kind":"synonym","q":"헬스 덤벨","must":{"noun":["Adjustable Dumbbells"]}}
+{"id":"ko-35","lang":"ko","kind":"synonym","q":"캐리어","must":{"noun":["Carry-On Spinner"]}}
+{"id":"ko-36","lang":"ko","kind":"synonym","q":"물티슈","must":{"noun":["Baby Wipes"]}}
+{"id":"ko-37","lang":"ko","kind":"typo","q":"후드티셔츠","must":{"noun":["Hoodie"]},"note":"길게 쓴 말"}
+{"id":"ko-38","lang":"ko","kind":"typo","q":"에어후라이어","must":{"noun":["Air Fryer"]},"note":"후라이 ↔ 프라이어"}
+{"id":"ko-39","lang":"ko","kind":"typo","q":"블루투스이어폰","must":{"noun":["Earbuds"]},"note":"띄어쓰기 없음"}
+{"id":"ko-40","lang":"ko","kind":"typo","q":"요가메트","must":{"noun":["Yoga Mat"]},"note":"매트 ↔ 메트"}
+{"id":"ko-41","lang":"ko","kind":"typo","q":"기계식키보드","must":{"noun":["Mechanical Keyboard"]}}
+{"id":"ko-42","lang":"ko","kind":"typo","q":"썬크림","must":{"noun":["Sunscreen"]},"note":"선 ↔ 썬"}
+{"id":"ko-43","lang":"ko","kind":"typo","q":"스탠딩데스크","must":{"noun":["Standing Desk"]}}
+{"id":"ko-44","lang":"ko","kind":"typo","q":"로봇청소기ㄱ","must":{"noun":["Robot Vacuum"]},"note":"끝 자모"}
+{"id":"ko-45","lang":"ko","kind":"natural_filter","q":"빨간 후드티 L","must":{"noun":["Hoodie"],"color":["Red"],"size":["L"]}}
+{"id":"ko-46","lang":"ko","kind":"natural_filter","q":"10만원 이하 백팩","must":{"noun":["Backpack"],"price_max":74},"note":"가격은 상점 통화 — 1달러 1,350원"}
+{"id":"ko-47","lang":"ko","kind":"natural_filter","q":"파란색 원피스","must":{"noun":["Midi Dress"],"color":["Blue"]}}
+{"id":"ko-48","lang":"ko","kind":"natural_filter","q":"280 러닝화 7만원 이하","must":{"noun":["Running Shoes"],"size":["280"],"price_max":52},"note":"가격은 상점 통화 — 1달러 1,350원"}
+{"id":"ko-49","lang":"ko","kind":"natural_filter","q":"256GB 스마트폰","must":{"noun":["Smartphone"],"size":["256GB"]}}
+{"id":"ko-50","lang":"ko","kind":"natural_filter","q":"초록색 텐트","must":{"noun":["Tent"],"color":["Green"]}}
+{"id":"ko-51","lang":"ko","kind":"natural_filter","q":"XL 트레이닝 재킷","must":{"noun":["Training Jacket"],"size":["XL"]}}
+{"id":"ko-52","lang":"ko","kind":"natural_filter","q":"100만원 넘는 노트북","must":{"noun":["Laptop"],"price_min":741},"note":"가격은 상점 통화 — 1달러 1,350원"}
+{"id":"ko-53","lang":"ko","kind":"natural_filter","q":"분홍색 토트백","must":{"noun":["Tote Bag"],"color":["Pink"]}}
+{"id":"ko-54","lang":"ko","kind":"natural_filter","q":"500ml 샴푸","must":{"noun":["Shampoo"],"size":["500ml"]}}
+{"id":"ko-55","lang":"ko","kind":"natural_filter","q":"3만원 이하 무선 마우스","must":{"noun":["Wireless Mouse"],"price_max":22},"soft":{"adj":["Wireless"]},"note":"가격은 상점 통화 — 1달러 1,350원"}
+{"id":"ko-56","lang":"ko","kind":"natural_filter","q":"보라색 요가매트","must":{"noun":["Yoga Mat"],"color":["Purple"]}}
+{"id":"ko-57","lang":"ko","kind":"mixed_lang","q":"wireless 이어폰","must":{"noun":["Earbuds"]},"soft":{"adj":["Wireless"]}}
+{"id":"ko-58","lang":"ko","kind":"mixed_lang","q":"air fryer 추천","must":{"noun":["Air Fryer"]}}
+{"id":"ko-59","lang":"ko","kind":"mixed_lang","q":"robot 청소기","must":{"noun":["Robot Vacuum"]}}
+{"id":"ko-60","lang":"ko","kind":"mixed_lang","q":"4K TV","must":{"noun":["4K TV"]}}
+{"id":"ko-61","lang":"ko","kind":"semantic","q":"자취 필수템","must":{"noun":["Rice Cooker","Electric Kettle","Air Fryer","Storage Bin"]}}
+{"id":"ko-62","lang":"ko","kind":"semantic","q":"재택근무 책상 세팅","must":{"noun":["Standing Desk","Office Chair","Monitor Stand","Desk Lamp","Webcam"]}}
+{"id":"ko-63","lang":"ko","kind":"semantic","q":"신생아 선물","must":{"noun":["Baby Monitor","Baby Bottle","Baby Carrier","Bib Set"]}}
+{"id":"ko-64","lang":"ko","kind":"semantic","q":"홈트레이닝","must":{"noun":["Yoga Mat","Adjustable Dumbbells","Resistance Bands","Kettlebell"]}}
+{"id":"ko-65","lang":"ko","kind":"semantic","q":"반려견 산책","must":{"noun":["Dog Leash","Dog Treats"]}}
+{"id":"ko-66","lang":"ko","kind":"semantic","q":"여름 바닷가","must":{"noun":["Snorkel Set","Swim Goggles","Sunscreen","Sandals"]}}
+{"id":"ko-67","lang":"ko","kind":"zero_expected","q":"중고차 매매","expect_zero":true}
+{"id":"ko-68","lang":"ko","kind":"zero_expected","q":"아파트 분양","expect_zero":true}
+{"id":"ko-69","lang":"ko","kind":"zero_expected","q":"항공권 예약","expect_zero":true}
+{"id":"ko-70","lang":"ko","kind":"zero_expected","q":"ㅁㄴㅇㄹ","expect_zero":true}
+{"id":"ja-28","lang":"ja","kind":"synonym","q":"スウェット","must":{"noun":["Hoodie","Fleece Hoodie"]}}
+{"id":"ja-29","lang":"ja","kind":"synonym","q":"ワンピース","must":{"noun":["Midi Dress"]}}
+{"id":"ja-30","lang":"ja","kind":"synonym","q":"掃除機","must":{"noun":["Robot Vacuum","Cordless Vacuum"]}}
+{"id":"ja-31","lang":"ja","kind":"synonym","q":"スーツケース","must":{"noun":["Carry-On Spinner","Checked Suitcase"]}}
+{"id":"ja-32","lang":"ja","kind":"synonym","q":"ヘッドフォン","must":{"noun":["Over-Ear Headphones","Gaming Headset"]},"note":"ホン ↔ フォン"}
+{"id":"ja-33","lang":"ja","kind":"synonym","q":"ノンフライヤー","must":{"noun":["Air Fryer"]},"note":"日本での呼び名"}
+{"id":"ja-34","lang":"ja","kind":"synonym","q":"ルンバ","must":{"noun":["Robot Vacuum"]},"note":"商標で探す"}
+{"id":"ja-35","lang":"ja","kind":"synonym","q":"日焼け止め","must":{"noun":["Sunscreen"]}}
+{"id":"ja-36","lang":"ja","kind":"synonym","q":"化粧水","must":{"noun":["Toner"]}}
+{"id":"ja-37","lang":"ja","kind":"typo","q":"ばっくぱっく","must":{"noun":["Backpack"]},"note":"ひらがな"}
+{"id":"ja-38","lang":"ja","kind":"typo","q":"エアーフライヤー","must":{"noun":["Air Fryer"]},"note":"長音"}
+{"id":"ja-39","lang":"ja","kind":"typo","q":"キーボード メカニカル","must":{"noun":["Mechanical Keyboard"]},"note":"語順"}
+{"id":"ja-40","lang":"ja","kind":"typo","q":"ヨガマツト","must":{"noun":["Yoga Mat"]},"note":"ッ → ツ"}
+{"id":"ja-41","lang":"ja","kind":"typo","q":"すいみんぶくろ","must":{"noun":["Sleeping Bag"]},"note":"読み違い(寝袋)"}
+{"id":"ja-42","lang":"ja","kind":"typo","q":"スタンディングデスク","must":{"noun":["Standing Desk"]}}
+{"id":"ja-43","lang":"ja","kind":"typo","q":"ロボット掃除き","must":{"noun":["Robot Vacuum"]},"note":"漢字 ↔ かな"}
+{"id":"ja-44","lang":"ja","kind":"typo","q":"パ−カー","must":{"noun":["Hoodie"]},"note":"長音記号の取り違え"}
+{"id":"ja-45","lang":"ja","kind":"natural_filter","q":"Mサイズの赤いパーカー","must":{"noun":["Hoodie"],"color":["Red"],"size":["M"]}}
+{"id":"ja-46","lang":"ja","kind":"natural_filter","q":"1万円以下のリュック","must":{"noun":["Backpack"],"price_max":68},"note":"店の通貨 — 1ドル 147円"}
+{"id":"ja-47","lang":"ja","kind":"natural_filter","q":"青いワンピース","must":{"noun":["Midi Dress"],"color":["Blue"]}}
+{"id":"ja-48","lang":"ja","kind":"natural_filter","q":"27cm のランニングシューズ","must":{"noun":["Running Shoes"],"size":["270"]},"note":"27cm = 270"}
+{"id":"ja-49","lang":"ja","kind":"natural_filter","q":"512GB のノートパソコン","must":{"noun":["Laptop"],"size":["512GB"]}}
+{"id":"ja-50","lang":"ja","kind":"natural_filter","q":"緑のテント","must":{"noun":["Tent"],"color":["Green"]}}
+{"id":"ja-51","lang":"ja","kind":"natural_filter","q":"XL のトレーニングジャケット","must":{"noun":["Training Jacket"],"size":["XL"]}}
+{"id":"ja-52","lang":"ja","kind":"natural_filter","q":"10万円以上のノートパソコン","must":{"noun":["Laptop"],"price_min":680},"note":"店の通貨 — 1ドル 147円"}
+{"id":"ja-53","lang":"ja","kind":"natural_filter","q":"ピンクのトートバッグ","must":{"noun":["Tote Bag"],"color":["Pink"]}}
+{"id":"ja-54","lang":"ja","kind":"natural_filter","q":"100ml の美容液","must":{"noun":["Serum"],"size":["100ml"]}}
+{"id":"ja-55","lang":"ja","kind":"natural_filter","q":"3000円以下のワイヤレスマウス","must":{"noun":["Wireless Mouse"],"price_max":20},"soft":{"adj":["Wireless"]},"note":"店の通貨 — 1ドル 147円"}
+{"id":"ja-56","lang":"ja","kind":"natural_filter","q":"紫のヨガマット","must":{"noun":["Yoga Mat"],"color":["Purple"]}}
+{"id":"ja-57","lang":"ja","kind":"mixed_lang","q":"wireless イヤホン","must":{"noun":["Earbuds"]},"soft":{"adj":["Wireless"]}}
+{"id":"ja-58","lang":"ja","kind":"mixed_lang","q":"robot 掃除機","must":{"noun":["Robot Vacuum"]}}
+{"id":"ja-59","lang":"ja","kind":"mixed_lang","q":"gaming マウス","must":{"noun":["Gaming Mouse"]}}
+{"id":"ja-60","lang":"ja","kind":"mixed_lang","q":"4Kテレビ","must":{"noun":["4K TV"]}}
+{"id":"ja-61","lang":"ja","kind":"semantic","q":"一人暮らしの必需品","must":{"noun":["Rice Cooker","Electric Kettle","Air Fryer","Storage Bin"]}}
+{"id":"ja-62","lang":"ja","kind":"semantic","q":"在宅ワークのデスク周り","must":{"noun":["Standing Desk","Office Chair","Monitor Stand","Desk Lamp","Webcam"]}}
+{"id":"ja-63","lang":"ja","kind":"semantic","q":"出産祝い","must":{"noun":["Baby Monitor","Baby Bottle","Baby Carrier","Bib Set"]}}
+{"id":"ja-64","lang":"ja","kind":"semantic","q":"宅トレ","must":{"noun":["Yoga Mat","Adjustable Dumbbells","Resistance Bands","Kettlebell"]}}
+{"id":"ja-65","lang":"ja","kind":"semantic","q":"犬の散歩","must":{"noun":["Dog Leash","Dog Treats"]}}
+{"id":"ja-66","lang":"ja","kind":"semantic","q":"夏の海","must":{"noun":["Snorkel Set","Swim Goggles","Sunscreen","Sandals"]}}
+{"id":"ja-67","lang":"ja","kind":"zero_expected","q":"中古車 買取","expect_zero":true}
+{"id":"ja-68","lang":"ja","kind":"zero_expected","q":"賃貸マンション","expect_zero":true}
+{"id":"ja-69","lang":"ja","kind":"zero_expected","q":"航空券 予約","expect_zero":true}
+{"id":"ja-70","lang":"ja","kind":"zero_expected","q":"あいうえおかきくけこ","expect_zero":true}
+{"id":"en-27","lang":"en","kind":"synonym","q":"sweatshirt","must":{"noun":["Hoodie","Fleece Hoodie"]}}
+{"id":"en-28","lang":"en","kind":"synonym","q":"dress","must":{"noun":["Midi Dress"]}}
+{"id":"en-29","lang":"en","kind":"synonym","q":"vacuum cleaner","must":{"noun":["Robot Vacuum","Cordless Vacuum"]}}
+{"id":"en-30","lang":"en","kind":"synonym","q":"headset","must":{"noun":["Gaming Headset","Over-Ear Headphones"]}}
+{"id":"en-31","lang":"en","kind":"synonym","q":"phone","must":{"noun":["Smartphone","5G Phone","Foldable Phone"]}}
+{"id":"en-32","lang":"en","kind":"synonym","q":"couch","must":{"noun":["Sofa"]}}
+{"id":"en-33","lang":"en","kind":"synonym","q":"diaper","must":{"noun":["Diapers"]}}
+{"id":"en-34","lang":"en","kind":"synonym","q":"sunblock","must":{"noun":["Sunscreen"]}}
+{"id":"en-35","lang":"en","kind":"typo","q":"hoody","must":{"noun":["Hoodie"]}}
+{"id":"en-36","lang":"en","kind":"typo","q":"airfryer","must":{"noun":["Air Fryer"]}}
+{"id":"en-37","lang":"en","kind":"typo","q":"yoga matt","must":{"noun":["Yoga Mat"]}}
+{"id":"en-38","lang":"en","kind":"typo","q":"mechanicle keyboard","must":{"noun":["Mechanical Keyboard"]}}
+{"id":"en-39","lang":"en","kind":"typo","q":"sleping bag","must":{"noun":["Sleeping Bag"]}}
+{"id":"en-40","lang":"en","kind":"typo","q":"standng desk","must":{"noun":["Standing Desk"]}}
+{"id":"en-41","lang":"en","kind":"typo","q":"robot vacum","must":{"noun":["Robot Vacuum"]}}
+{"id":"en-42","lang":"en","kind":"typo","q":"earbud","must":{"noun":["Earbuds"]}}
+{"id":"en-43","lang":"en","kind":"natural_filter","q":"red hoodie size L","must":{"noun":["Hoodie"],"color":["Red"],"size":["L"]}}
+{"id":"en-44","lang":"en","kind":"natural_filter","q":"backpack under $50","must":{"noun":["Backpack"],"price_max":50}}
+{"id":"en-45","lang":"en","kind":"natural_filter","q":"blue midi dress","must":{"noun":["Midi Dress"],"color":["Blue"]}}
+{"id":"en-46","lang":"en","kind":"natural_filter","q":"running shoes 280","must":{"noun":["Running Shoes"],"size":["280"]}}
+{"id":"en-47","lang":"en","kind":"natural_filter","q":"smartphone 256GB","must":{"noun":["Smartphone"],"size":["256GB"]}}
+{"id":"en-48","lang":"en","kind":"natural_filter","q":"green tent","must":{"noun":["Tent"],"color":["Green"]}}
+{"id":"en-49","lang":"en","kind":"natural_filter","q":"training jacket XL","must":{"noun":["Training Jacket"],"size":["XL"]}}
+{"id":"en-50","lang":"en","kind":"natural_filter","q":"laptop over $1000","must":{"noun":["Laptop"],"price_min":1000}}
+{"id":"en-51","lang":"en","kind":"natural_filter","q":"pink tote bag","must":{"noun":["Tote Bag"],"color":["Pink"]}}
+{"id":"en-52","lang":"en","kind":"natural_filter","q":"wireless mouse under $20","must":{"noun":["Wireless Mouse"],"price_max":20},"soft":{"adj":["Wireless"]}}
+{"id":"en-53","lang":"en","kind":"semantic","q":"dorm essentials","must":{"noun":["Rice Cooker","Electric Kettle","Storage Bin","Desk Lamp"]}}
+{"id":"en-54","lang":"en","kind":"semantic","q":"home office setup","must":{"noun":["Standing Desk","Office Chair","Monitor Stand","Desk Lamp","Webcam"]}}
+{"id":"en-55","lang":"en","kind":"semantic","q":"baby shower gift","must":{"noun":["Baby Monitor","Baby Bottle","Baby Carrier","Bib Set"]}}
+{"id":"en-56","lang":"en","kind":"semantic","q":"home workout","must":{"noun":["Yoga Mat","Adjustable Dumbbells","Resistance Bands","Kettlebell"]}}
+{"id":"en-57","lang":"en","kind":"semantic","q":"beach day","must":{"noun":["Snorkel Set","Swim Goggles","Sunscreen","Sandals"]}}
+{"id":"en-58","lang":"en","kind":"zero_expected","q":"used car loan","expect_zero":true}
+{"id":"en-59","lang":"en","kind":"zero_expected","q":"apartment for rent","expect_zero":true}
+{"id":"en-60","lang":"en","kind":"zero_expected","q":"qwertyuiop","expect_zero":true}

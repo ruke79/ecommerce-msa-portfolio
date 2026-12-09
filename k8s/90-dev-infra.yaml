@@ -175,6 +175,8 @@ metadata:
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 # [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
+# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
+#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -215,6 +217,10 @@ metadata:
   name: postgres
   namespace: postgres
   labels: { ecommerce.io/infra: postgres }
+# ⛔ 운영 · 실습은 2026-12-08 · 12-07 부터 주 DB 가 DB 노드(ops/74 — nodeSelector ecommerce.io/db · PVC pg-db-data · pg-db-wal-archive ·
+#    상한 12Gi · shared_buffers 4GB)다. 이 블록(pg-data · pg-wal-archive)을 거기에 apply 하면 옛 노드 · 옛 데이터로 돌아간다 —
+#    `-l ecommerce.io/infra=postgres` 도 금지. 새 모양을 덧씌우기로 나누기 전까지 이 블록은 새 클러스터(ops/13)용이다(docs/114 §4-6).
+# [JA] ⛔ 運用・実習は主 DB が DB ノード(ops/74)。このブロックを apply すると旧ノード・旧データに戻る — -l でも禁止(docs/114 §4-6)。
 spec:
   replicas: 1
   # ⚠️ Recreate 여야 한다. 기본값(RollingUpdate)은 새 파드를 먼저 띄우는데, 그러면 **두

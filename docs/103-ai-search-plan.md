@@ -41,6 +41,16 @@
 
 **完了条件**: 基準値の表がこの文書の §6 にある。この数字で段階 1 · 2 をやるかどうかを決める。
 
+### 3-1. ゴールデンセットの枠（2026-12-08 — `ops/search-eval/golden.jsonl` · `ops/tools/search-eval.py`）
+
+- **正解は条件で** — カタログが生成データ（「ブランド 形容詞 名詞 モデル」）なので 200 万商品から正解を手で選べない。質問ごとに `must`（商品の種類 `noun` — 複数ならどれでも · `color` · `size` · `price_min/max` 店の通貨）· `soft`（形容詞 `adj`）を書き、検索結果のカードに等級: **3** must + soft · **2** must · **1** 種類だけ合う · **0** 種類が違う。`expect_zero`（カタログにないもの）は 0 件が正解 — 何か出せば誤ヒット（`false_hit`）。
+- **質問 200 個**（2026-12-08 — 初版 36 → 200: 韓国語 70 · 日本語 70 · 英語 60）、種類七つ: `plain` · `synonym` · `typo` · `natural_filter` · `mixed_lang` · `semantic` · `zero_expected`。単語は `catalog-i18n.tsv` の英語（生成器のまま）だけ — `validate` が捕まえる。次の版は運用の検索記録の上位 0 件検索語で実際の客の質問を混ぜる — 今の 200 個は生成器の単語で書いたもの。
+- **指標** — nDCG@10（利得 2^等級 − 1）· P@10（等級 ≥ 2）· 0 件率 · 誤ヒット · 遅延 p50/p95、全体 · 種類 · 言語ごと。recall@50 は一回分では分からないので `compare` が **二回分の正解（等級 ≥ 2）をまとめて** 出す（プーリング — 理想 DCG もまとめたもので）。
+- **色は系統で** — 商品の色はシード CSV のランダムな hex（509 色、名前なし）なので、質問の色名（`Red` · `Blue` · `Green` · `Yellow` · `Orange` · `Purple` · `Pink` · `Brown` · `Black` · `White` · `Gray` のみ）とカードの hex を HSV で分けた系統で比べる（`color_family`）。509 色の分布は緑 138 · 青 113 · ピンク 73 … 黒 6 · 白 4 — 黒 · 白の質問が合いにくいのはデータのせい。
+- **二つのモード** — そのまま（現在の検索の基準値）· `STRUCTURED=1`（条件をフィルターに — クエリ理解が完璧なときの天井。色は API の `color` が hex 接頭辞なので送らず採点だけ）。差が段階 1 で稼げる分。
+- 実行: `python3 -I ops/tools/search-eval.py run`（運用 — 客の少ない時間、要求の間 0.3 秒 · `probe=search-eval` は前段キャッシュの外）→ `report` · `compare A B`。試験 `SearchEvalScriptTest`（6 — 変異四つ）。
+- 限界: カードだけで付ける（カテゴリー · 性別 · 素材はカードにない）、価格はサイズ中の最安 · 割引前、名前は英語のカード名の部分一致。
+
 ### 段階 1 — クエリ理解（LLM で検索語 → 構造化されたフィルター）
 
 - catalog に `QueryUnderstandingService` — LLM API（提供者の Java SDK）の **structured outputs**（`output_config.format` の JSON スキーマ）で `{keywords, categoryId, priceMin, priceMax, colors[], sizes[], brand}` を受け取る。モデルの出力は**フィルターの値としてだけ**使い、許可リスト（存在するカテゴリ id · 数値の範囲 · 既知の色 · ブランド）で検証する — SQL に直接入れない。検索語はデータとしてだけ入れ（プロンプトインジェクション対策）、結果はスキーマで検証する。

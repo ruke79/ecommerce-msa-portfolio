@@ -93,8 +93,14 @@ class PgSwitchoverScriptTest {
               *"scale deploy/postgres --replicas=1"*) rm -f "$FAKE/p_gone"; o start-old ;;
               *"scale deploy/postgres-db --replicas=0"*) touch "$FAKE/n_gone"; echo 0 > "$FAKE/n_replicas"; o stop-new ;;
               *"scale deploy/postgres-db --replicas=1"*) rm -f "$FAKE/n_gone"; echo 1 > "$FAKE/n_replicas"; o start-new ;;
+              *"patch deploy postgres --type json -p "*)
+                printf '%s' "${a#*-p }" > "$FAKE/nodesel.json"
+                case "$a" in *'"path":"/spec/template/spec/nodeSelector","value":{"ecommerce.io/db":"true"}'*) touch "$FAKE/nodesel" ;; esac; o nodesel ;;
               *"patch deploy postgres --type strategic -p "*)
-                printf '%s' "${a#*-p }" > "$FAKE/patch.json"; touch "$FAKE/nodesel"; echo t > "$FAKE/p_rec"; rm -f "$FAKE/p_gone"; o patch ;;
+                printf '%s' "${a#*-p }" > "$FAKE/patch.json"
+                # 운영 k3s v1.30 처럼: 맵 안의 "$patch": "replace" 는 함께 넣은 키까지 지운다(2026-12-08) — nodeSelector 가 빈다
+                case "$a" in *'"$patch": "replace"'*|*'"$patch":"replace"'*) rm -f "$FAKE/nodesel" ;; esac
+                echo t > "$FAKE/p_rec"; rm -f "$FAKE/p_gone"; o patch ;;
               *"replace -f -"*) cat > "$FAKE/replaced.json"; rm -f "$FAKE/nodesel" "$FAKE/p_gone"; echo f > "$FAKE/p_rec"; o replace ;;
               *"rollout status deploy/postgres "*) echo ok ;;
               *"delete deploy postgres-db"*) touch "$FAKE/n_deleted"; o delete-new ;;
@@ -150,14 +156,16 @@ class PgSwitchoverScriptTest {
     void runInOrderThenNothing() throws Exception {
         Run r = run("run");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(file("order.log").lines().toList()).containsExactly("freeze", "slot", "stop-old", "stop-new", "patch", "promote");
+        assertThat(file("order.log").lines().toList()).containsExactly("freeze", "slot", "stop-old", "stop-new", "nodesel", "patch", "promote");
         assertThat(Files.exists(tmp.resolve("state/postgres-before.json"))).as("되돌리기의 기준").isTrue();
         String patch = file("patch.json").replace(" ", "");
-        assertThat(patch).contains("\"ecommerce.io/db\":\"true\"", "\"claimName\":\"pg-db-data\"", "\"claimName\":\"pg-db-wal-archive\"",
+        assertThat(file("nodesel.json").replace(" ", "")).as("nodeSelector 는 JSON 패치로 맵 통째로")
+                .contains("\"op\":\"add\"", "\"path\":\"/spec/template/spec/nodeSelector\"", "\"value\":{\"ecommerce.io/db\":\"true\"}");
+        assertThat(patch).contains("\"claimName\":\"pg-db-data\"", "\"claimName\":\"pg-db-wal-archive\"",
                 "shared_buffers=4GB", "\"memory\":\"12Gi\"", "\"key\":\"ecommerce.io/db\"");
         // 지금 템플릿의 다른 인자는 지킨다 · 두 값만 바꾼다 · 옛 노드 조건은 통째로 버린다(2026-12-07 실습 리허설 준비)
-        assertThat(patch).contains("max_connections=300", "work_mem=16MB", "\"$patch\":\"replace\"")
-                .doesNotContain("shared_buffers=1GB").doesNotContain("ecommerce.io/data");
+        assertThat(patch).contains("max_connections=300", "work_mem=16MB")
+                .doesNotContain("shared_buffers=1GB").doesNotContain("$patch").doesNotContain("nodeSelector").doesNotContain("ecommerce.io/data");
         assertThat(r.out()).contains("ops/29", "finish");
 
         Files.delete(fake.resolve("order.log"));
@@ -253,7 +261,7 @@ class PgSwitchoverScriptTest {
     void noDataStandbyNoSlot() throws Exception {
         Run r = run("run", Map.of("FAKE_NO_DATA_STANDBY", "1"));
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(file("order.log").lines().toList()).containsExactly("freeze", "stop-old", "stop-new", "patch", "promote");
+        assertThat(file("order.log").lines().toList()).containsExactly("freeze", "stop-old", "stop-new", "nodesel", "patch", "promote");
         assertThat(run("finish", Map.of("FAKE_NO_DATA_STANDBY", "1")).code()).isZero();
     }
 

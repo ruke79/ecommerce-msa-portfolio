@@ -1,0 +1,31 @@
+# 터널(cloudflared) 두 번째 파드를 데이터 노드에 — Ampere 가 죽어도 바깥 연결이 하나 남게 (docs/91 §7, 2026-12-08)
+# [JA] トンネル(cloudflared)の二つ目の Pod をデータノードへ — Ampere が落ちても外向きの接続が一つ残るように(docs/91 §7)
+#
+# 왜: 운영 터널은 cloudflared 하나(Ampere)였다. Ampere 가 죽거나 재부팅되면 앱이 다른 노드에 살아 있어도 바깥에서 닿을 길이 없다.
+#     베이스(k8s-overlays/prod/cloudflared.yaml)는 이미 레플리카 2 · 노드마다 따로(선호 안티어피니티) · 배포 중 최소 1(maxUnavailable 0)
+#     인데, 운영 오버레이가 1 로 줄였고 다른 노드는 모두 테인트가 있어 두 번째가 갈 자리가 없었다.
+#     → 데이터 노드(ecommerce.io/data — 같은 VCN · 늘 켜짐)의 테인트만 허용하고, 그 노드를 선호한다.
+#        DB 노드(ecommerce.io/db)는 주 DB 전용으로 두고, 집 노드(ecommerce.io/remote)는 꺼질 수 있어 허용하지 않는다(가드 TunnelSpreadManifestTest).
+# 한계: 터널 파드가 살아도 그 뒤의 게이트웨이 · 앱 · Kafka · Redis 가 Ampere 에 있으면 요청은 실패한다 — 이것은 바깥 연결만 지킨다
+#       (Ampere 재부팅 · cloudflared 파드 재시작 · 엣지 연결 끊김 동안의 공백). 앱 이중화는 docs/89 단계 2.
+# 적용: ops/28 local --config-only(터널 Secret · ConfigMap 은 같은 네임스페이스라 그대로), 뒤 `kubectl -n ecommerce get pods -l app=cloudflared -o wide` 가 두 노드.
+# 되돌리기: k8s-overlays/local 의 components 에서 이 줄을 빼고 cloudflared count 1.
+# [JA] データノードのテイントだけを許し、そのノードを優先する。DB ノードは主 DB 専用、自宅ノードは落ちうるので許さない。
+#      限界: トンネルが生きていても、その奥のゲートウェイ · アプリ · Kafka · Redis が Ampere にあれば失敗する — 外向きの接続だけを守る。
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: { kind: Deployment, name: cloudflared }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/tolerations
+        value:
+          - { key: ecommerce.io/data, operator: Equal, value: "true", effect: NoSchedule }
+      - op: add
+        path: /spec/template/spec/affinity/nodeAffinity
+        value:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - { key: ecommerce.io/data, operator: In, values: ["true"] }

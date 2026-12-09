@@ -232,3 +232,17 @@ ops/24-cloudflare-tunnel.sh --status
 再実行するよう案内する。
 
 > 🕰️ 上の `kubectl apply -k` · `apply -f k8s/70-autoscaling.yaml` は**まだ何もデプロイされていないクラスタでの最初の 1 回**だけに使う。2 回目からは `./ops/28-deploy.sh <環境> <コミットSHA12桁>`(設定だけなら `--config-only`)— オーバーレイの `newTag` は手書きの値なので、直接 apply すると全サービスがその古いタグに戻る(各オーバーレイの `kustomization.yaml` 冒頭コメント)。HPA · PDB は `ops/28` が `prod` のときだけ(それ以外は `APPLY_HPA=1`)、バックアップ CronJob は `ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh` でだけ適用する(そのまま apply すると `suspend: true` で再び止まる)。
+
+## 7. ボット対策 — 検討事項（2026-12-08 メモ、まだ有効にしていない）
+
+運用の前段は今ボット対策を別に有効にしていない。有効にするときに見ることだけを書く（ダッシュボードのメニュー名は変わりうる）。
+
+| 方法 | 場所 | 性格 |
+|---|---|---|
+| Bot Fight Mode（無料） | Security → Bots | スイッチ一つ — 既知のボットにチャレンジ。経路ごとの例外がほぼない |
+| WAF カスタムルール | Security → WAF → Custom rules | 条件（経路 · 国 · User-Agent · 脅威スコア）に Managed Challenge · Block · Skip。必要なところだけ防ぐ |
+| Turnstile | 別 — サイトキー | ログイン · 登録フォームの CAPTCHA 代替。フロント + バックエンドの検証コードが必要 |
+
+- **かかったかを見る**: Security → Events（Security Analytics）— 動作 · サービスで絞る。こちら側の症状は 403 — 外部プローブ `probe_http_status_code`（docs/91 §2-6）、`ops/tools/search-eval.py` · k6 測定（docs/91 §2-9）、デモアカウントのスクリプト（docs/79）。
+- ⚠️ **自分たちのツールも一緒に止まる** — 外部プローブ · search-eval · limit-run · k6 はスクリプトなのでボットに見えうる。WAF ルールなら「クエリに `probe=` を含む → Skip」を先頭に置く（k6 の前段測定はわざと載せないので測定中はルールを一時的に切る）。無料の Bot Fight Mode は WAF Skip で例外にできないと理解している — 有効にする前に確認。
+- **推奨（決定ではない）**: Bot Fight Mode ではなく WAF カスタムルールで必要な所だけ — 例: `/user-service/api/auth/*` に脅威スコア高 → Managed Challenge、先頭に `probe=` Skip。どの経路を防ぐかは利用者の判断。

@@ -165,8 +165,11 @@ unfreeze_old() {
 
 # テンプレート変更 — ノード · テイント許容 · 二つの PVC · メモリ · /dev/shm. 名前 · ラベル(app=postgres) · Service はそのまま.
 # 引数は今のテンプレートのものを守り shared_buffers · effective_cache_size の値だけ変える(max_connections などを失わないように —
-# スタンバイ · 昇格後の主 DB が同じ値でなければならない)。nodeSelector は丸ごと替える($patch: replace — 古いノード条件が残ると起動する場所がない)。
+# スタンバイ · 昇格後の主 DB が同じ値である必要がある). nodeSelector は丸ごと替える(旧ノードの条件が残ると起動先がない).
 # 2026-12-07 実習リハーサルの準備で判明した: 実習の主 DB は max_connections=300 · nodeSelector ecommerce.io/data だった.
+# ⚠️ nodeSelector はこの strategic パッチに入れず JSON パッチ(nodeselector_json — マップ丸ごと)で先に替える. 2026-12-08 本番切り替え:
+# strategic の `"$patch": "replace"` が k3s v1.30 で一緒に入れたキーまで消しテンプレートの nodeSelector が空になった — 段階を before と
+# 読み finish が詰まった(ポッドは local-path PV のノード条件のおかげで db-node に起動した). 替えた後はテンプレートを読み直して確認する.
 patch_json() {
     kc get deploy "$PRIMARY" -o json | DB_LABEL="$DB_LABEL" SB="$SB" ECS="$ECS" MEM_REQ="$MEM_REQ" MEM_LIMIT="$MEM_LIMIT" \
         NEW_PVC="$NEW_PVC" NEW_ARCHIVE_PVC="$NEW_ARCHIVE_PVC" python3 -c '
@@ -187,7 +190,6 @@ for k, v in want.items():
     if k not in seen:
         out += ["-c", k + "=" + v]
 patch = {"spec": {"replicas": 1, "template": {"spec": {
-    "nodeSelector": {"$patch": "replace", e["DB_LABEL"]: "true"},
     "tolerations": [{"key": e["DB_LABEL"], "operator": "Equal", "value": "true", "effect": "NoSchedule"}],
     "containers": [{"name": "postgres", "args": out,
         "resources": {"requests": {"cpu": "500m", "memory": e["MEM_REQ"]}, "limits": {"memory": e["MEM_LIMIT"]}},
@@ -198,6 +200,7 @@ patch = {"spec": {"replicas": 1, "template": {"spec": {
         {"name": "dshm", "emptyDir": {"medium": "Memory", "sizeLimit": "1Gi"}}]}}}}
 print(json.dumps(patch))'
 }
+nodeselector_json() { printf '[{"op":"add","path":"/spec/template/spec/nodeSelector","value":{"%s":"true"}}]' "$DB_LABEL"; }
 
 run() {
     lock
@@ -271,7 +274,11 @@ run() {
 
         # ⑦ テンプレート差し替え — 同じ名前の postgres が DB ノードの PVC で起動する(standby.signal があるのでまだ復旧中 = 書き込みなし)
         local pj; pj="$(patch_json)" || die "テンプレート差し替えを作れなかった(python3) — 新スタンバイは 0、旧主 DB も 0: rollback"
+        # nodeSelector を先に(replicas 0 — ポッドを作らない) → 残り(replicas 1)。ポッドは一度だけ起動する
+        kc patch deploy "$PRIMARY" --type json -p "$(nodeselector_json)" >/dev/null \
+            || die "nodeSelector を変えられなかった — 新スタンバイは 0、旧主 DB も 0: rollback"
         kc patch deploy "$PRIMARY" --type strategic -p "$pj" >/dev/null
+        primary_on_db_node || die "テンプレートの nodeSelector が $DB_LABEL=true ではない — 昇格していない: kubectl -n $NS get deploy $PRIMARY -o yaml を確認後 rollback"
         ok "Deployment $PRIMARY → $DB_LABEL ノード · $NEW_PVC · shared_buffers=$SB · 上限 $MEM_LIMIT"
     else
         skip "テンプレートは既に DB ノードに変わっている — 昇格から続ける"
