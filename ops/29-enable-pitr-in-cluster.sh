@@ -44,6 +44,14 @@
 # 適用 + 再起動
 # バックアップ CronJob(k8s/85)の適用 + postgres-backup · restore-drill の有効化
 # クラスター内の時点復旧訓練(実習のみ — 本番は ALLOW_PROD=1)
+#   ACTION=prune ./ops/29-enable-pitr-in-cluster.sh    # 整理 CronJob(k8s/90 の wal-archive-prune)のみ — claimName を主 DB の実際のアーカイブ PVC に
+#
+# ── ACTION=prune — 整理 CronJob は主 DB が使うアーカイブ PVC を見なければならない ──────
+#
+# 🐛 2026-12-08 主 DB を DB ノードへ移した後(docs/114 §4-6) アーカイブは pg-db-wal-archive に溜まるのに整理 CronJob は古い
+# pg-wal-archive を見ていた — 新しいアーカイブは誰も消さず 20Gi を満たすと archive_command が失敗し pg_wal が
+# ディスクを満たす。k8s/90 の postgres ブロックは本番に apply できないので(古いノード · 古い PVC) この動作がその CronJob 文書一つだけ
+# 取り出し claimName を Deployment の実際のアーカイブ PVC に変えて適用する。check は両者が違えば失敗と数える。
 #
 # ── ACTION=cronjobs — バックアップ CronJob は常にこれで適用する ─────────────
 #
@@ -187,12 +195,27 @@ check() {
         bad "アーカイブ $ARCHIVE_DIR に PVC がマウントされていません — Pod が再作成されると消えます(k8s/90 の pg-wal-archive を先に適用)"
     fi
 
-    # 最後のアーカイブが archive_timeout の数倍より古ければ止まっている
-    local age
+    # 整理 CronJob が同じ PVC を見ているか — 違えば新しいアーカイブは誰も消さない(ACTION=prune 冒頭)
+    if [ -n "${claim:-}" ]; then
+        local pclaim
+        pclaim="$(kubectl -n "$PG_NS" get cronjob wal-archive-prune -o jsonpath='{.spec.jobTemplate.spec.template.spec.volumes[0].persistentVolumeClaim.claimName}' 2>/dev/null)"
+        if [ -z "$pclaim" ]; then bad "整理 CronJob wal-archive-prune が無い — ACTION=prune $0"
+        elif [ "$pclaim" != "$claim" ]; then bad "整理 CronJob は PVC $pclaim を見ている — アーカイブは $claim(新しいアーカイブを誰も消さない): ACTION=prune $0"
+        else ok "整理 CronJob wal-archive-prune も PVC $claim"; fi
+    fi
+
+    # 最後のアーカイブが archive_timeout の何倍も古ければ — その後書き込みが無かったのか(暇)、アーカイブできない WAL があるのか(停止)を分ける。
+    # archive_timeout は書いたものがある時だけセグメントを切り替える — 暇な DB は最後のアーカイブが際限なく古くなる(2026-12-09 本番: 3,480秒 ❌,
+    # 実際は 12:06 切替後の書き込み 0 — 現在位置 1A/17000000 = 次セグメントの先頭)。pg_walfile_name はセグメント境界の LSN を前のセグメントとして
+    # 返す — 現在位置の WAL ファイル ≤ 最後のアーカイブならアーカイブすべきものは残っていない。
+    local age idle
     age="$(q "SELECT coalesce(extract(epoch FROM now() - last_archived_time)::int, -1) FROM pg_stat_archiver")"
     if [ "$archive_mode" = "on" ] && [ -n "$age" ]; then
         if [ "$age" -lt 0 ]; then info "まだアーカイブされた WAL がありません — 有効にした直後なら archive_timeout(${ARCHIVE_TIMEOUT} 秒) 以内に最初の WAL が来る、その後もう一度 check"
-        elif [ "$age" -gt $((ARCHIVE_TIMEOUT * 3)) ]; then bad "最後のアーカイブが ${age} 秒前 — 止まっているかもしれません"
+        elif [ "$age" -gt $((ARCHIVE_TIMEOUT * 3)) ]; then
+            idle="$(q "SELECT (pg_walfile_name(pg_current_wal_insert_lsn()) <= last_archived_wal)::text FROM pg_stat_archiver")"
+            if [ "$idle" = "true" ]; then ok "最後のアーカイブ ${age}秒前 — その後書き込みが無い(現在位置までアーカイブ済み、停止ではない)"
+            else bad "最後のアーカイブが ${age}秒前なのにアーカイブされていない WAL がある — 止まっている可能性がある(kubectl -n $PG_NS logs deploy/$PG_DEPLOY | grep -i archive)"; fi
         else ok "最後のアーカイブ ${age} 秒前"; fi
     fi
 
@@ -317,10 +340,15 @@ drill() {
         || die "クラスタのサイズ $((size / 1073741824))GiB > DRILL_MAX_BYTES — base backup がアーカイブ PVC を埋める(データを減らすか値を上げる)"
     info "クラスタのサイズ $((size / 1048576))MiB · アーカイブ PVC $claim"
 
+    # 同時実行を防ぐ(2026-12-09 本番: 二つの端末で 1 分差で回し、後の実行が前の実行の訓練 DB を DROP · drill/ を rm -rf —
+    # 前の実行の復旧ポッドが後の実行の base backup(T より遅く終了)を読み 'stop point is before consistent recovery point')。
+    # 訓練 DB 名がロックだ — 事前に消さず CREATE のみ(既にあれば PostgreSQL がアトミックに拒否)、起動中の復旧ポッドも見る。
+    local busy
+    busy="$(kubectl -n "$PG_NS" get pods -l app=pitr-drill --field-selector=status.phase!=Succeeded,status.phase!=Failed -o name 2>/dev/null)"
+    [ -z "$busy" ] || die "別の時点復旧訓練が実行中だ(復旧ポッド $(echo $busy)) — 終わった後にもう一度"
     qd() { kubectl -n "$PG_NS" exec "deploy/$PG_DEPLOY" -- psql -U "$PG_SUPERUSER" -d pitr_drill -At -v ON_ERROR_STOP=1 -c "$1"; }
-    q "DROP DATABASE IF EXISTS pitr_drill" >/dev/null
-    kubectl -n "$PG_NS" exec "deploy/$PG_DEPLOY" -- psql -U "$PG_SUPERUSER" -At -c "CREATE DATABASE pitr_drill" >/dev/null \
-        || die "訓練 DB を作れませんでした"
+    kubectl -n "$PG_NS" exec "deploy/$PG_DEPLOY" -- psql -U "$PG_SUPERUSER" -At -v ON_ERROR_STOP=1 -c "CREATE DATABASE pitr_drill" >/dev/null \
+        || die "訓練 DB pitr_drill を作れなかった — 既にあれば別の訓練が実行中か(ps · pitr-drill ポッド) 前回の訓練が途切れて残ったもの: どちらでもなければ psql -c 'DROP DATABASE pitr_drill' の後にもう一度"
     qd "CREATE TABLE drill(id int PRIMARY KEY, phase text NOT NULL); INSERT INTO drill SELECT g, 'before-backup' FROM generate_series(1, 100) g" >/dev/null \
         || die "訓練テーブルを作れませんでした"
     ok "訓練 DB · 100 行"
@@ -366,8 +394,9 @@ kind: Pod
 metadata: { name: $pod, labels: { app: pitr-drill } }
 spec:
   restartPolicy: Never
-  tolerations:   # アーカイブ PVC のあるノード(実習はテイント付きのデータノード)
+  tolerations:   # アーカイブ PVC があるノード(実習はテイントのあるデータノード、本番は DB ノード)
     - { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }
+    - { key: ecommerce.io/db, operator: Exists, effect: NoSchedule }
   containers:
     - name: restore
       image: $PG_IMAGE
@@ -437,10 +466,31 @@ YAML
     [ "$fail" -eq 0 ]
 }
 
+# k8s/90 から CronJob wal-archive-prune 文書一つだけ取り出し claimName を変える(他の文書は出さない)。
+prune_manifest() {
+    awk -v RS='\n---\n' -v ORS='\n' '/\nkind: CronJob\nmetadata:\n  name: wal-archive-prune\n/' "$ROOT/k8s/90-dev-infra.yaml" \
+        | sed -E "s/(persistentVolumeClaim: \{ claimName: )[a-z0-9-]+( \})/\1$1\2/"
+}
+
+prune() {
+    echo "════ WAL アーカイブ整理 CronJob — 主 DB のアーカイブ PVC へ ($PG_NS) ════"
+    local claim m got
+    claim="$(archive_pvc)" || die "$ARCHIVE_DIR に PVC がマウントされていません — 先に ACTION=setup"
+    m="$(prune_manifest "$claim")"
+    [ "$(printf '%s\n' "$m" | grep -c '^kind: ')" = 1 ] && printf '%s\n' "$m" | grep -q "^  name: wal-archive-prune$" \
+        || die "k8s/90 から wal-archive-prune 一つだけを取り出せなかった — 何も適用していない"
+    printf '%s\n' "$m" | grep -q "claimName: $claim }" || die "claimName を $claim に変えられなかった"
+    printf '%s\n' "$m" | kubectl apply -f - || die "適用に失敗した"
+    got="$(kubectl -n "$PG_NS" get cronjob wal-archive-prune -o jsonpath='{.spec.jobTemplate.spec.template.spec.volumes[0].persistentVolumeClaim.claimName}')"
+    [ "$got" = "$claim" ] || die "適用後の claimName が $got — 期待 $claim"
+    ok "wal-archive-prune → PVC $claim (次回実行 04:20 UTC)"
+}
+
 case "$ACTION" in
     check)    check ;;
     setup)    setup ;;
     cronjobs) cronjobs ;;
     drill)    drill ;;
-    *)        die "ACTION は check · setup · cronjobs · drill です (受け取った値: $ACTION)" ;;
+    prune)    prune ;;
+    *)        die "ACTION は check · setup · cronjobs · drill · prune だ (受け取った値: $ACTION)" ;;
 esac

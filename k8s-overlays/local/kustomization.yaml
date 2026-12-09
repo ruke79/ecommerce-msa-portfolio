@@ -189,6 +189,9 @@ patches:
   # 필터 키 검색 켬(운영만 — 채우기 끝 2026-12-05, 그 파일 머리말). 베이스 k8s/10 은 false(실습은 일부만 채움)
   - path: search-filter-keys.yaml
 
+  # 이름 2글자 조각 검색(운영만 — 채우기 끝 2026-12-09, 그 파일 머리말). v2b 직전에 주석을 푼다 — 그 전에 다른 --config-only 가 켜지 않게
+  # - path: search-name-ngrams.yaml
+
   # 게이트웨이 유입 제한만 전용 Redis(운영만 — docs/107 §7 H1, 그 파일 머리말의 순서). 베이스 k8s/10 은 빈 값(공용)
   - path: ratelimit-redis.yaml
 

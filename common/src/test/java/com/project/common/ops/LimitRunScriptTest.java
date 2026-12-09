@@ -158,4 +158,56 @@ class LimitRunScriptTest {
         assertThat(r.out()).contains("백업");
         assertThat(tmp.resolve("x.jsonl")).doesNotExist();
     }
+
+    @Test
+    @DisplayName("EXTRA — 고정 목록 뒤에 두 글자 줄을 덧붙여 잰다(정답 모름 — 건수틀림에서 빠짐) · id 가 겹치면 요청 전에 거절")
+    void extraRowsAppendAfterTheFixedSet() throws Exception {
+        assumeTrue(python(), "python3 없음");
+        Files.writeString(tmp.resolve("set.tsv"), SET, StandardCharsets.UTF_8);
+        Files.writeString(tmp.resolve("extra.tsv"), String.join("\n",
+                "id\tclass\tcategory\texpect\tsame\tquery\twhy",
+                "B001\tBK\t\t\tno\tsearch=%EA%B0%80%EB%B0%A9\t두 글자", ""), StandardCharsets.UTF_8);
+        List<String> seen = Collections.synchronizedList(new ArrayList<>());
+        HttpServer pg = server("postgres", seen);
+        try {
+            String base = "http://127.0.0.1:" + pg.getAddress().getPort();
+            Run r = py(Map.of("BASE", base, "OUT", tmp.resolve("v2b.jsonl").toString(), "EXTRA", tmp.resolve("extra.tsv").toString()), "run");
+            assertThat(r.code()).as(r.out()).isZero();
+            assertThat(seen).hasSize(15);
+            assertThat(seen.get(12)).startsWith("search=%EA%B0%80%EB%B0%A9&");
+            assertThat(r.out()).contains("5줄 × 세 번").containsPattern("BK\\s+db\\s+1\\s+1\\s+0\\s+0\\s+0\\s+\\d+\\s+\\d+\\s+\\d+\\s+0");
+
+            Files.writeString(tmp.resolve("dup.tsv"), String.join("\n",
+                    "id\tclass\tcategory\texpect\tsame\tquery\twhy", "L001\tBK\t\t\tno\tsearch=x\t겹침", ""), StandardCharsets.UTF_8);
+            seen.clear();
+            Run dup = py(Map.of("BASE", base, "OUT", tmp.resolve("dup.jsonl").toString(), "EXTRA", tmp.resolve("dup.tsv").toString()), "run");
+            assertThat(dup.code()).isNotZero();
+            assertThat(dup.out()).contains("id 가 겹친다").contains("L001");
+            assertThat(seen).as("요청 전에 거절").isEmpty();
+        } finally {
+            pg.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("v2b 두 글자 목록 — 머리줄 · id 겹침 없음 · 모두 search= 두 글자 · 정답 비움 · 사전 낱말 줄은 catalog-i18n.tsv 에 있다")
+    void bigramSetIsTwoCharacterNameSearches() throws Exception {
+        List<String> lines = Files.readAllLines(repoRoot().resolve("ops/tools/limit-set-bigram.tsv"), StandardCharsets.UTF_8);
+        assertThat(lines.get(0)).isEqualTo("id\tclass\tcategory\texpect\tsame\tquery\twhy");
+        String dict = Files.readString(repoRoot().resolve("ops/tools/catalog-i18n.tsv"), StandardCharsets.UTF_8);
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (String line : lines.subList(1, lines.size())) {
+            String[] c = line.split("\t", -1);
+            assertThat(ids.add(c[0])).as("id 겹침 " + c[0]).isTrue();
+            assertThat(c[0]).startsWith("B").as("limit-set.tsv 의 L 줄과 겹치지 않게");
+            assertThat(c[3]).as("정답 건수를 모른다 — 비워 건수틀림에서 뺀다").isEmpty();
+            assertThat(c[5]).startsWith("search=");
+            String word = java.net.URLDecoder.decode(c[5].substring("search=".length()), StandardCharsets.UTF_8);
+            assertThat(word.codePointCount(0, word.length())).as(line).isEqualTo(2);
+            if (c[6].contains("사전 낱말")) {
+                assertThat(dict).as(word + " 는 상품 이름 사전에 있어야 한다").contains("\t" + word);
+            }
+        }
+        assertThat(ids).hasSizeGreaterThanOrEqualTo(10);
+    }
 }

@@ -14,7 +14,9 @@
   python3 -I ops/tools/limit-run.py run                         # ~/loadtest/limit-set/limit-set.tsv を PAGE_SIZE 20 で
   PAGE_SIZE=22 python3 -I ops/tools/limit-run.py run            # 同じ日の二回目
   python3 -I ops/tools/limit-run.py compare <pg.jsonl> <es.jsonl>
+  EXTRA=ops/tools/limit-set-bigram.tsv python3 -I ops/tools/limit-run.py run   # v2b — 同じ 70行の後に二文字検索語の行(docs/111 §2-8 ③)
 環境変数: BASE(https://www.ysyproject.com) · SET(~/loadtest/limit-set/limit-set.tsv) · PAGE_SIZE(20) · GAP_MS(500 — リクエスト間)
+          EXTRA(SET の後に付け足す一覧 — ':' で複数、同じ見出し行 · id が重なれば拒否。正解件数が分からない行は expect を空にする — 件数違いから外れる)
           TIMEOUT_S(15) · OUT · UTC_HHMM(試験)
 全リクエストに probe=limit-run(前段キャッシュを素通りする — no-store) · Accept: application/json(なければ CBOR)。
 """
@@ -86,6 +88,12 @@ def run():
         die("バックアップ · 整理の時間帯(02:45 ~ 05:15 UTC)だ — 避けてやり直す")
     base = ENV.get("BASE", "https://www.ysyproject.com").rstrip("/")
     rows = load_set(os.path.expanduser(ENV.get("SET", os.path.join(HOME_SET, "limit-set.tsv"))))
+    for extra in filter(None, ENV.get("EXTRA", "").split(":")):   # v2b の二文字行のように固定一覧の後に付け足す行 — 一覧は抜き直さない
+        more = load_set(os.path.expanduser(extra))
+        dup = {r["id"] for r in rows} & {r["id"] for r in more}
+        if dup:
+            die(f"EXTRA {extra} の id が重なる: {sorted(dup)[:5]}")
+        rows += more
     ps, gap, timeout = int_env("PAGE_SIZE", 20), int_env("GAP_MS", 500) / 1000, int_env("TIMEOUT_S", 15)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = os.path.expanduser(ENV.get("OUT", os.path.join(HOME_SET, f"run-{stamp}.jsonl")))

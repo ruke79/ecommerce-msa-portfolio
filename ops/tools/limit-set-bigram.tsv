@@ -1,0 +1,13 @@
+id	class	category	expect	same	query	why
+B001	BK			no	search=%EC%83%8C%EB%93%A4	두 글자 한국어 — 사전 낱말(Sandals)
+B002	BK			no	search=%EB%B0%B1%ED%8C%A9	두 글자 한국어 — 사전 낱말(Backpack)
+B003	BK			no	search=%EC%86%8C%ED%8C%8C	두 글자 한국어 — 사전 낱말(Sofa)
+B004	BK			no	search=%ED%85%90%ED%8A%B8	두 글자 한국어 — 사전 낱말(Tent)
+B005	BK			no	search=%EC%83%B4%ED%91%B8	두 글자 한국어 — 사전 낱말(Shampoo)
+B006	BK			no	search=%EA%B0%80%EB%B0%A9	두 글자 한국어 — 손님 말 — 사전에 없을 수 있다(docs/105 §16-1 예)
+B007	BJ			no	search=%E5%B0%8F%E8%AA%AC	두 글자 일본어 — 사전 낱말(Novel)
+B008	BJ			no	search=%E6%9C%AC%E6%A3%9A	두 글자 일본어 — 사전 낱말(Bookshelf)
+B009	BJ			no	search=%E5%AF%9D%E8%A2%8B	두 글자 일본어 — 사전 낱말(Sleeping Bag)
+B010	BJ			no	search=%E7%B7%91%E8%8C%B6	두 글자 일본어 — 사전 낱말(Green Tea)
+B011	BJ			no	search=%E5%8F%A3%E7%B4%85	두 글자 일본어 — 사전 낱말(Lipstick)
+B012	BJ			no	search=%E8%B2%A1%E5%B8%83	두 글자 일본어 — 손님 말 — 사전에 없을 수 있다(docs/105 §16-1 예)

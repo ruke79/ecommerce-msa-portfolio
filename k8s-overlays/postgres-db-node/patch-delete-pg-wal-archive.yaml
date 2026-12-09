@@ -1,0 +1,8 @@
+# 옛 PVC pg-wal-archive(Ampere — 2026-12-09 지움)은 내지 않는다. 남겨 두면 그린 결과가 옛 자리를 가리킨다.
+# [JA] 旧 PVC pg-wal-archive は出力しない(2026-12-09 削除済み)。
+$patch: delete
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pg-wal-archive
+  namespace: postgres

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -104,6 +105,10 @@ class PgSwitchoverScriptTest {
               *"replace -f -"*) cat > "$FAKE/replaced.json"; rm -f "$FAKE/nodesel" "$FAKE/p_gone"; echo f > "$FAKE/p_rec"; o replace ;;
               *"rollout status deploy/postgres "*) echo ok ;;
               *"delete deploy postgres-db"*) touch "$FAKE/n_deleted"; o delete-new ;;
+              # 새 모양 매니페스트 — 그리기는 진짜 kubectl(REAL_KUBECTL) 또는 render.yaml, diff 의 답은 FAKE_DIFF_RC
+              *"kustomize "*) if [ -n "${REAL_KUBECTL:-}" ]; then exec "$REAL_KUBECTL" "$@"; fi; cat "$FAKE/render.yaml" ;;
+              *"diff -l ecommerce.io/infra=postgres -f "*) o diff; exit "${FAKE_DIFF_RC-0}" ;;
+              *"apply -l ecommerce.io/infra=postgres -f "*) o apply-manifest ;;
               *) echo "unexpected: $a" >&2; exit 1 ;;
             esac
             """;
@@ -271,5 +276,99 @@ class PgSwitchoverScriptTest {
         Run r = run("run", Map.of("FAKE_OLD_ERROR_POD", "1"));
         assertThat(r.code()).as(r.out()).isZero();
         assertThat(file("order.log")).contains("promote");
+    }
+
+    // ---------------------------------------------------------------- 새 모양 매니페스트(k8s/90 + k8s-overlays/postgres-db-node)
+
+    private static final String NEW_SHAPE = "claimName: pg-db-data\nclaimName: pg-db-wal-archive\necommerce.io/db: \"true\"\n";
+
+    private static String scriptDefault(String script, String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(name + "=\"\\$\\{" + name + ":-([^}]*)\\}\"").matcher(script);
+        assertThat(m.find()).as(name + " 기본값").isTrue();
+        return m.group(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 덧씌우기 postgres-db-node 의 값 = ops/74 가 전환 때 넣는 값(노드 · PVC · 버퍼 · 메모리 · cpu · /dev/shm), 정리 CronJob 도 새 아카이브")
+    void overlayMatchesSwitchoverDefaults() throws Exception {
+        String script = Files.readString(repoRoot().resolve("ops/74-pg-switchover.sh"));
+        Path dir = repoRoot().resolve("k8s-overlays/postgres-db-node");
+        org.yaml.snakeyaml.Yaml yaml = new org.yaml.snakeyaml.Yaml();
+        Map<String, Object> dep = yaml.load(Files.readString(dir.resolve("patch-postgres.yaml")));
+        Map<String, Object> spec = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) dep.get("spec")).get("template")).get("spec");
+        String label = scriptDefault(script, "DB_LABEL");
+        assertThat((Map<String, Object>) spec.get("nodeSelector")).containsEntry(label, "true");
+        assertThat((List<Map<String, Object>>) spec.get("tolerations")).singleElement()
+                .satisfies(t -> assertThat(t).containsEntry("key", label).containsEntry("value", "true").containsEntry("effect", "NoSchedule"));
+        Map<String, Object> c = ((List<Map<String, Object>>) spec.get("containers")).get(0);
+        assertThat((List<String>) c.get("args")).contains("shared_buffers=" + scriptDefault(script, "SB"),
+                "effective_cache_size=" + scriptDefault(script, "ECS"));
+        Map<String, Map<String, Object>> res = (Map<String, Map<String, Object>>) c.get("resources");
+        assertThat(res.get("requests")).containsEntry("memory", scriptDefault(script, "MEM_REQ"));
+        assertThat(script).contains("\"requests\": {\"cpu\": \"" + res.get("requests").get("cpu") + "\"");
+        assertThat(res.get("limits")).containsEntry("memory", scriptDefault(script, "MEM_LIMIT"));
+        String vols = spec.get("volumes").toString();
+        assertThat(vols).contains("claimName=" + scriptDefault(script, "NEW_PVC"))
+                .contains("claimName=" + scriptDefault(script, "NEW_ARCHIVE_PVC")).contains("sizeLimit=1Gi");
+        assertThat(script).contains("\"sizeLimit\": \"1Gi\"");
+        assertThat(Files.readString(dir.resolve("patch-wal-archive-prune.yaml")))
+                .contains("claimName: " + scriptDefault(script, "NEW_ARCHIVE_PVC") + " }");
+        // k8s/90 의 postgres 네임스페이스 PVC(옛 자리)는 모두 덧씌우기가 뺀다
+        String infra = Files.readString(repoRoot().resolve("k8s/90-dev-infra.yaml"));
+        for (String old : List.of("pg-data", "pg-wal-archive")) {
+            assertThat(infra).contains("name: " + old + "\n");
+            assertThat(dir.resolve("patch-delete-" + old + ".yaml")).content().contains("$patch: delete").contains("name: " + old + "\n");
+        }
+    }
+
+    @Test
+    @DisplayName("render — 진짜 kustomize 로 그리면 주 DB 는 DB 노드 · 새 PVC, 옛 PVC 는 없다(kubectl 이 있을 때)")
+    void renderWithRealKustomize() throws Exception {
+        Path real = java.util.stream.Stream.of(System.getenv("PATH").split(":")).map(d -> Path.of(d, "kubectl"))
+                .filter(Files::isExecutable).findFirst().orElse(null);
+        assumeTrue(real != null, "kubectl 이 없다");
+        Run r = run("render", Map.of("REAL_KUBECTL", real.toString()));
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).contains("claimName: pg-db-data").contains("claimName: pg-db-wal-archive")
+                .contains("ecommerce.io/db: \"true\"").contains("shared_buffers=4GB")
+                .doesNotContain("claimName: pg-data\n").doesNotContain("claimName: pg-wal-archive\n").doesNotContain("name: pg-data\n");
+    }
+
+    @Test
+    @DisplayName("🔴 apply-manifest — 전환 전(주 DB 가 DB 노드에 없다)이면 그리지도 적용하지도 않는다 — 빈 PVC 로 뜬다")
+    void applyManifestRefusesBeforeSwitchover() throws Exception {
+        Files.writeString(fake.resolve("render.yaml"), NEW_SHAPE);
+        Run r = run("apply-manifest", Map.of("FAKE_DIFF_RC", "1"));
+        assertThat(r.code()).as(r.out()).isNotZero();
+        assertThat(r.out()).contains("전환 전");
+        assertThat(file("order.log")).doesNotContain("apply-manifest").doesNotContain("diff");
+    }
+
+    @Test
+    @DisplayName("🔴 diff · apply-manifest — 그린 결과가 옛 PVC(pg-data)를 물면 적용하지 않는다")
+    void renderedOldPvcIsRefused() throws Exception {
+        Files.writeString(fake.resolve("nodesel"), "");
+        Files.writeString(fake.resolve("render.yaml"), NEW_SHAPE + "claimName: pg-data\n");
+        Run r = run("apply-manifest", Map.of("FAKE_DIFF_RC", "1"));
+        assertThat(r.code()).as(r.out()).isNotZero();
+        assertThat(r.out()).contains("옛 PVC");
+        assertThat(file("order.log")).doesNotContain("apply-manifest");
+    }
+
+    @Test
+    @DisplayName("apply-manifest — 승격 뒤 · 차이가 있을 때만 ecommerce.io/infra=postgres 만 적용, 차이가 없으면 적용하지 않는다")
+    void applyManifestOnlyWhenDiffers() throws Exception {
+        Files.writeString(fake.resolve("nodesel"), "");
+        Files.writeString(fake.resolve("render.yaml"), NEW_SHAPE);
+        Run same = run("apply-manifest", Map.of("FAKE_DIFF_RC", "0"));
+        assertThat(same.code()).as(same.out()).isZero();
+        assertThat(same.out()).contains("적용할 것이 없다");
+        assertThat(file("order.log")).doesNotContain("apply-manifest");
+
+        Run differs = run("apply-manifest", Map.of("FAKE_DIFF_RC", "1"));
+        assertThat(differs.code()).as(differs.out()).isZero();
+        assertThat(file("order.log")).contains("apply-manifest");
+        assertThat(file("kubectl.log")).contains("apply -l ecommerce.io/infra=postgres -f ");
     }
 }

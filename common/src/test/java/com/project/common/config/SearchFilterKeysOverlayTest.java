@@ -55,4 +55,29 @@ class SearchFilterKeysOverlayTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("🔴 이름 2글자 조각 스위치 — 운영 파일은 true · kustomization 에 (주석이든 아니든) 그 줄, 베이스 k8s/10 · 다른 오버레이는 켜지 않는다")
+    void nameNgramsOnlyInProduction() throws Exception {
+        // 2026-12-09 운영 채우기 끝(빈 칸 0) — 실습 · 데모는 채우지 않았다(켜면 빈 칸 상품이 이름 검색에서 빠진다)
+        Path local = root().resolve("k8s-overlays/local");
+        String patch = Files.readString(local.resolve("search-name-ngrams.yaml"));
+        assertThat(patch).contains("kind: ConfigMap").containsPattern("(?m)^  name: ecommerce-config$")
+                .containsPattern("(?m)^  CATALOG_SEARCH_NAME_NGRAMS: \"true\"$");
+        assertThat(Files.readString(local.resolve("kustomization.yaml"))).as("켜는 날 주석만 풀면 되게")
+                .containsPattern("(?m)^\\s*(# )?- path: search-name-ngrams\\.yaml(\\s|$)");
+        assertThat(Files.readString(root().resolve("k8s/10-configmap.yaml")))
+                .containsPattern("(?m)^  CATALOG_SEARCH_NAME_NGRAMS: \"false\"$");
+        for (String overlay : new String[] { "demo", "oci", "external" }) {
+            Path dir = root().resolve("k8s-overlays").resolve(overlay);
+            if (!Files.isDirectory(dir)) {
+                continue;
+            }
+            try (var files = Files.list(dir)) {
+                for (Path f : files.filter(x -> x.toString().endsWith(".yaml")).toList()) {
+                    assertThat(Files.readString(f)).as(f + " — 채우지 않은 곳").doesNotContain("CATALOG_SEARCH_NAME_NGRAMS: \"true\"");
+                }
+            }
+        }
+    }
 }

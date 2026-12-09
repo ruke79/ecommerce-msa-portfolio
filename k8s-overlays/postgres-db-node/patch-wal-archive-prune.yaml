@@ -1,0 +1,14 @@
+# WAL 아카이브 정리는 주 DB 의 아카이브 PVC 를 본다(ACTION=prune ./ops/29 가 운영에 넣은 것과 같다 — check 가 둘을 맞춰 본다)
+# [JA] WAL アーカイブ整理は主 DB のアーカイブ PVC を見る(ops/29 prune と同じ)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wal-archive-prune
+  namespace: postgres
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          volumes:
+            - { name: wal-archive, persistentVolumeClaim: { claimName: pg-db-wal-archive } }

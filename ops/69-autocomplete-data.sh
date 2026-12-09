@@ -35,6 +35,7 @@
 #   NAMES_VACUUM_EVERY=5   names が変わった束いくつごとに VACUUM するか(VACUUM は全インデックスを最後まで走査する — 本番 200万で束一つ約 10分の大半;
 #                          2026-12-03 実習 1,000万 · 200万行: 1 → 47分 · 5 → 31分)
 #   NAMES_SLOT_LAG_GB=3 · NAMES_SLOT_LAG_WAIT_S=600   束の前でレプリケーションスロット(スタンバイ)の遅れがこれ未満になるまで待つ · 超えれば止まる
+#   NAMES_REPLAY_LAG_GB=5   同じ箇所でスタンバイの再生遅れ(pg_stat_replication.replay_lsn)も — スロットは「受け取った」位置なので再生の遅れが見えない
 #   ROTATE=1      redis-secret が既存のパスワードを変える(変えたら autocomplete-redis · autocomplete-service を再起動)
 #   FORCE=1       バックアップ時間帯(02:45 ~ 05:15 UTC)でも
 #
@@ -297,18 +298,30 @@ db_free_gb() {   # PGDATA があるファイルシステムの『空きGB 空き
 # それでも超えれば止まる(再実行すると続きから). スロットがなければ(実習 · スタンバイなし) 0.
 NAMES_SLOT_LAG_GB="${NAMES_SLOT_LAG_GB:-3}"
 NAMES_SLOT_LAG_WAIT_S="${NAMES_SLOT_LAG_WAIT_S:-600}"
+# 再生遅れ — スロットはスタンバイが「受け取った」位置なので受け取るだけで再生が遅れるのは見えない. 🐛 2026-12-09 本番 ngrams: スロットの遅れは
+# ずっと ~112MB なのにスタンバイの再生は 36GB(47分) 遅れてスタンバイの pg_wal が 37.5GB(ディスク 9.5 → 47GB — 空き 83GB で持ちこたえた), 終了後の再生約
+# 8MB/s で 80分. 再生が遅れている間にスタンバイを昇格するとその分を失う. 束の前で再生遅れも NAMES_REPLAY_LAG_GB 未満になるまで待つ.
+NAMES_REPLAY_LAG_GB="${NAMES_REPLAY_LAG_GB:-5}"
 slot_lag_mb() {
     local v; v="$(q "SELECT coalesce(max(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) / 1048576, 0)::bigint FROM pg_replication_slots WHERE restart_lsn IS NOT NULL")" || return 1
     echo "${v:-0}"
 }
+replay_lag_mb() {   # スタンバイがなければ(実習) 0
+    local v; v="$(q "SELECT coalesce(max(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)) / 1048576, 0)::bigint FROM pg_stat_replication WHERE replay_lsn IS NOT NULL")" || return 1
+    echo "${v:-0}"
+}
 wait_for_slots() {
-    local lo="$1" lag waited=0
+    local lo="$1" lag rlag waited=0
     while :; do
         lag="$(slot_lag_mb)" || die "レプリケーションスロットの遅れを測れなかった — 再実行すると続きから"
-        [ "$lag" -lt $(( NAMES_SLOT_LAG_GB * 1024 )) ] && return 0
-        [ "$waited" -ge "$NAMES_SLOT_LAG_WAIT_S" ] \
-            && die "複製スロットが ${lag}MB 遅れ ≥ ${NAMES_SLOT_LAG_GB}GB で ${NAMES_SLOT_LAG_WAIT_S}秒 — 止める(id $lo から残り)。スタンバイの状態(ops/65 check)を見てもう一度実行すれば続きから"
-        info "複製スロット ${lag}MB 遅れ — 追いつくまで待つ(${waited}秒)"
+        rlag="$(replay_lag_mb)" || die "スタンバイの再生遅れを測れなかった — 再実行すると続きから"
+        [ "$lag" -lt $(( NAMES_SLOT_LAG_GB * 1024 )) ] && [ "$rlag" -lt $(( NAMES_REPLAY_LAG_GB * 1024 )) ] && return 0
+        if [ "$waited" -ge "$NAMES_SLOT_LAG_WAIT_S" ]; then
+            [ "$lag" -lt $(( NAMES_SLOT_LAG_GB * 1024 )) ] \
+                || die "レプリケーションスロットが ${lag}MB 遅れ ≥ ${NAMES_SLOT_LAG_GB}GB が ${NAMES_SLOT_LAG_WAIT_S}秒 — 止まる(id $lo から残り). スタンバイの状態(ops/65 check)を見て再実行すると続きから"
+            die "スタンバイの再生が ${rlag}MB 遅れ ≥ ${NAMES_REPLAY_LAG_GB}GB が ${NAMES_SLOT_LAG_WAIT_S}秒 — 止まる(id $lo から残り). 受け取った WAL がスタンバイのディスクに溜まり, その間に昇格するとその分を失う — ops/65 check の replay_lag が減ったら再実行すると続きから"
+        fi
+        info "レプリケーションスロット ${lag}MB · スタンバイ再生 ${rlag}MB 遅れ — 追いつくまで待つ(${waited}秒)"
         sleep 10; waited=$(( waited + 10 ))
     done
 }

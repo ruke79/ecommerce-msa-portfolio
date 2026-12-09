@@ -1,0 +1,17 @@
+# 운영만 이름 2글자 조각 검색 켬(catalog V29 name_ngrams — docs/105 §16-1 · docs/111 §2-8 ③).
+#
+# 2026-12-09 운영 채우기 끝: ALLOW_PROD=1 ops/69 ngrams — 2,000,250 중 빈 칸 0(아카이브 압축본 20.7GB · 스탠바이 재생 47분 밀림 → 따라잡은 뒤에).
+# 베이스(k8s/10)는 "false" 그대로 — 실습 · 데모는 채우지 않았다(켜면 빈 칸 상품이 이름 검색에서 빠진다).
+# 켜는 순서(v2b 와 같은 창 — 12시대 UTC): kustomization 의 이 파일 줄 주석을 풀고 커밋 → 운영 체크아웃을 그 커밋으로 →
+#   ./ops/28-deploy.sh local --config-only --restart catalog-service → 바로 v2b(docs/111 §2-8 ③ — EXTRA=ops/tools/limit-set-bigram.tsv).
+#   그 전에는 줄을 주석으로 둔다 — 다른 --config-only(예: 터널 두 번째 파드)가 이 스위치까지 켜면 v2a → v2b 비교의 창이 어긋난다.
+# 되돌리기: 그 줄을 다시 주석으로 → --config-only --restart catalog-service(조각은 남는다 — 트리거가 계속 채운다).
+# [JA] 本番だけ名前の 2 文字断片検索を有効に。2026-12-09 本番の埋めが終わった(空欄 0)。ベースは "false" のまま。
+#      v2b の直前に kustomization の行のコメントを外して適用する — それまで他の --config-only で有効にならないようにコメントのまま。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ecommerce-config
+  namespace: ecommerce
+data:
+  CATALOG_SEARCH_NAME_NGRAMS: "true"

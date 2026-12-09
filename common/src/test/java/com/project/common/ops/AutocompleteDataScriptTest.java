@@ -82,6 +82,8 @@ class AutocompleteDataScriptTest {
                         + "set -- ${FREE:-50:40}; v=$1; [ \"$n\" -ge 1 ] && [ -n \"$2\" ] && v=$2; echo \"$v\" | tr ':' ' ' ;;",
                 "    *'SHOW archive_mode'*) echo ${ARCHIVE:-off} ;;",
                 "    *pg_replication_slots*) echo ${SLOTLAG:-0} ;;",
+                // 스탠바이 재생 뒤처짐(MB) — 슬롯(받은 위치)과 따로
+                "    *pg_stat_replication*) echo ${REPLAYLAG:-0} ;;",
                 "    *'IS DISTINCT FROM product.product_filter_keys'*) echo ${MISMATCH:-0} ;;",
                 "    *'cardinality(p.filter_keys) = 0'*) echo ${EMPTYSKU:-0} ;;",
                 "    *'WITH u AS (UPDATE'*) echo 1 ;;",
@@ -234,6 +236,13 @@ class AutocompleteDataScriptTest {
         assertThat(lagging.code()).as(lagging.out()).isNotZero();
         assertThat(lagging.out()).contains("복제 슬롯이 5000MB 뒤처짐");
         assertThat(Files.readString(calls)).as("뒤처지면 UPDATE 없음").doesNotContain("UPDATE product.product");
+
+        // 슬롯은 따라오는데(받기) 스탠바이 재생이 밀리면 — 2026-12-09 운영 ngrams: 슬롯 112MB · 재생 36GB — 그것도 멈춘다
+        Files.writeString(calls, "");
+        Run replaying = run("filterkeys", Map.of("NODES", "node/server-node", "SLOTLAG", "100", "REPLAYLAG", "36000", "NAMES_SLOT_LAG_WAIT_S", "0"));
+        assertThat(replaying.code()).as(replaying.out()).isNotZero();
+        assertThat(replaying.out()).contains("스탠바이 재생이 36000MB 뒤처짐").doesNotContain("복제 슬롯이 100MB 뒤처짐");
+        assertThat(Files.readString(calls)).as("재생이 밀리면 UPDATE 없음").doesNotContain("UPDATE product.product");
 
         Files.writeString(calls, "");
         Run before = run("filterkeys", Map.of("NODES", "node/server-node", "COLS", "0"));

@@ -236,7 +236,7 @@ docker exec prometheus wget -qO- 'http://localhost:9090/api/v1/query?query=ecomm
 
 | 誰が | 何を | 安全装置 |
 |---|---|---|
-| 保管マシンの取得(読み取り専用) · タイマー 07:00 UTC | `pre-*/` を受け取って `DEST/predeploy` へ — 空ファイル拒否 · `.gz` は gzip -t · `.tar` は tar -t、30 日 · 最新 3 個 | **別の鍵**(`ecommerce-predeploy-pull`)で `~/backups` を `rrsync -ro`(sudo なし)— 受け取る側は消せない、失敗はタイマーの失敗として見える |
+| 保管マシンの取得(読み取り専用) · タイマー 07:00 UTC | `pre-*/` を受け取って `DEST/predeploy` へ — 空ファイル拒否 · `.gz` は gzip -t · `.tar` は tar -t、**7 日 · 最新 3 個**(`PREDEPLOY_RETAIN_DAYS` · `PREDEPLOY_KEEP_MIN` — 毎日のバックアップの 30 日と別、2026-12-10: 30 日を共用して 1 組 5.6 ~ 9.4G × 9 個 = 69G 溜まった) | **別の鍵**(`ecommerce-predeploy-pull`)で `~/backups` を `rrsync -ro`(sudo なし)— 受け取る側は消せない、失敗はタイマーの失敗として見える |
 | 本番ノード `ops/63 prune` — `ops/28` が本番デプロイ成功の後に呼ぶ | 最新 2 個の外 · 7 日を過ぎたものを消す | 最新 2 個は年齢にかかわらず、7 日未満(その間に毎日の受け取りが何度も回る)、名前の形が違うもの · リンク · ファイルは触らない、手動では既定 dry-run(`APPLY=1`)、無効化 `PREDEPLOY_PRUNE=0` |
 
 本番ノードはノード外の写しを直接確認できない — 受け取る側の鍵が読み取り専用だから(本番ノードが破られても写しを消せないように)。そこで「写しがある」は受け取る側の失敗の監視(タイマー · `status`)と 7 日の窓で守る。

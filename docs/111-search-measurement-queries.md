@@ -96,7 +96,10 @@ ALLOW_PROD=1 ./ops/69-autocomplete-data.sh filterkeys      # 백업 창 밖 · �
 
 埋め込みは商品行を一度ずつ書き直すので WAL と死んだ行が出ます(実習 1,000 万: 50 万行で約 4 分 — GIN インデックスの多い表なので重い)。本番 200 万はその 1/5。
 
-- **WAL の量**: 商品 1 行に約 16KB(2026-12-04 実習 250 万行で約 40GB — PITR アーカイブが DB ノードのディスクを埋め PostgreSQL が追い出された)。本番 200 万なら**約 30GB**。本番はアーカイブが無効なので WAL はチェックポイントごとに再利用されるが、**スタンバイのスロット(`standby_oci2`、`max_slot_wal_keep_size` 10GB)**の遅れが 10GB を超えるとスロットが無効になりスタンバイを作り直すことになる。`ops/69` は束の前でスロットの遅れが 3GB(`NAMES_SLOT_LAG_GB`)を下回るまで待ち(600 秒)、それでも超えたら止まる(再実行で続きから)。
+- **WAL の量**: 商品 1 行に約 16KB(2026-12-04 実習 250 万行で約 40GB — PITR アーカイブが DB ノードのディスクを埋め PostgreSQL が追い出された)。本番 200 万なら**約 30GB**。リスクは二つ。
+  - **スタンバイのスロット**(`standby_oci2`、`max_slot_wal_keep_size` 10GB) — 遅れが 10GB を超えるとスロットが無効になり、スタンバイを作り直すことになる。
+  - **PITR アーカイブ** — ⚠️ 2026-12-08 に主 DB を DB ノードへ移すとき本番の PITR を有効にした(`pg-db-wal-archive` 20Gi、docs/114 §4-6)。**アーカイブが無効だという古い説明はもう当たらない** — 変えた行のぶんアーカイブも増え、20Gi が埋まると `archive_command` が失敗して `pg_wal` が PGDATA を埋める(実習の事故と同じ経路)。埋める前に、整理 CronJob が**主 DB の実際のアーカイブ PVC** を見ているか確かめる — `ACTION=check ./ops/29-enable-pitr-in-cluster.sh`(二つが違えば失敗として数える)・違えば `ACTION=prune`(docs/114 §4-6 ②)。
+- **`ops/69` が守るもの**(`names` と `ngrams` が同じ `NAMES_*` を使う): 10 万 id(`NAMES_BATCH_IDS`)ずつ 1 トランザクションで・変わった束 5 個(`NAMES_VACUUM_EVERY`)ごとに VACUUM・束の前でスロットの遅れが 3GB(`NAMES_SLOT_LAG_GB`)を下回るまで待ち、600 秒たっても下がらなければ止まる・DB ボリュームの余裕が 6GB(`NAMES_STOP_FREE_GB`)か 15%(`NAMES_STOP_FREE_PCT`)を下回れば止まる。どちらで止まっても**再実行すれば続きから**やる。アーカイブ PVC 自体は見ない — `archive_mode=on` なら案内を 1 行出すだけだ(そこは上の `check` の役目)。
 - 埋め込み中に別の画面で:
 
 ```bash
@@ -296,6 +299,7 @@ PER_CLASS=6 python3 -I ops/tools/limit-set.py     # 系統ごとの個数（既�
 python3 -I ops/tools/limit-run.py run                          # 行ごとに db（最初の要求）· cache（同じページサイズ — Redis 結果キャッシュ）· db2（ページサイズ +1 — 温まったバッファ）
 PAGE_SIZE=22 python3 -I ops/tools/limit-run.py run             # 同じ日にもう一度 — キャッシュキーにページサイズが入る（60 分過ぎれば空に戻る）
 python3 -I ops/tools/limit-run.py compare <pg.jsonl> <es.jsonl>   # フィルター行は最初のページの id が順序まで同じか（違えば終了 1）、名前の行は重なりだけ
+EXTRA=ops/tools/limit-set-bigram.tsv python3 -I ops/tools/limit-run.py run   # 固定一覧の後に足す行(v2b の 2 文字 — ':' で複数、id が重なれば拒否)
 ```
 
 - 一度に一つ · 要求の間 0.5 秒（検索バルクヘッドを埋めない）· `probe=limit-run` · `Accept: application/json`。結果 `~/loadtest/limit-set/run-<UTC>.jsonl` と系統 × 回の表（200 · 503 · 中央 · p95 · 最大 · 件数違い — 正解件数と受け取った数が食い違う行）。
@@ -305,9 +309,18 @@ python3 -I ops/tools/limit-run.py compare <pg.jsonl> <es.jsonl>   # フィルタ
 
 第 1 部のベースライン(§3 2026-12-05 23:39 — 70 行)と v2 の間で**変わるものは二つ**: ① 主 DB を DB ノードへ(docs/114) ② 2 文字断片を有効化(`CATALOG_SEARCH_NAME_NGRAMS`、docs/105 §16)。一度に測ると名前検索の行の差をどちらに帰すか決められない — 二回に分けて測る。
 
-1. **v2a** — DB ノード切り替えの後、充填の**前**(スイッチ無効): `limit-run.py run` で 70 行全部。第 1 部と違うのは DB ノードだけ。
-2. **充填** — 客の少ない時間 · バックアップ窓の外で `ALLOW_PROD=1 ./ops/69-autocomplete-data.sh ngrams`(空欄 0 まで — 商品 200 万行の UPDATE · VACUUM、数 GB の WAL をスタンバイが追う — §1-5 のスロット遅れを見る) → ConfigMap `CATALOG_SEARCH_NAME_NGRAMS: "true"` → `./ops/28-deploy.sh local --config-only --restart catalog-service`。
-3. **v2b** — 同じ `limit-set.tsv` の 70 行そのまま(一覧は引き直さない) + 2 文字の検索語を数行(韓国語 · 日本語 — 例 `가방` · `財布`、docs/105 §16 ④)。二つの結果を `compare` で。
+1. **v2a** — DB ノード切り替えの後、充填の**前**(スイッチ無効): `limit-run.py run` で 70 行全部。第 1 部と違うのは DB ノード — そしてその間のアプリの検索変更(タイムアウト 200 · フィルターメニュー周期 · 0 件判定、§3 v2a 行)。✅ 2026-12-09 12:24 UTC(§3)。
+2. **充填** — 客の少ない時間 · バックアップ窓の外で `ALLOW_PROD=1 ./ops/69-autocomplete-data.sh ngrams`(空欄 0 まで — 商品 200 万行の UPDATE · VACUUM、数 GB の WAL をスタンバイが追う — §1-5 のスロット遅れを見る)。**その前に** `ACTION=check ./ops/29-enable-pitr-in-cluster.sh` で整理 CronJob が主 DB のアーカイブ PVC を見ているか確かめる(§1-5 — 2026-12-08 から本番 PITR 有効 · 充填した WAL はアーカイブに 8 日残る) → ConfigMap `CATALOG_SEARCH_NAME_NGRAMS: "true"` → `./ops/28-deploy.sh local --config-only --restart catalog-service`。✅ 充填 2026-12-09 13:09 UTC 開始 · 14:11 には終わっていた(空欄 0 / 2,000,250、§3) — ⚠️ 実際の WAL は「数 GB」ではなかった: アーカイブ圧縮版 20.7GB · スタンバイの再生が 36GB(47 分)遅れ。スイッチ · v2b はスタンバイが追いついた後(`ops/65 check` の replay_lag)。
+3. **v2b** — 同じ `limit-set.tsv` の 70 行そのまま(一覧は引き直さない) + 2 文字の検索語を数行(韓国語 · 日本語 — 例 `가방` · `財布`、docs/105 §16 ④)。二つの結果を `compare` で。準備(2026-12-09): 2 文字の行はリポジトリの `ops/tools/limit-set-bigram.tsv`(12 行 — 韓国語 BK 6 · 日本語 BJ 6、商品名辞書 `catalog-i18n.tsv` の 2 文字名詞 10 + 辞書に無いかもしれない客の言葉 `가방` · `財布`、正解件数は空 — 件数違いから外れる)、スイッチは `k8s-overlays/local/search-name-ngrams.yaml`(kustomization の行はコメント — 他の `--config-only` が先に有効にしないように)。当日(v2a と同じ 12 時台 UTC):
+   ```bash
+   # ① リポジトリ: kustomization の '# - path: search-name-ngrams.yaml' のコメントを外してコミット · push → CI 緑
+   # ② 本番ノード: チェックアウトをそのコミットへ → スイッチ有効
+   ./ops/28-deploy.sh local --config-only --restart catalog-service
+   # ③ 有効にした直後に測る(冷たい初回が db 回) — 70 行 + 2 文字 12 行
+   EXTRA=ops/tools/limit-set-bigram.tsv python3 -I ops/tools/limit-run.py run
+   python3 -I ops/tools/limit-run.py compare ~/loadtest/limit-set/run-20261209T122426Z.jsonl ~/loadtest/limit-set/run-<v2b>.jsonl
+   ```
+   その前にスタンバイが追いついたか(`ops/65 check` の replay_lag)を見る — 充填後に再生が 47 分遅れた(§3)。
 
 ⚠️ **v2a は「DB 切り替え後 · 充填前」という狭い窓でしか測れない。** 充填が商品 200 万行をすべて UPDATE · VACUUM するので、窓を逃すとスイッチを無効にしてもその状態には戻らない(行の新版 · 表の配置 · 統計が変わる)。切り替えの窓が終わったら充填より v2a を先に。
 
@@ -317,7 +330,10 @@ python3 -I ops/tools/limit-run.py compare <pg.jsonl> <es.jsonl>   # フィルタ
 |---|---|
 | 第 1 部(2026-12-05) → v2a | DB ノード(docs/114) |
 | v2a → v2b | 2 文字断片(V29 · スイッチ) |
-| v2b → ES | 検索エンジン(docs/112 — 同じ `limit-set.tsv` · `compare`) |
+| v2b → v2c | 価格範囲の列(docs/85 §8-1 — `min_price` · `max_price` · `(category_id, min_price)` で先に絞り、EXISTS はその中だけ) |
+| v2c → ES | 検索エンジン(docs/112 — 同じ `limit-set.tsv` · `compare`) — **v2c でも SLO 外の行が残るときだけ** |
+
+**ES は条件付き(2026-12-09 v2a を見て決めた)**: v2a で SLO(95% ≤ 1 秒)外は P1(狭い価格帯 — 中央 1.03 · 最大 3.7 秒、2 回目も同じで SKU EXISTS の計算分)と NX(よくある名前 × カテゴリ 1.14 秒)だけで、第 1 部の価格帯 503 は DB ノード移行でなくなった。P1 はサブクエリを減らす価格列がまさに狙う形で、ES は索引同期 · 再索引 · 障害モードを丸ごと足す — 「1 〜 4 秒」ではその代価が高い。価格列だけでは正確でない(サイズ価格 100 · 300 の商品は 200 の帯に範囲だけで掛かる) — 絞った後 EXISTS で確定、P0(0 件が正解)がその正確さを見る。NX は 2 文字断片が狙うものではない(下の「読み方」) — v2b · v2c を見て残ればそのとき別に見る。v2b · v2c は v2a と**同じ時間帯(12 時台 UTC)**に — 時刻差の交絡を減らす。
 
 避けること: ① ES の結果を第 1 部の数字と直接比べる(変数が二つ混ざる) ② 2 文字断片と ES を同じ窓で有効にする(どちらの分か分けられない) ③ DB 切り替えを v2 の後に回す(PostgreSQL をもう一度測ることになる)。この順序は DB ノード分離の決定(docs/114 — HPA 3 回目の判定から出た運用上の決定)に従ったもの — 測定のために運用の決定を遅らせない。PostgreSQL と ES を同じインフラで比べるには DB 切り替え → PG v2 → ES の順序しかない。
 
@@ -350,3 +366,5 @@ python3 -I ops/tools/limit-run.py compare <pg.jsonl> <es.jsonl>   # フィルタ
 | 2026-12-05 | デプロイ 5 分後の paperback 503 の原因 — フィルターメニューの事前計算 | 要約は `カテゴリー 20 · サブカテゴリー 104 · 遅れ 0 · 0 秒` だが同じ瞬間に「計算キューが満杯」24 行: 事前計算がリクエストと同じ `lookup` を使い、古い（6 時間超）メニューは古い値をすぐ受け取り再計算は裏に積むだけだった — 約 500 個を一度に積んで 64 枠のキューが溢れ（残りは捨てる — 毎時一部だけ更新）、受け付けた計算がスレッド一つでその後続いた。修正: 事前計算は計算が終わるまで一つずつ待つ（`warmEntry`）· 1 秒を超えたメニュー計算は INFO `필터 메뉴 계산 Nms cache= key=` — 次のデプロイ後にその行と検索 503 の時刻を合わせて見る |
 | 2026-12-06 | 検索上限を超えた検索 — 503 のエラー画面 → 200「見つけられない」(本番適用済み `9eca2de0367b`) | PostgreSQL 最終の 503(価格帯 19/20 · 名前 0 件の最初の要求)は客にはエラー画面だった。今は照会の時間切れ(5 秒)は 200 · 空 · `searchTimedOut` · `timeoutReason=too_slow`(キャッシュしない)— 画面は「価格の範囲を広げるか、条件を変えてもう一度」。**失敗は隠さない**: 計数器 `catalog_search_timed_out_total{reason}`(起動時 0)· 警報 `CatalogSearchTimedOut`(10 分 10 件、promtool)、k6 の `ok()` は `search_timed_out` と `errors_5xx` に一緒に(毎日の試験の停止判定は以前の 503 と同じ)、`limit-run` は「못찾음」欄 · `compare` では比較不可。503 が 200 になって SLO catalog-search の 5xx から抜けた分はその計数器で見る。ES フォールバック(PostgreSQL)も同じ道。ソケット読み取り上限(死んだ接続 — 取り消しの返事も来ない)はインフラ障害なので 503 のまま(初版 `8edb5e87c` はこれまで 200 にして CI のコンテナ試験三つが失敗 — 修正 `SearchShortTermControllerTest.deadConnectionStays503` · 質問上限の試験二つは 200 · too_slow に) |
 | 2026-12-06 | デプロイ `9eca2de0367b`(〜11:05 UTC)後の確認 | ウォームアップ 17 個 · **失敗 0**(前 2) · カテゴリー 2 · 3 + サイズ M **200 · 0.10 · 0.12 秒**(前はカテゴリー 2 が 503 5.1 秒) · 狭い価格帯(カテゴリー 8 · 301 〜 301.99) **200 · searchTimedOut · too_slow · 5.1 秒**(前 503 — 速さはそのまま、価格列 · ES の役目) · 事前計算 `カテゴリー 20 · 下位 104 · 遅れ 0 · 507 秒`(前 0 秒) · キュー溢れ 0 行(前 24) · 下位カテゴリーのメニュー計算 1 〜 2 秒が `필터 메뉴 계산 Nms` で見える · ゲートウェイの流入制限は専用 Redis · HPA なし(平常) |
+| 2026-12-09 12:24 UTC | **PG 基準線 v2a — 限界組み合わせ 70 行**(§2-8 ①、同じ `limit-set.tsv` · `limit-run.py run`、本番 `977115546aaa` · 主 DB = DB ノード(docs/114 — バッファ 4GB · 上限 12Gi) · 2 文字断片 **オフ**(`name_ngrams` 空 2,000,250/2,000,250)) — 1 部と比較 | **210 リクエストすべて 200 · 見つけられない 0 · 件数違い 0。** フィルターキー系 K · D · C 36 行の初回中央 0.09 〜 0.12 秒 · p95 ≤ 0.21 秒(1 部 0.12 〜 0.34 · 0.65 秒、C 1.4 秒)。**価格帯 P0 · P1 20 行: 1 部 19 行 5 秒 503 → 20 行すべて最後まで応答**(件数正確) — P0 初回中央 0.56 · 最大 2.0 秒、**P1 中央 1.03 · 最大 3.7 秒**(db2 も同じ — 冷たいキャッシュではなく SKU EXISTS の計算分)。名前: N0 503 3/5 → 0、中央 0.47 · 最大 0.62 秒 / NC 中央 0.87 → 0.44 秒(db2 0.29) / **NX 2.1 → 1.14 秒(最大 2.8 → 1.39 秒)**。結果キャッシュ回 0.04 〜 0.07 秒のまま。読み方: 速くなった分は DB ノード(バッファ · ページキャッシュが表を載せる) — 1 部後のアプリの検索変更(タイムアウト 200 · フィルターメニュー再計算 24 時間 · 0 件判定)は最後まで応答した問い合わせを速くしない(見つけられない 0)。残る SLO(95% ≤ 1 秒)外: **P1 · NX** — ES へ行く理由は「503」から「1 〜 4 秒」に縮んだ。⚠️ 1 部との違い: アプリ版(上の三つ) · 時刻(1 部 23:39 · v2a 12:24 UTC) · 同日の時点復旧訓練の base backup(9GB × 3)が DB ノードのページキャッシュを揺らした可能性。原文 本番ノード `~/loadtest/limit-set/run-20261209T122426Z.jsonl` |
+| 2026-12-09 13:09 UTC | 本番の 2 文字断片の充填(`ALLOW_PROD=1 ops/69 ngrams`、§2-8 ② — スイッチは無効のまま) | **空欄 0 / 2,000,250** · 13:21 に 140 万まで · 14:11 には終わっていた。最後まで出た出力(利用者が 12-10 に貼付): id 100 万未満は 250 行だけ(1 秒)、100 万 〜 300 万の 20 束は束(10 万行)ごとに **120 〜 251 秒 · 平均約 170 秒 → 全体で約 57 分**(~14:06 終了)、ops/69 が見る DB ボリュームの余裕 **87G(89%) → 65G(66%)** — 約 22G の大半は同じボリュームのアーカイブ。アーカイブ有効で初の大量充填: WAL 約 13MB/s · アーカイブ圧縮版 5.5MB → **20.7GB**(予想 6 〜 7GB の三倍 — GIN `name_ngrams` の更新) · 失敗 0 · DB ノード使用 8.9 → 32.7GB(余裕 64GB) · pg_wal 1.1 〜 1.6GB。**複製スロットの遅れはずっと ~112MB なのにスタンバイの再生は 36GB · 47 分遅れ** — スロットは「受信」位置なので再生の遅れが見えない: スタンバイの pg_wal 37.5GB(ディスク 9.5 → 47GB、余裕 83GB で持ちこたえた)、終了後の再生は約 8MB/s · 80 分。その間に昇格すればその分を失う。修正: ops/69 は束の前に再生の遅れ(`pg_stat_replication.replay_lsn`)も `NAMES_REPLAY_LAG_GB`(5GB)未満まで待ち、超えたら止まる。**次の大量充填(価格列 — v2c の前)はこのアーカイブが 8 日保管から外れる 12-17 以降に**、さもなくば始める前にボリュームの余裕を見る — 同じ規模をもう一度埋めると余裕は約 43G(45%)に下がり、ops/69 の停止線(6G · 15%)からは遠いがアーカイブ · スタンバイも一緒に増える |

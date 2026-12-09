@@ -1,0 +1,37 @@
+# 주 DB 의 새 모양 — 2026-12-08 ops/74 run 이 운영 Deployment postgres 에 넣은 것과 같다(docs/114 §4-6).
+# 값은 ops/74 의 기본값(DB_LABEL · NEW_PVC · NEW_ARCHIVE_PVC · SB · ECS · MEM_REQ · MEM_LIMIT · cpu 500m · /dev/shm 1Gi)과 같아야 한다 —
+# 시험 PgDbNodeOverlayTest 가 둘을 맞춰 본다. 바꿀 때는 둘을 함께.
+# [JA] 主 DB の新しい形 — ops/74 run が運用の Deployment postgres に入れたものと同じ。値は ops/74 の既定値と一致させる(試験が照合)。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: postgres
+spec:
+  template:
+    spec:
+      # DB 노드(A1 2 OCPU / 16GB · 블록 볼륨 — ops/45 --role db)에만. 그 노드의 테인트는 주 DB 만 허용한다.
+      nodeSelector:
+        ecommerce.io/db: "true"
+      tolerations:
+        - { key: ecommerce.io/db, operator: Equal, value: "true", effect: NoSchedule }
+      containers:
+        - name: postgres
+          # 노드 16GB 의 주인 — 버퍼 4GB(상한의 1/3) · 나머지는 페이지 캐시(effective_cache_size 10GB)
+          args:
+            - "-c"
+            - "shared_buffers=4GB"
+            - "-c"
+            - "effective_cache_size=10GB"
+          resources:
+            requests: { cpu: 500m, memory: 6Gi }
+            limits: { memory: 12Gi }
+          volumeMounts:
+            # 병렬 쿼리 · 정렬이 /dev/shm 을 쓴다(컨테이너 기본 64MB 면 큰 표에서 'could not resize shared memory segment')
+            - { name: dshm, mountPath: /dev/shm }
+      volumes:
+        # PVC 는 k8s/92 의 것(DB 노드의 블록 볼륨) — 이 덧씌우기는 만들지 않는다
+        - { name: data, persistentVolumeClaim: { claimName: pg-db-data } }
+        - { name: wal-archive, persistentVolumeClaim: { claimName: pg-db-wal-archive } }
+        - name: dshm
+          emptyDir: { medium: Memory, sizeLimit: 1Gi }

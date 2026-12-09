@@ -10,6 +10,9 @@
 #                                        # ⑧ 昇格 — この瞬間に書き込みが再開する(Service はそのまま app=postgres)
 #   ./ops/74-pg-switchover.sh rollback   # ⑧ の前まで — 元テンプレートに戻し旧主 DB を再起動して書き込みを開く. 昇格後は拒否(FORCE=1)
 #   ./ops/74-pg-switchover.sh finish     # 確認後 — データノードスタンバイが新主 DB に従うか · postgres-db Deployment(0) 削除(PVC は残す)
+#   ./ops/74-pg-switchover.sh render     # 切り替え後の k8s/90 postgres = k8s/90 + k8s-overlays/postgres-db-node(このスクリプトの既定値) — 描画のみ
+#   ./ops/74-pg-switchover.sh diff       # その形 ↔ クラスタ(ecommerce.io/infra=postgres) — 差分があれば 1
+#   ./ops/74-pg-switchover.sh apply-manifest   # 昇格後のみ · バックアップ窓の外 · 差分を見せて尋ねる — そのラベルだけ apply
 #
 # 戻しの境界は ⑧(昇格)だ: その前は旧主 DB が最後の書き込みまで持っていて誰も新側に書いていない. 昇格後は前に向かって直す.
 # ⑤で旧主 DB は SIGTERM(fast shutdown)で止まる — 最後の WAL(終了チェックポイント)までスタンバイに送ってから終わる.
@@ -381,11 +384,81 @@ finish() {
     echo "           k8s/90 の postgres ブロックを新しい形(ノード · PVC · メモリ)でコミット · ops/65 monitor 指標はそのまま(Service 基準)"
 }
 
+# ---------------------------------------------------------------- 新しい形のマニフェスト(k8s/90 + オーバーレイ)
+# 切替後 k8s/90 の postgres ブロック(旧ノード · 旧 PVC)をそのまま apply すると旧データに戻る — 新しい形はオーバーレイ
+# k8s-overlays/postgres-db-node(このスクリプトの既定値と同じ値)で描く。90-dev-infra はオーバーレイの外なので kustomize のロード制限に
+# かかる — 一時ディレクトリで(ops/71 render と同じ方式)。適用は ecommerce.io/infra=postgres のみ。
+ROOT="${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+OVERLAY="${OVERLAY:-$ROOT/k8s-overlays/postgres-db-node}"
+render() {
+    local dir rc=0 p
+    dir="$(mktemp -d)"
+    cp "$ROOT/k8s/90-dev-infra.yaml" "$dir/"
+    cp "$OVERLAY"/patch-*.yaml "$dir/"
+    {
+        echo "# ops/74 render が作った一時ファイル — 原本は k8s/90-dev-infra.yaml + k8s-overlays/postgres-db-node/"
+        echo "apiVersion: kustomize.config.k8s.io/v1beta1"
+        echo "kind: Kustomization"
+        echo "resources: [90-dev-infra.yaml]"
+        echo "patches:"
+        for p in "$dir"/patch-*.yaml; do echo "  - path: $(basename "$p")"; done
+    } > "$dir/kustomization.yaml"
+    if [ -n "${KUSTOMIZE:-}" ]; then "$KUSTOMIZE" build "$dir" || rc=$?; else kubectl kustomize "$dir" || rc=$?; fi
+    rm -rf "$dir"
+    return "$rc"
+}
+# 描いた結果が新しい形か — 旧 PVC を掴むなら適用しない
+render_checked() {   # render_checked <ファイル>
+    render > "$1" || die "レンダー失敗"
+    grep -q "claimName: $NEW_PVC\$" "$1" && grep -q "claimName: $NEW_ARCHIVE_PVC\$" "$1" && grep -q "$DB_LABEL: \"true\"" "$1" \
+        || die "レンダー結果に新しい形(ノード $DB_LABEL · $NEW_PVC · $NEW_ARCHIVE_PVC)がない — $OVERLAY を確認"
+    ! grep -qE 'claimName: (pg-data|pg-wal-archive)$' "$1" || die "レンダー結果が旧 PVC(pg-data · pg-wal-archive)を掴む — 適用しない"
+}
+manifest_diff() {
+    echo "════ k8s/90 postgres(新しい形) ↔ クラスター — ecommerce.io/infra=postgres ════"
+    local out rc=0
+    out="$(mktemp)"
+    render_checked "$out"
+    kubectl diff -l ecommerce.io/infra=postgres -f "$out" || rc=$?
+    rm -f "$out"
+    case "$rc" in
+        0) ok "差分なし — リポジトリの新しい形 = 本番" ;;
+        1) warn "上の差分がある — リポジトリを本番に合わせるか(オーバーレイ) apply-manifest で本番をリポジトリに合わせる"; return 1 ;;
+        *) die "kubectl diff 失敗(rc=$rc)" ;;
+    esac
+}
+apply_manifest() {
+    echo "════ k8s/90 postgres を新しい形で適用 — ecommerce.io/infra=postgres のみ ════"
+    primary_on_db_node || die "主 DB がまだ DB ノードにない(切替前) — この形を適用するとデータのない PVC で起動する: 先に run"
+    [ "$(stage)" = promoted ] || die "主 DB が昇格していない(段階 $(stage)) — 切替中は適用しない"
+    if backup_window; then die "バックアップ時間帯(02:00 ~ 06:00 UTC)だ — 変えない(ALLOW_BACKUP_WINDOW=1)"; fi
+    lock
+    local out rc=0
+    out="$(mktemp)"
+    render_checked "$out"
+    kubectl diff -l ecommerce.io/infra=postgres -f "$out" || rc=$?
+    case "$rc" in
+        0) rm -f "$out"; ok "差分なし — 適用するものがない"; return 0 ;;
+        1) ;;
+        *) rm -f "$out"; die "kubectl diff 失敗(rc=$rc)" ;;
+    esac
+    warn "Deployment postgres のテンプレートが変わると主 DB が再起動する(Recreate — 数十秒書き込み · 読み取り断)"
+    confirm "上の差分を適用"
+    kubectl apply -l ecommerce.io/infra=postgres -f "$out" >/dev/null || { rm -f "$out"; die "apply 失敗"; }
+    rm -f "$out"
+    kc rollout status "deploy/$PRIMARY" --timeout=600s >/dev/null || die "ロールアウト失敗 — kubectl -n $NS describe pod -l app=$PRIMARY"
+    primary_on_db_node && [ "$(q "$PRIMARY" "select pg_is_in_recovery()")" = f ] || die "適用後に主 DB が DB ノード · 書き込み可能ではない"
+    ok "適用 — 主 DB は DB ノード · 書き込み可能"
+}
+
 case "$ACTION" in
     check|status) check ;;
+    render)       render ;;
+    diff)         manifest_diff ;;
+    apply-manifest) apply_manifest ;;
     run)          run ;;
     rollback)     rollback ;;
     finish)       finish ;;
-    help|-h|--help) sed -n '2,32p' "$0" ;;
-    *) die "不明な動作: $ACTION (check · run · rollback · finish)" ;;
+    help|-h|--help) sed -n '2,35p' "$0" ;;
+    *) die "不明な動作: $ACTION (check · run · rollback · finish · render · diff · apply-manifest)" ;;
 esac
