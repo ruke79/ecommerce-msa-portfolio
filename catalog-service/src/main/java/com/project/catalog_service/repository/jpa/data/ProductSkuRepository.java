@@ -107,6 +107,7 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
          * (その前の {@code unnest(CAST(:ids AS BIGINT[]))} は商品が一つでもあれば失敗した — "cannot cast type record to bigint[]"。)
          * 「全体」は {@link #findAllColors()}。
          * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
+         * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
          */
         @Query(value = "select distinct b.color from product.product_sku a " +
                         "inner join product.product_color b on a.color_id = b.color_id " +
@@ -134,6 +135,25 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
                         "WHERE p.category_id = :categoryId " +
                         "AND btrim(b.size) <> ''", nativeQuery = true)
         List<String> findSizesByCategoryId(@Param("categoryId") Long categoryId);
+
+        /**
+         * 하위 카테고리의 사이즈 — 메뉴가 그 하위에 없는 사이즈를 보여 주지 않고, 검색이 그런 사이즈를 DB 에 묻지 않게 한다
+         * (2026-12-02 운영: 신발에서 M 을 누르면 0건인데 끝까지 훑어 5초 503). 인덱스 product_subcategory(subcategory_id, product_id).
+         */
+        @Query(value = "SELECT DISTINCT b.size FROM product.product_subcategory ps " +
+                        "INNER JOIN product.product_sku a ON a.product_id = ps.product_id " +
+                        "INNER JOIN product.product_size b ON a.skuproduct_id = b.skuproduct_id " +
+                        "WHERE ps.subcategory_id = :subcategoryId " +
+                        "AND btrim(b.size) <> ''", nativeQuery = true)
+        List<String> findSizesBySubcategoryId(@Param("subcategoryId") Long subcategoryId);
+
+        /** 하위 카테고리의 색상 — {@link #findSizesBySubcategoryId} 와 같은 까닭. */
+        @Query(value = "SELECT DISTINCT b.color FROM product.product_subcategory ps " +
+                        "INNER JOIN product.product_sku a ON a.product_id = ps.product_id " +
+                        "INNER JOIN product.product_color b ON a.color_id = b.color_id " +
+                        "WHERE ps.subcategory_id = :subcategoryId " +
+                        "AND btrim(b.color) <> ''", nativeQuery = true)
+        List<String> findColorsBySubcategoryId(@Param("subcategoryId") Long subcategoryId);
 
         @Query(value = "SELECT DISTINCT b.size FROM product.product_sku a " +
                         "INNER JOIN product.product_size b ON a.skuproduct_id = b.skuproduct_id " +

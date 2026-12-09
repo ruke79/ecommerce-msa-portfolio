@@ -85,10 +85,13 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
+ *
+ * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
+ * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
  */
 @Slf4j
 @Service
-public class SearchFilterFacets {
+public class SearchFilterFacets implements KnownSubcategoryValues {
 
     private final FacetQueries queries;
     private final CacheManager cacheManager;
@@ -185,8 +188,14 @@ public class SearchFilterFacets {
         CompletableFuture<List<Object>> brands = categoryId != null
                 ? lookup("brands_cache", "id:" + categoryId, () -> queries.brands(categoryId))
                 : lookup("brands_cache", "name:" + params.getCategory(), () -> queries.brandsByCategoryName(params.getCategory()));
-        CompletableFuture<List<Object>> colors = lookup("colors_cache", all, () -> queries.colors(categoryId));
-        CompletableFuture<List<Object>> sizes = lookup("sizes_cache", all, () -> queries.sizes(categoryId));
+        // 하위 카테고리를 골랐으면 색상 · 사이즈는 그 하위의 것 — 카테고리 전체의 것을 보이면 그 하위에 없는 값(신발의 M)을 고를 수 있고,
+        // 그 조합은 0건인데 목록이 끝까지 훑었다(2026-12-02 운영 503). 브랜드 · 상세는 카테고리 그대로.
+        // [JA] サブカテゴリを選んだら色 · サイズはそのサブカテゴリのもの — 全体のものだと無い値を選べ、0 件なのに最後まで走査していた。
+        Long subcategoryId = SearchService.parseCategoryId(params.getSubCategory());
+        CompletableFuture<List<Object>> colors = subcategoryId != null ? subColors(subcategoryId)
+                : lookup("colors_cache", all, () -> queries.colors(categoryId));
+        CompletableFuture<List<Object>> sizes = subcategoryId != null ? subSizes(subcategoryId)
+                : lookup("sizes_cache", all, () -> queries.sizes(categoryId));
         CompletableFuture<List<Object>> details = lookup("details_cache", all, () -> queries.details(categoryId));
 
         long deadline = System.nanoTime() + waitBudget.toNanos();
@@ -210,6 +219,42 @@ public class SearchFilterFacets {
                 quiet(lookup("colors_cache", all, () -> queries.colors(categoryId))),
                 quiet(lookup("sizes_cache", all, () -> queries.sizes(categoryId))),
                 quiet(lookup("details_cache", all, () -> queries.details(categoryId))));
+    }
+
+    /** 그 하위 카테고리의 색상 · 사이즈를 미리 채운다(FacetWarmer — 카테고리 다음). */
+    public CompletableFuture<Void> warmSubcategory(long subcategoryId) {
+        return CompletableFuture.allOf(quiet(subColors(subcategoryId)), quiet(subSizes(subcategoryId)));
+    }
+
+    private CompletableFuture<List<Object>> subColors(long subcategoryId) {
+        return lookup("colors_cache", "sub:" + subcategoryId, () -> queries.colorsBySubcategory(subcategoryId));
+    }
+
+    private CompletableFuture<List<Object>> subSizes(long subcategoryId) {
+        return lookup("sizes_cache", "sub:" + subcategoryId, () -> queries.sizesBySubcategory(subcategoryId));
+    }
+
+    /**
+     * 하위 카테고리의 사이즈 · 색상 — 이미 계산된 값만(파드 메모리 · Redis, 오래됐어도), 없으면 계산을 맡기고 null(기다리지 않는다).
+     * 검색이 '고른 값이 그 하위에 하나도 없다' 를 DB 없이 판정하는 데 쓴다(SearchService.skuValuesOutsideSubcategory).
+     * [JA] サブカテゴリのサイズ · 色 — 計算済みの値だけ。なければ計算を任せて null(待たない)。
+     */
+    @Override
+    public List<String> knownSubcategorySizes(long subcategoryId) {
+        return known(subSizes(subcategoryId));
+    }
+
+    @Override
+    public List<String> knownSubcategoryColors(long subcategoryId) {
+        return known(subColors(subcategoryId));
+    }
+
+    private static List<String> known(CompletableFuture<List<Object>> f) {
+        if (!f.isDone() || f.isCompletedExceptionally()) {
+            return null;
+        }
+        List<Object> v = f.getNow(null);
+        return v == null ? null : cast(v);
     }
 
     private static CompletableFuture<?> quiet(CompletableFuture<List<Object>> f) {

@@ -65,6 +65,14 @@ public class SearchService {
     // [JA] 検索の DB 作業のバルクヘッド — 枠を得た後で時間上限付きトランザクションを開く(キャッシュがヒットすれば来ない)。
     private final SearchBulkhead searchBulkhead;
 
+    /**
+     * 하위 카테고리의 사이즈 · 색상 목록(필터 메뉴 캐시) — 고른 값이 그 하위에 하나도 없으면 DB 에 묻지 않고 0건
+     * ({@link #skuValuesOutsideSubcategory}). 선택 주입: 없으면(단위 시험) 판정하지 않는다.
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private KnownSubcategoryValues facets;
+
     // 첫 쪽의 필터 메뉴(브랜드 · 색상 · 사이즈 · 상세)는 여기서 만들지 않는다 — 결과 캐시 밖에서 SearchFilterFacets.attach 가 붙인다
     // (SearchController). 🐛 2026-10-20 전에는 이 캐시된 계산 안에서 돌아 1,000만 상품에서 질의 하나가 1분 넘게 커넥션을 쥐었다.
     // [JA] 最初のページのフィルタメニュー(ブランド・色・サイズ・詳細)はここでは作らない — 結果キャッシュの外で SearchFilterFacets.attach が付ける(SearchController)。
@@ -130,6 +138,9 @@ public class SearchService {
      * <p>[JA] 企画展割引は SQL が知らないメモリ上のマップなので、展開前のルール({@link EventPricing#rules()} — 商品指定 · カテゴリ指定)を
      * その商品の率を選ぶ CASE として載せる。高い率から見るので重なれば高い方 — {@code EventPricing.refresh} と同じルールだ。
      * サイズ · 色は値ごとに前方一致(大文字小文字無視、文字どおり — {@link #likeLiteral})。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
@@ -285,6 +296,44 @@ public class SearchService {
                 .orElse(true);
     }
 
+    /**
+     * 고른 사이즈(또는 색상)가 그 하위 카테고리에 하나도 없다 — 0건이 확실하다. 하위 카테고리의 값 목록이 이미 계산돼 있을 때만 판정한다
+     * (없으면 계산을 맡기고 예전처럼 묻는다 — 요청이 기다리지 않는다). 비교는 검색과 같은 앞부분 일치(LIKE '값%').
+     * 🐛 2026-12-02 운영: 메뉴가 카테고리 전체의 사이즈를 보여 신발에서 M 을 누를 수 있었고, 그 0건 조합이 최신 상품부터 끝까지 훑어
+     * 5초 503 — 그동안 필터 검색 자리(운영 1개)를 쥐어 다른 손님의 필터 검색도 곧바로 503 이었다.
+     * [JA] 選んだサイズ(または色)がそのサブカテゴリに一つもない — 0 件確定。値の一覧が計算済みのときだけ判定する。
+     */
+    boolean skuValuesOutsideSubcategory(SearchParamsRequest params) {
+        Long subCategoryId = parseCategoryId(params.getSubCategory());
+        if (facets == null || subCategoryId == null) {
+            return false;
+        }
+        List<String> sizes = filterValues(params.getSize());
+        if (!sizes.isEmpty() && noneStartsWith(facets.knownSubcategorySizes(subCategoryId), sizes)) {
+            return true;
+        }
+        List<String> colors = filterValues(params.getColor());
+        return !colors.isEmpty() && noneStartsWith(facets.knownSubcategoryColors(subCategoryId), colors);
+    }
+
+    /** 알려진 값 목록이 있고, 그 어느 것도 고른 앞부분 중 하나로 시작하지 않는다. 목록을 모르면 false. */
+    static boolean noneStartsWith(List<String> known, List<String> prefixes) {
+        if (known == null) {
+            return false;
+        }
+        for (String v : known) {
+            if (v == null) {
+                continue;
+            }
+            for (String p : prefixes) {
+                if (v.startsWith(p)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /** 어떤 값도 들 수 없는 가격 범위 — 하한 > 상한, 또는 상한 < 0. */
     // [JA] どんな値も入りえない価格範囲 — 下限 > 上限、または上限 < 0。
     static boolean emptyPriceRange(SearchParamsRequest params) {
@@ -327,6 +376,9 @@ public class SearchService {
      *   <li>ブランド · スタイル · 素材 · 性別は LIKE {@code '%^Nike|^Adidas%'} になった — {@code ^} · {@code |} を文字として探すので
      *       <b>画面で選んだフィルターが一度も合わなかった</b>(常に 0 件)</li>
      * </ul>
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
@@ -616,7 +668,8 @@ public class SearchService {
         // 누르면 두 조건이 AND 로 묶여 맞는 상품이 0 — 목록 질의가 그 카테고리를 끝까지 훑어 5초 상한 503 이었다(화면은 고쳤다 —
         // 하위를 누르면 그 상위로 바꾼다; 옛 화면 · 북마크 URL 은 그대로 온다). 이것도 DB 에 묻지 않고 0건이다.
         // [JA] カテゴリを選んだまま別カテゴリのサブカテゴリを押すと AND で 0 件確定なのに一覧がカテゴリを最後まで走査して 503 だった。DB に聞かず 0 件。
-        boolean emptyResult = emptyPriceRange(params) || subcategoryOutsideCategory(categoryId, params);
+        boolean emptyResult = emptyPriceRange(params) || subcategoryOutsideCategory(categoryId, params)
+                || skuValuesOutsideSubcategory(params);
 
         com.querydsl.jpa.impl.JPAQuery<Product> listQuery = queryFactory.selectFrom(product);
         if (joinDetails) {

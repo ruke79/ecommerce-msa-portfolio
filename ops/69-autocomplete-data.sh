@@ -75,7 +75,8 @@ lab_or_allowed() {
 
 outside_backup_window() {
     [ "$FORCE" = "1" ] && return 0
-    local hm; hm=$((10#$(date -u +%H%M)))
+    # BACKUP_WINDOW_NOW(HHMM, UTC) は試験用 — 時刻で試験の結果が変わらないように(2026-12-02 03時 UTC に names 試験が窓拒否で失敗)
+    local hm; hm=$((10#${BACKUP_WINDOW_NOW:-$(date -u +%H%M)}))
     if [ "$hm" -ge 245 ] && [ "$hm" -lt 515 ]; then
         die "バックアップ窓(02:45 ~ 05:15 UTC)です — 終わった後に(FORCE=1 なら無視)"
     fi

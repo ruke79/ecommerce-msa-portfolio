@@ -86,10 +86,13 @@ class AutocompleteDataScriptTest {
     }
 
     private Run run(String action, Map<String, String> env) throws Exception {
+        // env 의 BACKUP_WINDOW_NOW 가 아래 기본값(창 밖)을 덮는다
         ProcessBuilder pb = new ProcessBuilder("bash", repoRoot().resolve("ops/69-autocomplete-data.sh").toString(), action)
                 .redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
         pb.environment().put("PATH", tmp.resolve("bin") + ":" + System.getenv("PATH"));
         pb.environment().put("WORK", tmp.resolve("work").toString());
+        // 백업 창(02:45 ~ 05:15 UTC) 밖의 시각으로 고정 — 실행 시각에 따라 결과가 갈리지 않게
+        pb.environment().put("BACKUP_WINDOW_NOW", "1200");
         pb.environment().putAll(env);
         Process p = pb.start();
         assertThat(p.waitFor(60, TimeUnit.SECONDS)).isTrue();
@@ -171,6 +174,10 @@ class AutocompleteDataScriptTest {
         assertThat(lowPct.out()).contains("DB ボリュームの空き 30G(9%)");
         assertThat(Files.readString(stdin)).isEmpty();
         assertThat(Files.readString(calls)).doesNotContain("UPDATE");
+
+        Run window = run("names", Map.of("NODES", "node/server-node", "BACKUP_WINDOW_NOW", "0300"));
+        assertThat(window.code()).as(window.out()).isNotZero();
+        assertThat(window.out()).contains("백업 창(02:45 ~ 05:15 UTC)");
 
         Files.deleteIfExists(tmp.resolve("free.calls"));
         Run mid = run("names", Map.of("NODES", "node/server-node", "FREE", "50:40 12:7"));

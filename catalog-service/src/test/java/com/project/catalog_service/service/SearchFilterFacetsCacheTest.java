@@ -41,6 +41,8 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
  * <p>[JA] 🐛 2026-10-20 実習(商品 1,000 万): メニュークエリ(サイズ DISTINCT 76 秒)が検索リクエストの中で動いて接続を握り、キャッシュの期限切れの
  * たびにまた動いてプールが埋まり、home まで 5xx だった。キャッシュマネージャーは名前だけ同じメモリキャッシュ(本番は Redis — 往復は
  * SearchFacetsTimeoutIntegrationTest)。
+ *
+ * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
  */
 @DisplayName("필터 메뉴 — 요청 밖에서 계산 · 키마다 한 번 · 오래되면 뒤에서")
 class SearchFilterFacetsCacheTest {
@@ -191,6 +193,9 @@ class SearchFilterFacetsCacheTest {
     void searchServiceDoesNotBuildFacets() {
         assertThat(java.util.Arrays.stream(SearchService.class.getDeclaredFields()).map(f -> f.getType()))
                 .doesNotContain((Class) SearchFilterFacets.class, (Class) FacetQueries.class);
+        // 계산된 하위 카테고리 값 읽기(0건 판정)만 — 메뉴를 만드는 메서드는 없는 인터페이스다
+        assertThat(java.util.Arrays.stream(KnownSubcategoryValues.class.getDeclaredMethods()).map(java.lang.reflect.Method::getName))
+                .allMatch(n -> n.startsWith("known"));
         for (var m : SearchService.class.getDeclaredMethods()) {
             var c = m.getAnnotation(org.springframework.cache.annotation.Cacheable.class);
             if (c != null) {

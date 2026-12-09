@@ -3,7 +3,7 @@
 > 🗓️ 2026-11-29 作成 — 実行ツール(`ops/53 PROD_READONLY` · `ops/tools/k6-job.sh`)はすでにあり
 > (docs/91 §4-2、2026-11-15)、この文書はそれを**毎日同じ形で · 人なしで**回す計画 — 何を · いつ · どう止めるか · 結果をどこに。
 > 🛠️ 2026-11-29 **段階 1 完了(実装 · 試験)** — `ops/70-daily-load.sh` · `ops/53 daily` · `ops/k6/daily.js` · アラートグループ `daily-load`(§8)。本番ではまだ動いていない — 段階 2 からユーザー。
-> 関連: [91 SLO · 容量](91-slo-and-capacity.md) · [95 本番の読み取り天井](95-prod-read-ceiling-hybrid.md) · [105 §11 効果の測定](105-autocomplete.md) ·
+> 関連: [91 SLO · 容量](91-slo-and-capacity.md) · 95 本番の読み取り天井 · [105 §11 効果の測定](105-autocomplete.md) ·
 > [83 負荷測定](83-load-test.md) · [22 アラート · バックアップ](22-alerting-and-backup-automation.md) · [85 デプロイ手順書](85-release-deploy-runbook.md)
 
 ## 0. 要約
@@ -155,5 +155,7 @@
 | 価格帯フィルター検索 | 503 | **失敗 90%**(256/284) |
 
 ① は狙いどおり home · 商品を守った(プールを検索が丸ごと握らない · ゲートウェイのバルクヘッドが空にならない)。代わりに DB を使う検索が Pod に 1 席で、名前検索(ES なしで 200 万 — 数百 ms 〜 5 秒)がその席を握る間、ほかの名前 · フィルター検索は 200ms(`catalog.search.bulkhead.wait`)待って 503 — 失敗の中央値 207ms がその待ち。一覧検索はほぼキャッシュ。開始直後にゲートウェイの `connection refused` 1 件(14:26:02、原因未確認)。次は B(②、catalog だけプール 5 → 席 3)— 名前検索が数秒の間は三席でも足りないかもしれず、根本は ③。
+
+**本番 503 — サブカテゴリにないサイズ(2026-12-02)**: 客の画面で左メニューのサイズを押すとすぐ 503。原因が二つ重なった — ① メニューが**カテゴリ全体**のサイズ · 色を見せ、靴(サブ)で M を選べた。その 0 件の組み合わせは `ORDER BY product_id DESC LIMIT 21` + 商品ごとの `EXISTS` で最新の商品から最後まで走査し 5 秒の上限で 503(本番ログ 13 件 02:27 〜 02:32 UTC、実習 1,000 万で再現 — shoes + `^M` 5.2 秒 · `^250` 0.19 秒)② 本番のフィルター検索の席が 1(プール 3、A 回)なので、その 5 秒の間ほかの客のフィルター検索も 0.2 〜 0.5 秒で 503(`Retry-After: 2`)。修正: サブカテゴリのサイズ · 色の一覧をフィルターメニューのようにキャッシュ(`sizes_cache` · `colors_cache` の `sub:<id>`、FacetWarmer がカテゴリの後に満たす — 実習 1,000 万でサブ一つ約 10 秒)→ サブを選べばメニューはそのサブの値、検索は選んだ値がその一覧に一つもなければ(一覧が分かるときだけ — `KnownSubcategoryValues`)DB に聞かず 0 件(`SearchService.skuValuesOutsideSubcategory`、価格の下限 > 上限 · 別カテゴリのサブと同じやり方)。試験 SearchServiceUnitTest +2 · FacetWarmerTest +1 · 変異三つ。残り: サブの中でも珍しい組み合わせ(あるが数個だけ)は今も最後まで走査する — docs/85 §8。
 
 **測定の順序**(ユーザーと決めた): 基準(プール 3 · 席 3 — この初回)→ A(① デプロイ · プール 3 · 席 1)→ B(② — プール 5 · 席 3)。① はプール 5 では min(3, 3) = 3 で何もしないので、B がそのまま「② だけ」かつ「① + ②」。回ごとに客の少ない時間に手で `./ops/70-daily-load.sh run`(タイマーは `timer-off` — 失敗している間は実際のお客さまも 503;直前 2 回中止なら先に `ack`)。比べるもの: 結果 json の種類別 p99 · エラー、その 10 分の `hikaricp_connections_pending{pool="catalog-data"}` · ゲートウェイ `resilience4j_bulkhead_available_concurrent_calls` の最小値 · catalog `catalog_search_bulkhead_rejected_total`。

@@ -50,6 +50,14 @@ public class FacetQueries {
         return categoryId == null ? productSkuRepository.findAllSizes() : productSkuRepository.findSizesByCategoryId(categoryId);
     }
 
+    public List<String> colorsBySubcategory(long subcategoryId) {
+        return productSkuRepository.findColorsBySubcategoryId(subcategoryId);
+    }
+
+    public List<String> sizesBySubcategory(long subcategoryId) {
+        return productSkuRepository.findSizesBySubcategoryId(subcategoryId);
+    }
+
     public List<ProductDetailsDto> details(Long categoryId) {
         List<Object[]> rows = categoryId == null ? productDetailsRepository.findDistinctNameValues()
                 : productDetailsRepository.findDistinctNameValuesByCategoryId(categoryId);

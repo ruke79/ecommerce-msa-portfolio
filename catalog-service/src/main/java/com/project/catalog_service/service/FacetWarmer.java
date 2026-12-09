@@ -10,6 +10,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.project.catalog_service.repository.jpa.data.CategoryRepository;
+import com.project.catalog_service.repository.jpa.data.SubcategoryRepository;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -37,13 +38,21 @@ public class FacetWarmer {
 
     private final SearchFilterFacets facets;
     private final CategoryRepository categories;
+    private final SubcategoryRepository subcategories;
     private final long perCategorySeconds;
 
-    public FacetWarmer(SearchFilterFacets facets, CategoryRepository categories,
+    @org.springframework.beans.factory.annotation.Autowired
+    public FacetWarmer(SearchFilterFacets facets, CategoryRepository categories, SubcategoryRepository subcategories,
             @Value("${catalog.facets.warm.per-category-timeout-seconds:660}") long perCategorySeconds) {
         this.facets = facets;
         this.categories = categories;
+        this.subcategories = subcategories;
         this.perCategorySeconds = perCategorySeconds;
+    }
+
+    /** 카테고리만(하위 카테고리는 채우지 않는다) — 시험용. */
+    FacetWarmer(SearchFilterFacets facets, CategoryRepository categories, long perCategorySeconds) {
+        this(facets, categories, null, perCategorySeconds);
     }
 
     @Scheduled(initialDelayString = "${catalog.facets.warm.initial-delay-ms:300000}",
@@ -71,7 +80,33 @@ public class FacetWarmer {
                 log.warn("필터 메뉴 미리 채우기 — 카테고리 {} 실패 ({})", id, e.getClass().getSimpleName());
             }
         }
-        log.info("필터 메뉴 미리 채우기: 카테고리 {} · 늦음 {} · {}초", ids.size(), late,
+        // 하위 카테고리의 사이즈 · 색상(메뉴 · 0건 판정) — 카테고리 다음, 같은 한 스레드 · 같은 상한
+        // [JA] サブカテゴリのサイズ · 色(メニュー · 0 件判定)— カテゴリの後で。
+        int subs = 0;
+        if (subcategories != null) {
+            List<Long> subIds;
+            try {
+                subIds = subcategories.findAllSubcategoryIds();
+            } catch (RuntimeException e) {
+                log.warn("필터 메뉴 미리 채우기 — 하위 카테고리 목록을 읽지 못했다 ({})", e.getClass().getSimpleName());
+                subIds = List.of();
+            }
+            for (Long id : subIds) {
+                try {
+                    facets.warmSubcategory(id).get(perCategorySeconds, TimeUnit.SECONDS);
+                    subs++;
+                } catch (TimeoutException e) {
+                    late++;
+                    log.warn("필터 메뉴 미리 채우기 — 하위 카테고리 {} 가 {}초 안에 끝나지 않았다(계산은 계속된다)", id, perCategorySeconds);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (Exception e) {
+                    log.warn("필터 메뉴 미리 채우기 — 하위 카테고리 {} 실패 ({})", id, e.getClass().getSimpleName());
+                }
+            }
+        }
+        log.info("필터 메뉴 미리 채우기: 카테고리 {} · 하위 카테고리 {} · 늦음 {} · {}초", ids.size(), subs, late,
                 TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - t0));
     }
 }

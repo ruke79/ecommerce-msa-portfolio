@@ -494,6 +494,55 @@ class SearchServiceUnitTest {
     }
 
     /**
+     * 🐛 2026-12-02 운영: 메뉴가 카테고리 전체의 사이즈를 보여 신발 하위 카테고리에서 M 을 누를 수 있었고, 그 0건 조합이 최신 상품부터
+     * 끝까지 훑어 5초 503(그동안 필터 검색 자리 1개를 쥐어 다른 필터 검색도 곧바로 503). 하위 카테고리의 값 목록을 알면 DB 에 묻지 않는다.
+     */
+    @Test
+    @DisplayName("🔴 고른 사이즈 · 색상이 그 하위 카테고리에 하나도 없으면(목록을 알 때) DB 에 묻지 않고 0건 — 앞부분이 맞는 값이 있으면 묻는다")
+    void skuValuesOutsideSubcategorySkipTheDatabase() {
+        KnownSubcategoryValues facets = mock(KnownSubcategoryValues.class);
+        when(facets.knownSubcategorySizes(4L)).thenReturn(List.of("250", "260", "270"));
+        when(facets.knownSubcategoryColors(4L)).thenReturn(List.of("Black", "White"));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "facets", facets);
+
+        for (String[] f : new String[][] {{"^M", null}, {"^M|^L", null}, {null, "^Red"}}) {
+            TestParams params = new TestParams();
+            params.setPage(1);
+            params.setPageSize(10);
+            params.setSubCategory("4");
+            params.setSize(f[0]);
+            params.setColor(f[1]);
+            SearchResultDto result = service.searchProducts(params, SearchEngine.POSTGRES);
+            org.assertj.core.api.Assertions.assertThat(result.getProduct().getContent()).as(java.util.Arrays.toString(f)).isEmpty();
+        }
+        verify(listQuery, org.mockito.Mockito.never()).fetch();
+
+        TestParams hit = new TestParams();
+        hit.setPage(1);
+        hit.setPageSize(10);
+        hit.setSubCategory("4");
+        hit.setSize("^M|^25");
+        service.searchProducts(hit, SearchEngine.POSTGRES);
+        verify(listQuery, org.mockito.Mockito.times(1)).fetch();
+    }
+
+    @Test
+    @DisplayName("하위 카테고리의 값 목록을 아직 모르면(계산 중) 예전처럼 DB 에 묻는다 — 요청은 그 계산을 기다리지 않는다")
+    void unknownSubcategoryValuesStillQuery() {
+        KnownSubcategoryValues facets = mock(KnownSubcategoryValues.class);
+        when(facets.knownSubcategorySizes(4L)).thenReturn(null);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "facets", facets);
+        TestParams params = new TestParams();
+        params.setPage(1);
+        params.setPageSize(10);
+        params.setSubCategory("4");
+        params.setSize("^M");
+        service.searchProducts(params, SearchEngine.POSTGRES);
+        verify(listQuery, org.mockito.Mockito.times(1)).fetch();
+        org.assertj.core.api.Assertions.assertThat(SearchService.noneStartsWith(List.of("Medium"), List.of("M"))).as("앞부분 일치 — LIKE 'M%' 와 같다").isFalse();
+    }
+
+    /**
      * 🐛 2026-10-25 운영: 하위 카테고리(lab equipment — 상품 6,073개)만 고른 검색이 늘 503 — 목록 10개는 16ms 인데 개수 세기가
      * 200만 상품을 상품 번호 순으로 훑었다. 이제 어떤 검색도 개수 질의를 돌리지 않고 한 쪽 + 1 로 "더 있는가" 만 본다.
      *

@@ -27,6 +27,10 @@ public interface  SubcategoryRepository extends JpaRepository<Subcategory, Long>
     List<Subcategory> findBySubcategoryIdIn(List<Long> subcategoryName);    
     Subcategory findBySubcategoryNameAndCategory_CategoryId(String name, Long parent);
 
+    /** 모든 하위 카테고리 id — 필터 메뉴 미리 채우기(FacetWarmer)가 하위 카테고리의 사이즈 · 색상도 채운다. */
+    @Query("SELECT s.subcategoryId FROM Subcategory s ORDER BY s.subcategoryId")
+    List<Long> findAllSubcategoryIds();
+
     /** 하위 카테고리의 상위 카테고리 id — 검색이 "다른 상위의 하위" 조합을 DB 에 묻지 않게 한다(SearchService). */
     // [JA] サブカテゴリの親カテゴリ id — 検索が「別の親のサブ」の組み合わせを DB に問い合わせないようにする(SearchService)。
     @Query("SELECT s.category.categoryId FROM Subcategory s WHERE s.subcategoryId = :subcategoryId")
