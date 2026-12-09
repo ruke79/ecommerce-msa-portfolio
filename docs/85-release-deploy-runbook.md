@@ -370,7 +370,7 @@ kubectl -n ecommerce get pods   # 再起動 0
 |---|---|---|---|
 | SLO の指標 | すべてのバックエンド（common） | `http.server.requests` に 0.3 · 1 秒のバケット、すべてのコンシューマーファクトリーに遅延の指標 — 動作の変化なし | docs/91 §2 · §3 |
 | SLO `gateway` | gateway | ルートタイマー `spring.cloud.gateway.requests`（0.3 · 1 · 2 秒のバケット） | docs/91 §2-7 |
-| 前段キャッシュの印 | catalog | すべての API 応答に `Cache-Control` — 公開 GET 十四の 200 だけ `public, max-age=0, s-maxage=30, …`、ほかは `no-store`。Cloudflare の規則を有効にするまでは動作の変化なし | docs/91 §2-9 |
+| 前段キャッシュの印 | catalog | すべての API 応答に `Cache-Control` — 公開 GET 十三（2026-12-05 `/api/search/category` 削除前は十四）の 200 だけ `public, max-age=0, s-maxage=30, …`、ほかは `no-store`。Cloudflare の規則を有効にするまでは動作の変化なし | docs/91 §2-9 |
 | アウトボックスの保持 | order · pay · cart · user（common） | 今月 + 前 3 か月だけ残し、すべて COMPLETED の月を DETACH → DROP | docs/09 §4.6 |
 | cart の再検討 | cart | V8 インデックス、cart-rollback の NPE、範囲外 style は 400 | docs/38 §2.5 |
 | オフセット earliest | catalog · coupon · order · chat | グループがある本番では変化なし、order V30 の処理台帳 | docs/89 §2-1 · B-110 |
@@ -516,7 +516,7 @@ git -C ~/ecommerce-msa log --oneline -1 && git -C ~/ecommerce-msa status -sb | h
 | Feign サーキットブレーカー 1 次 | cart · order | なし | [docs/101](101-feign-circuit-breakers.md) |
 | パスワード再設定メールのアウトボックス | user | なし | 運用記録 4 段目 ⑤ |
 | カートの行順(`@OrderBy`) | cart | なし | 運用記録 |
-| フィルターメニューのキャッシュ · `FacetWarmer` · `HighP99Latency` の除外 | catalog **+ 観測スタック** | なし | [docs/95 §5-1](95-prod-read-ceiling-hybrid.md) |
+| フィルターメニューのキャッシュ · `FacetWarmer` · `HighP99Latency` の除外 | catalog **+ 観測スタック** | なし | docs/95 §5-1 |
 | 公開デモアカウント 1 〜 3 段目(**本番はオフのまま**) | gateway · user · frontend · cart · notification · order · chat | なし | [docs/100](100-demo-accounts.md) |
 | 5 段目 13 · 12 · 14 · 15(大量登録の耐障害性 · 受け取れない注文の警報 · PayPal の webhook · 品切れ取消) | catalog · order · delivery · notification | なし | 運用記録 |
 | ハイブリッド 7 段目 — 自宅ノードに frontend | **`k8s-overlays/local`**(frontend 2) | なし | ハイブリッド構成 |

@@ -118,6 +118,7 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
          * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
          * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
+         * [JA] フィルターメニューのブランド — カテゴリ内で重複なしに。以前は DISTINCT なしで商品ごとに一行だった。
          */
         @Query(value = "select distinct b.brand from product.product b where b.category_id = :categoryId", nativeQuery = true)
         public List<String> findDistinctBrandsByCategoryId(@Param("categoryId") Long categoryId);
@@ -130,10 +131,15 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
 
         // PostgreSQL does not support MATCH AGAINST.
         // We will use the ILIKE operator for case-insensitive pattern matching.
-        /** 카테고리를 이름으로 받은 검색(또는 카테고리 없이 — null 이면 전체)의 브랜드, 중복 없이. */
-        // [JA] カテゴリを名前で受けた検索(またはカテゴリなし — null なら全体)のブランド、重複なし。
-        @Query(value = "select distinct b.brand from product.category a inner join product.product b on a.category_id = b.category_id and (:categoryRegexp is null or a.category_name ILIKE :categoryRegexp)", nativeQuery = true)
-        public List<String> findDistinctBrandsByCategoryName(@Param("categoryRegexp") String categoryRegexp);
+        /**
+         * 카테고리 없이 받은 검색의 브랜드(전체), 중복 없이.
+         * 🐛 2026-12-05 까지는 카테고리 <b>이름</b>을 {@code ILIKE :categoryRegexp} 의 패턴으로 받았다 — 바인딩은 됐지만 익명 요청이
+         * 패턴을 골랐다({@code category=%} 가 전체 카테고리의 DISTINCT, 글자를 바꿀 때마다 캐시 밖). 이름은 이제 {@code SearchFilterFacets}
+         * 가 카테고리 번호로 바꾼다(검색과 같은 대소문자 무시 정확 비교).
+         * [JA] カテゴリなしの検索のブランド(全体)。以前はカテゴリ名を ILIKE のパターンとして受けていた(匿名リクエストがパターンを選べた)。
+         */
+        @Query(value = "select distinct b.brand from product.category a inner join product.product b on a.category_id = b.category_id", nativeQuery = true)
+        public List<String> findAllDistinctBrands();
 
         // Replaced MySQL's MATCH AGAINST with PostgreSQL's ILIKE and REGEXP_LIKE with
         // its equivalent

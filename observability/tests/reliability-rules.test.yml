@@ -207,3 +207,43 @@ tests:
       exp_annotations:
         summary: "cart-service p99 지연 3s 초과"
         description: "요청 p99가 3초를 넘었습니다. (히스토그램은 application-common.yml 의 percentiles-histogram 설정으로 노출)"
+
+# ServiceDown 은 서비스의 어떤 인스턴스도 응답하지 않을 때만 — 롤링 중 새 파드의 기동(up 0 · 옛 파드 up 1)은 조용(2026-12-05 운영 배포:
+# 서비스 아홉이 한꺼번에 울려 Discord 429). 파드 하나만 10분 넘게 응답하지 않으면 ServiceInstanceDown(warning).
+# [JA] ServiceDown はどのインスタンスも応答しないときだけ — ローリング中の新 Pod の起動は静か。Pod 一つが 10 分超なら warning。
+- interval: 1m
+  input_series:
+  - series: up{job="spring-actuator",service="order-service",instance="o-old"}
+    values: 1x30
+  - series: up{job="spring-actuator",service="order-service",instance="o-new"}
+    values: 0x4 1x25
+  - series: up{job="spring-actuator",service="cart-service",instance="c-1"}
+    values: 0x30
+  - series: up{job="spring-actuator",service="chat-service",instance="ch-1"}
+    values: 1x30
+  - series: up{job="spring-actuator",service="chat-service",instance="ch-2"}
+    values: 0x30
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: ServiceDown
+    exp_alerts:
+    - exp_labels:
+        service: cart-service
+        severity: critical
+      exp_annotations:
+        summary: "cart-service 다운"
+        description: "cart-service 의 인스턴스가 하나도 2분째 스크레이프에 응답하지 않습니다."
+  - eval_time: 9m
+    alertname: ServiceInstanceDown
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: ServiceInstanceDown
+    exp_alerts:
+    - exp_labels:
+        job: spring-actuator
+        service: chat-service
+        instance: ch-2
+        severity: warning
+      exp_annotations:
+        summary: "chat-service 인스턴스 하나가 응답하지 않습니다"
+        description: "chat-service (ch-2) 가 10분째 스크레이프에 응답하지 않습니다 — 다른 인스턴스는 응답 중."

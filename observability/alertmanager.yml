@@ -30,10 +30,14 @@ route:
     # critical 은 사람을 깨워야 하는 것들이다: 서비스 다운, 5xx 급증, 백업 정지,
     # WAL 아카이빙 실패(= PITR 복구 지점이 더 이상 생기지 않고 있다는 뜻).
     # 더 빨리 묶어 보내고, 해소될 때까지 더 자주 다시 알린다.
-    # [JA] critical は人を起こすべきものだ: サービスダウン、5xx 急増、バックアップ停止、WAL アーカイブ失敗(= PITR
-    #      の復旧点がもう作られていないという意味)。より早くまとめて送り、解消されるまでより頻繁に再通知する。
+    #
+    # critical 은 경보 이름으로만 묶는다 — 서비스 아홉이 한꺼번에 울려도 Discord 로 한 통(본문에 서비스 목록).
+    # 🐛 2026-12-05 운영: 서비스마다 따로 묶여 같은 10초에 수 통이 나가 Discord 웹후크가 429 — Alertmanager 0.28.1 은 429 를
+    #    다시 보내지 않고 버렸다(unrecoverable). 노드가 통째로 아플 때(서비스가 한꺼번에 다운)야말로 경보가 닿아야 한다.
+    # [JA] critical は警報名だけで束ねる — 九つのサービスが同時に鳴っても Discord へ一通。サービスごとだと同じ瞬間に数通で 429 → 破棄。
     - matchers: [severity="critical"]
       receiver: critical
+      group_by: [alertname]
       group_wait: 10s
       group_interval: 2m
       repeat_interval: 30m

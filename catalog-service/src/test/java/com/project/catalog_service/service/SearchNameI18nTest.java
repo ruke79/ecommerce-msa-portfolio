@@ -199,9 +199,9 @@ class SearchNameI18nTest {
         List<String> expected = jdbc.queryForList("""
                 select product_id::text from product.product where name like '%filler item 99%' order by product_id desc limit 20 offset 20
                 """, String.class);
-        String before = postgres.getLogs();
+        String before = PgStatementLog.inline(postgres.getLogs());
         assertThat(ids("filler item 99", 2)).isEqualTo(expected);
-        String sent = postgres.getLogs().substring(before.length());
+        String sent = PgStatementLog.inline(postgres.getLogs()).substring(before.length());
         assertThat(sent).as("순서 없는 먼저 읽기 — ORDER BY 없이 LIMIT 1001")
                 .containsPattern("(?s)select p1_0\\.product_id from product\\.product p1_0 where .{0,2000}?search_key.{0,2000}? fetch first \\$\\d+ rows only")
                 .doesNotContainPattern("(?s)search_key[^\\n]{0,2000}order by p1_0\\.product_id desc")
@@ -214,17 +214,17 @@ class SearchNameI18nTest {
         List<String> many = jdbc.queryForList("""
                 select product_id::text from product.product where name_ko like '%채움%' order by product_id desc limit 20
                 """, String.class);
-        before = postgres.getLogs();
+        before = PgStatementLog.inline(postgres.getLogs());
         assertThat(ids("채움", 1)).isEqualTo(many);
-        assertThat(postgres.getLogs().substring(before.length()))
+        assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length()))
                 .as("맞는 것이 많으면 비트맵을 끄고(최신순 거꾸로 읽기) 평소 질의 → 되돌림 — 2026-12-03 운영 인기 검색어 5초")
                 .containsPattern("(?s)set_config\\('enable_bitmapscan', 'off', true\\).{0,4000}?search_key[^\\n]{0,2000}order by p1_0\\.product_id desc"
                         + ".{0,4000}?set_config\\('enable_bitmapscan', 'on', true\\)");
         assertThat(ids("없는말없는말", 1)).isEmpty();
         // 'ab' — 세 글자 묶음이 없는 짧은 말(2글자 조각 스위치 꺼짐): 인덱스로 못 찾으니 먼저 읽기의 계획은 그대로
-        before = postgres.getLogs();
+        before = PgStatementLog.inline(postgres.getLogs());
         ids("ab", 1);
-        assertThat(postgres.getLogs().substring(before.length())).as("짧은 말은 비트맵만으로 강제하지 않는다(GIN 을 통째로 훑게 된다)")
+        assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).as("짧은 말은 비트맵만으로 강제하지 않는다(GIN 을 통째로 훑게 된다)")
                 .doesNotContain("enable_seqscan");
     }
 
@@ -243,19 +243,19 @@ class SearchNameI18nTest {
         boolean was = target.nameNgrams;
         target.nameNgrams = true;
         try {
-            String before = postgres.getLogs();
+            String before = PgStatementLog.inline(postgres.getLogs());
             assertThat(ids("러닝", 1)).as("두 글자 한국어 별칭").containsExactly("9700001");
             assertThat(ids("ラン", 1)).as("두 글자 일본어 별칭").containsExactly("9700001");
             assertThat(ids("운동", 1)).as("트리거가 채운 새 별칭").containsExactly("9700002");
             assertThat(ids("닝러", 1)).as("조각은 다 있어도 이어져 있지 않으면 LIKE 가 거른다").isEmpty();
-            assertThat(postgres.getLogs().substring(before.length())).contains("name_ngrams @> product.name_bigrams(product.search_key(");
+            assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).contains("name_ngrams @> product.name_bigrams(product.search_key(");
         } finally {
             target.nameNgrams = was;
         }
         // 스위치를 끄면 예전 그대로(조각 조건 없음)
-        String before = postgres.getLogs();
+        String before = PgStatementLog.inline(postgres.getLogs());
         ids("러닝화", 1);
-        assertThat(postgres.getLogs().substring(before.length())).doesNotContain("name_ngrams @>");
+        assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).doesNotContain("name_ngrams @>");
     }
 
     @Autowired

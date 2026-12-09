@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.cache.Cache;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.concurrent.ConcurrentMapCache;
-import org.springframework.data.domain.Pageable;
 
 import com.project.catalog_service.service.SearchEngine;
 import com.project.catalog_service.service.SearchService;
@@ -34,6 +33,8 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
  * <p>[JA] キーごとに一度だけ計算(SingleFlightCache)— 同じキーの同時ミスは一つのスレッドだけが計算し、別のキーは互いに待たない。
  * 🐛 2026-10-19 mixed {@code 160904Z}(docs/83 §5): 同じ秒に期限切れになった検索キー 48 個ごとに来たリクエストがすべて DB へ行った —
  * {@code sync = true} は Spring Data Redis 3.x のロックしない writer では何もしていなかった(実際の Redis では {@code CacheStampedeRedisTest})。
+ *
+ * <p>[JA] キーごとに一度だけ計算 — 同じキーの同時ミスは一つのスレッドだけが計算し、別のキーは互いに待たない。
  */
 @DisplayName("키마다 한 번 계산 — SingleFlightCache")
 class SingleFlightCacheTest {
@@ -139,11 +140,10 @@ class SingleFlightCacheTest {
     }
 
     @Test
-    @DisplayName("🔴 검색 캐시 둘은 sync = true — 빼면 만료 순간 같은 검색을 요청마다 다시 계산한다")
+    @DisplayName("🔴 검색 캐시는 sync = true — 빼면 만료 순간 같은 검색을 요청마다 다시 계산한다")
     void searchCachesAskForSingleFlight() throws Exception {
         Method search = SearchService.class.getMethod("searchProducts", SearchParamsRequest.class, SearchEngine.class);
-        Method byCategory = SearchService.class.getMethod("findAllByCategory", Long.class, Pageable.class);
         assertThat(search.getAnnotation(Cacheable.class).sync()).as("search_cache").isTrue();
-        assertThat(byCategory.getAnnotation(Cacheable.class).sync()).as("products_by_category").isTrue();
+        // products_by_category 를 쓰던 findAllByCategory 는 2026-12-05 지웠다(엔티티를 그대로 내던 시험용 /api/search/category)
     }
 }

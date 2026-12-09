@@ -40,6 +40,10 @@ eureka:
     non-secure-port-enabled : false
     secure-port-enabled : true
     secure-port : 8081
+    # 처음 등록은 STARTING — 검색을 데운 뒤 SearchWarmup 이 UP 으로 바꾼다(게이트웨이 · cart · order 는 UP 인 catalog 만 고른다).
+    # 재시작 직후 차가운 검색이 손님에게 1 ~ 2.5초 · 5xx 로 보였다(2026-12-05 매일 시험). UP 은 데우기가 실패해도 반드시 한다(finally).
+    # [JA] 最初の登録は STARTING — 検索を温めた後 SearchWarmup が UP にする。
+    initial-status: ${CATALOG_EUREKA_INITIAL_STATUS:STARTING}
 
 
 
@@ -103,6 +107,7 @@ spring:
       #      三つが接続ごと数時間縛られた(docs/83 §2.8)。照会時間上限による取り消しは新しい接続で送られるため、この場合を解けない。
       #      最長の正常な照会(フィルターメニュー計算 catalog.facets.query-timeout-seconds 600 秒)より長く。検索はこれよりずっと短い上限を
       #      別にかける(SearchBulkhead)。
+      # [JA] ソケット読み取りの最後の安全網(秒)。相手が消えた接続の読み取りは終わらない — 最長の正常な照会(600 秒)より長く。
       data-source-properties:
         socketTimeout: ${DB_SOCKET_TIMEOUT_SECONDS:900}
     url: jdbc:postgresql://localhost:5435/productdb?sslmode=require
@@ -162,6 +167,12 @@ spring:
     
   
   jpa:
+    # 요청 내내 EntityManager 를 쥐지 않는다(B-87 — order · cart · coupon 과 같다). 🐛 2026-12-05 운영 매일 시험: 기본값(켬)이라 한 번 잡은
+    # DB 커넥션을 응답이 끝날 때까지 놓지 않았다 — 검색은 결과 뒤 필터 메뉴를 1.5초까지 기다리는 동안에도 커넥션을 쥐고, 검색 격벽(3)이
+    # 풀리고도 커넥션은 남아 '검색 3 + 첫 화면 · 상품 몫 2' 가 지켜지지 않았다(풀 5/5 · 대기 16 · 첫 화면 p95 1초 → 게이트웨이 격벽 503).
+    # 끄기 전 점검: 트랜잭션 밖 지연 로딩 둘 — 하위 카테고리 목록(join fetch 로) · 엔티티를 그대로 내던 시험용 /api/search/category(삭제).
+    # [JA] open-in-view を切る — 既定(オン)では応答が終わるまで DB 接続を持ち、検索の席が空いても接続が残ってトップ · 商品が待った。
+    open-in-view: false
     show-sql: false
     hibernate:
       # create-drop은 재기동마다 스키마를 drop하여 데이터가 전부 유실된다(docs/06 CAT-15).

@@ -72,6 +72,25 @@ mem_mi() {
     esac
 }
 
+# すでにある PVC es-data がこの配置と合うか — local-path はサイズを増やせず(apply が Forbidden)、最初に作ったノードに縛られる(他のノードの Pod は Pending)。
+# 🐛 2026-12-05 本番: 以前 k8s/90 のまま作った 5Gi の PVC があり、apply が 'only dynamically provisioned pvc can be resized' で途中で止まった。
+pvc_check() {
+    kubectl -n "$ES_NS" get pvc es-data >/dev/null 2>&1 || return 0
+    local size want pv pv_node node
+    size="$(kubectl -n "$ES_NS" get pvc es-data -o jsonpath='{.spec.resources.requests.storage}')"
+    want="$(sed -n 's/^ *storage: *//p' "$ROOT/k8s-overlays/es-data-node/patch-es-pvc.yaml" | head -1)"
+    pv="$(kubectl -n "$ES_NS" get pvc es-data -o jsonpath='{.spec.volumeName}')"
+    pv_node=""
+    [ -n "$pv" ] && pv_node="$(kubectl get pv "$pv" -o jsonpath='{.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}' 2>/dev/null || true)"
+    node="$(data_node)"
+    if [ "$size" != "$want" ] || { [ -n "$pv_node" ] && [ "$pv_node" != "$node" ]; }; then
+        bad "PVC es-data がすでにある — サイズ $size(望むもの $want) · ノード ${pv_node:-不明}(データノード $node)。local-path は増やすことも移すこともできない"
+        echo "       ES は PostgreSQL から作り直す — 先に CONFIRM=1 ALLOW_PROD=1 ./ops/71-es-data-node.sh remove の後 apply · 再索引(ops/03)"
+        return 1
+    fi
+    ok "PVC es-data $size · ノード ${pv_node:-まだない} — この配置と同じ"
+}
+
 # ── check ───────────────────────────────────────────────────────────────
 check() {
     echo "════ ES をデータノードに — 点検(変えない) ════"
@@ -93,16 +112,26 @@ check() {
         done
     done < <(kubectl get pods -A --field-selector "spec.nodeName=$node,status.phase!=Succeeded,status.phase!=Failed" \
         -o jsonpath='{range .items[*]}{range .spec.containers[*]}cpu={.resources.requests.cpu} mem={.resources.requests.memory}{"\n"}{end}{end}' 2>/dev/null)
-    local es_cpu=0 es_mem=0
+    local es_cpu=0 es_mem=0 es_node=""
     if kubectl -n "$ES_NS" get deploy elasticsearch >/dev/null 2>&1; then
-        # すでにある ES の分は残りの枠に戻してみる(再適用 · 拡大)
-        es_cpu="$(cpu_m "$(kubectl -n "$ES_NS" get deploy elasticsearch -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}')")"
-        es_mem="$(mem_mi "$(kubectl -n "$ES_NS" get deploy elasticsearch -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}')")"
-        info "ES がすでにある(要求 ${es_cpu}m · ${es_mem}Mi) — 再適用すれば変わったものだけ"
+        es_node="$(kubectl -n "$ES_NS" get pod -l app=elasticsearch -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)"
+        local req_cpu req_mem
+        req_cpu="$(kubectl -n "$ES_NS" get deploy elasticsearch -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}')"
+        req_mem="$(kubectl -n "$ES_NS" get deploy elasticsearch -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}')"
+        if [ "$es_node" = "$node" ]; then
+            # すでにこのノードにある ES の分は残りの枠に戻してみる(再適用 · 拡大)
+            es_cpu="$(cpu_m "$req_cpu")"; es_mem="$(mem_mi "$req_mem")"
+            info "ES がすでにこのデータノードにある(要求 $req_cpu · $req_mem) — 再適用すれば変わったものだけ"
+        else
+            # 🐛 2026-12-05 本番: 他のノードの ES の要求まで戻して足し、「残るもの = 割り当て可能すべて」に見えた
+            info "ES がすでにある — ノード ${es_node:-なし(Pod なし)} · 要求 $req_cpu · $req_mem(データノードの分ではないので計算に入れない)"
+        fi
     fi
+    pvc_check || fail_pvc=1
     local free_cpu=$(( alloc_cpu - used_cpu + es_cpu )) free_mem=$(( alloc_mem - used_mem + es_mem ))
     info "割り当て可能 ${alloc_cpu}m · ${alloc_mem}Mi、取られた要求 ${used_cpu}m · ${used_mem}Mi → ES 分として残るもの ${free_cpu}m · ${free_mem}Mi"
     local fail=0
+    [ "${fail_pvc:-0}" = 1 ] && fail=1
     if [ "$free_cpu" -ge "$MIN_FREE_CPU_M" ]; then ok "CPU ${free_cpu}m ≥ ${MIN_FREE_CPU_M}m"; else bad "CPU ${free_cpu}m < ${MIN_FREE_CPU_M}m — ES の Pod が Pending"; fail=1; fi
     if [ "$free_mem" -ge "$MIN_FREE_MEM_MI" ]; then ok "メモリ ${free_mem}Mi ≥ ${MIN_FREE_MEM_MI}Mi"; else bad "メモリ ${free_mem}Mi < ${MIN_FREE_MEM_MI}Mi — ES の Pod が Pending"; fail=1; fi
 
@@ -207,6 +236,7 @@ apply() {
     outside_backup_window
     [ -n "$(data_node)" ] || die "データノード($DATA_LABEL=true)がありません — 先に check"
     kubectl -n "$ES_NS" get secret "$CRED" >/dev/null 2>&1 || die "$ES_NS/$CRED がありません — 先に secret"
+    pvc_check || die "PVC がこの配置と違う — 上の案内どおり remove の後もう一度(適用前に止めた — 変わったものなし)"
     local out; out="$(mktemp)"
     render > "$out" || { rm -f "$out"; die "レンダー失敗"; }
     grep -q 'ecommerce.io/data' "$out" || { rm -f "$out"; die "レンダー結果にデータノード配置がありません — overlay を確認"; }

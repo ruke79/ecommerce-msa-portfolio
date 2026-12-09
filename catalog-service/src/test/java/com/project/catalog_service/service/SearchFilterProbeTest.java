@@ -153,9 +153,9 @@ class SearchFilterProbeTest {
     @Test
     @DisplayName("🔴 카테고리 없이 브랜드를 고른 검색은 브랜드 id 를 먼저(비트맵만) 읽고 그 안에서 나머지 조건 — 순서 없이, 앱에서 최신순으로 자른다")
     void brandSearchIsProbedWithoutOrder() {
-        String before = postgres.getLogs();
+        String before = PgStatementLog.inline(postgres.getLogs());
         assertThat(names(Map.of("brand", "^Rare Co", "color", "^#aa0000"))).containsExactly("rare feature", "rare women", "rare men");
-        String sent = postgres.getLogs().substring(before.length());
+        String sent = PgStatementLog.inline(postgres.getLogs()).substring(before.length());
         assertThat(sent).as(sent)
                 .containsPattern("(?s)set_config\\('enable_seqscan', 'off', true\\).{0,400}?set_config\\('enable_indexscan', 'off', true\\)"
                         + ".{0,4000}?select p1_0\\.product_id from product\\.product p1_0 where .{0,4000}?lower\\(p1_0\\.brand\\) like"
@@ -179,9 +179,9 @@ class SearchFilterProbeTest {
                 """, String.class);
         assertThat(names(Map.of("brand", "^Brand 1"))).isEqualTo(expected);
 
-        String before = postgres.getLogs();
+        String before = PgStatementLog.inline(postgres.getLogs());
         assertThat(names(Map.of("color", "^#111111", "category", String.valueOf(CATEGORY)))).hasSize(20);
-        assertThat(postgres.getLogs().substring(before.length())).as("색상만이면 먼저 읽지 않는다(거꾸로 읽기가 몇 ms)")
+        assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).as("색상만이면 먼저 읽지 않는다(거꾸로 읽기가 몇 ms)")
                 .doesNotContain("enable_seqscan").containsPattern("order by p1_0\\.product_id desc");
     }
 
@@ -245,14 +245,14 @@ class SearchFilterProbeTest {
     void filterKeysNarrowRareSizeColorCombos() {
         SearchService target = org.springframework.test.util.AopTestUtils.getTargetObject(searchService);
         Map<String, Object> q = Map.of("category", String.valueOf(CATEGORY), "size", "^XS", "color", "^#aa0000|^#111111");
-        String before = postgres.getLogs();
+        String before = PgStatementLog.inline(postgres.getLogs());
         assertThat(names(q)).containsExactly("rare men");
-        assertThat(postgres.getLogs().substring(before.length())).as("꺼져 있으면 키로 거르지 않는다").doesNotContain("filter_keys &&");
+        assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).as("꺼져 있으면 키로 거르지 않는다").doesNotContain("filter_keys &&");
         target.filterKeys = true;
         try {
-            before = postgres.getLogs();
+            before = PgStatementLog.inline(postgres.getLogs());
             assertThat(names(Map.of("category", String.valueOf(CATEGORY), "size", "^xs", "color", "^#AA0000|^#111111"))).containsExactly("rare men");
-            String sent = postgres.getLogs().substring(before.length());
+            String sent = PgStatementLog.inline(postgres.getLogs()).substring(before.length());
             assertThat(sent).as(sent)
                     .containsPattern("set_config\\('enable_seqscan', 'off', true\\)")
                     .containsPattern("select p1_0\\.product_id from product\\.product p1_0 where [^\\n]{0,4000}?\\(p1_0\\.filter_keys && string_to_array\\(");
@@ -261,11 +261,11 @@ class SearchFilterProbeTest {
             assertThat(names(Map.of("category", String.valueOf(CATEGORY), "size", "^xs", "color", "^#AA0000", "highPrice", "0.01")))
                     .as("가격은 키에 없다 — 가격이 있으면 SKU EXISTS 도").isEmpty();
             // 상세(V32 — d:gender=men): 카테고리 + 성별도 키로 먼저 읽는다 · 결과는 정확 비교와 같다
-            before = postgres.getLogs();
+            before = PgStatementLog.inline(postgres.getLogs());
             assertThat(names(Map.of("category", String.valueOf(CATEGORY), "brand", "^Rare Co", "gender", "^Women"))).containsExactly("rare women");
             List<String> men = names(Map.of("category", String.valueOf(CATEGORY), "gender", "^Men", "pageSize", 5));
             assertThat(men).hasSize(5).doesNotContain("rare women");
-            String detailSent = postgres.getLogs().substring(before.length());
+            String detailSent = PgStatementLog.inline(postgres.getLogs()).substring(before.length());
             assertThat(detailSent).containsPattern("filter_keys && string_to_array\\(")
                     .as("켜면 상세는 키 조건만 — 상세 EXISTS 를 함께 두면 플래너가 성별 줄에서 출발한다(실습 6초)")
                     .doesNotContain("exists(select 1 from product.product_details");

@@ -43,6 +43,8 @@ import org.springframework.web.server.ServerWebExchange;
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  *
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
+ *
+ * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  */
 @DisplayName("게이트웨이 라우트 — 패턴 · 순서 · 실제 매칭")
 class RouteMatchingTest {
@@ -152,5 +154,27 @@ class RouteMatchingTest {
         // [JA] 検索ビーコンはログイン不要 — JWT の掛かった write ルートに行くと客のビーコンがすべて 401 になる(docs/103 §3)。
         assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/search-log")).isEqualTo("catalog-service-search-log");
         assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/search-log/x")).isEqualTo("catalog-service-write");
+    }
+
+    @Test
+    @DisplayName("🔴 catalog 검색은 첫 화면 · 상품과 다른 회로 차단기(격벽)로 간다 — 느린 검색이 첫 화면 · 상품까지 503 으로 만들지 않게(2026-12-05)")
+    void catalogSearchHasItsOwnBulkhead() throws Exception {
+        List<RouteDefinition> all = routes();
+        for (String path : List.of("/catalog-service/api/search", "/catalog-service/api/search/category")) {
+            assertThat(resolve(all, HttpMethod.GET, path)).as(path).isEqualTo("catalog-service-search");
+        }
+        for (String path : List.of("/catalog-service/api/content/home", "/catalog-service/api/product/some-slug",
+                "/catalog-service/api/category/categories", "/catalog-service/api/searchx")) {
+            assertThat(resolve(all, HttpMethod.GET, path)).as(path).isEqualTo("catalog-service");
+        }
+        // 쓰기 · 검색 비컨은 그대로
+        assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/search")).isEqualTo("catalog-service-write");
+        assertThat(resolve(all, HttpMethod.POST, "/catalog-service/api/search-log")).isEqualTo("catalog-service-search-log");
+
+        java.util.function.Function<String, String> breaker = id -> all.stream().filter(r -> r.getId().equals(id)).findFirst().orElseThrow()
+                .getFilters().stream().filter(f -> f.getName().equals("CircuitBreaker")).map(f -> f.getArgs().get("name"))
+                .findFirst().orElse("(없음)");
+        assertThat(breaker.apply("catalog-service-search")).isEqualTo("catalogSearchCircuitBreaker");
+        assertThat(breaker.apply("catalog-service")).isEqualTo("catalogServiceCircuitBreaker");
     }
 }

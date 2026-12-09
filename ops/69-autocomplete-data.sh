@@ -20,6 +20,7 @@
 #                                               #   ops/tools/catalog-i18n.tsv で「ブランド 形容詞 名詞 モデル」を訳す(ESCI 不要、docs/105 §16)
 #   ./ops/69-autocomplete-data.sh ngrams        # 既存商品の名前 2文字断片(name_ngrams, catalog V29)を埋める — 全部埋めた後に検索スイッチ
 #                                               #   CATALOG_SEARCH_NAME_NGRAMS=true(docs/105 §16-1)
+#   ./ops/69-autocomplete-data.sh filterkeys-check   # 読み取りのみ — 空欄 · SKU があるのに空配列 · 無作為 2,000個がキー関数と同じか(FILTERKEYS_VERIFY)
 #   ./ops/69-autocomplete-data.sh filterkeys    # 既存商品のフィルタキー(filter_keys — 色 · サイズ · 同じ SKU の組, catalog V31)を埋める —
 #                                               #   埋め終えたら検索スイッチ CATALOG_SEARCH_FILTER_KEYS=true(docs/106 §9). FILTERKEYS_ALL=1 なら埋めた欄も数え直す
 #   ./ops/69-autocomplete-data.sh redis-secret  # Trie 専用 Redis のパスワード(autocomplete · ecommerce の二つのネームスペースに同じ値) — 長さだけ出力
@@ -411,11 +412,23 @@ filterkeys() {
                       WHERE p.product_id = p2.product_id AND p2.product_id BETWEEN :lo AND :hi $only RETURNING 1)
              SELECT count(*) FROM u"
     q "ANALYZE product.product" >/dev/null && info "ANALYZE product.product"
+    info "フィルタキー $BATCH_DONE 行埋めた"
+    filterkeys_check
+}
+
+# 埋めたキーは正しいか — 空欄(NULL) 0 · SKU があるのに空配列 0 · 無作為 FILTERKEYS_VERIFY(2000)個の保存キー = キー関数(V31 · V32).
+# 🐛 2026-12-05 本番レビュー: 以前の判定は NULL だけ数えた — 何らかの理由で '{}' で上書きされると「空欄 0」で成功と出し(再実行しても NULL だけ直して飛ばす),
+#    スイッチを入れると色 · サイズ · 詳細フィルタが 503 の代わりに「静かな 0件」になる. 読み取りのみ — filterkeys-check で単独でも.
+filterkeys_check() {
+    local left empty mismatch n="${FILTERKEYS_VERIFY:-2000}"
     left="$(q "SELECT count(*) FROM product.product WHERE status <> 'DELETED' AND filter_keys IS NULL")"
-    if [ "$left" = "0" ]; then
-        ok "フィルタキー $BATCH_DONE 行を埋めた — 空き 0。検索スイッチ: ConfigMap CATALOG_SEARCH_FILTER_KEYS=\"true\" → ops/28 --config-only --restart catalog-service"
+    empty="$(q "SELECT count(*) FROM product.product p WHERE p.status <> 'DELETED' AND cardinality(p.filter_keys) = 0 AND EXISTS (SELECT 1 FROM product.product_sku s WHERE s.product_id = p.product_id)")"
+    mismatch="$(q "SELECT count(*) FROM (SELECT product_id, filter_keys FROM product.product WHERE status <> 'DELETED' ORDER BY random() LIMIT $n) t WHERE t.filter_keys IS DISTINCT FROM product.product_filter_keys(t.product_id)")"
+    info "空欄(NULL) $left · SKU があるのに空配列 $empty · 無作為 $n 個中キー関数と不一致 $mismatch"
+    if [ "$left" = "0" ] && [ "$empty" = "0" ] && [ "$mismatch" = "0" ]; then
+        ok "フィルタキー正常. 検索スイッチ: ConfigMap CATALOG_SEARCH_FILTER_KEYS=\"true\"(本番は k8s-overlays/local/search-filter-keys.yaml) → ops/28 --config-only --restart catalog-service"
     else
-        bad "フィルタキー $BATCH_DONE 行を埋めた — まだ空き $left (スイッチは入れない — もう一度実行すれば続きから)"
+        bad "フィルタキーが空か誤っている — スイッチを入れない(入っていれば切る — 静かな 0件). NULL だけなら再実行すると続きから, 空配列 · 不一致なら FILTERKEYS_ALL=1 で全部やり直し"
         exit 1
     fi
 }
@@ -535,10 +548,11 @@ case "$ACTION" in
     ngrams)       ngrams ;;
     filterkeys)   filterkeys ;;
     details)      details ;;
+    filterkeys-check) lab_or_allowed; filterkeys_check ;;
     redis-secret) redis_secret ;;
     redis-apply)  redis_apply ;;
     status)       status ;;
-    *)            die "ACTION は prepare · seed · describe · details · names · ngrams · filterkeys · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
+    *)            die "ACTION は prepare · seed · describe · details · names · ngrams · filterkeys · filterkeys-check · redis-secret · redis-apply · status のいずれか (受け取った値: $ACTION)" ;;
 esac
 echo
 echo "  合格 $pass · 失敗 $fail"

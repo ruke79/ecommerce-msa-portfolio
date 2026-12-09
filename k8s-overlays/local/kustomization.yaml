@@ -184,6 +184,9 @@ patches:
   - path: catalog-db-pool.yaml   # patch-*.yaml 는 .gitignore(운영 노드의 비밀 패치) — 이 파일은 커밋한다
   # [JA] patch-*.yaml は .gitignore(本番ノードの秘密パッチ) — このファイルはコミットする
 
+  # 필터 키 검색 켬(운영만 — 채우기 끝 2026-12-05, 그 파일 머리말). 베이스 k8s/10 은 false(실습은 일부만 채움)
+  - path: search-filter-keys.yaml
+
   # 실제 메일 발송. 베이스는 안전하게 "logging"(발송 안 함)이므로 여기서 켠다.
   # ⚠️ Secret 의 MAIL_* 만 채우고 이 패치를 빼면 메일은 로그에만 찍히고 나가지 않는다.
   #    회원가입 인증 메일이 안 온다면 대개 이 줄이 빠진 것이다.

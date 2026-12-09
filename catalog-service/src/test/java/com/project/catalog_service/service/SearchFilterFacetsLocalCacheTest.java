@@ -3,7 +3,6 @@ package com.project.catalog_service.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -69,7 +68,6 @@ class SearchFilterFacetsLocalCacheTest {
     private static FacetQueries queries() {
         FacetQueries q = mock(FacetQueries.class);
         when(q.brands(any())).thenReturn(List.of("a"));
-        when(q.brandsByCategoryName(anyString())).thenReturn(List.of("c"));
         when(q.colors(any())).thenReturn(List.of("Red"));
         when(q.sizes(any())).thenReturn(List.of("M"));
         when(q.details(any())).thenReturn(List.of(ProductDetailsDto.builder().name("Style").value("Casual").build()));
@@ -168,13 +166,13 @@ class SearchFilterFacetsLocalCacheTest {
     }
 
     @Test
-    @DisplayName("이름 검색의 마구잡이 키 — 파드 메모리는 상한을 넘지 않는다")
+    @DisplayName("마구잡이 카테고리 번호의 키 — 파드 메모리는 상한을 넘지 않는다")
     void boundedKeys() throws Exception {
         CountingCacheManager caches = new CountingCacheManager();
         AtomicLong now = new AtomicLong(1_000_000);
         SearchFilterFacets facets = facets(queries(), caches, now, Duration.ofSeconds(60));
         for (int i = 0; i < SearchFilterFacets.LOCAL_MAX_KEYS * 2; i++) {
-            facets.attach(empty(), new Params("cat-" + i));
+            facets.attach(empty(), new Params(String.valueOf(10_000 + i)));
         }
         java.lang.reflect.Field f = SearchFilterFacets.class.getDeclaredField("local");
         f.setAccessible(true);

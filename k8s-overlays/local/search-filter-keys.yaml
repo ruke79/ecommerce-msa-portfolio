@@ -1,0 +1,14 @@
+# 운영만 필터 키 검색 켬(catalog V31 · V32 filter_keys — docs/106 §9 · docs/111 §1-5).
+#
+# 2026-12-05 운영 채우기 끝: ALLOW_PROD=1 ops/69 filterkeys — 살아 있는 상품 2,000,250 중 빈 칸 0(약 2시간 · DB 볼륨 여유 18G 그대로 ·
+# 스탠바이 슬롯 뒤처짐 수십 MB). 베이스(k8s/10)는 "false" 그대로 — 실습은 1,000만 중 250만만 채웠다(먼저 켜면 빈 칸 상품이 색상 ·
+# 사이즈 검색에서 빠진다). 켜면 S3 · S6(카테고리 + 사이즈 + 색상 · 카테고리 + 성별)의 503 이 닫힌다 — 켠 직후 docs/111 §1-2.
+# 되돌리기: kustomization 의 이 줄을 빼고 ./ops/28-deploy.sh local --config-only --restart catalog-service(키는 남는다 — 트리거가 계속 채운다).
+# [JA] 本番だけフィルターキー検索を有効に。2026-12-05 本番の埋めが終わった(空欄 0)。ベースは "false" のまま(実習は一部だけ)。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ecommerce-config
+  namespace: ecommerce
+data:
+  CATALOG_SEARCH_FILTER_KEYS: "true"

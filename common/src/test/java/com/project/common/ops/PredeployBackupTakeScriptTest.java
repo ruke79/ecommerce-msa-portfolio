@@ -53,8 +53,7 @@ class PredeployBackupTakeScriptTest {
     private record Run(int code, String out) {
     }
 
-    /** 부른 kubectl 인자를 calls 에 한 줄씩 남기고, 인자 모양으로 흉내 낸다. FAKE_* 로 실패를 고른다.
-     * [JA] 呼ばれた kubectl の引数を calls に一行ずつ残し、引数の形で真似る。FAKE_* で失敗を選ぶ。 */
+    /** 부른 kubectl 인자를 calls 에 한 줄씩 남기고, 인자 모양으로 흉내 낸다. FAKE_* 로 실패를 고른다. */
     private static final String FAKE = """
             #!/usr/bin/env bash
             echo "$*" >> "$FAKE_DIR/calls"
@@ -144,13 +143,11 @@ class PredeployBackupTakeScriptTest {
                 .contains("\"labels\":{\"app\":\"mongo-backup\"}")
                 .contains("delete pod mongo-backup-20261205t101010");
         // 비밀은 Secret 에서 파드의 환경 변수로만 — 명령줄에 주소가 없다
-        // [JA] 秘密は Secret から Pod の環境変数にだけ — コマンド行にアドレスはない
         assertThat(calls).contains("\"secretKeyRef\":{\"name\":\"ecommerce-secrets\",\"key\":\"SPRING_DATA_MONGODB_CLIENT\"}");
         assertThat(calls).doesNotContain("-it ").doesNotContain(" -t ");
         assertThat(r.out()).contains("✅ デプロイ前バックアップ");
 
         // 같은 폴더를 ops/63 이 '배포 전 백업' 으로 센다(이름 모양이 맞다)
-        // [JA] 同じフォルダを ops/63 が「デプロイ前バックアップ」と数える(名前の形が合う)
         ProcessBuilder pb = new ProcessBuilder("/bin/bash", repoRoot().resolve("ops/63-predeploy-backups.sh").toString(), "list");
         pb.environment().put("PREDEPLOY_ROOT", backups().toString());
         pb.redirectErrorStream(true);
@@ -160,7 +157,6 @@ class PredeployBackupTakeScriptTest {
         assertThat(list).contains("pre-" + V + "-" + TS);
 
         // verify — 그대로면 통과, 뜬 뒤 바뀌면 실패
-        // [JA] verify — そのままなら通過、取った後に変わると失敗
         assertThat(run(Map.of(), "verify").code()).isZero();
         Files.writeString(d.resolve("backup-info.txt"), "x\n", java.nio.file.StandardOpenOption.APPEND);
         Run bad = run(Map.of(), "verify", d.toString());

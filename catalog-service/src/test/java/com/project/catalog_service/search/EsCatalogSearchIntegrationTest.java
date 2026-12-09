@@ -60,7 +60,9 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
         "catalog.search.filter-keys=true",
         "catalog.search.es.settings-path=/es/es-settings-test.json",
         "catalog.search.index.relay-initial-delay-ms=3600000",
-        "catalog.search.es.read-timeout-ms=5000" })
+        "catalog.search.es.read-timeout-ms=5000",
+        // 기동 때 검색 데우기를 실제 컨텍스트에서 — 프록시 · 격벽 · 시간 상한 트랜잭션을 지나 뜨는가(빈 DB 라 결과는 0, Eureka 없음)
+        "catalog.search.warmup.enabled=true", "catalog.search.warmup.budget=20s" })
 @DisplayName("ES 검색 경로 — 재색인 · PostgreSQL 과 같은 결과 · 대기열 · 세대 (Testcontainers)")
 class EsCatalogSearchIntegrationTest {
 

@@ -35,9 +35,17 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
     @Query("select categoryId from Category order by categoryId")
     public List<Long> findAllCategoryIds();
 
+    /** 이름 · id 전부 — 필터 메뉴가 이름으로 받은 카테고리를 번호로 바꾼다(SearchFilterFacets). [JA] 名前 · id すべて。 */
+    @Query("select c.categoryName, c.categoryId from Category c")
+    public List<Object[]> findAllNamesAndIds();
+
     @Query("select categoryId from Category where categoryName = :name")
     public Long findIdByCategoryName(@Param("name") String categoryName);
 
-    @Query(value ="SELECT s FROM Category c INNER JOIN Subcategory s on c.categoryId = s.category.categoryId WHERE (:categoryId is null or c.categoryId = :categoryId)")    
+    // 상위 카테고리를 함께 읽는다(join fetch) — 부르는 쪽(CategoryController · HomeSectionService)이 s.getCategory().getCategoryName() 을
+    // 트랜잭션 밖에서 읽는다. 🐛 예전 질의는 c 를 조인만 하고 s 만 골라 s.category 가 초기화 안 된 프록시였다 — open-in-view 가 켜져 있어
+    // 요청 내내 세션이 살아 동작했다(2026-12-05 open-in-view 끔 — 그 상태로는 LazyInitializationException → 400).
+    // [JA] 親カテゴリを join fetch で一緒に読む — 呼び出し側がトランザクション外で getCategoryName() を読む。
+    @Query(value = "SELECT s FROM Subcategory s JOIN FETCH s.category c WHERE (:categoryId is null or c.categoryId = :categoryId)")
     public List<Subcategory> findSubCategoriesByCategoryId(@Param("categoryId") Long categoryId);
 }

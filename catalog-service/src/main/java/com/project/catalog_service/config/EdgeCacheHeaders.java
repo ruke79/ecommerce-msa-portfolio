@@ -60,6 +60,9 @@ import org.springframework.web.util.pattern.PathPatternParser;
  *
  * <p>[JA] エッジ(Cloudflare)キャッシュの指示 — 利用者を見ない公開 GET の 200 だけ public、ほかはすべて no-store。ブラウザーは
  * max-age=0 でこれまでどおり毎回取得し、エッジだけが短く(既定 30 秒)持つ。probe クエリ付きと 200 以外は no-store。
+ *
+ * <p>[JA] エッジ(Cloudflare)キャッシュの指示 — 利用者を見ない公開 GET の 200 だけ public、ほかはすべて no-store。ブラウザーは
+ * max-age=0 でこれまでどおり毎回取得し、エッジだけが短く(既定 30 秒)持つ。probe クエリ付きと 200 以外は no-store。
  */
 @ControllerAdvice
 public class EdgeCacheHeaders implements HandlerInterceptor, ResponseBodyAdvice<Object> {
@@ -89,8 +92,7 @@ public class EdgeCacheHeaders implements HandlerInterceptor, ResponseBodyAdvice<
             "/api/product/frontpage",
             "/api/product/products",
             "/api/product/{slug}",
-            "/api/search",
-            "/api/search/category");
+            "/api/search");
 
     private static final List<PathPattern> PATTERNS = PUBLIC_GET.stream()
             .map(PathPatternParser.defaultInstance::parse).toList();

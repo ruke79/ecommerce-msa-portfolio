@@ -36,21 +36,30 @@ kubectl -n ecommerce get cm ecommerce-config -o jsonpath='{.data.CATALOG_SEARCH_
 
 ### 1-2. お客様と同じ要求 — 2026-12-04 の 503 の形五つ
 
-画面と同じ形(`^値`、`|` で複数)で公開 API を呼びます。**初回の時間**が実際の値です(§0 Redis キャッシュ)。
+画面と同じ形(`^値`、`|` で複数)で公開 API を呼びます。**ステータスコード · 時間だけを見ない — 商品数を数える**(キーが間違っていれば「速い 200 · 0 件」)。三つを守る:
+
+- `Accept: application/json` — なければ CBOR で答える(EdgeCacheHeaders)。商品数は `product.content` の長さ(フィールド名は `id`)。
+- **Redis 検索キャッシュ(60 分)を避ける** — `probe=` では素通りしない。同じ条件を二回測るならページサイズを変える(20 · 21 — 同じ照会、別のキャッシュキー)。🐛 2026-12-05 本番: 二回目を同じページサイズで測り 0.07 〜 0.16 秒を「温かい DB」と記録したが、キャッシュだった可能性がある(§3)。
+- 再起動直後の一回目は JVM · バッファが立ち上がったばかりの値 — 別に記録する。
 
 ```bash
 C11='^#2e5a4e|^#39ff9c|^#4b8799|^#4d3722|^#58eb48|^#56a76b|^#6132b8|^#6838a0|^#75975e|^#799ba7|^#93de68'
-s() { label=$1; shift; r=$(curl -s -o /dev/null -w "%{http_code} %{time_total}s" -G 'https://www.ysyproject.com/catalog-service/api/search' \
-        --data-urlencode page=1 --data-urlencode pageSize=20 --data-urlencode "probe=m$RANDOM" "$@"); printf '%-24s %s\n' "$label" "$r"; }
-s S1-색상11+브랜드        --data-urlencode "color=$C11" --data-urlencode 'brand=^Arbellu'
-s S5-브랜드만             --data-urlencode 'brand=^Arbellu'
-s S4-색상11+브랜드2+Men   --data-urlencode "color=$C11" --data-urlencode 'brand=^Arbellu|^Alvarez, Peterson and Hamilton' --data-urlencode 'gender=^Men'
-s S4b-브랜드2+Men         --data-urlencode 'brand=^Arbellu|^Alvarez, Peterson and Hamilton' --data-urlencode 'gender=^Men'
-s S2-색상11만             --data-urlencode "color=$C11"
-# まれな重なり(実習でスイッチ無効 = 503) — カテゴリ id は本番の値で(例: 16 = 商品 5 万)
-s S3-카테고리+사이즈+색상  --data-urlencode category=16 --data-urlencode 'size=^xs|^xxl' --data-urlencode 'color=^#2e5a4e|^#39ff9c|^#4b8799'
-s S6-카테고리+Men         --data-urlencode category=16 --data-urlencode 'gender=^Men'
+m() { label=$1; ps=$2; shift 2
+  curl -s -H 'Accept: application/json' -w '\n%{http_code} %{time_total}' -G 'https://www.ysyproject.com/catalog-service/api/search' \
+    --data-urlencode page=1 --data-urlencode pageSize=$ps --data-urlencode "probe=m$RANDOM" "$@" \
+  | python3 -c 'import sys,json; *b,t=sys.stdin.read().rsplit("\n",1); c,s=t.split(); d=json.loads(b[0]) if c=="200" else {}; print("%-24s %s %ss products %s · total %s"%(sys.argv[1],c,s,len(d.get("product",{}).get("content",[])),d.get("totalProducts")))' "$label"; }
+for ps in 20 21; do   # 二回とも DB(ページサイズが違いキャッシュキーが違う)
+  m S1 $ps --data-urlencode "color=$C11" --data-urlencode 'brand=^Arbellu'
+  m S5 $ps --data-urlencode 'brand=^Arbellu'
+  m S4 $ps --data-urlencode "color=$C11" --data-urlencode 'brand=^Arbellu|^Alvarez, Peterson and Hamilton' --data-urlencode 'gender=^Men'
+  m S4b $ps --data-urlencode 'brand=^Arbellu|^Alvarez, Peterson and Hamilton' --data-urlencode 'gender=^Men'
+  m S2 $ps --data-urlencode "color=$C11"
+  m S3 $ps --data-urlencode category=16 --data-urlencode 'size=^xs|^xxl' --data-urlencode 'color=^#2e5a4e|^#39ff9c|^#4b8799'
+  m S6 $ps --data-urlencode category=16 --data-urlencode 'gender=^Men'
+done
 ```
+
+フィルターキーを有効にしたら応答より先にキー自体を見る — `ALLOW_PROD=1 ./ops/69-autocomplete-data.sh filterkeys-check`(空欄 · SKU があるのに空配列 · 無作為 2,000 件がキー関数と同じか、読み取りだけ)。
 
 期待(修正後): S1 · S5 · S4 · S4b · S2 は 200 · 1 秒以内。S3 · S6 はスイッチ無効の間(埋め込み前)は遅いか 503 のことがある — 実習 1,000 万で 503、本番 200 万はその 1/5 なので、この値が埋め込み · 有効化を決める基準になる。503 なら §1-4 へ。
 
@@ -265,6 +274,22 @@ SQL
 - **部分的な埋め込みの罠**: キーを一部だけ埋めた表(実習 — id 100 万 〜 350 万のみ)では新しい順の一覧がキーの無い上側の行をすべて通るので 18 秒 · 503 になる。埋め終えた表の値を見るには埋めた範囲で縛る(`and p.product_id <= 3500000` — 0.64 秒)。本番は埋め終えてからだけ有効にするので該当しない。
 - キーが合っているか(トリガー · 埋め込み): `select product.product_filter_keys(id) = filter_keys from product.product where product_id = <id>` が `t`。
 
+### 2-7. 限界組み合わせ一覧 — PostgreSQL の最終測定 · ES 比較に同じ一覧（2026-12-06）
+
+`ops/tools/limit-set.py` は本番 DB を**読むだけ**で、PostgreSQL 検索がカテゴリーを最後まで走査する組み合わせを選び、固定一覧 `limit-set.tsv` に残します。ES へ移した後も一覧を取り直さず、**このファイルのまま**両エンジンを比べます。
+
+```bash
+# 本番ノード · リポジトリのルート · 客の少ない時間（バックアップ · 整理 02:45 〜 05:15 UTC は自ら拒否）
+python3 -I ops/tools/limit-set.py                 # → ~/loadtest/limit-set/limit-set.tsv · limit-set.raw/（送った SQL · 原文）
+PER_CLASS=6 python3 -I ops/tools/limit-set.py     # 系統ごとの個数（既定 10）
+```
+
+- セッションは `default_transaction_read_only = on` · 集計一つの上限 `AGG_TIMEOUT_MS`（10 分）· 件数一つ `QUERY_TIMEOUT_MS`（20 秒）。**商品表を二回まるごと読む**（キー集計 · 価格集計 — 本番 200 万でそれぞれ数十秒 〜 数分）。フィルターメニューの事前計算と同じ重さなので、毎日の試験 · デプロイと重ねない。
+- 系統（アプリと同じ意味 — フィルターキー有効）: **K0** 色 × サイズ（同じ SKU）が両方そのカテゴリーのメニューにあるのに 0 · **K1** 1 〜 20 · **R1** そのカテゴリーで 1 〜 5 個だけの色 · サイズ（ほかでは多い）· **D0 / D1** ブランド（前方一致）× 詳細 0 / 1 〜 20 · **P0 / P1** 価格 1 単位の帯が範囲内なのに 0 / 1 〜 5（企画展割引を除く）· **N1 · NC · N0 · NX** 名前 まれ · 多い（1,001+）· 多い二語を逆にして 0 · 多い語 × 最も少ないカテゴリー · **C** 対照群。
+- 列: `id · class · category · expect（正解件数 — 1001 はそれ以上、⏱ は数えるのが上限を超えた）· same · query（そのまま `/catalog-service/api/search?` の後に）· why`。`same=yes` は両エンジンの結果が**同じでなければならない**行（フィルター — docs/112 §5-1）、`no` は名前検索（ES は語の一致 · 関連度で意味が違う — 件数 · 最初のページの重なりだけ見る）。
+- K0 · P0 · N0 は 1,001 件の上限もなく最後まで走査する形なので、**0 件が正しいのに遅い**のが正常 — この行が PostgreSQL の限界で、ES で閉じるべき行。メニュー判定で既に閉じた形（メニューにない値）は一覧に入れない。
+- 試験 `LimitSetScriptTest`（偽 kubectl — 変異: ブランドを完全一致にする · タイムアウトを 0 と数えると失敗）。
+
 ## 3. 記録
 
 | 日付 | 何を測ったか | 結果 · 文書 |
@@ -274,4 +299,11 @@ SQL
 | 2026-12-04 | 503 10 件の形(§1-4) · アプリの形の EXPLAIN(§2-3) · 推定(§2-4) | ブランド V30 · 先読み · ブランド起点 · 詳細の完全一致 · フィルターキー V31(docs/106 §9) |
 | 2026-12-04 | 実習フィルターキー V31 · V32 有効(250 万キー) — HTTP の形 12 個 · §2-6 | まれな重なり 503 → 0.07 · 1.9 秒(冷え) / 0.06 · 0.48 秒 · 埋め込み WAL 16KB/商品(docs/106 §9) |
 | 2026-12-04 11:33 UTC | 本番デプロイ(`87ddab5add7d`、タグ `prod/20261204-1133-87ddab5add7d` — アプリのコードは `5258fc282d68` と同じ)後 §1(スイッチ無効) | §1-1 V30 · 31 · 32 成功 · インデックス二つ有効 · トリガー三つ · キー関数に `d:gender=men` · スイッチ false。§1-2(HTTP 最初のリクエスト): S1 0.71 · S5 0.34 · S4 0.17 · S4b 0.25 · S2 0.27 秒 — すべて 200(以前 503 だった S1 · S4 を含む); **S3 · S6(カテゴリ 16) 503 · 5.2 秒** — スイッチ無効の想定どおり、キーを埋めて有効にすると閉じる(§1-5)。§1-3 Gender の値は Men 13,292 · Women 13,189 の二つだけ(結果商品の性別の集計は残り) |
-| 2026-12-05 | 本番フィルターキー埋め(`ALLOW_PROD=1 ops/69 filterkeys`)の途中で WAL リスク点検(§1-5) | `archive_mode` **off** — WAL はアーカイブへ行かずチェックポイントごとに再利用(実習事故の経路なし)。`pg-wal-archive` PVC(20Gi · local-path) · CronJob `wal-archive-prune` は既にある(15 時間前に作成 — PITR の準備、`ACTION=setup` はしていない) · 使われていない。スロット `standby_oci2` reserved · 遅れ 35MB(待ち基準 3GB · 上限 10GB)。残るリスクはスロット · DB ボリュームの余裕だけ — どちらも ops/69 が守る |
+| 2026-12-05 | 本番フィルターキー埋め(`ALLOW_PROD=1 ops/69 filterkeys`)の途中で WAL リスク点検(§1-5) | `archive_mode` **off** — WAL はアーカイブへ行かずチェックポイントごとに再利用(実習事故の経路なし)。`pg-wal-archive` PVC(20Gi · local-path) · CronJob `wal-archive-prune` はあるが使われていない — PostgreSQL のメモリ適用(2026-12-04 ~01:10 UTC、`apply -l ecommerce.io/infra=postgres`、docs/106 §9)が同じラベルの二つ(2026-11-29 の ops/29 修正で k8s/90 に入ったもの)を一緒に作った(`ACTION=setup` はしていない)。`k8s/85` のバックアップ CronJob はラベルの外で触れていない — postgres-backup · mongo-backup `suspend` false · 12-04 03:00 · 04:00 UTC 成功(ラベルなしで k8s/85 を丸ごと apply したときだけ `suspend: true` で止まる)。スロット `standby_oci2` reserved · 遅れ 35MB(待ち基準 3GB · 上限 10GB)。残るリスクはスロット · DB ボリュームの余裕だけ — どちらも ops/69 が守る |
+| 2026-12-05 | 本番フィルターキー埋め完了 → スイッチ有効(本番だけ — `k8s-overlays/local/search-filter-keys.yaml`、ベース k8s/10 は false) | 生きている商品 2,000,250 · 空欄 0 · 約 2 時間(束 10 万: 最初の三つ 15 〜 17 分 — 冷たいキャッシュ · 最初の VACUUM、その後 2 〜 8 分) · DB ボリュームの余裕 18G のまま(19 → 18%) · スロット遅れ数十 MB。有効化後の §1-2(冷たい最初の要求 · 二回目)の結果は次の行 |
+| 2026-12-05 | 本番スイッチ有効化後の §1-2(`6fe6cfdca` の `--config-only --restart catalog-service`、イメージは `87ddab5add7d` のまま) | **再起動直後の一回目**: S1 0.75 · S5 0.55 · S4 0.36 · **S4b 503 0.15 秒** · **S2 2.33 · S3 2.46 秒** · S6 0.13 秒。**二回目(Pod 4 分)**: 七つすべて 200 · 0.07 〜 0.16 秒(S3 0.08 · S6 0.07 — 以前は 503 · 5.2 秒)。一回目の遅さ · 速い 503 は JVM · バッファが立ち上がったばかりの再起動直後(照会タイムアウトのログ 0 · 二回目の S4b 200 · `Retry-After` なし) — 普段の冷たいバッファではない。⚠️ 訂正(同日): 二回目は同じページサイズで Redis 検索キャッシュが答えた可能性がある · 商品数も数えていない — 「温かい DB 0.1 秒」は根拠なし、上の測定ブロック(JSON · 件数 · ページサイズ 20 · 21)で測り直す。判断(保留): S3 · S6 の 503 は閉じた。再起動直後数十秒の遅さは残る — 起動時に検索をいくつか温めるのは候補(今はしない) |
+| 2026-12-05 | 本番フィルターキー **確認完了**(新しい測定ブロック — JSON · 件数 · ページサイズ 20 · 21、`filterkeys-check` と同じ照会) | キー: `filled` 2,000,250 · NULL 0 · SKU があるのに空配列 0 · 無作為 2,000 件でキー関数と違う 0 · GIN 61MB。応答: S1 6 件 · S2 20 / 21 件(0.06 〜 0.24 秒、二回とも DB)。S3 · S6 · S4b 0 件 — 元の表で数えても 0(カテゴリ 16 には性別の値がまったくない · Arbellu · Alvarez に Men なし): **有効化前の 503 の正体は一致する商品が 0 の組み合わせがカテゴリを最後まで走査していたこと**、今は 0 件を 0.06 秒で。一致が多い組み合わせ(カテゴリ 1 + Men — Men 13,292 件はすべてカテゴリ 1): 最初のページ 100 件が DB の正解(最新順 100)と**順序まで同じ**、1.14 秒(この組み合わせの最初の要求) → 0.24 秒(二回目)。同じ日の毎日の試験(ops/70 run 17:18 UTC): 測定 9 分 10,800 件 **エラー 0% · p99 68ms**(価格フィルター p99 45ms · 名前検索 259ms) — ただしウォームアップ 1 分に 5xx 88 件(価格フィルター 43 · 名前検索 44、最大 6.5 秒): catalog 再起動後にその照会が初めて回る瞬間 → 起動時の検索ウォームアップを次の作業に |
+| 2026-12-05 09:10 UTC | 本番デプロイ(`7366de017278`、タグ `prod/20261205-0910-7366de017278` — 起動時の検索ウォームアップ · SQL インジェクション点検、直前 `57403399ebc1`)後の確認 · `rollout restart` 直後に `DEPLOY_QUIET_MINUTES=0 ops/70 run` | デプロイ: V33 `33\|t` · `postgres true` · `x-search-engine: postgres`。ウォームアップ: 17 件 · **失敗 2** · 22 〜 27 秒 → Eureka UP · 45 秒 — 失敗は SQLState 57014(検索 5 秒上限、どの検索かはログになかった → 失敗ごとに一行)。毎日の試験(09:27): **停止** — 1 分で 5xx 268(トップ 57 · 商品 28 · 検索 70 · フィルター 64 · 名前 49 · オートコンプリート 0) · 測定エラー 4.6% · p99 3.3 秒 · 名前検索の中央値 1.72 秒。連鎖(指標 · ログ): catalog CPU ≤ 0.44 · **プール 5/5 が約 1 分 · 待ち最大 16** · catalog 検索バルクヘッドの拒否 ~70 → トップ · 商品も接続を待って遅れる → ゲートウェイ `catalogServiceCircuitBreaker` のバルクヘッド(25 · catalog のルート三つが共有)`BulkheadFullException` ~200。フィルターメニューの事前計算は無関係(09:27:02 · 0 秒)。原因二つ: ① catalog の `open-in-view` が有効(起動警告 1 行 — B-87 から漏れていた): 検索が結果の後フィルターメニューを 1.5 秒まで待つ間も接続を持ち「検索 3 + トップ · 商品 2」が守られない ② ゲートウェイが検索とトップ · 商品を一つのバルクヘッドに。⚠️ 訂正: 上の行の「測定エラー 0% · p99 68ms」は同じ検索語 200 個が Redis の結果キャッシュに残っていたおかげだった可能性がある — キャッシュが空の名前検索のコスト(中央値 1.7 秒)が残るボトルネック、根本は ES 切り替え(docs/112)。修正(コード): open-in-view オフ(トランザクション外の遅延ロード二つ — サブカテゴリ一覧は join fetch · エンティティを返していた試験用 `/api/search/category` は削除) · ゲートウェイの検索専用バルクヘッド `catalogSearchCircuitBreaker` · ウォームアップ失敗を一行 — デプロイ後に同じ順序(再起動 → `ops/70 run`)でもう一度 |
+| 2026-12-05 | SQL インジェクション修正の確認(`curl …/api/search?category=%25&includeFilters=true`) | メニューは閉じたが**本文が 503**(「検索に時間がかかり中断」、二回) — 知らない名前の比較(`lower(category_name) = '%'`)に合う商品が 0 で一覧が 200 万を最後まで走査した(5 秒)。任意の文字で 5 秒の検索 · バルクヘッド一席 → 検索本文も名前の表で番号に、知らない名前は DB なしで 0 件(次のデプロイ) |
+| 2026-12-05 11:22 UTC | 本番デプロイ `a35853e2a720`(open-in-view オフ · 知らないカテゴリ名は 0 件 · ゲートウェイの検索専用バルクヘッド)+ 警報 `1478a8524`(観測スタック)の後 `rollout restart` → `DEPLOY_QUIET_MINUTES=0 ops/70 run` | デプロイ確認: 起動警告 `open-in-view` 0 行 · `category=%25` 200 · 0.29 秒(前は 5 秒 503) · サブカテゴリ一覧 `parentName` 200 · ウォームアップ 17 件 · 失敗 2 — **カテゴリ 2 · 3 + サイズ M · 5.0 秒**(失敗の一行で初めて見えた)。一回目は `AlertDeliveryFailing` でスキップ — デプロイ時の ServiceDown 九つ(ローリング中の新 Pod up 0)が Discord 429 で破棄 → ルール · 束ねを修正。毎日の試験 **通過**: 測定 9 分 10,801 件エラー 0% · p99 107ms(フィルター 55ms · 名前 319ms)、トップ · 商品の 5xx 0(09:27 回は 57 · 28)、ゲートウェイ `BulkheadFullException` 0(前は ~200)。残り: ウォームアップ 1 分の検索 5xx 144(フィルター 67 · 名前 77 · 最大 6.5 秒) — 再起動 20 分後で JVM は温かかった、結果キャッシュが空の検索コスト。測定 0% は同じ検索語 200 個がキャッシュに入った後なので客の多様な検索語には楽観的 — 次: カテゴリ 2 · 3 + サイズ M の計画確認、根本は ES。k6 の最初の要求一つがゲートウェイ `connection refused`(二回目 — 開始の瞬間の一件、客の経路外) |
+| 2026-12-05 | ウォームアップ失敗(カテゴリ 2 · 3 + サイズ M · 5 秒)の原因 — 本番 EXPLAIN(READ ONLY · 30 秒上限) | 二つのカテゴリ(16 万 · 26 万)に `s:m` の商品が **0 個**。先読み(ビットマップのみ)は GIN を使わず `idx_product_category` だけで 16 万を読みキーを比べて 13.9 秒(read 69,499 · lossy 25,015)、逆順読みも最後まで 13.6 秒 — よくあるキーの仮説は外れ、**0 件の組み合わせの最後まで走査**(S3 · S6 と同じ種類)。修正: 選んだ値がそのカテゴリのメニュー値(フィルターメニューのキャッシュ)になければ DB なしで 0 件 — サブカテゴリだけにあった判定をカテゴリへ(次のデプロイ)。メニュー値にある値同士のまれな重なりは残る(根本は ES) |

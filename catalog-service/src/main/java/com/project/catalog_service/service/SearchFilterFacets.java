@@ -91,6 +91,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
  * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
+ *
+ * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
+ * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
  */
 @Slf4j
 @Service
@@ -186,13 +189,24 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
         if (dto == null || params == null || !params.isIncludeFilters()) {
             return dto;
         }
-        Long categoryId = SearchService.parseCategoryId(params.getCategory());
+        String rawCategory = params.getCategory() == null ? "" : params.getCategory().trim();
+        Long parsed = SearchService.parseCategoryId(rawCategory);
+        if (parsed == null && !rawCategory.isEmpty()) {
+            // 이름으로 받은 카테고리 — 번호로 바꿔 번호 경로와 같은 키 · 같은 질의로. 모르는 이름이면 검색도 0건이니 메뉴를 묻지 않는다.
+            // 🐛 2026-12-05 까지는 이름이 ILIKE 의 패턴 · 캐시 키 그대로였다(category=% 가 전체 DISTINCT, 글자마다 새 키 — 대기열을 밀어냈다).
+            // [JA] 名前で受けたカテゴリ — 番号に変えて番号の経路と同じキー · 照会に。知らない名前なら検索も 0 件なのでメニューを照会しない。
+            parsed = categoryIdByName(rawCategory);
+            if (parsed == null) {
+                return dto;
+            }
+        }
+        Long categoryId = parsed;
         String all = categoryId == null ? "all" : String.valueOf(categoryId);
         Long subcategoryId = SearchService.parseCategoryId(params.getSubCategory());
         CompletableFuture<List<Object>> brands = subcategoryId != null ? subBrands(subcategoryId)
                 : categoryId != null
                 ? lookup("brands_cache", "id:" + categoryId, () -> queries.brands(categoryId))
-                : lookup("brands_cache", "name:" + params.getCategory(), () -> queries.brandsByCategoryName(params.getCategory()));
+                : lookup("brands_cache", "all", queries::allBrands);
         // 하위 카테고리를 골랐으면 메뉴 넷(브랜드 · 색상 · 사이즈 · 상세) 모두 그 하위의 것 — 카테고리 전체의 것을 보이면 그 하위에 없는
         // 값(신발의 M · 남성 의류에 없는 브랜드)을 고를 수 있고, 그 조합은 0건인데 목록이 끝까지 훑었다(2026-12-02 운영 · 실습 점검 503).
         // [JA] サブカテゴリを選んだら色 · サイズはそのサブカテゴリのもの — 全体のものだと無い値を選べ、0 件なのに最後まで走査していた。
@@ -210,6 +224,44 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
                 .sizes(cast(await(sizes, deadline)))
                 .details(SearchFilterFacets.<ProductDetailsDto>cast(await(details, deadline)))
                 .build();
+    }
+
+    /** 이름 → 번호 표를 다시 읽는 간격 — 카테고리는 드물게 바뀐다. [JA] 名前 → 番号の表を読み直す間隔。 */
+    static final Duration CATEGORY_NAMES_TTL = Duration.ofMinutes(10);
+
+    private record CategoryNames(Map<String, Long> ids, long loadedAtMillis) {
+    }
+
+    private volatile CategoryNames categoryNames;
+
+    /** 이름(대소문자 무시) → 카테고리 번호, 모르면 null. 표를 읽지 못하면 null(메뉴만 빈다). */
+    @Override
+    public boolean knownCategoryNamesLoaded() {
+        return categoryNames != null;
+    }
+
+    @Override
+    public Long knownCategoryId(String name) {
+        return categoryIdByName(name);
+    }
+
+    Long categoryIdByName(String name) {
+        long now = clock.millis();
+        CategoryNames names = categoryNames;
+        if (names == null || now - names.loadedAtMillis() >= CATEGORY_NAMES_TTL.toMillis()) {
+            try {
+                names = new CategoryNames(queries.categoryIdsByName(), now);
+                categoryNames = names;
+            } catch (RuntimeException e) {
+                log.warn("카테고리 이름 표를 읽지 못했다 — 이 요청은 메뉴 없이 ({})", e.getClass().getSimpleName());
+                if (names == null) {
+                    return null;
+                }
+                names = new CategoryNames(names.ids(), now); // 옛 표로 한 간격 더 — 요청마다 다시 묻지 않는다
+                categoryNames = names;
+            }
+        }
+        return names.ids().get(name.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -250,7 +302,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
 
     /**
      * 하위 카테고리의 사이즈 · 색상 — 이미 계산된 값만(파드 메모리 · Redis, 오래됐어도), 없으면 계산을 맡기고 null(기다리지 않는다).
-     * 검색이 '고른 값이 그 하위에 하나도 없다' 를 DB 없이 판정하는 데 쓴다(SearchService.skuValuesOutsideSubcategory).
+     * 검색이 '고른 값이 그 하위에 하나도 없다' 를 DB 없이 판정하는 데 쓴다(SearchService.filterValuesOutsideScope).
      * [JA] サブカテゴリのサイズ · 色 — 計算済みの値だけ。なければ計算を任せて null(待たない)。
      */
     @Override
@@ -271,7 +323,30 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     /** 상세의 값만(이름은 버린다 — 검색의 스타일 · 소재 · 성별 조건은 값만 본다). */
     @Override
     public List<String> knownSubcategoryDetailValues(long subcategoryId) {
-        CompletableFuture<List<Object>> f = subDetails(subcategoryId);
+        return knownDetailValues(subDetails(subcategoryId));
+    }
+
+    @Override
+    public List<String> knownCategorySizes(long categoryId) {
+        return known(lookup("sizes_cache", String.valueOf(categoryId), () -> queries.sizes(categoryId)));
+    }
+
+    @Override
+    public List<String> knownCategoryColors(long categoryId) {
+        return known(lookup("colors_cache", String.valueOf(categoryId), () -> queries.colors(categoryId)));
+    }
+
+    @Override
+    public List<String> knownCategoryBrands(long categoryId) {
+        return known(lookup("brands_cache", "id:" + categoryId, () -> queries.brands(categoryId)));
+    }
+
+    @Override
+    public List<String> knownCategoryDetailValues(long categoryId) {
+        return knownDetailValues(lookup("details_cache", String.valueOf(categoryId), () -> queries.details(categoryId)));
+    }
+
+    private static List<String> knownDetailValues(CompletableFuture<List<Object>> f) {
         if (!f.isDone() || f.isCompletedExceptionally()) {
             return null;
         }

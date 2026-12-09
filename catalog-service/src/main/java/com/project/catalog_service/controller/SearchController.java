@@ -3,7 +3,6 @@ package com.project.catalog_service.controller;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -16,7 +15,6 @@ import org.springframework.web.bind.annotation.RestController;
 import com.project.catalog_service.document.CategoryDocument;
 import com.project.catalog_service.dto.SearchResultDto;
 import com.project.common.dto.catalog.request.SearchParamsRequest;
-import com.project.catalog_service.model.Product;
 import com.project.catalog_service.repository.elasticsearch.CategoryDocumentRepository;
 import com.project.catalog_service.service.ProductService;
 import com.project.catalog_service.service.SearchService;
@@ -114,6 +112,8 @@ public class SearchController {
      * <p>[JA] 2026-10-20 実習(商品 1,000 万、docs/83 §2.8): 上限がなく、フィルター検索一つが 75 〜 195 秒間接続を握った。ゲートウェイは 10 秒で
      * 諦めるが catalog のスレッドと接続は照会が終わるまで縛られ、Pod ごとに 5 本しかないプールが埋まると home · banners まで 5 秒待ちの末 5xx だった
      * (フィルター検索の測定失敗 95.04%)。今は高い検索だけが失敗し、残りは生きる。
+     *
+     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      *
      * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      *
@@ -257,19 +257,6 @@ public class SearchController {
         }));
 
         return ResponseEntity.accepted().body("Search reindex started — 진행은 catalog 로그 '재색인'");
-    }
-
-    // Test
-    @GetMapping("/search/category")
-    public ResponseEntity<?> searchProductsByCategory(@RequestParam("category") Long category, int pageNo,
-            int pageSize) {
-
-        PageRequest pageRequest = PageRequest.of(pageNo, pageSize);
-
-        List<Product> products = searchService.findAllByCategory(category, pageRequest);
-
-        return new ResponseEntity<>(products, HttpStatus.OK);
-
     }
 
 }

@@ -82,6 +82,8 @@ class AutocompleteDataScriptTest {
                         + "set -- ${FREE:-50:40}; v=$1; [ \"$n\" -ge 1 ] && [ -n \"$2\" ] && v=$2; echo \"$v\" | tr ':' ' ' ;;",
                 "    *'SHOW archive_mode'*) echo ${ARCHIVE:-off} ;;",
                 "    *pg_replication_slots*) echo ${SLOTLAG:-0} ;;",
+                "    *'IS DISTINCT FROM product.product_filter_keys'*) echo ${MISMATCH:-0} ;;",
+                "    *'cardinality(p.filter_keys) = 0'*) echo ${EMPTYSKU:-0} ;;",
                 "    *'WITH u AS (UPDATE'*) echo 1 ;;",
                 "    *'WITH ids AS'*) echo 3 ;;",
                 "    *'WITH off AS'*) echo 3 ;;",
@@ -334,5 +336,24 @@ class AutocompleteDataScriptTest {
         assertThat(svc).contains("name: AUTOCOMPLETE_REDIS_PORT\n              value: \"6379\"");
         Map<String, String> none = new HashMap<>();
         assertThat(none).isEmpty();
+    }
+
+    @Test
+    @DisplayName("🔴 filterkeys 의 완료 판정 — NULL 0 만으로는 성공이 아니다: SKU 가 있는데 빈 배열 · 무작위 표본이 키 함수와 다르면 실패(조용한 0건을 막는다), filterkeys-check 는 읽기만")
+    void filterKeysVerifiesNotOnlyNull() throws Exception {
+        Run empty = run("filterkeys", Map.of("NODES", "node/server-node", "EMPTYSKU", "7"));
+        assertThat(empty.code()).as(empty.out()).isNotZero();
+        assertThat(empty.out()).contains("SKU 가 있는데 빈 배열 7").contains("FILTERKEYS_ALL=1").doesNotContain("필터 키 맞음");
+
+        Run differ = run("filterkeys", Map.of("NODES", "node/server-node", "MISMATCH", "3"));
+        assertThat(differ.code()).as(differ.out()).isNotZero();
+        assertThat(differ.out()).contains("키 함수와 다름 3");
+
+        Files.writeString(calls, "");
+        Run check = run("filterkeys-check", Map.of("NODES", "node/server-node"));
+        assertThat(check.code()).as(check.out()).isZero();
+        assertThat(check.out()).contains("필터 키 맞음");
+        assertThat(Files.readString(calls)).as("읽기만").doesNotContain("UPDATE").doesNotContain("VACUUM");
+        assertThat(run("filterkeys-check", Map.of("NODES", "node/instance-oci")).code()).as("운영은 ALLOW_PROD=1").isNotZero();
     }
 }

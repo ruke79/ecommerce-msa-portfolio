@@ -43,6 +43,8 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
  * SearchFacetsTimeoutIntegrationTest)。
  *
  * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
+ *
+ * <p>[JA] フィルターメニュー — リクエストは計算しない、キーごとに一度、古ければ古い値を返しつつ裏で計算し直す。
  */
 @DisplayName("필터 메뉴 — 요청 밖에서 계산 · 키마다 한 번 · 오래되면 뒤에서")
 class SearchFilterFacetsCacheTest {
@@ -62,7 +64,8 @@ class SearchFilterFacetsCacheTest {
     private static FacetQueries queries() {
         FacetQueries q = mock(FacetQueries.class);
         when(q.brands(7L)).thenReturn(List.of("a", "b"));
-        when(q.brandsByCategoryName("shoes")).thenReturn(List.of("c"));
+        when(q.categoryIdsByName()).thenReturn(java.util.Map.of("shoes", 9L));
+        when(q.brands(9L)).thenReturn(List.of("c"));
         when(q.colors(7L)).thenReturn(List.of("Red"));
         when(q.colors(null)).thenReturn(List.of("Red", "Navy"));
         when(q.sizes(7L)).thenReturn(List.of("M"));
@@ -97,7 +100,8 @@ class SearchFilterFacetsCacheTest {
             assertThat(facets.attach(empty(), new Params(null)).getSizes()).containsExactly("M", "L");
         }
         verify(q, times(1)).brands(7L);
-        verify(q, times(1)).brandsByCategoryName("shoes");
+        verify(q, times(1)).brands(9L);
+        verify(q, times(1)).categoryIdsByName();
         verify(q, times(1)).colors(7L);
         verify(q, times(1)).sizes(7L);
         verify(q, times(1)).sizes(null);
@@ -202,5 +206,49 @@ class SearchFilterFacetsCacheTest {
                 assertThat(List.of(c.value())).as(m.getName()).doesNotContain("colors_cache", "sizes_cache", "details_cache", "brands_cache");
             }
         }
+    }
+
+    @Test
+    @DisplayName("🔴 이름으로 받은 카테고리 — 패턴 글자(%, _)는 패턴이 아니다: 모르는 이름이면 메뉴 질의 0 · 새 캐시 키 0(2026-12-05 ILIKE)")
+    void categoryNameIsNotAPattern() {
+        FacetQueries q = queries();
+        ConcurrentMapCacheManager caches = new ConcurrentMapCacheManager();
+        SearchFilterFacets facets = facets(q, caches, new AtomicLong(1_000));
+        for (String hostile : new String[] { "%", "%%", "_hoes", "sh%", "%a%", "' or '1'='1" }) {
+            SearchResultDto r = facets.attach(empty(), new Params(hostile));
+            assertThat(r.getBrandsDB()).as(hostile).isEmpty();
+        }
+        verify(q, never()).allBrands();
+        verify(q, never()).brands(any());
+        verify(q, never()).colors(any());
+        verify(q, never()).sizes(any());
+        verify(q, times(1)).categoryIdsByName();
+        assertThat(caches.getCacheNames()).as("마구잡이 이름이 캐시 키를 만들지 않는다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("이름은 대소문자 · 앞뒤 공백을 무시한 정확 비교(검색과 같은 뜻) — 번호로 받은 것과 같은 키라 질의는 한 번")
+    void categoryNameSharesTheIdKey() {
+        FacetQueries q = queries();
+        SearchFilterFacets facets = facets(q, new ConcurrentMapCacheManager(), new AtomicLong(1_000));
+        assertThat(facets.attach(empty(), new Params(" SHOES ")).getBrandsDB()).containsExactly("c");
+        assertThat(facets.attach(empty(), new Params("9")).getBrandsDB()).containsExactly("c");
+        verify(q, times(1)).brands(9L);
+        verify(q, times(1)).colors(9L);
+    }
+
+    @Test
+    @DisplayName("이름 표는 10분 동안 쥐고, 지나면 다시 읽는다 — 읽지 못하면 옛 표로")
+    void categoryNamesAreRefreshed() {
+        FacetQueries q = queries();
+        AtomicLong now = new AtomicLong(1_000);
+        SearchFilterFacets facets = facets(q, new ConcurrentMapCacheManager(), now);
+        facets.attach(empty(), new Params("shoes"));
+        facets.attach(empty(), new Params("shoes"));
+        verify(q, times(1)).categoryIdsByName();
+        now.addAndGet(SearchFilterFacets.CATEGORY_NAMES_TTL.toMillis());
+        when(q.categoryIdsByName()).thenThrow(new IllegalStateException("db"));
+        assertThat(facets.attach(empty(), new Params("shoes")).getBrandsDB()).containsExactly("c");
+        verify(q, times(2)).categoryIdsByName();
     }
 }

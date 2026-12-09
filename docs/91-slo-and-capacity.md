@@ -158,7 +158,7 @@ SLO ごと、窓四つ（5m · 30m · 1h · 6h）ごとに:
 
 - **なぜここで**: スループット目標（§2-5）の段階 3（毎秒 5,000）は、読みの大半を前段が受ける前提だ（docs/89 §4）。サイトはすでに Cloudflare の後ろなので CDN を別に付ける必要はない — 止めていたのは**オリジンが何の印も付けていない**ことだった（静的ファイル `/static/` だけ 1 年 `immutable`）。
 - **印**（catalog `EdgeCacheHeaders`）: catalog のすべての API 応答は既定で `Cache-Control: no-store`、下の公開 GET が **200** で答えるときだけ `public, max-age=0, s-maxage=30, stale-while-revalidate=30`。
-  - 対象は十四（ゲートウェイの書き換え後の経路）: `/api/content/{home, banners, notices, notices/{id}, events, events/{slug}}` · `/api/category/{categories, product/allsubcategories, product/subcategories}` · `/api/product/{frontpage, products, {slug}}` · `/api/search` · `/api/search/category`。どれも `User-Id` · Cookie · 言語を見ない（ガードがコントローラーのシグネチャで見る）。
+  - 対象は十三（ゲートウェイの書き換え後の経路 — 2026-12-05 `a35853e2a` が試験用の `/api/search/category` を削除して十四 → 十三）: `/api/content/{home, banners, notices, notices/{id}, events, events/{slug}}` · `/api/category/{categories, product/allsubcategories, product/subcategories}` · `/api/product/{frontpage, products, {slug}}` · `/api/search`。どれも `User-Id` · Cookie · 言語を見ない（ガードがコントローラーのシグネチャで見る）。
   - 外すもの: サービス間の照会（`/api/{id}` · `products/info` · `cart/*` · `stock` · `color*`）、管理者（`/api/content/admin/**`）、内部（`/api/internal/**`）、企画展のクーポン提案、POST、エラー（まれなフィルターの 503 を 30 秒間みんなに返さないように）、`probe` クエリ付きのリクエスト。
   - `max-age=0` — ブラウザーはこれまでどおり毎回取得する（管理者の修正 · 在庫が再読み込みですぐ見える）。`s-maxage=30` — 前段だけ 30 秒（最初の画面の Pod メモリーキャッシュ `HomeViewCache` と同じ大きさ）。在庫表示はその分遅れることがある — 注文 · 決済はサーバーが在庫を見直す。
   - 止める: `catalog.edge-cache.enabled=false`（すべて no-store）、寿命は `catalog.edge-cache.s-maxage` · `stale-while-revalidate`。

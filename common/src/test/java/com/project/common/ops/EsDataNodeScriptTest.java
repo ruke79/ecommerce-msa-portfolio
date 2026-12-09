@@ -65,7 +65,14 @@ class EsDataNodeScriptTest {
                   *"jsonpath={.status.allocatable.cpu}"*) echo 2 ;;
                   *"jsonpath={.status.allocatable.memory}"*) echo 12000Mi ;;
                   "get pods -A --field-selector"*) echo "cpu=100m mem=${USED_MEM:-1024Mi}"; echo "cpu=50m mem=512Mi" ;;
-                  *"get deploy elasticsearch"*) exit 1 ;;
+                  *"jsonpath={.spec.template.spec.containers[0].resources.requests.cpu}"*) echo 200m ;;
+                  *"jsonpath={.spec.template.spec.containers[0].resources.requests.memory}"*) echo 768Mi ;;
+                  *"get deploy elasticsearch"*) [ "${PVC:-none}" = old ] && echo ok || exit 1 ;;
+                  *"get pod -l app=elasticsearch -o jsonpath={.items[0].spec.nodeName}"*) echo instance-ampere ;;
+                  *"get pvc es-data -o jsonpath={.spec.resources.requests.storage}"*) echo 5Gi ;;
+                  *"get pvc es-data -o jsonpath={.spec.volumeName}"*) echo pvc-old ;;
+                  *"get pv pvc-old"*) echo instance-ampere ;;
+                  *"get pvc es-data"*) [ "${PVC:-none}" = old ] && exit 0 || exit 1 ;;
                   "run es-mmc-check"*) echo "${MMC:-262144}" ;;
                   *"get secret"*"jsonpath"*) exit 1 ;;
                   *"get secret"*) [ "${SECRETS:-0}" = 1 ] && exit 0 || exit 1 ;;
@@ -186,5 +193,20 @@ class EsDataNodeScriptTest {
         assertThat(applied).containsPattern("name: xpack.security.enabled\\s+value: \"true\"");
         assertThat(file("role.json")).isEqualTo(Files.readString(repoRoot().resolve("k8s-overlays/es-data-node/search-app-role.json")));
         assertThat(r.out()).contains("앱 계정 search_app", "SEARCH_ENGINE=es", "ops/03");
+    }
+
+    @Test
+    @DisplayName("🔴 예전 PVC(5Gi · 다른 노드)가 있으면 점검이 알리고 apply 는 적용 전에 멈춘다 · 다른 노드의 ES 요청은 남은 자리에 더하지 않는다(2026-12-05 운영)")
+    void oldPvcStopsBeforeApply() throws Exception {
+        Run c = run(Map.of("PVC", "old"), "check");
+        assertThat(c.code()).as(c.out()).isEqualTo(2);
+        assertThat(c.out()).contains("PVC es-data 가 이미 있다 — 크기 5Gi(원하는 것 20Gi) · 노드 instance-ampere", "remove")
+                .contains("노드 instance-ampere · 요청 200m · 768Mi(데이터 노드 몫이 아니라")
+                .contains("10464Mi").doesNotContain("11232Mi");
+
+        Run a = run(Map.of("PVC", "old", "SECRETS", "1"), "apply");
+        assertThat(a.code()).as(a.out()).isEqualTo(2);
+        assertThat(a.out()).contains("적용 전에 멈췄다");
+        assertThat(file("calls.log")).doesNotContain("apply -l");
     }
 }

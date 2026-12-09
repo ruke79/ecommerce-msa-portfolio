@@ -67,7 +67,7 @@ public class SearchService {
 
     /**
      * 하위 카테고리의 사이즈 · 색상 목록(필터 메뉴 캐시) — 고른 값이 그 하위에 하나도 없으면 DB 에 묻지 않고 0건
-     * ({@link #skuValuesOutsideSubcategory}). 선택 주입: 없으면(단위 시험) 판정하지 않는다.
+     * ({@link #filterValuesOutsideScope}). 선택 주입: 없으면(단위 시험) 판정하지 않는다.
      */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     @org.springframework.context.annotation.Lazy
@@ -122,6 +122,9 @@ public class SearchService {
      * <p>[JA] 企画展割引は SQL が知らないメモリ上のマップなので、展開前のルール({@link EventPricing#rules()} — 商品指定 · カテゴリ指定)を
      * その商品の率を選ぶ CASE として載せる。高い率から見るので重なれば高い方 — {@code EventPricing.refresh} と同じルールだ。
      * サイズ · 色は値ごとに前方一致(大文字小文字無視、文字どおり — {@link #likeLiteral})。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
@@ -305,30 +308,44 @@ public class SearchService {
      * 5초 503 — 그동안 필터 검색 자리(운영 1개)를 쥐어 다른 손님의 필터 검색도 곧바로 503 이었다.
      * [JA] 選んだサイズ(または色)がそのサブカテゴリに一つもない — 0 件確定。値の一覧が計算済みのときだけ判定する。
      */
-    boolean skuValuesOutsideSubcategory(SearchParamsRequest params) {
+    /**
+     * 하위 카테고리를 골랐으면 그 하위의 값 목록으로, 아니면 카테고리의 값 목록으로 같은 0건 판정.
+     * 🐛 2026-12-05 운영(기동 데우기 실패 한 줄): 카테고리 2 · 3 + 사이즈 M 이 5초 503 — 두 카테고리에 M 을 가진 상품이 0개인데
+     *    (여성 의류 16만 · 액세서리 26만), 플래너가 필터 키 GIN 대신 카테고리 인덱스로 상품을 모두 읽어 키를 하나씩 비교했다(14초 · 먼저
+     *    읽기 · 거꾸로 읽기 둘 다). 메뉴에 없는 값은 화면에서 고를 수 없지만 북마크 · 옛 URL · 다른 카테고리에서 옮겨 온 필터는 온다.
+     * [JA] サブカテゴリを選んでいればその値の一覧で、なければカテゴリの値の一覧で同じ 0 件判定。本番: カテゴリ 2 · 3 + サイズ M が
+     *      5 秒 503 — M の商品は 0 個なのにカテゴリの商品を全部読んで比べていた(14 秒)。
+     */
+    boolean filterValuesOutsideScope(SearchParamsRequest params, Long categoryId) {
         Long subCategoryId = parseCategoryId(params.getSubCategory());
-        if (facets == null || subCategoryId == null) {
+        if (facets == null || (subCategoryId == null && categoryId == null)) {
             return false;
         }
+        boolean sub = subCategoryId != null;
+        long id = sub ? subCategoryId : categoryId;
         List<String> sizes = filterValues(params.getSize());
-        if (!sizes.isEmpty() && noneStartsWith(facets.knownSubcategorySizes(subCategoryId), sizes)) {
+        // 대소문자 없이 — 검색도 대소문자를 무시한다(필터 키는 소문자 · 예전 EXISTS 는 lower LIKE). 🐛 2026-12-05 컨테이너 시험: 메뉴 값 'XS' 에
+        // '^xs' 가 '없음' 으로 판정돼 맞는 상품이 있는데 0건이었다(하위 카테고리 판정 — 2026-12-02 부터 같은 결함).
+        // [JA] 大文字小文字なしで — 検索も無視する。メニュー値 'XS' に '^xs' が「ない」と判定され、合う商品があるのに 0 件だった。
+        if (!sizes.isEmpty() && noneStartsWithIgnoreCase(sub ? facets.knownSubcategorySizes(id) : facets.knownCategorySizes(id), sizes)) {
             return true;
         }
         List<String> colors = filterValues(params.getColor());
-        if (!colors.isEmpty() && noneStartsWith(facets.knownSubcategoryColors(subCategoryId), colors)) {
+        if (!colors.isEmpty() && noneStartsWithIgnoreCase(sub ? facets.knownSubcategoryColors(id) : facets.knownCategoryColors(id), colors)) {
             return true;
         }
         // 브랜드는 대소문자 없는 앞부분 일치(brandStartsWithAny), 상세는 부분 일치로 넓게 본다(검색은 같음 — detailsFilter; 포함이
         // 아니면 같을 수도 없으니 0건 판정은 그대로 안전하다). 상세 셋(스타일 · 소재 · 성별)은 OR 라 고른 값 전부가 그 하위의 어느 상세 값에도 들지 않을 때만 0건이다.
         List<String> brands = filterValues(params.getBrand());
-        if (!brands.isEmpty() && noneStartsWithIgnoreCase(facets.knownSubcategoryBrands(subCategoryId), brands)) {
+        if (!brands.isEmpty() && noneStartsWithIgnoreCase(sub ? facets.knownSubcategoryBrands(id) : facets.knownCategoryBrands(id), brands)) {
             return true;
         }
         List<String> detailValues = new java.util.ArrayList<>();
         for (String raw : new String[] { params.getStyle(), params.getMaterial(), params.getGender() }) {
             detailValues.addAll(filterValues(raw));
         }
-        return !detailValues.isEmpty() && noneContainsIgnoreCase(facets.knownSubcategoryDetailValues(subCategoryId), detailValues);
+        return !detailValues.isEmpty()
+                && noneContainsIgnoreCase(sub ? facets.knownSubcategoryDetailValues(id) : facets.knownCategoryDetailValues(id), detailValues);
     }
 
     /** 알려진 값 목록이 있고, 그 어느 것도 고른 앞부분 중 하나로 (대소문자 없이) 시작하지 않는다. 목록을 모르면 false. */
@@ -362,24 +379,6 @@ public class SearchService {
             String lv = v.toLowerCase(java.util.Locale.ROOT);
             for (String n : needles) {
                 if (lv.contains(n.toLowerCase(java.util.Locale.ROOT))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    /** 알려진 값 목록이 있고, 그 어느 것도 고른 앞부분 중 하나로 시작하지 않는다. 목록을 모르면 false. */
-    static boolean noneStartsWith(List<String> known, List<String> prefixes) {
-        if (known == null) {
-            return false;
-        }
-        for (String v : known) {
-            if (v == null) {
-                continue;
-            }
-            for (String p : prefixes) {
-                if (v.startsWith(p)) {
                     return false;
                 }
             }
@@ -429,6 +428,9 @@ public class SearchService {
      *   <li>ブランド · スタイル · 素材 · 性別は LIKE {@code '%^Nike|^Adidas%'} になった — {@code ^} · {@code |} を文字として探すので
      *       <b>画面で選んだフィルターが一度も合わなかった</b>(常に 0 件)</li>
      * </ul>
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
@@ -797,6 +799,21 @@ public class SearchService {
     @Cacheable(value = "search_cache", cacheManager = "redisCacheManager", sync = true)
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public SearchResultDto searchProducts(SearchParamsRequest params, SearchEngine engine) {
+        return postgresPath(params);
+    }
+
+    /**
+     * PostgreSQL 검색 경로 그대로, 결과 캐시만 거치지 않는다 — 기동 때 데우기({@link SearchWarmup})가 쓴다. 캐시가 답하면 DB · JIT · 커넥션이
+     * 데워지지 않고, 데우기의 결과가 손님 캐시에 들어가지도 않게. 격벽 · 시간 상한 · 짧은 검색어 규칙은 같다.
+     * [JA] PostgreSQL 経路そのまま、結果キャッシュだけ通さない — 起動時のウォームアップが使う。
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public SearchResultDto searchUncached(SearchParamsRequest params) {
+        return postgresPath(params);
+    }
+
+    /** 두 진입점(캐시 · 캐시 없음)의 같은 몸통 — 트랜잭션 주석 없는 private(자기 호출로 프록시를 지나지 않는다, B-108). */
+    private SearchResultDto postgresPath(SearchParamsRequest params) {
         // 2글자 조각(V29)을 켜면 두 글자 말은 인덱스로 찾는다 — 짧은 상한은 한 글자짜리만.
         // [JA] 2 文字断片を有効にすると 2 文字の語は索引で引ける — 短い上限は 1 文字の語だけ。
         boolean shortTerm = hasSearchTerm(params) && shortNameTerm(params.getSearch())
@@ -879,6 +896,18 @@ public class SearchService {
         // [JA] category は数値 id か名前(name)でありうる。数値でなければ id として解析せず null とする
         //      (以前の Long.parseLong は名前検索時に NumberFormatException → 500 を引き起こしていた)。
         Long categoryId = parseCategoryId(params.getCategory());
+        // 이름으로 받은 카테고리는 번호로 — 모르는 이름이면 DB 에 묻지 않고 0건(아래 emptyResult).
+        // 🐛 2026-12-05 운영(SQL 인젝션 점검 배포 뒤 확인): category=% 가 '검색이 오래 걸려 중단' 503 이었다 — 이름 비교
+        //    (lower(category_name) = '%')에 맞는 상품이 0이라 목록 질의가 상품 200만을 최신순으로 끝까지 훑었다(5초 상한). 아무 글자나
+        //    보내면 5초짜리 검색 하나 · 검색 격벽 한 자리 — 필터 메뉴(SearchFilterFacets.attach)는 같은 날 고쳤는데 본문이 남았다.
+        //    이름 표를 읽지 못했으면(판정 못 함) 예전처럼 이름 비교로 간다.
+        // [JA] 名前で受けたカテゴリは番号に — 知らない名前なら DB に聞かず 0 件。以前は 0 件の名前比較が 200 万商品を最後まで走査して 503 だった。
+        boolean unknownCategoryName = false;
+        String rawCategory = params.getCategory() == null ? "" : params.getCategory().trim();
+        if (categoryId == null && !rawCategory.isEmpty() && facets != null) {
+            categoryId = facets.knownCategoryId(rawCategory);
+            unknownCategoryName = categoryId == null && facets.knownCategoryNamesLoaded();
+        }
 
         // 1. SKU(가격·색상·사이즈) 필터를 **건 경우에만** 조건(EXISTS)을 만든다 — null 은 "이 필터를 걸지 않았다"는 뜻이다.
         //
@@ -933,8 +962,8 @@ public class SearchService {
         // 누르면 두 조건이 AND 로 묶여 맞는 상품이 0 — 목록 질의가 그 카테고리를 끝까지 훑어 5초 상한 503 이었다(화면은 고쳤다 —
         // 하위를 누르면 그 상위로 바꾼다; 옛 화면 · 북마크 URL 은 그대로 온다). 이것도 DB 에 묻지 않고 0건이다.
         // [JA] カテゴリを選んだまま別カテゴリのサブカテゴリを押すと AND で 0 件確定なのに一覧がカテゴリを最後まで走査して 503 だった。DB に聞かず 0 件。
-        boolean emptyResult = emptyPriceRange(params) || subcategoryOutsideCategory(categoryId, params)
-                || skuValuesOutsideSubcategory(params);
+        boolean emptyResult = unknownCategoryName || emptyPriceRange(params) || subcategoryOutsideCategory(categoryId, params)
+                || filterValuesOutsideScope(params, categoryId);
 
         com.querydsl.jpa.impl.JPAQuery<Product> listQuery = queryFactory.selectFrom(product);
         // 먼저 읽기 — 이름 검색, 또는 (이름 없이) 브랜드 · 상세 필터 검색(probeFilterMatches 주석).
@@ -1059,13 +1088,13 @@ public class SearchService {
             return action.get();
         }
         for (String name : off) {
-            entityManager.createNativeQuery("select set_config('" + name + "', 'off', true)").getSingleResult();
+            entityManager.createNativeQuery("select set_config(:name, 'off', true)").setParameter("name", name).getSingleResult();
         }
         try {
             return action.get();
         } finally {
             for (String name : off) {
-                entityManager.createNativeQuery("select set_config('" + name + "', 'on', true)").getSingleResult();
+                entityManager.createNativeQuery("select set_config(:name, 'on', true)").setParameter("name", name).getSingleResult();
             }
         }
     }
@@ -1291,13 +1320,5 @@ public class SearchService {
         }
 
         return builder;
-    }
-
-    @Cacheable(value = "products_by_category", key = "#category + '_' + #pageRequest.pageNumber", cacheManager = "redisCacheManager", sync = true)
-    public List<Product> findAllByCategory(Long category, Pageable pageRequest) {
-
-        Page<Product> productPage = productRepository.findAllByCategory_CategoryId(category, pageRequest);
-
-        return productPage.getContent();
     }
 }

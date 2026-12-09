@@ -77,20 +77,9 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
         // 가격 · 사이즈 · 색상 필터는 SearchService.skuFilter 의 상관 서브쿼리(EXISTS)다 — 🐛 2026-10-19 까지는 여기의 두 질의
         // (findProductIDBySizeAndPriceAndColor · findPriceCandidates)가 후보를 카테고리와 상관없이 전부 앱으로 읽었다(100만 상품에서
         // 힙 부족, docs/83 §5). 두 경계를 따로 보는 규칙(한쪽만 준 가격 범위 — docs/40)은 skuFilter 가 그대로 지킨다.
-        // [JA] 価格・サイズ・色のフィルタは SearchService.skuFilter の相関サブクエリ(EXISTS)だ — 🐛 2026-10-19 まではここの二つのクエリ
-        //      (findProductIDBySizeAndPriceAndColor · findPriceCandidates)が候補をカテゴリと無関係に全部アプリに読み込んでいた(100 万商品でヒープ不足、docs/83 §5)。
-        //      二つの境界を別々に見る規則(片方だけ与えた価格範囲 — docs/40)は skuFilter がそのまま守る。
+        // 남아 있던 정렬판(findProductIDBySizeAndPriceAndColorOrderBySoldDesc — 사이즈 · 색상을 정규식 {@code ~*} 로 받았다, 부르는 곳 0)은
+        // 2026-12-05 지웠다: 다시 불리면 익명 요청이 정규식을 고르는 길이 되살아난다(SearchService.filterValues 주석).
 
-        @Query(value = "select product_id from product.product_sku a " +
-                        "left join product.product_size b on a.skuproduct_id = b.skuproduct_id " +
-                        "left join product.product_color c on a.color_id = c.color_id " +
-                        "where ((:low_price is null or :high_price is null ) or b.price between :low_price and :high_price) and (:size is null or b.size ~* :size)"
-                        +
-                        "and (:color is null or c.color ~* :color) " +
-                        "order by a.sold desc", nativeQuery = true)
-        List<Long> findProductIDBySizeAndPriceAndColorOrderBySoldDesc(@Param("low_price") Integer lowPrice,
-                        @Param("high_price") Integer highPrice,
-                        @Param("size") String size, @Param("color") String color);
 
         /**
          * 필터 메뉴의 색상 — 한 카테고리 상품들의 SKU 색상, 중복 없이. 상품 id 를 앱으로 가져오지 않고 DB 안에서 조인한다.
@@ -106,6 +95,7 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
          * {@code PSQLException: PreparedStatement can have at most 65,535 parameters} でその検索が毎回失敗した。
          * (その前の {@code unnest(CAST(:ids AS BIGINT[]))} は商品が一つでもあれば失敗した — "cannot cast type record to bigint[]"。)
          * 「全体」は {@link #findAllColors()}。
+         * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
          * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
          * [JA] フィルターメニューの色 — 商品 id をアプリに持ち込まず DB 内で結合する。以前は id 全部を IN に展開し、65,535 を超えると失敗した。
          */
@@ -174,18 +164,6 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
         // List<ProductSku>
         // findBySizesPriceBetweenAndSizesSizeAndColorColor(@Param("low_price") Integer
         // lowPrice, @Param("high_price") Integer highPrice,
-        // @Param("size") String size, @Param("color") String color);
-
-        // @Query(value = "select product_id from product_sku a " +
-        // "left join product_size b on a.skuproduct_id = b.skuproduct_id " +
-        // "left join product_color c on a.color_id = c.color_id " +
-        // "where ((:low_price is null or :high_price is null ) or b.price between
-        // :low_price and :high_price) and (:size is null or b.size REGEXP :size)" +
-        // "and (:color is null or c.color REGEXP :color) " +
-        // "order by a.sold desc", nativeQuery = true)
-        // List<Long>
-        // findProductIDBySizeAndPriceAndColorOrderBySoldDesc(@Param("low_price")
-        // Integer lowPrice, @Param("high_price") Integer highPrice,
         // @Param("size") String size, @Param("color") String color);
 
         // @Query(value = "select distinct b.color from product_sku a " +

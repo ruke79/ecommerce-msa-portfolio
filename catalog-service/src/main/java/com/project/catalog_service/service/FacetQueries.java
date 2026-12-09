@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.project.catalog_service.repository.jpa.data.CategoryRepository;
 import com.project.catalog_service.repository.jpa.data.ProductDetailsRepository;
 import com.project.catalog_service.repository.jpa.data.ProductRepository;
 import com.project.catalog_service.repository.jpa.data.ProductSkuRepository;
@@ -31,15 +32,31 @@ public class FacetQueries {
     private final ProductRepository productRepository;
     private final ProductSkuRepository productSkuRepository;
     private final ProductDetailsRepository productDetailsRepository;
+    private final CategoryRepository categoryRepository;
 
     public List<String> brands(Long categoryId) {
         return productRepository.findDistinctBrandsByCategoryId(categoryId);
     }
 
-    /** 카테고리를 이름으로 받은(또는 없는 — null 이면 전체) 검색의 브랜드. */
-    // [JA] カテゴリを名前で受けた(またはなし — null なら全体)検索のブランド。
-    public List<String> brandsByCategoryName(String categoryName) {
-        return productRepository.findDistinctBrandsByCategoryName(categoryName);
+    /** 카테고리 없는 검색의 브랜드(전체). */
+    public List<String> allBrands() {
+        return productRepository.findAllDistinctBrands();
+    }
+
+    /**
+     * 카테고리 이름(소문자) → 번호. 검색은 이름을 대소문자 무시 정확 비교로 거르므로(SearchService · EsProductQuery) 같은 뜻이다.
+     * 소문자가 같은 이름이 둘이면 번호가 작은 쪽. 카테고리는 수십 개라 요청 스레드에서 불러도 된다(SearchFilterFacets 가 몇 분 동안 쥔다).
+     * [JA] カテゴリ名(小文字)→ 番号。検索は名前を大文字小文字を無視した完全一致で絞るので同じ意味。
+     */
+    @Transactional(readOnly = true, timeout = 2)
+    public java.util.Map<String, Long> categoryIdsByName() {
+        java.util.Map<String, Long> out = new java.util.HashMap<>();
+        for (Object[] row : categoryRepository.findAllNamesAndIds()) {
+            if (row[0] instanceof String name && row[1] instanceof Number id) {
+                out.merge(name.trim().toLowerCase(java.util.Locale.ROOT), id.longValue(), Math::min);
+            }
+        }
+        return java.util.Map.copyOf(out);
     }
 
     public List<String> colors(Long categoryId) {

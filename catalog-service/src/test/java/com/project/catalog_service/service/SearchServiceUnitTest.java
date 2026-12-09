@@ -222,8 +222,7 @@ class SearchServiceUnitTest {
 
         assertThatCode(() -> service.searchProducts(params, SearchEngine.POSTGRES)).doesNotThrowAnyException();
         // 🔴 메뉴 질의는 캐시된 이 계산 안에서 돌지 않는다 — 1,000만 상품에서 1분 넘는 질의가 검색 응답 · 커넥션을 붙잡았다(2026-10-20)
-        // [JA] 🔴 メニュークエリはキャッシュされたこの計算の中では走らない — 1,000 万商品で 1 分を超えるクエリが検索応答・コネクションを掴んでいた(2026-10-20)
-        verify(productRepository, org.mockito.Mockito.never()).findDistinctBrandsByCategoryName(any());
+        verify(productRepository, org.mockito.Mockito.never()).findAllDistinctBrands();
         verify(productSkuRepository, org.mockito.Mockito.never()).findAllSizes();
     }
 
@@ -528,6 +527,102 @@ class SearchServiceUnitTest {
         hit.setSize("^M|^25");
         service.searchProducts(hit, SearchEngine.POSTGRES);
         verify(listQuery, org.mockito.Mockito.times(1)).fetch();
+
+        // 대소문자 없이 — 메뉴 'Black' 에 '^black' 은 있는 값이다(검색도 무시한다). 🐛 2026-12-05 '^xs' 가 'XS' 메뉴에서 0건이었다
+        TestParams lower = new TestParams();
+        lower.setPage(1);
+        lower.setPageSize(10);
+        lower.setSubCategory("4");
+        lower.setColor("^black");
+        service.searchProducts(lower, SearchEngine.POSTGRES);
+        verify(listQuery, org.mockito.Mockito.times(2)).fetch();
+    }
+
+    /**
+     * 🐛 2026-12-05 운영(기동 데우기 실패 한 줄): 카테고리 2 · 3 + 사이즈 M 이 5초 503 — 그 카테고리에 M 상품이 0개인데 플래너가
+     * 카테고리의 상품 16만 · 26만을 모두 읽어 키를 비교했다(14초). 하위 카테고리에만 있던 0건 판정을 카테고리에도.
+     */
+    @Test
+    @DisplayName("🔴 고른 사이즈 · 색상 · 브랜드가 그 카테고리의 메뉴 값에 하나도 없으면(목록을 알 때) DB 에 묻지 않고 0건 — 하위 카테고리를 고르지 않아도")
+    void filterValuesOutsideCategorySkipTheDatabase() {
+        KnownSubcategoryValues facets = mock(KnownSubcategoryValues.class);
+        when(facets.knownCategorySizes(2L)).thenReturn(List.of("XS", "S", "L"));
+        when(facets.knownCategoryColors(2L)).thenReturn(List.of("Black"));
+        when(facets.knownCategoryBrands(2L)).thenReturn(List.of("Kalu"));
+        when(facets.knownCategorySizes(3L)).thenReturn(null);   // 아직 계산 전(목 기본값은 빈 목록 — '값이 없다' 와 다르다)
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "facets", facets);
+
+        for (String[] f : new String[][] {{"^M", null, null}, {null, "^Red", null}, {null, null, "^Arnex"}}) {
+            TestParams params = new TestParams();
+            params.setPage(1);
+            params.setPageSize(10);
+            params.setCategory("2");
+            params.setSize(f[0]);
+            params.setColor(f[1]);
+            params.setBrand(f[2]);
+            SearchResultDto result = service.searchProducts(params, SearchEngine.POSTGRES);
+            org.assertj.core.api.Assertions.assertThat(result.getProduct().getContent()).as(java.util.Arrays.toString(f)).isEmpty();
+        }
+        verify(listQuery, org.mockito.Mockito.never()).fetch();
+
+        // 있는 값이면 묻는다 · 그 카테고리의 목록을 아직 모르면(계산 전 — null) 예전처럼 묻는다
+        TestParams hit = new TestParams();
+        hit.setPage(1);
+        hit.setPageSize(10);
+        hit.setCategory("2");
+        hit.setSize("^L");
+        service.searchProducts(hit, SearchEngine.POSTGRES);
+        TestParams unknownList = new TestParams();
+        unknownList.setPage(1);
+        unknownList.setPageSize(10);
+        unknownList.setCategory("3");
+        unknownList.setSize("^M");
+        service.searchProducts(unknownList, SearchEngine.POSTGRES);
+        verify(listQuery, org.mockito.Mockito.times(2)).fetch();
+    }
+
+    /**
+     * 🐛 2026-12-05 운영(SQL 인젝션 점검 배포 뒤 확인): {@code category=%} 가 503 '검색이 오래 걸려 중단' — 이름 비교에 맞는 상품이 0이라
+     * 목록 질의가 상품 200만을 끝까지 훑었다(5초 상한). 아무 글자나 보내면 5초짜리 검색 하나 · 검색 격벽 한 자리.
+     */
+    @Test
+    @DisplayName("🔴 모르는 카테고리 이름(%, _hoes, ' or '1'='1 …)은 DB 에 묻지 않고 0건 — 아는 이름은 번호로, 이름 표를 못 읽었으면 예전처럼 묻는다")
+    void unknownCategoryNameSkipsTheDatabase() {
+        KnownSubcategoryValues facets = mock(KnownSubcategoryValues.class);
+        when(facets.knownCategoryId(org.mockito.ArgumentMatchers.anyString())).thenReturn(null);
+        when(facets.knownCategoryId("Shoes")).thenReturn(9L);
+        when(facets.knownCategoryNamesLoaded()).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "facets", facets);
+
+        for (String name : List.of("%", "_hoes", "' or '1'='1", "sh%")) {
+            TestParams params = new TestParams();
+            params.setPage(1);
+            params.setPageSize(10);
+            params.setCategory(name);
+            SearchResultDto result = service.searchProducts(params, SearchEngine.POSTGRES);
+            org.assertj.core.api.Assertions.assertThat(result.getProduct().getContent()).as(name).isEmpty();
+        }
+        verify(listQuery, org.mockito.Mockito.never()).fetch();
+
+        TestParams known = new TestParams();
+        known.setPage(1);
+        known.setPageSize(10);
+        known.setCategory("Shoes");
+        service.searchProducts(known, SearchEngine.POSTGRES);
+        verify(listQuery, org.mockito.Mockito.times(1)).fetch();
+        org.mockito.ArgumentCaptor<com.querydsl.core.types.Predicate> where = org.mockito.ArgumentCaptor.forClass(com.querydsl.core.types.Predicate.class);
+        verify(listQuery, org.mockito.Mockito.atLeastOnce()).where(where.capture());
+        org.assertj.core.api.Assertions.assertThat(where.getAllValues().toString()).contains("product.category.categoryId = 9")
+                .doesNotContain("categoryName");
+
+        // 이름 표를 한 번도 읽지 못했다 — '모름' 이 아니라 '판정 못 함': 예전처럼 이름 비교로 묻는다
+        when(facets.knownCategoryNamesLoaded()).thenReturn(false);
+        TestParams undecided = new TestParams();
+        undecided.setPage(1);
+        undecided.setPageSize(10);
+        undecided.setCategory("Bags");
+        service.searchProducts(undecided, SearchEngine.POSTGRES);
+        verify(listQuery, org.mockito.Mockito.times(2)).fetch();
     }
 
     @Test
@@ -586,7 +681,10 @@ class SearchServiceUnitTest {
         params.setSize("^M");
         service.searchProducts(params, SearchEngine.POSTGRES);
         verify(listQuery, org.mockito.Mockito.times(1)).fetch();
-        org.assertj.core.api.Assertions.assertThat(SearchService.noneStartsWith(List.of("Medium"), List.of("M"))).as("앞부분 일치 — LIKE 'M%' 와 같다").isFalse();
+        org.assertj.core.api.Assertions.assertThat(SearchService.noneStartsWithIgnoreCase(List.of("Medium"), List.of("M"))).as("앞부분 일치 — LIKE 'M%' 와 같다").isFalse();
+        // 대소문자 없이 — 검색도 무시한다(2026-12-05: 메뉴 'XS' 에 '^xs' 가 0건이었다)
+        org.assertj.core.api.Assertions.assertThat(SearchService.noneStartsWithIgnoreCase(List.of("XS", "Black"), List.of("xs"))).isFalse();
+
     }
 
     /**
@@ -736,7 +834,7 @@ class SearchServiceUnitTest {
         // 메뉴는 결과 밖에서 붙는다(SearchController 와 같은 순서) — 바로 실행하는 실행기로
         // [JA] メニューは結果の外で付く(SearchController と同じ順序) — 即時実行のエグゼキュータで
         SearchFilterFacets facets = new SearchFilterFacets(
-                new FacetQueries(productRepository, productSkuRepository, productDetailsRepository),
+                new FacetQueries(productRepository, productSkuRepository, productDetailsRepository, categoryRepository),
                 new org.springframework.cache.concurrent.ConcurrentMapCacheManager(), Runnable::run,
                 java.time.Duration.ofMinutes(10), java.time.Duration.ofSeconds(1), java.time.Clock.systemUTC());
         facets.attach(service.searchProducts(params, SearchEngine.POSTGRES), params);

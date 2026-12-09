@@ -6,13 +6,29 @@
 groups:
   - name: service-availability
     rules:
+      # 서비스 다운 = 그 서비스의 **어떤 인스턴스도** 응답하지 않는다(max by service).
+      # 🐛 2026-12-05 운영 배포 두 번(09:08 · 10:57 UTC): 예전 식(up == 0 — 인스턴스마다)은 롤링 중 새 파드가 뜨는 동안의 up 0 을
+      #    잡아, 옛 파드가 손님을 받고 있는데도 서비스 아홉의 ServiceDown 이 한꺼번에 울렸다 — 그 몰림이 Discord 429 로 버려지고
+      #    AlertDeliveryFailing 이 매일 시험을 막았다. 파드 하나만 오래 응답하지 않는 것은 아래 ServiceInstanceDown(warning).
+      # [JA] サービスダウン = そのサービスのどのインスタンスも応答しない。以前はインスタンスごとで、ローリング中の新 Pod の起動で鳴っていた。
       - alert: ServiceDown
-        expr: up{job="spring-actuator"} == 0
+        expr: max by (service) (up{job="spring-actuator"}) == 0
         for: 2m
         labels: { severity: critical }
         annotations:
           summary: "{{ $labels.service }} 다운"
-          description: "{{ $labels.service }} ({{ $labels.instance }}) 가 2분째 스크레이프에 응답하지 않습니다."
+          description: "{{ $labels.service }} 의 인스턴스가 하나도 2분째 스크레이프에 응답하지 않습니다."
+
+      # 파드 하나가 오래 응답하지 않는다 — 배포 중 새 파드의 기동(몇 분)보다 길게: 기동 실패 · 재시작 반복 · 관리 포트 막힘.
+      # 다른 인스턴스가 받고 있으니 손님 영향은 없거나 작다(warning).
+      # [JA] Pod 一つが長く応答しない — デプロイ中の起動より長く。他のインスタンスが受けているので warning。
+      - alert: ServiceInstanceDown
+        expr: up{job="spring-actuator"} == 0 unless on (service) (max by (service) (up{job="spring-actuator"}) == 0)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }} 인스턴스 하나가 응답하지 않습니다"
+          description: "{{ $labels.service }} ({{ $labels.instance }}) 가 10분째 스크레이프에 응답하지 않습니다 — 다른 인스턴스는 응답 중."
 
       # 서비스 지표가 통째로 없다 — 운영에서는 클러스터 안의 에이전트(k8s-overlays/external/metrics-agent.yaml)가 보내므로,
       # 에이전트가 멈추거나 노드의 Prometheus 가 수신 없이(docker-compose-observability.oci.yml 없이) 떴으면 up 자체가 사라진다.
@@ -446,6 +462,7 @@ groups:
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
+  # [JA] アラートが出ていけない — このアラート自身も届かないかもしれない。ops/05 · Grafana で見えるようにしておく。
   - name: alert-delivery
     rules:
       - alert: AlertDeliveryFailing
@@ -640,6 +657,7 @@ groups:
   #      エラー = 5xx のみ(4xx は客側)。遅延 = 境界を超えた要求の割合(5xx 含む)。
   #      バーンレート警報(Google SRE workbook 5 章): 速い 1h · 5m が 14.4 倍、遅い 6h · 30m が 6 倍。窓は 14 日 — 本番 Prometheus の保持が
   #      15 日なので 30 日予算は数えられない(docs/91 §2-4)。要求が少なければ(1 時間平均 毎秒 0.03 = 毎時約 100 未満)鳴らない。
+  # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
