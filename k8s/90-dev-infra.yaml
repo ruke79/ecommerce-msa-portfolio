@@ -171,6 +171,8 @@ metadata:
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 # [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
 #      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
+# [JA] 証明書は initContainer が起動のたびに emptyDir へ複製する。以前は初期化スクリプト(空の PGDATA で一度だけ)が
+#      PVC の外へ複製していたため、Pod を作り直すと証明書がなく起動できなかった。
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -337,11 +339,14 @@ spec:
             - { name: wal-archive, persistentVolumeClaim: { claimName: pg-wal-archive } }
 ---
 # ── Redis ───────────────────────────────────────────────────────────────────
+# 이 블록만 적용: kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=redis (Recreate — 파드가 한 번 재시작, 수 초 끊김)
+# [JA] このブロックだけ適用: -l ecommerce.io/infra=redis(Recreate — 数秒切れる)
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: redis-data
   namespace: redis
+  labels: { ecommerce.io/infra: redis }
 spec:
   accessModes: [ ReadWriteOnce ]
   # 다른 넷보다 작다. 토큰·락·카운터라 건당 수십 바이트고, AOF 는 재작성으로 잘린다.
@@ -355,6 +360,7 @@ kind: Deployment
 metadata:
   name: redis
   namespace: redis
+  labels: { ecommerce.io/infra: redis }
 spec:
   replicas: 1
   # 인스턴스 둘이 같은 AOF/RDB 를 쓰면 파일이 섞인다.
@@ -373,15 +379,21 @@ spec:
           #   300초에 100건, 60초에 1만 건" 이다. 로그아웃 블랙리스트처럼 **한 건이 곧
           #   보안 의미**인 쓰기가 몇 분씩 디스크에 닿지 않는다는 뜻이라 AOF 를 켠다.
           #   기록 위치는 작업 디렉터리(/data)이고 아래 볼륨이 거기다.
-          # [JA] $(VAR) は kubelet が env で置換する — パスワードがマニフェストに残らない
-          #      --appendonly yes: デフォルトは RDB スナップショットだけで、保存ポイントが「3600 秒に 1 件、
-          #        300 秒に 100 件、60 秒に 1 万件」である。ログアウトのブラックリストのように**1 件がそのまま
-          #        セキュリティ上の意味**を持つ書き込みが何分もディスクに届かないということなので AOF を有効にする。
-          #        書き込み先は作業ディレクトリ(/data)で、下のボリュームがそこである。
-          args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes"]
+          #
+          # --maxmemory $(REDIS_MAXMEMORY) + volatile-lru: 상한이 없으면(기본 0 · noeviction) 캐시가 쌓여 한도(limits)에서 OOMKilled →
+          #   다시 뜰 때 AOF 로 같은 양을 읽어 또 죽는다(2026-12-02 실습: 검색 결과 캐시 한 건 ~65KB · 60분, 전수 점검의 서로 다른 검색
+          #   1만여 건이 1GB → 21번 재시작, 그동안 catalog 검색마다 Redis 시간 초과로 7초). 상한에 닿으면 **만료가 있는 키 중 오래 안 쓴
+          #   것**부터 버린다 — 검색 · 메뉴 캐시가 먼저, 만료 없는 키는 지킨다(리프레시 토큰도 만료가 있어 이론상 밀려날 수 있다 — 통째로
+          #   죽는 것보다 낫다). 값은 limits 의 ~2/3(AOF 재작성 fork 의 복사 · 단편화 몫) — 가드 RedisMemoryLimitTest.
+          # [JA] 上限がないとキャッシュが溜まって OOMKilled → AOF で同じ量を読んで再び落ちる(実習で 21 回)。上限で期限付きキーの LRU から捨てる。
+          args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes",
+                 "--maxmemory", "$(REDIS_MAXMEMORY)", "--maxmemory-policy", "volatile-lru"]
           env:
             - name: REDIS_PASSWORD
               valueFrom: { secretKeyRef: { name: redis-auth, key: password } }
+            # limits.memory 384Mi 의 ~2/3 — 오버레이가 limits 를 바꾸면 이 값도(실습 오버레이의 redis 패치)
+            - name: REDIS_MAXMEMORY
+              value: "256mb"
           ports: [ { containerPort: 6379 } ]
           volumeMounts:
             - { name: data, mountPath: /data }
@@ -405,6 +417,7 @@ kind: Service
 metadata:
   name: redis
   namespace: redis
+  labels: { ecommerce.io/infra: redis }
 spec:
   selector: { app: redis }
   ports: [ { port: 6379, targetPort: 6379 } ]

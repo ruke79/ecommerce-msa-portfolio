@@ -71,7 +71,9 @@ class AutocompleteDataScriptTest {
                 "    *'copy (SELECT product_id, category_id, name'*) printf '10\\t1\\tArbel Co. Lightweight Running Shoes A123\\tArbel Co.\\n"
                         + "11\\t1\\tReal Seed Product #11\\tAcme\\n' ;;",
                 "    *\"category_id || '|'\"*) echo '1|fashion' ;;",
-                "    *'min(product_id)'*|*'max(product_id)'*) echo 10 ;;",
+                "    *'min(product_id)'*) echo 10 ;;",
+                // MAXID 로 묶음 수를 늘린다(NAMES_BATCH_IDS=1 이면 id 10 ~ MAXID 가 묶음 하나씩)
+                "    *'max(product_id)'*) echo ${MAXID:-10} ;;",
                 // DB 볼륨 여유 'GB %' — FREE 가 둘이면 첫 번째는 시작 점검, 두 번째부터 묶음 점검(값은 'GB:%')
                 // [JA] DB ボリュームの空き『GB %』— FREE が二つなら一つ目は開始時の点検、二つ目からはバッチごとの点検（値は 'GB:%'）
                 "    *'df -Pk'*) n=$(cat '" + "%FREECALLS%" + "' 2>/dev/null || echo 0); echo $((n+1)) > '" + "%FREECALLS%" + "'; "
@@ -151,7 +153,7 @@ class AutocompleteDataScriptTest {
         assertThat(Files.readString(stdin)).isEqualTo("COPY product.name_i18n_stage FROM STDIN;\n"
                 + "10\tArbel Co. 경량 러닝화 A123\tArbel Co. 軽量ランニングシューズ A123\n\\.\n");
         String log = Files.readString(calls);
-        assertThat(log).as("묶음마다 VACUUM — 죽은 줄 자리를 다음 묶음이 다시 쓴다(2026-12-02 실습 디스크 92%)").contains("VACUUM product.product");
+        assertThat(log).as("묶음마다 VACUUM — 죽은 줄 자리를 다음 묶음이 다시 쓴다(2026-12-02 실습 디스크 92%)").contains("VACUUM (PARALLEL 0) product.product");
         // 내보내기(\\copy)는 가짜 kubectl 의 echo 가 \\c 를 끊어 기록에 온전히 남지 않는다 — 위 COPY 내용이 그 결과다
         // [JA] エクスポート(\\copy)は偽の kubectl の echo が \\c で切るため記録に完全には残らない — 上の COPY 内容がその結果だ
         assertThat(log).contains("SET name_ko = s.name_ko, name_ja = s.name_ja")
@@ -159,6 +161,33 @@ class AutocompleteDataScriptTest {
                 .contains("DROP TABLE product.name_i18n_stage");
         assertThat(tmp.resolve("work/products-all.tsv")).doesNotExist();
         assertThat(tmp.resolve("work/names.tsv")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("🔴 names — VACUUM 은 바뀐 묶음 NAMES_VACUUM_EVERY 개마다(기본 5) + 남은 것이 있으면 마지막에 한 번 — 2026-12-03 실습: 묶음마다 47분 → 5개마다 31분")
+    void namesVacuumsEveryNChangedBatches() throws Exception {
+        // 묶음 일곱(id 10 ~ 16) — 모두 바뀜(가짜 UPDATE 는 1 줄)
+        Run byDefault = run("names", Map.of("NODES", "node/server-node", "FORCE", "1", "MAXID", "16", "NAMES_BATCH_IDS", "1"));
+        assertThat(byDefault.code()).as(byDefault.out()).isZero();
+        assertThat(vacuums()).as("기본 5 — 다섯째 묶음 뒤 · 끝에 남은 둘").isEqualTo(2);
+
+        Files.writeString(calls, "");
+        Run every = run("names", Map.of("NODES", "node/server-node", "FORCE", "1", "MAXID", "16", "NAMES_BATCH_IDS", "1", "NAMES_VACUUM_EVERY", "1"));
+        assertThat(every.code()).as(every.out()).isZero();
+        assertThat(vacuums()).as("1 — 묶음마다, 끝에 덧붙이지 않는다").isEqualTo(7);
+
+        Files.writeString(calls, "");
+        Run exact = run("names", Map.of("NODES", "node/server-node", "FORCE", "1", "MAXID", "19", "NAMES_BATCH_IDS", "1"));
+        assertThat(exact.code()).as(exact.out()).isZero();
+        assertThat(vacuums()).as("열 묶음 · 5 — 둘, 끝에 덧붙이지 않는다").isEqualTo(2);
+
+        Run bad = run("names", Map.of("NODES", "node/server-node", "FORCE", "1", "NAMES_VACUUM_EVERY", "0"));
+        assertThat(bad.code()).as(bad.out()).isNotZero();
+        assertThat(bad.out()).contains("NAMES_VACUUM_EVERY 는 1 이상의 정수");
+    }
+
+    private long vacuums() throws Exception {
+        return Files.readAllLines(calls).stream().filter(l -> l.contains("VACUUM (PARALLEL 0) product.product")).count();
     }
 
     @Test

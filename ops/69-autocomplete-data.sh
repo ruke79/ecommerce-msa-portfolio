@@ -25,6 +25,8 @@
 #   PG_NS=postgres PG_DEPLOY=postgres PG_CONTAINER=postgres PG_SUPERUSER=postgres PG_DB=productdb
 #   ALLOW_PROD=1  実習(server-node ノード)でないクラスターでも — 本番は客の少ない時間、デプロイ前のバックアップの後(説明は数 GB の WAL)
 #   NAMES_BATCH_IDS=100000 · NAMES_MIN_FREE_GB=10 · NAMES_STOP_FREE_GB=6 · NAMES_STOP_FREE_PCT=15   names のバッチ幅 · 開始時の空き · 停止する空き（DB ボリューム — GB と %）
+#   NAMES_VACUUM_EVERY=5   names が変わった束いくつごとに VACUUM するか(VACUUM は全インデックスを最後まで走査する — 本番 200万で束一つ約 10分の大半;
+#                          2026-12-03 実習 1,000万 · 200万行: 1 → 47分 · 5 → 31分)
 #   ROTATE=1      redis-secret が既存のパスワードを変える(変えたら autocomplete-redis · autocomplete-service を再起動)
 #   FORCE=1       バックアップ時間帯(02:45 ~ 05:15 UTC)でも
 #
@@ -40,6 +42,7 @@ BATCH_IDS="${BATCH_IDS:-500000}"
 NAMES_BATCH_IDS="${NAMES_BATCH_IDS:-100000}"   # names のバッチ — バッチごとに VACUUM して死んだ行の領域を次のバッチが再利用する
 NAMES_MIN_FREE_GB="${NAMES_MIN_FREE_GB:-10}"   # names を始める DB ボリュームの余裕(GB)
 NAMES_STOP_FREE_GB="${NAMES_STOP_FREE_GB:-6}"  # バッチの間にこれを下回ると止まる（再実行すると続きから）
+NAMES_VACUUM_EVERY="${NAMES_VACUUM_EVERY:-5}"  # 変わった束いくつごとに VACUUM するか(1 = 束ごと) — 最後には必ず一回. ディスクが厳しければ 1
 NAMES_STOP_FREE_PCT="${NAMES_STOP_FREE_PCT:-15}" # 空き率（%）がこれを下回っても止まる — kubelet はノードディスクの割合（k3s 既定 nodefs 5% · イメージ GC 85%）で退去させる
 PG_NS="${PG_NS:-postgres}"
 PG_DEPLOY="${PG_DEPLOY:-postgres}"
@@ -225,7 +228,8 @@ names() {
     { [ "$free" -ge "$NAMES_MIN_FREE_GB" ] && [ "$pct" -ge "$NAMES_STOP_FREE_PCT" ]; } || [ "$FORCE" = "1" ] \
         || die "DB ボリュームの空き ${free}G(${pct}%) < ${NAMES_MIN_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — バッチ UPDATE の WAL · 死んだ行がディスクを埋めると kubelet が PostgreSQL を退去させる(ディスクを増やすか NAMES_MIN_FREE_GB)"
     [ "$(q "SHOW archive_mode")" = "on" ] && info "WAL アーカイブ(PITR)が有効 — 変えた行の分だけアーカイブも増える(整理 CronJob · ボリュームの空きを見る)"
-    info "DB ボリュームの空き ${free}G(${pct}%) — バッチ ${NAMES_BATCH_IDS} · バッチごとに VACUUM · ${NAMES_STOP_FREE_GB}G か ${NAMES_STOP_FREE_PCT}% を下回れば止まる"
+    [[ "$NAMES_VACUUM_EVERY" =~ ^[1-9][0-9]*$ ]] || die "NAMES_VACUUM_EVERY は 1 以上の整数 — 受け取った値: $NAMES_VACUUM_EVERY"
+    info "DB ボリュームの空き ${free}G(${pct}%) — 束 ${NAMES_BATCH_IDS} · 変わった束 ${NAMES_VACUUM_EVERY}個ごとに VACUUM · ${NAMES_STOP_FREE_GB}G か ${NAMES_STOP_FREE_PCT}% 未満なら止まる"
     mkdir -p "$WORK"
     q "\copy (SELECT product_id, category_id, name, coalesce(brand, '') FROM product.product WHERE status <> 'DELETED' ORDER BY product_id) TO STDOUT" \
         > "$WORK/products-all.tsv" || die "商品を書き出せませんでした"
@@ -239,7 +243,7 @@ names() {
        CREATE UNLOGGED TABLE product.name_i18n_stage (product_id bigint PRIMARY KEY, name_ko varchar(255) NOT NULL, name_ja varchar(255) NOT NULL)" >/dev/null
     { echo "COPY product.name_i18n_stage FROM STDIN;"; cat "$WORK/names.tsv"; echo '\.'; } | psql_in >/dev/null \
         || die "待機テーブルに載せられませんでした"
-    local lo max hi done_rows=0 r
+    local lo max hi done_rows=0 r changed=0 t0
     lo="$(q "SELECT min(product_id) FROM product.name_i18n_stage")"
     max="$(q "SELECT max(product_id) FROM product.name_i18n_stage")"
     # id 幅ごとに一トランザクション · 変わった行があれば VACUUM — 途切れたり止まった後に再実行すると最初からエクスポートするが、既に変わった行は飛ばす
@@ -248,15 +252,25 @@ names() {
         { [ "$free" -ge "$NAMES_STOP_FREE_GB" ] && [ "${pct:-0}" -ge "$NAMES_STOP_FREE_PCT" ]; } \
             || die "DB ボリュームの空き ${free}G(${pct}%) < ${NAMES_STOP_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — 止まる(id $lo から残り)。ディスクを増やすか WAL アーカイブを整理した後に再実行すれば続きから"
         hi=$(( lo + NAMES_BATCH_IDS - 1 ))
+        t0=$SECONDS
         r="$(q "WITH u AS (UPDATE product.product p SET name_ko = s.name_ko, name_ja = s.name_ja FROM product.name_i18n_stage s
                  WHERE s.product_id = p.product_id AND s.product_id BETWEEN $lo AND $hi
                    AND (p.name_ko IS DISTINCT FROM s.name_ko OR p.name_ja IS DISTINCT FROM s.name_ja) RETURNING 1) SELECT count(*) FROM u")" \
             || die "バッチ $lo ~ $hi 失敗 — 再実行すれば続きから(同じ値は飛ばす)"
         done_rows=$(( done_rows + r ))
-        [ "$r" -gt 0 ] && { q "VACUUM product.product" >/dev/null || die "VACUUM 失敗 — 再実行すれば続きから"; }
-        printf '  … id %s ~ %s : %s 行 (累計 %s · 空き %sG %s%%)\n' "$lo" "$hi" "$r" "$done_rows" "$free" "$pct"
+        # PARALLEL 0 — 並列 VACUUM はインデックスごとにワーカーが /dev/shm を使うが postgres ポッドの /dev/shm は 64MB(マウントなし)なので
+        # 'could not resize shared memory segment … No space left on device' で失敗する(2026-12-02 本番 names — 実習は通った).
+        # VACUUM は変わった束 NAMES_VACUUM_EVERY 個ごと — その間の死んだ行は次の VACUUM まで残る(空きの点検は束ごとにそのまま)
+        [ "$r" -gt 0 ] && changed=$(( changed + 1 ))
+        if [ "$r" -gt 0 ] && [ $(( changed % NAMES_VACUUM_EVERY )) -eq 0 ]; then
+            q "VACUUM (PARALLEL 0) product.product" >/dev/null || die "VACUUM 失敗 — もう一度実行すれば続きから"
+        fi
+        printf '  … id %s ~ %s : %s 行 (累計 %s · 空き %sG %s%% · %ss)\n' "$lo" "$hi" "$r" "$done_rows" "$free" "$pct" "$(( SECONDS - t0 ))"
         lo=$(( hi + 1 ))
     done
+    if [ $(( changed % NAMES_VACUUM_EVERY )) -ne 0 ]; then   # 最後の VACUUM の後に変わった束が残っている
+        q "VACUUM (PARALLEL 0) product.product" >/dev/null || die "最後の VACUUM 失敗 — 別名は入った、手で VACUUM (PARALLEL 0) product.product"
+    fi
     q "DROP TABLE product.name_i18n_stage" >/dev/null
     rm -f "$WORK/names.tsv"
     ok "別名 $done_rows 行を変更(同じ値は飛ばした) — 生きている商品 $(q "SELECT count(*) FROM product.product WHERE status <> 'DELETED'") 中 name_ko $(q "SELECT count(name_ko) FROM product.product WHERE status <> 'DELETED'")"
