@@ -27,7 +27,7 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>검색 전체 {@code catalog.search.bulkhead.max-concurrent}(기본 3) — 풀(파드마다 5)의 나머지는 home · banners · 상품 · 장바구니 쪽 몫.
  *       단 <b>풀 − {@value #RESERVED_CONNECTIONS}</b> 을 넘지 않는다({@link #limitForPool}) — 풀이 작으면 검색 자리가 줄어든다.</li>
  *   <li>그 안에서 가격 · 색상 · 사이즈 필터 검색 {@code catalog.search.bulkhead.max-concurrent-filtered}(기본 2) — 필터 없는 검색이 한 자리는 늘 쓴다.</li>
- *   <li>자리를 {@code catalog.search.bulkhead.wait}(기본 200ms)까지만 기다리고, 못 얻으면 커넥션을 건드리지 않은 채 {@link Busy}(503) —
+ *   <li>자리를 {@code catalog.search.bulkhead.wait}(기본 {@value #DEFAULT_WAIT_MS}ms)까지만 기다리고, 못 얻으면 커넥션을 건드리지 않은 채 {@link Busy}(503) —
  *       캐시가 맞는 검색({@code search_cache})은 여기까지 오지 않는다.</li>
  *   <li>트랜잭션은 읽기 전용 · 시간 상한 {@code catalog.search.query-timeout-seconds}(기본 5초 — 넘으면 DB 에서 취소, SearchController 가 503).</li>
  *   <li>그 커넥션의 소켓 읽기도 상한 + {@code catalog.search.network-timeout-grace}(기본 5초)까지만 기다린다 — 커넥션이 풀로 돌아가면
@@ -84,6 +84,19 @@ public class SearchBulkhead {
     private final Semaphore filtered;
     /** 검색 전체 자리 수(지표 · 시험용). [JA] 検索全体の枠数(指標 · 試験用)。 */
     private final int seats;
+    /**
+     * 자리를 기다리는 기본 상한(ms).
+     *
+     * <p>🐛 2026-12-04 운영(손님 화면): 필터를 고르고 검색이 끝나기 전에 다른 메뉴를 고르면 "サーバーが一時的に応答していません" — 화면이
+     * 버린 앞 요청도 서버에서는 끝까지 돌며 자리를 쥐고(필터 검색 자리 2 · 파드 하나), 새 요청은 200ms 만 기다린 뒤 503 이었다.
+     * 200ms 는 검색 하나가 0.6 ~ 5초이던 때의 값 — PostgreSQL 메모리(docs/106 §9) · 필터 먼저 읽기 뒤 검색은 대부분 0.1초 안팎이라
+     * 앞 요청이 곧 끝난다. 기다리는 동안 쥐는 것은 톰캣 스레드뿐(커넥션은 자리를 얻은 뒤에 연다). 화면은 그래도 받은 503 을 한 번
+     * 다시 보낸다(browse.jsx fetchBrowsePage).
+     * [JA] 席を待つ既定の上限。画面が捨てた前の要求もサーバーでは最後まで走り席を握る — 200ms だけ待って 503 だった。今の検索は
+     *      ほとんど 0.1 秒前後なので前の要求がすぐ終わる。待つ間に握るのは Tomcat スレッドだけ(接続は席を得てから開く)。
+     */
+    static final long DEFAULT_WAIT_MS = 1500;
+
     private final long waitNanos;
     private final Counter rejectedAll;
     private final Counter rejectedFiltered;
@@ -93,7 +106,7 @@ public class SearchBulkhead {
             @Value("${catalog.search.query-timeout-seconds:5}") int timeoutSeconds,
             @Value("${catalog.search.bulkhead.max-concurrent:3}") int maxConcurrent,
             @Value("${catalog.search.bulkhead.max-concurrent-filtered:2}") int maxFiltered,
-            @Value("${catalog.search.bulkhead.wait:200ms}") Duration wait,
+            @Value("${catalog.search.bulkhead.wait:" + DEFAULT_WAIT_MS + "ms}") Duration wait,
             @Value("${catalog.search.network-timeout-grace:5s}") Duration networkGrace,
             @Value("${catalog.search.short-term-timeout-seconds:1}") int shortTermTimeoutSeconds,
             @Value("${spring.datasource-data.hikari.maximum-pool-size:5}") int poolSize,

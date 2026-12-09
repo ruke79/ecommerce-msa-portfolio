@@ -88,6 +88,9 @@ class SearchServiceUnitTest {
         // [JA] querydsl のチェーン(ビルダーパターン)は RETURNS_SELF でチェーンをそのまま流す。
         countQuery = mock(JPAQuery.class, withSettings().defaultAnswer(Answers.RETURNS_SELF));
         when(countQuery.fetchOne()).thenReturn(0L);
+        // 먼저 읽기(이름 · 브랜드 · 상세 필터 — select(productId) … limit 1001)는 기본으로 '많다'(1,001개) — 평소 목록 질의(listQuery)로 간다.
+        // 먼저 읽은 목록으로 자르는 길은 컨테이너 시험(SearchFilterProbeTest · SearchNameI18nTest)이 본다.
+        when(countQuery.fetch()).thenReturn(java.util.stream.LongStream.rangeClosed(1, 1001).boxed().map(Object.class::cast).toList());
         listQuery = mock(JPAQuery.class, withSettings().defaultAnswer(Answers.RETURNS_SELF));
         when(listQuery.fetch()).thenReturn(Collections.emptyList());
 
@@ -559,7 +562,7 @@ class SearchServiceUnitTest {
         org.assertj.core.api.Assertions.assertThat(SearchService.brandStartsWithAny(com.project.catalog_service.model.QProduct.product.brand,
                 List.of("Arcor & Sons")).toString()).contains("lower(product.brand) like arcor & sons%");
 
-        // 대소문자 없이 맞으면 묻는다 — 'arnex' 는 'Arnex Labs' 의 앞, 'cot' 는 'Cotton' 에 든다(상세는 부분 일치 그대로)
+        // 대소문자 없이 맞으면 묻는다 — 'arnex' 는 'Arnex Labs' 의 앞, 'cot' 는 'Cotton' 에 든다(0건 판정은 부분 일치로 넓게 — 검색은 같음 비교)
         for (String[] f : new String[][] {{"^arnex", null}, {null, "^cot"}}) {
             TestParams params = new TestParams();
             params.setPage(1);
@@ -784,7 +787,7 @@ class SearchServiceUnitTest {
     }
 
     @Test
-    @DisplayName("🔴 브랜드는 값마다 대소문자 없는 앞부분(V28 인덱스), 스타일은 값마다 포함 검색 — 예전에는 LIKE '%^Nike|^Adidas%' 라 늘 0건")
+    @DisplayName("🔴 브랜드는 값마다 대소문자 없는 앞부분(V28 · V30 인덱스), 스타일은 그 항목(Style)의 값과 같음(EXISTS) — 예전에는 LIKE '%^Nike|^Adidas%' 라 늘 0건")
     void brandAndDetailsMatchEachValue() {
         TestParams params = new TestParams();
         params.setPage(1);
@@ -799,8 +802,15 @@ class SearchServiceUnitTest {
         verify(listQuery).where(captor.capture());
         String where = captor.getValue().toString();
         org.assertj.core.api.Assertions.assertThat(where)
-                .contains("lower(product.brand) like nike%").contains("like adi!_das%").doesNotContain("%nike%").contains("%casual%")
+                .contains("lower(product.brand) like nike%").contains("like adi!_das%").doesNotContain("%nike%")
+                .contains("exists").doesNotContain("%casual%")
                 .doesNotContain("^").doesNotContain("%nike|");
+        // 상세 EXISTS 의 안 — 그 항목(Style)의 값이 고른 값과 같다(대소문자 없이), 포함 비교가 아니다(성별 Men 이 Women 에 맞던 것)
+        com.querydsl.core.types.Operation<?> exists = (com.querydsl.core.types.Operation<?>) ((com.querydsl.core.BooleanBuilder)
+                SearchService.detailsFilter(com.project.catalog_service.model.QProduct.product, params)).getValue();
+        String inner = ((com.querydsl.core.types.SubQueryExpression<?>) exists.getArg(0)).getMetadata().getWhere().toString();
+        org.assertj.core.api.Assertions.assertThat(inner).contains("filterDetail.name = Style")
+                .contains("lower(filterDetail.value) = casual").doesNotContain("like");
     }
 
     @Test

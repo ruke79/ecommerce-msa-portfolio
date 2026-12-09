@@ -95,7 +95,8 @@ function renderAt(url) {
 const cards = () => screen.queryAllByTestId("card").map((c) => c.textContent).sort();
 const box = (where) => screen.getByTestId(where).querySelector("input");
 const lastParams = () => getRequest.mock.calls.filter((c) => c[1]?.params).at(-1)[1].params;
-const settle = () => act(() => new Promise((r) => setTimeout(r, 80)));
+// 메뉴는 모아 보낸다(FILTER_DEBOUNCE_MS 250ms) — 그 뒤 서버(30ms)까지 기다린다
+const settle = () => act(() => new Promise((r) => setTimeout(r, 400)));
 const menu = (name) => screen.getAllByText(name).at(-1);
 const type = (where, value) => fireEvent.change(box(where), { target: { value } });
 const submit = (where) => fireEvent.submit(box(where).closest("form"));

@@ -94,6 +94,10 @@ const shop = {
     "browse.list.empty": "条件に合う商品はありません。",
     "browse.list.search_too_short": "検索語が短いため、商品を探しきれませんでした。もう少し長く(3 文字以上)入力してください。",
     "browse.list.load_more_failed": "商品を読み込めませんでした。",
+    "browse.list.updating": "結果を読み込んでいます…",
+    "browse.list.busy": "ただいま検索が混み合っており、結果を更新できませんでした。",
+    "browse.list.load_failed": "結果を読み込めませんでした。",
+    "browse.list.showing_previous": "直前の結果を表示しています。",
     "browse.list.retry": "再試行",
     "browse.list.end": "全{{count}}件の商品をすべて表示しました。",
 

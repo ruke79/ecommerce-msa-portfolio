@@ -94,6 +94,10 @@ const shop = {
     "browse.list.empty": "조건에 맞는 상품이 없습니다.",
     "browse.list.search_too_short": "검색어가 짧아 상품을 다 찾지 못했습니다. 조금 더 길게(세 글자 이상) 입력해 주세요.",
     "browse.list.load_more_failed": "상품을 더 불러오지 못했습니다.",
+    "browse.list.updating": "결과를 불러오는 중…",
+    "browse.list.busy": "지금 검색이 몰려 결과를 바꾸지 못했습니다.",
+    "browse.list.load_failed": "결과를 불러오지 못했습니다.",
+    "browse.list.showing_previous": "직전 결과를 보여 드립니다.",
     "browse.list.retry": "다시 시도",
     "browse.list.end": "상품 {{count}}개를 모두 보셨습니다.",
 

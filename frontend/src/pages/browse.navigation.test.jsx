@@ -94,15 +94,15 @@ describe("browse — 필터를 바꾸면 그 조건의 결과를 그린다", () 
 
         fireEvent.click(menu("푸드"));
         await waitFor(() => expect(getRequest).toHaveBeenCalledTimes(2));
-        await act(() => new Promise((r) => setTimeout(r, 80)));
+        await act(() => new Promise((r) => setTimeout(r, 400)));
         expect(cards()).toEqual(PRODUCTS[1]);
 
         fireEvent.click(menu("책"));
-        await act(() => new Promise((r) => setTimeout(r, 80)));
+        await act(() => new Promise((r) => setTimeout(r, 400)));
         expect(cards()).toEqual(PRODUCTS[2]);
 
         fireEvent.click(screen.getByRole("button", { name: /전체/ }));
-        await act(() => new Promise((r) => setTimeout(r, 80)));
+        await act(() => new Promise((r) => setTimeout(r, 400)));
         expect(cards()).toEqual(PRODUCTS[""]);
     });
 
@@ -111,8 +111,104 @@ describe("browse — 필터를 바꾸면 그 조건의 결과를 그린다", () 
         await waitFor(() => expect(cards()).toEqual(PRODUCTS[1]));
 
         fireEvent.click(menu("푸드"));
-        await act(() => new Promise((r) => setTimeout(r, 80)));
+        await act(() => new Promise((r) => setTimeout(r, 400)));
         expect(router.state.location.search).toBe("");
         expect(cards()).toEqual(PRODUCTS[""]);
+    });
+});
+
+/**
+ * 🔴 2026-12-04 운영: 필터를 바꾸는 동안 목록은 흐려지기만 해 "안 먹었다" 로 보였고, 다시 누른 요청이 검색 자리를 채워 503 이었다.
+ * 이동 중에는 목록 위에 '불러오는 중' 을 띄우고, 메뉴는 막지 않는다(마지막 선택이 이긴다). 끝나면 사라진다.
+ * [JA] 遷移中は一覧の上に「読み込み中」を出し、メニューは止めない。終われば消える。
+ */
+describe("browse — 필터를 바꾸는 동안 '불러오는 중'", () => {
+    it("🔴 이동 중에만 보이고 끝나면 사라진다 · 그동안 다른 메뉴를 눌러도 마지막 선택의 결과", async () => {
+        renderAt("/browse");
+        await waitFor(() => expect(cards()).toEqual(PRODUCTS[""]));
+        expect(screen.queryByTestId("browse-updating")).toBeNull();
+
+        fireEvent.click(menu("푸드"));
+        expect(await screen.findByTestId("browse-updating")).toHaveTextContent("결과를 불러오는 중");
+        fireEvent.click(menu("책"));
+        await act(() => new Promise((r) => setTimeout(r, 450)));
+        expect(cards()).toEqual(PRODUCTS[2]);
+        expect(screen.queryByTestId("browse-updating")).toBeNull();
+    });
+});
+
+/** 서버를 바꾼다 — 브랜드 메뉴 둘(Acme · Zeta), 카테고리 2 는 `busy` 면 503(Retry-After 0.05초). */
+function serveWith({ busyCategory2 = false } = {}) {
+    getRequest.mockImplementation((_url, { params }) => {
+        const key = typeof params.category === "string" ? params.category : "";
+        if (busyCategory2 && key === "2") {
+            const err = Object.assign(new Error("503"), { response: { status: 503, headers: { "retry-after": "0.05" } } });
+            return new Promise((_, reject) => setTimeout(() => reject(err), 10));
+        }
+        const names = PRODUCTS[key];
+        return new Promise((resolve) => setTimeout(() => resolve({
+            status: 200,
+            data: {
+                product: { content: names.map((name, i) => ({ id: `${key}-${i}`, name, skus: [] })) },
+                totalProducts: names.length,
+                categories: CATEGORIES, subCategories: [], details: [], brandsDB: ["Acme", "Zeta"], sizes: [], colors: [],
+            },
+        }), 30));
+    });
+}
+const searches = () => getRequest.mock.calls.length;
+const lastParams = () => getRequest.mock.calls.at(-1)[1].params;
+
+/**
+ * 🔴 2026-12-04 운영: 메뉴를 누를 때마다 검색이 하나씩 나갔다 — 화면이 끊은 요청도 서버는 끝까지 돌며 검색 자리를 쥐어, 마지막 검색이 503.
+ * 250ms 안에 연달아 누른 것은 모아 마지막 조건 하나만 보낸다. 끝내 실패하면 '상품 없음' 이 아니라 직전 목록 + '붐빔' 안내.
+ * [JA] 続けて押したメニューはまとめて最後の条件だけ送る。最終的に失敗したら「商品なし」ではなく直前の一覧 + 混雑の案内。
+ */
+describe("browse — 모아 보내기 · 끝내 실패하면 직전 목록", () => {
+    it("🔴 메뉴를 세 번 연달아 누르면 검색은 한 번 — 마지막 조건", async () => {
+        serveWith();
+        renderAt("/browse");
+        await waitFor(() => expect(cards()).toEqual(PRODUCTS[""]));
+        const before = searches();
+
+        fireEvent.click(menu("푸드"));
+        fireEvent.click(menu("책"));
+        fireEvent.click(menu("푸드"));
+        await act(() => new Promise((r) => setTimeout(r, 450)));
+        expect(searches() - before).toBe(1);
+        expect(lastParams().category).toBe("1");
+        expect(cards()).toEqual(PRODUCTS[1]);
+    });
+
+    it("🔴 연달아 고른 브랜드 둘이 모두 남는다 — 기다리는 동안의 조건으로 다음 선택을 셈한다", async () => {
+        serveWith();
+        const router = renderAt("/browse");
+        await waitFor(() => expect(screen.getByTitle("Acme")).toBeInTheDocument());
+
+        fireEvent.click(screen.getByTitle("Acme"));
+        fireEvent.click(screen.getByTitle("Zeta"));
+        await act(() => new Promise((r) => setTimeout(r, 450)));
+        expect(new URLSearchParams(router.state.location.search).get("brand")).toBe("Acme_Zeta");
+    });
+
+    it("🔴 끝내 503 이면 직전 목록을 두고 '붐빔' 안내 — 검색은 두 번(다시 한 번)뿐, 다시 시도하면 그 조건의 결과", async () => {
+        serveWith({ busyCategory2: true });
+        renderAt("/browse");
+        await waitFor(() => expect(cards()).toEqual(PRODUCTS[""]));
+        const before = searches();
+
+        fireEvent.click(menu("책"));
+        const alert = await screen.findByTestId("browse-load-failed", {}, { timeout: 2000 });
+        expect(alert).toHaveTextContent("검색이 몰려");
+        expect(alert).toHaveTextContent("직전 결과");
+        expect(cards()).toEqual(PRODUCTS[""]);
+        expect(screen.queryByText("조건에 맞는 상품이 없습니다.")).toBeNull();
+        await act(() => new Promise((r) => setTimeout(r, 300)));
+        expect(searches() - before).toBe(2);
+
+        serveWith();
+        fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+        await waitFor(() => expect(cards()).toEqual(PRODUCTS[2]));
+        expect(screen.queryByTestId("browse-load-failed")).toBeNull();
     });
 });

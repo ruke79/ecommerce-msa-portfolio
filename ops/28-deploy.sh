@@ -332,7 +332,7 @@ RENDERED="$(render "$OVERLAY" 2>&1)" \
         # 最も多い失敗: 同じキーを二度書いた YAML(例 — PORTONE_ENABLED: "true" を既存の
         # "false" 行を消さずに下に足した)。kustomize はファイル名なしで行番号だけを
         # 言うので、どのファイルかをここで探してやる。
-        if printf '%s' "$RENDERED" | grep -q 'already defined'; then
+        if grep -q 'already defined' <<<"$RENDERED"; then
             key=$(printf '%s' "$RENDERED" | sed -n 's/.*mapping key "\([^"]*\)" already defined.*/\1/p' | head -1)
             echo "  ↳ 同じキー('$key')が一つのファイルに二度ある。値を変えるべきで、行を足してはいけない:" >&2
             grep -rn --include='*.yaml' --include='*.yml' "^\s*$key:" k8s "$OVERLAY" 2>/dev/null \
@@ -592,7 +592,7 @@ show_startup_error() {   # show_startup_error <deployment>
     # 🐛 2026-10-18 デモ: saga-projection が "Invalid or corrupt jarfile" で死んだが、レジストリのイメージの jar は無事だった
     #    (ハッシュがビルド結果と同じで、ノードのダイジェストもレジストリと同じだった) — そのノードが展開しておいたコピーだけが壊れていた。
     #    同じタグなので kubelet は取得し直さない(IfNotPresent) — そのノードで消す必要がある。
-    if printf '%s\n' "$logs" | grep -qE "Invalid or corrupt jarfile|Unable to access jarfile|no main manifest attribute"; then
+    if grep -qE "Invalid or corrupt jarfile|Unable to access jarfile|no main manifest attribute" <<<"$logs"; then
         printf '      → jar を開けませんでした。レジストリのイメージが無事でもノード %s のコピーだけ壊れているかもしれません:\n' "${node:-?}"
         printf '          確認(ビルド VM):  docker run --rm --entrypoint sha256sum <レジストリ>/%s /app/app.jar  ↔ build/libs の jar\n' "${image#*/}"
         printf '          ノード %s で:  sudo k3s crictl ps -a -q --name %s | xargs -r sudo k3s crictl rm; sudo k3s crictl rmi %s\n' \
@@ -935,7 +935,10 @@ check_load_overrides() {
                 -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\n"}{end}' 2>/dev/null \
                 | grep -E '^(GATEWAY_RATE_LIMIT_[A-Z_]+|GATEWAY_BULKHEAD_MAX_CONCURRENT|DB_POOL_SIZE)$' || true); do
             # マニフェストが宣言した値なら測定用の例外ではない。
-            printf '%s\n' "$RENDERED" | grep -qE "^ *- name: $var\$" && continue
+            # ⚠️ パイプ(printf | grep -q)ではしない — grep -q が最初の行で終わると printf が SIGPIPE(141)を受け pipefail が
+            #    それを '無し' に変える。レンダー結果(~90KB)では常にそうなり、マニフェストの catalog プール 5(catalog-db-pool.yaml)を
+            #    測定用と誤って知らせた(2026-12-04 本番デプロイ)。ここの文字列(<<<)はパイプではない。
+            grep -qE "^ *- name: $var\$" <<<"$RENDERED" && continue
             case "$var" in
                 GATEWAY_RATE_LIMIT_*) found_limit="$found_limit $d/$var" ;;
                 DB_POOL_SIZE) warn "$d に測定用 DB_POOL_SIZE が残っています(デプロイ後も残ります) — 戻すには: ./ops/53-load-k6.sh pool default $d" ;;

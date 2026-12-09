@@ -1,0 +1,209 @@
+package com.project.catalog_service.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.utility.DockerImageName;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.common.dto.ProductDto;
+import com.project.common.dto.catalog.request.SearchParamsRequest;
+
+/**
+ * 필터 검색의 먼저 읽기 · 상세 필터 정확 비교 · 브랜드 인덱스(V30) — 실제 PostgreSQL · 실제 SearchService.
+ *
+ * <p>🐛 2026-12-04 운영(상품 200만): 카테고리 없이 브랜드 · 색상 · 성별을 고르는 동안 검색 질의 시간 초과 10건(503) — 목록 질의
+ * ({@code ORDER BY product_id DESC LIMIT})가 드문 브랜드를 최신부터 거꾸로 읽어 표 전체(실습 1,000만 30초 넘음). 그리고 성별 {@code Men} 이
+ * {@code ILIKE '%men%'} 라 {@code Women} 도 맞았다.
+ *
+ * <p>[JA] フィルター検索の先読み · 詳細フィルターの完全一致 · ブランドのインデックス(V30)。
+ */
+@Tag("containers")
+@SpringBootTest
+@org.testcontainers.junit.jupiter.Testcontainers
+@DisplayName("필터 검색 — 브랜드 · 상세 먼저 읽기 · 상세 정확 비교 · lower(brand) 인덱스 (V30)")
+class SearchFilterProbeTest {
+
+    private static final long CATEGORY = 9800L;
+    private static final long FIRST = 9_600_000L;
+
+    @Container
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+            .withDatabaseName("productdb").withUsername("product").withPassword("testpw")
+            .withCommand("postgres", "-c", "log_statement=all", "-c", "fsync=off");
+
+    @Container
+    static GenericContainer<?> redis = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+            .withExposedPorts(6379).withCommand("redis-server", "--requirepass", "testpw");
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource-data.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource-data.username", postgres::getUsername);
+        registry.add("spring.datasource-data.password", postgres::getPassword);
+        registry.add("spring.datasource-meta.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource-meta.username", postgres::getUsername);
+        registry.add("spring.datasource-meta.password", postgres::getPassword);
+        registry.add("spring.data.redis.host", redis::getHost);
+        registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
+        registry.add("spring.data.redis.password", () -> "testpw");
+        registry.add("spring.data.redis.ssl.enabled", () -> false);
+        registry.add("eureka.client.register-with-eureka", () -> false);
+        registry.add("eureka.client.fetch-registry", () -> false);
+        registry.add("management.tracing.enabled", () -> false);
+        registry.add("server.ssl.enabled", () -> false);
+        registry.add("spring.elasticsearch.uris", () -> "http://localhost:9200");
+        registry.add("LOCAL_CACERT_PATH", () -> "");
+        registry.add("LOCAL_CRT_PATH", () -> "");
+        registry.add("LOCAL_KEY_PATH", () -> "");
+        registry.add("LOCAL_KEY_STORE_PATH", () -> "");
+        registry.add("LOCAL_TRUST_STORE_PATH", () -> "");
+        registry.add("LOCAL_KEY_STORE_PASSWORD", () -> "");
+        registry.add("LOCAL_KEY_PASSWORD", () -> "");
+        registry.add("LOCAL_ELASTICSEARCH_USERNAME", () -> "");
+        registry.add("LOCAL_ELASTICSEARCH_PASSWORD", () -> "");
+        registry.add("AMAZON_ACCESS_KEY", () -> "dummy");
+        registry.add("AMAZON_SECRET_KEY", () -> "dummy");
+        registry.add("AMAZON_BUCKET_NAME", () -> "dummy");
+        registry.add("AMAZON_REGION", () -> "ap-northeast-2");
+    }
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private SearchService searchService;
+
+    @Autowired
+    private ObjectMapper mapper;
+
+    @BeforeEach
+    void seed() {
+        Integer seeded = jdbc.queryForObject("select count(*) from product.product where category_id = ?", Integer.class, CATEGORY);
+        if (seeded != null && seeded > 0) {
+            return;
+        }
+        jdbc.update("insert into product.category (category_id, category_name, slug) values (?, 'probe', 'probe')", CATEGORY);
+        // 2만 개 · 브랜드 400개(돌아가며) · 색상 하나(#111111) — 드문 브랜드 'Rare Co' 셋은 #aa0000 SKU 도 가진다
+        jdbc.update("insert into product.product_color (color_id, color, version) values (9801, '#111111', 0), (9802, '#aa0000', 0)");
+        jdbc.update("""
+                insert into product.product (product_id, category_id, name, slug, brand, status, rating, version)
+                select ? + g, ?, 'item ' || g, 'fp-' || g, 'Brand ' || (g % 400), 'ACTIVE', 0, 0 from generate_series(1, 20000) g
+                """, FIRST, CATEGORY);
+        jdbc.update("""
+                insert into product.product_sku (skuproduct_id, product_id, color_id, discount, sold, version)
+                select ? + g, ? + g, 9801, 0, 0, 0 from generate_series(1, 20000) g
+                """, FIRST, FIRST);
+        jdbc.update("""
+                insert into product.product (product_id, category_id, name, slug, brand, status, rating, version)
+                values (9500001, ?, 'rare men', 'fr-1', 'Rare Co', 'ACTIVE', 0, 0), (9500002, ?, 'rare women', 'fr-2', 'Rare Co', 'ACTIVE', 0, 0),
+                       (9500003, ?, 'rare feature', 'fr-3', 'Rare Co', 'ACTIVE', 0, 0)
+                """, CATEGORY, CATEGORY, CATEGORY);
+        jdbc.update("""
+                insert into product.product_sku (skuproduct_id, product_id, color_id, discount, sold, version)
+                values (9500001, 9500001, 9802, 0, 0, 0), (9500002, 9500002, 9802, 0, 0, 0), (9500003, 9500003, 9802, 0, 0, 0)
+                """);
+        // 성별: 'rare men' 은 Men, 'rare women' 은 Women, 'rare feature' 는 다른 항목의 값에 'for men' 이 든다 · 2만 개 중 짝수는 Men
+        jdbc.update("""
+                insert into product.product_details (product_id, name, value, version)
+                values (9500001, 'Gender', 'Men', 0), (9500002, 'Gender', 'Women', 0), (9500003, 'Feature 1', 'Made for men', 0)
+                """);
+        jdbc.update("""
+                insert into product.product_details (product_id, name, value, version)
+                select ? + g, 'Gender', case when g % 2 = 0 then 'Men' else 'Women' end, 0 from generate_series(1, 20000) g
+                """, FIRST);
+        jdbc.execute("analyze product.product");
+        jdbc.execute("analyze product.product_sku");
+        jdbc.execute("analyze product.product_details");
+    }
+
+    private List<String> names(Map<String, Object> filters) {
+        Map<String, Object> q = new HashMap<>(Map.of("page", 1, "pageSize", 20, "includeFilters", false));
+        q.putAll(filters);
+        return searchService.searchProducts(mapper.convertValue(q, SearchParamsRequest.class), SearchEngine.POSTGRES)
+                .getProduct().getContent().stream().map(ProductDto::getName).toList();
+    }
+
+    @Test
+    @DisplayName("🔴 성별 Men 은 그 항목의 값이 Men 인 상품만 — Women · 다른 항목의 'for men' 은 아니다(예전 ILIKE '%men%')")
+    void genderMatchesExactValueOfThatDetail() {
+        assertThat(names(Map.of("brand", "^Rare Co", "gender", "^Men"))).containsExactly("rare men");
+        assertThat(names(Map.of("brand", "^Rare Co", "gender", "^Women"))).containsExactly("rare women");
+        assertThat(names(Map.of("brand", "^Rare Co", "gender", "^men|^Unisex"))).as("대소문자 없이 · 고른 값 중 하나").containsExactly("rare men");
+        assertThat(names(Map.of("brand", "^Rare Co", "color", "^#aa0000", "gender", "^Men"))).as("브랜드 + 색상 + 성별").containsExactly("rare men");
+    }
+
+    @Test
+    @DisplayName("🔴 카테고리 없이 브랜드를 고른 검색은 순서 없이 먼저 읽고(비트맵만 — 표 훑기 · 일반 인덱스 훑기 끔) 앱에서 최신순으로 자른다")
+    void brandSearchIsProbedWithoutOrder() {
+        String before = postgres.getLogs();
+        assertThat(names(Map.of("brand", "^Rare Co", "color", "^#aa0000"))).containsExactly("rare feature", "rare women", "rare men");
+        String sent = postgres.getLogs().substring(before.length());
+        assertThat(sent).as(sent)
+                .containsPattern("(?s)set_config\\('enable_seqscan', 'off', true\\).{0,400}?set_config\\('enable_indexscan', 'off', true\\)"
+                        + ".{0,4000}?select p1_0\\.product_id from product\\.product p1_0 where .{0,4000}?lower\\(p1_0\\.brand\\) like"
+                        + ".{0,2000}? fetch first \\$\\d+ rows only"
+                        + ".{0,4000}?set_config\\('enable_seqscan', 'on', true\\).{0,400}?set_config\\('enable_indexscan', 'on', true\\)")
+                .as("드문 브랜드는 최신부터 거꾸로 읽는 목록 질의로 가지 않는다")
+                .doesNotContainPattern("(?s)lower\\(p1_0\\.brand\\) like[^\\n]{0,2000}order by p1_0\\.product_id desc")
+                .as("상세 조인 · DISTINCT 는 없다").doesNotContain("left join product.product_details").doesNotContain("select distinct");
+    }
+
+    @Test
+    @DisplayName("맞는 상품이 많은 브랜드 · 색상만 건 검색은 평소 질의(최신순) — 순서 · 쪽은 같다")
+    void manyMatchesAndColorOnlyKeepOrderedQuery() {
+        // '^Brand 1' — Brand 1 · 10 ~ 19 · 100 ~ 199 의 111개 × 50 = 5,550개(상한 초과)
+        List<String> expected = jdbc.queryForList("""
+                select name from product.product where status <> 'DELETED' and lower(brand) like 'brand 1%' order by product_id desc limit 20
+                """, String.class);
+        assertThat(names(Map.of("brand", "^Brand 1"))).isEqualTo(expected);
+
+        String before = postgres.getLogs();
+        assertThat(names(Map.of("color", "^#111111", "category", String.valueOf(CATEGORY)))).hasSize(20);
+        assertThat(postgres.getLogs().substring(before.length())).as("색상만이면 먼저 읽지 않는다(거꾸로 읽기가 몇 ms)")
+                .doesNotContain("enable_seqscan").containsPattern("order by p1_0\\.product_id desc");
+    }
+
+    @Test
+    @DisplayName("🔴 V30 인덱스가 있고, 카테고리 없는 브랜드 앞부분(ESCAPE '!' 꼴 그대로)이 그 인덱스로 읽힌다")
+    void usesBrandIndexWithoutCategory() {
+        assertThat(jdbc.queryForObject("select count(*) from pg_indexes where indexname = 'idx_product_brand_lower'", Integer.class))
+                .isEqualTo(1);
+        String plan = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<String>) c -> {
+            boolean auto = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try (var st = c.createStatement()) {
+                // V28 (category_id, lower(brand)) 를 통째로 훑는 길도 있다 — 이 인덱스가 쓰이는지만 보려고 한 트랜잭션 안에서 지우고 되돌린다
+                st.execute("drop index product.idx_product_category_brand_lower");
+                st.execute("set local enable_seqscan = off");
+                StringBuilder out = new StringBuilder();
+                try (var rs = st.executeQuery("explain select product_id from product.product where status <> 'DELETED'"
+                        + " and lower(brand) like 'rare co%' escape '!'")) {
+                    while (rs.next()) {
+                        out.append(rs.getString(1)).append('\n');
+                    }
+                }
+                return out.toString();
+            } finally {
+                c.rollback();
+                c.setAutoCommit(auto);
+            }
+        });
+        assertThat(plan).as(plan).contains("idx_product_brand_lower").doesNotContain("Seq Scan");
+    }
+}

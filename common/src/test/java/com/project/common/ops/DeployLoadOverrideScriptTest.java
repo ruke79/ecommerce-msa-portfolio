@@ -127,6 +127,19 @@ class DeployLoadOverrideScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 운영 크기의 렌더 결과(~90KB)에서도 매니페스트가 선언한 값은 측정용으로 알리지 않는다 — printf | grep -q 는 SIGPIPE + pipefail 로 늘 '없음'")
+    void declaredValueInLargeRenderIsNotReported() throws Exception {
+        assumeTrue(bashAvailable(), "bash 가 없다");
+        // 2026-12-04 운영 배포: k8s-overlays/local/catalog-db-pool.yaml 의 DB_POOL_SIZE 5 를 '측정용이 남아 있다' 고 알렸다.
+        // 선언 줄이 앞쪽에 있고 뒤로 긴 매니페스트가 이어지면 grep -q 가 먼저 끝나 printf 가 141 로 죽는다.
+        String big = RENDERED + "            - name: DB_POOL_SIZE\n              value: \"5\"\n"
+                + "# filler line for a production-sized render ...........................................\n".repeat(1200);
+        assertThat(big.length()).isGreaterThan(80_000);
+        Run r = run("SPRING_PROFILES_ACTIVE\\n", "DB_POOL_SIZE\\n", big, false);
+        assertThat(r.out()).as(r.out()).contains("continue rc=0").doesNotContain("pool default catalog-service");
+    }
+
+    @Test
     @DisplayName("ops/53 bulkhead load 의 격벽 동시 수가 남아 있으면 되돌리는 명령을 알린다 — 멈추지는 않는다(스모크는 깨지지 않는다)")
     void bulkheadOverrideWarns() throws Exception {
         assumeTrue(bashAvailable(), "bash 가 없다");

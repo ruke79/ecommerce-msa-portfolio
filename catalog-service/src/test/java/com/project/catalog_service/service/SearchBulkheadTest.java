@@ -31,6 +31,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
  * 実際のプール · ロックで確かめるのは SearchFacetsTimeoutIntegrationTest。
  *
  * <p>[JA] 検索の隔壁 — 全体 3・フィルター検索 2、席を得られなければトランザクションを開かずに Busy。
+ *
+ * <p>[JA] 検索の隔壁 — 全体 3・フィルター検索 2、席を得られなければトランザクションを開かずに Busy。
  */
 @DisplayName("검색 격벽 — 전체 3 · 필터 검색 2 · 넘치면 트랜잭션 전에 거절")
 class SearchBulkheadTest {
@@ -221,6 +223,33 @@ class SearchBulkheadTest {
             latch.await(10, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    @DisplayName("🔴 기본 대기(DEFAULT_WAIT_MS)면 앞 필터 검색 둘이 0.4초 뒤 끝날 때 셋째는 503 이 아니라 자리를 얻는다 — 예전 200ms 는 Busy(2026-12-04 운영 메뉴 연달아 고르기)")
+    void defaultWaitOutlastsShortSearches() throws Exception {
+        assertThat(SearchBulkhead.DEFAULT_WAIT_MS).as("검색 하나가 0.1초 안팎인 지금, 앞 요청 몇 개가 끝날 시간").isGreaterThanOrEqualTo(1_000);
+        SearchBulkhead bulkhead = new SearchBulkhead(new CountingTransactions(), 3, 2, Duration.ofMillis(SearchBulkhead.DEFAULT_WAIT_MS),
+                new SimpleMeterRegistry());
+        CountDownLatch inside = new CountDownLatch(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 2; i++) {
+                pool.submit(() -> bulkhead.run(true, () -> {
+                    inside.countDown();
+                    try {
+                        Thread.sleep(400);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return "earlier";
+                }));
+            }
+            assertThat(inside.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(bulkhead.run(true, () -> "latest")).as("앞 요청이 끝나기를 기다렸다가 자리를 얻는다").isEqualTo("latest");
+        } finally {
+            pool.shutdownNow();
         }
     }
 }

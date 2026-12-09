@@ -1,7 +1,7 @@
 import { filterArray, selectableValues } from "util/array_utils";
 import Header from "pages/header/Header";
 import { useTranslation } from "i18n/I18nProvider";
-import { useLoaderData, useNavigate, useNavigation, useSearchParams } from "react-router-dom";
+import { useLoaderData, useNavigate, useNavigation, useRevalidator, useSearchParams } from "react-router-dom";
 import ProductCard from "components/home/ProductCard";
 import { ProductGridSkeleton } from "components/loader/Skeleton";
 import { ChevronRightIcon } from "@heroicons/react/24/solid";
@@ -167,10 +167,12 @@ export function applyFilter(searchParams, changes = {}) {
 const Browse = ({ }) => {
 
     // loader 가 가져온 1페이지. 아래 useInfiniteQuery 의 initialData 로 들어가므로
-    // 첫 화면에서 같은 요청을 두 번 보내지 않는다.
-    // [JA] loader が取得した 1 ページ目。下の useInfiniteQuery の initialData に入るので、
-    //      最初の画面で同じリクエストを二回送らない。
-    const initialPage = useLoaderData();
+    // 첫 화면에서 같은 요청을 두 번 보내지 않는다. 검색이 끝내 실패했으면 표시(LOAD_FAILED)만 온다(loader 주석).
+    const loaderResult = useLoaderData();
+    const loadFailed = loaderResult?.[LOAD_FAILED] === true;
+    const loadBusy = loadFailed && loaderResult.busy === true;
+    const initialPage = loadFailed ? null : loaderResult;
+    const revalidator = useRevalidator();
 
     const { t } = useTranslation();
 
@@ -194,9 +196,34 @@ const Browse = ({ }) => {
 
     // 필터를 바꾸면 URL 이 바뀌고 라우터 loader 가 다시 돈다. 그 동안 화면에 남아 있는
     // 목록은 **바뀌기 전 결과**다(docs/43 D5). 그 사실을 화면이 말하게 한다.
-    // [JA] フィルタを変えると URL が変わりルーターの loader が再実行される。その間画面に残っている
-    //      一覧は**変わる前の結果**である(docs/43 D5)。その事実を画面に語らせる。
-    const isFiltering = useNavigation().state === "loading";
+    const isNavigating = useNavigation().state === "loading";
+
+    /**
+     * 모아 보내기 — 메뉴를 연달아 누르면 {@link FILTER_DEBOUNCE_MS} 안의 것을 모아 마지막 조건만 보낸다.
+     *
+     * <p>🐛 2026-12-04 운영: 누를 때마다 검색이 하나씩 나갔다. 화면은 앞 요청을 끊어도(signal) 서버는 끊긴 줄 모르고 끝까지 돌며
+     * 검색 자리(파드마다 필터 검색 둘)를 쥐어, 마지막에 누른 검색이 503 이었다 — 요청을 아예 보내지 않는 것이 자리를 아끼는 길이다.
+     * 기다리는 동안의 조건은 {@code pendingQuery} 에 두고 메뉴의 체크 상태(replaceQuery)도 그것을 본다 — 주소는 아직 앞 조건이라,
+     * 주소로 셈하면 연달아 누른 색상 둘 중 앞의 것이 사라진다. 검색어 제출 · 가격(자기 디바운스)은 기다리지 않는다.
+     * [JA] まとめて送る — 続けて押したメニューは 250ms 以内のものをまとめ、最後の条件だけ送る。待つ間の条件でチェック状態も計算する。
+     */
+    const [pendingQuery, setPendingQuery] = useState(null);
+    const pendingRef = useRef(null);
+    const filterTimer = useRef(null);
+    useEffect(() => () => clearTimeout(filterTimer.current), []);
+    useEffect(() => {
+        // 주소가 기다리던 조건이 되면 대기를 지운다(다른 이동으로 바뀐 경우는 타이머가 마저 보낸다)
+        if (pendingRef.current !== null && pendingRef.current === queryString) {
+            pendingRef.current = null;
+            setPendingQuery(null);
+        }
+    }, [queryString]);
+    const effectiveParams = useMemo(
+        () => (pendingQuery !== null ? new URLSearchParams(pendingQuery) : searchParams),
+        [pendingQuery, searchParams],
+    );
+    // 필터를 바꾸면 URL 이 바뀌고 라우터 loader 가 다시 돈다 — 그 동안(모아 보내는 동안 포함) 목록은 바뀌기 전 결과다.
+    const isFiltering = isNavigating || pendingQuery !== null;
 
     /**
      * 무한 스크롤.
@@ -223,8 +250,12 @@ const Browse = ({ }) => {
         isFetchingNextPage,
     } = useInfiniteQuery({
         queryKey: ["browse", queryString],
-        queryFn: ({ pageParam }) =>
-            fetchBrowsePage(new URLSearchParams(queryString), pageParam),
+        // signal — 조건이 바뀌면 React Query 가 앞 조건의 요청을 끊는다(fetchBrowsePage 주석).
+        queryFn: ({ pageParam, signal }) =>
+            fetchBrowsePage(new URLSearchParams(queryString), pageParam, signal),
+        // 검색이 끝내 실패한 조건은 여기서 다시 부르지 않는다 — 예전에는 loader 의 두 번 뒤에 React Query 가 두 번 더 보내고
+        // '상품 없음' 을 그렸다. 다시 시도는 사람이(아래 안내의 버튼 → loader 다시).
+        enabled: !loadFailed,
         initialPageParam: 1,
         getNextPageParam: nextPageParam,
         initialData: initialPage
@@ -238,9 +269,18 @@ const Browse = ({ }) => {
 
     // `data?.pages ?? []` 를 그대로 쓰면 data 가 없을 때 렌더마다 새 배열이 나와
     // 아래 useMemo 의 의존성이 매번 바뀐다.
-    // [JA] `data?.pages ?? []` をそのまま使うと data がないときレンダーごとに新しい配列ができ、
-    //      下の useMemo の依存が毎回変わる。
-    const pages = useMemo(() => data?.pages ?? [], [data]);
+    //
+    // 검색이 끝내 실패했으면(loadFailed) 직전에 성공한 목록을 그대로 보여 준다 — '조건에 맞는 상품이 없습니다' 는 거짓이다
+    // (2026-12-04: 붐빈 503 이 '0건' 으로 보였다). 위에 '붐빔' 안내와 다시 시도 버튼.
+    const lastGoodPages = useRef(null);
+    const freshPages = data?.pages;
+    if (!loadFailed && freshPages?.length) {
+        lastGoodPages.current = freshPages;
+    }
+    const pages = useMemo(
+        () => (loadFailed ? lastGoodPages.current ?? [] : freshPages ?? []),
+        [loadFailed, freshPages],
+    );
 
     // 필터 메뉴(카테고리·색상·사이즈…)는 매 페이지 응답에 똑같이 실려 온다. 1페이지
     // 것만 쓴다. loader 가 null 을 돌려줄 수 있으므로(네트워크 실패) 전부 기본값을 둔다 —
@@ -335,23 +375,30 @@ const Browse = ({ }) => {
      * <p>[JA] フィルタを一つ変える。規則は {@link applyFilter} にある — そこがテスト対象である。ハンドラーは自分のフィルタ<b>一つだけ</b>を渡す
      * (`filter({ category })`)。残りは触らない — カテゴリを選んだからといって検索語・色・ブランドが消えてはならない。
      */
-    const filter = (changes) => {
+    const filter = (changes, delay = FILTER_DEBOUNCE_MS) => {
         // 🐛 2026-10-24 운영: "전체 해제하면 푸드만, 푸드를 누르면 책만" — 화면이 늘 **바로 앞 조건의 결과**를 그렸다. 예전에는
         //    useSearchParams() 의 객체를 제자리에서 바꿨다. 그 객체는 지금 주소의 것이라, 이동(loader)이 끝나기 전 다시 그릴 때
         //    queryKey 는 새 조건인데 initialData(useLoaderData)는 아직 앞 조건의 결과 — 새 키에 앞 결과가 담겨 staleTime 동안 그대로였다.
         //    사본을 바꿔 넘긴다(browse.navigation.test.jsx).
         // [JA] 以前は useSearchParams() のオブジェクトをその場で書き換えていた。遷移完了前の再描画でクエリキーは新条件、initialData は
         //      前の条件の結果 — 新しいキーに前の結果が入った。コピーを書き換えて渡す。
-        const next = new URLSearchParams(searchParams);
+        const next = new URLSearchParams(pendingRef.current ?? searchParams.toString());
         applyFilter(next, changes);
-        setSearchParams(next);
+        pendingRef.current = next.toString();
+        setPendingQuery(pendingRef.current);
+        clearTimeout(filterTimer.current);
+        filterTimer.current = setTimeout(() => {
+            if (pendingRef.current !== null) {
+                setSearchParams(new URLSearchParams(pendingRef.current));
+            }
+        }, delay);
     };
 
     const searchHandler = (search) => {
         if (search === "") {
-            filter({ search: {} });
+            filter({ search: {} }, 0);
         } else {
-            filter({ search });
+            filter({ search }, 0);
         }
     };
     const categoryHandler = (category) => {
@@ -411,13 +458,13 @@ const Browse = ({ }) => {
     useEffect(() => () => clearTimeout(priceTimer.current), []);
 
     const priceHandler = (price, type, delay = 300) => {
-        const priceQuery = searchParams.get('price')?.split("_") || [];
+        const priceQuery = effectiveParams.get('price')?.split("_") || [];
         const min = priceQuery[0] || "";
         const max = priceQuery[1] || "";
         const newPrice = type === "min" ? `${price}_${max}` : `${min}_${price}`;
 
         clearTimeout(priceTimer.current);
-        priceTimer.current = setTimeout(() => filter({ price: newPrice }), delay);
+        priceTimer.current = setTimeout(() => filter({ price: newPrice }, 0), delay);
     };
 
     const multiPriceHandler = (min, max) => {
@@ -447,7 +494,7 @@ const Browse = ({ }) => {
     // [JA] ── ページネーション(保存) ── 無限スクロールに置き換えた。消さずに残しておく。
 
     const replaceQuery = (queryName, value) =>
-        toggleInMultiValue(searchParams.get(queryName), value);
+        toggleInMultiValue(effectiveParams.get(queryName), value);
     // ----------------------------------------
     const [pinned, setPinned] = useState(false);
     const [loaded, setLoaded] = useState(false);
@@ -610,7 +657,30 @@ const Browse = ({ }) => {
                           * 사라지고 레이아웃이 튄다. 흐리게 하고 클릭만 막으면 "이건 곧 바뀔
                           * 값" 이라는 뜻이 전달되면서 읽던 것은 그대로 남는다.
                           */}
-                        {/* [JA] フィルタを変えている間(= ルーターが loader を待つ間)今の一覧を**薄く**しておく(docs/43 D5)。🔴 このアプリのフィルタは URL を変え、するとルーターの loader が再実行される。データルーターはローダーが終わってから画面を変えるので、その間の一覧は**変わる前の結果**である。何の表示もなければユーザーはフィルタが効かなかったと思って再度押す。一覧を消したりスケルトンに替えたりはしない — すでに読んでいた結果が消えレイアウトが跳ねる。薄くしてクリックだけ防げば「これはもうすぐ変わる値」という意味が伝わり、読んでいたものはそのまま残る。 */}
+                        {/*
+                          * 흐리게만 하면 "필터가 안 먹었다" 로 보여 손님이 다시 누른다 — 그 겹친 요청이 검색 자리를 채워 503 이었다
+                          * (2026-12-04 운영). 목록 위에 '불러오는 중' 을 띄운다. 메뉴 · 검색창은 막지 않는다(마지막 선택이 이긴다 —
+                          * 앞 요청은 fetchBrowsePage 가 끊는다). 첫 진입(목록이 빔)은 아래 스켈레톤이 맡는다.
+                          * [JA] 薄くするだけだと「フィルターが効かない」と見えて押し直される。一覧の上に「読み込み中」を出す。入力は止めない。
+                          */}
+                        {loadFailed && !isFiltering && (
+                            <div role="alert" data-testid="browse-load-failed"
+                                className="mt-4 w-full flex flex-wrap items-center justify-center gap-3 rounded border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+                                <span>{loadBusy ? t("browse.list.busy") : t("browse.list.load_failed")}
+                                    {products.length > 0 ? " " + t("browse.list.showing_previous") : ""}</span>
+                                <button type="button" onClick={() => revalidator.revalidate()}
+                                    className="px-3 py-1 rounded bg-amazon-blue_light text-white hover:scale-95 transition-all duration-300">
+                                    {t("browse.list.retry")}
+                                </button>
+                            </div>
+                        )}
+                        {isFiltering && products.length > 0 && (
+                            <div role="status" data-testid="browse-updating"
+                                className="sticky top-2 z-10 mt-4 self-center flex items-center gap-2 rounded-full bg-white/90 px-4 py-1.5 text-sm text-slate-600 shadow">
+                                <DotLoader loading={true} color="#febd69" size={16} />
+                                {t("browse.list.updating")}
+                            </div>
+                        )}
                         <div
                             className={`mt-6 flex flex-wrap items-start gap-4 transition-opacity duration-200 ${
                                 isFiltering ? "opacity-40 pointer-events-none" : ""
@@ -635,7 +705,7 @@ const Browse = ({ }) => {
                         {/* [JA] 初回表示で見せる一覧がまだないときだけスケルトンを描く。フィルタ変更(上)には使わない — そのときは見せる以前の結果がある。 */}
                         {products.length === 0 && isFiltering && <ProductGridSkeleton />}
 
-                        {products.length === 0 && !isFetchingNextPage && !isFiltering && (
+                        {products.length === 0 && !isFetchingNextPage && !isFiltering && !loadFailed && (
                             <div className="w-full my-10 text-center text-slate-500">
                                 {searchTimedOut ? t("browse.list.search_too_short") : t("browse.list.empty")}
                             </div>
@@ -659,8 +729,7 @@ const Browse = ({ }) => {
                         )}
 
                         {/* 더 불러오기 실패. 전역 설정과 달리 화면을 날리지 않고(throwOnError:false)
-                            여기서만 알린다 — 이미 본 목록은 그대로 남는다. 브라우저가 끊은 요청(Request aborted)은 실패가 아니다.
-                            [JA] 追加読み込みの失敗はここでだけ知らせる(画面は消さない)。ブラウザが切った要求(Request aborted)は失敗ではない。 */}
+                            여기서만 알린다 — 이미 본 목록은 그대로 남는다. 브라우저가 끊은 요청(Request aborted)은 실패가 아니다. */}
                         {error && !isAbortedRequest(error) && (
                             <div className="w-full my-6 flex flex-col items-center gap-2">
                                 <span className="text-red-500">
@@ -720,6 +789,7 @@ export default Browse;
  * <p>[JA] 検索リクエスト / 並べ替え。以前はこのすべてが下の `loader` の中にあった。無限スクロールは 2 ページ目以降を**コンポーネントから**呼ばなければならないので、
  * loader と useInfiniteQuery が同じ関数を使うようにモジュールスコープへ引き上げた。パラメータを作る規則が二か所に分かれると、1 ページ目と
  * 2 ページ目が別の条件で検索される、目では気づきにくいバグになる。
+ * ────────────────────────────────────────────────────────────────────────── */
  * ────────────────────────────────────────────────────────────────────────── */
 
 /**
@@ -997,12 +1067,59 @@ export function sortProducts(products, sortQuery) {
     }
 }
 
-/** 한 페이지를 가져온다. loader 와 useInfiniteQuery 가 함께 쓴다. */
-// [JA] 1 ページを取得する。loader と useInfiniteQuery が共有する。
-export async function fetchBrowsePage(searchParams, page) {
-    const res = await getRequest("/catalog-service/api/search", {
-        params: buildSearchRequest(searchParams, page),
+/** 메뉴를 연달아 누를 때 모아 보내는 시간(Browse 의 filter). */
+export const FILTER_DEBOUNCE_MS = 250;
+
+/** loader 가 검색에 끝내 실패했다는 표시 — null(결과 없음)과 구별한다. */
+export const LOAD_FAILED = "__browseLoadFailed";
+
+/** 검색이 503(자리 없음 · `Retry-After`)이면 한 번 더 보내기 전에 기다리는 시간 — 서버가 준 값, 길어도 1.5초. */
+export const BUSY_RETRY_MAX_MS = 1500;
+
+export function busyRetryDelayMs(response) {
+    const sec = Number(response?.headers?.["retry-after"]);
+    return Number.isFinite(sec) && sec > 0 ? Math.min(sec * 1000, BUSY_RETRY_MAX_MS) : 1000;
+}
+
+function sleep(ms, signal) {
+    return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+            reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+            return;
+        }
+        const t = setTimeout(resolve, ms);
+        signal?.addEventListener("abort", () => {
+            clearTimeout(t);
+            reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+        }, { once: true });
     });
+}
+
+/**
+ * 한 페이지를 가져온다. loader 와 useInfiniteQuery 가 함께 쓴다.
+ *
+ * <p>🐛 2026-12-04 운영: 필터를 고르고 검색이 끝나기 전에 다른 메뉴를 고르면 "サーバーが一時的に応答していません" 알림.
+ * <ul>
+ *   <li>앞 조건의 요청을 끊지 않았다 — loader 의 `request.signal` · React Query 의 `signal` 을 axios 에 넘긴다. 이동이 바뀌면
+ *       React Router 가, 조건(queryKey)이 바뀌면 React Query 가 끊는다(끊은 요청은 실패가 아니다 — isAbortedRequest).</li>
+ *   <li>서버의 검색 자리(파드마다 필터 검색 둘)가 잠깐 차면 503 · `Retry-After` 인데 곧바로 알림이었다 — 검색은 같은 GET 이라
+ *       한 번 더 보낸다. 두 번 다 토스트는 띄우지 않는다(`quietBusy`, TokenRefresher) — 두 번째도 실패하면 화면이 직전 목록 위에
+ *       '붐빔' 안내와 다시 시도 버튼을 그린다(loader 의 LOAD_FAILED).</li>
+ * </ul>
+ * [JA] 前の条件の要求を切る(signal) · 検索の 503(席なし)は一度だけ黙って送り直す(GET なので安全)。二度目の 503 で通知する。
+ */
+export async function fetchBrowsePage(searchParams, page, signal) {
+    const config = { params: buildSearchRequest(searchParams, page), signal };
+    let res;
+    try {
+        res = await getRequest("/catalog-service/api/search", { ...config, quietBusy: true });
+    } catch (err) {
+        if (err?.response?.status !== 503 || signal?.aborted) {
+            throw err;
+        }
+        await sleep(busyRetryDelayMs(err.response), signal);
+        res = await getRequest("/catalog-service/api/search", { ...config, quietBusy: true });
+    }
 
     return res?.status === 200 ? res.data : null;
 }
@@ -1014,17 +1131,16 @@ export async function loader({ request }) {
         // 무한 스크롤의 시작점은 언제나 1페이지다. URL 에 남아 있을 수 있는 `page` 는
         // 보지 않는다 — 예전 페이지네이션 링크를 북마크해 둔 경우 2페이지부터 시작해
         // 앞의 상품이 통째로 빠진 목록이 된다.
-        // [JA] 無限スクロールの開始点は常に 1 ページ目である。URL に残っているかもしれない `page` は
-        //      見ない — 以前のページネーションのリンクをブックマークしていた場合、2 ページ目から始まり
-        //      前の商品が丸ごと抜けた一覧になる。
-        return await fetchBrowsePage(searchParams, 1);
+        return await fetchBrowsePage(searchParams, 1, request.signal);
     } catch (err) {
-        // loader 가 null 을 돌려주면 화면은 "상품이 없습니다" 를 그린다. 왜 비었는지는
-        // 이 한 줄에만 남으므로 운영 번들에서 지워지면 안 된다.
-        // [JA] loader が null を返すと画面は「商品がありません」を描く。なぜ空なのかは
-        //      この一行にしか残らないので、本番バンドルから消されてはならない。
+        // 다른 조건으로 옮겨 가며 끊은 요청 — 실패가 아니다(그 결과는 React Router 가 버린다).
+        if (request.signal?.aborted || isAbortedRequest(err)) {
+            return null;
+        }
+        // 끝내 실패 — null('상품 없음')이 아니라 실패 표시. 화면은 직전 목록을 두고 안내한다(Browse 의 loadFailed).
+        // 왜 실패했는지는 이 한 줄에만 남으므로 운영 번들에서 지워지면 안 된다.
+        const status = err?.response?.status;
         console.error("[browse] 목록을 불러오지 못했습니다", err);
+        return { [LOAD_FAILED]: true, busy: status === 503 || status === 429 };
     }
-
-    return null;
 }

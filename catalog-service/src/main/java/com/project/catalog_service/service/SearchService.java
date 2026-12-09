@@ -178,6 +178,9 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -329,8 +332,8 @@ public class SearchService {
         if (!colors.isEmpty() && noneStartsWith(facets.knownSubcategoryColors(subCategoryId), colors)) {
             return true;
         }
-        // 브랜드는 대소문자 없는 앞부분 일치(brandStartsWithAny), 상세는 대소문자 없는 부분 일치(ILIKE '%값%', containsAny) — 검색과 같은
-        // 규칙으로. 상세 셋(스타일 · 소재 · 성별)은 OR 라 고른 값 전부가 그 하위의 어느 상세 값에도 들지 않을 때만 0건이다.
+        // 브랜드는 대소문자 없는 앞부분 일치(brandStartsWithAny), 상세는 부분 일치로 넓게 본다(검색은 같음 — detailsFilter; 포함이
+        // 아니면 같을 수도 없으니 0건 판정은 그대로 안전하다). 상세 셋(스타일 · 소재 · 성별)은 OR 라 고른 값 전부가 그 하위의 어느 상세 값에도 들지 않을 때만 0건이다.
         List<String> brands = filterValues(params.getBrand());
         if (!brands.isEmpty() && noneStartsWithIgnoreCase(facets.knownSubcategoryBrands(subCategoryId), brands)) {
             return true;
@@ -476,6 +479,9 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
     static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -563,19 +569,6 @@ public class SearchService {
         return best;
     }
 
-    /** 값 중 하나라도 포함하면 참. 값이 없으면 null(조건 없음). */
-    // [JA] 値のどれか一つでも含めば真。値がなければ null(条件なし)。
-    private static com.querydsl.core.types.Predicate containsAny(com.querydsl.core.types.dsl.StringPath path, List<String> values) {
-        if (values.isEmpty()) {
-            return null;
-        }
-        BooleanBuilder any = new BooleanBuilder();
-        for (String v : values) {
-            any.or(path.likeIgnoreCase("%" + likeLiteral(v) + "%", '!'));
-        }
-        return any;
-    }
-
     /** 브랜드 — 대소문자 없는 앞부분 일치 중 하나(lower(brand) LIKE '값%' ESCAPE '!' — V28 인덱스가 범위로 읽는다). 값이 없으면 null. */
     static com.querydsl.core.types.Predicate brandStartsWithAny(com.querydsl.core.types.dsl.StringPath path, List<String> values) {
         if (values.isEmpty()) {
@@ -589,7 +582,39 @@ public class SearchService {
     }
 
     /** 스타일 · 소재 · 성별 중 하나라도 값이 있는가 — {@link #buildSearchPredicate} 의 5번 조건이 생기는가와 같다. */
-    // [JA] スタイル・素材・性別のどれか一つでも値があるか — {@link #buildSearchPredicate} の 5 番の条件ができるかと同じ。
+    /** 상세 메뉴 셋 — 요청 파라미터 → product_details.name(ProductDetailsRepository.MENU_NAMES 와 같은 이름). */
+    private static String[][] detailGroups(SearchParamsRequest params) {
+        return new String[][] { { "Style", params.getStyle() }, { "Material", params.getMaterial() }, { "Gender", params.getGender() } };
+    }
+
+    /**
+     * 상세(스타일 · 소재 · 성별) 필터 — 그 <b>항목</b>의 값이 고른 값 중 하나와 (대소문자 없이) <b>같은</b> 상세 줄이 있는 상품(EXISTS).
+     * 항목끼리는 예전처럼 OR. 값이 없으면 null.
+     *
+     * <p>🐛 2026-12-04 운영: 예전에는 상세 표를 LEFT JOIN 하고 값을 {@code ILIKE '%값%'} 로 — 항목 이름을 보지 않고, 어디든 포함이면 맞았다.
+     * 성별 {@code Men} 을 고르면 {@code Women} 도 맞았고(실습: 같은 조건 6개 중 6개가 여성 상품), 스펙의 다른 줄('… for men')도 맞았다.
+     * JOIN 이라 상품이 상세 줄 수만큼 불어 DISTINCT 로 접어야 했고, 그 질의는 계획을 고정할 수 없었다(색상 11 + 브랜드 2 + 성별 24초).
+     * 메뉴의 값은 정확한 값(GenderFilter 의 Men · Women · Unisex, 스타일 · 소재는 details_cache)이라 같음으로 비교한다.
+     * [JA] 詳細フィルター — その項目の値が選んだ値のどれかと(大小文字なしで)等しい行がある商品。以前は JOIN + ILIKE '%値%' で
+     *      項目名を見ず、Men を選ぶと Women も一致した。
+     */
+    static com.querydsl.core.types.Predicate detailsFilter(QProduct product, SearchParamsRequest params) {
+        BooleanBuilder any = new BooleanBuilder();
+        for (String[] group : detailGroups(params)) {
+            List<String> values = filterValues(group[1]).stream().map(v -> v.toLowerCase(java.util.Locale.ROOT)).toList();
+            if (values.isEmpty()) {
+                continue;
+            }
+            QProductDetails d = new QProductDetails("filterDetail");
+            any.or(JPAExpressions.selectOne().from(d)
+                    .where(d.product.productId.eq(product.productId)
+                            .and(d.name.eq(group[0]))
+                            .and(d.value.lower().in(values)))
+                    .exists());
+        }
+        return any.hasValue() ? any : null;
+    }
+
     static boolean hasDetailsFilter(SearchParamsRequest params) {
         return !filterValues(params.getStyle()).isEmpty()
                 || !filterValues(params.getMaterial()).isEmpty()
@@ -753,13 +778,11 @@ public class SearchService {
         // [JA] 2. Querydsl ですべての検索条件(商品名、ブランド、詳細情報、評価)を組み合わせて最終的な商品一覧を照会する。
         //      SKU 条件は相関サブクエリ(EXISTS)として同じ WHERE に入る。
         QProduct product = QProduct.product;
-        QProductDetails productDetails = QProductDetails.productDetails;
         BooleanBuilder builder = buildSearchPredicate(params, categoryId, skuFilter, esIds);
 
-        // 상세(스타일 · 소재 · 성별) 필터가 있을 때만 상세 표를 조인한다 — 🐛 예전에는 늘 조인해 상품마다 상세 줄 수만큼 불린 뒤
-        // count(distinct) · select distinct 로 다시 접었다(100만 상품의 큰 카테고리에서 개수 세기가 그만큼 무거웠다). 결과는 같다.
-        // [JA] 詳細フィルターがあるときだけ詳細テーブルを結合する。以前は常に結合して distinct で畳み直していた。
-        boolean joinDetails = hasDetailsFilter(params);
+        // 상세(스타일 · 소재 · 성별) 필터는 EXISTS 다(detailsFilter) — 🐛 예전에는 상세 표를 조인해 상품마다 상세 줄 수만큼 불린 뒤
+        // select distinct 로 다시 접었다(2026-12-04 까지). 이제 어느 질의도 조인 · DISTINCT 가 없다.
+        // [JA] 詳細フィルターは EXISTS — 以前は詳細テーブルを結合して distinct で畳み直していた。
 
         // page는 1-기반 입력. 0/음수 입력 시 PageRequest.of(-1,..)가 예외를 던지므로 안전하게 클램프.
         // [JA] page は 1 始まりの入力。0/負の入力だと PageRequest.of(-1,..) が例外を投げるので安全にクランプする。
@@ -798,17 +821,16 @@ public class SearchService {
                 || skuValuesOutsideSubcategory(params);
 
         com.querydsl.jpa.impl.JPAQuery<Product> listQuery = queryFactory.selectFrom(product);
-        if (joinDetails) {
-            listQuery.distinct().leftJoin(product.details, productDetails);
-        }
         boolean relevance = hasSearchTerm(params) && esIds != null && !esIds.isEmpty();
-        List<Long> probed = emptyResult || relevance || !hasSearchTerm(params) ? null
-                : probeNameMatches(builder, joinDetails, !joinDetails && indexableNameTerm(params.getSearch()));
+        // 먼저 읽기 — 이름 검색, 또는 (이름 없이) 브랜드 · 상세 필터 검색(probeFilterMatches 주석).
+        List<Long> probed = emptyResult || relevance ? null
+                : hasSearchTerm(params) ? probeNameMatches(builder, indexableNameTerm(params.getSearch()))
+                : probesFilterFirst(params) ? probeFilterMatches(builder)
+                : null;
         // 이름 검색인데 먼저 읽기가 상한을 넘었다(맞는 상품이 많다) — 최신순으로 거꾸로 읽다 한 쪽에서 멈추게 한다(withPlanner).
-        // 상세 조인이 걸린 검색은 계획을 건드리지 않는다(조인 · distinct 의 계획까지 바뀐다).
-        boolean manyNameMatches = !emptyResult && !relevance && probed == null && hasSearchTerm(params) && !joinDetails;
+        boolean manyNameMatches = !emptyResult && !relevance && probed == null && hasSearchTerm(params);
         List<Product> products = emptyResult ? List.of()
-                : relevance ? pageInRelevanceOrder(builder, joinDetails, esIds, pageRequest)
+                : relevance ? pageInRelevanceOrder(builder, esIds, pageRequest)
                 : probed != null ? pageOfProbed(probed, pageRequest)
                 : manyNameMatches ? withPlanner(BACKWARD_ONLY, () -> orderedPage(listQuery, builder, pageRequest))
                 : orderedPage(listQuery, builder, pageRequest);
@@ -889,12 +911,9 @@ public class SearchService {
      * <p>[JA] ES 名前検索の一ページ — ES の関連度順のまま。以前は候補で IN を掛けた後 product_id DESC で並べ直し、関連度が消えて
      *      いた。条件に合う候補の id だけ先に読み、ES の順でページを切ってその商品だけ読む。
      */
-    private List<Product> pageInRelevanceOrder(BooleanBuilder builder, boolean joinDetails, List<Long> esIds, Pageable pageRequest) {
+    private List<Product> pageInRelevanceOrder(BooleanBuilder builder, List<Long> esIds, Pageable pageRequest) {
         QProduct product = QProduct.product;
         com.querydsl.jpa.impl.JPAQuery<Long> idQuery = queryFactory.select(product.productId).from(product);
-        if (joinDetails) {
-            idQuery.distinct().leftJoin(product.details, QProductDetails.productDetails);
-        }
         java.util.Set<Long> matching = new java.util.HashSet<>(idQuery.where(builder).fetch());
         List<Long> ordered = esIds.stream().distinct().filter(matching::contains).collect(Collectors.toList());
         int from = (int) Math.min(pageRequest.getOffset(), ordered.size());
@@ -980,16 +999,35 @@ public class SearchService {
      * [JA] 名前検索の一致 id を順序なしで上限 + 1 件まで読む — 上限以下なら全件(アプリで最新順に切る)、超えたら null(通常の問い合わせ)。
      *      ORDER BY product_id DESC LIMIT は「新しい順に逆読みして 21 件で止まる」計画になり、まれな語・無い語は表を最後まで読んだ(本番 20 秒超)。
      */
-    private List<Long> probeNameMatches(BooleanBuilder builder, boolean joinDetails, boolean bitmapOnly) {
+    private List<Long> probeNameMatches(BooleanBuilder builder, boolean bitmapOnly) {
         QProduct product = QProduct.product;
         com.querydsl.jpa.impl.JPAQuery<Long> probe = queryFactory.select(product.productId).from(product);
-        if (joinDetails) {
-            probe.distinct().leftJoin(product.details, QProductDetails.productDetails);
-        }
-        // 인덱스로 찾히는 말이면 trigram 비트맵만 남긴다(withPlanner — 세 글자 말이 표 훑기로 3 ~ 4초). 짧은 말 · 상세 조인은 그대로.
+        // 인덱스로 찾히는 말이면 trigram 비트맵만 남긴다(withPlanner — 세 글자 말이 표 훑기로 3 ~ 4초). 짧은 말은 그대로.
         List<Long> ids = bitmapOnly
                 ? withPlanner(BITMAP_ONLY, () -> probe.where(builder).limit(NAME_PROBE_LIMIT + 1).fetch())
                 : probe.where(builder).limit(NAME_PROBE_LIMIT + 1).fetch();
+        return ids.size() > NAME_PROBE_LIMIT ? null : ids;
+    }
+
+    /**
+     * 이름 없이 브랜드 · 상세(스타일 · 소재 · 성별) 필터가 걸린 검색 — 먼저 읽기로 간다.
+     *
+     * <p>🐛 2026-12-04 운영(손님 화면 · 상품 200만): 브랜드 · 색상 · 성별을 고르며 바꾸는 동안 검색 질의 시간 초과 10건(503). 목록 질의는
+     * {@code ORDER BY product_id DESC LIMIT} 이라 플래너가 '최신부터 거꾸로 읽다 21개에서 멈춤' 을 고르는데, 브랜드 {@code Arbellu}(87개)
+     * 를 10,001개로 추정해 금방 찬다고 봤다 — 맞는 것이 0 ~ 6개라 표 전체(실습 1,000만: 30초 넘음). 브랜드는 V30 인덱스, 상세는
+     * EXISTS 로 그 상품만 읽으면 0.004 ~ 0.6초(실습). 색상 · 사이즈 · 가격만 걸린 검색은 거꾸로 읽기가 몇 ms 라(맞는 상품이 많다)
+     * 먼저 읽기가 오히려 느려 그대로 둔다 — 카테고리 + 사이즈 + 색상이 드물게 겹치는 조합은 남은 일(docs/106 §9).
+     * [JA] 名前なしでブランド · 詳細フィルターがある検索は先読みへ。ORDER BY … LIMIT の逆順読みがまれなブランドで表全体を読んだ(本番 503)。
+     */
+    static boolean probesFilterFirst(SearchParamsRequest params) {
+        return !filterValues(params.getBrand()).isEmpty() || hasDetailsFilter(params);
+    }
+
+    /** 필터 검색의 먼저 읽기 — 이름 검색과 같은 상한 · 같은 쪽 자르기({@link #pageOfProbed}), 표 훑기 · 일반 인덱스 훑기를 꺼 비트맵으로. */
+    private List<Long> probeFilterMatches(BooleanBuilder builder) {
+        QProduct product = QProduct.product;
+        List<Long> ids = withPlanner(BITMAP_ONLY,
+                () -> queryFactory.select(product.productId).from(product).where(builder).limit(NAME_PROBE_LIMIT + 1).fetch());
         return ids.size() > NAME_PROBE_LIMIT ? null : ids;
     }
 
@@ -1009,7 +1047,6 @@ public class SearchService {
     private BooleanBuilder buildSearchPredicate(SearchParamsRequest params, Long categoryId, com.querydsl.core.types.Predicate skuFilter,
             List<Long> esIds) {
         QProduct product = QProduct.product;
-        QProductDetails productDetails = QProductDetails.productDetails;
         BooleanBuilder builder = new BooleanBuilder();
 
         // 1. SKU 조건 (Price, Color, Size — skuFilter)
@@ -1100,17 +1137,10 @@ public class SearchService {
             builder.and(brand);
         }
 
-        // 5. style, material, gender 조건 (OR 로직) — 값마다 글자 그대로 포함(filterValues)
-        // [JA] 5. style、material、gender 条件(OR ロジック) — 値ごとに文字どおり含む(filterValues)
-        BooleanBuilder detailsBuilder = new BooleanBuilder();
-        for (String raw : new String[] { params.getStyle(), params.getMaterial(), params.getGender() }) {
-            com.querydsl.core.types.Predicate any = containsAny(productDetails.value, filterValues(raw));
-            if (any != null) {
-                detailsBuilder.or(any);
-            }
-        }
-        if (detailsBuilder.hasValue()) {
-            builder.and(detailsBuilder);
+        // 5. style, material, gender 조건 (OR 로직) — 그 항목(이름)의 값이 고른 값 중 하나와 같은 상품(detailsFilter, EXISTS).
+        com.querydsl.core.types.Predicate details = detailsFilter(product, params);
+        if (details != null) {
+            builder.and(details);
         }
 
         // 6. rating 조건

@@ -44,6 +44,7 @@ function reportForcedLogout(config, refreshStatus) {
   // [JA] コンソールの文言は開発者向けなので翻訳しない。理由は更新応答のコード(なければリクエスト自体の失敗)で受け取る。
   // eslint-disable-next-line no-console
   // eslint-disable-next-line no-console
+  // eslint-disable-next-line no-console
   console.warn(
     `[auth] 강제 로그아웃 — ${refreshStatus != null ? `토큰 갱신이 ${refreshStatus} 응답` : "토큰 갱신 요청 자체가 실패"}. ` +
     `원인 요청: ${config?.method?.toUpperCase() ?? "GET"} ${config?.url ?? "(알 수 없음)"}`
@@ -273,6 +274,7 @@ export function useTokenRefresh() {
   //      ログアウト API はゲートウェイがアクセストークンを要求するので、一度更新して受け取ったトークンで呼び、そのトークンは画面の状態に入れない。
   //      サーバーが答えたら(成功でも「既に終わったセッション」でも)印を消す。ネットワークが使えなければ印を残し、ログアウト状態にしておく。
   // [JA] 前回のログアウトがサーバーに反映されていない — 自動復旧の代わりにサーバーのログアウトを先に完了させる。
+  // [JA] 前回のログアウトがサーバーに反映されていない — 自動復旧の代わりにサーバーのログアウトを先に完了させる。
   const finishPendingLogout = useCallback(async () => {
     try {
       const response = await getRequest(REFRESH_URL);
@@ -426,9 +428,12 @@ export function useTokenRefresh() {
            * 503 を一つ受けたユーザーがログアウトされ、カート画面から追い出された。
            */
           case 503:
-            toast.error(translate("auth2.service_unavailable"), {
-              id: "serviceUnavailable",
-            });
+            // quietBusy — 부른 쪽이 한 번 더 보낼 503 이다(상품 목록 검색 — browse.jsx fetchBrowsePage). 두 번째 실패에서 알린다.
+            if (!originalConfig?.quietBusy) {
+              toast.error(translate("auth2.service_unavailable"), {
+                id: "serviceUnavailable",
+              });
+            }
             break;
 
           case 400:
