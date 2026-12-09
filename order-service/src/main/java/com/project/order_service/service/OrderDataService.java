@@ -203,6 +203,7 @@ public class OrderDataService {
      * 色はページ単位で<b>一度に</b>受け取る。
      *
      *
+     *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 null 또는 0.
      *               [JA] 最後に受け取った注文 id。最初のページは null または 0。
      * @param filter 비어 있으면 상태로 거르지 않는다(화면의 "All Orders").
@@ -301,6 +302,7 @@ public class OrderDataService {
      * そこでリモート呼び出しをすべて<b>トランザクションの外</b>({@code OrderService.createOrder})へ
      * 移し、このメソッドは既に受け取った値だけを使う。引数が増えたのはその代価である —
      * 「このメソッドはリモート呼び出しをしない」がシグネチャに表れるほうがよい。
+     *
      *
      *
      * @param latestCart 서버가 읽은 장바구니. 주문 품목과 금액의 근거다
@@ -470,6 +472,7 @@ public class OrderDataService {
      * 消えない(0 行)。注文と住所が互いを指すので順番に消す。
      *
      *
+     *
      * @return 지웠으면 true
      *         [JA] 消したら true
      */
@@ -617,6 +620,7 @@ public class OrderDataService {
      * ことはよくあり、その時エラーを出すと正常に取消された注文が失敗に見える。
      *
      *
+     *
      * @param requesterId 게이트웨이가 검증한 요청자(토큰의 uid → User-Id). 본문의 값이 아니다
      *                    [JA] ゲートウェイが検証した要求者(トークンの uid → User-Id)。本文の値ではない
      */
@@ -694,16 +698,68 @@ public class OrderDataService {
      * その決済が<b>既に別の注文に使われたか</b> — DB のユニーク制約で防ぐ。
      *
      *
+     *
      * @param requesterId 게이트웨이가 검증한 요청자(토큰의 uid). 웹훅이면 주문의 고객 id. <b>본문의 값이 아니다</b> — 예전에는
      *                       {@code request.getUserEmail()} 을 그대로 썼다
      *                    [JA] ゲートウェイが検証した要求者(トークンの uid)。Webhook なら注文の顧客 id。<b>本文の値ではない</b> — 以前は
      *                         {@code request.getUserEmail()} をそのまま使っていた
      */
-    @Transactional
+    // 🔴 트랜잭션 밖이다 — 제공자 조회(verify, HTTP)를 DB 커넥션 · 주문 행 잠금 없이 한다. 🐛 예전에는 메서드 전체가 @Transactional
+    //    이라 주문 행을 잠근 채 결제사를 불렀다: 2026-12-07 실습 결제 부하(docs/109 §6 — 모의 PG 가 조회의 25% 를 1 ~ 7초)에서 풀 5 가
+    //    그 대기로 모두 묶여(대기 22 ~ 24) 결제와 무관한 주문 생성 44% · 주문 조회가 실패했다. 이제 ① 짧게 읽어 이미 반영 · 취소 ·
+    //    남의 주문을 거르고(제공자를 부르지 않는다) ② 트랜잭션 밖에서 조회 ③ 짧은 트랜잭션에서 다시 읽고 잠근 뒤 같은 검사 + 대조 · 기록.
+    // [JA] トランザクション外 — 決済会社への照会(HTTP)を DB 接続 · 行ロックなしで行う。以前は行をロックしたまま照会し、PG 遅延でプール 5 が
+    //      埋まり注文作成の 44% が失敗した(2026-12-07 実習)。① 短く読んで除外 ② トランザクション外で照会 ③ 短いトランザクションで再検査 · 記録。
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void recordPayment(String trackingId, PaymentProvider provider,
             String providerPaymentId, Long requesterId) {
 
-        Order order = getOrderByTrackingId(trackingId);
+        // 짧은 읽기 전용 트랜잭션 — 🐛 저장소의 파생 조회(findBy…)는 트랜잭션이 없어, 이 NOT_SUPPORTED 범위에서 그냥 부르면 EntityManager
+        //    가 범위 끝까지 묶이고 Hibernate 는 '트랜잭션 끝' 이 오지 않아 커넥션을 놓지 않는다 — 결제사를 기다리는 동안 쥐었다(2026-12-07
+        //    실습 두 번째 회차: orderdb 연결 15개가 모두 idle 로 5초씩, 마지막 질의는 이 조회). 트랜잭션 안에서 읽으면 커밋 때 놓는다.
+        // [JA] 短い読み取り専用トランザクション — 派生クエリをこの範囲で直接呼ぶと、Hibernate は接続を範囲の終わりまで離さない(照会中も保持)。
+        Order seen = readInTransaction(() -> orderRepository.findByTrackingId(trackingId).orElse(null));
+        if (paymentAlreadyHandled(seen, trackingId, provider, providerPaymentId, requesterId)) {
+            return;
+        }
+
+        VerifiedPayment verified = paymentGateways.require(provider).verify(providerPaymentId);
+
+        inTransaction(() -> recordVerifiedPayment(trackingId, provider, providerPaymentId, requesterId, verified));
+    }
+
+    /** 결제 기록의 짧은 트랜잭션. 세터 — 생성자를 쓰는 테스트가 많다. 없으면(단위 테스트) 트랜잭션 없이 돈다(OrderSaga 와 같다). */
+    private org.springframework.transaction.support.TransactionTemplate paymentTransactions;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTransactionManager(org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        this.paymentTransactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+    }
+
+    private void inTransaction(Runnable work) {
+        if (paymentTransactions == null) {
+            work.run();
+            return;
+        }
+        paymentTransactions.executeWithoutResult(status -> work.run());
+    }
+
+    private <T> T readInTransaction(java.util.function.Supplier<T> read) {
+        if (paymentTransactions == null) {
+            return read.get();
+        }
+        org.springframework.transaction.support.TransactionTemplate readOnly =
+                new org.springframework.transaction.support.TransactionTemplate(paymentTransactions.getTransactionManager());
+        readOnly.setReadOnly(true);
+        return readOnly.execute(status -> read.get());
+    }
+
+    /**
+     * 없는 주문 · 남의 주문 · 취소된 주문이면 던지고, 이 결제가 이미 붙어 있으면 true(멱등 — 제공자를 부르지 않는다).
+     * 제공자 조회 전(잠금 없이)과 트랜잭션 안(잠근 뒤)에서 같은 규칙으로 두 번 본다.
+     */
+    private boolean paymentAlreadyHandled(Order order, String trackingId, PaymentProvider provider,
+            String providerPaymentId, Long requesterId) {
         if (order == null) {
             // 존재하지 않는 주문에 결제를 붙이려는 시도. 조용히 넘어가면 안 된다 —
             // 예전에는 if(order != null) 안에서 아무 일도 하지 않고 200 을 돌려줬다.
@@ -719,30 +775,11 @@ public class OrderDataService {
             throw new PaymentVerificationException("주문을 찾을 수 없습니다: trackingId=" + trackingId);
         }
 
-        // 이미 이 주문에 붙어 있으면 같은 결제의 재전송이다(새로고침·웹훅과 복귀 검증이
-        // 겹치는 경우). 멱등하게 끝낸다 — 두 경로로 확인하는 설계라 반드시 겹친다.
-        //
-        // 예전에는 옛 컬럼(paypal_order_id)도 함께 봤다 — V4 이전 이미지가 반영한 결제는 그쪽에만 값이 있었고, 새
-        // 컬럼만 보면 결제 이벤트를 한 번 더 발행했다. V17 이 그 값을 새 컬럼으로 옮긴 뒤로는 새 컬럼만 보면 된다
-        // (docs/49 §3).
-        // 🔒 같은 주문의 결제 기록을 줄 세운다 — 두 탭의 결제가 겹치면 늦은 쪽이 아래의 이중 결제 검사를 보게 된다(lockVersion 주석).
-        //    🐛 예전에는 늦은 쪽을 "다른 요청이 처리 중" 으로 거절했다 — 그 결제도 이미 돈이 나갔는데 경보 없이 끝났다(PayPal 은 화면이
-        //    다시 보내지 않으면 영영 안 보인다). 이제 잠근 채 다시 읽어 이중 결제 검사(경보 OrderDuplicatePayment)에 걸리게 한다.
-        // [JA] すでにこの注文に付いていれば同じ決済の再送である(再読み込み · Webhook と復帰検証が重なる場合)。冪等に終える —
-        //      二つの経路で確認する設計なので必ず重なる。
-        //      以前は古い列(paypal_order_id)も一緒に見ていた — V4 以前のイメージが反映した決済はそちらにだけ値があり、新しい列だけを見ると
-        //      決済イベントをもう一度発行した。V17 がその値を新しい列に移してからは新しい列だけを見ればよい(docs/49 §3)。
-        //      🔒 同じ注文の決済記録を直列化する — 二つのタブの決済が重なると、遅い方が下の二重決済検査を見ることになる(lockVersion のコメント)。
-        //      🐛 以前は遅い方を「別のリクエストが処理中」として拒否していた — その決済もすでにお金が出ていたのに警報なしで終わった(PayPal は
-        //      画面が送り直さなければ永遠に見えない)。今はロックしたまま読み直し、二重決済検査(警報 OrderDuplicatePayment)に掛かるようにする。
-        // [JA] 同じ注文の決済記録を直列化する — 遅い方はロックしたまま読み直し、二重決済検査(警報)に掛かる。以前は警報なしで拒否していた。
-        lockFresh(order);
-
         boolean alreadyRecorded = provider == order.getPaymentProvider()
                 && providerPaymentId.equals(order.getProviderPaymentId());
         if (alreadyRecorded) {
             log.info("이미 반영된 결제입니다 — 중복 요청을 무시합니다. orderId={}", order.getOrderId());
-            return;
+            return true;
         }
 
         // 🔴 접힌 주문에 돈이 도착했다 — 가상계좌 기한이 지나 우리가 접은 뒤 입금됐거나, 취소된
@@ -757,8 +794,32 @@ public class OrderDataService {
             throw new PaymentVerificationException(
                     "취소된 주문입니다 — 결제는 돌려드려야 합니다: orderId=" + order.getOrderId() + ", ref=" + providerPaymentId);
         }
+        return false;
+    }
 
-        VerifiedPayment verified = paymentGateways.require(provider).verify(providerPaymentId);
+    /** 제공자가 확인해 준 결제를 반영한다 — 트랜잭션 안. 주문을 다시 읽어 잠근 뒤 같은 검사를 다시 한다(조회하는 사이 바뀌었을 수 있다). */
+    private void recordVerifiedPayment(String trackingId, PaymentProvider provider, String providerPaymentId,
+            Long requesterId, VerifiedPayment verified) {
+
+        Order order = orderRepository.findByTrackingId(trackingId).orElse(null);
+        if (order == null) {
+            throw new PaymentVerificationException("주문을 찾을 수 없습니다: trackingId=" + trackingId);
+        }
+
+        // 이미 이 주문에 붙어 있으면 같은 결제의 재전송이다(새로고침·웹훅과 복귀 검증이
+        // 겹치는 경우). 멱등하게 끝낸다 — 두 경로로 확인하는 설계라 반드시 겹친다.
+        //
+        // 예전에는 옛 컬럼(paypal_order_id)도 함께 봤다 — V4 이전 이미지가 반영한 결제는 그쪽에만 값이 있었고, 새
+        // 컬럼만 보면 결제 이벤트를 한 번 더 발행했다. V17 이 그 값을 새 컬럼으로 옮긴 뒤로는 새 컬럼만 보면 된다
+        // (docs/49 §3).
+        // 🔒 같은 주문의 결제 기록을 줄 세운다 — 두 탭의 결제가 겹치면 늦은 쪽이 아래의 이중 결제 검사를 보게 된다(lockVersion 주석).
+        //    🐛 예전에는 늦은 쪽을 "다른 요청이 처리 중" 으로 거절했다 — 그 결제도 이미 돈이 나갔는데 경보 없이 끝났다(PayPal 은 화면이
+        //    다시 보내지 않으면 영영 안 보인다). 이제 잠근 채 다시 읽어 이중 결제 검사(경보 OrderDuplicatePayment)에 걸리게 한다.
+        // [JA] 同じ注文の決済記録を直列化する — 遅い方はロックしたまま読み直し、二重決済検査(警報)に掛かる。以前は警報なしで拒否していた。
+        lockFresh(order);
+        if (paymentAlreadyHandled(order, trackingId, provider, providerPaymentId, requesterId)) {
+            return;
+        }
 
         if (!verified.completed()) {
             // 승인만 된 상태(PayPal APPROVED · Stripe unpaid)는 돈이 오지 않았다는 뜻이다.
@@ -901,6 +962,7 @@ public class OrderDataService {
      * 返金だけが {@code REFUNDED} に変え、pay-service に CANCELED を知らせる。
      *
      *
+     *
      * @param admin 게이트웨이의 {@code User-Role} 로 판정한 값. 본문에서 오지 않는다
      *              [JA] ゲートウェイの {@code User-Role} で判定した値。本文からは来ない
      * @param items 환불할 품목·수량. 비어 있으면 아직 환불되지 않은 전부
@@ -981,6 +1043,9 @@ public class OrderDataService {
      * 開き直して終わりを延ばす。終わりが過ぎた試行は引き継ぐ。キーがなければ(古い画面)試行は記録しない。
      * すでに決済が付いた注文(決済記録の後、サガが PAID に変える前を含む)はキーに関係なく拒否する。
      * 例外 PaymentVerificationException: すでに決済済み · 別の画面が決済中。
+     *
+     *
+     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
      *
      *
      * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
@@ -1509,6 +1574,7 @@ public class OrderDataService {
      * 拒絶されるが、顧客に誤った案内を見せないためにここで先に防ぐ。
      *
      *
+     *
      * @param requesterId 브라우저 복귀면 요청자(주문자여야 한다). 웹훅이면 {@code null} —
      *                       그때는 결제 참조가 포트원에서 이 주문을 가리킨다는 것이 근거다
      *                    [JA] ブラウザの復帰なら要求者(注文者でなければならない)。Webhook なら {@code null} —
@@ -1651,6 +1717,7 @@ public class OrderDataService {
      * その数量は {@code discardedQty} へ行き、在庫には行かない。
      *
      *
+     *
      * @param items 품목·수량. 비어 있으면 아직 돌아오지 않은 전부
      *              [JA] 品目・数量。空ならまだ戻っていないもの全部
      * @return 입고가 기록된 주문
@@ -1751,6 +1818,7 @@ public class OrderDataService {
      * 呼び出し側が管理者であることを<b>既に確認していなければならない</b>(コントローラの {@code User-Role})。
      * このメソッドは所有権を見ない — それが管理者一覧の定義である。
      * 顧客メールは一度にまとめて付ける。注文ごとに顧客を別々に読むとページあたり N+1 である。
+     *
      *
      *
      * @param status     {@code OrderStatus} 이름. 비어 있으면 전체. 모르는 값이면 예외 —

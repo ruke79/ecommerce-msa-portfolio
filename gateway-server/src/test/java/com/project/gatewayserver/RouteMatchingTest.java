@@ -45,6 +45,8 @@ import org.springframework.web.server.ServerWebExchange;
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  *
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
+ *
+ * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  */
 @DisplayName("게이트웨이 라우트 — 패턴 · 순서 · 실제 매칭")
 class RouteMatchingTest {
@@ -176,5 +178,34 @@ class RouteMatchingTest {
                 .findFirst().orElse("(없음)");
         assertThat(breaker.apply("catalog-service-search")).isEqualTo("catalogSearchCircuitBreaker");
         assertThat(breaker.apply("catalog-service")).isEqualTo("catalogServiceCircuitBreaker");
+    }
+
+    @Test
+    @DisplayName("🔴 결제사를 부르는 경로(세션 · 확정 · 환불 · 웹훅)는 주문 생성 · 조회와 다른 격벽으로 간다 — 결제사가 느려도 주문 전체가 503 이 되지 않게(2026-12-07)")
+    void orderPaymentHasItsOwnBulkhead() throws Exception {
+        List<RouteDefinition> all = routes();
+        for (String path : List.of("/order-service/api/order/payment/stripe/session", "/order-service/api/order/payment/stripe/confirm",
+                "/order-service/api/order/payment/paypal", "/order-service/api/order/payment/paypal/cancel",
+                "/order-service/api/order/payment/portone/confirm", "/order-service/api/order/refund")) {
+            assertThat(resolve(all, HttpMethod.POST, path)).as(path).isEqualTo("order-service-payment");
+        }
+        for (String path : List.of("/order-service/api/order/create", "/order-service/api/order/123",
+                "/order-service/api/order/payment/stock-hold/t-1", "/order-service/api/order/payment/bank-transfer/start")) {
+            assertThat(resolve(all, HttpMethod.POST, path)).as(path).isEqualTo("order-service");
+        }
+        // 웹훅은 공개 라우트 그대로(JWT 없음) — 격벽만 결제 쪽
+        assertThat(resolve(all, HttpMethod.POST, "/order-service/api/order/payment/stripe/webhook")).isEqualTo("order-service-stripe-webhook");
+
+        java.util.function.Function<String, String> breaker = id -> all.stream().filter(r -> r.getId().equals(id)).findFirst().orElseThrow()
+                .getFilters().stream().filter(f -> f.getName().equals("CircuitBreaker")).map(f -> f.getArgs().get("name"))
+                .findFirst().orElse("(없음)");
+        for (String id : List.of("order-service-payment", "order-service-stripe-webhook", "order-service-paypal-webhook",
+                "order-service-portone-webhook")) {
+            assertThat(breaker.apply(id)).as(id).isEqualTo("orderPaymentCircuitBreaker");
+        }
+        assertThat(breaker.apply("order-service")).isEqualTo("orderServiceCircuitBreaker");
+        // 결제 경로도 로그인이 필요하다 — 따로 떼며 JWT 를 빠뜨리면 남의 주문에 결제 확정을 보낼 수 있다
+        assertThat(all.stream().filter(r -> r.getId().equals("order-service-payment")).findFirst().orElseThrow()
+                .getFilters().stream().map(f -> f.getName())).contains("JwtAuthorization");
     }
 }

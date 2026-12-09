@@ -72,6 +72,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -830,8 +832,14 @@ class LoadK6ScriptTest {
         assertThat(js).contains("export const DEPOSITOR = '부하시험';").contains("depositorName: DEPOSITOR")
                 .doesNotContain("bank-transfer/cancel")
                 .contains("endsWith('@demo.invalid')").contains("demoCustomers.has(String(d.customerId))")
-                .contains("n % OPERATORS === (exec.vu.idInTest - 1) % OPERATORS")
                 .contains("carrierCode: 'SIMULATED'").contains("operator_errors: ['count<1']");
+        // 운영자 자리는 시나리오마다(VU 하나 · env OPERATOR_SLOT) — VU 번호(idInTest)는 손님 VU 와 함께 매겨져 두 운영자가 같은
+        // 나머지를 받았다(2026-12-07 실습 C: 나머지 0 주문 120건을 아무도 확인하지 않음 → 입금 안내 1,572건 실패)
+        assertThat(js).contains("scenarios: Object.assign({ buyer }, operatorScenarios())")
+                .contains("out[`operator${i}`] = {").contains("executor: 'constant-vus', vus: 1, exec: 'operate', env: { OPERATOR_SLOT: String(i) }")
+                .contains("n % OPERATORS === operatorSlot()").contains("data.admins[operatorSlot() % data.admins.length]");
+        String mine = js.substring(js.indexOf("function mine("), js.indexOf("export function operate("));
+        assertThat(mine).doesNotContain("idInTest");
         // ops/53 delivery-report 가 같은 입금자명으로 시험 주문을 고른다
         assertThat(read(repoRoot().resolve("ops/53-load-k6.sh"))).contains("depositor_name = '부하시험'");
     }
@@ -925,6 +933,9 @@ class LoadK6ScriptTest {
                 .contains("bad.params.responseCallback = http.expectedStatuses(400)")
                 .contains("payment_not_paid: ['count<1']").contains("second_tab_allowed: ['count<1']")
                 .contains("bad_signature_accepted: ['count<1']").contains("paymentMethod: 'stripe'")
+                // 통과는 2xx 만 — 과부하의 5xx 는 따로(2026-12-07 실습: 400 아닌 것을 모두 통과로 세어 5xx 9건이 보안 결함처럼 보였다)
+                .contains("if (r.status >= 200 && r.status < 300) {\n      badSignatureAccepted.add(1);")
+                .contains("} else if (r.status !== 400) {\n      badSignatureOther.add(1);")
                 .contains("{ 'Payment-Attempt': attempt }").contains("http.batch(reqs)")
                 // Stripe 처럼 2xx 를 받을 때까지 웹훅을 다시 — 'return' 경로도 결제됨이 안 보이면 웹훅이 온다
                 .contains("const WEBHOOK_RETRY_SECONDS = [2, 4, 8, 8, 8, 8, 8, 8];").contains("!paid && i < WEBHOOK_RETRY_SECONDS.length")

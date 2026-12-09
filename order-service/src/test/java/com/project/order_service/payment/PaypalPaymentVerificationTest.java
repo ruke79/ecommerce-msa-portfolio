@@ -437,7 +437,8 @@ class PaypalPaymentVerificationTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> record(PAYPAL_ORDER_ID))
                 .isInstanceOf(com.project.order_service.payment.PaymentVerificationException.class)
                 .hasMessage(OrderDataService.CONCURRENT_CHANGE_MESSAGE);
-        verify(verifier, org.mockito.Mockito.never()).verify(any());
+        // 결제사 조회는 이제 잠그기 전(트랜잭션 밖)이다 — 2026-12-07. 잠금 충돌이면 기록만 하지 않는다.
+        verify(outboxHelper, org.mockito.Mockito.never()).savePaymentOutbox(any(), any());
     }
 
     @Test

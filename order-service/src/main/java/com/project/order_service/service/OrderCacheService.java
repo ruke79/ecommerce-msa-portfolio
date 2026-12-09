@@ -155,6 +155,7 @@ public class OrderCacheService {
         // [JA] --- 段階的ロード(カーソルベースのページング)メソッド追加 ---
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      *
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで照会する (段階的ロード)。
@@ -176,11 +177,15 @@ public class OrderCacheService {
     // 결제 완료 처리 메서드
     // [JA] 決済完了処理のメソッド
     /**
+    /**
      * 확인된 결제를 반영한다 — 제공자와 무관하게. 규칙은 OrderDataService 가 갖는다.
      * [JA] 確認済みの決済を反映する — 決済代行会社に関係なく。ルールは OrderDataService が持つ。
      *
+     *
      */
-    @Transactional
+    // 🔴 트랜잭션을 열지 않는다 — 열면 그 커넥션을 쥔 채 아래가 결제사를 부른다(OrderDataService.recordPayment 주석, 2026-12-07).
+    // [JA] トランザクションを開かない — 開くとその接続を持ったまま決済会社を呼ぶ。
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void recordPayment(String trackingId, PaymentProvider provider, String providerPaymentId,
             Long requesterId) {
         orderDataService.recordPayment(trackingId, provider, providerPaymentId, requesterId);

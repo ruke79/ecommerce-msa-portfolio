@@ -32,6 +32,7 @@ const paidMs = new Trend('payment_paid_ms', true);           // 確定リクエ�
 const notPaid = new Counter('payment_not_paid');              // 待っても決済済みでない — 決済消失
 const secondTabAllowed = new Counter('second_tab_allowed');   // 別ウィンドウの決済開始が通過 — 一つの注文に決済ウィンドウ二つ
 const badSignatureAccepted = new Counter('bad_signature_accepted');
+const badSignatureOther = new Counter('bad_signature_other');      // 誤った署名に 400 でも 2xx でもない(過負荷 5xx など)
 const modes = new Counter('payment_mode');
 const confirmFailed = new Counter('confirm_failed');          // 復帰確定が 2xx ではない(画面は '反映が遅れる' — Webhook が受ける)
 const webhookFailed = new Counter('webhook_failed');          // Webhook が 2xx ではない(Stripe が再送する)
@@ -226,8 +227,12 @@ export function pay(data) {
     bad.params.tags = { name: 'bad_signature' };
     bad.params.responseCallback = http.expectedStatuses(400);   // 400 が正常 — リクエスト失敗率に入れない
     const r = http.request(bad.method, bad.url, bad.body, bad.params);
-    if (r.status !== 400) {
+    // 通過 = 2xx(署名なしで決済が付きえた)。🐛 2026-12-07 実習(失敗模擬): 以前は 400 でないすべての応答を '通過' と数え、
+    // order プールが詰まった間の 5xx 9件がセキュリティ欠陥のように見えた — 署名検証は DB の前だ。それ以外の応答は別に数える。
+    if (r.status >= 200 && r.status < 300) {
       badSignatureAccepted.add(1);
+    } else if (r.status !== 400) {
+      badSignatureOther.add(1);
     }
   }
 

@@ -41,15 +41,28 @@ const buyer = PLAN.kind === 'once'
     preAllocatedVUs: Math.min(USERS, Math.max(5, PLAN.rate * 4)), maxVUs: USERS, exec: 'buy',
   };
 
+// 運営者 VU は枠(slot)ごとにシナリオ一つ · VU 一つ — 枠番号をシナリオ env で渡す。
+// 🐛 2026-12-07 実習 C: 以前は一つのシナリオ(VU 二つ)で exec.vu.idInTest の剰余で分けたが、VU 番号は客 VU と一緒に振られ
+//    二人の運営者が同じ剰余(1)を受けた — 剰余 0 の注文は誰も確認せず入金待ち 120件が残り、その客たちの次の
+//    入金案内が上限(3)にかかり 1,572件失敗。枠は今や VU 番号と無関係だ。
+export function operatorScenarios() {
+  const out = {};
+  for (let i = 0; i < OPERATORS; i++) {
+    out[`operator${i}`] = {
+      executor: 'constant-vus', vus: 1, exec: 'operate', env: { OPERATOR_SLOT: String(i) },
+      duration: `${(PLAN.kind === 'once' ? 120 : PLAN.seconds) + DRAIN_SECONDS}s`,
+    };
+  }
+  return out;
+}
+
+function operatorSlot() {
+  return Number(__ENV.OPERATOR_SLOT || 0);
+}
+
 export const options = {
   setupTimeout: loginSetupTimeout(USERS),   // + 管理者 OPERATORS 回 — 上限の 60秒余裕内
-  scenarios: {
-    buyer,
-    operator: {
-      executor: 'constant-vus', vus: OPERATORS, exec: 'operate',
-      duration: `${(PLAN.kind === 'once' ? 120 : PLAN.seconds) + DRAIN_SECONDS}s`,
-    },
-  },
+  scenarios: Object.assign({ buyer }, operatorScenarios()),
   thresholds: {
     http_req_failed: ['rate<0.01'],
     'http_req_duration{name:order_create}': ['p(95)<2000'],
@@ -168,12 +181,12 @@ const demoCustomers = new Set();   // この VU が見たデモ客 — 送り状
 function mine(orderId) {
   // 運営者 VU 同士で分ける — 同じ注文を二つの VU が確認すると遅い方が 400(既に決済)
   const n = Number(String(orderId).slice(-6));
-  return Number.isFinite(n) && n % OPERATORS === (exec.vu.idInTest - 1) % OPERATORS;
+  return Number.isFinite(n) && n % OPERATORS === operatorSlot();
 }
 
 export function operate(data) {
   if (!admin) {
-    admin = Object.assign({}, data.admins[(exec.vu.idInTest - 1) % data.admins.length]);
+    admin = Object.assign({}, data.admins[operatorSlot() % data.admins.length]);
   }
   const a = fresh(admin);
 
