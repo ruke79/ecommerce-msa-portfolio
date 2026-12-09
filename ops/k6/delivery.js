@@ -17,7 +17,7 @@ import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 import { loginSetupTimeout, GATEWAY, getWhenReachable, ok, json, homeOrFail, limitsRaisedOrFail, errorThresholds, authHeaders, loginSessions,
   login, demoEmail, refresh, purchasable, pick, idempotencyKey, FALLBACK_ADDRESS } from './lib.js';
-import { stagePlan } from './delivery-plan.js';
+import { stagePlan, depositCapRejected } from './delivery-plan.js';
 
 const USERS = Number(__ENV.USERS || 100);
 const ID_OFFSET = Number(__ENV.ID_OFFSET || 0);
@@ -42,6 +42,8 @@ const trackingsRegistered = new Counter('trackings_registered');
 const operatorErrors = new Counter('operator_errors');
 // 送り状を付けようとしたが配送がまだなかった(入金確認 → 配送作成は非同期 — 次の周期に再度)。エラーではなく遅延の表れ。
 const trackingNotReady = new Counter('tracking_not_ready');
+// 客ごとの入金待ち上限(既定 3)にかかった入金案内 — errors_4xx と別に数える(保護装置が動いている、欠陥ではない — delivery-plan.js)。
+const depositCapRejectedCount = new Counter('deposit_cap_rejected');
 // 入金確認後最初の送り状試行まで(ms) · 配送が最後までできなければ諦める時刻(ms) — 超えると operator_errors
 const TRACKING_FIRST_TRY_MS = Number(__ENV.TRACKING_FIRST_TRY_MS || 2000);
 const TRACKING_GIVE_UP_MS = Number(__ENV.TRACKING_GIVE_UP_MS || 120000);
@@ -83,6 +85,7 @@ export const options = {
     'http_req_duration{name:tracking_register}': ['p(95)<2000'],
     purchase_duration: ['p(95)<6000'],
     operator_errors: ['count<1'],
+    deposit_cap_rejected: ['count>=0'],   // 常に要約に見えるよう(0 でも) — 判定ではない
     checks: ['rate>0.99'],
     not_json: ['count<1'],
     ...errorThresholds(['signin', 'token_refresh', 'cart_info', 'cart_add', 'cart_save', 'checkout', 'address', 'order_create',
@@ -136,8 +139,11 @@ function fresh(s) {
   return s;
 }
 
-function send(s, method, path, body, name, extra = {}) {
+function send(s, method, path, body, name, extra = {}, responseCallback = undefined) {
   const params = { headers: Object.assign(authHeaders(s.access), extra), tags: { name } };
+  if (responseCallback) {
+    params.responseCallback = responseCallback;
+  }
   return http.request(method, `${GATEWAY}${path}`, body === null ? null : JSON.stringify(body), params);
 }
 
@@ -178,8 +184,14 @@ export function buy(data) {
   if (!trackingId) {
     return;
   }
-  ok(send(s, 'POST', '/order-service/api/order/payment/bank-transfer/start', { trackingId, depositorName: DEPOSITOR },
-    'bank_transfer_start'), 'bank_transfer_start');
+  // 400 は http_req_failed に入れずここで分ける — 入金待ち上限なら deposit_cap_rejected、それ以外の 400 は従来通り errors_4xx · checks。
+  const startRes = send(s, 'POST', '/order-service/api/order/payment/bank-transfer/start', { trackingId, depositorName: DEPOSITOR },
+    'bank_transfer_start', {}, http.expectedStatuses(200, 400));
+  if (depositCapRejected(startRes.status, startRes.body)) {
+    depositCapRejectedCount.add(1);
+  } else {
+    ok(startRes, 'bank_transfer_start');
+  }
   purchase.add(Date.now() - started);
   // 注文した行はカートから外す(決済後 cart-empty が外すが、入金確認前に同じ客が再度買うと行が重なる)
   const colorId = info.color && info.color.id;

@@ -103,15 +103,9 @@ spec:
             #      発送国。この国の外へ行く配送は国際配送とみなし、通関段階を入れる。
             - name: DELIVERY_ORIGIN_COUNTRY
               value: "KR"
-            # 우체국 공공 API 서비스키. 없으면 조회가 영구 실패로 기록된다 —
-            # 조용히 넘어가면 "왜 갱신이 안 되지"가 되므로 일부러 실패로 남긴다(docs/25 §4.1).
-            # [JA] 郵便局の公共 API サービスキー。なければ照会が永続失敗として記録される —
-            #      黙って通過すると「なぜ更新されないのか」になるので、わざと失敗として残す(docs/25 §4.1)。
-            - name: DELIVERY_KOREAPOST_SERVICE_KEY
-              valueFrom:
-                secretKeyRef: { name: ecommerce-secrets, key: DELIVERY_KOREAPOST_SERVICE_KEY }
-            # 17TRACK 키(야마토 · 사가와 · 일본우편 — docs/108 §8-1). optional — Secret 에 없으면 그 셋의 조회가 '키 없음' 영구 실패로 물러선다.
-            # [JA] 17TRACK キー。optional — Secret になければ三社の照会は「キーなし」で恒久失敗として後退する。
+            # 17TRACK 키(야마토 · 사가와 · 일본우편 · 우체국 — docs/108 §8-1 · §8-3-19). optional — Secret 에 없으면 넷의 조회가 '키 없음' 영구 실패로 물러선다.
+            # 우체국 공공 API 키(DELIVERY_KOREAPOST_SERVICE_KEY)는 더 읽지 않는다 — 우체국도 17TRACK 으로 조회한다.
+            # [JA] 17TRACK キー(韓国郵便を含む四社)。optional — Secret になければ「キーなし」で恒久失敗として後退する。
             - name: DELIVERY_17TRACK_API_KEY
               valueFrom:
                 secretKeyRef: { name: ecommerce-secrets, key: DELIVERY_17TRACK_API_KEY, optional: true }

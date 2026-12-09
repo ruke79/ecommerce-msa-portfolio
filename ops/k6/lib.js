@@ -7,6 +7,7 @@ import { check, fail, sleep } from 'k6';
 import exec from 'k6/execution';
 import { Counter } from 'k6/metrics';
 import { clientIp, loginPlan } from './clients.js';
+import { failureNote, FAILURE_NOTES_PER_VU } from './failure-note.js';
 
 export const GATEWAY = (__ENV.GATEWAY || 'https://shop.lab').replace(/\/+$/, '');
 
@@ -53,6 +54,8 @@ export function baseHeaders() {
 }
 
 /** 応答 1 つを判定する — 期待ステータス · JSON。429 は rate_limited へ。 */
+let failureNotes = 0;   // VU ごと(モジュール状態は VU ごとに別)
+
 export function ok(res, name, expected = 200) {
   if (res.status === 429) {
     rateLimited.add(1, { name });
@@ -62,6 +65,11 @@ export function ok(res, name, expected = 200) {
     errors5xx.add(1, { name });
   } else if (res.status >= 400 && res.status !== expected) {
     errors4xx.add(1, { name });
+  }
+  // 失敗文言を VU ごとに数行だけ — 回の後サーバーログが回転して無くても原因を読む(failure-note.js)
+  if (res.status >= 400 && res.status !== 429 && res.status !== expected && failureNotes < FAILURE_NOTES_PER_VU) {
+    failureNotes += 1;
+    console.warn(failureNote(name, res.status, res.body));
   }
   const type = String(res.headers['Content-Type'] || '');
   const isJson = type.includes('application/json');

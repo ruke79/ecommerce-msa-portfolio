@@ -57,3 +57,13 @@ export function stagePlan(stage, rate, duration, count) {
   }
   return { kind: 'rate', rate: r, seconds: secs, orders: r * secs };
 }
+
+// 客ごとの入金待ち上限(order `BankTransferService.TOO_MANY_PENDING_MESSAGE` · 設定 bank-transfer.max-pending-per-customer、既定 3)の
+// 拒否文言 — 韓国語 · 日本語(order client-text.ja.txt)。試験客に注文が集中し運営者確認より速く買うとかかる — 保護装置が正しく
+// 動いているのであって欠陥ではない(2026-12-07 実習 D 525件 — すべてその瞬間同じ客の入金待ち 3件以上、docs/108 §8-3-5)。
+export const DEPOSIT_CAP_TEXTS = ['입금을 기다리는 주문이 너무 많습니다', '入金待ちの注文が多すぎます'];
+
+/** 入金案内の応答が客ごとの入金待ち上限の拒否か(400 + その文言)。 */
+export function depositCapRejected(status, body) {
+  return status === 400 && DEPOSIT_CAP_TEXTS.some((t) => String(body || '').includes(t));
+}

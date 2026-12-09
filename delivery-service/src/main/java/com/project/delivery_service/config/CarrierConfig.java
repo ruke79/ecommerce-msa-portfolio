@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.delivery_service.carrier.CarrierAdapter;
-import com.project.delivery_service.carrier.KoreaPostCarrierAdapter;
 import com.project.delivery_service.carrier.SimulatedCarrierAdapter;
 import com.project.delivery_service.carrier.SeventeenTrackCarrierAdapter;
 import com.project.delivery_service.carrier.SeventeenTrackClient;
@@ -28,55 +27,11 @@ import lombok.extern.slf4j.Slf4j;
 @Configuration
 public class CarrierConfig {
 
-    @Value("${delivery.carriers.koreapost.base-url:https://apis.data.go.kr/1721000/TrackingInfoService/getTrackingInfo}")
-    private String koreaPostBaseUrl;
-
-    @Value("${delivery.carriers.koreapost.service-key:}")
-    private String koreaPostServiceKey;
-
-    @Value("${delivery.carriers.koreapost.field.events-path:response.body.items.item}")
-    private String eventsPath;
-
-    @Value("${delivery.carriers.koreapost.field.time:dlvyDate}")
-    private String timeField;
-
-    @Value("${delivery.carriers.koreapost.field.status:dlvySttus}")
-    private String statusField;
-
-    @Value("${delivery.carriers.koreapost.field.location:nowLc}")
-    private String locationField;
-
-    @Value("${delivery.carriers.koreapost.field.description:dlvyNm}")
-    private String descriptionField;
-
     @Value("${delivery.carriers.simulated.enabled:true}")
     private boolean simulatedEnabled;
 
     @Value("${delivery.carriers.simulated.step-duration-ms:21600000}")
     private long simulatedStepMs;
-
-    /**
-     * 우체국.
-     *
-     * <p>서비스키가 없어도 빈은 만든다 — 없으면 호출 시 "키가 설정되지 않았다"는 영구 실패를
-     * 돌려준다. 빈을 아예 안 만들면 그 택배사로 등록된 배송이 <b>이유 없이 갱신되지 않는</b>
-     * 상태가 되고, 그건 진단이 훨씬 어렵다.
-     *
-     * <p>[JA] 郵便局。
-     * <p>サービスキーがなくても Bean は作る — なければ呼び出し時に「キーが設定されていない」という永続的な失敗を返す。Bean をまったく作らないとその宅配業者で登録された配送が<b>理由なく更新されない</b>状態になり、それは診断がはるかに難しい。
-     */
-    @Bean
-    public CarrierAdapter koreaPostCarrierAdapter(ObjectMapper objectMapper) {
-        if (koreaPostServiceKey == null || koreaPostServiceKey.isBlank()) {
-            log.warn("우체국 서비스키가 없습니다 — 실제 조회는 실패합니다 "
-                    + "(DELIVERY_KOREAPOST_SERVICE_KEY). 개발에는 SIMULATED 택배사를 쓰세요.");
-        }
-        return new KoreaPostCarrierAdapter(
-                koreaPostBaseUrl, koreaPostServiceKey,
-                new KoreaPostCarrierAdapter.FieldMapping(
-                        eventsPath, timeField, statusField, locationField, descriptionField),
-                Duration.ofSeconds(5), objectMapper);
-    }
 
     // ── 17TRACK(일본 택배사 — docs/108 §8-1) ──
     @Value("${delivery.carriers.seventeen-track.base-url:https://api.17track.net/track/v2.4}")
@@ -109,6 +64,10 @@ public class CarrierConfig {
     @Value("${delivery.carriers.seventeen-track.keys.japan-post:10021}")
     private int japanPostKey;
 
+    /** 한국 우체국 국내 소포(17TRACK 'ePOST (인터넷우체국)(Domestic)'). 국제(EMS)는 11051 — 우리는 국내만 보낸다. */
+    @Value("${delivery.carriers.seventeen-track.keys.korea-post:11054}")
+    private int koreaPostKey;
+
     /**
      * 17TRACK 클라이언트 — 택배사 셋이 같이 쓴다(초당 상한이 계정 단위). 키가 없어도 만든다(우체국과 같은 이유 — 조회가 영구 실패로 남는다).
      * 상한을 기다리는 것은 2초까지 — 폴러는 파드마다 스레드 하나라 그보다 길면 묶음 전체가 늦어진다.
@@ -116,7 +75,7 @@ public class CarrierConfig {
     @Bean
     public SeventeenTrackClient seventeenTrackClient(ObjectMapper objectMapper) {
         if (seventeenTrackApiKey == null || seventeenTrackApiKey.isBlank()) {
-            log.warn("17TRACK API 키가 없습니다 — 야마토 · 사가와 · 일본우편 조회는 실패합니다(DELIVERY_17TRACK_API_KEY)");
+            log.warn("17TRACK API 키가 없습니다 — 야마토 · 사가와 · 일본우편 · 우체국 조회는 실패합니다(DELIVERY_17TRACK_API_KEY)");
         }
         return new SeventeenTrackClient(seventeenTrackBaseUrl, seventeenTrackApiKey, seventeenTrackRate,
                 Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(10), objectMapper, seventeenTrackNumbersPerRequest);
@@ -135,6 +94,17 @@ public class CarrierConfig {
     @Bean
     public CarrierAdapter japanPostCarrierAdapter(SeventeenTrackClient client) {
         return new SeventeenTrackCarrierAdapter("JAPAN_POST", japanPostKey, client, Duration.ofSeconds(seventeenTrackPollCapSeconds));
+    }
+
+    /**
+     * 우체국(한국) — 17TRACK 으로(2026-12-08). 예전 전용 어댑터는 실제 키 없이 짠 추측 형식(apis.data.go.kr JSON)이었는데, 실제 우체국
+     * 종추적 API 는 다른 주소 · XML 만 · <b>HTTP 만</b>(443 연결 없음 — 서비스키가 평문으로 지나가고, 나가는 연결 정책 public 은 443 만,
+     * B-117)이라 17TRACK 의 한국 우체국으로 바꿨다(웹훅 · 서명 · 중복 제거를 함께 쓴다). docs/108 §8-3-19.
+     * [JA] 韓国郵便 — 17TRACK 経由。公式 API は HTTP のみ(キーが平文 · egress は 443 のみ)のため。
+     */
+    @Bean
+    public CarrierAdapter koreaPostCarrierAdapter(SeventeenTrackClient client) {
+        return new SeventeenTrackCarrierAdapter("KOREA_POST", koreaPostKey, client, Duration.ofSeconds(seventeenTrackPollCapSeconds));
     }
 
     /**

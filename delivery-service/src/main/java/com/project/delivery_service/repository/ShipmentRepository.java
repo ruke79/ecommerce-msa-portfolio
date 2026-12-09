@@ -43,4 +43,15 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
             order by s.nextPollAt asc
            """)
     List<Shipment> claimDueForPolling(@Param("now") LocalDateTime now, Pageable pageable);
+
+    /**
+     * 택배사 푸시(웹훅)가 가리키는 상자 — (carrier_code, tracking_number) 유일 키. 잠가서 읽는다: 같은 상자를 폴러가 반영하는 중이면 끝날 때까지
+     * 기다린다(3초 — 넘으면 예외 → 웹훅 500 → 택배사가 다시 보낸다).
+     * [JA] 宅配会社のプッシュが指す箱 — 一意キーで、ロックして読む(3 秒 — 超えたら 500 で再送してもらう)。
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000"))
+    @Query("select s from Shipment s where s.carrierCode = :carrierCode and s.trackingNumber = :trackingNumber")
+    java.util.Optional<Shipment> lockByTracking(@Param("carrierCode") String carrierCode,
+                                                @Param("trackingNumber") String trackingNumber);
 }

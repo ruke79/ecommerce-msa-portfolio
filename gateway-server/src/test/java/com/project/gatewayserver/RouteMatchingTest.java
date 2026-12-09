@@ -47,6 +47,8 @@ import org.springframework.web.server.ServerWebExchange;
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  *
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
+ *
+ * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  */
 @DisplayName("게이트웨이 라우트 — 패턴 · 순서 · 실제 매칭")
 class RouteMatchingTest {
@@ -207,5 +209,19 @@ class RouteMatchingTest {
         // 결제 경로도 로그인이 필요하다 — 따로 떼며 JWT 를 빠뜨리면 남의 주문에 결제 확정을 보낼 수 있다
         assertThat(all.stream().filter(r -> r.getId().equals("order-service-payment")).findFirst().orElseThrow()
                 .getFilters().stream().map(f -> f.getName())).contains("JwtAuthorization");
+    }
+
+    @Test
+    @DisplayName("17TRACK 웹훅(POST)은 공개 라우트 — JWT 없음 · 경로 그대로 delivery 로, 같은 경로의 GET 과 다른 배송 경로는 JWT 를 타는 delivery-service")
+    void seventeenTrackWebhookIsPublic() throws Exception {
+        List<RouteDefinition> all = routes();
+        String path = "/delivery-service/api/deliveries/carrier-webhook/17track";
+        assertThat(resolve(all, HttpMethod.POST, path)).isEqualTo("delivery-service-17track-webhook");
+        assertThat(resolve(all, HttpMethod.GET, path)).isEqualTo("delivery-service");
+        assertThat(resolve(all, HttpMethod.POST, "/delivery-service/api/deliveries/order/1")).isEqualTo("delivery-service");
+        RouteDefinition hook = all.stream().filter(r -> r.getId().equals("delivery-service-17track-webhook")).findFirst().orElseThrow();
+        assertThat(hook.getFilters().stream().map(f -> f.getName())).doesNotContain("JwtAuthorization").contains("RemoveRequestHeader");
+        RouteDefinition delivery = all.stream().filter(r -> r.getId().equals("delivery-service")).findFirst().orElseThrow();
+        assertThat(delivery.getFilters().stream().map(f -> f.getName())).contains("JwtAuthorization");
     }
 }

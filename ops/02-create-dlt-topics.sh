@@ -48,6 +48,8 @@
 #   FIX_CONFIGS=0 → 既存トピックの誤ったポリシーを直さず警告だけ
 #   SKIP_STATE=1  → 状態トピック · saga-projection の入力トピックには触れない (DLT のみ)
 #   SOURCE_TOPICS="order payment order-status"   # saga-projection の入力 — なければブローカー既定のパーティション数で作る
+#   SCALE_TOPICS="delivery-status:3"  → スループットトピックの最小パーティション(本トピック · DLT) — 無ければその数で作り、少なければ警告のみ
+#   RAISE_PARTITIONS=1 → 既存のスループットトピックが少なければ増やす(元に戻せない — 客の少ない時間, docs/108 §8-3-6)
 #   DRY_RUN=1 → コマンドだけ出力
 set -euo pipefail
 
@@ -216,6 +218,54 @@ if [ "$DRY_RUN" != "1" ]; then
     [ "$CREATED" -ge "${#TOPICS[@]}" ] \
         || warn "期待(${#TOPICS[@]})より少ないです — 上の一覧を確認してください"
 fi
+
+# ------------------------------------------------- スループットトピックのパーティション数 (docs/108 §8-3-6)
+
+# 本トピックはサービスが最初に送る時にブローカー既定値(num.partitions — 実習 · 本番とも 1)で作られる。パーティションが 1 ならコンシューマ
+# グループのポッドが何個でも 1 ポッドの 1 スレッドしか読まない — HPA が order を 3 つに増やしても配送イベントのスループットは同じだった。
+# 🐛 2026-12-08 実習 D: order の delivery-status 処理が毎秒約 90 件で詰まり、送り状 → 注文 DISPATCHED p95 2.7 → 17.5秒。
+# キーは注文番号なので増やした後も 1 注文のイベントは 1 パーティションだ。ただし **増やす瞬間** 処理中だった注文の前 · 後のイベントが
+# 別パーティションに分かれうるので、既存トピックは RAISE_PARTITIONS=1 の時だけ増やす(客の少ない時間 — 実習が先)。減らすことは
+# Kafka にはできない。DLT を先に合わせる — 失敗レコードは同じ番号の DLT パーティションへ行くので DLT が少ないとそのレコードが詰まる。
+SCALE_TOPICS="${SCALE_TOPICS:-delivery-status:3}"
+RAISE_PARTITIONS="${RAISE_PARTITIONS:-0}"
+
+partition_count() {  # partition_count <トピック> — 無ければ空値
+    kafka_topics "${CFG_ARGS[@]}" --describe --topic "$1" 2>/dev/null \
+        | sed -n 's/.*PartitionCount: *\([0-9][0-9]*\).*/\1/p' | head -1 || true
+}
+
+ensure_partitions() {  # ensure_partitions <トピック> <最小パーティション数>
+    local name="$1" want="$2" have
+    if [ "$DRY_RUN" = "1" ]; then
+        echo "[DRY_RUN] 無ければ: $CLI ${CFG_ARGS[*]} --create --if-not-exists --topic $name --partitions $want --replication-factor $REPLICATION"
+        echo "[DRY_RUN] 少なければ(RAISE_PARTITIONS=1): $CLI ${CFG_ARGS[*]} --alter --topic $name --partitions $want"
+        return 0
+    fi
+    have="$(partition_count "$name")"
+    if [ -z "$have" ]; then
+        kafka_topics "${CFG_ARGS[@]}" --create --if-not-exists --topic "$name" --partitions "$want" \
+            --replication-factor "$REPLICATION" >/dev/null || die "$name 作成失敗"
+        info "$name 作成 — パーティション $want"
+    elif [ "$have" -ge "$want" ]; then
+        info "$name パーティション $have (≥ $want)"
+    elif [ "$RAISE_PARTITIONS" = "1" ]; then
+        kafka_topics "${CFG_ARGS[@]}" --alter --topic "$name" --partitions "$want" >/dev/null || die "$name パーティション増加失敗"
+        warn "$name パーティション $have → $want に **増やした**(元に戻せない) — コンシューマグループがリバランスする"
+    else
+        warn "$name パーティション $have < $want — 客の少ない時間に RAISE_PARTITIONS=1 で再実行すれば増やす(docs/108 §8-3-6)"
+        SCALE_SHORT=1
+    fi
+}
+
+SCALE_SHORT=0
+printf '\n\033[1;36m▶ スループットトピックのパーティション\033[0m\n'
+for spec in $SCALE_TOPICS; do
+    t="${spec%%:*}"; want="${spec##*:}"
+    [[ "$spec" == *:* && "$want" =~ ^[1-9][0-9]*$ ]] || die "SCALE_TOPICS の '$spec' — <トピック>:<パーティション数>"
+    ensure_partitions "$t.DLT" "$want"
+    ensure_partitions "$t" "$want"
+done
 
 # ------------------------------------------------- 秘密が流れるトピックの保存 (docs/29 §5.3)
 

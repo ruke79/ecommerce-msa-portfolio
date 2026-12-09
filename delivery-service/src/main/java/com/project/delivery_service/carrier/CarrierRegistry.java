@@ -42,6 +42,11 @@ public class CarrierRegistry {
         return Optional.ofNullable(adapters.get(carrierCode));
     }
 
+    /** 등록된 어댑터 모두 — 웹훅이 17TRACK 숫자 키로 택배사를 찾을 때. [JA] 登録済みアダプタすべて。 */
+    public java.util.Collection<CarrierAdapter> all() {
+        return java.util.Collections.unmodifiableCollection(adapters.values());
+    }
+
     public boolean supports(String carrierCode) {
         return adapters.containsKey(carrierCode);
     }

@@ -29,6 +29,9 @@
 #   ./ops/53-load-k6.sh payment-report <結果フォルダー>   # その回の模擬決済注文(cs_mock_) — 状態分布 · PAID 二回 · 決済されていないカード注文、問題があれば終了 1
 #   ./ops/53-load-k6.sh delivery-report <結果フォルダー>   # その回の遅延を DB 時刻で: 入金確認 → 配送作成 · 送り状 → 注文 DISPATCHED ·
 #                                              # 配達完了 → 注文 DELIVERED(p50 · p95 · 最大)、止まった注文(決済済みなのに配送無し等) · 遅れたポーリング · アウトボックス STARTED
+#                                              # 止まった注文が減っている間は数え直す(配送の尾 — REPORT_SETTLE_SECONDS 300 · REPORT_SETTLE_STEP 15)
+#   書き込みシナリオ(delivery · payment · order · mixed · contention)は k6 が終わるとすぐアプリログを <結果フォルダー>/logs に取得する(save_run_logs —
+#   RUN_LOGS=0 で無効 · RUN_LOG_APPS が対象、delivery-report も無ければ取得する)。HPA が縮小するとそのポッドのログは消える。
 #
 #   ./ops/53-load-k6.sh stock set <数> [商品 id]   # 競合させる商品の在庫を合わせる(なければ SKU が一つの商品を選ぶ) — 実習クラスターだけ、
 #                                              # 元の数量を ~/.ecommerce-msa/stock/ に残し contention の実行行を教える
@@ -1470,21 +1473,46 @@ fi
 
 # ── 配送トラフィック試験の遅延(docs/108 §1) — DB の時刻で ─────────────────────────
 #
+# 回の終わりのアプリログ — 🐛 2026-12-08 実習 D: cart 503 の原因(ゲートウェイ 'Fallback triggered. Exception: …')が HPA が回の 3分後に消した
+# ゲートウェイポッドと共に消え、cart · order ログは kubelet ローテーション(10Mi)で数分で溢れ回の前半が無かった(docs/108 §8-3-11)。
+# k6 が終わるとすぐ · HPA が縮小する前にポッドごとに取得しておく(gzip · 再起動したコンテナは前のログも)。実習クラスタでのみ · 読み取りのみ。
+# RUN_LOGS=0 で無効 · RUN_LOG_APPS で対象。ローテーションは防げない — 回の終わりの数分だけ残ることがある(前半は Loki を有効にする必要がある)。
+RUN_LOG_APPS="${RUN_LOG_APPS:-gateway-server cart-service catalog-service order-service delivery-service}"
+save_run_logs() {   # save_run_logs <結果フォルダー>
+    local d="$1" url app p f n=0 old
+    [ "${RUN_LOGS:-1}" = "1" ] || return 0
+    [ -d "$d/logs" ] && { info "アプリログは既に取得した — $d/logs"; return 0; }
+    url="$(cluster_public_url)"
+    if [ -z "$url" ] || is_prod_url "$url"; then
+        warn "アプリログを取得しない — 実習クラスタではないか読めなかった(APP_PUBLIC_URL=${url:-無し})"
+        return 0
+    fi
+    old="$(umask)"; umask 077
+    mkdir -p "$d/logs"
+    for app in $RUN_LOG_APPS; do
+        for p in $(kubectl -n "$APP_NS" get pods -l "app=$app" -o name 2>/dev/null); do
+            for f in "" previous; do
+                kubectl -n "$APP_NS" logs "$p" ${f:+--previous} --tail=-1 --timestamps > "$d/logs/${p#pod/}${f:+.previous}.log" 2>/dev/null || true
+                if [ -s "$d/logs/${p#pod/}${f:+.previous}.log" ]; then
+                    gzip -f "$d/logs/${p#pod/}${f:+.previous}.log"; n=$((n + 1))
+                else
+                    rm -f "$d/logs/${p#pod/}${f:+.previous}.log"
+                fi
+            done
+        done
+    done
+    umask "$old"
+    info "アプリログ $n個を取得した — $d/logs (ゲートウェイのフォールバック: zgrep -h 'Fallback triggered' $d/logs/gateway-server-*)"
+}
+
 # k6 はリクエストしか見ない — 決済応答 → 配送作成 · 配達段階 → 注文状態は非同期なので DB に残った時刻で測る。試験注文は入金者名 '부하시험' ·
 # その回の開始(meta.txt started_utc) 後に作ったもの。注文側の時刻は order-status アウトボックス行(OrderStatusChanger が状態を変えた同じ
 # トランザクション)、配送側は delivery.delivery · shipment。読み取りのみ — 実習クラスタのみ。
 pgdb() {   # pgdb <db> <SQL> — タブ区切りの値のみ(管理アカウント、読み取りのみ)
     kubectl -n "$PG_NS" exec -i "deploy/$PG_DEPLOY" -- psql -U "${PG_ADMIN:-postgres}" -d "$1" -v ON_ERROR_STOP=1 -tA -F $'\t' -c "$2"
 }
-cmd_delivery_report() {
-    local d="${2:-}" from
-    [ -n "$d" ] && [ -f "$d/meta.txt" ] || die "使い方: $0 delivery-report <結果フォルダー(meta.txt がある)>"
-    grep -qx 'scenario=delivery' "$d/meta.txt" || die "$d は delivery の回ではない"
-    from="$(sed -n 's/^started_utc=//p' "$d/meta.txt")"
-    [[ "$from" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "meta.txt の started_utc を読めなかった: $from"
-    from="${from:0:4}-${from:4:2}-${from:6:2} ${from:9:2}:${from:11:2}:${from:13:2}"
-    lab_cluster_or_die "配送試験報告(読み取り)"
-    info "試験注文(入金者名 '부하시험', $from UTC 以降) — orderdb · deliverydb"
+delivery_report_once() {   # delivery_report_once <結果フォルダー> <開始時刻> — TSV 三つを抽出し報告を書く(終了 1 = 止まった注文)
+    local d="$1" from="$2"
     pgdb orderdb "WITH t AS (SELECT order_id, order_status FROM orders.orders
                               WHERE depositor_name = '부하시험' AND created_at >= '$from'),
                        e AS (SELECT aggregate_id, payload->>'status' AS st, min(created_at) AS at FROM orders.payment_outbox_event
@@ -1510,6 +1538,32 @@ cmd_delivery_report() {
         printf 'outbox_delivery_started\t%s\n' "$(pgdb deliverydb "SELECT count(*) FROM delivery.outbox_event WHERE outbox_status = 'STARTED' AND created_at >= '$from'")"
     } > "$d/delivery-outbox.tsv" || die "アウトボックスを読めなかった"
     python3 -I "$HERE/tools/delivery-report.py" "$d"
+}
+
+cmd_delivery_report() {
+    local d="${2:-}" from
+    [ -n "$d" ] && [ -f "$d/meta.txt" ] || die "使い方: $0 delivery-report <結果フォルダー(meta.txt がある)>"
+    grep -qx 'scenario=delivery' "$d/meta.txt" || die "$d は delivery の回ではない"
+    from="$(sed -n 's/^started_utc=//p' "$d/meta.txt")"
+    [[ "$from" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "meta.txt の started_utc を読めなかった: $from"
+    from="${from:0:4}-${from:4:2}-${from:6:2} ${from:9:2}:${from:11:2}:${from:13:2}"
+    lab_cluster_or_die "配送試験報告(読み取り)"
+    save_run_logs "$d"   # 回の終わりに取得できなかったら(RUN_LOGS=0 · 古い ops/53) 今からでも — 報告(止まった注文なら終了 1)より先に
+    info "試験注文(入金者名 '부하시험', $from UTC 以降) — orderdb · deliverydb"
+    # 配送の尾を待つ — 🐛 2026-12-08 実習 D: 配達完了 → 注文 DELIVERED が最大 205秒なのに k6 の仕上げ待ちは 180秒で、回の直後の
+    # 報告は '止まった注文 644'(配達完了なのに注文がまだ) で 2分余り後に 0 になった。止まった注文が減っている間だけ数え直す — 0 になるか
+    # 数が同じなら(本当の停止) または REPORT_SETTLE_SECONDS(既定 300)に達したらその報告で終える。0 なら待たない。
+    local settle="${REPORT_SETTLE_SECONDS:-300}" step="${REPORT_SETTLE_STEP:-15}" waited=0 prev="" n out rc
+    [[ "$settle" =~ ^[0-9]+$ ]] && [[ "$step" =~ ^[1-9][0-9]*$ ]] || die "REPORT_SETTLE_SECONDS は 0 以上 · REPORT_SETTLE_STEP は 1 以上の整数"
+    while :; do
+        set +e; out="$(delivery_report_once "$d" "$from")"; rc=$?; set -e
+        n="$(sed -n 's/^## 止まった注文 //p' "$d/delivery-report.md" 2>/dev/null)"
+        if [ "$rc" -eq 0 ] || [ "$n" = "$prev" ] || [ "$waited" -ge "$settle" ] || [ -z "$n" ]; then break; fi
+        info "止まった注文 $n — 配送の尾を待って数え直す(${waited}/${settle}秒)"
+        prev="$n"; sleep "$step"; waited=$(( waited + step ))
+    done
+    printf '%s\n' "$out"
+    return "$rc"
 }
 if [ "$SCENARIO" = "delivery-report" ]; then
     cmd_delivery_report "$@"
@@ -2181,6 +2235,8 @@ if [ -n "$PROM" ]; then
       replicas_line replicas_end "$UP"; } >> "$dir/meta.txt"
 fi
 echo "exit=$rc" >> "$dir/meta.txt"
+# 書き込みシナリオは終わるとすぐアプリログを取得する — ローテーション · HPA 縮小の前に(save_run_logs)
+case "$SCENARIO" in delivery|payment|order|mixed|contention) save_run_logs "$dir" || true ;; esac
 case "$rc" in
     0)  info "閾値通過 — $dir" ;;
     99) warn "閾値を超えた(エラー率 · p95) — その段階のサーバー指標を見る(docs/83 §4)。結果: $dir" ;;

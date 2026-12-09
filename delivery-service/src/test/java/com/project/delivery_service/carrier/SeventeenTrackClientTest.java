@@ -77,6 +77,23 @@ class SeventeenTrackClientTest {
     }
 
     @Test
+    @DisplayName("웹훅 서명: sign = SHA-256(본문 + \"/\" + 키) 16진수 — 대문자도 받음 · 본문 한 글자 · 다른 키 · 빈 서명 · 키 없음은 거절")
+    void webhookSignature() {
+        String body = "{\"event\":\"TRACKING_UPDATED\"}";
+        // 기대값은 이 시험 밖에서 계산한 것(python hashlib.sha256(b'<본문>/k')) — 구현을 그대로 베끼지 않으려고.
+        String sign = "459f350518d77fe1fbd9f8c5652b2d5f309f249f5326e9135f3b13afeb466485";
+        assertThat(client().signatureMatches(body, sign)).isTrue();
+        assertThat(client().signatureMatches(body, sign.toUpperCase())).isTrue();
+        assertThat(client().signatureMatches(body + " ", sign)).as("본문을 다시 쓰면 안 맞는다").isFalse();
+        assertThat(new SeventeenTrackClient("http://unused", "other", 3, Duration.ofSeconds(2),
+                Duration.ofSeconds(1), Duration.ofSeconds(1), om).signatureMatches(body, sign)).isFalse();
+        assertThat(client().signatureMatches(body, "")).isFalse();
+        assertThat(client().signatureMatches(body, null)).isFalse();
+        assertThat(new SeventeenTrackClient("http://unused", "", 3, Duration.ofSeconds(2),
+                Duration.ofSeconds(1), Duration.ofSeconds(1), om).signatureMatches(body, sign)).as("키 없음").isFalse();
+    }
+
+    @Test
     @DisplayName("이벤트가 하나도 없으면(택배사 아직 모름) '아직 없음'")
     void noEventsIsNotFound() throws Exception {
         TrackingResult r = client().parseTrackInfo(om.readTree(

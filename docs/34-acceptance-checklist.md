@@ -49,7 +49,7 @@ kubectl -n kafka exec deploy/kafka -- \
 | `notification.mail.provider` | `logging` | メールは **送信されずログに出力されるだけ** |
 | `notification.sms.provider` | `logging` | SMS も同様 |
 | `SEARCH_ENGINE` | `postgres` | 検索は LIKE 経路。ES/nori へは `ops/03` で切り替え |
-| `DELIVERY_KOREAPOST_SERVICE_KEY` | 空の場合がある | 実際の配送照会の代わりに `SIMULATED` 配送業者 |
+| `DELIVERY_17TRACK_API_KEY` | 空の場合がある | 実際の配送照会(ヤマト · 佐川 · 日本郵便 · 韓国郵便)の代わりに `SIMULATED` 配送業者 |
 
 ログ専用モードは **開発のデフォルト値として正しい**（docs/29 — 誤送信したメールは取り消せない）。
 実際の送信まで確認するには §6 で明示的に有効にする。

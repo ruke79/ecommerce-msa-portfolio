@@ -100,4 +100,72 @@ class DltTopicsScriptTest {
                 .contains("--entity-name outgoing-mail --add-config retention.ms=3600000",
                         "--entity-name outgoing-mail.DLT --add-config retention.ms=3600000");
     }
+
+    /** 브로커 흉내 — kafka-topics 인자를 기록하고, --describe 는 STUB_PARTS("토픽=수 …")의 수를 낸다. 실제 모드로 돈다. */
+    private record Run(int exit, String out, String calls) {}
+
+    private Run stubRun(String stubParts, String... env) throws Exception {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"), "POSIX 가 없다");
+        Path bin = Files.createDirectories(tmp.resolve("bin2"));
+        Path log = tmp.resolve("calls.log");
+        Files.deleteIfExists(log);
+        String topics = "#!/bin/bash\n"
+                + "echo \"$*\" >> '" + log + "'\n"
+                + "if [[ \" $* \" == *' --describe '* ]]; then\n"
+                + "  t=''; prev=''; for a in \"$@\"; do [ \"$prev\" = --topic ] && t=\"$a\"; prev=\"$a\"; done\n"
+                + "  for kv in $STUB_PARTS; do [ \"${kv%%=*}\" = \"$t\" ] && echo \"Topic: $t PartitionCount: ${kv##*=} ReplicationFactor: 1\" && exit 0; done\n"
+                + "  exit 1\n"
+                + "fi\n"
+                + "exit 0\n";
+        Files.writeString(bin.resolve("kafka-topics.sh"), topics, StandardCharsets.UTF_8);
+        Files.writeString(bin.resolve("kafka-configs.sh"), "#!/bin/sh\nexit 0\n", StandardCharsets.UTF_8);
+        for (String name : new String[] {"kafka-topics.sh", "kafka-configs.sh"}) {
+            Files.setPosixFilePermissions(bin.resolve(name), PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+        ProcessBuilder pb = new ProcessBuilder("bash", repoRoot().resolve("ops/02-create-dlt-topics.sh").toString());
+        pb.environment().put("SKIP_STATE", "1");
+        pb.environment().put("KAFKA_BIN", bin.toString());
+        pb.environment().put("BOOTSTRAP", "localhost:9092");
+        pb.environment().put("STUB_PARTS", stubParts);
+        pb.environment().remove("RAISE_PARTITIONS");
+        for (int k = 0; k + 1 < env.length; k += 2) {
+            pb.environment().put(env[k], env[k + 1]);
+        }
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(p.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        String calls = Files.exists(log) ? Files.readString(log) : "";
+        return new Run(p.exitValue(), out, calls);
+    }
+
+    @Test
+    @DisplayName("🔴 delivery-status 는 파티션 3 — 없으면 그 수로 만들고, 적으면 RAISE_PARTITIONS=1 일 때만 늘린다(DLT 먼저) — 파티션 1 이면 order 의 배송 이벤트를 한 스레드만 읽었다")
+    void deliveryStatusPartitions() throws Exception {
+        // 2026-12-08 실습 D: 자동 생성된 delivery-status 가 파티션 1 — order 파드가 셋이어도 한 스레드, 송장 → DISPATCHED p95 17.5초
+        Run missing = stubRun("");
+        assertThat(missing.exit()).as(missing.out()).isZero();
+        assertThat(missing.calls()).contains("--create --if-not-exists --topic delivery-status.DLT --partitions 3",
+                "--create --if-not-exists --topic delivery-status --partitions 3");
+        assertThat(missing.calls().indexOf("--topic delivery-status --partitions 3"))
+                .as("DLT 를 먼저").isGreaterThan(missing.calls().indexOf("--topic delivery-status.DLT --partitions 3"));
+
+        Run shortNoRaise = stubRun("delivery-status=1 delivery-status.DLT=3");
+        assertThat(shortNoRaise.exit()).as(shortNoRaise.out()).isZero();
+        assertThat(shortNoRaise.calls()).doesNotContain("--alter --topic");
+        assertThat(shortNoRaise.out()).contains("delivery-status 파티션 1 < 3", "RAISE_PARTITIONS=1");
+
+        Run raise = stubRun("delivery-status=1 delivery-status.DLT=1", "RAISE_PARTITIONS", "1");
+        assertThat(raise.exit()).as(raise.out()).isZero();
+        assertThat(raise.calls()).contains("--alter --topic delivery-status.DLT --partitions 3", "--alter --topic delivery-status --partitions 3");
+        assertThat(raise.calls().indexOf("--alter --topic delivery-status --partitions"))
+                .isGreaterThan(raise.calls().indexOf("--alter --topic delivery-status.DLT --partitions"));
+
+        Run enough = stubRun("delivery-status=6 delivery-status.DLT=6", "RAISE_PARTITIONS", "1");
+        assertThat(enough.calls()).doesNotContain("--alter --topic").doesNotContain("--topic delivery-status --partitions");
+
+        Run bad = stubRun("", "SCALE_TOPICS", "delivery-status");
+        assertThat(bad.exit()).isNotZero();
+        assertThat(bad.out()).contains("<토픽>:<파티션 수>");
+    }
 }

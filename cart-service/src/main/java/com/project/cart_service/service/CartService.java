@@ -164,6 +164,9 @@ public class CartService {
      *
      * <p>[JA] チェックアウト — 選んだ行の価格 · 送料を catalog の現在値に合わせて返す。以前は入れた時の価格のままで、セール終了後も
      * セール価格で決済された。
+     *
+     * <p>[JA] チェックアウト — 選んだ行の価格 · 送料を catalog の現在値に合わせて返す。以前は入れた時の価格のままで、セール終了後も
+     * セール価格で決済された。
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public CartDto getCartForCheckout(Long userId) {
@@ -298,10 +301,30 @@ public class CartService {
         evictAfterCommit(cart.getUserId());
     }
 
-    /** 트랜잭션 하나로 — 원격 호출을 앞뒤로 뺀 쓰기 경로가 쓴다. 트랜잭션 관리자가 없으면(단위 테스트) 그대로 돈다. */
-    // [JA] 1 つのトランザクションで — リモート呼び出しを前後に出した書き込み経路が使う。トランザクションマネージャがなければ(単体テスト)そのまま動く。
+    /** 낙관적 잠금 충돌 때 새 트랜잭션으로 다시 하는 횟수(처음 포함). */
+    static final int OPTIMISTIC_LOCK_ATTEMPTS = 3;
+
+    /**
+     * 트랜잭션 하나로 — 원격 호출을 앞뒤로 뺀 쓰기 경로가 쓴다. 트랜잭션 관리자가 없으면(단위 테스트) 그대로 돈다.
+     *
+     * <p>🐛 낙관적 잠금 충돌({@code Cart} 의 {@code @Version})은 새 트랜잭션으로 {@value #OPTIMISTIC_LOCK_ATTEMPTS} 번까지 다시 한다.
+     * 2026-12-08 실습 배송 시험 D: 같은 손님의 장바구니 빼기가 앞 주문의 {@code cart-empty} 반영과 겹쳐
+     * {@code ObjectOptimisticLockingFailureException} → 503 이었다(docs/108 §8-3-11). 쓰기 경로는 모두 트랜잭션 안에서 장바구니를
+     * 다시 읽고 절대값(수량 · 고른 줄)을 쓰므로 다시 해도 같은 결과다. 원격 호출(catalog)은 이 밖이라 다시 부르지 않는다.
+     * [JA] 楽観ロックの衝突は新しいトランザクションで 3 回まで再試行 — 同じ客のカート削除が前の注文の cart-empty と重なり 503 だった。
+     *      書き込み経路はトランザクション内でカートを読み直し絶対値を書くので、再試行しても同じ結果になる。
+     */
     private <T> T inTransaction(java.util.function.Supplier<T> work) {
-        return transactions == null ? work.get() : transactions.execute(status -> work.get());
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return transactions == null ? work.get() : transactions.execute(status -> work.get());
+            } catch (org.springframework.dao.OptimisticLockingFailureException e) {
+                if (attempt >= OPTIMISTIC_LOCK_ATTEMPTS) {
+                    throw e;
+                }
+                log.info("장바구니 낙관적 잠금 충돌 — 다시 한다({}/{}): {}", attempt, OPTIMISTIC_LOCK_ATTEMPTS, e.getClass().getSimpleName());
+            }
+        }
     }
 
     /**
@@ -885,6 +908,7 @@ public class CartService {
      * トランザクションは呼び出し側のもの — private なのでプロキシを通らない(B-108)。以前の {@code @Transactional(readOnly = true)}
      * は一度も適用されていなかった: NOT_SUPPORTED の経路(getCart · getCartForCheckout)ではリポジトリ呼び出し一つが自分のトランザクションで動き、
      * 行 · 関連は {@code findByUserId} が一緒に読む。
+     * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
      * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
      * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
      */

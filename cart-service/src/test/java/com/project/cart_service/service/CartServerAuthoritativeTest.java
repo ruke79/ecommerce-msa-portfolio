@@ -365,4 +365,40 @@ class CartServerAuthoritativeTest {
         assertThat(stored[0].getTotalAfterDiscount()).as("쿠폰 적용액은 지운다").isEqualByComparingTo("0");
         assertThat(stored[0].getCartTotal()).isEqualByComparingTo("130.00");   // 20×3 + 10 + 30×2 + 0
     }
+
+    @Test
+    @DisplayName("🔴 장바구니 쓰기의 낙관적 잠금 충돌은 새 트랜잭션으로 다시 — 앞 주문의 cart-empty 와 겹친 빼기가 503 이었다(2026-12-08 실습 D)")
+    void optimisticLockConflictIsRetried() {
+        service.putItem(7L, item("1", "M", 2));
+        service.putItem(7L, item("2", "", 1));
+        int[] saves = {0};
+        when(cartRepository.save(any(Cart.class))).thenAnswer(i -> {
+            if (++saves[0] == 1) {
+                throw new org.springframework.orm.ObjectOptimisticLockingFailureException(Cart.class, 1L);
+            }
+            return stored[0] = i.getArgument(0);
+        });
+
+        // 모의 저장소는 같은 객체를 돌려준다(롤백이 없다) — 빼기 대신 수량 바꾸기(같은 setItemQty 경로)로 다시 한 것을 센다
+        service.setItemQty(7L, 1L, 5L, "M", 3);
+
+        assertThat(saves[0]).isEqualTo(2);
+        assertThat(stored[0].getCartProducts()).filteredOn(l -> l.getProductId() == 1L).extracting(CartProduct::getQty).containsExactly(3);
+    }
+
+    @Test
+    @DisplayName("🔴 충돌이 계속되면 정해진 횟수 뒤 그대로 던진다 — 끝없이 돌지 않는다")
+    void optimisticLockConflictGivesUp() {
+        service.putItem(7L, item("1", "M", 2));
+        service.putItem(7L, item("2", "", 1));
+        int[] saves = {0};
+        when(cartRepository.save(any(Cart.class))).thenAnswer(i -> {
+            saves[0]++;
+            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(Cart.class, 1L);
+        });
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.setItemQty(7L, 1L, 5L, "M", 3))
+                .isInstanceOf(org.springframework.orm.ObjectOptimisticLockingFailureException.class);
+        assertThat(saves[0]).isEqualTo(CartService.OPTIMISTIC_LOCK_ATTEMPTS);
+    }
 }

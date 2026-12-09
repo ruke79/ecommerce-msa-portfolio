@@ -266,6 +266,36 @@ public class TrackingPoller {
         shipment.recordSyncSuccess(adapter.pollIntervalCap().orElse(null));
     }
 
+    /** 푸시 반영 결과. [JA] プッシュ反映の結果。 */
+    public enum PushOutcome { CHANGED, UNCHANGED, UNKNOWN_SHIPMENT }
+
+    /**
+     * 택배사 푸시(웹훅 — 17TRACK)가 보낸 이력을 반영한다. 폴링과 같은 길({@link #applyEvents} — 중복 제거 · 가장 최근 이벤트로 상태 ·
+     * 주문 전체 상태가 바뀔 때만 발행)이라 푸시와 폴링이 같은 이력을 두 번 받아도 한 번만 남는다. 상자는 잠가서 읽는다 — 폴러가 그 상자를
+     * 반영하는 중이면 기다린다. 성공이면 다음 조회 시각도 다시 잡는다(푸시가 온 상자는 폴링이 늦게 와도 된다 — 폴링은 푸시를 놓쳤을 때의 그물).
+     *
+     * <p>🐛 막는 것: 푸시 없이는 '택배 완료 → 주문 DELIVERED' 가 다음 조회까지(배달 출발 30분) 늦다 — 실습 D 꼬리 p95 70 ~ 202초는 모의 서버
+     * 조회 주기 상한(60초) 덕이고 운영에는 상한이 없다(docs/108 §8-3-14).
+     *
+     * <p>[JA] 宅配会社のプッシュ(17TRACK Webhook)の履歴を反映する。ポーリングと同じ経路(重複除去 · 最新イベントで状態 · 注文全体の状態が
+     * 変わった時だけ発行)なので、同じ履歴を二度受けても一度だけ残る。箱はロックして読む。成功なら次の照会時刻も付け直す。
+     */
+    public PushOutcome applyPushed(CarrierAdapter adapter, String trackingNumber, TrackingResult result) {
+        return inTx(() -> {
+            Shipment shipment = shipmentRepository.lockByTracking(adapter.carrierCode(), trackingNumber).orElse(null);
+            if (shipment == null) {
+                return PushOutcome.UNKNOWN_SHIPMENT;
+            }
+            if (result == null || result.status() != TrackingResult.Status.OK) {
+                return PushOutcome.UNCHANGED;
+            }
+            DeliveryStatus before = shipment.getStatus();
+            applyEvents(shipment, result);
+            shipment.recordSyncSuccess(adapter.pollIntervalCap().orElse(null));
+            return shipment.getStatus() != before ? PushOutcome.CHANGED : PushOutcome.UNCHANGED;
+        });
+    }
+
     private <T> T inTx(java.util.function.Supplier<T> work) {
         return tx == null ? work.get() : tx.execute(status -> work.get());
     }

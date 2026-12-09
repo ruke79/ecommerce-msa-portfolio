@@ -88,17 +88,8 @@ class SimulatedCarrierTextsTest {
     }
 
     @Test
-    @DisplayName("🔴 우체국 상태 낱말(어댑터가 알아보는 것 전부)은 일본어가 있다 — 받는 사람 이름은 그대로")
-    void koreaPostStatusWords() throws Exception {
-        java.lang.reflect.Field f = KoreaPostCarrierAdapter.class.getDeclaredField("STATUS_RULES");
-        f.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        java.util.List<java.util.Map.Entry<String, ?>> rules = (java.util.List<java.util.Map.Entry<String, ?>>) f.get(null);
-        java.util.List<String> words = rules.stream().map(java.util.Map.Entry::getKey).toList();
-        assertThat(words).isNotEmpty();
-        for (String w : words) {
-            assertThat(ClientText.localize(w, JA)).as("번역이 없는 우체국 상태: %s", w).doesNotContainPattern("[\\uac00-\\ud7a3]");
-        }
+    @DisplayName("🔴 우체국 문구(17TRACK 이 원문으로 넘긴다)는 일본어로 — 받는 사람 이름은 그대로")
+    void koreaPostStatusWords() {
         assertThat(ClientText.localize("배달완료(홍길동)", JA)).isEqualTo("配達完了（홍길동）");
     }
 

@@ -133,6 +133,27 @@ public class SeventeenTrackClient {
         return maxPerRequest;
     }
 
+    /**
+     * 푸시(웹훅) 서명 확인 — 17TRACK 은 머리 {@code sign} 에 SHA-256(본문 + "/" + 키) 의 16진수를 싣는다(docs/108 §8-3 ②). 본문은 받은
+     * 그대로의 바이트(문자열) — 다시 직렬화하면 공백 · 순서가 달라져 맞지 않는다. 키가 없으면 늘 거짓, 비교는 시간 일정.
+     *
+     * <p>[JA] プッシュ(Webhook)の署名確認 — ヘッダ sign = SHA-256(本文 + "/" + キー) の 16 進。本文は受け取ったまま。キーがなければ常に偽。
+     */
+    public boolean signatureMatches(String body, String sign) {
+        if (!hasKey() || body == null || sign == null || sign.isBlank()) {
+            return false;
+        }
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((body + "/" + apiKey).getBytes(StandardCharsets.UTF_8));
+            byte[] expected = java.util.HexFormat.of().formatHex(digest).getBytes(StandardCharsets.US_ASCII);
+            byte[] given = sign.trim().toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.US_ASCII);
+            return java.security.MessageDigest.isEqual(expected, given);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** 송장 하나의 이력. 등록 전이면 등록하고 '아직 없음'. */
     public TrackingResult track(String trackingNumber, int carrierKey) {
         return trackAll(List.of(trackingNumber), carrierKey).get(trackingNumber);
@@ -333,7 +354,7 @@ public class SeventeenTrackClient {
      *
      * <p>[JA] track_info → 標準イベント。プロバイダが複数(国際配送)なら全部集めて時刻順に。
      */
-    TrackingResult parseTrackInfo(JsonNode trackInfo) {
+    public TrackingResult parseTrackInfo(JsonNode trackInfo) {
         if (trackInfo == null || trackInfo.isMissingNode() || trackInfo.isNull()) {
             return TrackingResult.notFound();
         }

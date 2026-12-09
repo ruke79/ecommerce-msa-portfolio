@@ -76,6 +76,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -680,6 +682,12 @@ class LoadK6ScriptTest {
 
     private record Run(int code, String out) {}
 
+    private static String gunzip(Path gz) throws IOException {
+        try (java.util.zip.GZIPInputStream in = new java.util.zip.GZIPInputStream(Files.newInputStream(gz))) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
     private static boolean posix() {
         return FileSystems.getDefault().supportedFileAttributeViews().contains("posix") && Files.isExecutable(Path.of("/bin/bash"));
     }
@@ -727,7 +735,9 @@ class LoadK6ScriptTest {
                   *"get configmap ecommerce-config"*"SEARCH_ENGINE"*) printf '%s' "${FAKE_SEARCH_ENGINE:-postgres}" ;;
                   *"get configmap ecommerce-config"*"DELIVERY_SIMULATED_ENABLED"*) printf '%s' "${FAKE_SIM-true}" ;;
                   *"get configmap ecommerce-config"*"DELIVERY_SIMULATED_STEP_MS"*) printf '%s' "${FAKE_STEP-60000}" ;;
-                  *"-d orderdb"*"WITH t AS"*) cat "$FAKE/orders.tsv" ;;
+                  *"-d orderdb"*"WITH t AS"*) n=$(cat "$FAKE/orders.reads" 2>/dev/null || echo 0); echo $(( n + 1 )) > "$FAKE/orders.reads"
+                     # orders.next.tsv 가 있으면 두 번째 읽기부터 그것 — 배송 꼬리가 끝난 뒤의 DB
+                     if [ "$n" -ge 1 ] && [ -f "$FAKE/orders.next.tsv" ]; then cat "$FAKE/orders.next.tsv"; else cat "$FAKE/orders.tsv"; fi ;;
                   *"get deploy order-service"*"STRIPE_API_BASE_URL"*) printf '%s' "${FAKE_STRIPE_BASE:-}" ;;
                   *"get deploy delivery-service"*"DELIVERY_17TRACK_BASE_URL"*) printf '%s' "${FAKE_17TRACK_BASE:-}" ;;
                   *"get configmap pg-mock-mappings"*) printf '%s' "${FAKE_PGMOCK_SLOW:-}" ;;
@@ -829,6 +839,50 @@ class LoadK6ScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 delivery 입금 대기 상한 거절은 errors_4xx 와 따로(deposit_cap_rejected) — 문구는 order 의 한국어 · 일본어와 같다, 다른 400 은 그대로 오류")
+    void deliveryDepositCapCountedSeparately() throws Exception {
+        // 2026-12-07 실습 D: bank_transfer_start 4xx 525건이 모두 손님마다 입금 대기 상한(3) — 보호 장치가 도는 것인데 오류로 보였다
+        String java = read(repoRoot().resolve("order-service/src/main/java/com/project/order_service/service/BankTransferService.java"));
+        assertThat(java).contains("TOO_MANY_PENDING_MESSAGE = \"입금을 기다리는 주문이 너무 많습니다.");
+        assertThat(read(repoRoot().resolve("order-service/src/main/resources/i18n/client-text.ja.txt"))).contains("= 入金待ちの注文が多すぎます。");
+        String js = read(repoRoot().resolve("ops/k6/delivery.js"));
+        String buy = js.substring(js.indexOf("export function buy("), js.indexOf("export function operate("));
+        assertThat(buy).contains("http.expectedStatuses(200, 400)").contains("if (depositCapRejected(startRes.status, startRes.body)) {")
+                .contains("depositCapRejectedCount.add(1);").contains("ok(startRes, 'bank_transfer_start');");
+        assertThat(js).contains("deposit_cap_rejected: ['count>=0']");
+        assumeTrue(hasNode(), "node 가 없다");
+        assertThat(node("delivery-plan", """
+                const ko = JSON.stringify({ message: '입금을 기다리는 주문이 너무 많습니다. 기존 주문을 입금하거나 취소한 뒤 다시 시도해 주세요.' });
+                const ja = JSON.stringify({ message: '入金待ちの注文が多すぎます。' });
+                console.log([s.depositCapRejected(400, ko), s.depositCapRejected(400, ja), s.depositCapRejected(400, '{"message":"재고가 부족합니다"}'),
+                  s.depositCapRejected(403, ko), s.depositCapRejected(200, ko), s.depositCapRejected(400, null)].join(' '))
+                """).trim()).isEqualTo("true true false false false false");
+    }
+
+    @Test
+    @DisplayName("🔴 k6 실패 문구 — 4xx · 5xx 본문의 message 를 VU 마다 3줄까지 화면에, 이메일은 가린다(429 · 기대한 상태는 빼고)")
+    void failureNotesKeepServerMessage() throws Exception {
+        // 2026-12-08 실습 D: 주문 생성 4xx 10건 — 실습 order 로그가 부하 중 회전해 회차 앞부분이 없었고 Loki 에도 없었다
+        String lib = read(repoRoot().resolve("ops/k6/lib.js"));
+        String ok = lib.substring(lib.indexOf("export function ok("), lib.indexOf("export function homeOrFail("));
+        assertThat(ok).contains("res.status >= 400 && res.status !== 429 && res.status !== expected && failureNotes < FAILURE_NOTES_PER_VU")
+                .contains("failureNotes += 1;").contains("console.warn(failureNote(name, res.status, res.body));");
+        assertThat(lib).contains("import { failureNote, FAILURE_NOTES_PER_VU } from './failure-note.js';");
+        assertThat(read(repoRoot().resolve("ops/k6/failure-note.js"))).contains("export const FAILURE_NOTES_PER_VU = 3;");
+        assumeTrue(hasNode(), "node 가 없다");
+        assertThat(node("failure-note", """
+                console.log(s.failureNote('order_create', 400, JSON.stringify({ message: '장바구니가 비어 있습니다.\\n다시', token: 'eyJsecret' })));
+                console.log(s.failureNote('cart_add', 503, '<html>bad gateway for a@b.example</html>'));
+                console.log(s.failureNote('checkout', 400, null));
+                console.log(s.failureNote('x', 500, 'y'.repeat(300)).length);
+                """)).isEqualTo(String.join("\n",
+                "[실패] order_create 400 장바구니가 비어 있습니다. 다시",
+                "[실패] cart_add 503 <html>bad gateway for <email>",
+                "[실패] checkout 400 (본문 없음)",
+                String.valueOf("[실패] x 500 ".length() + 120)));
+    }
+
+    @Test
     @DisplayName("🔴 delivery.js — 손님은 입금 안내까지(입금자명 '부하시험' · 취소 없음), 운영자는 데모 이메일 주문 · 그 손님의 배송만 · 주문 번호로 나눠 한 번씩")
     void deliveryScenarioShape() throws IOException {
         String js = read(repoRoot().resolve("ops/k6/delivery.js"));
@@ -912,7 +966,7 @@ class LoadK6ScriptTest {
                 "1\tDELIVERED\t1000\t1030\t1200", "2\tPAID\t1000\t\t", "3\tPAID\t1000\t\t", ""));
         Files.writeString(tmp.resolve("deliveries.tsv"), String.join("\n",
                 "1\t1004\t1020\t1190\t0", "2\t1008\t\t\t0", ""));
-        Run r = run(Map.of(), "delivery-report", dir.toString());
+        Run r = run(Map.of("REPORT_SETTLE_STEP", "1"), "delivery-report", dir.toString());
         assertThat(r.code()).as(r.out()).isEqualTo(1);
         assertThat(r.out()).contains("시험 주문 3건").contains("DELIVERED 1 · PAID 2")
                 .contains("| 입금 확인 → 배송 생성 | 2 | 4.0 | 8.0 | 8.0 |")
@@ -921,10 +975,47 @@ class LoadK6ScriptTest {
                 .contains("멈춘 주문 1").contains("3: 결제됐는데 배송이 없다")
                 .contains("outbox_delivery_started 2");
         assertThat(dir.resolve("delivery-report.md")).exists();
+        assertThat(Files.readString(tmp.resolve("orders.reads")).trim()).as("멈춘 주문 수가 그대로면(진짜 멈춤) 한 번 더 세고 끝낸다").isEqualTo("2");
         assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("-d orderdb").contains("-d deliverydb")
                 .contains("depositor_name = '부하시험' AND created_at >= '2026-12-06 10:00:00'")
                 // 송장 시각은 송장을 건 상자의 dispatched_at 만 — 상자 생성 시각으로 메우면 송장 0건 회차가 '송장 있음' 으로 보였다(2026-12-07 실습 D)
                 .contains("min(s.dispatched_at)").doesNotContain("coalesce(s.dispatched_at, s.created_at)");
+
+        // 앱 로그를 파드마다 받아 둔다 — 게이트웨이 폴백 예외가 HPA 가 지운 파드와 함께 사라졌다(2026-12-08 실습 D, docs/108 §8-3-11)
+        assertThat(r.out()).contains("앱 로그 2개를 받았다");
+        assertThat(gunzip(dir.resolve("logs/gw-a.log.gz"))).contains("Fallback triggered. Exception: io.github.resilience4j.bulkhead.BulkheadFullException");
+        assertThat(dir.resolve("logs/gw-b.log.gz")).exists();
+        assertThat(dir.resolve("logs/gw-a.previous.log.gz")).as("재시작 없는 파드는 앞 로그 파일을 남기지 않는다").doesNotExist();
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("get pods -l app=cart-service -o name")
+                .contains("logs gw-a --tail=-1 --timestamps");
+        Run again = run(Map.of("REPORT_SETTLE_STEP", "1"), "delivery-report", dir.toString());
+        assertThat(again.out()).as("한 번만 — 회차 끝에 받은 것을 덮지 않는다").contains("앱 로그는 이미 받았다");
+        // 회차 끝(k6 직후 · HPA 축소 전)에 쓰기 시나리오는 스스로 받는다
+        String ops53 = read(repoRoot().resolve("ops/53-load-k6.sh"));
+        assertThat(ops53).contains("case \"$SCENARIO\" in delivery|payment|order|mixed|contention) save_run_logs \"$dir\" || true ;; esac")
+                .contains("RUN_LOG_APPS=\"${RUN_LOG_APPS:-gateway-server cart-service catalog-service order-service delivery-service}\"");
+        Path off = Files.createDirectories(tmp.resolve("results/delivery-20261206T110000Z"));
+        Files.writeString(off.resolve("meta.txt"), "scenario=delivery\nstarted_utc=20261206T110000Z\n");
+        run(Map.of("RUN_LOGS", "0", "REPORT_SETTLE_STEP", "1"), "delivery-report", off.toString());
+        assertThat(off.resolve("logs")).as("RUN_LOGS=0 이면 받지 않는다").doesNotExist();
+
+
+        // 배송 꼬리 — 회차 직후에는 배달 완료인데 주문이 아직(멈춘 주문 1), 다시 세면 DELIVERED(2026-12-08 실습 D: 644 → 0)
+        Path tail = Files.createDirectories(tmp.resolve("results/delivery-20261206T120000Z"));
+        Files.writeString(tail.resolve("meta.txt"), "scenario=delivery\nstarted_utc=20261206T120000Z\n");
+        Files.writeString(tmp.resolve("orders.tsv"), String.join("\n", "1\tDISPATCHED\t1000\t1030\t", ""));
+        Files.writeString(tmp.resolve("orders.next.tsv"), String.join("\n", "1\tDELIVERED\t1000\t1030\t1200", ""));
+        Files.writeString(tmp.resolve("deliveries.tsv"), String.join("\n", "1\t1004\t1020\t1190\t0", ""));
+        Files.deleteIfExists(tmp.resolve("orders.reads"));
+        Run settled = run(Map.of("REPORT_SETTLE_STEP", "1", "RUN_LOGS", "0"), "delivery-report", tail.toString());
+        assertThat(settled.code()).as(settled.out()).isZero();
+        assertThat(settled.out()).contains("멈춘 주문 1 — 배송 꼬리를 기다려 다시 센다").contains("## 멈춘 주문 0")
+                .contains("| 택배 완료 → 주문 DELIVERED | 1 | 10.0 | 10.0 | 10.0 |");
+        Files.deleteIfExists(tmp.resolve("orders.reads"));
+        Run noWait = run(Map.of("REPORT_SETTLE_SECONDS", "0", "RUN_LOGS", "0"), "delivery-report", tail.toString());
+        assertThat(noWait.code()).as("REPORT_SETTLE_SECONDS=0 이면 기다리지 않는다").isEqualTo(1);
+        assertThat(noWait.out()).doesNotContain("배송 꼬리를 기다려");
+        Files.delete(tmp.resolve("orders.next.tsv"));
 
         // 운영 클러스터에서는 읽기도 하지 않는다(lab_cluster_or_die)
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "delivery-report", dir.toString());
@@ -1112,7 +1203,8 @@ class LoadK6ScriptTest {
         assertThat(r.out()).doesNotContain("S3cret-demo-pw!9").contains("パスワード 16文字");
         try (Stream<Path> s = Files.walk(tmp.resolve("results"))) {
             for (Path f : s.filter(Files::isRegularFile).toList()) {
-                assertThat(read(f)).as(f.toString()).doesNotContain("S3cret-demo-pw!9");
+                // 회차 끝 앱 로그(logs/*.gz — save_run_logs)도 풀어서 본다
+                assertThat(f.toString().endsWith(".gz") ? gunzip(f) : read(f)).as(f.toString()).doesNotContain("S3cret-demo-pw!9");
             }
         }
     }
