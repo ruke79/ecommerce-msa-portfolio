@@ -88,9 +88,10 @@ class SearchServiceUnitTest {
         // [JA] querydsl のチェーン(ビルダーパターン)は RETURNS_SELF でチェーンをそのまま流す。
         countQuery = mock(JPAQuery.class, withSettings().defaultAnswer(Answers.RETURNS_SELF));
         when(countQuery.fetchOne()).thenReturn(0L);
-        // 먼저 읽기(이름 · 브랜드 · 상세 필터 — select(productId) … limit 1001)는 기본으로 '많다'(1,001개) — 평소 목록 질의(listQuery)로 간다.
+        // 먼저 읽기(이름 · 브랜드 · 상세 필터 — select(productId) … limit)는 기본으로 '많다' — 평소 목록 질의(listQuery)로 간다.
         // 먼저 읽은 목록으로 자르는 길은 컨테이너 시험(SearchFilterProbeTest · SearchNameI18nTest)이 본다.
-        when(countQuery.fetch()).thenReturn(java.util.stream.LongStream.rangeClosed(1, 1001).boxed().map(Object.class::cast).toList());
+        // 브랜드 출발(BRAND_DRIVER_LIMIT 5,000)도 넘는 수 — 흔한 브랜드 · 맞는 것이 많은 검색으로 본다.
+        when(countQuery.fetch()).thenReturn(java.util.stream.LongStream.rangeClosed(1, 5001).boxed().map(Object.class::cast).toList());
         listQuery = mock(JPAQuery.class, withSettings().defaultAnswer(Answers.RETURNS_SELF));
         when(listQuery.fetch()).thenReturn(Collections.emptyList());
 

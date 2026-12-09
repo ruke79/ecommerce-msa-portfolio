@@ -86,6 +86,15 @@ public class Product extends BaseEntity {
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
     private String[] nameNgrams;
 
+    /**
+     * 필터 키(catalog V31 — 'c:색상' · 's:사이즈' · 'cs:색상|사이즈') — DB 트리거가 채운다(읽기 전용). 필터 검색만 쓴다({@code catalog.search.filter-keys}).
+     * [JA] フィルターキー — DB トリガーが埋める(読み取り専用)。フィルター検索だけが使う。
+     */
+    @JsonIgnore
+    @Column(name = "filter_keys", insertable = false, updatable = false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
+    private String[] filterKeys;
+
     @Column(length = 1000)
     private String description;
 

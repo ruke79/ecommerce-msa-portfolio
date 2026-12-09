@@ -181,6 +181,9 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -482,6 +485,9 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
     static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -536,6 +542,59 @@ public class SearchService {
      * 이름 · 별칭의 2글자 조각 배열(catalog V29 {@code name_ngrams})이 검색어의 조각을 모두 가졌는가 — {@code idx_product_name_ngrams}(GIN).
      * [JA] 名前 · 別名の 2 文字断片配列が検索語の断片をすべて持つか。
      */
+    /**
+     * 필터 키 검색(V31)을 켰는가 — {@code catalog.search.filter-keys}(CATALOG_SEARCH_FILTER_KEYS, 기본 false). 있는 상품을 ops/69 filterkeys
+     * 로 다 채운 뒤 켠다 — 먼저 켜면 빈 칸(NULL) 상품이 색상 · 사이즈 필터 검색에서 빠진다.
+     * [JA] フィルターキー検索を有効にしたか。既存商品を ops/69 filterkeys で埋めてから有効にする。
+     */
+    @org.springframework.beans.factory.annotation.Value("${catalog.search.filter-keys:false}")
+    boolean filterKeys;
+
+    /** 필터 키 구분자 — chr(31)(SearchKeyFunctionContributor 의 filter_keys_any). */
+    static final String FILTER_KEY_SEPARATOR = "\u001F";
+
+    /**
+     * 고른 색상 · 사이즈의 필터 키(V31) — 둘 다면 같은 SKU 의 짝('cs:색상|사이즈' — 고른 것의 모든 짝), 하나면 그 키. 없으면 null.
+     * 값은 소문자(키도 소문자) · 메뉴 값과 같음.
+     * [JA] 選んだ色 · サイズのフィルターキー — 両方なら同じ SKU の組(すべての組)、片方ならそのキー。
+     */
+    static List<String> filterKeysOf(SearchParamsRequest params) {
+        List<String> colors = filterValues(params.getColor()).stream().map(v -> v.toLowerCase(java.util.Locale.ROOT)).toList();
+        List<String> sizes = filterValues(params.getSize()).stream().map(v -> v.toLowerCase(java.util.Locale.ROOT)).toList();
+        if (!colors.isEmpty() && !sizes.isEmpty()) {
+            List<String> pairs = new java.util.ArrayList<>();
+            for (String c : colors) {
+                for (String z : sizes) {
+                    pairs.add("cs:" + c + "|" + z);
+                }
+            }
+            return pairs;
+        }
+        if (!colors.isEmpty()) {
+            return colors.stream().map(c -> "c:" + c).toList();
+        }
+        if (!sizes.isEmpty()) {
+            return sizes.stream().map(z -> "s:" + z).toList();
+        }
+        return null;
+    }
+
+    /** 고른 상세(스타일 · 소재 · 성별)의 필터 키(V32) — 'd:항목=값' 소문자, 항목끼리 OR 라 한 목록. 없으면 null. */
+    static List<String> detailFilterKeysOf(SearchParamsRequest params) {
+        List<String> keys = new java.util.ArrayList<>();
+        for (String[] group : detailGroups(params)) {
+            for (String v : filterValues(group[1])) {
+                keys.add("d:" + group[0].toLowerCase(java.util.Locale.ROOT) + "=" + v.toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        return keys.isEmpty() ? null : keys;
+    }
+
+    static com.querydsl.core.types.Predicate filterKeysMatch(QProduct product, List<String> keys) {
+        return com.querydsl.core.types.dsl.Expressions.booleanTemplate("filter_keys_any({0}, {1})", product.filterKeys,
+                String.join(FILTER_KEY_SEPARATOR, keys));
+    }
+
     static com.querydsl.core.types.Predicate nameNgramsMatch(QProduct product, String search) {
         return com.querydsl.core.types.dsl.Expressions.booleanTemplate("name_ngrams_match({0}, {1})", product.nameNgrams, search);
     }
@@ -825,7 +884,7 @@ public class SearchService {
         // 먼저 읽기 — 이름 검색, 또는 (이름 없이) 브랜드 · 상세 필터 검색(probeFilterMatches 주석).
         List<Long> probed = emptyResult || relevance ? null
                 : hasSearchTerm(params) ? probeNameMatches(builder, indexableNameTerm(params.getSearch()))
-                : probesFilterFirst(params) ? probeFilterMatches(builder)
+                : probesFilterFirst(params) ? probeFilterMatches(builder, params, categoryId)
                 : null;
         // 이름 검색인데 먼저 읽기가 상한을 넘었다(맞는 상품이 많다) — 최신순으로 거꾸로 읽다 한 쪽에서 멈추게 한다(withPlanner).
         boolean manyNameMatches = !emptyResult && !relevance && probed == null && hasSearchTerm(params);
@@ -1019,13 +1078,45 @@ public class SearchService {
      * 먼저 읽기가 오히려 느려 그대로 둔다 — 카테고리 + 사이즈 + 색상이 드물게 겹치는 조합은 남은 일(docs/106 §9).
      * [JA] 名前なしでブランド · 詳細フィルターがある検索は先読みへ。ORDER BY … LIMIT の逆順読みがまれなブランドで表全体を読んだ(本番 503)。
      */
-    static boolean probesFilterFirst(SearchParamsRequest params) {
-        return !filterValues(params.getBrand()).isEmpty() || hasDetailsFilter(params);
+    boolean probesFilterFirst(SearchParamsRequest params) {
+        return !filterValues(params.getBrand()).isEmpty() || hasDetailsFilter(params)
+                // 필터 키(V31)를 켰으면 색상 · 사이즈도 — 키의 GIN 과 카테고리 인덱스의 교집합으로 먼저 읽는다(드문 겹침 15초 → 아래 표)
+                || (filterKeys && filterKeysOf(params) != null);
     }
 
-    /** 필터 검색의 먼저 읽기 — 이름 검색과 같은 상한 · 같은 쪽 자르기({@link #pageOfProbed}), 표 훑기 · 일반 인덱스 훑기를 꺼 비트맵으로. */
-    private List<Long> probeFilterMatches(BooleanBuilder builder) {
+    /** 브랜드에서 출발하는 먼저 읽기의 상한 — 그 브랜드(+ 카테고리)의 상품이 이보다 많으면 흔한 브랜드라 플래너에 맡긴다. */
+    static final int BRAND_DRIVER_LIMIT = 5000;
+
+    /**
+     * 필터 검색의 먼저 읽기 — 이름 검색과 같은 상한 · 같은 쪽 자르기({@link #pageOfProbed}).
+     *
+     * <p>브랜드를 골랐으면 <b>앱이 출발점을 정한다</b>: ① 그 브랜드(+ 카테고리)의 상품 id 를 인덱스(V28 · V30)로 상한까지 ② 나머지 조건은
+     * 그 id 안에서만. 🐛 2026-12-04 실습 배포 확인(1,000만): 플래너에 맡기면 색상 11 + 브랜드 2 + 성별이 503(5초) — 브랜드
+     * 앞부분 일치는 이 DB 정렬에서 통계로 추정하지 못해 0.5%(5만, 실제 455)로, 성별은 이름 · 값을 따로 곱해 276(실제 3만)으로 보고
+     * 성별 3만 개에서 출발했다(확장 통계도 고치지 못함). 앱이 정하면 ① 3ms ② 10 ~ 99ms. 브랜드가 흔하면(상한 초과) 예전처럼
+     * 플래너(비트맵만)에 맡긴다. 브랜드가 없으면(상세만) 그대로 — 상세 줄 수만큼(운영 성별 1만 3천)이라 수백 ms 안.
+     * [JA] ブランドを選んだらアプリが起点を決める — ① そのブランドの商品 id をインデックスで ② 残りの条件はその中だけ。プランナーに
+     *      任せると推定を誤り(ブランド 5 万 · 性別 276)性別 3 万件から出発して 503 だった。
+     */
+    private List<Long> probeFilterMatches(BooleanBuilder builder, SearchParamsRequest params, Long categoryId) {
         QProduct product = QProduct.product;
+        com.querydsl.core.types.Predicate brand = brandStartsWithAny(product.brand, filterValues(params.getBrand()));
+        if (brand != null) {
+            BooleanBuilder byBrand = new BooleanBuilder(brand);
+            if (categoryId != null) {
+                byBrand.and(product.category.categoryId.eq(categoryId));
+            }
+            List<Long> brandIds = withPlanner(BITMAP_ONLY,
+                    () -> queryFactory.select(product.productId).from(product).where(byBrand).limit(BRAND_DRIVER_LIMIT + 1).fetch());
+            if (brandIds.size() <= BRAND_DRIVER_LIMIT) {
+                if (brandIds.isEmpty()) {
+                    return List.of();
+                }
+                // 맞는 것은 많아야 brandIds 수(상한 이하)라 모두 읽어 앱에서 최신순으로 자른다(pageOfProbed)
+                return queryFactory.select(product.productId).from(product)
+                        .where(new BooleanBuilder(builder).and(product.productId.in(brandIds))).fetch();
+            }
+        }
         List<Long> ids = withPlanner(BITMAP_ONLY,
                 () -> queryFactory.select(product.productId).from(product).where(builder).limit(NAME_PROBE_LIMIT + 1).fetch());
         return ids.size() > NAME_PROBE_LIMIT ? null : ids;
@@ -1065,7 +1156,18 @@ public class SearchService {
         //      null(フィルタ指定なし)と空リスト(指定したが一致なし)は必ず区別しなければならない。
         //      今は EXISTS なので一致する SKU がなければその商品が抜けるだけ — 条件が消えることはない(skuFilter)。
         if (skuFilter != null) {
-            builder.and(skuFilter);
+            // 필터 키(V31)를 켰으면 색상 · 사이즈는 키 조건만(메뉴 값과 같음 — 키는 소문자 정확 일치). 가격이 있으면 EXISTS 도
+            // (가격은 키에 없다). 켜져 있을 때만(채우기 전에는 빈 칸 상품이 빠진다).
+            // 🐛 2026-12-04 실습: 처음에는 EXISTS 를 두고 키 조건을 더했다 — 플래너가 EXISTS 쪽(상세 · SKU 표)에서 출발해 키 GIN 을
+            //    쓰지 않았다(카테고리 + Men 6초 → 키만 1.1초, 차가운 버퍼).
+            // [JA] フィルターキーを有効にしたら色 · サイズはキー条件だけ(価格があれば EXISTS も)。EXISTS を残すとプランナーがそちらから出発した。
+            List<String> keys = filterKeys ? filterKeysOf(params) : null;
+            if (keys != null) {
+                builder.and(filterKeysMatch(product, keys));
+            }
+            if (keys == null || params.getLowPrice() != null || params.getHighPrice() != null) {
+                builder.and(skuFilter);
+            }
         }
 
         // 2. categoryId 조건
@@ -1140,7 +1242,10 @@ public class SearchService {
         // 5. style, material, gender 조건 (OR 로직) — 그 항목(이름)의 값이 고른 값 중 하나와 같은 상품(detailsFilter, EXISTS).
         com.querydsl.core.types.Predicate details = detailsFilter(product, params);
         if (details != null) {
-            builder.and(details);
+            // 필터 키(V32 — 'd:항목=값')를 켰으면 키 조건만 — 항목끼리 OR 라 고른 값 전부 중 하나, detailsFilter 와 같은 뜻
+            // (이름 같음 · 값 소문자 같음). EXISTS 를 함께 두면 플래너가 상세 표에서 출발한다(위 SKU 와 같은 까닭).
+            List<String> detailKeys = filterKeys ? detailFilterKeysOf(params) : null;
+            builder.and(detailKeys != null ? filterKeysMatch(product, detailKeys) : details);
         }
 
         // 6. rating 조건

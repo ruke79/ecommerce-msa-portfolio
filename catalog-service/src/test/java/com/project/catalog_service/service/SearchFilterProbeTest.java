@@ -118,6 +118,8 @@ class SearchFilterProbeTest {
                 insert into product.product_sku (skuproduct_id, product_id, color_id, discount, sold, version)
                 values (9500001, 9500001, 9802, 0, 0, 0), (9500002, 9500002, 9802, 0, 0, 0), (9500003, 9500003, 9802, 0, 0, 0)
                 """);
+        // 사이즈: 'rare men' 의 SKU 에만 XS(가격 10) — 카테고리 + 사이즈 + 색상의 드문 겹침
+        jdbc.update("insert into product.product_size (skuproduct_id, size, price, quantity, version) values (9500001, 'XS', 10, 5, 0)");
         // 성별: 'rare men' 은 Men, 'rare women' 은 Women, 'rare feature' 는 다른 항목의 값에 'for men' 이 든다 · 2만 개 중 짝수는 Men
         jdbc.update("""
                 insert into product.product_details (product_id, name, value, version)
@@ -149,7 +151,7 @@ class SearchFilterProbeTest {
     }
 
     @Test
-    @DisplayName("🔴 카테고리 없이 브랜드를 고른 검색은 순서 없이 먼저 읽고(비트맵만 — 표 훑기 · 일반 인덱스 훑기 끔) 앱에서 최신순으로 자른다")
+    @DisplayName("🔴 카테고리 없이 브랜드를 고른 검색은 브랜드 id 를 먼저(비트맵만) 읽고 그 안에서 나머지 조건 — 순서 없이, 앱에서 최신순으로 자른다")
     void brandSearchIsProbedWithoutOrder() {
         String before = postgres.getLogs();
         assertThat(names(Map.of("brand", "^Rare Co", "color", "^#aa0000"))).containsExactly("rare feature", "rare women", "rare men");
@@ -159,6 +161,10 @@ class SearchFilterProbeTest {
                         + ".{0,4000}?select p1_0\\.product_id from product\\.product p1_0 where .{0,4000}?lower\\(p1_0\\.brand\\) like"
                         + ".{0,2000}? fetch first \\$\\d+ rows only"
                         + ".{0,4000}?set_config\\('enable_seqscan', 'on', true\\).{0,400}?set_config\\('enable_indexscan', 'on', true\\)")
+                .as("브랜드에서 출발 — 브랜드 id(상한 5,000) 안에서만 나머지 조건(색상 EXISTS)을 본다(플래너 추정이 빗나가 성별에서 출발하던 것)")
+                // 한 문장 안에서(줄바꿈 없이) — 다음 문장(쪽 자르기의 product_id in)과 이어 맞지 않게
+                .containsPattern("select p1_0\\.product_id from product\\.product p1_0 where [^\\n]{0,3000}?exists\\(select 1 from product\\.product_sku"
+                        + "[^\\n]{0,3000}?p1_0\\.product_id in \\(")
                 .as("드문 브랜드는 최신부터 거꾸로 읽는 목록 질의로 가지 않는다")
                 .doesNotContainPattern("(?s)lower\\(p1_0\\.brand\\) like[^\\n]{0,2000}order by p1_0\\.product_id desc")
                 .as("상세 조인 · DISTINCT 는 없다").doesNotContain("left join product.product_details").doesNotContain("select distinct");
@@ -205,5 +211,75 @@ class SearchFilterProbeTest {
             }
         });
         assertThat(plan).as(plan).contains("idx_product_brand_lower").doesNotContain("Seq Scan");
+    }
+
+    @Test
+    @DisplayName("🔴 V31 · V32 트리거 — SKU · 사이즈 · 상세를 넣으면 그 상품의 필터 키(c: · s: · cs: · d:)를 셈한다, 세션에서 끄면(product.filter_keys_trigger) 건너뛴다")
+    void filterKeysTriggerFillsKeys() {
+        String keys = jdbc.queryForObject("select array_to_string(filter_keys, ',') from product.product where product_id = 9500001", String.class);
+        assertThat(keys).isEqualTo("c:#aa0000,cs:#aa0000|xs,d:gender=men,s:xs");
+        assertThat(jdbc.queryForObject("select array_to_string(filter_keys, ',') from product.product where product_id = 9500002", String.class))
+                .isEqualTo("c:#aa0000,d:gender=women");
+        assertThat(jdbc.queryForObject("select array_to_string(filter_keys, ',') from product.product where product_id = 9500003", String.class))
+                .as("메뉴 밖 항목(Feature 1)은 키가 아니다").isEqualTo("c:#aa0000");
+        String skipped = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<String>) c -> {
+            boolean auto = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try (var st = c.createStatement()) {
+                st.execute("select set_config('product.filter_keys_trigger', 'off', true)");
+                st.execute("insert into product.product_size (skuproduct_id, size, price, quantity, version) values (9500002, 'L', 10, 5, 0)");
+                try (var rs = st.executeQuery("select array_to_string(filter_keys, ',') from product.product where product_id = 9500002")) {
+                    rs.next();
+                    return rs.getString(1);
+                }
+            } finally {
+                c.rollback();
+                c.setAutoCommit(auto);
+            }
+        });
+        assertThat(skipped).as("트리거를 끈 세션 — 그대로").isEqualTo("c:#aa0000,d:gender=women");
+    }
+
+    @Test
+    @DisplayName("🔴 필터 키를 켜면(catalog.search.filter-keys) 카테고리 + 사이즈 + 색상은 키(cs:색상|사이즈)로 먼저 읽는다 — 결과는 같다, 끄면 키를 쓰지 않는다")
+    void filterKeysNarrowRareSizeColorCombos() {
+        SearchService target = org.springframework.test.util.AopTestUtils.getTargetObject(searchService);
+        Map<String, Object> q = Map.of("category", String.valueOf(CATEGORY), "size", "^XS", "color", "^#aa0000|^#111111");
+        String before = postgres.getLogs();
+        assertThat(names(q)).containsExactly("rare men");
+        assertThat(postgres.getLogs().substring(before.length())).as("꺼져 있으면 키로 거르지 않는다").doesNotContain("filter_keys &&");
+        target.filterKeys = true;
+        try {
+            before = postgres.getLogs();
+            assertThat(names(Map.of("category", String.valueOf(CATEGORY), "size", "^xs", "color", "^#AA0000|^#111111"))).containsExactly("rare men");
+            String sent = postgres.getLogs().substring(before.length());
+            assertThat(sent).as(sent)
+                    .containsPattern("set_config\\('enable_seqscan', 'off', true\\)")
+                    .containsPattern("select p1_0\\.product_id from product\\.product p1_0 where [^\\n]{0,4000}?\\(p1_0\\.filter_keys && string_to_array\\(");
+            assertThat(sent).as("켜면 색상 · 사이즈는 키 조건만 — SKU EXISTS 를 함께 두면 플래너가 그쪽에서 출발한다").doesNotContain("exists(select 1 from product.product_sku");
+            assertThat(names(Map.of("category", String.valueOf(CATEGORY), "size", "^XS", "color", "^#111111"))).as("그 짝이 없으면 0건").isEmpty();
+            assertThat(names(Map.of("category", String.valueOf(CATEGORY), "size", "^xs", "color", "^#AA0000", "highPrice", "0.01")))
+                    .as("가격은 키에 없다 — 가격이 있으면 SKU EXISTS 도").isEmpty();
+            // 상세(V32 — d:gender=men): 카테고리 + 성별도 키로 먼저 읽는다 · 결과는 정확 비교와 같다
+            before = postgres.getLogs();
+            assertThat(names(Map.of("category", String.valueOf(CATEGORY), "brand", "^Rare Co", "gender", "^Women"))).containsExactly("rare women");
+            List<String> men = names(Map.of("category", String.valueOf(CATEGORY), "gender", "^Men", "pageSize", 5));
+            assertThat(men).hasSize(5).doesNotContain("rare women");
+            String detailSent = postgres.getLogs().substring(before.length());
+            assertThat(detailSent).containsPattern("filter_keys && string_to_array\\(")
+                    .as("켜면 상세는 키 조건만 — 상세 EXISTS 를 함께 두면 플래너가 성별 줄에서 출발한다(실습 6초)")
+                    .doesNotContain("exists(select 1 from product.product_details");
+        } finally {
+            target.filterKeys = false;
+        }
+    }
+
+    @Test
+    @DisplayName("필터 키 — 색상 · 사이즈 둘이면 고른 것의 모든 짝(cs:), 하나면 그 키, 소문자")
+    void filterKeysOfParams() {
+        SearchParamsRequest both = mapper.convertValue(Map.of("color", "^#AA0000|^#111111", "size", "^XS"), SearchParamsRequest.class);
+        assertThat(SearchService.filterKeysOf(both)).containsExactly("cs:#aa0000|xs", "cs:#111111|xs");
+        assertThat(SearchService.filterKeysOf(mapper.convertValue(Map.of("size", "^M|^L"), SearchParamsRequest.class))).containsExactly("s:m", "s:l");
+        assertThat(SearchService.filterKeysOf(mapper.convertValue(Map.of("brand", "^Acme"), SearchParamsRequest.class))).isNull();
     }
 }

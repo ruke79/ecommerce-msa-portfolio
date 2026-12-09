@@ -555,6 +555,14 @@ class PgSink:
         self.conn = psycopg2.connect(dsn)
         self.conn.autocommit = False
         self.placeholder = placeholder
+        # フィルタキー(catalog V31) — SKU · サイズを入れて消すたびにその商品を数え直すトリガーをこのセッションでは切る(COPY 数千万行が行ごとに
+        # 商品を書き直すことになる)。入れた束は write() が一度に埋める、purge は商品ごと消すので数えるものがない。
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT set_config('product.filter_keys_trigger', 'off', false)")
+            cur.execute("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' "
+                        "AND table_name = 'product' AND column_name = 'filter_keys'")
+            self.filter_keys = cur.fetchone()[0] == 1
+        self.conn.commit()
 
     def scalar(self, sql: str, args=()):
         with self.conn.cursor() as cur:
@@ -656,6 +664,11 @@ class PgSink:
         with self.conn.cursor() as cur:
             for t in ("product", "product_subcategory", "product_sku", "product_size"):
                 copy_rows(cur, t, pg_rows(t, data[t]))
+            if self.filter_keys and data["product"]:
+                # トリガーを切った代わりにこの束のフィルタキーを一文で(V31 の product_filter_keys と同じキー)
+                ids = [p["product_id"] for p in data["product"]]
+                cur.execute("UPDATE product.product SET filter_keys = product.product_filter_keys(product_id) "
+                            "WHERE product_id BETWEEN %s AND %s", (min(ids), max(ids)))
         self.conn.commit()
 
     def finish(self):

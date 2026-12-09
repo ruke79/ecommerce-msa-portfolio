@@ -66,6 +66,7 @@ class AutocompleteDataScriptTest {
                 // [JA] catalog V27 の列点検 — COLS=0 なら列のない古い DB
                 "    *\"column_name = 'reading'\"*) echo ${COLS:-1} ;;",
                 "    *\"column_name = 'name_ngrams'\"*) echo ${COLS:-1} ;;",
+                "    *\"column_name = 'filter_keys'\"*) echo ${COLS:-1} ;;",
                 "    *\"IN ('name_ko', 'name_ja')\"*) [ \"${COLS:-1}\" = 0 ] && echo 0 || echo 2 ;;",
                 // names — 내보내기 · 카테고리 · id 범위
                 // [JA] names — エクスポート · カテゴリ · id 範囲
@@ -80,8 +81,10 @@ class AutocompleteDataScriptTest {
                 "    *'df -Pk'*) n=$(cat '" + "%FREECALLS%" + "' 2>/dev/null || echo 0); echo $((n+1)) > '" + "%FREECALLS%" + "'; "
                         + "set -- ${FREE:-50:40}; v=$1; [ \"$n\" -ge 1 ] && [ -n \"$2\" ] && v=$2; echo \"$v\" | tr ':' ' ' ;;",
                 "    *'SHOW archive_mode'*) echo ${ARCHIVE:-off} ;;",
+                "    *pg_replication_slots*) echo ${SLOTLAG:-0} ;;",
                 "    *'WITH u AS (UPDATE'*) echo 1 ;;",
                 "    *'WITH ids AS'*) echo 3 ;;",
+                "    *'WITH off AS'*) echo 3 ;;",
                 "    *count*) echo 0 ;;",
                 "esac",
                 "exit 0") + "\n", StandardCharsets.UTF_8);
@@ -208,6 +211,36 @@ class AutocompleteDataScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 filterkeys — 빈 칸(filter_keys IS NULL)만 묶음마다 한 문장으로(SKU · 사이즈를 모아 색상 · 사이즈 · 짝 키) · 빈 칸 0 이면 검색 스위치 안내, V31 전이면 DB 에 아무것도 바꾸지 않는다, FILTERKEYS_ALL=1 이면 채운 칸도, 복제 슬롯이 뒤처지면 멈춘다")
+    void filterKeysFillsEmptyRowsInBatches() throws Exception {
+        Run r = run("filterkeys", Map.of("NODES", "node/server-node", "MAXID", "12", "NAMES_BATCH_IDS", "1"));
+        assertThat(r.code()).as(r.out()).isZero();
+        String log = Files.readString(calls);
+        assertThat(log).contains("'cs:' || lower(c.color) || '|' || lower(z.size)").contains("SET filter_keys = coalesce(k.keys, '{}')")
+                .contains("AND p.filter_keys IS NULL RETURNING 1");
+        assertThat(log).as("묶음 셋(10 · 11 · 12)").contains("BETWEEN 10 AND 10").contains("BETWEEN 12 AND 12").doesNotContain(":lo").doesNotContain(":hi");
+        assertThat(r.out()).contains("CATALOG_SEARCH_FILTER_KEYS");
+
+        Files.writeString(calls, "");
+        Run all = run("filterkeys", Map.of("NODES", "node/server-node", "FILTERKEYS_ALL", "1"));
+        assertThat(all.code()).as(all.out()).isZero();
+        assertThat(Files.readString(calls)).as("모두 다시 — 빈 칸 조건 없음").doesNotContain("filter_keys IS NULL RETURNING");
+
+        // 스탠바이 슬롯이 뒤처지면(운영 max_slot_wal_keep_size 10GB — 넘으면 슬롯이 무효) 묶음을 보내지 않고 멈춘다
+        Files.writeString(calls, "");
+        Run lagging = run("filterkeys", Map.of("NODES", "node/server-node", "SLOTLAG", "5000", "NAMES_SLOT_LAG_WAIT_S", "0"));
+        assertThat(lagging.code()).as(lagging.out()).isNotZero();
+        assertThat(lagging.out()).contains("복제 슬롯이 5000MB 뒤처짐");
+        assertThat(Files.readString(calls)).as("뒤처지면 UPDATE 없음").doesNotContain("UPDATE product.product");
+
+        Files.writeString(calls, "");
+        Run before = run("filterkeys", Map.of("NODES", "node/server-node", "COLS", "0"));
+        assertThat(before.code()).as(before.out()).isNotZero();
+        assertThat(before.out()).contains("V31");
+        assertThat(Files.readString(calls)).doesNotContain("UPDATE");
+    }
+
+    @Test
     @DisplayName("🔴 details — 스펙 · 문답을 대기 표 둘에 COPY → 묶음마다 한 문장으로 그 표본 상품의 옛 행을 지우고 넣는다(두 벌 없음) · 두 표를 VACUUM · ANALYZE")
     void detailsReplacesSampleProductsRowsInOneStatement() throws Exception {
         Path work = Files.createDirectories(tmp.resolve("work"));
@@ -220,7 +253,9 @@ class AutocompleteDataScriptTest {
                 .contains("COPY product.esci_qa_stage FROM STDIN;\n10\tWhat is the material of this running shoes?\tIt is Mesh.\n\\.\n");
         String log = Files.readString(calls);
         // 한 문장 = 한 트랜잭션: 그 묶음의 표본 상품만 지우고 넣는다
-        Matcher m = Pattern.compile("WITH ids AS \\(SELECT DISTINCT product_id FROM product.esci_details_stage WHERE product_id BETWEEN 10 AND \\d+\\)"
+        // 필터 키 트리거(V31 · V32)는 그 문장에서 끈다 — 상세 줄마다 상품을 고쳐 쓰지 않게, 키는 뒤에서 묶음마다 다시 셈
+        Matcher m = Pattern.compile("WITH off AS \\(SELECT set_config\\('product.filter_keys_trigger', 'off', true\\) AS v\\),\\s*"
+                + "ids AS \\(SELECT DISTINCT product_id FROM product.esci_details_stage, off WHERE product_id BETWEEN 10 AND \\d+\\)"
                 + "(?s).*DELETE FROM product.product_details d USING ids.*DELETE FROM product.product_qa q USING ids"
                 + ".*INSERT INTO product.product_details \\(product_id, name, value, createdAt, version\\)"
                 + ".*INSERT INTO product.product_qa \\(product_id, question, answer, createdAt, version\\)").matcher(log);
@@ -228,6 +263,8 @@ class AutocompleteDataScriptTest {
         assertThat(log).contains("VACUUM (PARALLEL 0) product.product_details, product.product_qa")
                 .contains("ANALYZE product.product_details, product.product_qa")
                 .contains("DROP TABLE product.esci_details_stage, product.esci_qa_stage")
+                .as("이미 채운 필터 키는 바뀐 상세로 다시 셈").contains("SET filter_keys = product.product_filter_keys(p.product_id)")
+                .contains("AND p.filter_keys IS NOT NULL RETURNING 1")
                 .doesNotContain(":lo").doesNotContain(":hi");
     }
 

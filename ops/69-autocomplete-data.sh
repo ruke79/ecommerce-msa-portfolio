@@ -20,6 +20,8 @@
 #                                               #   ops/tools/catalog-i18n.tsv で「ブランド 形容詞 名詞 モデル」を訳す(ESCI 不要、docs/105 §16)
 #   ./ops/69-autocomplete-data.sh ngrams        # 既存商品の名前 2文字断片(name_ngrams, catalog V29)を埋める — 全部埋めた後に検索スイッチ
 #                                               #   CATALOG_SEARCH_NAME_NGRAMS=true(docs/105 §16-1)
+#   ./ops/69-autocomplete-data.sh filterkeys    # 既存商品のフィルタキー(filter_keys — 色 · サイズ · 同じ SKU の組, catalog V31)を埋める —
+#                                               #   埋め終えたら検索スイッチ CATALOG_SEARCH_FILTER_KEYS=true(docs/106 §9). FILTERKEYS_ALL=1 なら埋めた欄も数え直す
 #   ./ops/69-autocomplete-data.sh redis-secret  # Trie 専用 Redis のパスワード(autocomplete · ecommerce の二つのネームスペースに同じ値) — 長さだけ出力
 #   ./ops/69-autocomplete-data.sh redis-apply   # k8s/90 の autocomplete-redis ブロックだけ apply(-l) → ロールアウト待ち
 #   ./ops/69-autocomplete-data.sh status        # 辞書の行数(由来別) · 説明が ESCI の商品数 · Redis · 世代
@@ -31,6 +33,7 @@
 #   NAMES_BATCH_IDS=100000 · NAMES_MIN_FREE_GB=10 · NAMES_STOP_FREE_GB=6 · NAMES_STOP_FREE_PCT=15   names のバッチ幅 · 開始時の空き · 停止する空き（DB ボリューム — GB と %）
 #   NAMES_VACUUM_EVERY=5   names が変わった束いくつごとに VACUUM するか(VACUUM は全インデックスを最後まで走査する — 本番 200万で束一つ約 10分の大半;
 #                          2026-12-03 実習 1,000万 · 200万行: 1 → 47分 · 5 → 31分)
+#   NAMES_SLOT_LAG_GB=3 · NAMES_SLOT_LAG_WAIT_S=600   束の前でレプリケーションスロット(スタンバイ)の遅れがこれ未満になるまで待つ · 超えれば止まる
 #   ROTATE=1      redis-secret が既存のパスワードを変える(変えたら autocomplete-redis · autocomplete-service を再起動)
 #   FORCE=1       バックアップ時間帯(02:45 ~ 05:15 UTC)でも
 #
@@ -237,11 +240,14 @@ details() {
       echo "COPY product.esci_qa_stage FROM STDIN;"; cat "$WORK/qa.tsv"; echo '\.'; } | psql_in >/dev/null \
         || die "待機テーブルに載せられませんでした"
     q "CREATE INDEX ON product.esci_details_stage (product_id); CREATE INDEX ON product.esci_qa_stage (product_id)" >/dev/null
-    local lo max
+    local lo max inserted
     lo="$(q "SELECT coalesce(min(product_id), 0) FROM product.esci_details_stage")"
     max="$(q "SELECT coalesce(max(product_id), -1) FROM product.esci_details_stage")"
     # 一文(データを変える CTE 四つ) = 一トランザクション — その束の標本商品だけ消して入れる(管理者が入れた他の商品のスペックはそのまま)
-    batch_update "$lo" "$max" "WITH ids AS (SELECT DISTINCT product_id FROM product.esci_details_stage WHERE product_id BETWEEN :lo AND :hi),
+    # フィルタキーのトリガー(V31 · V32)はこの文で切る(set_config … true — このトランザクションのみ) — 商品ごとに詳細行の数だけ商品を書き直すことになる.
+    # キーは下で束ごとに一回数え直す.
+    batch_update "$lo" "$max" "WITH off AS (SELECT set_config('product.filter_keys_trigger', 'off', true) AS v),
+             ids AS (SELECT DISTINCT product_id FROM product.esci_details_stage, off WHERE product_id BETWEEN :lo AND :hi),
              dd AS (DELETE FROM product.product_details d USING ids WHERE d.product_id = ids.product_id RETURNING 1),
              qd AS (DELETE FROM product.product_qa q USING ids WHERE q.product_id = ids.product_id RETURNING 1),
              di AS (INSERT INTO product.product_details (product_id, name, value, createdAt, version)
@@ -249,6 +255,15 @@ details() {
              qi AS (INSERT INTO product.product_qa (product_id, question, answer, createdAt, version)
                     SELECT product_id, question, answer, now(), 0 FROM product.esci_qa_stage WHERE product_id BETWEEN :lo AND :hi RETURNING 1)
              SELECT (SELECT count(*) FROM di) + (SELECT count(*) FROM qi)" "product.product_details, product.product_qa"
+    if [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name = 'filter_keys'")" = "1" ]; then
+        # 既に埋めたキー(空欄は ops/69 filterkeys が)のみ — 変わった詳細を反映.
+        inserted=$BATCH_DONE; BATCH_DONE=0
+        batch_update "$lo" "$max" "WITH u AS (UPDATE product.product p SET filter_keys = product.product_filter_keys(p.product_id)
+                     WHERE p.product_id IN (SELECT DISTINCT product_id FROM product.esci_details_stage WHERE product_id BETWEEN :lo AND :hi)
+                       AND p.filter_keys IS NOT NULL RETURNING 1) SELECT count(*) FROM u"
+        info "フィルタキー数え直し $BATCH_DONE 商品"
+        BATCH_DONE=$inserted
+    fi
     q "DROP TABLE product.esci_details_stage, product.esci_qa_stage" >/dev/null
     q "ANALYZE product.product_details, product.product_qa" >/dev/null && info "ANALYZE product_details · product_qa"
     ok "スペック · Q&A $BATCH_DONE 行投入 — スペックのある商品 $(q "SELECT count(DISTINCT product_id) FROM product.product_details") · Q&A $(q "SELECT count(*) FROM product.product_qa")"
@@ -275,10 +290,33 @@ db_free_gb() {   # PGDATA があるファイルシステムの『空きGB 空き
 # id 幅(NAMES_BATCH_IDS)ごとに一トランザクションで UPDATE(SQL の :lo · :hi を差し替える — 'SELECT count(*)' で変えた行数を返す必要がある) ·
 # 束ごとに DB ボリュームの空きを見て足りなければ止まる · 変わった束 NAMES_VACUUM_EVERY 個ごとに VACUUM, 余れば最後に一回. 変えた行数は BATCH_DONE.
 # 途切れたり止まった後に再実行すると既に変わった行は SQL の条件が飛ばす(names · ngrams が共用する).
+# レプリケーションスロットが追いつくか — 束 UPDATE の WAL がスタンバイ(本番 standby_oci2 · max_slot_wal_keep_size 10GB)より速いとスロットの遅れが
+# その上限を超えた瞬間スロットが無効(lost)になりスタンバイは作り直しになる(docs/111 §1-5 — フィルタキー埋めは商品一行に WAL 約 16KB,
+# 本番 200万なら約 30GB). 束の前で最も遅れたスロットが NAMES_SLOT_LAG_GB 未満になるまで待ち(NAMES_SLOT_LAG_WAIT_S まで),
+# それでも超えれば止まる(再実行すると続きから). スロットがなければ(実習 · スタンバイなし) 0.
+NAMES_SLOT_LAG_GB="${NAMES_SLOT_LAG_GB:-3}"
+NAMES_SLOT_LAG_WAIT_S="${NAMES_SLOT_LAG_WAIT_S:-600}"
+slot_lag_mb() {
+    local v; v="$(q "SELECT coalesce(max(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) / 1048576, 0)::bigint FROM pg_replication_slots WHERE restart_lsn IS NOT NULL")" || return 1
+    echo "${v:-0}"
+}
+wait_for_slots() {
+    local lo="$1" lag waited=0
+    while :; do
+        lag="$(slot_lag_mb)" || die "レプリケーションスロットの遅れを測れなかった — 再実行すると続きから"
+        [ "$lag" -lt $(( NAMES_SLOT_LAG_GB * 1024 )) ] && return 0
+        [ "$waited" -ge "$NAMES_SLOT_LAG_WAIT_S" ] \
+            && die "複製スロットが ${lag}MB 遅れ ≥ ${NAMES_SLOT_LAG_GB}GB で ${NAMES_SLOT_LAG_WAIT_S}秒 — 止める(id $lo から残り)。スタンバイの状態(ops/65 check)を見てもう一度実行すれば続きから"
+        info "複製スロット ${lag}MB 遅れ — 追いつくまで待つ(${waited}秒)"
+        sleep 10; waited=$(( waited + 10 ))
+    done
+}
+
 BATCH_DONE=0
 batch_update() {
     local lo="$1" max="$2" sql="$3" vac="${4:-product.product}" hi r changed=0 t0 free pct stmt
     while [ "$lo" -le "$max" ]; do
+        wait_for_slots "$lo"
         read -r free pct <<<"$(db_free_gb)" || die "DB ボリュームの空きを測れませんでした(df) — 再実行すれば続きから"
         { [ "$free" -ge "$NAMES_STOP_FREE_GB" ] && [ "${pct:-0}" -ge "$NAMES_STOP_FREE_PCT" ]; } \
             || die "DB ボリュームの空き ${free}G(${pct}%) < ${NAMES_STOP_FREE_GB}G · ${NAMES_STOP_FREE_PCT}% — 止まる(id $lo から残り)。ディスクを増やすか WAL アーカイブを整理した後に再実行すれば続きから"
@@ -334,6 +372,50 @@ ngrams() {
         ok "片 $BATCH_DONE 行埋めた — 空欄 0. 検索スイッチ: ConfigMap CATALOG_SEARCH_NAME_NGRAMS=\"true\" → ops/28 --config-only --restart catalog-service"
     else
         bad "片 $BATCH_DONE 行埋めた — まだ空欄 $left (スイッチを入れない — 再実行すると続きから)"
+        exit 1
+    fi
+}
+
+# 既存商品のフィルタキー(catalog V31 filter_keys)を埋める — SKU · サイズが変わった商品はトリガーが埋める. 空欄(NULL)だけ変える(再実行すると続きから,
+# FILTERKEYS_ALL=1 なら全部やり直し — 色名を変えた後). 束の中で一文(商品ごとに関数を呼ばず SKU · サイズを一度に集めて). 埋め終えたら検索スイッチ.
+filterkeys() {
+    echo "════ 色 · サイズのフィルタキー → product.product.filter_keys ════"
+    lab_or_allowed
+    outside_backup_window
+    [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name = 'filter_keys'")" = "1" ] \
+        || die "product.product.filter_keys がない — catalog V31 を含むイメージを先にデプロイする(docs/106 §9)"
+    start_guard
+    local lo max left only="AND p.filter_keys IS NULL" only_min="WHERE filter_keys IS NULL"
+    if [ "${FILTERKEYS_ALL:-0}" = "1" ]; then only=""; only_min=""; info "FILTERKEYS_ALL=1 — 埋めた欄も数え直す"; fi
+    lo="$(q "SELECT coalesce(min(product_id), 0) FROM product.product $only_min")"
+    max="$(q "SELECT coalesce(max(product_id), -1) FROM product.product $only_min")"
+    # キーは product.product_filter_keys(V31 · V32)と同じ — 商品ごとに関数を呼ばず束の SKU · サイズ · 詳細を一度に集める
+    batch_update "$lo" "$max" "WITH k AS (SELECT product_id, array_agg(DISTINCT key ORDER BY key) AS keys FROM (
+                   SELECT s.product_id, x.key
+                   FROM product.product_sku s
+                   LEFT JOIN product.product_color c ON c.color_id = s.color_id
+                   LEFT JOIN product.product_size z ON z.skuproduct_id = s.skuproduct_id
+                   CROSS JOIN LATERAL unnest(array_remove(ARRAY[
+                       CASE WHEN c.color IS NOT NULL THEN 'c:' || lower(c.color) END,
+                       CASE WHEN coalesce(z.size, '') <> '' THEN 's:' || lower(z.size) END,
+                       CASE WHEN c.color IS NOT NULL AND coalesce(z.size, '') <> '' THEN 'cs:' || lower(c.color) || '|' || lower(z.size) END],
+                       NULL)) AS x(key)
+                   WHERE s.product_id BETWEEN :lo AND :hi
+                   UNION ALL
+                   SELECT d.product_id, 'd:' || lower(d.name) || '=' || lower(d.value)
+                   FROM product.product_details d
+                   WHERE d.product_id BETWEEN :lo AND :hi AND d.name IN ('Style', 'Material', 'Gender') AND coalesce(d.value, '') <> ''
+                 ) a GROUP BY product_id),
+               u AS (UPDATE product.product p SET filter_keys = coalesce(k.keys, '{}')
+                       FROM product.product p2 LEFT JOIN k ON k.product_id = p2.product_id
+                      WHERE p.product_id = p2.product_id AND p2.product_id BETWEEN :lo AND :hi $only RETURNING 1)
+             SELECT count(*) FROM u"
+    q "ANALYZE product.product" >/dev/null && info "ANALYZE product.product"
+    left="$(q "SELECT count(*) FROM product.product WHERE status <> 'DELETED' AND filter_keys IS NULL")"
+    if [ "$left" = "0" ]; then
+        ok "フィルタキー $BATCH_DONE 行を埋めた — 空き 0。検索スイッチ: ConfigMap CATALOG_SEARCH_FILTER_KEYS=\"true\" → ops/28 --config-only --restart catalog-service"
+    else
+        bad "フィルタキー $BATCH_DONE 行を埋めた — まだ空き $left (スイッチは入れない — もう一度実行すれば続きから)"
         exit 1
     fi
 }
@@ -451,11 +533,12 @@ case "$ACTION" in
     describe)     describe ;;
     names)        names ;;
     ngrams)       ngrams ;;
+    filterkeys)   filterkeys ;;
     details)      details ;;
     redis-secret) redis_secret ;;
     redis-apply)  redis_apply ;;
     status)       status ;;
-    *)            die "ACTION は prepare · seed · describe · details · names · ngrams · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
+    *)            die "ACTION は prepare · seed · describe · details · names · ngrams · filterkeys · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
 esac
 echo
 echo "  合格 $pass · 失敗 $fail"
