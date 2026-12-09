@@ -38,6 +38,30 @@ public interface CarrierAdapter {
     TrackingResult track(String trackingNumber, boolean international);
 
     /**
+     * 한 번에 물을 수 있는 송장 수. 1 이면 폴러가 {@link #track} 을 하나씩 부른다(기본 — 대부분의 택배사 API).
+     * 크면 {@link #trackAll} 로 그만큼 묶는다 — 초당 상한이 요청 단위인 곳(17TRACK)은 묶어야 처리량이 오른다(docs/108 §8-3-3).
+     */
+    default int maxBatch() {
+        return 1;
+    }
+
+    /**
+     * 송장 여럿 → 번호마다 결과. 돌려주는 표에는 받은 번호가 모두 있어야 한다. 기본은 하나씩 — 한 건의 예외가 나머지를 막지 않게 그 건만
+     * 다시 시도할 일로 둔다.
+     */
+    default java.util.Map<String, TrackingResult> trackAll(java.util.List<String> trackingNumbers, boolean international) {
+        java.util.Map<String, TrackingResult> out = new java.util.LinkedHashMap<>();
+        for (String n : trackingNumbers) {
+            try {
+                out.put(n, track(n, international));
+            } catch (RuntimeException e) {
+                out.put(n, TrackingResult.retryable(e.toString()));
+            }
+        }
+        return out;
+    }
+
+    /**
      * 이 택배사의 데이터가 바뀌는 최소 주기. 비어 있으면 상태별 기본 주기({@code DeliveryStatus})만 쓴다.
      *
      * <p>기본 주기는 실제 택배사의 리듬(접수 뒤 6시간, 이동 중 3시간)에 맞춘 것이다. 그런데

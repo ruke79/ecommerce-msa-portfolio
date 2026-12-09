@@ -193,6 +193,12 @@ public class DeliveryService {
             shipment.setCustomsInfo(request.customsClearanceNo(), request.customsDeclarationNo());
         }
 
+        // 새로 만든 상자(분할 배송)는 먼저 persist 한다. 🐛 2026-12-07 실습 D: 이미 관리되는 배송을 saveAndFlush(= merge)하면 새 상자는
+        // 사본으로 저장되고 이 `shipment` 는 id 없는 채로 남아 응답(Map.of(shipmentId …))이 NPE → 500 — 저장은 됐는데 관리자에게는 실패로
+        // 보였다. [JA] 新しい箱(分割配送)は先に persist する。merge だと箱は写しとして保存され、この shipment は id なしのまま応答で NPE になっていた。
+        if (shipment.getShipmentId() == null) {
+            shipmentRepository.save(shipment);
+        }
         deliveryRepository.saveAndFlush(delivery);
         log.info("송장 등록: orderId={} 상자={} 택배사={} 송장={}",
                 orderId, shipment.getSequenceNo(), carrier.getCarrierCode(), trackingNumber);

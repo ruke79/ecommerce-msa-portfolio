@@ -4,7 +4,7 @@
 // 二系統に分ける — 一つの VU が配送作成 · 状態反映まで待つと VU 数が到着率 × 数十秒になりアカウント · ログインが耐えられない:
 //   buyer    客(デモアカウント、ops/48) — 画面と同じ購入 → 銀行振込入金案内(入金者名 '부하시험')。入金取消はしない(order.js と違う点)。
 //   operator 管理者(ops/30 で昇格したデモアカウント一つ、ADMIN_ID) — 実際の運営者のように一覧を見て処理する:
-//            入金待ち(UNPAID · デモのメール · 入金期限あり) → 入金確認、送り状待ちの配送(その客のもの) → シミュレーション送り状(SIMULATED)。
+//            入金待ち(UNPAID · デモメール · 入金期限あり) → 入金確認、その VU が入金確認した注文に送り状(SIMULATED · 模擬サーバー番号)。
 //            運営者 VU 同士は注文番号の剰余で分け同じ注文を二度処理しない。
 // 遅延(入金確認 → 配送作成、送り状 → 注文 DISPATCHED、宅配完了 → 注文 DELIVERED)は k6 ではなく DB の時刻で測る —
 // ./ops/53-load-k6.sh delivery-report <結果フォルダー>。k6 が数えるのはリクエストの成功 · 遅延と運営者が処理した数だ。
@@ -25,6 +25,13 @@ const OPERATORS = Math.max(1, Math.min(8, Number(__ENV.OPERATORS || 2)));
 const PLAN = stagePlan(__ENV.DELIVERY_STAGE || 'a', __ENV.RATE, __ENV.DURATION, __ENV.COUNT);
 // 運営者は客が終わった後も DRAIN の間、残った入金 · 送り状を処理する
 const DRAIN_SECONDS = Number(__ENV.DRAIN_SECONDS || 180);
+// 宅配業者 — SIMULATED(既定、番号なし) | YAMATO · SAGAWA · JAPAN_POST(17TRACK 模擬サーバー — 送り状 CM-<現在 epoch 秒>-<一段階の秒>-<注文番号>,
+// 模擬サーバーがその時刻から段階ごとに進む — ops/carrier-mock, docs/108 §8-1)。
+const CARRIER = (__ENV.CARRIER || 'SIMULATED').toUpperCase();
+const CARRIER_STEP_SECONDS = Number(__ENV.CARRIER_STEP_SECONDS || 60);
+function trackingFor(orderId) {
+  return CARRIER === 'SIMULATED' ? '' : `CM-${Math.floor(Date.now() / 1000)}-${CARRIER_STEP_SECONDS}-${orderId}`;
+}
 export const DEPOSITOR = '부하시험';
 // 画面(frontend/src/api/deliveryApi.js)と同じベースアドレス
 const DELIVERIES = '/delivery-service/api/deliveries';
@@ -33,6 +40,12 @@ const purchase = new Trend('purchase_duration', true);
 const depositsConfirmed = new Counter('deposits_confirmed');
 const trackingsRegistered = new Counter('trackings_registered');
 const operatorErrors = new Counter('operator_errors');
+// 送り状を付けようとしたが配送がまだなかった(入金確認 → 配送作成は非同期 — 次の周期に再度)。エラーではなく遅延の表れ。
+const trackingNotReady = new Counter('tracking_not_ready');
+// 入金確認後最初の送り状試行まで(ms) · 配送が最後までできなければ諦める時刻(ms) — 超えると operator_errors
+const TRACKING_FIRST_TRY_MS = Number(__ENV.TRACKING_FIRST_TRY_MS || 2000);
+const TRACKING_GIVE_UP_MS = Number(__ENV.TRACKING_GIVE_UP_MS || 120000);
+const TRACKING_PER_LOOP = 100;
 
 const buyer = PLAN.kind === 'once'
   ? { executor: 'per-vu-iterations', vus: 1, iterations: 1, maxDuration: '2m', exec: 'buy' }
@@ -73,7 +86,7 @@ export const options = {
     checks: ['rate>0.99'],
     not_json: ['count<1'],
     ...errorThresholds(['signin', 'token_refresh', 'cart_info', 'cart_add', 'cart_save', 'checkout', 'address', 'order_create',
-      'order_detail', 'bank_transfer_start', 'cart_remove', 'admin_orders', 'deposit_confirm', 'admin_deliveries', 'tracking_register']),
+      'order_detail', 'bank_transfer_start', 'cart_remove', 'admin_orders', 'deposit_confirm', 'tracking_register']),
   },
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
 };
@@ -176,7 +189,14 @@ export function buy(data) {
 
 // ── 運営者 ──────────────────────────────────────────────────────────────
 let admin = null;
-const demoCustomers = new Set();   // この VU が見たデモ客 — 送り状待ちの配送をその客のものだけ選ぶ
+// この VU が入金確認した注文 → 確認した時刻。送り状はここからだけ選ぶ。
+// 🐛 2026-12-07 実習 D: 以前は管理者 '送り状待ち' 一覧(古い順 100件)から今回の客のものを選んだが、決済実習が残した送り状のない
+//    配送 10,515件がその 100件を常に埋め送り状登録が 0件 — 注文 9,870件が PROCESSING で止まった。一覧に何が残っていても詰まらないよう
+//    自分が確認した注文番号で直接付ける。
+const awaitingTracking = new Map();
+// この VU が既に入金確認した注文 — 再確認しない。確認後注文が PAID になるまで(サーガ · 数秒)一覧に UNPAID で残りサーバーは同じ
+// 確認に 200(冪等)を返す — 🐛 2026-12-07 実習 D 再実行: 同じ注文を再確認して送り状待ち行列に再び入れ 46件に送り状を二度付けた(二つ目の箱)。
+const depositConfirmed = new Set();
 
 function mine(orderId) {
   // 運営者 VU 同士で分ける — 同じ注文を二つの VU が確認すると遅い方が 400(既に決済)
@@ -197,35 +217,45 @@ export function operate(data) {
       if (!o || !o.depositDeadline || !String(o.customerEmail || '').endsWith('@demo.invalid')) {
         continue;
       }
-      demoCustomers.add(String(o.customerId));
-      if (!mine(o.orderId)) {
+      if (!mine(o.orderId) || depositConfirmed.has(String(o.orderId))) {
         continue;
       }
       const r = send(a, 'POST', '/order-service/api/order/admin/deposit-confirmed',
         { trackingId: o.trackingId, depositReference: `load-${o.orderId}` }, 'deposit_confirm');
       if (ok(r, 'deposit_confirm')) {
         depositsConfirmed.add(1);
+        depositConfirmed.add(String(o.orderId));
+        awaitingTracking.set(String(o.orderId), Date.now());
       } else {
         operatorErrors.add(1, { step: 'deposit_confirm' });
       }
     }
   }
 
-  // ② 送り状待ちの配送 → シミュレーション送り状(番号は空でよい — SIMULATED だけ)
-  const delRes = send(a, 'GET', `${DELIVERIES}/admin?awaiting=true&size=100`, null, 'admin_deliveries');
-  if (ok(delRes, 'admin_deliveries')) {
-    for (const d of (json(delRes) || [])) {
-      const orderId = d && d.delivery && d.delivery.orderId;
-      if (!orderId || !demoCustomers.has(String(d.customerId)) || !mine(orderId)) {
-        continue;
-      }
-      const r = send(a, 'POST', `${DELIVERIES}/order/${encodeURIComponent(orderId)}/tracking`,
-        { carrierCode: 'SIMULATED', trackingNumber: '' }, 'tracking_register');
-      if (ok(r, 'tracking_register')) {
-        trackingsRegistered.add(1);
-      } else {
-        operatorErrors.add(1, { step: 'tracking_register' });
-      }
+  // ② 入金確認した注文 → 送り状(SIMULATED は番号を空にしてよい · 17TRACK の三つは模擬サーバー番号 — trackingFor)。
+  //    配送がまだなければ 400 — 遅延でありエラーではなく次の周期に再度(TRACKING_GIVE_UP_MS を超えるとエラー)。
+  let tried = 0;
+  for (const [orderId, confirmedAt] of awaitingTracking) {
+    if (tried >= TRACKING_PER_LOOP) {
+      break;
+    }
+    const age = Date.now() - confirmedAt;
+    if (age < TRACKING_FIRST_TRY_MS) {
+      continue;   // Map は入れた順 — 後ろほど新しい
+    }
+    tried++;
+    const r = http.request('POST', `${GATEWAY}${DELIVERIES}/order/${encodeURIComponent(orderId)}/tracking`,
+      JSON.stringify({ carrierCode: CARRIER, trackingNumber: trackingFor(orderId) }),
+      { headers: authHeaders(a.access), tags: { name: 'tracking_register' }, responseCallback: http.expectedStatuses(200, 400) });
+    if (r.status === 400 && age < TRACKING_GIVE_UP_MS) {
+      trackingNotReady.add(1);
+      continue;
+    }
+    awaitingTracking.delete(orderId);
+    if (ok(r, 'tracking_register')) {
+      trackingsRegistered.add(1);
+    } else {
+      operatorErrors.add(1, { step: 'tracking_register' });
     }
   }
   sleep(1);

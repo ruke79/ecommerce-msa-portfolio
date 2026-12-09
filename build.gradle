@@ -217,6 +217,7 @@ tasks.matching { it.name == 'test' && it.project.name == 'common' }.configureEac
 // [JA] モジュール外の生成器を実行するので入力として宣言する。
 // [JA] モジュール外の生成器を実行するので入力として宣言する。
 // [JA] モジュール外の生成器を実行するので入力として宣言する。
+// [JA] モジュール外の生成器を実行するので入力として宣言する。
 tasks.matching { it.name == 'test' && it.project.name == 'user-service' }.configureEach {
     inputs.file(file("${rootDir}/ops/tools/generate-demo-users.py"))
         .withPropertyName('demoUserGenerator').withPathSensitivity(PathSensitivity.RELATIVE)
@@ -232,7 +233,7 @@ tasks.matching { it.name == 'test' && it.project.name == 'user-service' }.config
 //     시험 소스의 경로 글자와 맞춰 본다(새 경로를 읽는 시험이 생기면 거기서 드러난다)
 // [JA] ビルドキャッシュ — テストが読むリポジトリのファイルは入力として宣言する。宣言しないとそのファイルだけ変わったコミットで
 //      テストがキャッシュ結果で「通過」する。common · e2e-tests はキャッシュしない。
-def repoPathsReadByTests = ['k8s', 'k8s-overlays', 'ops/tools', 'ops/pg-mock', 'frontend/src', 'common/src/main/resources']
+def repoPathsReadByTests = ['k8s', 'k8s-overlays', 'ops/tools', 'ops/pg-mock', 'ops/carrier-mock', 'frontend/src', 'common/src/main/resources']
 // ⚠️ 이 자리는 이미 subprojects { } 안이다 — 여기서 subprojects { } 를 또 쓰면 '하위 모듈의 하위'(없음)에만 걸려 아무 일도 하지 않는다
 //    (2026-11-25 첫 판이 그랬다: k8s/10-configmap.yaml 을 바꿔도 config-server 시험이 FROM-CACHE). 지금 모듈(sub)에 바로 건다.
 // [JA] ここはすでに subprojects { } の中 — ここでまた subprojects { } を書くと「下位モジュールの下位」(ない)にだけ掛かり何もしない(2026-11-25 の初版がそうだった)。今のモジュール(sub)に直接掛ける。

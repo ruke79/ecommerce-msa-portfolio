@@ -1,0 +1,23 @@
+{
+  "name": "등록 — 모두 받아들인다(origin 1)",
+  "request": {
+    "method": "POST",
+    "url": "/track/v2.4/register",
+    "headers": {
+      "17token": {
+        "matches": ".+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "transformers": [
+      "response-template"
+    ],
+    "body": "{\"code\":0,\"data\":{\"accepted\":[{{#each (jsonPath request.body '$') as |it|}}{{#if @index}},{{/if}}{\"origin\":1,\"number\":\"{{it.number}}\",\"carrier\":{{it.carrier}} }{{/each}}],\"rejected\":[]}}"
+  },
+  "priority": 5
+}

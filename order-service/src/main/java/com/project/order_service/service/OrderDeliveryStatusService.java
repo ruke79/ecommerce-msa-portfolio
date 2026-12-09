@@ -133,6 +133,8 @@ public class OrderDeliveryStatusService {
      *
      * [JA] 台帳キー付き — 同じキーを反映済みなら何もしない。配送を作り直すと配送番号が新しくなるので、新しい配送の状態は除かれない。
      *
+     * [JA] 台帳キー付き — 同じキーを反映済みなら何もしない。配送を作り直すと配送番号が新しくなるので、新しい配送の状態は除かれない。
+     *
      * @param ledgerKey null 이면 원장을 쓰지 않는다(예전 동작 — 배송 건 번호가 없는 이벤트)
      */
     @Transactional
@@ -160,6 +162,13 @@ public class OrderDeliveryStatusService {
         Order order = found.get();
         OrderStatus current = order.getOrderStatus();
 
+        if (current == OrderStatus.UNPAID && order.getProviderPaymentId() != null) {
+            // 결제는 기록됐는데 PAID 반영(결제 응답 · 사가)이 아직이다 — 배송은 결제 완료 이벤트로 생기므로 그쪽이 먼저 올 수 있다.
+            // 🐛 2026-12-07 실습 D 재실행: 여기서 무시하고 원장에 '처리함' 을 남겨, 송장이 붙은 주문 267건(2.9%)이 다음 택배 이벤트까지 PAID 에
+            //    머물렀다(배송 생성 16:36:16.2 · 송장 17.4 · 주문 PAID 18.4). 던지면 원장 기록도 함께 되돌려지고 Kafka 가 잠시 뒤 다시 준다.
+            // [JA] 決済は記録済みだが PAID の反映がまだ — 無視して台帳に残していたため、送り状付きの注文が PAID に留まった。投げれば台帳も戻り再配信される。
+            throw new PaymentNotYetApplied(orderId, deliveryStatus);
+        }
         if (current == null || !MOVABLE.contains(current)) {
             log.info("결제 상태가 우선이라 배송 상태를 반영하지 않음: orderId={} order={} delivery={}",
                     orderId, current, deliveryStatus);
@@ -177,6 +186,16 @@ public class OrderDeliveryStatusService {
         orderRepository.save(order);
         log.info("배송 상태 반영: orderId={} {} → {} (delivery={})", orderId, current, target.get(), deliveryStatus);
         return true;
+    }
+
+    /**
+     * 결제는 기록됐지만 주문이 아직 UNPAID — 다시 시도할 일(리스너가 그 레코드를 재시도 · 끝내 안 되면 {@code delivery-status.DLT}).
+     * [JA] 決済は記録済みだが注文はまだ UNPAID — 再試行すべきこと。
+     */
+    public static final class PaymentNotYetApplied extends RuntimeException {
+        PaymentNotYetApplied(Long orderId, String deliveryStatus) {
+            super("결제 반영 전에 온 배송 상태 — 다시 시도: orderId=" + orderId + " delivery=" + deliveryStatus);
+        }
     }
 
     /**

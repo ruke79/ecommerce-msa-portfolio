@@ -61,12 +61,21 @@ public class TrackingPoller {
     private final DeliveryStatusPublisher publisher;
 
     @Value("${delivery.polling.batch-size:20}")
-    private int batchSize;
+    private int batchSize = 20;
 
     /** 선점한 상자를 조회하는 동안의 리스 — 이 안에 조회 · 반영을 끝내지 못하면 다른 파드가 다시 가져간다. */
     // [JA] 確保した箱を照会する間のリース — この間に照会・反映を終えられなければ他のポッドが再び取っていく。
     @Value("${delivery.polling.lease-minutes:10}")
     private long leaseMinutes = 10;
+
+    /**
+     * 묶음이 가득 찼으면(밀림) 쉬지 않고 다음 묶음을 이만큼까지 — 0 이면 한 주기에 한 묶음(예전). 🐛 2026-12-07 실습 D: 한 바퀴의 약 60% 가
+     * 주기 사이의 쉼(60초)이라 밀린 상자가 있어도 분당 약 72건에서 멈췄다(docs/108 §8-3-3). 상자는 선점 때 리스로 미뤄지니 같은 상자를 다시
+     * 잡지 않고, 묶음이 덜 차면(밀림이 비면) 바로 끝난다.
+     * [JA] バッチが満杯なら(滞留)休まず次のバッチをこの時間まで。0 なら一周期一バッチ(従来)。
+     */
+    @Value("${delivery.polling.drain-max-ms:300000}")
+    private long drainMaxMs = 300_000;
 
     /** 없으면(단위 테스트) 그냥 부른다 — 리포지토리 호출마다 자기 트랜잭션이다. */
     // [JA] なければ(単体テスト)そのまま呼ぶ — リポジトリ呼び出しごとに自前のトランザクションである。
@@ -99,41 +108,92 @@ public class TrackingPoller {
     @Scheduled(fixedDelayString = "${delivery.polling.interval-ms:60000}",
                initialDelayString = "${delivery.polling.initial-delay-ms:15000}")
     public void poll() {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(0, drainMaxMs));
+        int rounds = 0;
+        int total = 0;
+        while (true) {
+            int claimed = pollOnce();
+            rounds++;
+            total += claimed;
+            if (claimed < batchSize || System.nanoTime() >= deadline) {
+                break;
+            }
+        }
+        if (rounds > 1) {
+            log.info("추적 조회 밀림 비우기: 묶음 {}번 · 상자 {}개", rounds, total);
+        }
+    }
+
+    /** 한 묶음 — 선점한 상자 수를 돌려준다. */
+    int pollOnce() {
         List<Claim> claims = inTx(this::claim);
         if (claims.isEmpty()) {
-            return;
+            return 0;
         }
         log.debug("추적 조회 대상 {}건 선점", claims.size());
 
+        // 택배사 · 국내/국제마다 묶는다 — 한 번에 여럿을 묻는 택배사(17TRACK)는 묶음째, 나머지는 하나씩.
+        // [JA] 宅配会社 · 国内/国際ごとにまとめる — 複数を一度に問える会社(17TRACK)はまとめて、他は一件ずつ。
+        java.util.Map<java.util.List<Object>, List<Claim>> groups = new java.util.LinkedHashMap<>();
         for (Claim claim : claims) {
-            CarrierAdapter adapter = carriers.find(claim.carrierCode()).orElse(null);
-            TrackingResult result = null;
-            if (adapter != null) {
+            groups.computeIfAbsent(java.util.List.of(String.valueOf(claim.carrierCode()), claim.international()),
+                    k -> new java.util.ArrayList<>()).add(claim);
+        }
+        for (List<Claim> group : groups.values()) {
+            Claim head = group.get(0);
+            CarrierAdapter adapter = carriers.find(head.carrierCode()).orElse(null);
+            int max = adapter == null ? 1 : adapter.maxBatch();
+            if (adapter == null || max <= 1) {
+                for (Claim claim : group) {
+                    TrackingResult result = null;
+                    if (adapter != null) {
+                        try {
+                            result = adapter.track(claim.trackingNumber(), claim.international());
+                        } catch (RuntimeException e) {
+                            log.warn("택배사 조회 중 예외: shipmentId={} {}", claim.shipmentId(), e.toString());
+                        }
+                    }
+                    applySafely(claim, adapter, result);
+                }
+                continue;
+            }
+            for (int from = 0; from < group.size(); from += max) {
+                List<Claim> chunk = group.subList(from, Math.min(group.size(), from + max));
+                List<String> numbers = chunk.stream().map(Claim::trackingNumber).filter(java.util.Objects::nonNull).distinct().toList();
+                java.util.Map<String, TrackingResult> results = java.util.Collections.emptyMap();
                 try {
-                    result = adapter.track(claim.trackingNumber(), claim.international());
+                    java.util.Map<String, TrackingResult> got = adapter.trackAll(numbers, head.international());
+                    if (got != null) {
+                        results = got;
+                    }
                 } catch (RuntimeException e) {
-                    log.warn("택배사 조회 중 예외: shipmentId={} {}", claim.shipmentId(), e.toString());
+                    log.warn("택배사 묶음 조회 중 예외: {}건 {}", numbers.size(), e.toString());
+                }
+                for (Claim claim : chunk) {
+                    applySafely(claim, adapter, claim.trackingNumber() == null ? null : results.get(claim.trackingNumber()));
                 }
             }
-            TrackingResult fetched = result;
+        }
+        return claims.size();
+    }
+
+    private void applySafely(Claim claim, CarrierAdapter adapter, TrackingResult fetched) {
+        try {
+            inTx(() -> {
+                apply(claim, adapter, fetched);
+                return null;
+            });
+        } catch (RuntimeException e) {
+            // 한 건의 실패가 배치 전체를 멈추면 안 된다. 그 건만 따로 백오프시키고 넘어간다.
+            log.warn("추적 결과 반영 중 예외: shipmentId={} {}", claim.shipmentId(), e.toString());
             try {
                 inTx(() -> {
-                    apply(claim, adapter, fetched);
+                    reload(claim).ifPresent(Shipment::recordSyncFailure);
                     return null;
                 });
-            } catch (RuntimeException e) {
-                // 한 건의 실패가 배치 전체를 멈추면 안 된다. 그 건만 따로 백오프시키고 넘어간다.
-                // [JA] 一件の失敗がバッチ全体を止めてはならない。その件だけ別にバックオフさせて先へ進む。
-                log.warn("추적 결과 반영 중 예외: shipmentId={} {}", claim.shipmentId(), e.toString());
-                try {
-                    inTx(() -> {
-                        reload(claim).ifPresent(Shipment::recordSyncFailure);
-                        return null;
-                    });
-                } catch (RuntimeException again) {
-                    log.warn("실패 기록도 하지 못했다 — 리스가 끝나면 다시 조회한다: shipmentId={} {}",
-                            claim.shipmentId(), again.toString());
-                }
+            } catch (RuntimeException again) {
+                log.warn("실패 기록도 하지 못했다 — 리스가 끝나면 다시 조회한다: shipmentId={} {}",
+                        claim.shipmentId(), again.toString());
             }
         }
     }

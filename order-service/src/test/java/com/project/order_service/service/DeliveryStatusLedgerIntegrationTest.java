@@ -1,6 +1,7 @@
 package com.project.order_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -102,5 +103,25 @@ class DeliveryStatusLedgerIntegrationTest {
         service.apply(987654321L, "CANCELLED", "CANCELLED", OrderDeliveryStatusService.ledgerKey("9002", "CANCELLED"));
         assertThat(jdbc.queryForObject("select count(*) from orders.processed_event where event_id like 'delivery-status:900%'",
                 Integer.class)).isEqualTo(2);
+    }
+    @Test
+    @DisplayName("🔴 결제 반영 전에 온 배송 상태는 원장도 남기지 않는다 — 다시 받으면 반영된다(2026-12-07 실습 D 의 PAID 267건)")
+    void earlyDeliveryStatusLeavesNoLedgerRow() {
+        long orderId = 987650001L;
+        jdbc.update("INSERT INTO orders.orders (order_id, customer_id, tracking_id, order_status, payment_method, shipping_price,"
+                + " total_before_discount, total, currency, charged_amount, version, created_at, provider_payment_id, payment_provider)"
+                + " VALUES (?, 7, 'trk-early-delivery', 'UNPAID', 'bank_transfer', 0, 10, 10, 'USD', 10, 0, now(), 'deposit-x', 'BANK_TRANSFER')",
+                orderId);
+        String key = OrderDeliveryStatusService.ledgerKey("9101", "INFO_RECEIVED");
+
+        assertThatThrownBy(() -> service.apply(orderId, "INFO_RECEIVED", "SHIPPED", key))
+                .isInstanceOf(OrderDeliveryStatusService.PaymentNotYetApplied.class);
+        assertThat(jdbc.queryForObject("select count(*) from orders.processed_event where event_id = ?", Integer.class, key))
+                .as("원장이 남으면 다시 받아도 '이미 반영' 으로 건너뛴다").isZero();
+
+        jdbc.update("UPDATE orders.orders SET order_status = 'PAID' WHERE order_id = ?", orderId);
+        assertThat(service.apply(orderId, "INFO_RECEIVED", "SHIPPED", key)).isTrue();
+        assertThat(jdbc.queryForObject("select order_status from orders.orders where order_id = ?", String.class, orderId))
+                .isEqualTo("DISPATCHED");
     }
 }

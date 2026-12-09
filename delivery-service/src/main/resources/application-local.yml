@@ -22,6 +22,12 @@ spring:
   application:
     name: delivery-service
 
+  # @Scheduled 스레드 둘 — 추적 폴러가 밀림을 비우는 동안(delivery.polling.drain-max-ms) 아웃박스 릴레이가 기다리지 않게(기본은 하나를 같이 쓴다).
+  task:
+    scheduling:
+      pool:
+        size: ${DELIVERY_SCHEDULING_POOL_SIZE:2}
+
   config:
       import: "classpath:application-common.yml, optional:classpath:kafka-secrets.properties"
 
@@ -107,6 +113,8 @@ delivery:
     # 한 번에 선점할 상자 수. 외부 HTTP 호출이 이 수만큼 직렬로 붙으므로 크게 잡지 않는다.
     # [JA] 一度に確保する箱の数。外部 HTTP 呼び出しがこの数だけ直列につながるので大きくしない。
     batch-size: ${DELIVERY_POLL_BATCH_SIZE:20}
+    # 묶음이 가득 찼으면(밀림) 쉬지 않고 다음 묶음을 이 시간까지(0 = 한 주기에 한 묶음). 상한은 택배사 초당 제한이 정한다(docs/108 §8-3-3).
+    drain-max-ms: ${DELIVERY_POLL_DRAIN_MAX_MS:300000}
 
   topics:
     status: ${DELIVERY_STATUS_TOPIC:delivery-status}
@@ -131,6 +139,26 @@ delivery:
         status: ${DELIVERY_KOREAPOST_FIELD_STATUS:dlvySttus}
         location: ${DELIVERY_KOREAPOST_FIELD_LOCATION:nowLc}
         description: ${DELIVERY_KOREAPOST_FIELD_DESC:dlvyNm}
+
+    # 17TRACK — 야마토 · 사가와 · 일본우편을 한 계약으로(docs/108 §8-1). 키가 없으면 그 셋의 조회가 영구 실패로 남는다(우체국과 같다).
+    # 실습 부하는 base-url 을 모의 서버로(ops/53 carriermock on). 초당 상한은 계정 단위 3 — 파드 수 × rate-per-second ≤ 3.
+    # [JA] 17TRACK — ヤマト · 佐川 · 日本郵便を一つの契約で。毎秒上限はアカウント単位 3 — ポッド数 × rate-per-second ≤ 3。
+    seventeen-track:
+      base-url: ${DELIVERY_17TRACK_BASE_URL:https://api.17track.net/track/v2.4}
+      # 실습 모의 서버(ops/53 carriermock on)는 키를 묻지 않지만 비면 어댑터가 부르지 않는다 — 진짜 키가 없을 때만 MOCK_KEY 를 쓴다
+      api-key: ${DELIVERY_17TRACK_API_KEY:${DELIVERY_17TRACK_MOCK_KEY:}}
+      # 파드마다의 초당 요청 수. 17TRACK 상한(초당 3)은 계정 단위라 '이 값 × 파드 최대 수(k8s/70 HPA maxReplicas 3) ≤ 3' — 1.0.
+      # 🐛 2026-12-07 18:05 UTC 실습: 1.5(파드 둘 기준)였는데 밀림을 비우는 CPU 로 HPA 가 셋으로 늘려 초당 4.5(SeventeenTrackRateGuardTest).
+      rate-per-second: ${DELIVERY_17TRACK_RATE_PER_SECOND:1.0}
+      # 한 요청의 송장 수(17TRACK 상한 40) — 초당 상한이 요청 단위라 묶을수록 처리량이 오른다(docs/108 §8-3-3)
+      numbers-per-request: ${DELIVERY_17TRACK_NUMBERS_PER_REQUEST:40}
+      # 조회 주기 상한(초) — 0 = 없음(운영: 상태별 기본 주기). 실습 모의 서버는 한 단계 60초라 ops/53 carriermock on 이 그 값으로(docs/108 §8-3-4)
+      poll-interval-cap-seconds: ${DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS:0}
+      # 17TRACK 의 택배사 숫자 키(apicarrier.all.json — 2026-12-07 확인)
+      keys:
+        yamato: ${DELIVERY_17TRACK_KEY_YAMATO:100062}
+        sagawa: ${DELIVERY_17TRACK_KEY_SAGAWA:100040}
+        japan-post: ${DELIVERY_17TRACK_KEY_JAPAN_POST:10021}
 
     simulated:
       # 실제 택배사 없이 결제→배송→추적→알림 전 경로를 돌려 보기 위한 어댑터.

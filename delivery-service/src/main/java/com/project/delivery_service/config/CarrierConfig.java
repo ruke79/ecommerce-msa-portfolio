@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.delivery_service.carrier.CarrierAdapter;
 import com.project.delivery_service.carrier.KoreaPostCarrierAdapter;
 import com.project.delivery_service.carrier.SimulatedCarrierAdapter;
+import com.project.delivery_service.carrier.SeventeenTrackCarrierAdapter;
+import com.project.delivery_service.carrier.SeventeenTrackClient;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -74,6 +76,65 @@ public class CarrierConfig {
                 new KoreaPostCarrierAdapter.FieldMapping(
                         eventsPath, timeField, statusField, locationField, descriptionField),
                 Duration.ofSeconds(5), objectMapper);
+    }
+
+    // ── 17TRACK(일본 택배사 — docs/108 §8-1) ──
+    @Value("${delivery.carriers.seventeen-track.base-url:https://api.17track.net/track/v2.4}")
+    private String seventeenTrackBaseUrl;
+
+    @Value("${delivery.carriers.seventeen-track.api-key:}")
+    private String seventeenTrackApiKey;
+
+    /**
+     * 계정 단위 초당 3 — 파드마다 이 값, 파드 <b>최대</b> 수(HPA maxReplicas) × 이 값 ≤ 3(delivery 최대 3 → 1.0). 🐛 예전 1.5 는 평소 파드 둘
+     * 기준이라 HPA 가 셋으로 늘리면 초당 4.5 였다(2026-12-07 18:05 UTC 실습 — 밀림 비우기의 CPU 로 늘었다). 가드 {@code SeventeenTrackRateGuardTest}.
+     */
+    @Value("${delivery.carriers.seventeen-track.rate-per-second:1.0}")
+    private double seventeenTrackRate;
+
+    /** 한 요청의 송장 수(1 ~ 40). */
+    @Value("${delivery.carriers.seventeen-track.numbers-per-request:40}")
+    private int seventeenTrackNumbersPerRequest = SeventeenTrackClient.MAX_NUMBERS_PER_REQUEST;
+
+    /** 조회 주기 상한(초) — 0 = 없음(운영). 실습 모의 서버만 {@code ops/53 carriermock on} 이 한 단계 초로 건다(docs/108 §8-3-4). */
+    @Value("${delivery.carriers.seventeen-track.poll-interval-cap-seconds:0}")
+    private long seventeenTrackPollCapSeconds;
+
+    @Value("${delivery.carriers.seventeen-track.keys.yamato:100062}")
+    private int yamatoKey;
+
+    @Value("${delivery.carriers.seventeen-track.keys.sagawa:100040}")
+    private int sagawaKey;
+
+    @Value("${delivery.carriers.seventeen-track.keys.japan-post:10021}")
+    private int japanPostKey;
+
+    /**
+     * 17TRACK 클라이언트 — 택배사 셋이 같이 쓴다(초당 상한이 계정 단위). 키가 없어도 만든다(우체국과 같은 이유 — 조회가 영구 실패로 남는다).
+     * 상한을 기다리는 것은 2초까지 — 폴러는 파드마다 스레드 하나라 그보다 길면 묶음 전체가 늦어진다.
+     */
+    @Bean
+    public SeventeenTrackClient seventeenTrackClient(ObjectMapper objectMapper) {
+        if (seventeenTrackApiKey == null || seventeenTrackApiKey.isBlank()) {
+            log.warn("17TRACK API 키가 없습니다 — 야마토 · 사가와 · 일본우편 조회는 실패합니다(DELIVERY_17TRACK_API_KEY)");
+        }
+        return new SeventeenTrackClient(seventeenTrackBaseUrl, seventeenTrackApiKey, seventeenTrackRate,
+                Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(10), objectMapper, seventeenTrackNumbersPerRequest);
+    }
+
+    @Bean
+    public CarrierAdapter yamatoCarrierAdapter(SeventeenTrackClient client) {
+        return new SeventeenTrackCarrierAdapter("YAMATO", yamatoKey, client, Duration.ofSeconds(seventeenTrackPollCapSeconds));
+    }
+
+    @Bean
+    public CarrierAdapter sagawaCarrierAdapter(SeventeenTrackClient client) {
+        return new SeventeenTrackCarrierAdapter("SAGAWA", sagawaKey, client, Duration.ofSeconds(seventeenTrackPollCapSeconds));
+    }
+
+    @Bean
+    public CarrierAdapter japanPostCarrierAdapter(SeventeenTrackClient client) {
+        return new SeventeenTrackCarrierAdapter("JAPAN_POST", japanPostKey, client, Duration.ofSeconds(seventeenTrackPollCapSeconds));
     }
 
     /**

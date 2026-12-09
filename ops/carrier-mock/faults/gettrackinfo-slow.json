@@ -1,0 +1,33 @@
+{
+  "name": "실패 흉내(carriermock on slow) — 묶음의 첫 송장 끝자리가 0 ~ 2(약 30%)인 조회 요청을 0.5 ~ 6초로 늦춘다. 어댑터의 읽기 상한(10초) 안이지만 폴러 한 바퀴가 그만큼 길어진다 — 실제 택배사 응답 지연. 응답은 mappings/gettrackinfo.json 과 같다",
+  "request": {
+    "method": "POST",
+    "url": "/track/v2.4/gettrackinfo",
+    "headers": {
+      "17token": {
+        "matches": ".+"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$[0][?(@.number =~ /CM-[0-9]+-[0-9]+-.*[0-2]/)]"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"code\":0,\"data\":{\"accepted\":[{{#each (jsonPath request.body '$') as |it|}}{{#unless (matches it.number 'CMU-.+')}}{{#if (matches it.number 'CM-[0-9]+-[0-9]+-.+')}}{{regexExtract it.number 'CM-([0-9]+)-([0-9]+)-' 'p'}}{{#assign 'el'}}{{math (now format='unix') '-' p.0}}{{/assign}}{{#assign 'st'}}{{math (math el '-' (math el '%' p.1)) '/' p.1}}{{/assign}}{{#assign 'last'}}{{#if (gte (math st '+' 0) 4)}}4{{else}}{{st}}{{/if}}{{/assign}}{\"number\":\"{{it.number}}\",\"carrier\":{{it.carrier}},\"tag\":null,\"track_info\":{\"latest_status\":{\"status\":\"{{lookup (array 'InfoReceived' 'InTransit' 'InTransit' 'OutForDelivery' 'Delivered') (math last '+' 0)}}\",\"sub_status\":\"{{lookup (array 'InfoReceived' 'InTransit_PickedUp' 'InTransit_Arrival' 'OutForDelivery_Other' 'Delivered_Other') (math last '+' 0)}}\",\"sub_status_descr\":null},\"time_metrics\":null,\"tracking\":{\"providers_hash\":0,\"providers\":[{\"provider\":{\"key\":{{it.carrier}},\"name\":\"carrier-mock\",\"country\":\"JP\"},\"latest_sync_status\":\"Success\",\"events\":[{{#each (array 'InfoReceived' 'InTransit_PickedUp' 'InTransit_Arrival' 'OutForDelivery_Other' 'Delivered_Other') as |sub|}}{{#if (lte @index (math last '+' 0))}}{{#if @index}},{{/if}}{\"time_iso\":\"{{date (parseDate (math p.0 '+' (math @index '*' p.1)) format='unix') format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}}\",\"time_utc\":\"{{date (parseDate (math p.0 '+' (math @index '*' p.1)) format='unix') format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}}\",\"description\":\"{{lookup (array '荷物受付' '発送済み' '輸送中' '配達中' '配達完了') @index}}\",\"location\":\"{{lookup (array '東京ベース店' '東京ベース店' '大阪ベース店' '大阪中央センター' '大阪中央センター') @index}}\",\"stage\":\"{{lookup (array 'InfoReceived' 'PickedUp' 'Arrival' 'OutForDelivery' 'Delivered') @index}}\",\"sub_status\":\"{{sub}}\"}{{/if}}{{/each}}]}]}}}{{else}}{\"number\":\"{{it.number}}\",\"carrier\":{{it.carrier}},\"tag\":null,\"track_info\":{\"latest_status\":{\"status\":\"NotFound\",\"sub_status\":\"NotFound_Other\",\"sub_status_descr\":null},\"tracking\":{\"providers_hash\":0,\"providers\":[]}}}{{/if}},{{/unless}}{{/each}}{\"number\":\"\",\"carrier\":0,\"tag\":\"mock-end\",\"track_info\":null}],\"rejected\":[{{#each (jsonPath request.body '$') as |it|}}{{#if (matches it.number 'CMU-.+')}}{\"number\":\"{{it.number}}\",\"carrier\":{{it.carrier}},\"error\":{\"code\":-18019902,\"message\":\"The tracking number '{{it.number}}' does not register, please register first.\"}},{{/if}}{{/each}}{\"number\":\"\",\"carrier\":0,\"error\":{\"code\":0,\"message\":\"mock-end\"}}]}}",
+    "transformers": [
+      "response-template"
+    ],
+    "delayDistribution": {
+      "type": "uniform",
+      "lower": 500,
+      "upper": 6000
+    }
+  },
+  "priority": 3
+}

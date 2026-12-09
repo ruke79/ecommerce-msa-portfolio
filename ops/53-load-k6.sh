@@ -19,9 +19,11 @@
 #                                              # 運営者 VU(OPERATORS=2 · ops/30 で ROLE_ADMIN を与えたデモアカウント ADMIN_ID — 客の範囲外)が入金確認 ·
 #                                              # シミュレーション送り状。段階 a 1件 · b 毎秒 1 · 30分 · c 毎秒 10 · 3分 · d 毎秒 RATE · COUNT 件(ポーラーの限界)。
 #                                              # 開始前に ConfigMap DELIVERY_SIMULATED_ENABLED=true · 短い DELIVERY_SIMULATED_STEP_MS(60000) を確認する
+#                                              # CARRIER=YAMATO|SAGAWA|JAPAN_POST なら 17TRACK アダプター → 模擬サーバー(carriermock on を先に, CARRIER_STEP_SECONDS=60)
 #   ./ops/53-load-k6.sh paymock on [slow]|off|status   # slow — セッション照会の約 25% を 1 ~ 7秒に(order 読み取り上限 5秒 → 一部タイムアウト、再試行 · Webhook 再送を見る)
 #                                              # 決済業者模擬サーバー(ops/pg-mock — WireMock)を起動し order-service の STRIPE_API_BASE_URL をそちらへ —
 #                                              # 実習のみ。終われば off(アドレスを消し模擬サーバーを落とす)。実習 Stripe キー(sk_test_ · whsec_ — STRIPE_ENV_FILE)が必要
+#   ./ops/53-load-k6.sh carriermock on [slow]|off|status   # 17TRACK 模擬サーバー(docs/108 §8-1) — delivery の 17TRACK アドレスを向け替える、送り状 CM-<epoch>-<段階秒>-… · CARRIER_RATE=ポッドあたり毎秒
 #   ./ops/53-load-k6.sh payment                # カード決済負荷(docs/109 §1 ①) — 注文 → 決済セッション → 復帰 · Webhook(署名) · 同時 · 二回、別ウィンドウ · 誤った署名で揺さぶる、
 #                                              # 一部返金。order-service が模擬サーバーを指す時のみ(Stripe を呼ばない)
 #   ./ops/53-load-k6.sh payment-report <結果フォルダー>   # その回の模擬決済注文(cs_mock_) — 状態分布 · PAID 二回 · 決済されていないカード注文、問題があれば終了 1
@@ -167,7 +169,7 @@ usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' 
 
 SCENARIO="${1:-}"
 case "$SCENARIO" in
-    browse|daily|order|spike|smoke|mixed|contention|connections|delivery|delivery-report|payment|payment-report|paymock|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
+    browse|daily|order|spike|smoke|mixed|contention|connections|delivery|delivery-report|payment|payment-report|paymock|carriermock|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
     *) usage ;;
 esac
 
@@ -740,6 +742,62 @@ cmd_paymock() {
 }
 if [ "$SCENARIO" = "paymock" ]; then
     cmd_paymock "$@"
+    exit 0
+fi
+
+# ── 宅配業者(17TRACK) 模擬サーバー(docs/108 §8-1) — 実習のみ ──────────────────────────────
+#
+# 配送負荷は 17TRACK を呼ばない(アカウント毎秒 3 · クォータ · 費用)。delivery-service の 17TRACK アドレスだけをクラスタ内 WireMock へ向け替え、
+# 応答はリポジトリ ops/carrier-mock/mappings(SeventeenTrackMockContractTest が実際のアダプターとの噛み合いを見る)。本物のキーが無ければアダプターが
+# 呼ばないので模擬キー(DELIVERY_17TRACK_MOCK_KEY — 本物のキーがあればそちらが勝つ)も設定する。戻すのは off。
+CARRIERMOCK_URL="http://carrier-mock.${APP_NS}.svc.cluster.local:8080/track/v2.4"
+delivery_17track_base() {   # delivery-service に設定された DELIVERY_17TRACK_BASE_URL(無ければ空値)
+    kubectl -n "$APP_NS" get deploy delivery-service \
+        -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="DELIVERY_17TRACK_BASE_URL")].value}' 2>/dev/null || true
+}
+cmd_carriermock() {
+    lab_cluster_or_die "宅配業者模擬サーバー"
+    case "${2:-status}" in
+        on)
+            local step="${CARRIER_STEP_SECONDS:-60}"
+            [[ "$step" =~ ^[1-9][0-9]*$ ]] || die "CARRIER_STEP_SECONDS は正の整数(秒): $step"
+            local from=(--from-file="$HERE/carrier-mock/mappings")
+            case "${3:-}" in
+                "") ;;
+                slow) from+=(--from-file="$HERE/carrier-mock/faults"); info "失敗模倣: 送り状末尾 0 ~ 2 の照会を 0.5 ~ 6秒に(ops/carrier-mock/faults)" ;;
+                *) die "carriermock on [slow]" ;;
+            esac
+            kubectl -n "$APP_NS" create configmap carrier-mock-mappings "${from[@]}" --dry-run=client -o yaml \
+                | kubectl -n "$APP_NS" apply -f - >/dev/null
+            kubectl -n "$APP_NS" apply -f "$HERE/carrier-mock/carrier-mock.yaml" >/dev/null
+            kubectl -n "$APP_NS" rollout restart deploy/carrier-mock >/dev/null
+            kubectl -n "$APP_NS" rollout status deploy/carrier-mock --timeout=300s
+            local rate=()
+            [ -n "${CARRIER_RATE:-}" ] && rate=(DELIVERY_17TRACK_RATE_PER_SECOND="$CARRIER_RATE")
+            # 照会周期の上限 = 模擬サーバーの一段階(k6 の CARRIER_STEP_SECONDS) — 無ければ最初の照会の '受付' 後 6時間待つ(docs/108 §8-3-4)
+            rate+=(DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS="$step")
+            info "delivery-service の 17TRACK アドレス → $CARRIERMOCK_URL (再起動${CARRIER_RATE:+ · ポッドあたり毎秒 $CARRIER_RATE}) — 終われば ./ops/53-load-k6.sh carriermock off"
+            kubectl -n "$APP_NS" set env deploy/delivery-service DELIVERY_17TRACK_BASE_URL="$CARRIERMOCK_URL" \
+                DELIVERY_17TRACK_MOCK_KEY=carrier-mock "${rate[@]}" >/dev/null
+            kubectl -n "$APP_NS" rollout status deploy/delivery-service --timeout=600s
+            ;;
+        off)
+            info "delivery-service の 17TRACK アドレス · 模擬キーを消す(設定既定 = 本物の 17TRACK) · 模擬サーバーを落とす"
+            kubectl -n "$APP_NS" set env deploy/delivery-service DELIVERY_17TRACK_BASE_URL- DELIVERY_17TRACK_MOCK_KEY- \
+                DELIVERY_17TRACK_RATE_PER_SECOND- DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS- >/dev/null
+            kubectl -n "$APP_NS" rollout status deploy/delivery-service --timeout=600s
+            kubectl -n "$APP_NS" delete -f "$HERE/carrier-mock/carrier-mock.yaml" --ignore-not-found >/dev/null
+            kubectl -n "$APP_NS" delete configmap carrier-mock-mappings --ignore-not-found >/dev/null
+            ;;
+        status)
+            echo "delivery-service DELIVERY_17TRACK_BASE_URL=$(delivery_17track_base)"
+            kubectl -n "$APP_NS" get deploy carrier-mock --no-headers 2>/dev/null || echo "carrier-mock 無し"
+            ;;
+        *) die "carriermock on [slow] | off | status" ;;
+    esac
+}
+if [ "$SCENARIO" = "carriermock" ]; then
+    cmd_carriermock "$@"
     exit 0
 fi
 
@@ -1438,8 +1496,10 @@ cmd_delivery_report() {
                          coalesce(extract(epoch FROM (SELECT at FROM e WHERE e.aggregate_id = t.order_id::text AND st = 'DISPATCHED'))::text, ''),
                          coalesce(extract(epoch FROM (SELECT at FROM e WHERE e.aggregate_id = t.order_id::text AND st = 'DELIVERED'))::text, '')
                     FROM t" > "$d/delivery-orders.tsv" || die "orderdb を読めなかった"
+    # 送り状時刻 = 送り状を付けた箱の dispatched_at(Shipment.assignTracking) のみ — 🐛 2026-12-07 実習 D: 以前は coalesce(dispatched_at,
+    # created_at) で送り状無しに箱だけできても '送り状あり' と数え、送り状 0件の回が '送り状があるのに DISPATCHED でない' 9,870件に見えた。
     pgdb deliverydb "SELECT d.order_id, extract(epoch FROM d.created_at),
-                            coalesce(extract(epoch FROM min(coalesce(s.dispatched_at, s.created_at)))::text, ''),
+                            coalesce(extract(epoch FROM min(s.dispatched_at))::text, ''),
                             coalesce(extract(epoch FROM max(s.delivered_at))::text, ''),
                             count(s.shipment_id) FILTER (WHERE s.delivered_at IS NULL AND s.next_poll_at < now() - interval '2 minutes')
                        FROM delivery.delivery d LEFT JOIN delivery.shipment s ON s.delivery_id = d.delivery_id
@@ -1936,11 +1996,26 @@ if [ "$SCENARIO" = "delivery" ]; then
     for v in OPERATORS COUNT DRAIN_SECONDS; do
         [ -z "${!v:-}" ] || [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v は整数"
     done
-    sim="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.DELIVERY_SIMULATED_ENABLED}' 2>/dev/null)"
-    [ "$sim" = "true" ] || die "ConfigMap DELIVERY_SIMULATED_ENABLED が '$sim' — シミュレーション宅配を有効にして(docs/108 §4) ops/28 --config-only --restart delivery-service"
-    step="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.DELIVERY_SIMULATED_STEP_MS}' 2>/dev/null)"
-    [[ "$step" =~ ^[0-9]+$ ]] || die "ConfigMap DELIVERY_SIMULATED_STEP_MS を読めなかった: '$step'"
-    [ "$step" -le 600000 ] || warn "DELIVERY_SIMULATED_STEP_MS=$step — 一段階 $(( step / 60000 ))分では DELIVERED まで この回の中に来ない(60000 推奨、docs/108 §4)"
+    # 宅配業者 — SIMULATED(アプリ内シミュレーター、既定) | YAMATO · SAGAWA · JAPAN_POST(17TRACK アダプター → 模擬サーバー — HTTP · 毎秒上限を通る、
+    # docs/108 §8-1)。17TRACK なら運営者が CM-<現在 epoch>-<CARRIER_STEP_SECONDS>-<注文番号> 送り状を付ける — 模擬サーバーがその時刻で進む。
+    CARRIER="${CARRIER:-SIMULATED}"
+    case "$CARRIER" in
+        SIMULATED)
+            sim="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.DELIVERY_SIMULATED_ENABLED}' 2>/dev/null)"
+            [ "$sim" = "true" ] || die "ConfigMap DELIVERY_SIMULATED_ENABLED が '$sim' — シミュレーション宅配を有効にし(docs/108 §4) ops/28 --config-only --restart delivery-service"
+            step="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.DELIVERY_SIMULATED_STEP_MS}' 2>/dev/null)"
+            [[ "$step" =~ ^[0-9]+$ ]] || die "ConfigMap DELIVERY_SIMULATED_STEP_MS を読めなかった: '$step'"
+            [ "$step" -le 600000 ] || warn "DELIVERY_SIMULATED_STEP_MS=$step — 一段階 $(( step / 60000 ))分なら DELIVERED までこの回の中に来ない(60000 推奨, docs/108 §4)"
+            ;;
+        YAMATO|SAGAWA|JAPAN_POST)
+            base="$(delivery_17track_base)"
+            [ "$base" = "$CARRIERMOCK_URL" ] || die "delivery-service の DELIVERY_17TRACK_BASE_URL が模擬サーバーではない('${base:-設定既定 = api.17track.net}') — 先に ./ops/53-load-k6.sh carriermock on"
+            CARRIER_STEP_SECONDS="${CARRIER_STEP_SECONDS:-60}"
+            [[ "$CARRIER_STEP_SECONDS" =~ ^[1-9][0-9]*$ ]] || die "CARRIER_STEP_SECONDS は 1 以上の整数(模擬サーバー一段階の秒)"
+            step=$(( CARRIER_STEP_SECONDS * 1000 ))
+            ;;
+        *) die "CARRIER は SIMULATED · YAMATO · SAGAWA · JAPAN_POST" ;;
+    esac
 fi
 
 if [ "$SCENARIO" = "payment" ]; then
@@ -2011,7 +2086,7 @@ replicas_line() {   # replicas_line <キー> <PromQL> → meta.txt の一行
     [ "$SCENARIO" != "connections" ] || echo "connections=$USERS ramp=${RAMP:-2m} hold=${HOLD:-5m} probe_rate=${PROBE_RATE:-5} probe_p99_ms=${PROBE_P99_MS:-300}"
     [ "$SCENARIO" != "mixed" ] || echo "review_rate=${REVIEW_RATE:-1}"
     [ "$SCENARIO" != "payment" ] || echo "payment_pg=$base faults=$PAY_FAULTS refund_share=${REFUND_SHARE:-0.1} second_tab=${SECOND_TAB:-0.05} bad_signature=${BAD_SIGNATURE:-0.05}"
-    [ "$SCENARIO" != "delivery" ] || echo "delivery_stage=$DELIVERY_STAGE admin_id=$ADMIN_ID operators=${OPERATORS:-2} count=${COUNT:-} drain_seconds=${DRAIN_SECONDS:-180} sim_step_ms=$step"
+    [ "$SCENARIO" != "delivery" ] || echo "delivery_stage=$DELIVERY_STAGE admin_id=$ADMIN_ID operators=${OPERATORS:-2} count=${COUNT:-} drain_seconds=${DRAIN_SECONDS:-180} carrier=$CARRIER sim_step_ms=$step"
     [ "$CLIENT_IPS" = "0" ] || echo "client_ips=$CLIENT_IPS client_ip_offset=$CLIENT_IP_OFFSET"
     [ -z "${ENGINE:-}" ] || echo "engine=$ENGINE"
     [ "$SPLIT_OF" = "1" ] || echo "split=$SPLIT_PART/$SPLIT_OF total_rate=$TOTAL_RATE start_at=${START_AT:-}"
@@ -2082,6 +2157,7 @@ if [ -n "${PROM_RW:-}" ]; then
     args+=(-o experimental-prometheus-rw --tag "testid=$SCENARIO-$stamp")
 fi
 [ "$SCENARIO" != "delivery" ] || args+=(-e "DELIVERY_STAGE=$DELIVERY_STAGE")
+[ "$SCENARIO" != "delivery" ] || [ "$CARRIER" = "SIMULATED" ] || args+=(-e "CARRIER=$CARRIER" -e "CARRIER_STEP_SECONDS=$CARRIER_STEP_SECONDS")
 [ "$SCENARIO" != "payment" ] || args+=(-e "FAULTS=$PAY_FAULTS")
 # daily はタイマー(journal)で回る — 1 秒ごとの進捗行の代わりに要約だけ(-q)。
 if [ "$SCENARIO" = "daily" ]; then args+=(--quiet); fi

@@ -74,6 +74,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  *
  * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
+ *
+ * <p>[JA] k6 シナリオのアドレスは画面のアドレスと同じ。実行器は本番に掛けず、パスワードをコマンドラインに載せず、本番の流入制限を変えない。
  */
 @DisplayName("ops/53 · ops/k6 — 부하 시나리오와 실행기 (docs/83)")
 class LoadK6ScriptTest {
@@ -727,6 +729,7 @@ class LoadK6ScriptTest {
                   *"get configmap ecommerce-config"*"DELIVERY_SIMULATED_STEP_MS"*) printf '%s' "${FAKE_STEP-60000}" ;;
                   *"-d orderdb"*"WITH t AS"*) cat "$FAKE/orders.tsv" ;;
                   *"get deploy order-service"*"STRIPE_API_BASE_URL"*) printf '%s' "${FAKE_STRIPE_BASE:-}" ;;
+                  *"get deploy delivery-service"*"DELIVERY_17TRACK_BASE_URL"*) printf '%s' "${FAKE_17TRACK_BASE:-}" ;;
                   *"get configmap pg-mock-mappings"*) printf '%s' "${FAKE_PGMOCK_SLOW:-}" ;;
                   *"-d orderdb"*"GROUP BY 1 ORDER BY 1"*) printf 'PAID\t40\nREFUNDED\t4\n' ;;
                   *"-d orderdb"*"HAVING count(*) > 1"*) printf '%s' "${FAKE_PAID_TWICE:-0}" ;;
@@ -831,13 +834,22 @@ class LoadK6ScriptTest {
         String js = read(repoRoot().resolve("ops/k6/delivery.js"));
         assertThat(js).contains("export const DEPOSITOR = '부하시험';").contains("depositorName: DEPOSITOR")
                 .doesNotContain("bank-transfer/cancel")
-                .contains("endsWith('@demo.invalid')").contains("demoCustomers.has(String(d.customerId))")
-                .contains("carrierCode: 'SIMULATED'").contains("operator_errors: ['count<1']");
+                .contains("endsWith('@demo.invalid')")
+                .contains("const CARRIER = (__ENV.CARRIER || 'SIMULATED').toUpperCase()").contains("operator_errors: ['count<1']");
         // 운영자 자리는 시나리오마다(VU 하나 · env OPERATOR_SLOT) — VU 번호(idInTest)는 손님 VU 와 함께 매겨져 두 운영자가 같은
         // 나머지를 받았다(2026-12-07 실습 C: 나머지 0 주문 120건을 아무도 확인하지 않음 → 입금 안내 1,572건 실패)
         assertThat(js).contains("scenarios: Object.assign({ buyer }, operatorScenarios())")
                 .contains("out[`operator${i}`] = {").contains("executor: 'constant-vus', vus: 1, exec: 'operate', env: { OPERATOR_SLOT: String(i) }")
                 .contains("n % OPERATORS === operatorSlot()").contains("data.admins[operatorSlot() % data.admins.length]");
+        // 송장은 그 VU 가 입금 확인한 주문 번호로 바로 — 관리자 '송장 대기' 목록(오래된 순 100개)은 옛 배송이 채우면 새 주문에 닿지 못한다
+        // (2026-12-07 실습 D: 결제 실습이 남긴 10,515건 → 송장 0건). 배송이 아직 없는 400 은 다시 시도(오류 아님 · 상한 뒤 오류)
+        String operate = js.substring(js.indexOf("export function operate("));
+        assertThat(operate).contains("awaitingTracking.set(String(o.orderId), Date.now())")
+                // 이미 확인한 주문은 다시 확인하지 않는다 — PAID 전까지 UNPAID 목록에 남고 확인은 멱등 200 이라 송장을 두 번 걸었다(2026-12-07 D 재실행 46건)
+                .contains("if (!mine(o.orderId) || depositConfirmed.has(String(o.orderId))) {").contains("depositConfirmed.add(String(o.orderId));")
+                .contains("for (const [orderId, confirmedAt] of awaitingTracking)")
+                .contains("http.expectedStatuses(200, 400)").contains("r.status === 400 && age < TRACKING_GIVE_UP_MS")
+                .doesNotContain("awaiting=true");
         String mine = js.substring(js.indexOf("function mine("), js.indexOf("export function operate("));
         assertThat(mine).doesNotContain("idInTest");
         // ops/53 delivery-report 가 같은 입금자명으로 시험 주문을 고른다
@@ -870,8 +882,23 @@ class LoadK6ScriptTest {
         assertThat(Files.readString(tmp.resolve("k6.env"))).contains("DEMO_PASSWORD=S3cret-demo-pw!9");
         try (Stream<Path> dirs = Files.list(tmp.resolve("results"))) {
             Path dir = dirs.filter(d -> d.getFileName().toString().startsWith("delivery-")).findFirst().orElseThrow();
-            assertThat(Files.readString(dir.resolve("meta.txt"))).contains("delivery_stage=c admin_id=99 operators=3").contains("sim_step_ms=60000");
+            assertThat(Files.readString(dir.resolve("meta.txt"))).contains("delivery_stage=c admin_id=99 operators=3").contains("carrier=SIMULATED sim_step_ms=60000");
         }
+        assertThat(args).doesNotContain("CARRIER=");
+
+        // 17TRACK 셋 — 모의 서버를 가리킬 때만(진짜 17TRACK 이면 시작하지 않는다), 시뮬레이터 스위치는 보지 않는다
+        Run noMock = run(Map.of("USERS", "5", "ADMIN_ID", "99", "CARRIER", "YAMATO", "FAKE_SIM", "false"), "delivery");
+        assertThat(noMock.code()).isNotZero();
+        assertThat(noMock.out()).contains("carriermock on");
+        Run badCarrier = run(Map.of("USERS", "5", "ADMIN_ID", "99", "CARRIER", "FEDEX"), "delivery");
+        assertThat(badCarrier.code()).isNotZero();
+        Run yamato = run(Map.of("USERS", "5", "ADMIN_ID", "99", "CARRIER", "YAMATO", "CARRIER_STEP_SECONDS", "30", "FAKE_SIM", "false",
+                "FAKE_17TRACK_BASE", "http://carrier-mock.ecommerce.svc.cluster.local:8080/track/v2.4"), "delivery");
+        assertThat(yamato.code()).as(yamato.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("k6.args"))).contains("CARRIER=YAMATO").contains("CARRIER_STEP_SECONDS=30");
+        // k6 운영자는 그 택배사 · 모의 서버 번호로 송장을 단다
+        assertThat(read(repoRoot().resolve("ops/k6/delivery.js"))).contains("carrierCode: CARRIER, trackingNumber: trackingFor(orderId)")
+                .contains("`CM-${Math.floor(Date.now() / 1000)}-${CARRIER_STEP_SECONDS}-${orderId}`");
     }
 
     @Test
@@ -895,7 +922,9 @@ class LoadK6ScriptTest {
                 .contains("outbox_delivery_started 2");
         assertThat(dir.resolve("delivery-report.md")).exists();
         assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("-d orderdb").contains("-d deliverydb")
-                .contains("depositor_name = '부하시험' AND created_at >= '2026-12-06 10:00:00'");
+                .contains("depositor_name = '부하시험' AND created_at >= '2026-12-06 10:00:00'")
+                // 송장 시각은 송장을 건 상자의 dispatched_at 만 — 상자 생성 시각으로 메우면 송장 0건 회차가 '송장 있음' 으로 보였다(2026-12-07 실습 D)
+                .contains("min(s.dispatched_at)").doesNotContain("coalesce(s.dispatched_at, s.created_at)");
 
         // 운영 클러스터에서는 읽기도 하지 않는다(lab_cluster_or_die)
         Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "delivery-report", dir.toString());
@@ -1003,6 +1032,44 @@ class LoadK6ScriptTest {
         String manifest = read(repoRoot().resolve("ops/pg-mock/pg-mock.yaml"));
         assertThat(manifest).contains("ecommerce.io/lab-only: \"true\"").contains("--no-request-journal").contains("containerPort: 8080");
         assertThat(read(repoRoot().resolve("k8s/95-network-policy.yaml"))).contains("port: 8080 }");
+    }
+
+    @Test
+    @DisplayName("🔴 carriermock on · off — 실습에서만, 17TRACK 모의 서버를 띄우고 delivery 의 17TRACK 주소 · 모의 키를 그리로 · off 는 셋을 지우고 내린다 (docs/108 §8-1)")
+    void carriermockOnOff() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run on = run(Map.of(), "carriermock", "on");
+        assertThat(on.code()).as(on.out()).isZero();
+        String log = Files.readString(tmp.resolve("kubectl.log"));
+        assertThat(log).contains("create configmap carrier-mock-mappings --from-file=").contains("carrier-mock/carrier-mock.yaml")
+                .contains("set env deploy/delivery-service DELIVERY_17TRACK_BASE_URL=http://carrier-mock.ecommerce.svc.cluster.local:8080/track/v2.4"
+                        + " DELIVERY_17TRACK_MOCK_KEY=carrier-mock DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS=60");
+        assertThat(log).doesNotContain("carrier-mock/faults").doesNotContain("DELIVERY_17TRACK_RATE_PER_SECOND=")
+                .doesNotContain("DELIVERY_17TRACK_API_KEY")   // 진짜 키 자리(Secret 참조)는 건드리지 않는다
+                .contains("rollout restart deploy/carrier-mock");
+        Run slow = run(Map.of("CARRIER_RATE", "1"), "carriermock", "on", "slow");
+        assertThat(slow.code()).as(slow.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("--from-file=" + repoRoot().resolve("ops/carrier-mock/faults"))
+                .contains("DELIVERY_17TRACK_RATE_PER_SECOND=1 DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS=60");
+        Run step = run(Map.of("CARRIER_STEP_SECONDS", "30"), "carriermock", "on");
+        assertThat(step.code()).as(step.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS=30");
+        assertThat(run(Map.of("CARRIER_STEP_SECONDS", "0"), "carriermock", "on").code()).isNotZero();
+        assertThat(run(Map.of(), "carriermock", "on", "fast").code()).isNotZero();
+        Run off = run(Map.of(), "carriermock", "off");
+        assertThat(off.code()).as(off.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("kubectl.log")))
+                .contains("set env deploy/delivery-service DELIVERY_17TRACK_BASE_URL- DELIVERY_17TRACK_MOCK_KEY- DELIVERY_17TRACK_RATE_PER_SECOND-"
+                        + " DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS-")
+                .contains("delete configmap carrier-mock-mappings");
+        Run prod = run(Map.of("FAKE_URL", "https://www.ysyproject.com"), "carriermock", "on");
+        assertThat(prod.code()).isNotZero();
+        assertThat(prod.out()).contains("本番クラスタ");
+        String manifest = read(repoRoot().resolve("ops/carrier-mock/carrier-mock.yaml"));
+        assertThat(manifest).contains("ecommerce.io/lab-only: \"true\"").contains("--no-request-journal").contains("containerPort: 8080");
+        // 모의 키는 진짜 키가 없을 때만 — 진짜 키가 있으면 그쪽이 이긴다
+        assertThat(read(repoRoot().resolve("delivery-service/src/main/resources/application-local.yml")))
+                .contains("api-key: ${DELIVERY_17TRACK_API_KEY:${DELIVERY_17TRACK_MOCK_KEY:}}");
     }
 
     @Test

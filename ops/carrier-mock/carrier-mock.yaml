@@ -1,0 +1,43 @@
+# 宅配業者(17TRACK) 模擬サーバー — 実習専用(docs/108 §8-1)。配送負荷試験が 17TRACK を呼ばないよう delivery-service の
+# DELIVERY_17TRACK_BASE_URL をこのサーバーに向ける(ops/53 carriermock on — そのコマンドでのみ適用 · 戻し、本番クラスターは拒否)。
+# 応答はリポジトリの ops/carrier-mock/mappings(ConfigMap carrier-mock-mappings — ops/53 が作る)。状態なし — 送り状
+# CM-<開始 epoch 秒>-<一段階の秒>-<任意> が現在時刻だけで受付 → 集荷 → 移動 → 配達出発 → 完了を決める(試験 SeventeenTrackMockContractTest)。
+# ポート 8080 — 同じネームスペースの許可ポート(k8s/95)なので受信ポリシーを直さない。リクエスト記録(journal)は切る — 負荷中のメモリ。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carrier-mock
+  labels: { app: carrier-mock, ecommerce.io/lab-only: "true" }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: carrier-mock } }
+  template:
+    metadata:
+      labels: { app: carrier-mock }
+    spec:
+      containers:
+        - name: wiremock
+          image: wiremock/wiremock:3.9.1
+          args: [ "--port", "8080", "--disable-banner", "--no-request-journal", "--async-response-enabled", "true",
+                  "--container-threads", "50" ]
+          ports: [ { name: http, containerPort: 8080 } ]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /__admin/mappings, port: 8080 }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: mappings, mountPath: /home/wiremock/mappings, readOnly: true }
+      volumes:
+        - name: mappings
+          configMap: { name: carrier-mock-mappings }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: carrier-mock
+  labels: { app: carrier-mock }
+spec:
+  selector: { app: carrier-mock }
+  ports: [ { name: http, port: 8080, targetPort: 8080 } ]

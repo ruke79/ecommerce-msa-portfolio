@@ -1,6 +1,7 @@
 package com.project.order_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -208,5 +209,24 @@ class OrderDeliveryStatusServiceTest {
         assertThat(OrderDeliveryStatusService.ledgerKey("3", "PENDING")).isNotEqualTo(OrderDeliveryStatusService.ledgerKey("4", "PENDING"));
         assertThat(OrderDeliveryStatusService.ledgerKey(null, "PENDING")).isNull();
         assertThat(OrderDeliveryStatusService.ledgerKey("3", " ")).isNull();
+    }
+    @Test
+    @DisplayName("🔴 결제는 기록됐는데 아직 UNPAID 면 버리지 않고 다시 시도(예외) — 2026-12-07 실습 D: 267건이 PAID 에 머물렀다")
+    void paymentRecordedButNotYetPaidIsRetried() {
+        Order order = order(OrderStatus.UNPAID);
+        order.setProviderPaymentId("deposit-1");
+
+        assertThatThrownBy(() -> service.apply(1L, "INFO_RECEIVED", "SHIPPED"))
+                .isInstanceOf(OrderDeliveryStatusService.PaymentNotYetApplied.class);
+        assertThat(order.getOrderStatus()).isEqualTo(OrderStatus.UNPAID);
+    }
+
+    @Test
+    @DisplayName("결제 기록이 없는 UNPAID 는 예전처럼 무시(다시 시도하지 않는다)")
+    void unpaidWithoutPaymentIsIgnored() {
+        Order order = order(OrderStatus.UNPAID);
+
+        assertThat(service.apply(1L, "PENDING", "ORDERED")).isFalse();
+        assertThat(order.getOrderStatus()).isEqualTo(OrderStatus.UNPAID);
     }
 }

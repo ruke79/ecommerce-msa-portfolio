@@ -110,6 +110,11 @@ spec:
             - name: DELIVERY_KOREAPOST_SERVICE_KEY
               valueFrom:
                 secretKeyRef: { name: ecommerce-secrets, key: DELIVERY_KOREAPOST_SERVICE_KEY }
+            # 17TRACK 키(야마토 · 사가와 · 일본우편 — docs/108 §8-1). optional — Secret 에 없으면 그 셋의 조회가 '키 없음' 영구 실패로 물러선다.
+            # [JA] 17TRACK キー。optional — Secret になければ三社の照会は「キーなし」で恒久失敗として後退する。
+            - name: DELIVERY_17TRACK_API_KEY
+              valueFrom:
+                secretKeyRef: { name: ecommerce-secrets, key: DELIVERY_17TRACK_API_KEY, optional: true }
             # 시뮬레이터 스위치(DELIVERY_SIMULATED_ENABLED 등)는 configmap 에 있다 — 여기 env 로
             # 박아 두면 envFrom 보다 우선해 오버레이 패치로 켤 수 없다(docs/25 §11).
             # [JA] シミュレーターのスイッチ(DELIVERY_SIMULATED_ENABLED など)は configmap にある — ここに env として
