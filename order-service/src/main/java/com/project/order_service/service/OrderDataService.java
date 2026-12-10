@@ -1022,8 +1022,6 @@ public class OrderDataService {
      * 例外 PaymentVerificationException: すでに決済済み · 別の画面が決済中。
      * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
      *
-     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
-     *
      * @throws PaymentVerificationException 이미 결제됐다 · 다른 창이 결제 중이다
      */
     @Transactional

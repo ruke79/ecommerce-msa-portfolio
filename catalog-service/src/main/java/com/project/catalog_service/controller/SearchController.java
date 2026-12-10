@@ -125,8 +125,6 @@ public class SearchController {
      * 諦めるが catalog のスレッドと接続は照会が終わるまで縛られ、Pod ごとに 5 本しかないプールが埋まると home · banners まで 5 秒待ちの末 5xx だった
      * (フィルター検索の測定失敗 95.04%)。今は高い検索だけが失敗し、残りは生きる。
      * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
-     *
-     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
      */
     @org.springframework.web.bind.annotation.ExceptionHandler({
             org.springframework.dao.DataAccessException.class, jakarta.persistence.PersistenceException.class,

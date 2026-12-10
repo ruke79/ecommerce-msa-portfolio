@@ -36,10 +36,6 @@ import org.junit.jupiter.api.io.TempDir;
  * ④ 本番クラスターは ALLOW_PROD=1 なしには Pod に何もしない。⑤ Pod がないか JVM が起動できなくても、他のサービスは続ける。
  *
  * <p>[JA] 偽 kubectl の exec がこのテストの本物の JVM でプローブを回す — 表の値は本物のエルゴノミクス。
- *
- * <p>[JA] 偽 kubectl の exec がこのテストの本物の JVM でプローブを回す — 表の値は本物のエルゴノミクス。
- *
- * <p>[JA] 偽 kubectl の exec がこのテストの本物の JVM でプローブを回す — 表の値は本物のエルゴノミクス。
  */
 @DisplayName("ops/60 — JVM 사실 표 (docs/92 §2)")
 class JvmFactsScriptTest {

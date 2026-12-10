@@ -13,8 +13,6 @@
 #
 # [JA] 本番のノードの Prometheus は compose 時代の設定で、7 日間サービスの指標が一つもなかった(ServiceDown だけが鳴り続けた)。
 #
-# [JA] 本番のノードの Prometheus は compose 時代の設定で、7 日間サービスの指標が一つもなかった(ServiceDown だけが鳴り続けた)。
-#
 # 왜 이 모양인가:
 #   · 긁기 · TLS 검증 · 권한은 실습의 에이전트와 같다 — ConfigurationGuardrailTest B-95.
 #   · 보낼 곳은 **이 파드가 뜬 노드의 IP:9090** — 서비스의 추적이 노드 IP:4318 로 가는 것과 같은 길이다. 노드 IP 는 저장소에 둘 수

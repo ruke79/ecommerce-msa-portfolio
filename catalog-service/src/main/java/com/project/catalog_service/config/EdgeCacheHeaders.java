@@ -56,8 +56,6 @@ import org.springframework.web.util.pattern.PathPatternParser;
  * <p>[JA] 無効化: {@code catalog.edge-cache.enabled=false}(すべて no-store)またはエッジのキャッシュルールを切る。
  * <p>[JA] エッジ(Cloudflare)キャッシュの指示 — 利用者を見ない公開 GET の 200 だけ public、ほかはすべて no-store。ブラウザーは
  * max-age=0 でこれまでどおり毎回取得し、エッジだけが短く(既定 30 秒)持つ。probe クエリ付きと 200 以外は no-store。
- * <p>[JA] エッジ(Cloudflare)キャッシュの指示 — 利用者を見ない公開 GET の 200 だけ public、ほかはすべて no-store。ブラウザーは
- * max-age=0 でこれまでどおり毎回取得し、エッジだけが短く(既定 30 秒)持つ。probe クエリ付きと 200 以外は no-store。
  */
 @ControllerAdvice
 public class EdgeCacheHeaders implements HandlerInterceptor, ResponseBodyAdvice<Object> {

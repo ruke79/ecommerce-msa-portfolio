@@ -266,7 +266,6 @@ spec:
   #      LoadBalancer → ClusterIP は `kubectl apply` がサーバーの付けた nodePort を消してそのまま変わる(k3s v1.30 実測)。
   #      🔒 B-85: マニフェストの Service は LoadBalancer・NodePort ではない。
   # [JA] クラスター内だけで届く。以前の LoadBalancer は servicelb 無効でも nodePort を受け、全ノードのそのポートが開いていた(B-85)。
-  # [JA] クラスター内だけで届く。以前の LoadBalancer は servicelb 無効でも nodePort を受け、全ノードのそのポートが開いていた(B-85)。
   type: ClusterIP
   ports:
     - name: https

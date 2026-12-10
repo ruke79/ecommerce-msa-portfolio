@@ -34,10 +34,6 @@ import org.springframework.core.io.ClassPathResource;
  * 画面がログアウトさせた。Redis コマンドのタイムアウトもなく(既定 60 秒)、Redis が一瞬切れるとすべてのリクエストが止まった。
  *
  * <p>[JA] 流入制限はルートごとにちょうど一つ、JWT フィルターの後 — Redis が切れてもゲートウェイは止まらない。
- *
- * <p>[JA] 流入制限はルートごとにちょうど一つ、JWT フィルターの後 — Redis が切れてもゲートウェイは止まらない。
- *
- * <p>[JA] 流入制限はルートごとにちょうど一つ、JWT フィルターの後 — Redis が切れてもゲートウェイは止まらない。
  */
 @DisplayName("B-84: 게이트웨이 유입 제한 — 라우트마다 하나 · JWT 뒤 · Redis 타임아웃")
 class RateLimiterPlacementTest {
@@ -100,8 +96,6 @@ class RateLimiterPlacementTest {
         // [JA] ルートフィルターの order はリスト位置 + 1 で、default-filters には Dedupe 一つだけなので、リストの順序がそのまま実行順序である。
         //      以前: 7 ルートが Cookie を先に消していた。今の spring-web は変形したリクエストの getCookies() を元のリクエストに任せていて偶然読めていた —
         //      その内部動作が変わる日、ブラウザ(ACCESS Cookie)の経路はログインしても 401 になる。
-        // [JA] 以前は 7 ルートが Cookie を先に消していた。今の spring-web が偶然読ませていただけ。
-        // [JA] 以前は 7 ルートが Cookie を先に消していた。今の spring-web が偶然読ませていただけ。
         // [JA] 以前は 7 ルートが Cookie を先に消していた。今の spring-web が偶然読ませていただけ。
         for (RouteDefinition r : gateway().getRoutes()) {
             List<String> args = r.getFilters().stream().map(f -> f.getName() + "=" + String.join(",", f.getArgs().values())).toList();

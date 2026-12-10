@@ -31,10 +31,6 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code OutOfMemoryError: Java heap space} を出して再起動を繰り返した(計測失敗 99%)。
  *
  * <p>[JA] バックエンドのランタイムイメージは最大ヒープをコンテナ上限の 50% で起動する — 実際に sh -c で展開して確かめる。
- *
- * <p>[JA] バックエンドのランタイムイメージは最大ヒープをコンテナ上限の 50% で起動する — 実際に sh -c で展開して確かめる。
- *
- * <p>[JA] バックエンドのランタイムイメージは最大ヒープをコンテナ上限の 50% で起動する — 実際に sh -c で展開して確かめる。
  */
 @DisplayName("런타임 이미지 — 최대 힙은 한도의 50% (JVM 기본 25% 아님)")
 class RuntimeImageHeapTest {

@@ -37,8 +37,6 @@ import org.springframework.web.server.ServerWebExchange;
  * {@code "\ /user-service/registrationConfirm"} · {@code "\ /user-service/oauth2/**"} が何にも一致せず、登録確認メールのリンクとソーシャル
  * ログインの開始がゲートウェイで 404 だった(2026-09-28 から)。また Webhook · 公開認証ルートは広いルートに覆われるのに、宣言順だけに頼っていた。
  * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
- *
- * <p>[JA] ゲートウェイのルート — 経路パターンがきれいで、重なるルートは order で順序が決まり、実際のリクエストが意図したルートに行く。
  */
 @DisplayName("게이트웨이 라우트 — 패턴 · 순서 · 실제 매칭")
 class RouteMatchingTest {

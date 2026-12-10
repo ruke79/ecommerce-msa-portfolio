@@ -572,8 +572,6 @@ public class UserServiceImpl implements UserService {
      * パスワードはすべてここを通る。漏洩リストにあれば変えない(再設定リンクも消費されないので再試行できる)。
      *
      * <p>[JA] 新しいパスワードの方針 — トランザクションの外で呼ぶ。新しいパスワードはすべてここを通る。
-     *
-     * <p>[JA] 新しいパスワードの方針 — トランザクションの外で呼ぶ。新しいパスワードはすべてここを通る。
      */
     private AcceptedPassword acceptNewPassword(String rawPassword) {
         if (rawPassword == null || rawPassword.length() < PASSWORD_MIN || rawPassword.length() > PASSWORD_MAX) {
@@ -1006,7 +1004,6 @@ public class UserServiceImpl implements UserService {
         //      攻撃者が別のコード数百個を同時に送ると、すべて「ロックされていない」を読んで検証された(一度に数百個の総当たり、15 分ごとに繰り返し)。
         //      上限を超えた試行は検証しない。合えば下で消す。
         // [JA] 試行を検証の前に原子的に数える。以前は読む → 検証 → 失敗なら加算で、同時に数百のコードを試せた。
-        // [JA] 試行を検証の前に原子的に数える。以前は読む → 検証 → 失敗なら加算で、同時に数百のコードを試せた。
         long attempt = totpReplayGuard.reserveAttempt(userId);
         if (attempt > totpReplayGuard.maxFailures()) {
             return TwoFactorChange.TOO_MANY_ATTEMPTS;
@@ -1292,7 +1289,6 @@ public class UserServiceImpl implements UserService {
         //      enabled なので**すべての**利用者がこの経路に来た。リンクを押してアドレスを証明した利用者も「確認されたことなし」のまま残り、後で
         //      同じアドレスでソーシャルログインすると SocialAccountLinker がパスワードを消してセッションを切った。トークンは消さない — メール
         //      スキャナーが先に開いても利用者のクリックが失敗しないように(このアカウントでトークンができることはこの表示を立てることだけだ)。
-        // [JA] 以前はここで返して emailVerified を立てなかった — 既定ではすべての利用者がこの経路で、リンクで証明しても未確認のままだった。
         // [JA] 以前はここで返して emailVerified を立てなかった — 既定ではすべての利用者がこの経路で、リンクで証明しても未確認のままだった。
         if (user != null && user.isEnabled()) {
             if (!user.isEmailVerified() && !verificationToken.isExpired()) {
