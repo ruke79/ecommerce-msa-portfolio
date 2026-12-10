@@ -103,6 +103,9 @@ class PredeployBackupTakeScriptTest {
         e.put("TMUX", "/tmp/tmux-0/default,1,0");
         e.put("UTC_HHMM", "1200");
         e.put("NOW_UTC", TS);
+        // 시험 기계 디스크 사용률과 상관없이 — 압박 선 시험은 값을 따로 준다 ／ [JA] 試験機のディスク使用率に左右されないように
+        e.put("PREDEPLOY_DISK_RESERVE_PCT", "0");
+        e.put("PREDEPLOY_IMAGE_MARGIN_GIB", "0");
         e.putAll(env);
         pb.redirectErrorStream(true);
         Process p = pb.start();
@@ -233,6 +236,15 @@ class PredeployBackupTakeScriptTest {
         Run r5 = run(Map.of("FAKE_DB_BYTES", "999999999999999999"), "take", V);
         assertThat(r5.code()).isNotZero();
         assertThat(r5.out()).contains("ディスクの空き");
+
+        // 🔴 백업이 들어갈 자리는 있어도, 그 뒤 디스크 압박 선(남는 비율)에 닿으면 멈춘다(2026-12-11 전면 장애)
+        // [JA] バックアップの場所はあっても、その後ディスク圧迫の線に届くなら止まる
+        Run r6 = run(Map.of("PREDEPLOY_DISK_RESERVE_PCT", "100"), "take", V);
+        assertThat(r6.code()).isNotZero();
+        assertThat(r6.out()).contains("DiskPressure").contains("63-predeploy-backups.sh list");
+        Run r7 = run(Map.of("PREDEPLOY_DISK_RESERVE_PCT", "0", "PREDEPLOY_IMAGE_MARGIN_GIB", "999999"), "take", V);
+        assertThat(r7.code()).as("이미지 몫까지 빼면 남는 공간이 음수").isNotZero();
+        assertThat(r7.out()).contains("DiskPressure");
 
         assertThat(calls()).doesNotContain("pg_basebackup").doesNotContain("pg_dumpall").doesNotContain(" run ");
         assertThat(names()).noneMatch(n -> n.contains("pre-"));

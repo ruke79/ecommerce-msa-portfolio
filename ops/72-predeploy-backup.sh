@@ -39,6 +39,8 @@ PG_NS="${PG_NS:-postgres}" PG_DEPLOY="${PG_DEPLOY:-postgres}" PG_USER="${PG_USER
 MONGO_IMAGE="${MONGO_IMAGE:-mirror.gcr.io/mongo:7}"
 MONGO_SECRET="${MONGO_SECRET:-ecommerce-secrets}" MONGO_KEY="${MONGO_KEY:-SPRING_DATA_MONGODB_CLIENT}"
 LATEST_GREEN="${LATEST_GREEN:-$REPO/ops/tools/latest-green.sh}"
+# バックアップ · 新イメージの後にも残すべきディスクの割合(%)とイメージ分(GiB) — 下の「ディスク圧迫の線」
+DISK_RESERVE_PCT="${PREDEPLOY_DISK_RESERVE_PCT:-10}" IMAGE_MARGIN_GIB="${PREDEPLOY_IMAGE_MARGIN_GIB:-4}"
 DUMP_SESSIONS_SQL="select count(*) from pg_stat_activity where application_name ~ '^pg_(dump|dumpall|basebackup)'"
 DUMP_COMPLETE='-- PostgreSQL database cluster dump complete'
 # 終了の印は最後の行ではない — 実際の pg_dumpall(16.15)は `-- … dump complete` の後に `--` · 空行で終わり, その前に `\unrestrict <キー>`
@@ -92,7 +94,16 @@ preflight() {
     if [ "$free_kb" -lt "$need_kb" ]; then
         die "ディスクの空き $((free_kb / 1024 / 1024))GiB < 必要 $((need_kb / 1024 / 1024))GiB(DB $((db_bytes / 1024 / 1024))MiB × 1.3 + 2GiB) — 古いバックアップは ./ops/63-predeploy-backups.sh list"
     fi
-    ok "ディスクの空き $((free_kb / 1024 / 1024))GiB ≥ 必要 $((need_kb / 1024 / 1024))GiB(DB $((db_bytes / 1024 / 1024))MiB)"
+    # ディスク圧迫の線 — バックアップが入る場所だけ見ても足りない。🐛 2026-12-11: バックアップ(12GiB)の後に新イメージを取ると
+    # サーバーが DiskPressure(87%)になり kubelet が**古い Pod まで**追い出し、新しい Pod は taint で立てず Java サービスがすべて
+    # 0/1(全面障害 — 古いバックアップ 2 つを消して解いた)。バックアップ + イメージ分を引いた後もディスクの DISK_RESERVE_PCT% が残ること。
+    local size_kb after_kb
+    size_kb="$(df -Pk "$BACKUP_ROOT" | awk 'NR==2 {print $2}')"
+    after_kb=$(( free_kb - need_kb - IMAGE_MARGIN_GIB * 1024 * 1024 ))
+    if [ $(( after_kb * 100 )) -lt $(( size_kb * DISK_RESERVE_PCT )) ]; then
+        die "バックアップ · 新イメージ(${IMAGE_MARGIN_GIB}GiB)の後に残る容量 $(( after_kb / 1024 / 1024 ))GiB < ディスクの ${DISK_RESERVE_PCT}%($(( size_kb * DISK_RESERVE_PCT / 100 / 1024 / 1024 ))GiB) — このままではノードが DiskPressure で Pod を追い出す(2026-12-11 の全面障害)。古いバックアップ: ./ops/63-predeploy-backups.sh list → ノード外の写しを確かめて消してから再実行"
+    fi
+    ok "ディスクの空き $((free_kb / 1024 / 1024))GiB ≥ 必要 $((need_kb / 1024 / 1024))GiB(DB $((db_bytes / 1024 / 1024))MiB) · 後に残る容量 $(( after_kb / 1024 / 1024 ))GiB ≥ ${DISK_RESERVE_PCT}%"
     DB_BYTES="$db_bytes"
 }
 
