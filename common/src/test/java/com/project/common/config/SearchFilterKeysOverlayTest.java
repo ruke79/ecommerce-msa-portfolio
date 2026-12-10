@@ -81,4 +81,19 @@ class SearchFilterKeysOverlayTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("🔴 가격 범위 스위치(catalog V34) — 베이스 k8s/10 은 false, 어느 오버레이도 아직 켜지 않는다(운영 채우기 · pricerange-check 전)")
+    void priceRangeOffUntilFilled() throws Exception {
+        // 켜는 파일은 운영에 V34 가 배포되고 ops/69 pricerange 가 pricerange-check 를 통과한 뒤에 만든다(2글자 조각과 같은 순서) — 먼저 켜면
+        // 빈 칸(NULL) 상품이 가격 필터에서 조용히 빠진다. 그 파일을 만들 때 이 시험도 nameNgramsOnlyInProduction 모양으로 바꾼다.
+        // [JA] 有効にするファイルは本番に V34 を配備し ops/69 pricerange が pricerange-check を通った後に作る — 先に有効にすると空欄の商品が価格フィルターから漏れる。
+        assertThat(Files.readString(root().resolve("k8s/10-configmap.yaml")))
+                .containsPattern("(?m)^  CATALOG_SEARCH_PRICE_RANGE: \"false\"$");
+        try (var files = Files.walk(root().resolve("k8s-overlays"))) {
+            for (Path f : files.filter(x -> x.toString().endsWith(".yaml")).toList()) {
+                assertThat(Files.readString(f)).as(f + " — 채우기 전").doesNotContain("CATALOG_SEARCH_PRICE_RANGE: \"true\"");
+            }
+        }
+    }
 }

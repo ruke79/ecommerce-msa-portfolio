@@ -23,6 +23,9 @@
 #   ./ops/69-autocomplete-data.sh filterkeys-check   # 読み取りのみ — 空欄 · SKU があるのに空配列 · 無作為 2,000個がキー関数と同じか(FILTERKEYS_VERIFY)
 #   ./ops/69-autocomplete-data.sh filterkeys    # 既存商品のフィルタキー(filter_keys — 色 · サイズ · 同じ SKU の組, catalog V31)を埋める —
 #                                               #   埋め終えたら検索スイッチ CATALOG_SEARCH_FILTER_KEYS=true(docs/106 §9). FILTERKEYS_ALL=1 なら埋めた欄も数え直す
+#   ./ops/69-autocomplete-data.sh pricerange-check   # 読むだけ — 価格のあるサイズがあるのに空欄 · 無作為 2,000 件が計算と同じか(PRICERANGE_VERIFY)
+#   ./ops/69-autocomplete-data.sh pricerange    # 既存商品の表示価格の範囲(min_price · max_price、catalog V34)を埋める — 埋め終えてから検索スイッチ
+#                                               #   CATALOG_SEARCH_PRICE_RANGE=true(docs/85 §8-1)。PRICERANGE_ALL=1 なら埋めた列も計算し直す
 #   ./ops/69-autocomplete-data.sh redis-secret  # Trie 専用 Redis のパスワード(autocomplete · ecommerce の二つのネームスペースに同じ値) — 長さだけ出力
 #   ./ops/69-autocomplete-data.sh redis-apply   # k8s/90 の autocomplete-redis ブロックだけ apply(-l) → ロールアウト待ち
 #   ./ops/69-autocomplete-data.sh status        # 辞書の行数(由来別) · 説明が ESCI の商品数 · Redis · 世代
@@ -446,6 +449,51 @@ filterkeys_check() {
     fi
 }
 
+# 既存商品の表示価格の範囲(catalog V34 min_price · max_price)を埋める — SKU 割引 · サイズ価格が変わった商品はトリガーが埋める。空欄(NULL)だけ
+# 変える(再実行で続きから、PRICERANGE_ALL=1 なら違う値も — トリガーを切って入れた後)。価格のあるサイズがない商品は NULL のまま(飛ばす)。
+# 束の中で 1 文(商品ごとに関数を呼ばず SKU · サイズを一度に集めて — 式は product.shown_price)。埋め終えてから検索スイッチ。
+pricerange() {
+    echo "════ 表示価格の範囲 → product.product.min_price · max_price ════"
+    lab_or_allowed
+    outside_backup_window
+    [ "$(q "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' AND table_name = 'product' AND column_name IN ('min_price', 'max_price')")" = "2" ] \
+        || die "product.product.min_price · max_price がありません — catalog V34 を含むイメージを先に配備する(docs/85 §8-1)"
+    start_guard
+    local lo max only="AND p.min_price IS NULL" only_min="WHERE min_price IS NULL"
+    if [ "${PRICERANGE_ALL:-0}" = "1" ]; then only="AND (p.min_price, p.max_price) IS DISTINCT FROM (r.lo, r.hi)"; only_min=""; info "PRICERANGE_ALL=1 — 埋めた列も計算し直す"; fi
+    lo="$(q "SELECT coalesce(min(product_id), 0) FROM product.product $only_min")"
+    max="$(q "SELECT coalesce(max(product_id), -1) FROM product.product $only_min")"
+    batch_update "$lo" "$max" "WITH r AS (SELECT s.product_id, min(product.shown_price(z.price, s.discount)) AS lo, max(product.shown_price(z.price, s.discount)) AS hi
+                   FROM product.product_sku s JOIN product.product_size z ON z.skuproduct_id = s.skuproduct_id
+                  WHERE s.product_id BETWEEN :lo AND :hi AND z.price IS NOT NULL GROUP BY s.product_id),
+               u AS (UPDATE product.product p SET min_price = r.lo, max_price = r.hi FROM r
+                      WHERE p.product_id = r.product_id $only RETURNING 1)
+             SELECT count(*) FROM u"
+    q "ANALYZE product.product" >/dev/null && info "ANALYZE product.product"
+    info "価格範囲 $BATCH_DONE 行を埋めた"
+    pricerange_check
+}
+
+# 埋めた範囲は正しいか — 価格のあるサイズがあるのに空欄 0 · 最低 > 最高 0 · 無作為 PRICERANGE_VERIFY(2000)件の保存値 = 計算(product.shown_price)。
+# 空欄が残ったまま有効にすると、その商品が価格フィルターから「黙って」漏れる。読むだけ — pricerange-check で単独でも。
+pricerange_check() {
+    local left inverted mismatch n="${PRICERANGE_VERIFY:-2000}"
+    left="$(q "SELECT count(*) FROM product.product p WHERE p.status <> 'DELETED' AND p.min_price IS NULL AND EXISTS (SELECT 1 FROM product.product_sku s JOIN product.product_size z ON z.skuproduct_id = s.skuproduct_id WHERE s.product_id = p.product_id AND z.price IS NOT NULL)")"
+    inverted="$(q "SELECT count(*) FROM product.product WHERE min_price > max_price")"
+    mismatch="$(q "SELECT count(*) FROM (SELECT product_id, min_price, max_price FROM product.product WHERE status <> 'DELETED' ORDER BY random() LIMIT $n) t
+                    LEFT JOIN LATERAL (SELECT min(product.shown_price(z.price, s.discount)) AS lo, max(product.shown_price(z.price, s.discount)) AS hi
+                                         FROM product.product_sku s JOIN product.product_size z ON z.skuproduct_id = s.skuproduct_id
+                                        WHERE s.product_id = t.product_id AND z.price IS NOT NULL) r ON true
+                   WHERE (t.min_price, t.max_price) IS DISTINCT FROM (r.lo, r.hi)")"
+    info "価格があるのに空欄 $left · 最低 > 最高 $inverted · 無作為 $n 件のうち計算と違う $mismatch"
+    if [ "$left" = "0" ] && [ "$inverted" = "0" ] && [ "$mismatch" = "0" ]; then
+        ok "価格範囲は正しい。検索スイッチ: ConfigMap CATALOG_SEARCH_PRICE_RANGE=\"true\" → ops/28 --config-only --restart catalog-service"
+    else
+        bad "価格範囲が空か誤り — スイッチを有効にしない(有効なら無効にする — 合う商品が漏れる)。空欄だけなら再実行で続きから、違いがあれば PRICERANGE_ALL=1 で全部やり直す"
+        exit 1
+    fi
+}
+
 names() {
     echo "════ 商品名の別名 → product.product.name_ko · name_ja ════"
     lab_or_allowed
@@ -562,10 +610,12 @@ case "$ACTION" in
     filterkeys)   filterkeys ;;
     details)      details ;;
     filterkeys-check) lab_or_allowed; filterkeys_check ;;
+    pricerange)   pricerange ;;
+    pricerange-check) lab_or_allowed; pricerange_check ;;
     redis-secret) redis_secret ;;
     redis-apply)  redis_apply ;;
     status)       status ;;
-    *)            die "ACTION は prepare · seed · describe · details · names · ngrams · filterkeys · filterkeys-check · redis-secret · redis-apply · status のいずれか (受け取った値: $ACTION)" ;;
+    *)            die "ACTION は prepare · seed · describe · details · names · ngrams · filterkeys · filterkeys-check · pricerange · pricerange-check · redis-secret · redis-apply · status です (受け取った値: $ACTION)" ;;
 esac
 echo
 echo "  合格 $pass · 失敗 $fail"

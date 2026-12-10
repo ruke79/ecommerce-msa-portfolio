@@ -330,7 +330,7 @@ EXTRA=ops/tools/limit-set-bigram.tsv python3 -I ops/tools/limit-run.py run   # �
 |---|---|
 | 第 1 部(2026-12-05) → v2a | DB ノード(docs/114) |
 | v2a → v2b | 2 文字断片(V29 · スイッチ) |
-| v2b → v2c | 価格範囲の列(docs/85 §8-1 — `min_price` · `max_price` · `(category_id, min_price)` で先に絞り、EXISTS はその中だけ) |
+| v2b → v2c | 価格範囲の列(docs/85 §8-1 — `min_price` · `max_price` · `(category_id, min_price)` で先に絞り、EXISTS はその中だけ)。2026-12-10 コード完了(catalog V34 · 企画展は列の外) — 順序: V34 を含むイメージを配備 → `ALLOW_PROD=1 ops/69 pricerange`(12-17 以降か DB ボリュームの余裕を見てから)→ `pricerange-check` 通過 → スイッチファイル(`CATALOG_SEARCH_PRICE_RANGE: "true"`、その時に作る)→ `--config-only --restart catalog-service` → v2c(12 時台 UTC)。配備 · 埋めが表を変えるので v2b との差にはその分も混ざる — フィルター行(対照群)で見る |
 | v2c → ES | 検索エンジン(docs/112 — 同じ `limit-set.tsv` · `compare`) — **v2c でも SLO 外の行が残るときだけ** |
 
 **ES は条件付き(2026-12-09 v2a を見て決めた)**: v2a で SLO(95% ≤ 1 秒)外は P1(狭い価格帯 — 中央 1.03 · 最大 3.7 秒、2 回目も同じで SKU EXISTS の計算分)と NX(よくある名前 × カテゴリ 1.14 秒)だけで、第 1 部の価格帯 503 は DB ノード移行でなくなった。P1 はサブクエリを減らす価格列がまさに狙う形で、ES は索引同期 · 再索引 · 障害モードを丸ごと足す — 「1 〜 4 秒」ではその代価が高い。価格列だけでは正確でない(サイズ価格 100 · 300 の商品は 200 の帯に範囲だけで掛かる) — 絞った後 EXISTS で確定、P0(0 件が正解)がその正確さを見る。NX は 2 文字断片が狙うものではない(下の「読み方」) — v2b · v2c を見て残ればそのとき別に見る。v2b · v2c は v2a と**同じ時間帯(12 時台 UTC)**に — 時刻差の交絡を減らす。

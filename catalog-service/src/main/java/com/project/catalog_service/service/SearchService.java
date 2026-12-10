@@ -125,6 +125,9 @@ public class SearchService {
      *
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
+     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -429,6 +432,9 @@ public class SearchService {
      *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
     public static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -490,6 +496,52 @@ public class SearchService {
      */
     @org.springframework.beans.factory.annotation.Value("${catalog.search.filter-keys:false}")
     boolean filterKeys;
+
+    /**
+     * 가격 범위 칸 검색(V34)을 켰는가 — {@code catalog.search.price-range}(CATALOG_SEARCH_PRICE_RANGE, 기본 false). 있는 상품을
+     * ops/69 pricerange 로 다 채운 뒤 켠다 — 먼저 켜면 빈 칸(NULL) 상품이 가격 필터 검색에서 빠진다.
+     * [JA] 価格範囲の列による検索を有効にしたか。既存商品を ops/69 pricerange で埋めてから有効にする。
+     */
+    @org.springframework.beans.factory.annotation.Value("${catalog.search.price-range:false}")
+    boolean priceRange;
+
+    /**
+     * 가격 조건을 두 칸(V34 {@code min_price} · {@code max_price} — 기획전 없는 화면 가격의 최저 · 최고)으로 먼저 좁히는 조건. 끄거나 가격이
+     * 없으면 null. 좁히기만 한다 — 맞는 상품을 빼지 않는다(정확한 판정은 {@link #skuFilter} 의 EXISTS).
+     * <ul>
+     *   <li>하한: {@code max_price ≥ 하한} — 기획전은 값을 내리기만 하므로 기획전이 걸린 상품에도 참인 위 경계다.</li>
+     *   <li>상한: {@code min_price ≤ 상한} — 기획전이 걸린 상품은 칸보다 싸게 보일 수 있어 그 상품(상품 지정 id · 카테고리 지정)은 이 조건에서
+     *       뺀다. 고른 카테고리 전체에 기획전이 걸렸으면 상한 좁히기를 하지 않는다.</li>
+     * </ul>
+     * [JA] 価格条件を 2 列で先に絞る。下限は max_price ≥ 下限(企画展は値を下げるだけ)、上限は min_price ≤ 上限 — 企画展の商品はこの条件から外す。
+     */
+    com.querydsl.core.types.Predicate priceRangeFilter(QProduct product, SearchParamsRequest params, Long categoryId) {
+        java.math.BigDecimal low = params.getLowPrice();
+        java.math.BigDecimal high = params.getHighPrice();
+        if (!priceRange || (low == null && high == null)) {
+            return null;
+        }
+        BooleanBuilder range = new BooleanBuilder();
+        if (low != null) {
+            range.and(product.maxPrice.goe(low));
+        }
+        if (high != null) {
+            EventPricing.Rules rules = eventPricing.rules();
+            if (rules == null || rules.isEmpty()) {
+                range.and(product.minPrice.loe(high));
+            } else if (categoryId == null || !rules.categories().containsKey(categoryId)) {
+                BooleanBuilder below = new BooleanBuilder(product.minPrice.loe(high));
+                if (!rules.products().isEmpty()) {
+                    below.or(product.productId.in(rules.products().keySet()));
+                }
+                if (categoryId == null && !rules.categories().isEmpty()) {
+                    below.or(product.category.categoryId.in(rules.categories().keySet()));
+                }
+                range.and(below);
+            }
+        }
+        return range.getValue();
+    }
 
     /** 필터 키 구분자 — chr(31)(SearchKeyFunctionContributor 의 filter_keys_any). */
     // [JA] フィルタキーの区切り — chr(31)(SearchKeyFunctionContributor の filter_keys_any)。
@@ -1234,6 +1286,12 @@ public class SearchService {
             }
             if (keys == null || params.getLowPrice() != null || params.getHighPrice() != null) {
                 builder.and(skuFilter);
+            }
+            // 가격 범위 칸(V34)을 켰으면 가격은 두 칸으로 먼저 좁힌다 — EXISTS 는 그대로 정확히 판정(칸은 범위라 사이 값이 빈 상품도 걸린다).
+            // [JA] 価格範囲の列を有効にしたら 2 列で先に絞る — EXISTS はそのまま正確に判定する。
+            com.querydsl.core.types.Predicate range = priceRangeFilter(product, params, categoryId);
+            if (range != null) {
+                builder.and(range);
             }
         }
 

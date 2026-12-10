@@ -53,6 +53,10 @@ data:
   # [JA] 色 · サイズフィルタのキー配列(catalog V31 filter_keys — カテゴリ + サイズ + 色のまれな組み合わせもインデックスで, docs/106 §9)。既存商品を
   #      ops/69 filterkeys で埋め終えた後(空欄 0)にだけ "true" → ops/28 --config-only --restart catalog-service。先に有効にすると空欄の商品が漏れる。
   CATALOG_SEARCH_FILTER_KEYS: "false"
+  # 가격 필터의 범위 칸(catalog V34 min_price · max_price — 좁은 가격 띠를 칸 비교로 먼저 좁힘, docs/85 §8-1 · docs/111 v2c). 있는 상품을
+  # ops/69 pricerange 로 다 채운 뒤(pricerange-check 통과)에만 "true" → ops/28 --config-only --restart catalog-service. 먼저 켜면 빈 칸 상품이 빠진다.
+  # [JA] 価格フィルターの範囲の列(catalog V34)。既存商品を ops/69 pricerange で埋め、pricerange-check が通った後だけ "true"。先に有効にすると空欄の商品が漏れる。
+  CATALOG_SEARCH_PRICE_RANGE: "false"
 
   # ---- Eureka / Config Server ----
   # config-server 는 32-config-server.yaml 로 배포됩니다. 다만 그 매니페스트의

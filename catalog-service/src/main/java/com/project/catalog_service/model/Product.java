@@ -95,6 +95,19 @@ public class Product extends BaseEntity {
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
     private String[] filterKeys;
 
+    /**
+     * 화면 가격 범위(catalog V34 — 사이즈 줄마다 정가 × (100 − 상시 할인) / 100 의 최저 · 최고, 기획전은 빼고) — DB 트리거가 채운다(읽기 전용).
+     * 가격 필터 검색만 쓴다({@code catalog.search.price-range}).
+     * [JA] 表示価格の範囲(企画展を除く最低 · 最高) — DB トリガーが埋める(読み取り専用)。価格フィルター検索だけが使う。
+     */
+    @JsonIgnore
+    @Column(name = "min_price", insertable = false, updatable = false)
+    private java.math.BigDecimal minPrice;
+
+    @JsonIgnore
+    @Column(name = "max_price", insertable = false, updatable = false)
+    private java.math.BigDecimal maxPrice;
+
     @Column(length = 1000)
     private String description;
 

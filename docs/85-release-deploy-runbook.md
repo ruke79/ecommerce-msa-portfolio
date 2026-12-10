@@ -279,6 +279,13 @@ kubectl -n ecommerce logs deploy/catalog-service --since=30m --tail=-1 | grep -c
 
 **価格範囲の列(まれな価格帯の 503)** — expand のみで contract はない。
 
+> **2026-12-10 コード完了 — catalog V34 · `ops/69 pricerange` · スイッチ `CATALOG_SEARCH_PRICE_RANGE`(既定 false)、本番適用前。** 下の計画との違い:
+> - 列の値は**企画展を除いた**表示価格(サイズ行ごとの `定価 × (100 − 常時割引) / 100`、小数 2 桁 — `product.shown_price`)の最低 · 最高。企画展は開始 · 終了 · カテゴリ全体が頻繁に変わり、列で追うとカテゴリ一つで数万行を書き直すことになる。企画展は値を下げるだけなので、下限(`max_price ≥ 下限`)はそのまま、上限(`min_price ≤ 上限`)は企画展の商品(商品指定 id · カテゴリ指定)をその条件から外す — 選んだカテゴリ全体が企画展なら上限の絞り込みはしない(`SearchService.priceRangeFilter`)。
+> - ② 新しい書き込みはアプリのコードではなく**トリガー**(V31 のフィルターキーと同じ形 — SKU 割引 · サイズ価格が変わるとその商品を計算し直す)。企画展を列から外したのでトリガーで計算でき、管理画面 · 一括登録 · ops スクリプトをすべて覆う。デモ生成器はセッションで `product.price_range_trigger = off` にして束ごとに一度に埋める。
+> - ⑤ インデックスは V34 の中の通常の `CREATE INDEX` — 埋めた列だけを持つ部分インデックス(`(category_id, min_price) WHERE status <> 'DELETED' AND min_price IS NOT NULL`)なので作成時は空(表は一度読む、V31 と同じ判断)。
+> - ③ · ④ 埋めは `ALLOW_PROD=1 ./ops/69-autocomplete-data.sh pricerange`(NULL だけ · 束ごとにディスク · スロット · スタンバイ再生の確認 · VACUUM)→ `pricerange-check`(価格があるのに NULL 0 · 最低 > 最高 0 · 無作為 2,000 件が計算と同じ)が通ってからスイッチ。列二つ(numeric)なので 1 行の WAL は 2 文字断片より小さいが 200 万行の UPDATE — 12-17(12-09 のアーカイブが外れた後)以降か、先に DB ノードのボリュームの余裕を見る。
+> - テスト: catalog `SearchSkuFilterScaleTest`(トリガーの値 · スイッチを有効にしても結果が同じ — 企画展の商品 · サイズ 100 · 300 の商品が 200 帯で 0 件) · `SearchServiceUnitTest`(絞り込み条件) · common `AutocompleteDataScriptTest`(pricerange の束 · 判定) · `SearchFilterKeysOverlayTest`(まだどこでも有効にしない)。変異: 企画展の商品を外さないと企画展 50% の商品が「80 以下」から消える(失敗 1)。
+
 | 段階 | 何を | X-3 の根拠 · 注意 |
 |---|---|---|
 | ① 列の追加 | catalog の新しいマイグレーション: `product.product` に `min_price` · `max_price`(NULL 許容、既定値なし) | `ADD COLUMN` はカタログだけを変える(1,000 万行で 35ms)— Flyway でそのまま |

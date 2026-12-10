@@ -562,6 +562,11 @@ class PgSink:
             cur.execute("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' "
                         "AND table_name = 'product' AND column_name = 'filter_keys'")
             self.filter_keys = cur.fetchone()[0] == 1
+            # 価格範囲(catalog V34)も同じ — トリガーを切り、write() が束ごとに一度に埋める。
+            cur.execute("SELECT set_config('product.price_range_trigger', 'off', false)")
+            cur.execute("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'product' "
+                        "AND table_name = 'product' AND column_name = 'min_price'")
+            self.price_range = cur.fetchone()[0] == 1
         self.conn.commit()
 
     def scalar(self, sql: str, args=()):
@@ -669,6 +674,15 @@ class PgSink:
                 ids = [p["product_id"] for p in data["product"]]
                 cur.execute("UPDATE product.product SET filter_keys = product.product_filter_keys(product_id) "
                             "WHERE product_id BETWEEN %s AND %s", (min(ids), max(ids)))
+            if self.price_range and data["product"]:
+                # トリガーを切った代わりにこの束の価格範囲を 1 文で(V34 の product.shown_price と同じ式)
+                ids = [p["product_id"] for p in data["product"]]
+                cur.execute("UPDATE product.product p SET min_price = r.lo, max_price = r.hi FROM ("
+                            "SELECT s.product_id, min(product.shown_price(z.price, s.discount)) AS lo, "
+                            "max(product.shown_price(z.price, s.discount)) AS hi FROM product.product_sku s "
+                            "JOIN product.product_size z ON z.skuproduct_id = s.skuproduct_id "
+                            "WHERE s.product_id BETWEEN %s AND %s AND z.price IS NOT NULL GROUP BY s.product_id) r "
+                            "WHERE p.product_id = r.product_id", (min(ids), max(ids)))
         self.conn.commit()
 
     def finish(self):

@@ -68,6 +68,7 @@ class AutocompleteDataScriptTest {
                 "    *\"column_name = 'name_ngrams'\"*) echo ${COLS:-1} ;;",
                 "    *\"column_name = 'filter_keys'\"*) echo ${COLS:-1} ;;",
                 "    *\"IN ('name_ko', 'name_ja')\"*) [ \"${COLS:-1}\" = 0 ] && echo 0 || echo 2 ;;",
+                "    *\"IN ('min_price', 'max_price')\"*) [ \"${COLS:-1}\" = 0 ] && echo 0 || echo 2 ;;",
                 // names — 내보내기 · 카테고리 · id 범위
                 // [JA] names — エクスポート · カテゴリ · id 範囲
                 "    *'copy (SELECT product_id, category_id, name'*) printf '10\\t1\\tArbel Co. Lightweight Running Shoes A123\\tArbel Co.\\n"
@@ -89,6 +90,12 @@ class AutocompleteDataScriptTest {
                 "    *'IS DISTINCT FROM product.product_filter_keys'*) echo ${MISMATCH:-0} ;;",
                 "    *'cardinality(p.filter_keys) = 0'*) echo ${EMPTYSKU:-0} ;;",
                 "    *'WITH u AS (UPDATE'*) echo 1 ;;",
+                // pricerange — 묶음(WITH r AS …)이 먼저: PRICERANGE_ALL 의 묶음도 'IS DISTINCT FROM (r.lo, r.hi)' 를 가진다
+                // [JA] pricerange — 束(WITH r AS …)が先: PRICERANGE_ALL の束も 'IS DISTINCT FROM (r.lo, r.hi)' を持つ
+                "    *'WITH r AS'*) echo 1 ;;",
+                "    *'IS DISTINCT FROM (r.lo, r.hi)'*) echo ${MISMATCH:-0} ;;",
+                "    *'p.min_price IS NULL AND EXISTS'*) echo ${EMPTYSKU:-0} ;;",
+                "    *'min_price > max_price'*) echo ${INVERTED:-0} ;;",
                 "    *'WITH ids AS'*) echo 3 ;;",
                 "    *'WITH off AS'*) echo 3 ;;",
                 "    *count*) echo 0 ;;",
@@ -373,5 +380,46 @@ class AutocompleteDataScriptTest {
         assertThat(check.out()).contains("フィルタキー正常");
         assertThat(Files.readString(calls)).as("읽기만").doesNotContain("UPDATE").doesNotContain("VACUUM");
         assertThat(run("filterkeys-check", Map.of("NODES", "node/instance-oci")).code()).as("운영은 ALLOW_PROD=1").isNotZero();
+    }
+
+    /**
+     * 가격 범위(catalog V34 — 좁은 가격 띠를 두 칸으로 먼저 좁힘, docs/85 §8-1)를 채우는 묶음 · 완료 판정. 빈 칸이 남은 채 스위치를 켜면 그 상품이
+     * 가격 필터에서 조용히 빠진다 — 가격 있는 사이즈가 있는데 빈 칸 · 최저 > 최고 · 무작위 표본이 셈과 다르면 실패.
+     * [JA] 価格範囲(V34)を埋める束 · 完了判定。NULL が残ったまま有効にすると商品が価格フィルターから黙って漏れる。
+     */
+    @Test
+    @DisplayName("🔴 pricerange — 빈 칸(min_price IS NULL)만 묶음마다 한 문장(product.shown_price 의 최저 · 최고) · 판정은 빈 칸 · 최저 > 최고 · 표본이 셈과 다름 셋, V34 전 · 운영은 바꾸지 않는다, PRICERANGE_ALL=1 이면 다른 값도")
+    void priceRangeFillsEmptyRowsAndVerifies() throws Exception {
+        Run r = run("pricerange", Map.of("NODES", "node/server-node", "MAXID", "12", "NAMES_BATCH_IDS", "1"));
+        assertThat(r.code()).as(r.out()).isZero();
+        String log = Files.readString(calls);
+        assertThat(log).contains("min(product.shown_price(z.price, s.discount))").contains("max(product.shown_price(z.price, s.discount))")
+                .contains("SET min_price = r.lo, max_price = r.hi").contains("AND p.min_price IS NULL RETURNING 1");
+        assertThat(log).as("묶음 셋(10 · 11 · 12)").contains("BETWEEN 10 AND 10").contains("BETWEEN 12 AND 12").doesNotContain(":lo").doesNotContain(":hi");
+        assertThat(r.out()).contains("価格範囲は正しい").contains("CATALOG_SEARCH_PRICE_RANGE");
+
+        Files.writeString(calls, "");
+        Run all = run("pricerange", Map.of("NODES", "node/server-node", "PRICERANGE_ALL", "1"));
+        assertThat(all.code()).as(all.out()).isZero();
+        assertThat(Files.readString(calls)).as("모두 다시 — 다른 값만").doesNotContain("min_price IS NULL RETURNING")
+                .contains("IS DISTINCT FROM (r.lo, r.hi) RETURNING 1");
+
+        for (String[] fault : new String[][] { { "EMPTYSKU", "価格があるのに空欄 4" }, { "INVERTED", "最低 > 最高 4" }, { "MISMATCH", "計算と違う 4" } }) {
+            Run bad = run("pricerange", Map.of("NODES", "node/server-node", fault[0], "4"));
+            assertThat(bad.code()).as(bad.out()).isNotZero();
+            assertThat(bad.out()).contains(fault[1]).doesNotContain("価格範囲は正しい");
+        }
+
+        Files.writeString(calls, "");
+        Run before = run("pricerange", Map.of("NODES", "node/server-node", "COLS", "0"));
+        assertThat(before.code()).as(before.out()).isNotZero();
+        assertThat(before.out()).contains("V34");
+        assertThat(Files.readString(calls)).doesNotContain("UPDATE");
+
+        Files.writeString(calls, "");
+        Run check = run("pricerange-check", Map.of("NODES", "node/server-node"));
+        assertThat(check.code()).as(check.out()).isZero();
+        assertThat(Files.readString(calls)).as("읽기만").doesNotContain("UPDATE").doesNotContain("VACUUM");
+        assertThat(run("pricerange", Map.of("NODES", "node/instance-oci")).code()).as("운영은 ALLOW_PROD=1").isNotZero();
     }
 }

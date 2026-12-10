@@ -131,7 +131,7 @@ I write up what I measured, and where I had been measuring it wrong — [Zenn](h
 | Operations | 5-node k3s — OCI Ampere (arm64 · server · apps · Kafka · Redis) · a DB node (PostgreSQL primary — since 2026-12-08) · a data node in the same VCN (PostgreSQL standby) · an app node (HPA trials only) · a remote node at home (frontend only, k3s built-in WireGuard) · **zero inbound ports** (Cloudflare Tunnel) · service-to-service **mTLS** (per-service certificates, auto-renewed by cert-manager) |
 | Security | Service-to-service mTLS · identity headers enforced · **immediate access-token revocation** (401 right after logout or password change) · two-factor authentication (TOTP · SMS) with recovery codes · actuator **on a separate management port** · egress NetworkPolicy · production Secrets stored in the repo as **SOPS ciphertext** |
 | Observability | **5 SLOs** (availability · latency) with 14-day error-budget alerts · monitoring from outside the site · RED dashboard built from traces · GC and consumer-lag metrics |
-| Tests | Backend **3,233 tests** · Frontend **1,162 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-121** (regression guards, each confirmed to fail when the fix is reverted) |
+| Tests | Backend **3,236 tests** · Frontend **1,162 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-121** (regression guards, each confirmed to fail when the fix is reverted) |
 | Deployment | GitHub Actions — images tagged with the commit SHA are built **once** (amd64 · arm64) → integration and acceptance tests → **approval** → a runner on the production node deploys. **Automatic rollback** on smoke-test failure |
 | Payments | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts, partial refunds |
 | i18n | Korean · Japanese (1,091 UI strings, about 290 server response messages) |
@@ -330,7 +330,7 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 ## Testing and quality mechanisms
 
-- **Backend 3,233 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
+- **Backend 3,236 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
 - **Frontend 1,162 tests** — besides UI behavior tests, there are guards that inspect code structure.
   - No hard-coded strings in the UI (searched via the syntax tree)
   - Import paths resolve the same way in webpack and jest

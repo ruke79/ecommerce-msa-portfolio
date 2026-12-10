@@ -480,6 +480,32 @@ class SearchServiceUnitTest {
         org.assertj.core.api.Assertions.assertThat(sql).doesNotContain("case when").contains("filterSize.price >= 10");
     }
 
+    /**
+     * 가격 범위 칸(V34 — 기획전 없는 화면 가격의 최저 · 최고)으로 먼저 좁히기. 기획전은 값을 내리기만 하므로 하한(최고 ≥ 하한)은 늘 그대로,
+     * 상한(최저 ≤ 상한)은 기획전이 걸린 상품을 빼야 한다 — 안 빼면 기획전으로 싸진 상품이 상한 검색에서 사라진다. 값의 판정은
+     * SearchSkuFilterScaleTest(실제 PostgreSQL)가 본다.
+     * [JA] 価格範囲の列(V34)で先に絞る。企画展は値を下げるだけなので下限はそのまま、上限は企画展の商品を外す — 外さないと企画展で安くなった商品が上限検索から消える。
+     */
+    @Test
+    @DisplayName("🔴 가격 범위 칸(V34) — 끄면 없음, 켜면 최고 ≥ 하한 · 최저 ≤ 상한, 기획전 상품 · 카테고리는 상한 좁히기에서 뺀다")
+    void priceRangeNarrowsButKeepsEventProducts() {
+        com.project.catalog_service.model.QProduct product = com.project.catalog_service.model.QProduct.product;
+        org.assertj.core.api.Assertions.assertThat(service.priceRangeFilter(product, priceBetween("10", "60"), 7L)).as("꺼져 있으면 없음").isNull();
+        service.priceRange = true;
+        org.assertj.core.api.Assertions.assertThat(service.priceRangeFilter(product, priceBetween(null, null), 7L)).as("가격이 없으면 없음").isNull();
+        org.assertj.core.api.Assertions.assertThat(jpql(service.priceRangeFilter(product, priceBetween("10", "60"), 7L)))
+                .isEqualTo("product.maxPrice >= 10 and product.minPrice <= 60");
+
+        when(eventPricing.rules()).thenReturn(new EventPricing.Rules(java.util.Map.of(3L, 50), java.util.Map.of(7L, 20)));
+        org.assertj.core.api.Assertions.assertThat(jpql(service.priceRangeFilter(product, priceBetween("10", "60"), 7L)))
+                .as("고른 카테고리 전체가 기획전 — 상한 좁히기 없음").isEqualTo("product.maxPrice >= 10");
+        org.assertj.core.api.Assertions.assertThat(jpql(service.priceRangeFilter(product, priceBetween(null, "60"), 8L)))
+                .as("기획전 상품은 최저 조건에서 뺀다").isEqualTo("product.minPrice <= 60 or product.productId = 3");
+        org.assertj.core.api.Assertions.assertThat(jpql(service.priceRangeFilter(product, priceBetween(null, "60"), null)))
+                .as("카테고리를 안 골랐으면 기획전 카테고리도").contains("product.minPrice <= 60 or product.productId = 3")
+                .contains("product.category.categoryId = 7");
+    }
+
     @Test
     @DisplayName("가격을 고르지 않으면(사이즈·색상만) 가격식이 없다 — 색상만이면 사이즈 줄도 조인하지 않는다")
     void sizeOrColorOnlyHasNoPriceExpression() {
