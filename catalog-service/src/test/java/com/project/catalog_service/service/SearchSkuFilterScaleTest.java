@@ -86,6 +86,11 @@ class SearchSkuFilterScaleTest {
         registry.add("spring.data.redis.host", redis::getHost);
         registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
         registry.add("spring.data.redis.password", () -> "testpw");
+        // 필터 메뉴 미리 채우기(FacetWarmer — 기동 5분 뒤) 끔: 🐛 2026-12-10 CI 두 번 빨강 — 7만 개 시드가 부하로 6분을 넘자 미리 채우기가
+        // 시드 도중에 돌아 덜 들어간 사이즈 목록을 캐시에 넣었고, '없는 사이즈 → 0건' 판정으로 ^m · ^l 이 0건이었다(초록 실행은 시드 4분).
+        // 2초마다 돌게 하면 매번 재현된다. [JA] フィルターメニューの事前計算を切る — シードが 6 分を超えると途中で動き、未投入のサイズ一覧を
+        // キャッシュして「ないサイズ → 0 件」と判定した(2 秒ごとに動かすと毎回再現)。
+        registry.add("catalog.facets.warm.enabled", () -> "false");
         registry.add("spring.data.redis.ssl.enabled", () -> false);
 
         registry.add("eureka.client.register-with-eureka", () -> false);

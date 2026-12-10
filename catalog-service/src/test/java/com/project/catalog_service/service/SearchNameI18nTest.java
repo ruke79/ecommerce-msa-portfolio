@@ -223,9 +223,11 @@ class SearchNameI18nTest {
         before = PgStatementLog.inline(postgres.getLogs());
         assertThat(ids("채움", 1)).isEqualTo(many);
         assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length()))
-                .as("맞는 것이 많으면 비트맵을 끄고(최신순 거꾸로 읽기) 평소 질의 → 되돌림 — 2026-12-03 운영 인기 검색어 5초")
-                .containsPattern("(?s)set_config\\('enable_bitmapscan', 'off', true\\).{0,4000}?search_key[^\\n]{0,2000}order by p1_0\\.product_id desc"
-                        + ".{0,4000}?set_config\\('enable_bitmapscan', 'on', true\\)");
+                .as("맞는 것이 많으면 비트맵 · 표 훑기를 끄고(최신순 거꾸로 읽기) 평소 질의 → 되돌림 — 2026-12-03 운영 인기 검색어 5초, "
+                        + "2026-12-10 v2b: 표 훑기를 열어 두면 조건 하나에 추정이 2 ~ 4개로 떨어져 병렬 표 훑기 + 정렬(6.5초)")
+                .containsPattern("(?s)set_config\\('enable_bitmapscan', 'off', true\\).{0,400}?set_config\\('enable_seqscan', 'off', true\\)"
+                        + ".{0,4000}?search_key[^\\n]{0,2000}order by p1_0\\.product_id desc"
+                        + ".{0,4000}?set_config\\('enable_bitmapscan', 'on', true\\).{0,400}?set_config\\('enable_seqscan', 'on', true\\)");
         assertThat(ids("없는말없는말", 1)).isEmpty();
         // 'ab' — 세 글자 묶음이 없는 짧은 말(2글자 조각 스위치 꺼짐): 인덱스로 못 찾으니 먼저 읽기의 계획은 그대로
         // [JA] 'ab' — 三文字の組がない短い語(2 文字片スイッチ off): インデックスで探せないので、先読みのプランはそのまま
@@ -257,6 +259,12 @@ class SearchNameI18nTest {
             assertThat(ids("운동", 1)).as("트리거가 채운 새 별칭").containsExactly("9700002");
             assertThat(ids("닝러", 1)).as("조각은 다 있어도 이어져 있지 않으면 LIKE 가 거른다").isEmpty();
             assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).contains("name_ngrams @> product.name_bigrams(product.search_key(");
+            // 세 글자 묶음이 있는 말은 trigram 그대로 — 조각 조건을 붙이지 않는다(2026-12-10 v2b: 'goods' 에도 붙어 추정이 흔들렸다)
+            // [JA] 3 文字の並びがある語は trigram のまま — 断片条件を付けない(2026-12-10 v2b: 'goods' にも付いて推定が揺れた)
+            before = PgStatementLog.inline(postgres.getLogs());
+            assertThat(ids("러닝화", 1)).containsExactly("9700001");
+            assertThat(PgStatementLog.inline(postgres.getLogs()).substring(before.length())).as("세 글자 말에는 조각 조건 없음")
+                    .doesNotContain("name_ngrams @>");
         } finally {
             target.nameNgrams = was;
         }

@@ -122,12 +122,6 @@ public class SearchService {
      * サイズ · 色は値ごとに前方一致(大文字小文字無視、文字どおり — {@link #likeLiteral})。
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
-     *
-     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
-     *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -413,26 +407,6 @@ public class SearchService {
      *   <li>ブランド · スタイル · 素材 · 性別は LIKE {@code '%^Nike|^Adidas%'} になった — {@code ^} · {@code |} を文字として探すので
      *       <b>画面で選んだフィルターが一度も合わなかった</b>(常に 0 件)</li>
      * </ul>
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
-     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
-     * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
-     *
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
      */
@@ -1111,9 +1085,15 @@ public class SearchService {
                 .fetch();
     }
 
-    /** 맞는 상품이 많은 이름 검색의 목록 — 비트맵을 꺼 최신순 거꾸로 읽기(상품 번호 인덱스)만 남긴다. */
-    // [JA] ヒットが多い名前検索の一覧 — ビットマップを切って新しい順の逆読み(商品番号索引)だけ残す。
-    private static final String[] BACKWARD_ONLY = { "enable_bitmapscan" };
+    /**
+     * 맞는 상품이 많은 이름 검색의 목록 — 비트맵 · 표 훑기를 꺼 최신순 거꾸로 읽기(상품 번호 인덱스)만 남긴다.
+     * 🐛 2026-12-10 운영 v2b(2글자 조각 켬): 조건이 하나 늘자(name_ngrams @>) 플래너가 선택도를 곱해 맞는 상품을 2 ~ 4개로 보고
+     * (실제 4,984 · 21만) 거꾸로 읽기 대신 병렬 표 훑기 + 정렬을 골랐다 — 'goods' 6.5초 · '샌들' 5.7초(거꾸로 읽기 0.08 · 0.22초).
+     * 여기는 먼저 읽기가 상한을 넘는다고 <b>확인한</b> 경우만 오므로 표 훑기를 열어 둘 까닭이 없다.
+     * [JA] 一致が多い名前検索の一覧 — ビットマップと表走査を切って新しい順の逆順読みだけ。条件が一つ増えると推定が 2 〜 4 件に落ち、
+     *      並列表走査 + ソートを選んだ(6.5 秒)。ここは先読みで上限超えを確かめた場合だけ来るので表走査は要らない。
+     */
+    private static final String[] BACKWARD_ONLY = { "enable_bitmapscan", "enable_seqscan" };
     /** 이름 검색의 먼저 읽기 — 표 훑기 · 일반 인덱스 훑기를 꺼 trigram 비트맵(이름 · 별칭 셋의 BitmapOr)만 남긴다. */
     // [JA] 名前検索の先読み — テーブル走査 · 通常索引走査を切って trigram ビットマップ(名前 · 別名 3 つの BitmapOr)だけ残す。
     private static final String[] BITMAP_ONLY = { "enable_seqscan", "enable_indexscan" };
@@ -1337,7 +1317,9 @@ public class SearchService {
         // [JA] 両側を product.search_key(NFKC + 小文字)で比較 — 全角 · 半角の検索語が原文の名前を見つける。ES 経路はここを通らない。
         if (hasSearchTerm(params)) {
             builder.and(nameMatchesAnyLocale(product, params.getSearch()));
-            if (nameNgrams && hasBigram(params.getSearch())) {
+            // 세 글자 묶음이 있는 말(trigram 으로 찾힌다)에는 붙이지 않는다 — 🐛 2026-12-10 v2b: 'studio' · 'goods' · 'works' 에도 붙어
+            // 플래너의 추정을 흔들었다(위 BACKWARD_ONLY). [JA] 3 文字の並びがある語(trigram で引ける)には付けない。
+            if (nameNgrams && shortNameTerm(params.getSearch()) && hasBigram(params.getSearch())) {
                 // 2글자 조각 배열(V29)로 먼저 거른다 — 한 GIN 으로 이름 · 별칭 셋, 2글자 말도. 위 LIKE 는 그대로 확인(조각이 다 있어도
                 // 이어져 있지 않을 수 있다). [JA] 2 文字断片の配列で先に絞る — 上の LIKE はそのまま確認する。
                 builder.and(nameNgramsMatch(product, params.getSearch()));
