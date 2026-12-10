@@ -7,7 +7,7 @@ x-restart-policy: &restart-policy
 
 services:
   eureka-server:
-    image: ${EUREKA_SERVER_IMAGE_NAME}:${EUREKA_SERVER_IMAGE_VERSION}
+    image: ${EUREKA_SERVER_IMAGE_NAME:-ecommerce-msa/eureka-server}:${EUREKA_SERVER_IMAGE_VERSION:-1.0.0}
     container_name: eureka-server
     hostname: eureka-server-host
     <<: *restart-policy
@@ -41,7 +41,7 @@ services:
       - msa-core-network
 
   gateway-server:
-    image: ${GATEWAY_SERVER_IMAGE_NAME}:${GATEWAY_SERVER_IMAGE_VERSION}
+    image: ${GATEWAY_SERVER_IMAGE_NAME:-ecommerce-msa/gateway-server}:${GATEWAY_SERVER_IMAGE_VERSION:-1.0.0}
     container_name: gateway-server
     hostname: gateway-server-host
     <<: *restart-policy

@@ -5,7 +5,7 @@ x-restart-policy: &restart-policy
 
 services:
   coupon-service:
-    image: ${COUPON_SERVICE_IMAGE_NAME}:${COUPON_SERVICE_IMAGE_VERSION}
+    image: ${COUPON_SERVICE_IMAGE_NAME:-ecommerce-msa/coupon-service}:${COUPON_SERVICE_IMAGE_VERSION:-1.0.0}
     container_name: coupon-service
     hostname: coupon-service-host
     <<: *restart-policy
@@ -39,7 +39,7 @@ services:
       - services-2-network
 
   pay-service:
-    image: ${PAY_SERVICE_IMAGE_NAME}:${PAY_SERVICE_IMAGE_VERSION}
+    image: ${PAY_SERVICE_IMAGE_NAME:-ecommerce-msa/pay-service}:${PAY_SERVICE_IMAGE_VERSION:-1.0.0}
     container_name: pay-service
     hostname: pay-service-host
     <<: *restart-policy
@@ -70,7 +70,7 @@ services:
       - services-2-network
 
   order-service:
-    image: ${ORDER_SERVICE_IMAGE_NAME}:${ORDER_SERVICE_IMAGE_VERSION}
+    image: ${ORDER_SERVICE_IMAGE_NAME:-ecommerce-msa/order-service}:${ORDER_SERVICE_IMAGE_VERSION:-1.0.0}
     container_name: order-service
     hostname: order-service-host
     <<: *restart-policy
