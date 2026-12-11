@@ -110,6 +110,12 @@ spring:
       # [JA] ソケット読み取りの最後の安全網(秒)。相手が消えた接続の読み取りは終わらない — 最長の正常な照会(600 秒)より長く。
       data-source-properties:
         socketTimeout: ${DB_SOCKET_TIMEOUT_SECONDS:900}
+      # 연결마다 JIT 끔 — 🐛 2026-12-11 운영(docs/111 §3): 두 글자 이름 검색의 맞춤 계획은 추정 비용이 137만(맞는 상품을 9개로 낮게 봐
+      # limit 을 채우려면 표 전체를 읽는다고 본다)이라 jit_inline · optimize 문턱(500,000)을 넘어, 실제 일 40 ~ 60ms 에 JIT 컴파일
+      # 600 ~ 650ms(병렬 셋 합계)를 더했다 — 같은 질의가 0.5초, 끄면 0.04 ~ 0.06초. catalog 질의는 모두 짧은 OLTP 라 JIT 로 얻는 것이 없다.
+      # [JA] 接続ごとに JIT を無効化 — 2 文字の名前検索の計画は推定コストが 137 万で JIT のインライン · 最適化の閾値を超え、実際の仕事 40 ~ 60ms に
+      # [JA] JIT コンパイル 600 ~ 650ms が乗っていた(無効にすると 0.04 ~ 0.06 秒)。catalog の問い合わせはすべて短い OLTP で JIT の得はない。
+      connection-init-sql: SET jit = off
     url: jdbc:postgresql://localhost:5435/productdb?sslmode=require
     username: product
     password: ${LOCAL_DB_PASSWORD}
@@ -153,6 +159,8 @@ spring:
       # [JA] ソケット読み取りの最後の安全網(秒) — datasource-data のコメント参照
       data-source-properties:
         socketTimeout: ${DB_SOCKET_TIMEOUT_SECONDS:900}
+      # 연결마다 JIT 끔 — datasource-data 의 주석. [JA] 接続ごとに JIT を無効化 — datasource-data のコメント。
+      connection-init-sql: SET jit = off
     url: jdbc:postgresql://localhost:5435/metadb?sslmode=require
     username: product
     password: ${LOCAL_DB_PASSWORD}

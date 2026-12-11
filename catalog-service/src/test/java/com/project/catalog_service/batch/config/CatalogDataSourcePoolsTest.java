@@ -93,6 +93,19 @@ class CatalogDataSourcePoolsTest {
     }
 
     @Test
+    @DisplayName("🔴 두 풀 모두 연결마다 JIT 끔(SET jit = off) — 두 글자 이름 검색이 JIT 컴파일로 0.5초(끄면 0.05초), docs/111 §3")
+    void jitIsOffOnEveryConnection() {
+        // 🐛 2026-12-11 운영: 맞춤 계획의 추정 비용 137만이 jit_inline · optimize 문턱(500,000)을 넘어 컴파일 600 ~ 650ms — 실제 일은 40 ~ 60ms.
+        // 실제 PostgreSQL 에서 연결의 jit 가 off 인지는 CatalogDataSourceJitOffPostgresTest(컨테이너).
+        // [JA] 2 つのプールとも接続ごとに JIT を無効化 — 実 PostgreSQL での確認はコンテナ試験。
+        runner().run(ctx -> {
+            for (String name : new String[] { "dataDataSource", "metaDataSource" }) {
+                assertThat(ctx.getBean(name, HikariDataSource.class).getConnectionInitSql()).as(name).isEqualTo("SET jit = off");
+            }
+        });
+    }
+
+    @Test
     @DisplayName("🔴 DB_POOL_SIZE 가 두 풀에 먹힌다 — ops/53 pool load 가 실제로 풀을 바꾼다")
     void poolSizeVariableApplies() {
         runner().withPropertyValues("DB_POOL_SIZE=8").run(ctx -> {
