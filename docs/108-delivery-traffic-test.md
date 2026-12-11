@@ -357,6 +357,7 @@ ADMIN_ID=600 USERS=600 DELIVERY_STAGE=d COUNT=10000 ./ops/53-load-k6.sh delivery
 - 指標 `delivery_carrier_webhook_total{carrier="17track",result=changed|unchanged|unknown_shipment|unknown_carrier|ignored|bad_body|bad_signature|disabled}`(警報は平常値を見てから)。
 - 試験: `SeventeenTrackClientTest.webhookSignature`(外で計算した期待値) · `SeventeenTrackWebhookTest`(5 — 署名の合う完了プッシュ → DELIVERED · 発行一回 · 同じプッシュの二回目は履歴 · 発行そのまま / 署名違いは箱を読まない / キーなし / 流すもの / HTTP 状態 · 例外 500) · `RouteMatchingTest`(+1)。
 - 残り: ① 実習 — 模擬サーバーはプッシュを送らないので、k6 が署名したプッシュを送る負荷(尾がポーリングなしで縮むか) ② 本番 — 17TRACK コンソールに URL(`https://www.ysyproject.com/delivery-service/api/deliveries/carrier-webhook/17track`)を登録 · キーを入れた後、gateway · delivery イメージを配備(マイグレーションなし — 一意キー `uk_shipment_tracking` は既にある) ③ 17TRACK の送信元 IP 一覧があればゲートウェイの前段で絞る(署名が主な防御)。
+- **本番 ② 完了(2026-12-11)**: キー 32 文字(ポッドの env の長さ)· 外から署名なしの POST → 401(トンネル → ゲートウェイ → delivery に届く)· 17TRACK コンソールに URL を登録 · テストプッシュ → 署名を通過 · 「自社の運送会社表にないキーなので流す: carrier=3011」(200 · `unknown_carrier` — 設計どおり)。残り: コンソールの 1 日の上限の確認 · 実際の伝票(ヤマト · 佐川 · 日本郵便 · 韓国郵便)のプッシュで DELIVERED 反映を見る(自社の箱の伝票の経路はまだ `SeventeenTrackWebhookTest` だけ)。
 
 #### 8-3-18. 模擬サーバー B · E — どちらも通過 · 配送試験 A ~ E 終了(2026-12-08 09:04 · 09:50 UTC)
 
