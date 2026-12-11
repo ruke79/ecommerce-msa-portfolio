@@ -24,7 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>가짜 kubectl 이 보낸 SQL 을 받아 두고, 정해 둔 psql 출력(계획 · 시간 초과 오류)을 돌려준다. 지키는 것:
  * ① 세션이 읽기 전용 · 질의마다 statement_timeout(TIMEOUT_MS) ② 검색어마다 many 를 f 로 되돌린다(시간 초과 뒤 앞 값이 남지 않게)
  * ③ 작은따옴표 검색어가 psql \echo 를 깨지 않는다 · like 이스케이프 ④ 시간 초과는 ⏱ 와 상한 값으로 표 · 요약에 남는다,
- * 공백 든 검색어도 열이 밀리지 않고 느린 순으로 ⑤ 백업 시간대 · 잘못된 상한은 DB 에 닿기 전에 거절.
+ * 공백 든 검색어도 열이 밀리지 않고 느린 순으로 ⑤ 백업 시간대 · 잘못된 상한은 DB 에 닿기 전에 거절
+ * ⑥ NGRAMS=1 — 2글자 조각 스위치를 켠 앱과 같은 SQL(두 글자 말에만 조각 조건 · 비트맵 고정), 한글 · 가나는 로캘(C 포함)과 상관없이 글자로 센다.
  *
  * <p>[JA] 偽 kubectl が送られた SQL を受け取り、決めた psql 出力(計画 · タイムアウト)を返す。読み取り専用 · 上限 · many の初期化 ·
  * 引用符 · タイムアウトの表示 · 列のずれ · バックアップ時間帯の拒否を見る。
@@ -80,13 +81,17 @@ class NameSearchExplainScriptTest {
     }
 
     private Run run(Map<String, String> env) throws Exception {
+        return run(env, terms());
+    }
+
+    private Run run(Map<String, String> env, Path terms) throws Exception {
         Path fake = tmp.resolve("fake-kubectl");
         Files.writeString(fake, "#!/usr/bin/env bash\ncat > \"$FAKE_DIR/sent.sql\"\necho \"$*\" > \"$FAKE_DIR/args\"\ncat \"$FAKE_DIR/psql.out\"\n",
                 StandardCharsets.UTF_8);
         Files.setPosixFilePermissions(fake, PosixFilePermissions.fromString("rwx------"));
         Files.writeString(tmp.resolve("psql.out"), PSQL_OUT, StandardCharsets.UTF_8);
         ProcessBuilder pb = new ProcessBuilder("/bin/bash", repoRoot().resolve("ops/tools/name-search-explain.sh").toString(),
-                terms().toString());
+                terms.toString());
         pb.environment().put("KUBECTL", fake.toString());
         pb.environment().put("FAKE_DIR", tmp.toString());
         pb.environment().put("OUT_DIR", tmp.toString());
@@ -117,7 +122,9 @@ class NameSearchExplainScriptTest {
         // [JA] 'hat' は三文字 — ビットマップ固定、アプリ(SearchService.BITMAP_ONLY)と同じ
         String hat = sql.substring(sql.indexOf("=== hat"), sql.indexOf("=== it''s"));
         assertThat(hat).contains("set_config('enable_seqscan','off',true)").contains("set_config('enable_indexscan','off',true)");
-        assertThat(sql).contains("set_config('enable_bitmapscan','off',true)");
+        // 목록은 앱의 BACKWARD_ONLY 와 같다 — 비트맵 · 표 훑기 둘 다 끔(2026-12-10 v2b 실패 고침 9c44b2866)
+        // [JA] 一覧はアプリの BACKWARD_ONLY と同じ — ビットマップ · 表走査を両方切る(2026-12-10 v2b 失敗の修正)
+        assertThat(sql).contains("set_config('enable_bitmapscan','off',true), set_config('enable_seqscan','off',true)");
         assertThat(Files.readString(tmp.resolve("args"))).contains("-n postgres exec -i deploy/postgres -c postgres -- psql -X -q -U postgres -d productdb");
     }
 
@@ -154,5 +161,48 @@ class NameSearchExplainScriptTest {
         assertThat(bad.code()).isNotZero();
         assertThat(bad.out()).contains("TIMEOUT_MS は正の整数");
         assertThat(tmp.resolve("sent.sql")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("⑥ NGRAMS=1 — 조각 조건은 두 글자 말에만(앱 shortNameTerm · hasBigram), 그 말은 비트맵 고정 · 한글 · 가나는 로캘과 상관없이 글자")
+    void ngramsModeMatchesApp() throws Exception {
+        assumeTrue(posix());
+        Path terms = Files.writeString(tmp.resolve("ngram-terms.txt"), "샌들\ngoods\nシャツ\nab c\n", StandardCharsets.UTF_8);
+        // LC_ALL=C — 운영 노드의 비대화형 ssh 로캘은 정해져 있지 않다(C 면 grep [[:alnum:]] 이 한글 · 가나를 못 센다)
+        // [JA] LC_ALL=C — 本番ノードの非対話 ssh のロケールは決まっていない(C だと grep [[:alnum:]] がハングル · かなを数えられない)
+        Run on = run(Map.of("NGRAMS", "1", "LC_ALL", "C"), terms);
+        assertThat(on.code()).as(on.out()).isZero();
+        assertThat(on.out()).contains("NGRAMS=1");
+        String sql = Files.readString(tmp.resolve("sent.sql"));
+        String sandals = sql.substring(sql.indexOf("=== 샌들"), sql.indexOf("=== goods"));
+        String goods = sql.substring(sql.indexOf("=== goods"), sql.indexOf("=== シャツ"));
+        String shirt = sql.substring(sql.indexOf("=== シャツ"), sql.indexOf("=== ab c"));
+        String abc = sql.substring(sql.indexOf("=== ab c"));
+        String bitmapOnly = "set_config('enable_seqscan','off',true), set_config('enable_indexscan','off',true)";
+        // 두 글자 말 — 앱의 name_ngrams_match 와 같은 꼴(연산자 — GIN), 먼저 읽기 비트맵 고정
+        // [JA] 2 文字の語 — アプリの name_ngrams_match と同じ形(演算子 — GIN)、先読みはビットマップ固定
+        assertThat(sandals).contains("p.name_ngrams @> product.name_bigrams(product.search_key('샌들'))").contains(bitmapOnly);
+        // 세 글자 묶음이 있는 말은 trigram 경로 그대로 — 조각 조건 없음(v2b 첫 회차의 실패)
+        // [JA] 3 文字の並びがある語は trigram 経路のまま — 断片条件なし(v2b 初回の失敗)
+        assertThat(goods).doesNotContain("name_ngrams").contains(bitmapOnly);
+        assertThat(shirt).doesNotContain("name_ngrams").contains(bitmapOnly);
+        // 띄어 쓴 말 — 가장 긴 묶음이 ab(두 글자)라 조각 조건(앱 hasBigram 도 최장 묶음을 본다)
+        // [JA] 空白入りの語 — 最長の並びが ab(2 文字)なので断片条件(アプリの hasBigram も最長の並びを見る)
+        assertThat(abc).contains("name_ngrams").contains(bitmapOnly);
+
+        Run off = run(Map.of("LC_ALL", "C"), terms);
+        assertThat(off.code()).as(off.out()).isZero();
+        String sqlOff = Files.readString(tmp.resolve("sent.sql"));
+        assertThat(sqlOff).doesNotContain("name_ngrams");
+        String sandalsOff = sqlOff.substring(sqlOff.indexOf("=== 샌들"), sqlOff.indexOf("=== goods"));
+        assertThat(sandalsOff).doesNotContain(bitmapOnly);
+        // 스위치 꺼짐에서도 세 글자 가나는 비트맵 고정 — 로캘과 상관없이 앱(Character.isLetterOrDigit)과 같게 센다
+        // [JA] スイッチ無効でも 3 文字のかなはビットマップ固定 — ロケールに関係なくアプリ(Character.isLetterOrDigit)と同じに数える
+        String shirtOff = sqlOff.substring(sqlOff.indexOf("=== シャツ"), sqlOff.indexOf("=== ab c"));
+        assertThat(shirtOff).contains(bitmapOnly);
+
+        Run bad = run(Map.of("NGRAMS", "yes"), terms);
+        assertThat(bad.code()).isNotZero();
+        assertThat(bad.out()).contains("NGRAMS は 0 または 1");
     }
 }
