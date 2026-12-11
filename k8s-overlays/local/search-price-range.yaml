@@ -1,0 +1,18 @@
+# 운영만 가격 범위 열 검색 켬(catalog V34 min_price · max_price — docs/85 §8-1 · docs/111 §2-8 v2c).
+#
+# 2026-12-11 운영 채우기 끝: ALLOW_PROD=1 ops/69 pricerange — 1,900,000 줄(먼저 돈 한 묶음 100,250 포함 2,000,250), pricerange-check
+#   빈 칸 0 · 최저 > 최고 0 · 무작위 2,000 개 중 셈과 다름 0. 마지막 묶음 뒤 DB 볼륨 여유 41G(42%) · 스탠바이 재생 약 5GB 밀림(따라잡는 중).
+# 베이스(k8s/10)는 "false" 그대로 — 실습 · 데모는 채우지 않았다(켜면 빈 칸 상품이 가격 필터에서 조용히 빠진다).
+# 켜는 순서(v2c 와 같은 창 — 12시대 UTC): kustomization 의 이 파일 줄 주석을 풀고 커밋 → 운영 체크아웃을 그 커밋으로 →
+#   ./ops/28-deploy.sh local --config-only --restart catalog-service → 바로 v2c(docs/111 §2-8 — 82줄, 쪽 크기를 바꿔).
+#   그 전에는 줄을 주석으로 둔다 — 다른 --config-only(예: 터널 두 번째 파드)가 이 스위치까지 켜면 v2b → v2c 비교의 창이 어긋난다.
+# 되돌리기: 그 줄을 다시 주석으로 → --config-only --restart catalog-service(열은 남는다 — 트리거가 계속 채운다).
+# [JA] 本番だけ価格範囲の列による検索を有効に。2026-12-11 本番の埋めが終わった(空欄 0 · 計算と違う 0)。ベースは "false" のまま。
+#      v2c の直前に kustomization の行のコメントを外して適用する — それまで他の --config-only で有効にならないようにコメントのまま。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ecommerce-config
+  namespace: ecommerce
+data:
+  CATALOG_SEARCH_PRICE_RANGE: "true"

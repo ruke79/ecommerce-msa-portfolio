@@ -83,16 +83,23 @@ class SearchFilterKeysOverlayTest {
     }
 
     @Test
-    @DisplayName("🔴 가격 범위 스위치(catalog V34) — 베이스 k8s/10 은 false, 어느 오버레이도 아직 켜지 않는다(운영 채우기 · pricerange-check 전)")
-    void priceRangeOffUntilFilled() throws Exception {
-        // 켜는 파일은 운영에 V34 가 배포되고 ops/69 pricerange 가 pricerange-check 를 통과한 뒤에 만든다(2글자 조각과 같은 순서) — 먼저 켜면
-        // 빈 칸(NULL) 상품이 가격 필터에서 조용히 빠진다. 그 파일을 만들 때 이 시험도 nameNgramsOnlyInProduction 모양으로 바꾼다.
-        // [JA] 有効にするファイルは本番に V34 を配備し ops/69 pricerange が pricerange-check を通った後に作る — 先に有効にすると空欄の商品が価格フィルターから漏れる。
+    @DisplayName("🔴 가격 범위 스위치(catalog V34) — 운영 파일은 true · kustomization 에 (주석이든 아니든) 그 줄, 베이스 k8s/10 · 다른 오버레이는 켜지 않는다")
+    void priceRangeOnlyInProduction() throws Exception {
+        // 2026-12-11 운영 채우기 끝(pricerange-check 빈 칸 0 · 셈과 다름 0) — 실습 · 데모는 채우지 않았다(켜면 빈 칸(NULL) 상품이 가격 필터에서
+        // 조용히 빠진다). 켜는 날(v2c 의 창)은 kustomization 의 주석만 푼다.
+        // [JA] 2026-12-11 本番の埋めが終わった(空欄 0 · 計算と違う 0)— 実習 · デモは埋めていない(有効にすると空欄の商品が価格フィルターから静かに落ちる)。
+        //      有効にする日(v2c の時間帯)は kustomization のコメントを外すだけ。
+        Path local = root().resolve("k8s-overlays/local");
+        String patch = Files.readString(local.resolve("search-price-range.yaml"));
+        assertThat(patch).contains("kind: ConfigMap").containsPattern("(?m)^  name: ecommerce-config$")
+                .containsPattern("(?m)^  CATALOG_SEARCH_PRICE_RANGE: \"true\"$");
+        assertThat(Files.readString(local.resolve("kustomization.yaml"))).as("켜는 날 주석만 풀면 되게")
+                .containsPattern("(?m)^\\s*(# )?- path: search-price-range\\.yaml(\\s|$)");
         assertThat(Files.readString(root().resolve("k8s/10-configmap.yaml")))
                 .containsPattern("(?m)^  CATALOG_SEARCH_PRICE_RANGE: \"false\"$");
         try (var files = Files.walk(root().resolve("k8s-overlays"))) {
-            for (Path f : files.filter(x -> x.toString().endsWith(".yaml")).toList()) {
-                assertThat(Files.readString(f)).as(f + " — 채우기 전").doesNotContain("CATALOG_SEARCH_PRICE_RANGE: \"true\"");
+            for (Path f : files.filter(x -> x.toString().endsWith(".yaml") && !x.equals(local.resolve("search-price-range.yaml"))).toList()) {
+                assertThat(Files.readString(f)).as(f + " — 채우지 않은 곳").doesNotContain("CATALOG_SEARCH_PRICE_RANGE: \"true\"");
             }
         }
     }

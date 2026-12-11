@@ -79,10 +79,10 @@ class PitrArchiveTest {
                 "    *'SHOW archive_mode'*) echo on ;;",
                 "    *pg_database_size*) echo 1048576 ;;",
                 "    *'SELECT now()'*) echo '2026-11-29 01:57:41.489811+00' ;;",
-                // 마지막 아카이브 나이(ARCHIVE_AGE) · 지금 위치까지 아카이브됐는가(WAL_IDLE) — 아래 줄보다 먼저(같은 낱말이 든다)
-                // [JA] 最後のアーカイブの経過時間(ARCHIVE_AGE) · 現在位置までアーカイブされたか(WAL_IDLE) — 下の行より先に(同じ単語を含む)
+                // 마지막 아카이브 나이(ARCHIVE_AGE) · 기다리는 .ready 수와 가장 오래된 것의 나이(READY — '개수 초') — 아래 줄보다 먼저
+                // [JA] 最後のアーカイブの古さ(ARCHIVE_AGE)· 待っている .ready の数と最も古いものの古さ(READY — '個数 秒')— 下の行より先に
+                "    *pg_ls_archive_statusdir*) echo \"$READY\" ;;",
                 "    *'now() - last_archived_time'*) echo \"$ARCHIVE_AGE\" ;;",
-                "    *pg_current_wal_insert_lsn*) echo \"$WAL_IDLE\" ;;",
                 "    *pg_walfile_name*|*last_archived_wal*) echo 000000010000001800000012 ;;",
                 "    *'SHOW max_connections'*) echo 300 ;;",
                 "    *'SHOW max_'*) echo 10 ;;",
@@ -323,19 +323,25 @@ class PitrArchiveTest {
     }
 
     @Test
-    @DisplayName("🔴 check — 마지막 아카이브가 오래돼도 그 뒤 쓰기가 없으면(지금 위치까지 아카이브됨) 실패가 아니다, 아카이브 못 한 WAL 이 있으면 실패")
+    @DisplayName("🔴 check — 마지막 아카이브가 오래돼도 기다리는 세그먼트(.ready)가 없거나 갓 생긴 것뿐이면 실패가 아니다, 오래된 .ready 가 있으면 실패")
     void checkTellsIdleFromStalled() throws Exception {
-        // 2026-12-09 운영: 3,480초 ❌ — 12:06 전환 뒤 쓰기 0(지금 위치 1A/17000000 = 다음 세그먼트 맨 앞)
-        // [JA] 2026-12-09 本番: 3,480秒 ❌ — 12:06 切り替え後の書き込み 0(現在位置 1A/17000000 = 次のセグメントの先頭)
+        // 2026-12-09 운영: 3,480초 ❌ — 전환 뒤 쓰기 0. 2026-12-11 운영: 3,517초 ❌ — 쓰는 위치가 세그먼트 중간(한가함)이었고,
+        // 바로 뒤 채우기의 몰림을 따라잡던 순간(.ready 11개 · 몇 초 뒤 0). 예전 판정(지금 위치의 파일 ≤ 마지막 아카이브)은 둘 다 멈춤으로 봤다.
+        // [JA] 2026-12-09 本番: 3,480 秒 ❌ — 切り替え後に書き込み 0。2026-12-11 本番: 3,517 秒 ❌ — 書く位置がセグメントの途中(暇)で、
+        //      直後の埋めの集中に追いついている瞬間(.ready 11 個 · 数秒後に 0)。以前の判定(今の位置のファイル ≤ 最後のアーカイブ)は両方を停止と見た。
         Map<String, String> env = new HashMap<>(Map.of("MOUNT_VOL", "wal-archive", "CLAIM", "pg-db-wal-archive",
-                "PRUNE_CLAIM", "pg-db-wal-archive", "ARCHIVE_AGE", "3480"));
-        env.put("WAL_IDLE", "true");
+                "PRUNE_CLAIM", "pg-db-wal-archive", "ARCHIVE_AGE", "3517"));
+        env.put("READY", "0 -1");
         Run idle = run("check", env);
-        assertThat(idle.out()).contains("✅ 最後のアーカイブ 3480秒前 — その後書き込みが無い").doesNotContain("止まっている");
+        assertThat(idle.out()).contains("✅ 最後のアーカイブ 3517秒前 — 待っているセグメント 0").doesNotContain("止まっている");
 
-        env.put("WAL_IDLE", "false");
+        env.put("READY", "11 4");
+        Run catchingUp = run("check", env);
+        assertThat(catchingUp.out()).contains("✅ アーカイブが追いついている途中 — 待っているセグメント 11個、最も古いもの 4秒").doesNotContain("止まっている");
+
+        env.put("READY", "11 3400");
         Run stalled = run("check", env);
-        assertThat(stalled.out()).contains("❌ 最後のアーカイブが 3480秒前なのにアーカイブされていない WAL がある");
+        assertThat(stalled.out()).contains("❌ アーカイブが止まっている可能性がある — 待っているセグメント 11個、最も古いもの 3400秒");
         assertThat(stalled.code()).as(stalled.out()).isNotZero();
 
         env.put("ARCHIVE_AGE", "120");

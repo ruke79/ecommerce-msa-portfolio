@@ -204,18 +204,22 @@ check() {
         else ok "整理 CronJob wal-archive-prune も PVC $claim"; fi
     fi
 
-    # 最後のアーカイブが archive_timeout の何倍も古ければ — その後書き込みが無かったのか(暇)、アーカイブできない WAL があるのか(停止)を分ける。
-    # archive_timeout は書いたものがある時だけセグメントを切り替える — 暇な DB は最後のアーカイブが際限なく古くなる(2026-12-09 本番: 3,480秒 ❌,
-    # 実際は 12:06 切替後の書き込み 0 — 現在位置 1A/17000000 = 次セグメントの先頭)。pg_walfile_name はセグメント境界の LSN を前のセグメントとして
-    # 返す — 現在位置の WAL ファイル ≤ 最後のアーカイブならアーカイブすべきものは残っていない。
-    local age idle
+    # 最後のアーカイブが archive_timeout の数倍より古いとき — 停止か暇かを「アーカイブを待つ満杯のセグメント(.ready)」で分ける。
+    # archive_timeout は書いたものがあるときだけセグメントを切り替え、暇な DB の小さな記録(スタンバイスナップショット · チェックポイント)では切り替えない — 書く位置が
+    # セグメントの途中に留まったまま最後のアーカイブがいつまでも古くなる。🐛 2026-12-11 本番: 3,517秒 ❌ — 以前の判定(今の位置のファイル ≤ 最後のアーカイブ、
+    # 2026-12-09 のセグメント境界だけを当てた)が暇を停止と見た。実際には 14:56 の後に満杯のセグメントが無く、15:55 の埋めの集中に
+    # ちょうど追いついている瞬間だった(.ready 11 個 · 数秒後に 0)。停止 = 古い .ready がある(アーカイバがそれを越えられない)。
+    local age ready ready_n ready_age
     age="$(q "SELECT coalesce(extract(epoch FROM now() - last_archived_time)::int, -1) FROM pg_stat_archiver")"
     if [ "$archive_mode" = "on" ] && [ -n "$age" ]; then
         if [ "$age" -lt 0 ]; then info "まだアーカイブされた WAL がありません — 有効にした直後なら archive_timeout(${ARCHIVE_TIMEOUT} 秒) 以内に最初の WAL が来る、その後もう一度 check"
         elif [ "$age" -gt $((ARCHIVE_TIMEOUT * 3)) ]; then
-            idle="$(q "SELECT (pg_walfile_name(pg_current_wal_insert_lsn()) <= last_archived_wal)::text FROM pg_stat_archiver")"
-            if [ "$idle" = "true" ]; then ok "最後のアーカイブ ${age}秒前 — その後書き込みが無い(現在位置までアーカイブ済み、停止ではない)"
-            else bad "最後のアーカイブが ${age}秒前なのにアーカイブされていない WAL がある — 止まっている可能性がある(kubectl -n $PG_NS logs deploy/$PG_DEPLOY | grep -i archive)"; fi
+            ready="$(q "SELECT count(*) || ' ' || coalesce(extract(epoch FROM now() - min(modification))::int, -1) FROM pg_ls_archive_statusdir() WHERE name LIKE '%.ready'")"
+            read -r ready_n ready_age <<<"$ready"
+            if [ "${ready_n:-}" = "0" ]; then ok "最後のアーカイブ ${age}秒前 — 待っているセグメント 0(その後満杯のセグメントが無い — 書き込みが少ない、停止ではない)"
+            elif [ -n "${ready_age:-}" ] && [ "$ready_age" -ge 0 ] && [ "$ready_age" -le $((ARCHIVE_TIMEOUT * 3)) ]; then
+                ok "アーカイブが追いついている途中 — 待っているセグメント ${ready_n}個、最も古いもの ${ready_age}秒(書き込みの集中 — 停止ではない)"
+            else bad "アーカイブが止まっている可能性がある — 待っているセグメント ${ready_n:-?}個、最も古いもの ${ready_age:-?}秒 · 最後のアーカイブ ${age}秒前(kubectl -n $PG_NS logs deploy/$PG_DEPLOY | grep -i archive)"; fi
         else ok "最後のアーカイブ ${age} 秒前"; fi
     fi
 
