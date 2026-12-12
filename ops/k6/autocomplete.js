@@ -8,7 +8,7 @@
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
-import { GATEWAY } from './lib.js';
+import { GATEWAY, baseHeaders } from './lib.js';
 
 const ENGINE = __ENV.ENGINE || 'trie';
 const RATE = Number(__ENV.RATE || 15);
@@ -38,7 +38,7 @@ export const options = {
 export default function () {
   const q = PREFIXES[Math.floor(Math.random() * PREFIXES.length)];
   const r = http.get(`${GATEWAY}/autocomplete-service/api/suggest?q=${encodeURIComponent(q)}&limit=8&engine=${ENGINE}`,
-    { tags: { name: 'suggest', engine: ENGINE } });
+    { headers: baseHeaders(), tags: { name: 'suggest', engine: ENGINE } });
   check(r, { '200': (x) => x.status === 200 });
   if (r.status === 200) {
     const body = r.json();

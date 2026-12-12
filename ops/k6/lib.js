@@ -36,7 +36,10 @@ export function errorThresholds(names) {
   return t;
 }
 
+// 合成リクエストの印 — ゲートウェイ · サービスが指標タグ traffic=synthetic で分ける(許可リストの値だけ、docs/118)。キャッシュキーは変えない。
+export const SYNTHETIC = __ENV.SYNTHETIC || 'k6';
 export const BASE_HEADERS = {
+  'X-Synthetic': SYNTHETIC,
   'Content-Type': 'application/json',
   Accept: 'application/json',
   MultiLogin: 'false',

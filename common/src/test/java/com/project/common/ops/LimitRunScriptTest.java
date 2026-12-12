@@ -152,6 +152,57 @@ class LimitRunScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 CONCURRENCY=2 — 엔진 요청이 실제로 둘씩 겹친다(기본 1 은 하나씩) · ONLY 로 갈래 고르기 · 줄마다 start · end · 요약의 '겹침'")
+    void concurrencyOverlapsRequests() throws Exception {
+        assumeTrue(python(), "python3 가 없다");
+        Files.writeString(tmp.resolve("set.tsv"), SET);
+        java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger peak = new java.util.concurrent.atomic.AtomicInteger();
+        List<String> seen = java.util.Collections.synchronizedList(new ArrayList<>());
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        s.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8));   // 기본 실행기는 하나씩 — 겹침을 못 본다 [JA] 既定の実行器は一つずつ — 重なりが見えない
+        s.createContext("/catalog-service/api/search", ex -> {
+            seen.add(ex.getRequestURI().getRawQuery() + " synthetic=" + ex.getRequestHeaders().getFirst("X-Synthetic"));
+            peak.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            inFlight.decrementAndGet();
+            byte[] b = "{\"product\":{\"content\":[]},\"totalProducts\":0}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        s.start();
+        try {
+            String base = "http://127.0.0.1:" + s.getAddress().getPort();
+            Run one = py(Map.of("BASE", base, "OUT", tmp.resolve("c1.jsonl").toString()), "run");
+            assertThat(one.code()).as(one.out()).isZero();
+            assertThat(peak.get()).as("기본은 하나씩").isEqualTo(1);
+            assertThat(one.out()).doesNotContain("重なったもの");
+
+            peak.set(0);
+            seen.clear();
+            Run two = py(Map.of("BASE", base, "OUT", tmp.resolve("c2.jsonl").toString(), "CONCURRENCY", "2", "ONLY", "K1,K0"), "run");
+            assertThat(two.code()).as(two.out()).isZero();
+            assertThat(peak.get()).as("두 줄기가 실제로 겹친다").isEqualTo(2);
+            assertThat(seen).as("ONLY 갈래만 · 줄 둘 × 세 번").hasSize(6).allMatch(q -> q.contains("%23aaa") || q.contains("%23bbb"))
+                    .allMatch(q -> q.endsWith("synthetic=limit-run"));
+            assertThat(two.out()).contains("同時 2").containsPattern("db · db2 の回 4 のうち他の db · db2 と重なったもの [1-4]");
+            List<String> lines = Files.readAllLines(tmp.resolve("c2.jsonl"));
+            assertThat(lines).hasSize(6).allMatch(l -> l.contains("\"conc\": 2") && l.contains("\"start\": ") && l.contains("\"end\": "));
+
+            Run none = py(Map.of("BASE", base, "OUT", tmp.resolve("c3.jsonl").toString(), "ONLY", "ZZ"), "run");
+            assertThat(none.code()).isNotZero();
+            assertThat(none.out()).contains("ONLY=ZZ に合う行がない");
+        } finally {
+            s.stop(0);
+        }
+    }
+
+    @Test
     @DisplayName("백업 · 정리 시간대는 요청 전에 거절")
     void refusesBackupWindow() throws Exception {
         assumeTrue(python(), "python3 없음");

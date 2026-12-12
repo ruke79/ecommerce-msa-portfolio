@@ -18,13 +18,18 @@
 環境変数: BASE(https://www.ysyproject.com) · SET(~/loadtest/limit-set/limit-set.tsv) · PAGE_SIZE(20) · GAP_MS(500 — リクエスト間)
           EXTRA(SET の後に付け足す一覧 — ':' で複数、同じ見出し行 · id が重なれば拒否。正解件数が分からない行は expect を空にする — 件数違いから外れる)
           TIMEOUT_S(15) · OUT · UTC_HHMM(試験)
+          CONCURRENCY(1) — 行を N の流れで同時に(流れごとに db · cache · db2 を順に)。12-08 の 70 秒のバーストのようにフィルター検索が二つ重なる時
+            逐次の最悪(v2a 3.7 秒)が 5 秒上限の外へ押されるか — docs/93 §0-5 ⑥。行ごとに start · end(epoch 秒)を書き、要約に「重なり」を出す。
+          ONLY(空 — すべて) — 選ぶ分類、例: ONLY=P0,P1
 全リクエストに probe=limit-run(前段キャッシュを素通りする — no-store) · Accept: application/json(なければ CBOR)。
 """
+import concurrent.futures
 import datetime
 import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -57,7 +62,7 @@ def load_set(path):
 
 def call(base, query, page_size, timeout):
     url = f"{base}/catalog-service/api/search?{query}{'&' if query else ''}page=1&pageSize={page_size}&probe=limit-run"
-    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "limit-run"})
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "limit-run", "X-Synthetic": "limit-run"})  # 指標で客と分ける(docs/118)
     t0 = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -94,21 +99,34 @@ def run():
         if dup:
             die(f"EXTRA {extra} の id が重なる: {sorted(dup)[:5]}")
         rows += more
+    only = [c for c in ENV.get("ONLY", "").split(",") if c]
+    if only:
+        rows = [r for r in rows if r["class"] in only]
+        if not rows:
+            die(f"ONLY={','.join(only)} に合う行がない")
     ps, gap, timeout = int_env("PAGE_SIZE", 20), int_env("GAP_MS", 500) / 1000, int_env("TIMEOUT_S", 15)
+    conc = int_env("CONCURRENCY", 1)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = os.path.expanduser(ENV.get("OUT", os.path.join(HOME_SET, f"run-{stamp}.jsonl")))
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    print(f">>> {len(rows)}行 × 三回(db · cache · db2) · ページサイズ {ps}/{ps + 1} · リクエスト間 {gap}s → {out}", flush=True)
+    print(f">>> {len(rows)}行 × 三回(db · cache · db2) · ページサイズ {ps}/{ps + 1} · リクエスト間 {gap}s · 同時 {conc} → {out}", flush=True)
+    lock = threading.Lock()
     with open(out, "w", encoding="utf-8") as fh:
-        for r in rows:
+        def one(r):   # 行一つ — 三つの回は順に(同じ行のキャッシュの回が db の回の後に来るように)
             for name, size in (("db", ps), ("cache", ps), ("db2", ps + 1)):
+                start = time.time()
                 res = call(base, r["query"], size, timeout)
                 rec = {"id": r["id"], "class": r["class"], "same": r["same"], "expect": r["expect"], "pass": name,
-                       "page_size": size, **res}
-                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-                fh.flush()
+                       "page_size": size, "conc": conc, "start": round(start, 3), "end": round(time.time(), 3), **res}
+                with lock:
+                    fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                    fh.flush()
                 time.sleep(gap)
-            print(f"  {r['id']} {r['class']:3} {res.get('code')} {res.get('ms')}ms", flush=True)
+            with lock:
+                print(f"  {r['id']} {r['class']:3} {res.get('code')} {res.get('ms')}ms", flush=True)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as pool:
+            for f in [pool.submit(one, r) for r in rows]:
+                f.result()
     summary(out)
 
 
@@ -136,6 +154,10 @@ def summary(path):
             print(f"{cls:4} {p:5} {len(rs):>3} {len(ok):>4} {len(slow):>4} {sum(r['code'] == 503 for r in rs):>4} "
                   f"{sum(r['code'] not in (200, 503) for r in rs):>4} {pct([r['ms'] for r in rs], 50):>7} "
                   f"{pct([r['ms'] for r in rs], 95):>7} {max(r['ms'] for r in rs):>7} {len(bad):>6}")
+    db = [r for r in recs if r["pass"] in ("db", "db2") and "start" in r]
+    if db and any(r.get("conc", 1) > 1 for r in db):   # エンジンまで行った回のうち他のエンジンの回と時間が重なった分 — 同時実行が実際に起きたか
+        hit = sum(any(o is not r and o["start"] < r["end"] and r["start"] < o["end"] for o in db) for r in db)
+        print(f">>> 同時 {max(r.get('conc', 1) for r in db)} — db · db2 の回 {len(db)} のうち他の db · db2 と重なったもの {hit}")
     print(f">>> 原文 {path}")
 
 

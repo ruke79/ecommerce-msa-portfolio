@@ -238,7 +238,7 @@ def request_url(base, r, structured):
 
 
 def call(url, ctx, timeout):
-    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "search-eval"})
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "search-eval", "X-Synthetic": "search-eval"})  # 指標で客と分ける(docs/118)
     t0 = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:

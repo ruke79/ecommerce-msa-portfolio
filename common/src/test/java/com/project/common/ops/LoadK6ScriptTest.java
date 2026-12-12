@@ -488,6 +488,55 @@ class LoadK6ScriptTest {
         assertThat(dir.resolve("1000123.saved")).doesNotExist();
     }
 
+    /** {@code http.<메서드>(} 부터 짝이 맞는 {@code )} 까지 — 여러 줄 호출의 인자 전체. [JA] 呼び出しの引数全体(括弧の対応で切る)。 */
+    private static List<String> httpCalls(String js) {
+        List<String> calls = new ArrayList<>();
+        Matcher m = Pattern.compile("\\bhttp\\.(get|post|put|del|patch|request|batch|asyncRequest)\\(").matcher(js);
+        while (m.find()) {
+            int depth = 1, i = m.end();
+            while (i < js.length() && depth > 0) {
+                char c = js.charAt(i++);
+                if (c == '(') depth++;
+                else if (c == ')') depth--;
+            }
+            calls.add(js.substring(m.start(), i));
+        }
+        return calls;
+    }
+
+    @Test
+    @DisplayName("🔴 합성 요청 표시 — k6 · limit-run · blackbox 의 모든 요청에 X-Synthetic(지표 태그 traffic=synthetic 으로 손님과 가른다, docs/118)")
+    void everySyntheticRequestCarriesTheMarker() throws Exception {
+        String lib = read(repoRoot().resolve("ops/k6/lib.js"));
+        assertThat(lib).as("공통 머리에 표시 — 이름은 SYNTHETIC(기본 k6)").contains("export const SYNTHETIC = __ENV.SYNTHETIC || 'k6';")
+                .containsPattern("export const BASE_HEADERS = \\{\\n  'X-Synthetic': SYNTHETIC,");
+        int checked = 0;
+        try (Stream<Path> files = Files.list(repoRoot().resolve("ops/k6"))) {
+            for (Path f : files.filter(x -> x.toString().endsWith(".js")).sorted().toList()) {
+                String js = read(f);
+                // 머리 객체를 그 자리에서 만들면 표시가 그 안에 있어야 한다 · 파일의 머리 상수도
+                // [JA] ヘッダーオブジェクトをその場で作るなら印がその中になければならない · ファイルのヘッダー定数も
+                Matcher lit = Pattern.compile("headers: \\{[^}]*\\}|const HEADERS = \\{[^}]*\\}").matcher(js);
+                while (lit.find()) {
+                    assertThat(lit.group()).as(f.getFileName() + " — 머리를 새로 만들면서 X-Synthetic 을 빠뜨렸다").contains("'X-Synthetic'");
+                }
+                // 모든 호출은 머리를 싣는다 — 공통 머리(baseHeaders · authHeaders · HEADERS)를 거친 headers · params · 미리 만든 요청 묶음
+                // [JA] すべての呼び出しはヘッダーを載せる — 共通ヘッダーを通した headers · params · 先に作ったリクエストの束
+                for (String call : httpCalls(js)) {
+                    checked++;
+                    assertThat(call).as(f.getFileName() + " — 머리 없는 요청은 손님으로 집계된다: " + call.lines().findFirst().orElse(""))
+                            .containsAnyOf("headers", "params", "reqs");
+                }
+            }
+        }
+        assertThat(checked).as("호출을 찾았다").isGreaterThan(15);
+        assertThat(read(repoRoot().resolve("ops/tools/limit-run.py"))).contains("\"X-Synthetic\": \"limit-run\"");
+        assertThat(read(repoRoot().resolve("ops/tools/search-eval.py"))).as("골든 셋 36질의도 손님이 아니다").contains("\"X-Synthetic\": \"search-eval\"");
+        String blackbox = read(repoRoot().resolve("observability/blackbox.yml"));
+        assertThat(Pattern.compile("(?m)^        X-Synthetic: [a-z-]+").matcher(blackbox).results().count())
+                .as("blackbox 모듈마다(탐침은 손님이 아니다)").isEqualTo(Pattern.compile("(?m)^    prober: http$").matcher(blackbox).results().count());
+    }
+
     @Test
     @DisplayName("🔴 손님 IP 흉내 — VU 마다 CF-Connecting-IP(198.18.0.0/15) · 모든 요청 머리가 그것을 거친다 · 흉내 중에는 제한 확인을 건너뛴다")
     void clientIpsReachEveryRequest() throws Exception {

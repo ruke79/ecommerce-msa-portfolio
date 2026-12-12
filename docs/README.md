@@ -13,7 +13,7 @@
 | 時間 | 順序 |
 |---|---|
 | 5 分 | [62 技術事例集](62-engineering-casebook.md) — 重要な事例 23 個を、問題 · 対処 · 限界と参考書で |
-| 15 分 | 上に加えて [54 改善の総まとめと実務基準](54-improvements-vs-practice.md) → [00 Before/After 総合索引](00-before-after.md)（履歴） |
+| 15 分 | 上に加えて [00 Before/After 総合索引](00-before-after.md) → [54 改善の総まとめと実務基準](54-improvements-vs-practice.md) |
 | テーマ別 | 下の表から関心のある領域を選びます |
 | 運用者 | [33 デプロイ Runbook](33-deploy-runbook.md) → [36 デプロイパイプライン](36-deployment-pipeline.md) → [34 受け入れチェックリスト](34-acceptance-checklist.md) → [96 運用スクリプト — シナリオ別](96-ops-scripts-by-scenario.md) · [運用スクリプト一覧](../ops/README.md) |
 | 設計から | [D-01 ユースケース](design/01-use-cases.md) → [D-02 クラス図](design/02-class-diagrams.md) → [D-03 業務プロセス](design/03-business-processes.md) → [D-04 シーケンス · 状態](design/04-sequence-and-state.md) |
@@ -143,6 +143,7 @@
 | 114 | [PostgreSQL のプライマリをアプリのノードから切り離す — 計画](114-db-node-separation-plan.md) | プライマリがアプリ 13 個 · Kafka · 観測スタックと Ampere 一つのノードで CPU · ディスク · メモリを分け合う — HPA 3 回目でディスク · DB の CPU を一緒に測り(判定表)、やるなら新しい DB ノード(推奨 B — ブロックボリューム · スタンバイはデータノードのまま)、計画されたプライマリの交代手順 · 戻し · PITR の再起動を同じ窓に · 実習リハーサル、PG ベースライン v2 の前に |
 | 116 | [common の分割計画 — インフラ · EC 契約](116-common-split-plan.md) | EC の外で再利用するために最初に — パッケージ名はそのままファイルだけ新モジュール `ec-contracts` へ(import · シリアライズの形 · デプロイ順そのまま)、実際の結合は dto · message · 状態定数 · Avro マッピング · gRPC · 割引 · パーティショナーの接頭辞、ガード `CommonInfraPurityTest` | 📝 |
 | 117 | [この基盤を EC の外へ — SNS の構成案(+ ストリーミングのメモ)](117-platform-reuse-sns.md) | そのまま使うもの · パターンのみ · ないもの; SNS のサービス構成(graph · post · media · feed · interaction · moderation)、フィードは書き込み時の展開 + 有名人は読み出し時の合成、カウンター、規模の段階 · SLO、ストリーミング(トランスコード · HLS · ライブ · 転送コスト) | 📝 |
+| 118 | [合成リクエストを SLI から外す + 代わりのプローブ(search-canary)](118-synthetic-traffic-separation.md) | catalog-search の 7 日のリクエストの 99.7% が試験だった — `X-Synthetic` の印一つ · 指標タグ `traffic` · 検索カナリアの SLO で予算の警報を生かし · 503 の過少集計(新しい系列の最初の値)を直す、五段階 | 📝 |
 | 107 | [HPA 実験 — アプリノードを点けている間だけ全サービス HPA](107-hpa-trial-app-node.md) | Ampere は CPU requests がほぼ満杯 — 最小 2 は +約 2.5 CPU なので新しいアプリノード(A1 4 OCPU / 24GB、停止中は OCPU · メモリの請求なし)を実験の時だけ点ける; `ops/68 up`(点検 · 印 · k8s/70) · `down`(cordon → HPA 削除 → アプリノードの Pod から減らす → 再配置 → drain → PDB 削除)、実験中の `ops/28` は replicas を今の値に固定; k8s/70 に behavior · chat PDB の重複削除 | 🟡 |
 | 108 | [配送トラフィック試験 — 計画](108-delivery-traffic-test.md) | 決済後の経路(決済完了 → 配送作成 → 送り状 · シミュレーション配送業者 → 状態イベント → 注文状態)は負荷を受けたことがない — 実習だけ、振込 + 管理者の入金確認で PAID · `SIM-` 送り状、段階 4 つ(煙 · 定常 · 集中 · 溜まったポーリング — ポーラーの束 20 · 60 秒が最初の限界と見る) · 停止 4 つ · 実装項目(`ops/53 delivery` · k6 `delivery.js` · 後片付け) | 🟡 |
 | 109 | [実決済トラフィック試験 — 計画](109-real-payment-traffic-test.md) | 決済の防御(冪等キー · `Payment-Attempt` · 照合 · アラート)を実際の決済会社と同時に回したことがない — 3 層: ① 実習でサーバーだけを攻める(Webhook 署名の模倣) ② sandbox で端から端まで(ブラウザ自動化、同時 1 〜 3 · 返金含む) ③ 本番 live 数件 + 即時返金(人)。live の負荷はかけない | 🟡 |

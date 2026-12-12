@@ -6,6 +6,7 @@
 #      本番上書き(docker-compose-observability.oci.yml)の blackbox-exporter が読み、prometheus.oci.yml の site-probe ジョブが 30 秒ごとに呼ぶ。
 #      TLS は検証する(insecure_skip_verify は使わない — ガード SloRulesTest)。ステータスコードだけでなく本文まで見る —
 #      Cloudflare のエラー画面 · チャレンジページも 200 でありうる。
+# [JA] 外部プローブのモジュール — 本番ノードから Cloudflare 経由で客と同じアドレスを開く。TLS は検証し、本文まで見る。
 modules:
   # 첫 화면 — SPA 의 index.html(frontend nginx). React 가 붙는 자리가 있어야 한다
   # [JA] 最初の画面 — SPA の index.html(frontend nginx)。React が付く場所がなければならない
@@ -19,6 +20,7 @@ modules:
       preferred_ip_protocol: ip4
       headers:
         User-Agent: "ecommerce-msa site-probe (docs/91)"
+        X-Synthetic: site-probe   # 지표에서 손님과 가른다(docs/118) [JA] 指標で客と分ける
       fail_if_body_not_matches_regexp:
         - '<div id="root">'
   # 홈 API — 게이트웨이 → catalog(홈 구성은 파드 메모리 30초 캐시). JSON 이어야 한다(프론트로 새면 index.html 200 이다)
@@ -34,6 +36,7 @@ modules:
       preferred_ip_protocol: ip4
       headers:
         User-Agent: "ecommerce-msa site-probe (docs/91)"
+        X-Synthetic: site-probe   # 지표에서 손님과 가른다(docs/118) [JA] 指標で客と分ける
         Accept: application/json
       fail_if_header_not_matches:
         - header: Content-Type

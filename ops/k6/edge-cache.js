@@ -48,7 +48,8 @@ if (problems.length) {
 }
 const MIX = parseMix(MIX_TEXT);
 
-const HEADERS = { Accept: 'application/json', 'Accept-Language': 'ko' };
+// X-Synthetic — 指標で客と分ける(docs/118)。ヘッダーなので前段のキャッシュキーはそのまま(probe= とは違う)。
+const HEADERS = { Accept: 'application/json', 'Accept-Language': 'ko', 'X-Synthetic': __ENV.SYNTHETIC || 'k6' };
 
 export const edgeReq = new Counter('edge_req');
 export const edgeOrigin = new Counter('edge_origin');

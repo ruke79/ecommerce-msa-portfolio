@@ -17,7 +17,7 @@ import { sleep, fail } from 'k6';
 import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 import { loginSetupTimeout, GATEWAY, getWhenReachable, ok, json, homeOrFail, limitsRaisedOrFail, errorThresholds, authHeaders, loginSessions,
-  refresh, purchasable, pick, rate, stages, idempotencyKey, FALLBACK_ADDRESS } from './lib.js';
+  refresh, purchasable, pick, rate, stages, idempotencyKey, FALLBACK_ADDRESS, SYNTHETIC } from './lib.js';
 import { payMode, stripeSignature, completedEvent } from './payment-plan.js';
 
 const USERS = Number(__ENV.USERS || 100);
@@ -111,7 +111,7 @@ function webhookRequest(payload, secret) {
   const sig = stripeSignature(payload, secret, t, (key, msg) => crypto.hmac('sha256', key, msg, 'hex'));
   return {
     method: 'POST', url: `${GATEWAY}/order-service/api/order/payment/stripe/webhook`, body: payload,
-    params: { headers: { 'Content-Type': 'application/json', 'Stripe-Signature': sig }, tags: { name: 'stripe_webhook' }, responseCallback: LENIENT },
+    params: { headers: { 'Content-Type': 'application/json', 'Stripe-Signature': sig, 'X-Synthetic': SYNTHETIC }, tags: { name: 'stripe_webhook' }, responseCallback: LENIENT },
   };
 }
 
