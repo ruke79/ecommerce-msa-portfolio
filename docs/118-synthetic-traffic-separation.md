@@ -69,7 +69,7 @@
 | 段階 | 状態 |
 |---|---|
 | 1 印 | ✅ 2026-12-13 — k6 `BASE_HEADERS`(`SYNTHETIC`、既定 `k6`)· `autocomplete.js`(ヘッダーがまったくなかった)· `edge-cache.js` · 決済の Webhook · `limit-run.py` · blackbox の二つのモジュール。ガード `LoadK6ScriptTest`(すべての `http.*(` 呼び出しにヘッダー · 新しく作るヘッダーオブジェクトに印)、変異四つ |
-| 2 タグ | ✅ 2026-12-13 コード(本番は次のデプロイから) — common `SyntheticTraffic`(許可リスト一つ · 値 `ops` を追加 — シェルスクリプト) · `TrafficTagAutoConfiguration`(サーブレットのサービスすべての `http.server.requests` · 既定のタグはそのまま · サービスが自前の規約を置くと退くのでガード) · gateway `TrafficTagsProvider`(ルートタイマー · ヘッダーはサービスへそのまま)。シェルの curl 七ファイル(ops/03 · 06 · 12 · 13 · 14 · 48 · 66)に `X-Synthetic: ops` — ops/53 の curl は Prometheus · Alertmanager · ES なので SLI の外。試験 `TrafficTagTest` 5 · `GatewayRouteMetricsTest` +1 · `LoadK6ScriptTest` +2(シェルの curl · 送る値 ⊂ 許可リスト)、変異七つ |
+| 2 タグ | ✅ 2026-12-13 コード · 本番反映 2026-12-12 ~23:03 UTC `a3a3133de1c7` — common `SyntheticTraffic`(許可リスト一つ · 値 `ops` を追加 — シェルスクリプト) · `TrafficTagAutoConfiguration`(サーブレットのサービスすべての `http.server.requests` · 既定のタグはそのまま · サービスが自前の規約を置くと退くのでガード) · gateway `TrafficTagsProvider`(ルートタイマー · ヘッダーはサービスへそのまま)。シェルの curl 七ファイル(ops/03 · 06 · 12 · 13 · 14 · 48 · 66)に `X-Synthetic: ops` — ops/53 の curl は Prometheus · Alertmanager · ES なので SLI の外。試験 `TrafficTagTest` 5 · `GatewayRouteMetricsTest` +1 · `LoadK6ScriptTest` +2(シェルの curl · 送る値 ⊂ 許可リスト)、変異七つ |
 | 3 カナリア | — |
 | 4 規則 | — |
 | 5 503 | — |
