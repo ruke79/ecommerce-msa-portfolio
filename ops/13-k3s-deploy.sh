@@ -319,7 +319,7 @@ info "DLT 9 種 作成/確認"
 log "7/7  スモーク (ゲートウェイ NodePort 経由)"
 # ゲートウェイのローカルレジストリキャッシュ(30 秒周期)が満たされるまで — ops/12 と同じ理由
 for i in $(seq 1 40); do
-    code=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' \
+    code=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' -H 'X-Synthetic: ops' \
         "https://localhost:8000/catalog-service/api/category/categories" 2>/dev/null)
     [ "$code" = "200" ] && { info "ゲートウェイのルーティング確認 (${i} 回目)"; break; }
     sleep 3

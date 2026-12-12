@@ -227,7 +227,7 @@ wait_ready() {
     local name="$1" port="$2" path="${3:-/actuator/health/readiness}" limit="${4:-90}"
     for i in $(seq 1 "$limit"); do
         local code
-        code=$(curl -sk --max-time 3 -o /dev/null -w '%{http_code}' "https://localhost:$port$path" 2>/dev/null)
+        code=$(curl -sk --max-time 3 -o /dev/null -w '%{http_code}' -H 'X-Synthetic: ops' "https://localhost:$port$path" 2>/dev/null)
         [ "$code" = "200" ] && { info "ready $name (:$port, ${i}s)"; return 0; }
         sleep 3
     done
@@ -268,7 +268,7 @@ done
 # ゲートウェイは自分のローカルレジストリキャッシュ(既定 30 秒周期)でルーティングするので、登録直後は
 # 'Unable to find instance' 503 が出る — リハーサル 7 ラウンド目で実測。実際のルーティングが通るまで待つ。
 for i in $(seq 1 40); do
-    code=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' \
+    code=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' -H 'X-Synthetic: ops' \
         "https://localhost:8000/catalog-service/api/category/categories" 2>/dev/null)
     [ "$code" = "200" ] && { info "ゲートウェイのルーティング確認 (${i} 回目, catalog 200)"; break; }
     sleep 3

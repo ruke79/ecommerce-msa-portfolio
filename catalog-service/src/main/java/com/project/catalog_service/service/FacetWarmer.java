@@ -56,6 +56,13 @@ public class FacetWarmer {
         this(facets, categories, null, perCategorySeconds);
     }
 
+    /** 한 바퀴가 먼저 계산하는 폭보다 길었던 횟수(시험). [JA] 一周が先行幅より長かった回数 */
+    private volatile int slowCycles;
+
+    int slowCycles() {
+        return slowCycles;
+    }
+
     @Scheduled(initialDelayString = "${catalog.facets.warm.initial-delay-ms:300000}",
             fixedDelayString = "${catalog.facets.warm.interval-ms:3600000}")
     public void warmAll() {
@@ -67,7 +74,21 @@ public class FacetWarmer {
             return;
         }
         long t0 = System.nanoTime();
+        long started = facets.nowMillis();
         int late = 0;
+        // 전역 메뉴(카테고리 없는 검색 — 키 all)부터 — 가장 무겁고, 예전에는 목록에 없어 늘 손님이 계산했다(2026-12-08 운영 14:01, docs/91 §7-4)
+        // [JA] 全体メニュー(キー all)から — 最も重く、以前は一覧になく常に客が計算した
+        try {
+            facets.warmGlobal().get(perCategorySeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            late++;
+            log.warn("필터 메뉴 미리 채우기 — 전역 메뉴가 {}초 안에 끝나지 않았다(계산은 계속된다)", perCategorySeconds);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        } catch (Exception e) {
+            log.warn("필터 메뉴 미리 채우기 — 전역 메뉴 실패 ({})", e.getClass().getSimpleName());
+        }
         for (Long id : ids) {
             try {
                 facets.warm(id).get(perCategorySeconds, TimeUnit.SECONDS);
@@ -107,7 +128,16 @@ public class FacetWarmer {
                 }
             }
         }
-        log.info("필터 메뉴 미리 채우기: 카테고리 {} · 하위 카테고리 {} · 늦음 {} · {}초", ids.size(), subs, late,
+        log.info("필터 메뉴 미리 채우기: 카테고리 {} · 하위 카테고리 {} · 늦음 {} · {}초(전역 메뉴 포함)", ids.size(), subs, late,
                 TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - t0));
+        // 한 바퀴가 '손님보다 먼저' 의 폭(기본 2시간)보다 길면 그 폭이 사라진다 — 손님이 먼저 낡은 메뉴를 보고 재계산을 부른다
+        // [JA] 一周が「客より先に」の幅(既定 2 時間)より長いとその幅が消える — 客が先に古いメニューを見て再計算を呼ぶ
+        long took = facets.nowMillis() - started;
+        long lead = facets.warmLeadMillis();
+        if (lead > 0 && took >= lead) {
+            slowCycles++;
+            log.warn("필터 메뉴 미리 채우기 한 바퀴 {}초 ≥ 손님보다 먼저 계산하는 폭 {}초 — 손님이 재계산을 부를 수 있다(catalog.facets.warm.ahead 를 늘린다)",
+                    took / 1000, lead / 1000);
+        }
     }
 }

@@ -37,7 +37,7 @@ die() { echo "🔴 $*" >&2; exit 2; }
 # トークンがなければどのみち 401 である。5 分待ってから失敗する代わりに今止める。
 [ -n "${ADMIN_TOKEN:-}" ] || die "ADMIN_TOKEN が必要(管理者アカウントのアクセストークン) — 再インデックスは管理者の書き込みだ"
 
-CURL=(curl -sS --fail-with-body)
+CURL=(curl -sS --fail-with-body -H 'X-Synthetic: ops')   # 指標で客と分ける(docs/118)
 [ "${INSECURE:-0}" = "1" ] && CURL+=(-k)
 ES_AUTH=()
 [ -n "${ES_USER:-}" ] && ES_AUTH=(-u "$ES_USER:${ES_PASSWORD:?ES_USER 指定時は ES_PASSWORD が必要}")

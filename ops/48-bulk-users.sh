@@ -234,7 +234,7 @@ cmd_login_check() {
         # パスワードは本文(stdin)でのみ — コマンドラインに載せない。応答本文 · ヘッダ(ACCESS)は捨てる。
         code=$(printf '%s\n%s\n' "$email" "$pw" \
             | python3 -I -c 'import json,sys; e,p=sys.stdin.read().split("\n")[:2]; print(json.dumps({"email":e,"password":p}))' \
-            | curl -sS ${tls[@]+"${tls[@]}"} -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            | curl -sS ${tls[@]+"${tls[@]}"} -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Synthetic: ops' \
                    --data-binary @- "$GATEWAY/user-service/api/auth/public/signin" || echo 000)
         printf '    %-28s %s\n' "$email" "$code"
         [ "$code" = "200" ] && ok=$((ok + 1))

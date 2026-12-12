@@ -23,7 +23,7 @@ EUREKA="${EUREKA:-}"
 PROM="${PROM:-}"
 KAFKA_BOOTSTRAP="${KAFKA_BOOTSTRAP:-}"
 
-CURL=(curl -sS --max-time 10)
+CURL=(curl -sS --max-time 10 -H 'X-Synthetic: ops')   # 指標で客と分ける(docs/118)
 [ "${INSECURE:-0}" = "1" ] && CURL+=(-k)
 
 pass=0; fail=0; skip=0

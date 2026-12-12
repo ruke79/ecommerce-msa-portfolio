@@ -36,6 +36,8 @@ import reactor.netty.http.server.HttpServer;
  * Spring Cloud Gateway 4.3 はこのタイマーが既定で無効である({@code spring.cloud.gateway.server.webflux.metrics.enabled})— 無効だと
  * {@code spring_cloud_gateway_requests_seconds} がなく、SLO gateway は黙って空になり、警報は要求数の下限にかかって鳴らない。
  * 設定キーを誤っても(旧位置 · 誤字)失敗する。ルール側(境界 · 除外ルート)は common の {@code SloRulesTest}、警報は promtool 試験。
+ *
+ * <p>[JA] SLO gateway の SLI — ゲートウェイがルートごとのタイマーを残し、ルールが読む 2 秒境界のバケットがある(4.3 は既定で無効)。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DisplayName("SLO gateway — 라우트 타이머(spring.cloud.gateway.requests)와 2초 경계 버킷")
@@ -46,7 +48,10 @@ class GatewayRouteMetricsTest {
     private static final DisposableServer CATALOG = HttpServer.create().host("127.0.0.1").port(0)
             .route(r -> r
                     .get("/api/content/home", (req, res) -> res.sendString(Mono.just("home")))
-                    .get("/api/busy", (req, res) -> res.status(503).sendString(Mono.just("busy"))))
+                    .get("/api/busy", (req, res) -> res.status(503).sendString(Mono.just("busy")))
+                    // 서비스가 받은 X-Synthetic — 게이트웨이가 지우지 않고 넘기는지(서비스 지표도 같은 값으로 가른다)
+                    // [JA] サービスが受けた X-Synthetic — ゲートウェイが消さずに渡すか(サービスの指標も同じ値で分ける)
+                    .get("/api/echo-synthetic", (req, res) -> res.sendString(Mono.just(String.valueOf(req.requestHeaders().get("X-Synthetic"))))))
             .bindNow();
 
     @AfterAll
@@ -73,7 +78,36 @@ class GatewayRouteMetricsTest {
     }
 
     private Timer routeTimer(String routeId, String status) {
-        return meters.find("spring.cloud.gateway.requests").tag("routeId", routeId).tag("httpStatusCode", status).timer();
+        return routeTimer(routeId, status, "customer");
+    }
+
+    private Timer routeTimer(String routeId, String status, String traffic) {
+        return meters.find("spring.cloud.gateway.requests").tag("routeId", routeId).tag("httpStatusCode", status)
+                .tag("traffic", traffic).timer();
+    }
+
+    private String getBody(String path, String synthetic) {
+        return WebClient.create("http://127.0.0.1:" + port).get().uri(path)
+                .headers(h -> { if (synthetic != null) { h.set("X-Synthetic", synthetic); } })
+                .retrieve().bodyToMono(String.class).block(Duration.ofSeconds(15));
+    }
+
+    private long countOf(String status, String traffic) {
+        Timer t = routeTimer("catalog-service", status, traffic);
+        return t == null ? 0 : t.count();
+    }
+
+    @Test
+    @DisplayName("🔴 traffic 태그(docs/118 2단계) — 허용 목록의 X-Synthetic 은 synthetic, 없거나 모르는 값은 customer · 머리는 서비스로 그대로")
+    void routeTimerCarriesTrafficTag() {
+        long syn = countOf("200", "synthetic");
+        long cus = countOf("200", "customer");
+        assertThat(getBody("/catalog-service/api/echo-synthetic", "k6")).as("서비스가 받은 머리").isEqualTo("k6");
+        assertThat(getBody("/catalog-service/api/echo-synthetic", "site-probe")).isEqualTo("site-probe");
+        assertThat(getBody("/catalog-service/api/echo-synthetic", null)).isEqualTo("null");
+        assertThat(getBody("/catalog-service/api/echo-synthetic", "my-own-tool")).isEqualTo("my-own-tool");
+        assertThat(countOf("200", "synthetic") - syn).as("k6 · site-probe").isEqualTo(2);
+        assertThat(countOf("200", "customer") - cus).as("머리 없음 · 모르는 값").isEqualTo(2);
     }
 
     @Test

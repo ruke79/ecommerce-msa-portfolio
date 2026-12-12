@@ -26,12 +26,12 @@
 - 載せる所: k6 `BASE_HEADERS`(環境変数 `SYNTHETIC`、既定 `k6` — ops/53 のすべてのシナリオ · ops/68 の HPA 実験がこれに乗る)· `daily.js`(既に `daily-load`)· `ops/tools/limit-run.py`(`limit-run`)· `ops/tools/search-eval.py`(`search-eval` — ゴールデンセット 36 照会)· blackbox のモジュールすべて(`site-probe` · `search-canary`)。
 - `probe=` を分類に使わない理由: `probe=` はキャッシュを通り越させる — `edge-cache.js` のようにキャッシュを測る試験はわざと載せない。ヘッダーはキャッシュキーを変えない。だから **ヘッダー = 分類、`probe=` = キャッシュ迂回** に分ける。
 - ガード: `LoadK6ScriptTest` — k6 のリクエストヘッダーは `baseHeaders()` · `BASE_HEADERS` を通る、`BASE_HEADERS` に `X-Synthetic`。`limit-run.py` · `search-eval.py` · `blackbox.yml` のモジュールごとに `X-Synthetic`。
-- 残る印(小さい — 一度に数件): シェルスクリプトの curl のスモーク · 事前点検(ops/03 · 06 · 12 · 13 · 14 · 48 · 53 · 66)。段階 2 と一緒にヘッダーを付ける。
+- シェルスクリプトの curl のスモーク · 事前点検(ops/03 · 06 · 12 · 13 · 14 · 48 · 66)は `X-Synthetic: ops` — 段階 2 で付けた(ops/53 の curl は Prometheus · Alertmanager · ES なので SLI の外)。
 
 ### 2-2. タグ — `traffic`
 
 - 付ける所: common のサーブレット観測規約(`ServerRequestObservationConvention` — Java サービスすべて、order-create もきれいになる)· ゲートウェイの `GatewayTagsProvider`。
-- 値は二つだけ: ヘッダーの値が許可リスト(`k6` · `daily-load` · `limit-run` · `search-eval` · `site-probe` · `search-canary`)にあれば `synthetic`、なければ(ヘッダーなし · 他の値)`customer`。名前は指標に上げない(ログ · トレースで見る)。
+- 値は二つだけ: ヘッダーの値が許可リスト(`k6` · `daily-load` · `limit-run` · `search-eval` · `site-probe` · `search-canary` · `ops`)にあれば `synthetic`、なければ(ヘッダーなし · 他の値)`customer`。名前は指標に上げない(ログ · トレースで見る)。
 - 偽装: 客がヘッダーを真似ると **自分のリクエストだけ** が SLI から外れる — 他人のエラーを隠したりエラーを水増ししたりはできない。受け入れる(秘密を混ぜるのは必要になったら)。
 
 ### 2-3. 代わりのプローブ — `search-canary`
@@ -69,7 +69,7 @@
 | 段階 | 状態 |
 |---|---|
 | 1 印 | ✅ 2026-12-13 — k6 `BASE_HEADERS`(`SYNTHETIC`、既定 `k6`)· `autocomplete.js`(ヘッダーがまったくなかった)· `edge-cache.js` · 決済の Webhook · `limit-run.py` · blackbox の二つのモジュール。ガード `LoadK6ScriptTest`(すべての `http.*(` 呼び出しにヘッダー · 新しく作るヘッダーオブジェクトに印)、変異四つ |
-| 2 タグ | — |
+| 2 タグ | ✅ 2026-12-13 コード(本番は次のデプロイから) — common `SyntheticTraffic`(許可リスト一つ · 値 `ops` を追加 — シェルスクリプト) · `TrafficTagAutoConfiguration`(サーブレットのサービスすべての `http.server.requests` · 既定のタグはそのまま · サービスが自前の規約を置くと退くのでガード) · gateway `TrafficTagsProvider`(ルートタイマー · ヘッダーはサービスへそのまま)。シェルの curl 七ファイル(ops/03 · 06 · 12 · 13 · 14 · 48 · 66)に `X-Synthetic: ops` — ops/53 の curl は Prometheus · Alertmanager · ES なので SLI の外。試験 `TrafficTagTest` 5 · `GatewayRouteMetricsTest` +1 · `LoadK6ScriptTest` +2(シェルの curl · 送る値 ⊂ 許可リスト)、変異七つ |
 | 3 カナリア | — |
 | 4 規則 | — |
 | 5 503 | — |

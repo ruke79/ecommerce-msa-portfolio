@@ -537,6 +537,92 @@ class LoadK6ScriptTest {
                 .as("blackbox 모듈마다(탐침은 손님이 아니다)").isEqualTo(Pattern.compile("(?m)^    prober: http$").matcher(blackbox).results().count());
     }
 
+    /** 게이트웨이 · 서비스를 치는 셸 curl 의 대상(액추에이터만 치는 것은 SLI 밖). [JA] ゲートウェイ · サービスを叩く curl の宛先 */
+    private static final Pattern SHELL_TARGET = Pattern.compile("\\$\\{?GATEWAY|localhost:8000|-service/api/|\\$\\{?SYNC_URL|localhost:\\$port");
+
+    @Test
+    @DisplayName("🔴 셸 스크립트의 curl 도 표시(docs/118 2단계) — 게이트웨이 · 서비스를 치는 curl 은 X-Synthetic 을 싣거나 그것을 단 CURL 배열을 쓴다")
+    void shellCurlsToGatewayCarryTheMarker() throws IOException {
+        List<String> missing = new ArrayList<>();
+        int checked = 0;
+        List<Path> scripts = new ArrayList<>();
+        try (Stream<Path> a = Files.list(repoRoot().resolve("ops")); Stream<Path> b = Files.list(repoRoot().resolve("ops/tools"))) {
+            Stream.concat(a, b).filter(f -> f.toString().endsWith(".sh")).sorted().forEach(scripts::add);
+        }
+        for (Path f : scripts) {
+            String sh = read(f);
+            boolean arrayMarked = Pattern.compile("(?m)^\\s*CURL=\\(curl [^)]*-H 'X-Synthetic: ops'").matcher(sh).find();
+            String[] lines = sh.split("\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                StringBuilder stmt = new StringBuilder(lines[i]);
+                int j = i;
+                while (lines[j].stripTrailing().endsWith("\\") && j + 1 < lines.length) {
+                    stmt.append(' ').append(lines[++j]);
+                }
+                String st = stmt.toString();
+                i = j;
+                if (st.stripLeading().startsWith("#") || st.contains("/actuator/") || !SHELL_TARGET.matcher(st).find()) {
+                    continue;
+                }
+                boolean rawCurl = Pattern.compile("(^|[\\s(|$\"'])curl\\s").matcher(st).find();
+                boolean arrayCurl = st.contains("${CURL[@]}");
+                if (!rawCurl && !arrayCurl) {
+                    continue;
+                }
+                checked++;
+                boolean ok = st.contains("X-Synthetic: ops") || (arrayCurl && !rawCurl && arrayMarked);
+                if (!ok) {
+                    missing.add(repoRoot().relativize(f) + ":" + (i + 1));
+                }
+            }
+        }
+        assertThat(missing).as("머리 없는 curl 은 손님으로 집계된다 — -H 'X-Synthetic: ops'").isEmpty();
+        assertThat(checked).as("curl 을 찾았다").isGreaterThanOrEqualTo(8);
+        // 파이썬이 만들어 원격에서 돌리는 curl(ops/66) — 실습 장비 스크립트라 없는 사본(포트폴리오)도 있다
+        // [JA] Python が作ってリモートで回す curl(ops/66)— 実習機材のスクリプトなので無いコピーもある
+        Path fleet = repoRoot().resolve("ops/66-aws-edge-fleet.sh");
+        if (Files.exists(fleet)) {
+            assertThat(read(fleet)).contains("-H \"X-Synthetic: ops\" ' + q(e['GATEWAY']");
+        }
+    }
+
+    @Test
+    @DisplayName("🔴 보내는 X-Synthetic 값은 모두 허용 목록(SyntheticTraffic.ALLOWED)에 — 오타는 조용히 손님으로 집계된다")
+    void everySentMarkerValueIsAllowlisted() throws IOException {
+        java.util.Set<String> sent = new TreeSet<>();
+        Matcher k6 = Pattern.compile("SYNTHETIC \\|\\| '([a-z0-9-]+)'").matcher(read(repoRoot().resolve("ops/k6/lib.js")) + read(repoRoot().resolve("ops/k6/edge-cache.js")));
+        while (k6.find()) {
+            sent.add(k6.group(1));
+        }
+        for (String f : List.of("ops/tools/limit-run.py", "ops/tools/search-eval.py")) {
+            Matcher m = Pattern.compile("\"X-Synthetic\": \"([a-z0-9-]+)\"").matcher(read(repoRoot().resolve(f)));
+            while (m.find()) {
+                sent.add(m.group(1));
+            }
+        }
+        Matcher bb = Pattern.compile("(?m)^        X-Synthetic: ([a-z0-9-]+)").matcher(read(repoRoot().resolve("observability/blackbox.yml")));
+        while (bb.find()) {
+            sent.add(bb.group(1));
+        }
+        try (Stream<Path> a = Files.list(repoRoot().resolve("ops"))) {
+            for (Path f : a.filter(x -> x.toString().endsWith(".sh")).toList()) {
+                Matcher m = Pattern.compile("X-Synthetic: ([a-z0-9-]+)").matcher(read(f));
+                while (m.find()) {
+                    sent.add(m.group(1));
+                }
+            }
+        }
+        // 매일 시험(daily.js)은 'X-Synthetic': PROBE — PROBE 는 daily-plan.js 의 상수
+        // [JA] 毎日の試験(daily.js)は 'X-Synthetic': PROBE — PROBE は daily-plan.js の定数
+        assertThat(read(repoRoot().resolve("ops/k6/daily.js"))).contains("{ 'X-Synthetic': PROBE }");
+        Matcher daily = Pattern.compile("export const PROBE = '([a-z0-9-]+)'").matcher(read(repoRoot().resolve("ops/k6/daily-plan.js")));
+        while (daily.find()) {
+            sent.add(daily.group(1));
+        }
+        assertThat(sent).as("찾은 값").contains("k6", "daily-load", "limit-run", "search-eval", "site-probe", "ops");
+        assertThat(com.project.common.observability.SyntheticTraffic.ALLOWED).containsAll(sent);
+    }
+
     @Test
     @DisplayName("🔴 손님 IP 흉내 — VU 마다 CF-Connecting-IP(198.18.0.0/15) · 모든 요청 머리가 그것을 거친다 · 흉내 중에는 제한 확인을 건너뛴다")
     void clientIpsReachEveryRequest() throws Exception {

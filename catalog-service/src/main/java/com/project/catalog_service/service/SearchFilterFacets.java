@@ -97,7 +97,19 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
      */
     public static final String DEFAULT_REFRESH_AFTER = "24h";
 
+    /**
+     * 미리 채우기({@link FacetWarmer})는 손님 쪽 문턱({@code refresh-after})보다 이만큼 <b>먼저</b> 다시 계산한다 — 기본 2시간(warmer 간격 1시간의 두 배라
+     * 낡기 전에 적어도 한 번은 돈다). 🐛 2026-12-08 운영 14:01: 문턱이 같아서 warmer 는 '이미 낡은 것' 만 다시 계산했고, 전역 메뉴({@code all})는
+     * 아예 목록에 없어 낡은 채 4시간을 기다리다 첫 손님이 불러냈다 — 무거운 집계 넷(22 · 1.8 · 14 · 28초, 이전 직후의 차가운 DB)이 67초 동안 이어
+     * 돌며 그 창의 필터 검색 11건이 5초 상한, 9건이 격벽 503(docs/91 §7-4). 이제 warmer 가 늘 먼저 계산해 손님 요청이 재계산을 부르지 않는다.
+     * 문턱은 {@code refresh-after} 의 절반 아래로 내려가지 않는다(시험의 짧은 주기).
+     * [JA] 事前計算は客側のしきい値より 2 時間早く再計算する。以前は同じしきい値で、全体メニュー(all)は一覧になく、古いまま最初の客が
+     *      呼び出した(12-08 — 重い集計 4 つが 67 秒続き、その間のフィルター検索 11 件が 5 秒上限 · 9 件が隔壁 503)。
+     */
+    public static final String DEFAULT_WARM_AHEAD = "2h";
+
     private final Duration refreshAfter;
+    private Duration warmAhead = Duration.parse("PT" + DEFAULT_WARM_AHEAD.toUpperCase(java.util.Locale.ROOT));
     private final Duration waitBudget;
     private final Clock clock;
     private final FacetRefreshClaim claim;
@@ -126,8 +138,35 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
             @Value("${catalog.facets.wait:1500ms}") Duration wait,
             @Value("${catalog.facets.threads:1}") int threads,
             @Value("${catalog.facets.local-ttl:60s}") Duration localTtl,
+            @Value("${catalog.facets.warm.ahead:" + DEFAULT_WARM_AHEAD + "}") Duration warmAhead,
             FacetRefreshClaim claim) {
         this(queries, cacheManager, newExecutor(threads), refreshAfter, wait, Clock.systemUTC(), claim, localTtl);
+        warmAhead(warmAhead);
+    }
+
+    /** 미리 채우기가 손님보다 먼저 다시 계산하는 폭(시험 · 설정). [JA] 事前計算が客より先に再計算する幅 */
+    SearchFilterFacets warmAhead(Duration ahead) {
+        if (ahead == null || ahead.isNegative()) {
+            throw new IllegalArgumentException("catalog.facets.warm.ahead 는 0 이상이어야 한다: " + ahead);
+        }
+        this.warmAhead = ahead;
+        return this;
+    }
+
+    /** 손님보다 먼저 계산하는 실제 폭(ms) — 미리 채우기 한 바퀴가 이보다 길면 손님이 먼저 낡은 메뉴를 본다(FacetWarmer 가 경고). [JA] 実際の先行幅 */
+    long warmLeadMillis() {
+        return refreshAfter.toMillis() - warmThresholdMillis();
+    }
+
+    /** 이 객체의 시계(ms) — 미리 채우기 한 바퀴를 같은 시계로 잰다(시험). [JA] この時計 */
+    long nowMillis() {
+        return clock.millis();
+    }
+
+    /** 미리 채우기의 문턱(ms) — refresh-after − ahead, 단 refresh-after 의 절반 아래로는 아니다. [JA] 事前計算のしきい値 */
+    long warmThresholdMillis() {
+        long after = refreshAfter.toMillis();
+        return Math.max(after - warmAhead.toMillis(), after / 2);
     }
 
     SearchFilterFacets(FacetQueries queries, CacheManager cacheManager, Executor executor, Duration refreshAfter, Duration wait,
@@ -261,6 +300,19 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     }
 
     /**
+     * 전역 메뉴 넷(카테고리를 고르지 않은 검색 — 키 {@code all}, 브랜드는 {@code allBrands})을 미리 채운다. 🐛 2026-12-08: warmer 목록에 없어 늘 손님이
+     * 계산했다 — 가장 무거운 집계(옛 노드 · 차가운 DB 에서 22 ~ 29초)라 손님 시간에 돌면 검색이 막힌다. 키 · 질의는 {@link #attach} 의 것과 같다.
+     * [JA] 全体メニュー四つ(カテゴリ未選択の検索 — キー all)を前もって満たす。以前は一覧になく常に客が計算した(最も重い集計)。
+     */
+    public CompletableFuture<Void> warmGlobal() {
+        return CompletableFuture.allOf(
+                quiet(warmEntry("brands_cache", "all", queries::allBrands)),
+                quiet(warmEntry("colors_cache", "all", () -> queries.colors(null))),
+                quiet(warmEntry("sizes_cache", "all", () -> queries.sizes(null))),
+                quiet(warmEntry("details_cache", "all", () -> queries.details(null))));
+    }
+
+    /**
      * 그 카테고리의 메뉴 넷을 미리 채운다({@link FacetWarmer}) — 없거나 오래된 것만 계산을 맡기고, 끝나면(실패 · 다른 파드가 맡음 포함) 완료.
      * 요청과 같은 키 · 같은 맡기라 둘이 겹쳐도 계산은 한 번이다.
      * [JA] そのカテゴリのメニュー四つを前もって満たす — ないか古いものだけ計算を任せ、終われば(失敗 · 他 Pod が引き受けも)完了。
@@ -285,11 +337,12 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     CompletableFuture<List<Object>> warmEntry(String cacheName, String key, Supplier<? extends List<?>> loader) {
         Cache cache = cacheManager.getCache(cacheName);
         FacetEntry hit = read(cache, cacheName, key);
-        if (hit != null && !stale(hit)) {
+        long threshold = warmThresholdMillis();   // 손님보다 먼저 — 낡기 전에 [JA] 客より先に — 古くなる前に
+        if (hit != null && !staleBy(hit, threshold)) {
             remember(cacheName + "::" + key, hit);
             return CompletableFuture.completedFuture(hit.getValues());
         }
-        return refresh(cache, cacheName, key, loader);
+        return refresh(cache, cacheName, key, loader, threshold);
     }
 
     /** 그 하위 카테고리의 색상 · 사이즈를 미리 채운다(FacetWarmer — 카테고리 다음). */
@@ -405,13 +458,13 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
         FacetEntry hit = read(cache, cacheName, key);
         if (hit != null) {
             if (stale(hit)) {
-                refresh(cache, cacheName, key, loader);
+                refresh(cache, cacheName, key, loader, refreshAfter.toMillis());
             } else {
                 remember(localKey, hit);
             }
             return CompletableFuture.completedFuture(hit.getValues());
         }
-        return refresh(cache, cacheName, key, loader);
+        return refresh(cache, cacheName, key, loader, refreshAfter.toMillis());
     }
 
     /** 파드 메모리의 값 — 버릴 시각이 지났거나 오래된(refresh-after) 값이면 없는 것으로(다음은 Redis 를 본다). [JA] Pod メモリの値 — 捨てる時刻を過ぎたか古い(refresh-after)値ならないものとする(次は Redis を見る)。 */
@@ -456,7 +509,11 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     }
 
     private boolean stale(FacetEntry entry) {
-        return clock.millis() - entry.getComputedAtMillis() >= refreshAfter.toMillis();
+        return staleBy(entry, refreshAfter.toMillis());
+    }
+
+    private boolean staleBy(FacetEntry entry, long thresholdMillis) {
+        return clock.millis() - entry.getComputedAtMillis() >= thresholdMillis;
     }
 
     /** 이보다 오래 걸린 메뉴 계산은 INFO 한 줄. */
@@ -467,7 +524,10 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     // [JA] 引き受けを確認できずこのポッドで計算するときの印 — 解放するものはない。
     private static final String LOCAL_TOKEN = new String("unclaimed");
 
-    private CompletableFuture<List<Object>> refresh(Cache cache, String cacheName, String key, Supplier<? extends List<?>> loader) {
+    /** {@code thresholdMillis} — 이보다 새것이면 맡은 뒤에도 다시 계산하지 않는다(손님 = refresh-after, 미리 채우기 = 그보다 이르게).
+     * [JA] これより新しければ引き受けた後も再計算しない(客 = refresh-after、事前計算 = それより早く)。 */
+    private CompletableFuture<List<Object>> refresh(Cache cache, String cacheName, String key, Supplier<? extends List<?>> loader,
+            long thresholdMillis) {
         String flightKey = cacheName + "::" + key;
         CompletableFuture<List<Object>> mine = new CompletableFuture<>();
         CompletableFuture<List<Object>> running = inFlight.putIfAbsent(flightKey, mine);
@@ -491,7 +551,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
                     // 맡기 직전에 다른 파드가 새로 써 두었으면 다시 하지 않는다
                     // [JA] 引き受ける直前に別のポッドが新しく書いていたらやり直さない
                     FacetEntry fresh = read(cache, cacheName, key);
-                    if (fresh != null && !stale(fresh)) {
+                    if (fresh != null && !staleBy(fresh, thresholdMillis)) {
                         mine.complete(fresh.getValues());
                         return;
                     }

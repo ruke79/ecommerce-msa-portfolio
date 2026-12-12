@@ -22,7 +22,7 @@ CONCURRENCY="${CONCURRENCY:-1 5 10 20 40}"
 DURATION="${DURATION:-10}"          # 段階ごとの秒数
 PATHS="${PATHS:-/catalog-service/api/category/categories}"
 OUT="${OUT:-./load-results}"
-CURL=(curl -sS --max-time 20 -o /dev/null)
+CURL=(curl -sS --max-time 20 -o /dev/null -H 'X-Synthetic: ops')   # 指標で客と分ける(docs/118)
 [ "${INSECURE:-1}" = "1" ] && CURL+=(-k)
 
 command -v curl >/dev/null || { echo "ERROR: curl が必要" >&2; exit 1; }
