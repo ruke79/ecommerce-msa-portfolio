@@ -47,19 +47,20 @@
 
 ```
                 Sentinel ×3 (クォーラム 2)
-   ┌───────────────┬───────────────┬──────────────────┐
-   │ Ampere        │ データノード    │ 自宅ノード(投票のみ) │
-   │ sentinel-0    │ sentinel-1    │ sentinel-2       │
-   │ redis-ha-0 ◀──┼── redis-ha-1  │  (Redis なし)     │
-   │  (最初の主)     │  (最初のレプリカ) │                  │
-   └───────────────┴───────────────┴──────────────────┘
+   ┌─────────────────────────┬───────────────────┐
+   │ Ampere                  │ データノード         │
+   │ sentinel-a-0 · a-1      │ sentinel-d-0      │
+   │ redis-ha-0 ◀────────────┼── redis-ha-1      │
+   │  (最初の主)               │  (最初のレプリカ)     │
+   └─────────────────────────┴───────────────────┘
    アプリ → sentinel 三つに「ecommerce の主は?」→ その主へ接続
+   (自宅ノードには何も置かない — §3-1)
 ```
 
 | 項目 | 決め | 理由 |
 |---|---|---|
 | Redis | StatefulSet `redis-ha` 2 個(ポッドごとに PVC)— 0 は Ampere、1 はデータノード(`ecommerce.io/data` 許容 + ノード指定) | 主 · レプリカが同じノードだとノード障害で一緒に落ちる |
-| Sentinel | StatefulSet `redis-sentinel` 3 個 — Ampere · データノード · 自宅ノード(`ecommerce.io/remote` 許容)に一つずつ(ポッド反親和 + ノード指定) | クォーラム 2 — ノード一つを失っても投票できる。自宅ノードには Redis を置かず票だけ(WAN 遅延は投票に関係ない) |
+| Sentinel | 3 個 — **Ampere 二つ**(StatefulSet `redis-sentinel-a`、ノード指定)+ **データノード一つ**(`redis-sentinel-d`、`ecommerce.io/data` 許容 + ノード指定)。データディレクトリは `emptyDir`(メモリ) | クォーラム 2 · 選出の過半 2 — 場合ごとの表は §3-1。自宅ノードは使わない: よく止まり(そのとき Ampere の主ポッドが落ちると票が一つだけ → 切り替え不可)、WAN で `down-after` を測ると揺れだけで誤った「主が落ちた」判定が出る(2026-12-13 レビュー)。ディスクの外に置く理由: 11-30 のように Ampere のディスクが止まると、ディスクに設定を書き直す Sentinel も一緒に止まる |
 | マスター名 | `ecommerce` | アプリ `spring.data.redis.sentinel.master` |
 | アドレス | ヘッドレス Service のポッド DNS(`redis-ha-0.redis-ha.redis.svc.cluster.local`)+ `sentinel resolve-hostnames yes` · `announce-hostnames yes` | ポッド IP は再起動ごとに変わる — Sentinel が IP を覚えると古い IP を主として知らせる |
 | 検知 · 切り替え | `down-after-milliseconds 5000` · `failover-timeout 60000` · `parallel-syncs 1` | 検知 5 秒 + 投票 · 昇格数秒 — 目標 30 秒以内 |
@@ -68,18 +69,42 @@
 | パスワード | `requirepass` = `masterauth` = 今の `redis-auth` · Sentinel も同じパスワード(`requirepass` · `sentinel auth-pass`) | アプリは `spring.data.redis.password` · `spring.data.redis.sentinel.password` の両方に同じ Secret |
 | イメージ | 正確な版 + ダイジェスト(例: `redis:7.4.x-alpine@sha256:…`)— Redis · Sentinel 同じイメージ | 主 · レプリカ · Sentinel の版がずれないように(B-98 と同じ理由) |
 | 優先度 | 両 Redis `replica-priority 100` | レプリカが一つなので選ぶものがない |
-| 戻し(failback) | **自動ではしない** — データノードが主のままでよい(同じ VCN、遅延 1ms 未満) | Ampere に戻したければ静かな時間に `SENTINEL FAILOVER ecommerce`(ops/75 `failback`) |
+| Sentinel の再起動 | initContainer が生きている Sentinel に `SENTINEL get-master-addr-by-name ecommerce` を聞き、**今の主**で設定を書く — 誰も答えないときだけ `redis-ha-0` | メモリのディレクトリなので再起動すると書き直した設定が消える — 最初の設定(主 = `redis-ha-0`)で起きると切り替え後の古い主を監視する |
+| 戻し(failback) | **自動ではしない** — データノードが主のままでよい(同じ VCN、遅延 1ms 未満)· §3-3 | Ampere に戻したければ静かな時間に `SENTINEL FAILOVER ecommerce`(ops/75 `failback`) |
 
-### 3-1. 分断(split brain)— 判断が必要
+### 3-1. 場合ごとの表 · 分断(split brain)
 
-Ampere が他の二ノードと切れ、インターネットとはつながっている場合: データノード · 自宅ノードの Sentinel 二つがデータノードのレプリカを昇格させる。ところが客のリクエストは相変わらず Ampere のトンネル → Ampere のアプリに来て、Ampere の Sentinel(少数)は古い主を知らせるので**アプリは古い主に書き続ける**。つながると古い主はレプリカに降り、その間の書き込みを捨てる(リフレッシュトークン · ログイン失敗の計数)。
+Sentinel が Ampere 二つ + データノード一つなので、**過半(2)は常に Ampere 側**にある。
+
+| 場合 | 残る票 | 結果 |
+|---|---|---|
+| Ampere の主ポッドの障害(クラッシュ · OOM · 追い出し · PVC · `DEBUG SLEEP`) | 3 | データノードのレプリカを昇格 ✓ |
+| データノード停止(主は Ampere) | 2(Ampere) | 切り替えなし — 主がそのまま働く · `RedisReplicaDown` |
+| データノード停止(先の切り替えで主がデータノード) | 2(Ampere) | Ampere の `redis-ha-0` を昇格 ✓ — 手で戻さなくてもデータノードが止まれば自ずと戻る |
+| Ampere ↔ データノードの切断 | Ampere 2 · データ 1 | データノード側は過半がなく**昇格できない** → 分断なし。主がデータノードにあれば Ampere 側が `redis-ha-0` を昇格 — アプリ(すべて Ampere)はデータノードに届かないので、そちらに書かれたものはない |
+| Ampere ノードごと喪失 | 1 | 切り替えなし — このときはトンネル · アプリも一緒に落ちてサイトは既に止まる(docs/89 段階 1 · 2 の前は受けるアプリがない) |
+| Ampere のディスク停止(11-30 の形 — アプリは生きている) | 3(Sentinel はメモリのディレクトリ) | 主が Ampere ならレプリカを昇格 ✓ · 主が既にデータノードなら影響なし |
+
+最初の設計(Ampere · データノード · 自宅ノードに一つずつ)では、Ampere が他の二ノードと切れるとデータノード · 自宅ノードの二つがレプリカを昇格し、客のリクエストは相変わらず Ampere に来て**アプリが古い主に書き続ける**分断が起きた(つながるとその書き込みを捨てる)。今の配置では上の表のとおりその経路がない。残る分断は、Ampere の Sentinel ポッド二つが一緒に落ちたまま切断が重なる場合だけ。
 
 | 選択 | 効果 | 代価 |
 |---|---|---|
 | A. そのまま(提案) | 切れている間 Ampere 側は動き続ける · つながるときその間の書き込みを失う | その間にログインした客は再ログイン |
 | B. `min-replicas-to-write 1` · `min-replicas-max-lag 10` | 古い主が 10 秒後に書き込みを拒否 — 失う書き込みが 10 秒分に減る | **レプリカが落ちるかデータノードが止まるだけで**主が書き込みを拒否 = ログイン停止。データノード一台に Redis の可用性が縛られる(2026-11-30 データノード 14 時間停止があった) |
 
-データノードが止まることは VCN が分断されることよりずっと多かったので **A** — 2026-12-13 利用者の決定(§9 ①)。
+データノードが止まることは VCN が分断されることよりずっと多かったので **A** — 2026-12-13 利用者の決定(§9 ①)。Sentinel を Ampere 側の過半に置いたことで、B が防ごうとした分断そのものがまれになった。
+
+### 3-2. レプリカを別ノードに置く値打ち(+448Mi)
+
+レビュー(2026-12-13):「Ampere が落ちればトンネル · アプリも落ちるので、ノード分散は docs/89 段階 1 · 2 の後でないと値打ちがない — 今防げるポッド障害は同じノードのレプリカでも防げる。」ノード**ごと**の喪失はそのとおり(上の表)。しかし**アプリは生きていて Ampere のディスクだけが問題**の障害がある — 2026-11-30 共用 Redis の AOF がディスクで止まりゲートウェイも一緒に止まった。本番ディスクは今も 69%(デプロイ前バックアップがディスク圧迫の線に掛かったことがある、12-11)。同じノードのレプリカは同じディスクを使うのでこれを防げない。だからデータノードのレプリカを既定にする。
+
+代案: ES をすることになりデータノードのメモリが足りなければレプリカを Ampere へ(別 PVC · 同じディスク — ポッド障害だけ防ぐ)。決定は ES の判断と一緒に(§9 ③)。
+
+### 3-3. 手で戻す — 気をつけること
+
+- 主がどこにあるか常に見える: 警報 `RedisMasterChanged`(情報)· `ops/75 status` の最初の行。
+- **データノードの保守(OCI の再起動など)の前**に主がデータノードなら `ops/75 failback` で先に Ampere へ — しなくても Ampere の Sentinel 二つが移すが(§3-1)、そうすると計画した保守が計画外の数秒の書き込みエラーになる。保守手順(docs/114 · ops/45 のノード作業)にこの一行を入れる。
+- 自動の戻しを置かない理由: 戻しも切り替えなので数秒の書き込みエラー · 非同期数秒分の損失がある(自動なら客のいる時間に)、障害の原因(OOM · ディスク)が残るノードに主を戻して障害を繰り返しうる。データノードが主である代価はコマンドごとに VCN 一ホップ(1ms 未満)だけ。
 
 ## 4. アプリ側
 
@@ -103,8 +128,8 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 ## 5. マニフェスト · ネットワーク · 観測
 
 - **マニフェスト**: `k8s/90-dev-infra.yaml` の古いブロックは新クラスタ(ops/13)用に残し、本番はオーバーレイ `k8s-overlays/redis-sentinel/`(postgres-db-node と同じ形 — `ops/75 diff` · `apply-manifest` でのみ)。設定ファイルは ConfigMap から initContainer が `/data` にコピー(Sentinel は自分の設定ファイルを書き換える — 読み取り専用マウントだと起動失敗)。
-- **ネットワークポリシー**: 今のポリシーはポートを区別しないので 26379 も開いている — そのまま。自宅ノードの Sentinel は `redis` 名前空間なので自名前空間の許可で届く。ガード `EgressPolicyGuardTest` は変わらない。
-- **観測**: Sentinel が主を替えたら Discord で知る必要がある。各 Redis · Sentinel ポッドに `redis_exporter` サイドカー(ポート名 `management` — B-119 · 指標エージェントが集める規則そのまま)→ 警報三つ: `RedisMasterChanged`(主の役のポッドが替わった — 情報)· `RedisReplicaDown`(接続レプリカ 0 が 5 分 — 一台で動いている)· `RedisSentinelQuorumLost`(見える Sentinel < 2)。promtool 試験も一緒に(SloRulesPromtoolTest と同じ方式)。
+- **ネットワークポリシー**: 今のポリシーはポートを区別しないので 26379 も開いている — そのまま。Sentinel はすべて `redis` 名前空間なので自名前空間の許可で互いに届く。ガード `EgressPolicyGuardTest` は変わらない。
+- **観測**: Sentinel が主を替えたら Discord で知る必要がある。各 Redis · Sentinel ポッドに `redis_exporter` サイドカー → 警報三つ: `RedisMasterChanged`(主の役のポッドが替わった — 情報)· `RedisReplicaDown`(接続レプリカ 0 が 5 分 — 一台で動いている)· `RedisSentinelQuorumLost`(見える Sentinel < 2)。promtool 試験も一緒に(SloRulesPromtoolTest と同じ方式)。**ポートはマニフェストを書く前にガードから見る**: 指標エージェントはポート名 `management` だけを集め、B-119(`ManagementPortGuardTest`)は 9180 を指標エージェント専用 · k8s/95 の同じ名前空間の許可をアプリのポート一覧(= containerPort)に縛る — Java の Deployment を前提にした規則なので、(ア)サイドカーを `management` と名付けガードが `redis` 名前空間の StatefulSet を受けるよう広げるか、(イ)既定ポート 9121 を使いエージェントの規則に `redis` 名前空間を一行足す。段階 2 の最初のコミットでガード側を先に決める。
 - **バックアップ**: この機会に `ops/72` に Redis は入れない(失ってよいデータ — §1-1)。代わりにレプリカがそのまま写しになる。
 
 ## 6. 切り替えの順序
@@ -114,10 +139,10 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 | 段階 | 作業 | 客への影響 | 戻し |
 |---|---|---|---|
 | 1 | コード(共通ヘルパー · 三サービス · ガード · コンテナ試験)をデプロイ — Sentinel 設定が空なので動作はそのまま | なし | 次のデプロイ |
-| 2 | `ops/75 apply-manifest` — `redis-ha-0`(Ampere)· `redis-ha-1`(データノード)· Sentinel 三つを古い `redis` の横に立てる。`redis-ha-0` は**古い `redis` のレプリカ**として始める(`REPLICAOF redis.redis.svc 6379`)· `redis-ha-1` は `redis-ha-0` のレプリカ。Sentinel はまだ監視しない | なし(古い `redis` が主のまま) | 新しい StatefulSet を消す |
+| 2 | `ops/75 apply-manifest` — `redis-ha-0`(Ampere)· `redis-ha-1`(データノード)· Sentinel 三つを古い `redis` の横に立てる。`redis-ha-0` は**古い `redis` のレプリカ**として始める(`REPLICAOF redis.redis.svc 6379` — `masterauth` が古い `requirepass` と同じ `redis-auth` なのでつながる)· `redis-ha-1` は `redis-ha-0` のレプリカ。Sentinel はまだ監視しない | なし(古い `redis` が主のまま) | 新しい StatefulSet を消す |
 | 3 | `ops/75 status` — キー数 · `master_repl_offset` が古いものと揃うまで | なし | — |
-| 4 | **窓(静かな時間 · 計測 · DB 作業がないとき)**: ① `redis-ha-0` を `REPLICAOF NO ONE`(主へ)② 古い `redis` を `REPLICAOF redis-ha-0` に — 古いアドレスで書くアプリは **`READONLY` エラー**を受ける(黙って分かれない)③ Sentinel に `SENTINEL MONITOR ecommerce redis-ha-0… 6379 2` ④ `ops/28 local --config-only --restart <user · cart · catalog · order · chat · notification · gateway>` — chat は全ポッドを一度に(ファンアウトのチャネルが分かれないように — docs/89 §2-2 ③) | ④ のローリング再起動の数分、まだ古いアドレスのポッドの書き込みがエラー(ログイン · カート追加の一部失敗) | ConfigMap を戻して同じ再起動 · 古い `redis` を `REPLICAOF NO ONE` |
-| 5 | 確認 — `ops/75 status`(アプリの接続がすべて新しい主 · 古い `redis` の接続 0)· `ops/28` スモーク · ログイン · チャット二窓 | — | 4 と同じ |
+| 4 | **窓(静かな時間 · 計測 · DB 作業がないとき)**: ① `redis-ha-0` を `REPLICAOF NO ONE`(主へ)② 古い `redis` に `CONFIG SET masterauth <同じパスワード>` → `REPLICAOF redis-ha-0` — 古いアドレスで書くアプリは **`READONLY` エラー**を受ける(黙って分かれない)。古いポッドは引数に `masterauth` がなく、`CONFIG SET` がないと同期は失敗するが `READONLY` はそれでも出る — 目的は同期ではなく書き込みを止めること③ Sentinel に `SENTINEL MONITOR ecommerce redis-ha-0… 6379 2` ④ `ops/28 local --config-only --restart <user · cart · catalog · order · chat · notification · gateway>` — chat は全ポッドを一度に(ファンアウトのチャネルが分かれないように — docs/89 §2-2 ③) | ④ のローリング再起動の数分、まだ古いアドレスのポッドの書き込みがエラー(ログイン · カート追加の一部失敗) | ConfigMap を戻して同じ再起動 · 古い `redis` を `REPLICAOF NO ONE` |
+| 5 | 確認 — `ops/75 status`(アプリの接続がすべて新しい主 · 古い `redis` の接続 0 — **古い方のレプリケーション同期は判定に使わない**: `masterauth` を忘れても 4 の目的は果たせる)· `ops/28` スモーク · ログイン · チャット二窓 | — | 4 と同じ |
 | 6 | game-day 試験(§7)— 主を実際に落とす | 試験中の数十秒 | — |
 | 7 | 1 週間後に古い `redis` Deployment を 0 に · 2 週間後に削除(PVC `redis-data` はもう一か月残す) | なし | 1 に戻す |
 
@@ -128,7 +153,7 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 
 **単体 · コンテナ(`@Tag("containers")`)**
 - 共通ヘルパー: `sentinel.master` があれば Sentinel 設定 · なければ単一 · パスワード二つ。
-- ガード: 共用 Redis モジュールに手作りの単一ファクトリなし · マニフェスト(Sentinel 三つが互いに別ノード · クォーラム 2 · `announce-hostnames` · 両 Redis の `maxmemory` が同じ · `masterauth` あり · イメージのダイジェストが同じ)。
+- ガード: 共用 Redis モジュールに手作りの単一ファクトリなし · マニフェスト(Sentinel 二つは Ampere · 一つはデータノード · 自宅ノードにはなし · クォーラム 2 · Sentinel のデータは emptyDir · `announce-hostnames` · 両 Redis の `maxmemory` が同じ · `masterauth` あり · イメージのダイジェストが同じ)。
 - **実際の切り替え**(Testcontainers — 主 · レプリカ · Sentinel 三つ): 主を止める → ① Lettuce が新しい主につなぎ直す時間 ② 複数キー Lua(ログイン失敗スクリプト一つ)が新しい主で動く ③ `RedisMessageListenerContainer` が購読し直し、切り替え後の発行を受け取る。
 
 **game-day**(`ops/43` — ゲームデイのブランチ)
@@ -141,23 +166,24 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 
 | ノード | 足すもの | メモリ(limits) |
 |---|---|---|
-| Ampere | Sentinel 一つ(+ 今の Redis が `redis-ha-0` に替わる) | +64Mi |
+| Ampere | Sentinel 二つ(+ 今の Redis が `redis-ha-0` に替わる) | +128Mi |
 | データノード(12GB — PG スタンバイ · 流入制限 · 自動補完 Redis、ES 予定) | Redis レプリカ + Sentinel | +384Mi +64Mi |
-| 自宅ノード | Sentinel | +64Mi |
+| 自宅ノード | なし | — |
 
 データノードに ES を載せるとき(docs/112 §8)この分を引いてヒープを決める。ディスク: PVC 2Gi をもう一つ(データノード)。
 
 ## 9. 利用者の決定(2026-12-13 決定)
 
 1. 分断への備え(§3-1)— ✅ **A そのまま**(`min-replicas-to-write` を置かない — データノードが止まっても Redis の書き込みは止まらない)。代価(切れている間の書き込みをつながるとき失う)は受け入れる。
-2. 切り替え後に主を Ampere に戻すか — ✅ **手でのみ**(`ops/75 failback`、静かな時間)。データノードが主のままでよい。
-3. 順序 — ✅ **Sentinel を ES 切り替えより先に**(docs/93 §0-4 の順序を変えた)。ES はデータノードで Sentinel 分(+448Mi)を引いたメモリでヒープを決める。
+2. 切り替え後に主を Ampere に戻すか — ✅ **手でのみ**(`ops/75 failback`、静かな時間)。データノードが主のままでよい · データノードの保守の前には先に戻す(§3-3)。
+3. 順序 — ✅ **ES はするかどうかを文書で先に閉じ、実装は Sentinel を先に**(docs/93 §0-4 の順序を変えた)。二つはコードでは縛られないがデータノードのメモリで縛られる — ES をしなければレプリカはデータノード(§3-2)、するなら ES のヒープから Sentinel 分(+448Mi)を引くかレプリカを Ampere へ。
+4. Sentinel の配置 — ✅ **Ampere 二つ + データノード一つ**(2026-12-13 レビューを反映 — 最初の設計の自宅ノード Sentinel を外した、§3 · §3-1)。
 
 ## 10. 進捗
 
 | 段階 | 状態 |
 |---|---|
-| 設計(この文書) | ✅ 2026-12-13 · 決定三つ同日 |
+| 設計(この文書) | ✅ 2026-12-13 · 決定三つ同日 · レビュー反映(Sentinel 配置 · `masterauth` · 指標ポート · 戻し手順)同日 |
 | 1 コード · ガード · コンテナ試験 | ⬜ |
 | 2 〜 5 マニフェスト · ops/75 · 切り替え | ⬜ |
 | 6 game-day | ⬜ |
