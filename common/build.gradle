@@ -132,6 +132,11 @@ dependencies {
 	// [JA] パーティションジョブの実 PostgreSQL 検証(OutboxPartitionMaintainerPostgresTest — containers タグ、CI 統合段階)。
 	testImplementation 'org.postgresql:postgresql'
 	testImplementation 'org.testcontainers:postgresql'
+	// 공용 Redis 주소(RedisEndpoints — 단일 또는 Sentinel, docs/119). Redis 를 쓰는 서비스는 spring-data-redis 를 이미 갖고 있다 —
+	// 위와 같은 이유로 compileOnly(eureka · config-server 로 끌고 가지 않는다). 시험은 Boot 자동 구성 · 실제 Sentinel 전환(containers).
+	// [JA] 共用 Redis のアドレス。Redis を使うサービスは既に spring-data-redis を持つので compileOnly。
+	compileOnly 'org.springframework.data:spring-data-redis'
+	testImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
 	// 관측 설정(observability/*.yml)을 구조로 읽는 가드(B-72) — 파이프라인 순서는 문자열로는 못 본다.
 	// [JA] 観測設定(observability/*.yml)を構造として読むガード(B-72) — パイプラインの順序は文字列では見られない。
 	testImplementation 'org.yaml:snakeyaml'

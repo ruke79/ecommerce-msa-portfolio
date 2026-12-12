@@ -17,8 +17,9 @@ import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.data.redis.connection.RedisPassword;
-import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
+import org.springframework.data.redis.connection.RedisConfiguration;
+import com.project.common.redis.RedisEndpoints;
+import org.springframework.core.env.Environment;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -46,15 +47,12 @@ import java.util.concurrent.ThreadLocalRandom;
 @Configuration
 @EnableCaching
 @RequiredArgsConstructor
-public class RedisCacheConfig implements org.springframework.cache.annotation.CachingConfigurer {
-    @Value("${spring.data.redis.host}")
-    private String host;
+public class RedisCacheConfig implements org.springframework.cache.annotation.CachingConfigurer, org.springframework.context.EnvironmentAware {
 
-    @Value("${spring.data.redis.port}")
-    private int port;
-
-    @Value("${spring.data.redis.password}")
-    private String password;
+    @Override
+    public void setEnvironment(Environment environment) {
+        this.environment = environment;
+    }
 
     @Value("${spring.data.redis.ssl.enabled}")
     private boolean useSsl;
@@ -72,6 +70,8 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
     private String storePassword;
 
     private final ResourceLoader resourceLoader;
+    // 생성자에 넣지 않는다 — 시험이 new RedisCacheConfig(resourceLoader) 로 만든다. [JA] コンストラクタに入れない(試験が直接作る)
+    private Environment environment;
 
     /**
      * Redis 명령 시간 제한. 🐛 직접 만든 Lettuce 설정은 {@code spring.data.redis.timeout} 을 읽지 않아 기본값 60초였다 — Redis 가
@@ -135,10 +135,9 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
 
     @Bean
     public RedisConnectionFactory redisConnectionFactory() throws IOException {
-        RedisStandaloneConfiguration redisConfig = new RedisStandaloneConfiguration();
-        redisConfig.setHostName(host);
-        redisConfig.setPort(port);
-        redisConfig.setPassword(RedisPassword.of(password));
+        // 단일 또는 Sentinel(docs/119) — 주소는 RedisEndpoints 에서만(가드 RedisEndpointGuardTest)
+        // [JA] 単一か Sentinel — アドレスは RedisEndpoints でだけ作る
+        RedisConfiguration redisConfig = RedisEndpoints.from(environment);
 
         LettuceClientConfiguration.LettuceClientConfigurationBuilder lettuceClientConfigurationBuilder = LettuceClientConfiguration
                 .builder()

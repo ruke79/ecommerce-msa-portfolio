@@ -119,11 +119,12 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 | notification · gateway(共用) | Boot 自動構成 | 設定だけ |
 | gateway の流入制限 · autocomplete | 専用 Redis(対象外) | そのまま |
 
-- **共通ヘルパー一つ**: `common` に `RedisConnectionConfigurations.from(RedisProperties)` — `sentinel.master` があれば `RedisSentinelConfiguration`(ノード · パスワード · Sentinel パスワード)、なければ今の `RedisStandaloneConfiguration`。三サービスはこれだけを呼ぶ(TLS · RESP3 のクライアントオプションはそのまま)。開発 PC · 実習は設定がないので今と同じ。
-- **ガード(新しい B 番号)**: 共用 Redis を使うモジュールの `src/main` に `new RedisStandaloneConfiguration` がない(ヘルパー外)— 手作りのファクトリがまたできると Sentinel を黙って無視する。流入制限 · autocomplete の専用ファクトリは許可リスト。
-- **pub/sub**: `RedisMessageListenerContainer` は接続が切れると購読し直す — Sentinel 接続なら問い直すとき新しい主へ行く。**コンテナ試験で確かめる**(§7)。切り替え数秒のメッセージは失う(pub/sub は元々そう — チャット履歴は Mongo にあり、画面は取り直すときに埋まる)。
+- **共通ヘルパー一つ**: `common` の `RedisEndpoints.from(environment)`(2026-12-13 実装)— `spring.data.redis.sentinel.master` があれば `RedisSentinelConfiguration`(ノード · パスワード · Sentinel パスワード)、なければ今の `RedisStandaloneConfiguration`。マスター名があるのにノードがないかポートがなければ起動を止める(黙って単一に落ちないように)。三サービスはこれだけを呼ぶ(TLS · RESP3 のクライアントオプションはそのまま)。開発 PC · 実習は設定がないので今と同じ。
+- **ガード B-123**(`RedisEndpointGuardTest`): 共用 Redis を使うモジュールの `src/main` に `new RedisStandaloneConfiguration` · `new RedisSentinelConfiguration` がない(ヘルパー外)· 三サービスは `RedisEndpoints.from(environment)` · マニフェストに空の `SPRING_DATA_REDIS_SENTINEL_*` がない— 手作りのファクトリがまたできると Sentinel を黙って無視する。流入制限 · autocomplete の専用ファクトリは許可リスト。
+- 🐛 **止まった主にアプリが張り付く → 監視(`RedisSentinelWatchdog`)**(2026-12-13 コンテナ試験 `RedisSentinelFailoverTest`): 主を止めると(プロセス · TCP は生きたまま — `DEBUG SLEEP` · 応答しないノード)Sentinel は数秒でレプリカを昇格したのに、**アプリは 90 秒ずっと古い主でタイムアウトし続けた**(75 回失敗)。Lettuce は接続が切れたときだけ Sentinel に主を問い直す — 止まった主は接続を切らず、pub/sub の接続はコマンドもないのでタイムアウトすらない。修正: Sentinel 設定があれば自動構成(`RedisSentinelWatchdogAutoConfiguration`)が監視を置く — 1 秒(`ecommerce.redis.sentinel.watch-interval`)ごとに Sentinel に主を聞き、替われば Sentinel を知るすべての接続ファクトリの接続を捨て(`resetConnection` — 次のコマンドが問い直す)購読コンテナを再起動する。結果: **停止 → 最初の書き込み 4.2 秒(失敗 4 回)**· 複数キー Lua が新しい主で · pub/sub はすぐ受け直す。コマンドごとに PING する `validateConnection` は往復が二つになり pub/sub を直せないので捨てた。
+- **pub/sub**: 監視が購読コンテナを再起動し新しい主で購読し直す(上)。切り替え数秒のメッセージは失う(pub/sub は元々そう — チャット履歴は Mongo にあり、画面は取り直すときに埋まる)。
 - **コマンドの時間上限**: 今の値のまま。切り替え中(~10 秒)のコマンドは時間切れ → 各サービスの Redis 障害時の動作(流入制限は通過 · キャッシュは飛ばす · ログインはエラー)がその数秒出る — game-day `redis-pause` で既に見た動作。
-- ConfigMap: `SPRING_DATA_REDIS_SENTINEL_MASTER=ecommerce` · `SPRING_DATA_REDIS_SENTINEL_NODES=redis-sentinel-0.redis-sentinel.redis.svc.cluster.local:26379,…-1…,…-2…` — 空なら単一(今)。`SPRING_DATA_REDIS_HOST` は残す(戻し用 · `ops/35` の事前点検が読む — その点検に Sentinel のアドレスも入れる)。
+- ConfigMap: `SPRING_DATA_REDIS_SENTINEL_MASTER=ecommerce` · `SPRING_DATA_REDIS_SENTINEL_NODES=redis-sentinel-0.redis-sentinel.redis.svc.cluster.local:26379,…-1…,…-2…` — **有効にする窓(§6 段階 4)で値と一緒に入れる · 空の値で先に置かない**: Boot 自動構成(cart · chat · notification · gateway)は空のマスター名で起動が壊れる(`RedisEndpointsTest` で確認 — 単一に退かない、ガード B-123)。`SPRING_DATA_REDIS_HOST` は残す(戻し用 · `ops/35` の事前点検が読む — その点検に Sentinel のアドレスも入れる)。
 
 ## 5. マニフェスト · ネットワーク · 観測
 
@@ -184,7 +185,7 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 | 段階 | 状態 |
 |---|---|
 | 設計(この文書) | ✅ 2026-12-13 · 決定三つ同日 · レビュー反映(Sentinel 配置 · `masterauth` · 指標ポート · 戻し手順)同日 |
-| 1 コード · ガード · コンテナ試験 | ⬜ |
+| 1 コード · ガード · コンテナ試験 | ✅ 2026-12-13 — `RedisEndpoints` · 監視 · B-123 · 切り替え試験(停止 → 書き込み 4.2 秒)、本番デプロイ待ち(動作はそのまま) |
 | 2 〜 5 マニフェスト · ops/75 · 切り替え | ⬜ |
 | 6 game-day | ⬜ |
 | 7 古い Redis の整理 | ⬜ |

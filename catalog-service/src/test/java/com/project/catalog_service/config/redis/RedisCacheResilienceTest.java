@@ -129,9 +129,11 @@ class RedisCacheResilienceTest {
     @DisplayName("🔴 Redis 명령 시간 제한은 1초 — 직접 만든 Lettuce 설정의 기본값(60초)이 아니다")
     void commandTimeoutIsShort() throws Exception {
         RedisCacheConfig config = new RedisCacheConfig(null);
-        org.springframework.test.util.ReflectionTestUtils.setField(config, "host", "localhost");
-        org.springframework.test.util.ReflectionTestUtils.setField(config, "port", 6379);
-        org.springframework.test.util.ReflectionTestUtils.setField(config, "password", "pw");
+        // 주소는 RedisEndpoints 가 환경에서 읽는다(docs/119 — 단일 또는 Sentinel) [JA] アドレスは RedisEndpoints が環境から読む
+        config.setEnvironment(new org.springframework.mock.env.MockEnvironment()
+                .withProperty("spring.data.redis.host", "localhost")
+                .withProperty("spring.data.redis.port", "6379")
+                .withProperty("spring.data.redis.password", "pw"));
         var factory = (org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory) config.redisConnectionFactory();
         assertThat(factory.getClientConfiguration().getCommandTimeout()).isEqualTo(Duration.ofSeconds(1));
     }
