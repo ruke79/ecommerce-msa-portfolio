@@ -93,7 +93,17 @@ class DailyLoadScriptTest {
                       printf '{"status":"success","data":{"result":[{"metric":{},"value":[1,"%s"]}]}}' "${FAKE_GW_RPS:-0.3}" ;;
                 esac
                 """);
-        exe(bin.resolve("pgrep"), "[ \"${FAKE_DEPLOYING:-0}\" = 1 ]\n");
+        // 가짜 ps(ops/tools/deploy-running.sh 가 읽는다) — FAKE_DEPLOYING: 1 = 2분째 도는 ops/28 · T = 5일 전 Ctrl+Z 로 멈춘 것 ·
+        // old = 4시간째 도는 것. 늘 `less ops/28-deploy.sh` 한 줄이 있다 — 그것은 배포가 아니다.
+        // [JA] 偽の ps — FAKE_DEPLOYING: 1 = 2 分目の ops/28 · T = 5 日前に Ctrl+Z で止まったもの · old = 4 時間目。`less ops/28-deploy.sh` の行は常にある — デプロイではない。
+        exe(bin.resolve("ps"), """
+                echo "  31337  31337 S+   600 less ops/28-deploy.sh"
+                case "${FAKE_DEPLOYING:-0}" in
+                  1)   echo "  4242  4242 S+   125 bash ./ops/28-deploy.sh local latest" ;;
+                  T)   echo "  4242  4242 T    432000 bash ops/28-deploy.sh local latest" ;;
+                  old) echo "  4242  4242 S    14400 /bin/bash ops/28-deploy.sh local latest" ;;
+                esac
+                """);
         exe(bin.resolve("git"), """
                 case "$*" in
                   *"tag -l"*) printf '%b' "${FAKE_TAGS:-prod/20261128-1221-82c1c75e228b\\nprod/20261129-0114-2107e61454c5\\n}" ;;
@@ -195,7 +205,9 @@ class DailyLoadScriptTest {
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = ';', value = {
         "⑤ 창 02:00 ~ 06:00;UTC_HHMM=0330;window:",
-        "① ops/28 이 돈다;FAKE_DEPLOYING=1;deploy: ops/28",
+        "① ops/28 이 돈다;FAKE_DEPLOYING=1;deploy: ops/28 が回っている(PID 4242 · 2 分目)",
+        "① 멈춘(Ctrl+Z) ops/28 — 정리 명령;FAKE_DEPLOYING=T;deploy: 止まった(Ctrl+Z) ops/28 — PID 4242 · 120 時間前に開始、片付け: kill -KILL -- -4242",
+        "① 오래 도는 ops/28;FAKE_DEPLOYING=old;deploy: ops/28 が 4 時間回っている(PID 4242、3 時間超)",
         "① 배포 태그 30분 안;FAKE_TAGS=prod/20261130-1945-abc;deploy: デプロイタグが 15 分前",
         "① HPA 실험 중;FAKE_HPA=1;deploy: HPA 実験中",
         "① 롤아웃 중;FAKE_DEPLOYS=catalog-service|4|3|2|1|2\\n;deploy: 準備ができていない",

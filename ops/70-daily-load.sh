@@ -31,7 +31,7 @@
 #
 # 環境変数: NS=ecommerce · RATE=20(本番では変えない) · CLIENT_IPS=2000 · GATEWAY=https://gateway-server.<NS>.svc.cluster.local:8000 ·
 #   K6=ops/tools/k6-job.sh · PROM(本番の既定 http://localhost:9090) · ALERTMANAGER(本番の既定 http://localhost:9093) · CUSTOMER_MAX_RPS=5 ·
-#   DEPLOY_QUIET_MINUTES=30 · DAILY_DIR · TEXTFILE_DIR(- なら指標を書かない) · KEEP_DAYS=90 · SYSTEMD_USER_DIR
+#   DEPLOY_QUIET_MINUTES=30 · DEPLOY_STALE_HOURS=3(ops/28 がこれより長く回っていれば引っかかったものとして知らせる)· DAILY_DIR · TEXTFILE_DIR(- なら指標を書かない)· KEEP_DAYS=90 · SYSTEMD_USER_DIR
 #
 # 🔒 秘密を扱わない — ログインなし(k6-job.sh は DEMO_PASSWORD を拒否する)、結果にはアドレス · 数値だけ。
 set -euo pipefail
@@ -48,6 +48,7 @@ K6="${K6:-$HERE/tools/k6-job.sh}"
 OPS53="${OPS53:-$HERE/53-load-k6.sh}"
 CUSTOMER_MAX_RPS="${CUSTOMER_MAX_RPS:-5}"
 DEPLOY_QUIET_MINUTES="${DEPLOY_QUIET_MINUTES:-30}"
+DEPLOY_STALE_HOURS="${DEPLOY_STALE_HOURS:-3}"
 KEEP_DAYS="${KEEP_DAYS:-90}"
 SYSTEMD_USER_DIR="${SYSTEMD_USER_DIR:-$HOME/.config/systemd/user}"
 UNIT="daily-load"
@@ -63,7 +64,7 @@ usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' 
 [[ "$RATE" =~ ^[1-9][0-9]*$ ]] || die "RATE は 1 以上の整数"
 [[ "$CLIENT_IPS" =~ ^[0-9]+$ ]] || die "CLIENT_IPS は整数"
 [[ "$CUSTOMER_MAX_RPS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "CUSTOMER_MAX_RPS は数値"
-[[ "$DEPLOY_QUIET_MINUTES" =~ ^[0-9]+$ ]] && [[ "$KEEP_DAYS" =~ ^[1-9][0-9]*$ ]] || die "DEPLOY_QUIET_MINUTES · KEEP_DAYS は整数"
+[[ "$DEPLOY_QUIET_MINUTES" =~ ^[0-9]+$ ]] && [[ "$DEPLOY_STALE_HOURS" =~ ^[1-9][0-9]*$ ]] && [[ "$KEEP_DAYS" =~ ^[1-9][0-9]*$ ]] || die "DEPLOY_QUIET_MINUTES · DEPLOY_STALE_HOURS · KEEP_DAYS は整数"
 
 now_epoch() { echo "${NOW_EPOCH:-$(date -u +%s)}"; }
 utc() { date -u -d "@$(now_epoch)" "+$1"; }
@@ -105,8 +106,18 @@ check_window() {   # ⑤
 }
 
 check_deploy() {   # ①
-    if pgrep -f -- '28-deploy\.sh' >/dev/null 2>&1; then
-        skip_if "deploy: ops/28 が動いている"; return 0
+    # 生きている ops/28 — 止まった(Ctrl+Z)実行 · 古い実行は別に知らせる(docs/93 §0-5 ⑦): 2026-12-12 に 12-07 の止まった実行が
+    # 5 日目も「回っている」と見えて理由が分からなかった。どちらでもスキップ — 続けるとデプロイが続くので人が片付ける。
+    local d_pid d_pg d_st d_et d_args
+    if read -r d_pid d_pg d_st d_et d_args < <(bash "$REPO/ops/tools/deploy-running.sh" | head -1) && [ -n "$d_pid" ]; then
+        if [[ "$d_st" == *T* ]]; then
+            skip_if "deploy: 止まった(Ctrl+Z) ops/28 — PID $d_pid · $(( d_et / 3600 )) 時間前に開始、片付け: kill -KILL -- -$d_pg (続けるとデプロイが続く)"
+        elif [ "$d_et" -ge $(( DEPLOY_STALE_HOURS * 3600 )) ]; then
+            skip_if "deploy: ops/28 が $(( d_et / 3600 )) 時間回っている(PID $d_pid、${DEPLOY_STALE_HOURS} 時間超)— 引っかかっていないか確認"
+        else
+            skip_if "deploy: ops/28 が回っている(PID $d_pid · $(( d_et / 60 )) 分目)"
+        fi
+        return 0
     fi
     local newest age
     newest="$(git -C "$REPO" tag -l 'prod/*' 2>/dev/null | sed -nE 's#^prod/([0-9]{8})-([0-9]{4})-.*#\1 \2#p' | sort | tail -1)"

@@ -39,6 +39,8 @@
 #   本番クラスタ(APP_PUBLIC_URL が本番アドレス)で成功すると git タグ prod/<UTC 日付-時刻>-<SHA12> を作って push する
 #   (GHCR の整理がそのタグのイメージを残す — 手作業の記録を減らす)。無効化 DEPLOY_TAG=0、本番以外で有効化 DEPLOY_TAG=1
 #   続けてデプロイ前バックアップ(~/backups/pre-*)を整理する(ops/63 — 最新 2 個 · 7 日経っていないものは残す)。無効化 PREDEPLOY_PRUNE=0
+#   他の ops/28 の実行(Ctrl+Z で止まったものを含む)が生きていればクラスターに触れる前に止まる — PID · 開始時刻 · 片付けのコマンドを知らせる
+#   (ops/tools/deploy-running.sh、--dry-run · --report は見ない)。一緒に回すには ALLOW_PARALLEL_DEPLOY=1
 #
 # ⚠️ **戻しはスキーマを戻さない。**--rollback はイメージだけを変える。マイグレーションは
 #    アプリの起動時に適用され、前にしか進まない。そのため、あるデプロイがカラムを消したり名前を変えたりしていれば
@@ -208,6 +210,34 @@ if [ "$REPORT" = "1" ]; then
 fi
 
 # ---------------------------------------------------------------- 環境の確認
+# ── 他の ops/28 の実行があれば止まる(docs/93 §0-5 ⑦) ─────────────────────────────
+#
+# ロックがなく、2026-12-07 に Ctrl+Z で止まった実行(イメージ確認の段階)が 5 日残ったまま二つ目の実行が警告なく起動した — 最初の実行が
+# 適用の段階だったら二つの実行が同じクラスターを同時に変えた。Ctrl+Z は終了ではなく trap で捕まえられないので開始時に見る。
+# 自分自身はプロセスグループで除く($(…) のサブシェルも同じコマンドライン)。--dry-run · --report は読むだけなので見ない。
+# 本当に一緒に回すなら ALLOW_PARALLEL_DEPLOY=1。
+if [ "$DRY_RUN" = "0" ]; then
+    self_pgid="$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')"
+    others="$(bash "$ROOT/ops/tools/deploy-running.sh" --exclude-pgid "${self_pgid:-$$}")"
+    if [ -n "$others" ]; then
+        while read -r o_pid o_pg o_st o_et o_args; do
+            [ -n "$o_pid" ] || continue
+            if [[ "$o_st" == *T* ]]; then
+                err "止まった(Ctrl+Z) ops/28 — PID $o_pid · $(humanize "$o_et") 前に開始: $o_args"
+                err "  続けると(fg · kill -CONT)その時の版でデプロイが続きます。終わらせるには(止まったプロセスには TERM が届かない):"
+                if [ "$o_pg" = "$o_pid" ]; then err "    kill -KILL -- -$o_pg"
+                else err "    pkill -KILL -P $o_pid; kill -KILL $o_pid"; fi
+            else
+                err "他の ops/28 が実行中 — PID $o_pid · $(humanize "$o_et") 前に開始: $o_args"
+            fi
+        done <<< "$others"
+        if [ "${ALLOW_PARALLEL_DEPLOY:-0}" = "1" ]; then
+            warn "ALLOW_PARALLEL_DEPLOY=1 — 他の実行がありますがそのまま進めます"
+        else
+            die "他の ops/28 の実行があります — 終わるか片付けてから再度(二つの実行が同じクラスターを同時に変えないように)。一緒に回すには ALLOW_PARALLEL_DEPLOY=1"
+        fi
+    fi
+fi
 
 [ -n "$ENVIRONMENT" ] || die "環境を指定してください。例: $0 prod <バージョン>
   使用可能: $(ls k8s-overlays 2>/dev/null | grep -v '\.example$' | tr '\n' ' ')"
