@@ -2,7 +2,7 @@
 
 > 🌐 日本語
 
-作成 2026-12-13(ユーザー — キャッシュ · DB · Kafka クラスター用の A1 ノードを一つ新しく作り、アプリノードは廃止する) · 状態 📝 計画(決定待ち · コードなし)
+作成 2026-12-13(ユーザー — キャッシュ · DB · Kafka クラスター用の A1 ノードを一つ新しく作る — アプリノードは残す(ユーザー、同じ日 — 最初は廃止するつもりだった)) · 状態 📝 計画(決定待ち · コードなし)
 
 ## 0. 一行
 
@@ -15,7 +15,7 @@
 | Ampere | A1 4 OCPU / 24GB | k3s サーバー · アプリ 13 · Kafka 1 台(1Gi) · 共用 `redis`(384Mi) · トンネル · 観測スタック · 外部プローブ | なし — 指定のない Pod はすべてここ |
 | DB ノード | A1 2 OCPU / 16GB | PostgreSQL 主 DB(`postgres-db` 12Gi) | `ecommerce.io/db=true:NoSchedule` |
 | データノード | A1 2 OCPU / 12GB | PG スタンバイ(512Mi) · `autocomplete-redis`(768Mi) · `ratelimit-redis`(128Mi) · (ES 予定 — docs/112 §8 · Sentinel レプリカ予定 +448Mi) | `ecommerce.io/data=true:NoSchedule` |
-| アプリノード | x86 E5 2 OCPU / 24GB | HPA 実験のときだけ — **廃止する**(docs/107 §6 の手順) | — |
+| アプリノード | x86 E5 2 OCPU / 24GB | HPA 実験のときだけ起動 — **そのまま残す**(2026-12-13 ユーザー) | — |
 | 自宅ノード | — | frontend 一つ | リモート |
 
 詰まっているもの:
@@ -29,7 +29,7 @@
 - **サイズ: 2 OCPU / 12GB を勧める**(§4 の合計約 3GiB + 余裕)。ES をデータノードの代わりにここに置くなら 4 / 24(§6 ④)。
 - **作成**: `ops/26-oci-launch-retry.sh`(データノードと同じ VCN · サブネット · セキュリティリスト — ノード間 · kubelet 10250 · WireGuard 51820 はすでに開いている) → Ampere で `ops/45-multinode.sh join-file … --role <役割>` → 新ノードで参加 → `ops/45 check`(12-07 の DB ノードはここでノード間の Pod 通信が詰まった — docs/114 §4-0)。
 - **役割ラベルは新しく作る**: `ops/45` の役割は `data|remote|app|db` だけだ。`data` で参加させるとデータノードと同じ `ecommerce.io/data` ラベルになり、`autocomplete-redis` · PG スタンバイのような `nodeSelector: ecommerce.io/data` の Pod が**二つのノードのどちらにも**行ける(PVC は local-path なので一度付いたノードに縛られるが、新しく作るときにずれる)。そこで役割 `state` · テイント `ecommerce.io/state=true:NoSchedule` · ラベル `ecommerce.io/state=true` を `ops/45` に加えた(2026-12-13 — `join-file --role state` · `prepare --role state`、試験 `MultiNodeDbRoleScriptTest` +2)。
-- アプリノードは新ノードが確保できてから廃止する — A1 の空きは数日かかることがあり、その間アプリノードは停止(ブートボリュームの料金だけ)にしておく。
+- アプリノードは残す(2026-12-13 ユーザー) — 普段は停止(ブートボリュームの料金だけ)、HPA 実験のときだけ起動する(docs/107)。状態ノードと役割は重ならない(アプリノード = アプリ · 状態ノード = 状態)。
 
 ## 3. 配置 — 目標
 
@@ -78,7 +78,7 @@ DB ノードには足さない — 主 DB がメモリ(12Gi limits / 16GB)とデ
 
 | 順 | 作業 | ノードが必要か |
 |---|---|---|
-| 0 | 状態ノードを作る · `state` 役割 · 参加 · `ops/45 check` → アプリノード廃止 | — |
+| 0 | 状態ノードを作る · `state` 役割 · 参加 · `ops/45 check`(2026-12-13 ノード作成 — コンソール、2 / 12 · ブロック 50GB) | — |
 | 1 | docs/118 3 ~ 5 段階(検索カナリア · 規則 · 503) | いいえ — 進行中 |
 | 2 | docs/120 C0(キャッシュの棚卸し — 読むだけ) | いいえ |
 | 3 | (6 ⑥ が「前」なら) C1 キャッシュ層の切り出し — `cache-redis-0` 一つ(Ampere) | いいえ |

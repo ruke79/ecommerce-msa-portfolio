@@ -43,3 +43,25 @@ modules:
           regexp: 'application/json'
       fail_if_body_not_matches_regexp:
         - '^\s*[\[{]'
+  # 검색 카나리(docs/118 §2-3) — 늘 같은 두 질의(흔한 이름 · 가격 띠)를 원본까지. 손님 SLI 와 따로 '검색이 1초 안에 답하는가' 를 잰다.
+  # 상한을 넘은 검색은 503 이 아니라 200 · 빈 결과 · searchTimedOut 이다(SearchController) — 상태 코드만 보면 실패를 성공으로 센다.
+  # [JA] 検索カナリア — いつも同じ二つの質問(よくある名前 · 価格帯)をオリジンまで。上限超えは 200 · 空 · searchTimedOut なので本文で失敗にする。
+  http_search:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      valid_status_codes: [200]
+      fail_if_not_ssl: true
+      preferred_ip_protocol: ip4
+      headers:
+        User-Agent: "ecommerce-msa search-canary (docs/118)"
+        X-Synthetic: search-canary   # 손님 SLI 에서 빠진다(docs/118) [JA] 客の SLI から外れる
+        Accept: application/json
+      fail_if_header_not_matches:
+        - header: Content-Type
+          regexp: 'application/json'
+      fail_if_body_not_matches_regexp:
+        - '"totalProducts"\s*:\s*[1-9]'
+      fail_if_body_matches_regexp:
+        - '"searchTimedOut"\s*:\s*true'

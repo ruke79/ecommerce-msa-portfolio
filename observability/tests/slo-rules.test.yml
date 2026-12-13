@@ -1,11 +1,8 @@
-# promtool 단위 시험 — SLO 다섯(catalog-browse · catalog-search · order-create · gateway · site-probe) 소진율 · 탐침 · 컨슈머 지연 경보(docs/91).
+# promtool 단위 시험 — SLO 여섯(catalog-browse · catalog-search · order-create · gateway · site-probe · search-canary) 소진율 · 탐침 · 컨슈머 지연 경보(docs/91).
 # 14일 예산 경보는 slo-budget.test.yml(평가 간격이 달라 따로). 실행: SloRulesPromtoolTest(컨테이너) 또는
 #   docker run --rm -v "$PWD/observability:/o" --entrypoint promtool prom/prometheus:v2.53.0 test rules /o/tests/slo-rules.test.yml
 # 주석(annotations)은 alert-rules.yml 에서 만든 그대로다 — 경보 문구를 바꾸면 여기도 바꾼다.
-# [JA] promtool の単体テスト — SLO 五つ(catalog-browse · catalog-search · order-create · gateway · site-probe)のバーンレート · プローブ ·
-#      コンシューマー遅延のアラート(docs/91)。14 日予算のアラートは slo-budget.test.yml(評価間隔が違うので別)。
-#      実行: SloRulesPromtoolTest(コンテナ)または上の docker run コマンド。
-#      注釈(annotations)は alert-rules.yml で作ったそのままだ — アラート文言を変えたらここも変える。
+# [JA] promtool の単体テスト — SLO 六つのバーンレート · 外部プローブ · コンシューマー遅延。
 rule_files:
 - ../alert-rules.yml
 evaluation_interval: 1m
@@ -335,4 +332,78 @@ tests:
         description: "14일 오류 예산의 11%를 6시간에 쓰는 빠르기입니다. 6h 과 30m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback 을 먼저 생각하세요 (docs/91 §2)."
   - eval_time: 7h
     alertname: SloLatencyBudgetBurnFast
+    exp_alerts: []
+# 검색 카나리(docs/118 §2-3) — 가격 띠 하나가 50분부터 실패: 3분 뒤 즉시 경보, 1시간 비율 50% > 14.4 × 1% 로 소진율 경보.
+# [JA] 検索カナリア — 価格帯一つが 50 分から失敗: 3 分後に即時警報、1 時間比率 50% でバーンレート警報。
+- interval: 1m
+  input_series:
+  - series: probe_success{job="search-canary",instance="https://www.ysyproject.com/catalog-service/api/search?search=name&probe=search-canary"}
+    values: 1x120
+  - series: probe_duration_seconds{job="search-canary",instance="https://www.ysyproject.com/catalog-service/api/search?search=name&probe=search-canary"}
+    values: 0.3x120
+  - series: probe_success{job="search-canary",instance="https://www.ysyproject.com/catalog-service/api/search?category=1&lowPrice=10&highPrice=10.99&probe=search-canary"}
+    values: 1x50 0x70
+  - series: probe_duration_seconds{job="search-canary",instance="https://www.ysyproject.com/catalog-service/api/search?category=1&lowPrice=10&highPrice=10.99&probe=search-canary"}
+    values: 0.3x120
+  alert_rule_test:
+  - eval_time: 52m
+    alertname: SearchCanaryDown
+    exp_alerts: []
+  - eval_time: 55m
+    alertname: SearchCanaryDown
+    exp_alerts:
+    - exp_labels:
+        job: search-canary
+        instance: https://www.ysyproject.com/catalog-service/api/search?category=1&lowPrice=10&highPrice=10.99&probe=search-canary
+        severity: critical
+      exp_annotations:
+        summary: 검색 카나리가 실패합니다 — https://www.ysyproject.com/catalog-service/api/search?category=1&lowPrice=10&highPrice=10.99&probe=search-canary
+        description: 운영 노드의 blackbox-exporter 가 Cloudflare 를 거쳐 같은 검색을 3분 연속 실패했습니다(200 · JSON · 결과 1건 이상 · searchTimedOut 아님). probe_http_status_code · probe_duration_seconds 와 catalog 로그(검색 시간 초과 · 격벽)를 보고, SiteProbeDown 도 함께 울리면 터널 · 게이트웨이부터 보세요 (docs/118 §2-3).
+  - eval_time: 115m
+    alertname: SloErrorBudgetBurnFast
+    exp_alerts:
+    - exp_labels:
+        slo: search-canary
+        severity: critical
+      exp_annotations:
+        summary: SLO search-canary — 오류 예산을 14.4배 빠르기로 쓰고 있습니다(1h 50%)
+        description: 14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback
+          을 먼저 생각하세요 (docs/91 §2).
+  - eval_time: 115m
+    alertname: SiteProbeDown
+    exp_alerts: []
+  promql_expr_test:
+  - expr: slo:requests:rate1h{slo="search-canary"} > 0.03
+    eval_time: 115m
+    exp_samples:
+    - labels: slo:requests:rate1h{slo="search-canary"}
+      value: 0.03388888888888889
+# 검색 카나리 — 둘 다 1.5초(1초 문턱 넘음): 지연 목표 95% 라 14.4 × 5% = 72% 를 넘어야 울린다 — 100%. 오류 경보 · 즉시 경보는 없다.
+# [JA] 検索カナリア — 両方 1.5 秒: 遅延目標 95% なので 72% 超えで鳴る — 100%。エラー警報 · 即時警報はない。
+- interval: 1m
+  input_series:
+  - series: probe_success{job="search-canary",instance="https://www.ysyproject.com/catalog-service/api/search?search=name&probe=search-canary"}
+    values: 1x120
+  - series: probe_duration_seconds{job="search-canary",instance="https://www.ysyproject.com/catalog-service/api/search?search=name&probe=search-canary"}
+    values: 1.5x120
+  - series: probe_success{job="search-canary",instance="https://www.ysyproject.com/catalog-service/api/search?category=1&lowPrice=10&highPrice=10.99&probe=search-canary"}
+    values: 1x120
+  - series: probe_duration_seconds{job="search-canary",instance="https://www.ysyproject.com/catalog-service/api/search?category=1&lowPrice=10&highPrice=10.99&probe=search-canary"}
+    values: 1.5x120
+  alert_rule_test:
+  - eval_time: 70m
+    alertname: SloLatencyBudgetBurnFast
+    exp_alerts:
+    - exp_labels:
+        slo: search-canary
+        severity: critical
+      exp_annotations:
+        summary: SLO search-canary — 느린 요청 예산을 14.4배 빠르기로 쓰고 있습니다(1h 100%)
+        description: 14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback
+          을 먼저 생각하세요 (docs/91 §2).
+  - eval_time: 70m
+    alertname: SloErrorBudgetBurnFast
+    exp_alerts: []
+  - eval_time: 70m
+    alertname: SearchCanaryDown
     exp_alerts: []

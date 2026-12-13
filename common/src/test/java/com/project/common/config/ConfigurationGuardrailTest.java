@@ -2034,9 +2034,10 @@ class ConfigurationGuardrailTest {
         List<Map<String, Object>> devJobs = new ArrayList<>((List<Map<String, Object>>) devCfg.get("scrape_configs"));
         devJobs.removeIf(j -> "spring-actuator".equals(j.get("job_name")));
         // 운영에만 있는 작업은 빼고 비교한다 — 노드 textfile(B-106 — 백업 성공 시각) · 바깥 탐침(docs/91 §2-6 — 운영 주소를 연다, SloRulesTest)
-        // [JA] 運用にしかないジョブは除いて比較する — ノード textfile(B-106 — バックアップ成功時刻)· 外部プローブ(docs/91 §2-6 — 運用アドレスを開く、SloRulesTest)
+        // · 검색 카나리(docs/118 §2-3 — 같은 이유, SloRulesTest)
+        // [JA] 本番だけのジョブ(ノード textfile · 外部プローブ · 検索カナリア)を除いて比べる。
         List<Map<String, Object>> ociJobs = new ArrayList<>((List<Map<String, Object>>) ociCfg.get("scrape_configs"));
-        ociJobs.removeIf(j -> "node-textfile".equals(j.get("job_name")) || "site-probe".equals(j.get("job_name")));
+        ociJobs.removeIf(j -> java.util.Set.of("node-textfile", "site-probe", "search-canary").contains(j.get("job_name")));
         assertThat(ociJobs).as("서비스 지표만 에이전트가 넣는다 — 나머지 작업은 같다").isEqualTo(devJobs);
         assertThat(ociCfg.get("alerting")).isEqualTo(devCfg.get("alerting")).isNotNull();
         assertThat(ociCfg.get("rule_files")).isEqualTo(devCfg.get("rule_files"));

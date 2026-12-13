@@ -43,6 +43,8 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
  * 0.3 · 1.0 がない — application-common.yml の {@code management.metrics.distribution.slo} が抜けたりルールの境界が変わったりすると、
  * その時系列がなく遅延 SLI が黙って空になり、警報は鳴りようがない。実際に鳴るかは promtool 試験
  * (observability/tests/slo-rules.test.yml、{@code SloRulesPromtoolTest})が見る。
+ *
+ * <p>[JA] SLO — 遅延境界のバケット · 記録ルール · バーンレート警報が互いに合う。既定のバケットに 0.3 · 1.0 はない。
  */
 @DisplayName("SLO — 지연 경계 버킷 · 기록 규칙 · 소진율 경보 (docs/91)")
 class SloRulesTest {
@@ -164,11 +166,11 @@ class SloRulesTest {
     }
 
     @Test
-    @DisplayName("🔴 SLO 다섯(browse · search · order-create · gateway · site-probe)마다 목표 둘 · 창 넷의 SLI · 요청 수 · 예산용 증가분, 소진율 경보 넷은 목표에서 예산을 계산하고 요청이 적으면 울리지 않는다")
+    @DisplayName("🔴 SLO 여섯(browse · search · order-create · gateway · site-probe · search-canary)마다 목표 둘 · 창 넷의 SLI · 요청 수 · 예산용 증가분, 소진율 경보 넷은 목표에서 예산을 계산하고 요청이 적으면 울리지 않는다")
     void everySloHasObjectivesSlisAndBurnAlerts() throws IOException {
         List<Map<String, Object>> rules = group("slo");
         Set<String> names = slos(rules, "slo:objective:availability");
-        assertThat(names).containsExactlyInAnyOrder("catalog-browse", "catalog-search", "order-create", "gateway", "site-probe");
+        assertThat(names).containsExactlyInAnyOrder("catalog-browse", "catalog-search", "order-create", "gateway", "site-probe", "search-canary");
         for (String r : List.of("slo:objective:latency", "slo:requests:rate1h", "slo:requests:increase1h", "slo:errors:increase1h", "slo:slow:increase1h")) {
             assertThat(slos(rules, r)).as(r).isEqualTo(names);
         }
@@ -179,9 +181,9 @@ class SloRulesTest {
         Map<String, String> alerts = rules.stream().filter(r -> r.containsKey("alert"))
                 .collect(Collectors.toMap(r -> (String) r.get("alert"), r -> String.valueOf(r.get("expr"))));
         assertThat(alerts).containsOnlyKeys("SloErrorBudgetBurnFast", "SloErrorBudgetBurnSlow",
-                "SloLatencyBudgetBurnFast", "SloLatencyBudgetBurnSlow", "SiteProbeDown");
+                "SloLatencyBudgetBurnFast", "SloLatencyBudgetBurnSlow", "SiteProbeDown", "SearchCanaryDown");
         alerts.forEach((name, expr) -> {
-            if (name.equals("SiteProbeDown")) {
+            if (name.equals("SiteProbeDown") || name.equals("SearchCanaryDown")) {
                 return;
             }
             assertThat(expr).as(name).contains(name.contains("Error") ? "slo:objective:availability" : "slo:objective:latency")
@@ -255,6 +257,45 @@ class SloRulesTest {
         // [JA] ルールはこのジョブ名でプローブを読む
         assertThat(Files.readString(repoRoot().resolve("observability/alert-rules.yml"), StandardCharsets.UTF_8))
                 .contains("probe_success{job=\"site-probe\"}");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 검색 카나리(docs/118 §2-3) — 작업이 30초마다 검색 API 둘을 probe=search-canary 로(앞단 캐시를 지나친다), 모듈은 JSON · 결과 1건 이상 · searchTimedOut 이면 실패, 규칙 · 즉시 경보가 그 작업을 읽는다")
+    void searchCanaryIsWired() throws IOException {
+        org.yaml.snakeyaml.Yaml yaml = new org.yaml.snakeyaml.Yaml();
+        Map<String, Object> modules = (Map<String, Object>) yaml.<Map<String, Object>>load(Files.readString(
+                repoRoot().resolve("observability/blackbox.yml"), StandardCharsets.UTF_8)).get("modules");
+        Map<String, Object> prom = yaml.load(Files.readString(repoRoot().resolve("observability/prometheus.oci.yml"), StandardCharsets.UTF_8));
+        Map<String, Object> job = ((List<Map<String, Object>>) prom.get("scrape_configs")).stream()
+                .filter(j -> "search-canary".equals(j.get("job_name"))).findFirst().orElseThrow();
+        // 30초 × 대상 둘 = 초당 0.067 — 요청 하한(0.03)을 늘 넘어야 손님이 적은 날에도 예산 경보가 산다
+        // [JA] 30 秒 × 対象二つ = 毎秒 0.067 — リクエスト下限(0.03)を常に超えないと、客の少ない日に予算警報が死ぬ。
+        assertThat(job).containsEntry("metrics_path", "/probe").containsEntry("scrape_interval", "30s");
+        List<Map<String, Object>> statics = (List<Map<String, Object>>) job.get("static_configs");
+        List<String> targets = statics.stream().flatMap(sc -> ((List<String>) sc.get("targets")).stream()).toList();
+        assertThat(targets).as("흔한 이름 · 가격 띠 — 둘").hasSize(2)
+                .allMatch(t -> t.startsWith("https://www.ysyproject.com/catalog-service/api/search?"))
+                // probe 쿼리 = 앞단 캐시를 지나친다(EdgeCacheHeaders) — 값은 작업 이름(SyntheticTraffic 허용 목록)
+                // [JA] probe クエリ = 前段キャッシュを通り越す — 値はジョブ名(許可リスト)。
+                .allMatch(t -> t.matches(".*[?&]probe=search-canary(&.*)?$"));
+        assertThat(targets).as("하나는 이름 검색 · 하나는 가격 띠").anyMatch(t -> t.contains("search=")).anyMatch(t -> t.contains("lowPrice="));
+        String module = statics.stream().map(sc -> (String) ((Map<String, Object>) sc.get("labels")).get("module")).distinct()
+                .reduce((a, b) -> { throw new AssertionError("모듈은 하나: " + a + " · " + b); }).orElseThrow();
+        Map<String, Object> http = (Map<String, Object>) ((Map<String, Object>) modules.get(module)).get("http");
+        assertThat((Map<String, Object>) http.get("headers")).containsEntry("X-Synthetic", "search-canary").containsEntry("Accept", "application/json");
+        // 상한을 넘은 검색은 200 · 빈 결과 · searchTimedOut — 본문을 보지 않으면 실패를 성공으로 센다
+        // [JA] 上限超えの検索は 200 · 空 · searchTimedOut — 本文を見ないと失敗を成功と数える。
+        assertThat(String.valueOf(http.get("fail_if_body_matches_regexp"))).contains("searchTimedOut");
+        assertThat(String.valueOf(http.get("fail_if_body_not_matches_regexp"))).contains("totalProducts");
+        assertThat(String.valueOf(job.get("relabel_configs"))).contains("__param_target", "__param_module", "blackbox-exporter:9115");
+
+        List<Map<String, Object>> rules = group("slo");
+        assertThat(rules.stream().filter(r -> "search-canary".equals(label(r, "slo")) && r.containsKey("record"))
+                .map(r -> String.valueOf(r.get("expr"))).filter(e -> e.contains("probe_")))
+                .as("SLO search-canary 의 SLI 는 그 작업의 탐침만").isNotEmpty().allMatch(e -> e.contains("{job=\"search-canary\"}"));
+        assertThat(rules.stream().filter(r -> "SearchCanaryDown".equals(r.get("alert"))).map(r -> String.valueOf(r.get("expr"))))
+                .containsExactly("probe_success{job=\"search-canary\"} == 0");
     }
 
     @SuppressWarnings("unchecked")

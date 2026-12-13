@@ -645,8 +645,8 @@ groups:
           description: "WAL 이 상한을 넘어 슬롯이 lost 가 됐습니다. 스탠바이는 더 따라잡을 수 없고, 지금은 복제본이 없는 상태입니다. ./ops/65-pg-standby.sh remove 뒤 prepare · apply 로 다시 받습니다."
 
   # ── SLO(docs/91) ─────────────────────────────────────────────────────────────────────────────────
-  # SLO 다섯(2026-11-14 정함 — docs/91 §2, gateway 는 2026-11-15): 서비스 쪽 셋(catalog-browse · catalog-search · order-create) + 게이트웨이(gateway)
-  # + 바깥 탐침(site-probe).
+  # SLO 여섯(2026-11-14 정함 — docs/91 §2, gateway 는 2026-11-15): 서비스 쪽 셋(catalog-browse · catalog-search · order-create) + 게이트웨이(gateway)
+  # + 바깥 탐침(site-probe) + 검색 카나리(search-canary — 2026-12-13, docs/118 §2-3).
   # 목표 숫자는 slo:objective:* 두 줄이 한 곳이다 — 경보는 그 값에서 오류 예산을 계산한다. 가용성은 노드 한 대인 지금의 값이고,
   # docs/89 단계 1 · 2 를 마치면 주석의 목표로 올린다. 지연 경계(le)는 application-common.yml 의 management.metrics.distribution.slo
   # 버킷과 같아야 한다(가드 SloRulesTest). 서비스 쪽 SLI 는 http.server.requests — 게이트웨이 · 망 시간은 빠진다(게이트웨이는 gateway,
@@ -654,16 +654,7 @@ groups:
   # 오류 = 5xx 만(4xx 는 손님 쪽). 지연 = 경계를 넘은 요청 비율(5xx 포함).
   # 소진율 경보(Google SRE workbook 5장): 빠름 1h · 5m 가 14.4 배, 느림 6h · 30m 가 6 배. 창은 14일이다 — 운영 Prometheus 보존이
   # 15일이라 30일 예산을 셀 수 없다(docs/91 §2-4). 요청이 적으면(1시간 평균 초당 0.03 = 시간당 약 100 미만) 울리지 않는다.
-  # [JA] SLO 五つ(2026-11-14 決定 — docs/91 §2、gateway は 2026-11-15): サービス側三つ(catalog-browse · catalog-search · order-create)+
-  #      ゲートウェイ(gateway)+ 外部プローブ(site-probe)。
-  #      目標値は slo:objective:* の二行が唯一の場所 — 警報はその値からエラー予算を計算する。可用性はノード一台の今の値で、docs/89 段階 1 · 2 を
-  #      終えたらコメントの目標に上げる。遅延境界(le)は application-common.yml の management.metrics.distribution.slo のバケットと同じでなければ
-  #      ならない(ガード SloRulesTest)。サービス側の SLI は http.server.requests — ゲートウェイ · ネットワークの時間は含まない(ゲートウェイは
-  #      gateway、Cloudflare · トンネル · ネットワークは site-probe が見る)。
-  #      エラー = 5xx のみ(4xx は客側)。遅延 = 境界を超えた要求の割合(5xx 含む)。
-  #      バーンレート警報(Google SRE workbook 5 章): 速い 1h · 5m が 14.4 倍、遅い 6h · 30m が 6 倍。窓は 14 日 — 本番 Prometheus の保持が
-  #      15 日なので 30 日予算は数えられない(docs/91 §2-4)。要求が少なければ(1 時間平均 毎秒 0.03 = 毎時約 100 未満)鳴らない。
-  # [JA] SLO 五つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
+  # [JA] SLO 六つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   - name: slo
     rules:
       # catalog-browse — 홈 · 상품 상세 · 배너 · 공지 · 기획전 GET(/api/search* · 관리자 · 내부 · actuator 제외): 가용성 99.5%(노드 한 대인 지금 — 목표 99.9%) · 300ms 안 99%
@@ -976,6 +967,55 @@ groups:
       - record: slo:slow:increase1h
         expr: sum(sum_over_time((probe_duration_seconds{job="site-probe"} > bool 2.0)[1h:30s]))
         labels: { slo: site-probe }
+      # search-canary — 검색 카나리(docs/118 §2-3) — 운영 노드의 blackbox-exporter 가 Cloudflare 를 거쳐 흔한 이름 · 가격 띠 검색 둘을 30초마다:
+      #   catalog-search 와 같은 목표(가용성 99% · 1000ms 안 95%). 손님 SLI 는 합성 요청을 빼므로(docs/118 4단계) 손님이 적은 날에도
+      #   요청 하한(초당 0.03)을 넘는 이 SLO 가 예산 경보를 맡는다 — 30초 × 둘 = 초당 0.067.
+      #   실패 = 200 이 아니거나 · JSON 이 아니거나 · 결과 0 · searchTimedOut(상한 넘음 — 503 이 아니라 200 이다).
+      #   ⚠️ 검색 결과 캐시(Redis 60분) 때문에 같은 질의는 한 시간에 한 번만 DB 까지 간다 — 경로가 살아 있는지 · 캐시 길의 지연을 잰다.
+      #   DB 검색이 느려지는 것은 손님 SLI 와 ops/70 · limit-run 이 본다.
+      # [JA] 検索カナリア — よくある名前 · 価格帯の二つを 30 秒ごとに。catalog-search と同じ目標。結果キャッシュ(60 分)のため DB まで行くのは一時間に一度。
+      - record: slo:objective:availability
+        expr: vector(0.99)
+        labels: { slo: search-canary }
+      - record: slo:objective:latency
+        expr: vector(0.95)
+        labels: { slo: search-canary, threshold_seconds: "1.0" }
+      - record: slo:sli_error:ratio_rate5m
+        expr: 1 - avg(avg_over_time(probe_success{job="search-canary"}[5m]))
+        labels: { slo: search-canary }
+      - record: slo:sli_slow:ratio_rate5m
+        expr: avg(avg_over_time((probe_duration_seconds{job="search-canary"} > bool 1.0)[5m:30s]))
+        labels: { slo: search-canary }
+      - record: slo:sli_error:ratio_rate30m
+        expr: 1 - avg(avg_over_time(probe_success{job="search-canary"}[30m]))
+        labels: { slo: search-canary }
+      - record: slo:sli_slow:ratio_rate30m
+        expr: avg(avg_over_time((probe_duration_seconds{job="search-canary"} > bool 1.0)[30m:30s]))
+        labels: { slo: search-canary }
+      - record: slo:sli_error:ratio_rate1h
+        expr: 1 - avg(avg_over_time(probe_success{job="search-canary"}[1h]))
+        labels: { slo: search-canary }
+      - record: slo:sli_slow:ratio_rate1h
+        expr: avg(avg_over_time((probe_duration_seconds{job="search-canary"} > bool 1.0)[1h:30s]))
+        labels: { slo: search-canary }
+      - record: slo:sli_error:ratio_rate6h
+        expr: 1 - avg(avg_over_time(probe_success{job="search-canary"}[6h]))
+        labels: { slo: search-canary }
+      - record: slo:sli_slow:ratio_rate6h
+        expr: avg(avg_over_time((probe_duration_seconds{job="search-canary"} > bool 1.0)[6h:30s]))
+        labels: { slo: search-canary }
+      - record: slo:requests:rate1h
+        expr: sum(count_over_time(probe_success{job="search-canary"}[1h])) / 3600
+        labels: { slo: search-canary }
+      - record: slo:requests:increase1h
+        expr: sum(count_over_time(probe_success{job="search-canary"}[1h]))
+        labels: { slo: search-canary }
+      - record: slo:errors:increase1h
+        expr: sum(count_over_time(probe_success{job="search-canary"}[1h])) - sum(sum_over_time(probe_success{job="search-canary"}[1h]))
+        labels: { slo: search-canary }
+      - record: slo:slow:increase1h
+        expr: sum(sum_over_time((probe_duration_seconds{job="search-canary"} > bool 1.0)[1h:30s]))
+        labels: { slo: search-canary }
       - alert: SloErrorBudgetBurnFast
         expr: |
           (
@@ -1034,6 +1074,15 @@ groups:
         annotations:
           summary: "바깥에서 {{ $labels.instance }} 를 열지 못합니다"
           description: "운영 노드의 blackbox-exporter 가 Cloudflare 를 거쳐 3분 연속 실패했습니다. cloudflared 터널 · 게이트웨이 · frontend 파드와 인증서를 보세요. probe_http_status_code 로 상태 코드를, Cloudflare 의 403 · 챌린지면 봇 차단 설정을 확인하세요 (docs/91 §2-6)."
+      - alert: SearchCanaryDown
+        # 검색 카나리 하나가 3분 연속 실패 — 소진율 경보는 모두 실패해도 약 10분 걸린다(1h 비율이 14.4% 를 넘어야). 손님이 그 검색을 못 한다.
+        # [JA] 検索カナリアが 3 分連続で失敗 — バーンレート警報は全失敗でも約 10 分かかる。
+        expr: probe_success{job="search-canary"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "검색 카나리가 실패합니다 — {{ $labels.instance }}"
+          description: "운영 노드의 blackbox-exporter 가 Cloudflare 를 거쳐 같은 검색을 3분 연속 실패했습니다(200 · JSON · 결과 1건 이상 · searchTimedOut 아님). probe_http_status_code · probe_duration_seconds 와 catalog 로그(검색 시간 초과 · 격벽)를 보고, SiteProbeDown 도 함께 울리면 터널 · 게이트웨이부터 보세요 (docs/118 §2-3)."
 
   # ── 오류 예산(14일, docs/91 §2-4) — 무거운 sum_over_time 이라 5분마다. 예산 사용 = (나쁜 요청 / 전체) / (1 − 목표) ──────────────
   #   정책: 50% 를 쓰면 큰 배포(스키마 변경 · 묶음 릴리스)를 원인을 고칠 때까지 미룬다, 100% 면 기능 배포를 멈추고 안정화만.

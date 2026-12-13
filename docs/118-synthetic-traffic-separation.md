@@ -44,6 +44,7 @@
 - **即時の通知は別に**: 消費率の警報はすべて失敗しても `ratio_rate1h` が 14.4% を超えねばならず約 35 件 = 9 ~ 10 分かかる — `SiteProbeDown` のように `probe_success{job="search-canary"} == 0` が 3 分で鳴る警報を一緒に置く。
 - 照会は**今通っている行に固定**する(価格帯は v2c で 1 秒以内に入った P1 の普通の行)。照会を変えると予算の推移が切れるので、変える日をこの文書に書き、その日から新しい SLO として見る。
 - いつも同じ二つの照会なので分散が小さく**実質的に客の SLI より厳しい** — 最初の 2 週間は警報が出たらまず照会の選び方を疑う。
+- ⚠️ **検索結果キャッシュ(Redis `search_cache` 60 分)** — 同じ照会は一時間に一度だけ DB まで行き、残りの 119 回はキャッシュが答える(2026-12-13 実装時に確認)。だからカナリアが測るのは**経路が生きているか(トンネル · ゲートウェイ · catalog · Redis) · キャッシュ経路の遅延**で、DB 検索が遅くなることはほぼ捉えられない(一時間に標本一つ) — それは客の SLI(4 段階の後)と `ops/70` · `limit-run` が見る。`probe` で結果キャッシュを飛ばすことはしない — 誰でもそのクエリで DB を直接叩けるようになる。
 
 ### 2-4. 規則
 
@@ -70,6 +71,6 @@
 |---|---|
 | 1 印 | ✅ 2026-12-13 — k6 `BASE_HEADERS`(`SYNTHETIC`、既定 `k6`)· `autocomplete.js`(ヘッダーがまったくなかった)· `edge-cache.js` · 決済の Webhook · `limit-run.py` · blackbox の二つのモジュール。ガード `LoadK6ScriptTest`(すべての `http.*(` 呼び出しにヘッダー · 新しく作るヘッダーオブジェクトに印)、変異四つ |
 | 2 タグ | ✅ 2026-12-13 コード · 本番反映 2026-12-12 ~23:03 UTC `a3a3133de1c7` — common `SyntheticTraffic`(許可リスト一つ · 値 `ops` を追加 — シェルスクリプト) · `TrafficTagAutoConfiguration`(サーブレットのサービスすべての `http.server.requests` · 既定のタグはそのまま · サービスが自前の規約を置くと退くのでガード) · gateway `TrafficTagsProvider`(ルートタイマー · ヘッダーはサービスへそのまま)。シェルの curl 七ファイル(ops/03 · 06 · 12 · 13 · 14 · 48 · 66)に `X-Synthetic: ops` — ops/53 の curl は Prometheus · Alertmanager · ES なので SLI の外。試験 `TrafficTagTest` 5 · `GatewayRouteMetricsTest` +1 · `LoadK6ScriptTest` +2(シェルの curl · 送る値 ⊂ 許可リスト)、変異七つ |
-| 3 カナリア | — |
+| 3 カナリア | ✅ 2026-12-13 コード(本番は観測スタックの再作成から) — blackbox モジュール `http_search`(200 · JSON · `totalProducts` 1 以上 · `searchTimedOut` なら失敗 · `X-Synthetic: search-canary`) · Prometheus ジョブ `search-canary`(30 秒 · 対象二つ · `probe=search-canary`) · SLO `search-canary`(可用性 99% · 1 秒以内 95%) · 即時警報 `SearchCanaryDown`(3 分)。照会の固定(v2c `run-20261212T125125Z` の中央値近く): よくある名前 `search=home`(L061 283ms · 31 件) · 価格帯 `category=10&lowPrice=904&highPrice=904.99`(L046 235ms · 4 件)。試験 `SloRulesTest` +1 · promtool 二ケース、変異七つ。結果キャッシュの限界は §2-3 |
 | 4 規則 | — |
 | 5 503 | — |

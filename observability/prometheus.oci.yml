@@ -81,3 +81,25 @@ scrape_configs:
         target_label: instance
       - target_label: __address__
         replacement: blackbox-exporter:9115
+  # 검색 카나리(docs/118 §2-3) — 늘 같은 두 질의를 30초마다(대상 둘이면 초당 0.067 — SLO 요청 하한 0.03 을 늘 넘는다). 운영 전용.
+  #   질의는 v2c 측정(run-20261212T125125Z)에서 첫 요청이 중앙값 근처였던 줄로 고정한다 — 흔한 이름 L061(283ms · 31건) ·
+  #   가격 띠 P1 L046(235ms · 4건). 바꾸면 예산 추이가 끊기므로 바꾸는 날을 docs/118 §4 에 적는다.
+  #   probe=search-canary — 앞단 캐시를 지나친다(EdgeCacheHeaders). 검색 결과 캐시(Redis 60분)는 지나치지 않는다(docs/118 §2-3).
+  # [JA] 検索カナリア — いつも同じ二つの照会を 30 秒ごとに。照会は v2c 測定で中央値近くだった行に固定する。
+  - job_name: "search-canary"
+    scrape_interval: 30s
+    metrics_path: /probe
+    static_configs:
+      - targets:
+          - "https://www.ysyproject.com/catalog-service/api/search?search=home&probe=search-canary"
+          - "https://www.ysyproject.com/catalog-service/api/search?category=10&lowPrice=904&highPrice=904.99&probe=search-canary"
+        labels: { module: http_search }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
