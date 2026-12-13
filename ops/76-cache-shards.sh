@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 #
-# 運用アクション ㊻ — キャッシュ層(docs/120)。今は C0 の棚卸しだけ: 共用 Redis でキャッシュが占める分を測る(読むだけ)。
+# 運用アクション ㊻ — キャッシュ層(docs/120)。共用 Redis のキャッシュ分の棚卸し(C0) · キャッシュシャードの状態 · シャード数変更の計画と後片付け(C1 ~)。
 #
 # 使い方:
 #   ./ops/76-cache-shards.sh inventory              # 名前(接頭辞)ごとのキー数 · メモリ推定 · 寿命なしキーの標本
 #   SAMPLE=50 ./ops/76-cache-shards.sh inventory    # 接頭辞ごとに MEMORY USAGE · TTL を見るキー数(既定 30)
+#   ./ops/76-cache-shards.sh status                 # ConfigMap の段階 · シャードごとのキー数 · メモリ · ヒット率 · 追い出し
+#   ./ops/76-cache-shards.sh plan '<新しい一覧>'     # 今のシャードのキーが新しい一覧でどこへ移るか(取り分) · 三段階のコマンド
+#   ./ops/76-cache-shards.sh retire-previous        # 今のリング(SHARDS)で主でないキーの数(乾式) — APPLY=1 なら消す(UNLINK)
+#
+# シャード一覧は ConfigMap(ecommerce-config の CACHE_REDIS_SHARDS · _EVICT_ALSO)から読む — SHARDS= · EVICT_ALSO= で上書きできる。
+# シャード id = redis 名前空間の Deployment 名(k8s/90 cache-redis-0 …)。主の計算は ops/tools/cache_shard_ring.py — Java と同じ
+# ハッシュ(試験ベクトル一つ)なのでリポジトリのチェックアウトで動かす(スクリプトだけコピーしたら RING_PY= でそのファイルを指す)。
+# シャード数の変更は三段階(docs/120 §4-4): ① SHARDS=旧 · EVICT_ALSO=新 ② SHARDS=新 · EVICT_ALSO=旧 → retire-previous ③ EVICT_ALSO を空に。
 #
 # 方法: ポッド内の redis-cli --scan(-i 0.01 — SCAN 一回ごとに休む、KEYS は使わない)でキー名だけを受けて接頭辞で数える。
 #   接頭辞 = Spring キャッシュのキーなら '::' の前(キャッシュ名)、でなければ最初の ':' の前。接頭辞ごとに数キーだけ MEMORY USAGE · TTL を聞き
@@ -14,12 +22,125 @@ set -euo pipefail
 REDIS_NS="${REDIS_NAMESPACE:-redis}"
 REDIS_TARGET="${REDIS_TARGET:-deploy/redis}"
 SAMPLE="${SAMPLE:-30}"
+APP_NS="${APP_NAMESPACE:-ecommerce}"
+RING_PY="${RING_PY:-$(cd "$(dirname "$0")" && pwd)/tools/cache_shard_ring.py}"
 
 die()  { echo "ERROR: $*" >&2; exit 1; }
 info() { echo ">>> $*"; }
 
 # ポッド内の redis-cli — 引数はそのまま、コマンドは stdin でも受ける
 rcli() { kubectl -n "$REDIS_NS" exec -i "$REDIS_TARGET" -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"' rcli "$@"; }
+# キャッシュシャード一つの redis-cli — シャード id = Deployment 名
+rcli_at() { local id="$1"; shift; kubectl -n "$REDIS_NS" exec -i "deploy/$id" -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"' rcli "$@"; }
+
+# ConfigMap の値(環境変数があればそれ)
+cm_value() {   # cm_value <キー> <上書きの値>
+    if [ -n "${2+x}" ] && [ -n "$2" ]; then printf '%s' "$2"; return; fi
+    kubectl -n "$APP_NS" get configmap ecommerce-config -o "jsonpath={.data.$1}" 2>/dev/null || true
+}
+
+# 一覧のシャード id(行ごと) — 形が違えば止まる
+shard_ids() { python3 -I "$RING_PY" ids "$1"; }
+
+need_ring() {
+    command -v kubectl >/dev/null || die "kubectl がありません"
+    command -v python3 >/dev/null || die "python3 がありません"
+    [ -f "$RING_PY" ] || die "主の計算ファイルがありません: $RING_PY — リポジトリのチェックアウトで動かすか RING_PY= で指してください"
+}
+
+# シャード一つのキー名(SCAN — 休みながら、KEYS なし)をファイルへ
+scan_shard() { rcli_at "$1" --scan --count 1000 -i 0.01 | tr -d '\r' > "$2"; }
+
+cmd_status() {
+    need_ring
+    local shards also id info
+    shards="$(cm_value CACHE_REDIS_SHARDS "${SHARDS:-}")"
+    also="$(cm_value CACHE_REDIS_SHARDS_EVICT_ALSO "${EVICT_ALSO:-}")"
+    if [ -z "$shards" ]; then
+        info "キャッシュ層シャード オフ — CACHE_REDIS_SHARDS が空(キャッシュは共用 Redis)。取り分は inventory で"
+        return 0
+    fi
+    shard_ids "$shards" > /dev/null; [ -z "$also" ] || shard_ids "$also" > /dev/null
+    info "リング — 読み · 書き: $(shard_ids "$shards" | tr '\n' ' ')"
+    if [ -n "$also" ]; then
+        echo "  削除も: $(shard_ids "$also" | tr '\n' ' ')— 二つのリングの期間(docs/120 §4-4)。ロールアウトが終わったら次の段階へ"
+    fi
+    printf '  %-16s %10s %9s %9s %8s %10s\n' シャード キー "使用 MB" "上限 MB" ヒット率 追い出し
+    for id in $( (shard_ids "$shards"; [ -z "$also" ] || shard_ids "$also") | awk '!seen[$0]++'); do
+        if ! info="$( { rcli_at "$id" INFO memory && rcli_at "$id" INFO stats && rcli_at "$id" DBSIZE | sed 's/^/dbsize:/'; } 2>/dev/null | tr -d '\r')"; then
+            printf '  %-16s %s\n' "$id" "⚠️ 届かない(ポッド · パスワードを確認) — アプリは遮断器でその分を DB へ送る"
+            continue
+        fi
+        INFO_TEXT="$info" python3 - "$id" <<'EOF'
+import os, sys
+v = dict(l.split(":", 1) for l in os.environ["INFO_TEXT"].splitlines() if ":" in l and not l.startswith("#"))
+h, m = int(v.get("keyspace_hits", 0)), int(v.get("keyspace_misses", 0))
+ratio = f"{h / (h + m) * 100:.1f}%" if h + m else "-"
+mb = lambda k: f"{int(v.get(k, 0)) / 1048576:.1f}"
+keys, evicted = v.get("dbsize", "?"), v.get("evicted_keys", "?")
+print(f"  {sys.argv[1]:<16} {keys:>10} {mb('used_memory'):>9} {mb('maxmemory'):>9} {ratio:>8} {evicted:>10}")
+EOF
+    done
+    echo "  ※ ヒット率 · 追い出しは Redis 起動後の累積。アプリ側の遮断器は指標 cache_shard_breaker_open · 削除失敗は cache_shard_evict_failures"
+}
+
+cmd_plan() {
+    need_ring
+    local new="${1:-}" cur id
+    [ -n "$new" ] || die "新しい一覧を渡してください — 例: plan 'cache-redis-0@cache-redis-0.redis.svc.cluster.local:6379,cache-redis-1@cache-redis-1.redis.svc.cluster.local:6379'"
+    cur="$(cm_value CACHE_REDIS_SHARDS "${SHARDS:-}")"
+    [ -n "$cur" ] || die "今の CACHE_REDIS_SHARDS が空 — 初めて有効にするときは plan は要らない(共用 → シャード: キャッシュは空から始まって埋まる)"
+    shard_ids "$new" > /dev/null; shard_ids "$cur" > /dev/null
+    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    for id in $(shard_ids "$cur"); do
+        scan_shard "$id" "$tmp/keys.$id" || die "$id を走査できなかった"
+    done
+    info "移る取り分 — 今 $(shard_ids "$cur" | tr '\n' ' ')→ 新 $(shard_ids "$new" | tr '\n' ' ')(キー名は出しません)"
+    python3 -I "$RING_PY" plan "$cur" "$new" "$tmp"
+    cat <<EOT
+  三段階(docs/120 §4-4 — 一度に変えるとローリング中に旧ポッドが旧い主だけを消し、古い値が残る):
+    ⓪ 新しいシャードを立てる(k8s/90 — アプリは知らない)
+    ① CACHE_REDIS_SHARDS=今 · CACHE_REDIS_SHARDS_EVICT_ALSO=新 → ops/28 --config-only --restart catalog-service cart-service → ロールアウト完了
+    ② CACHE_REDIS_SHARDS=新 · CACHE_REDIS_SHARDS_EVICT_ALSO=今 → 同じコマンド → ロールアウト完了 → $0 retire-previous(乾式) → APPLY=1
+    ③ CACHE_REDIS_SHARDS_EVICT_ALSO を空に → 同じコマンド
+  移った分はそのシャードで外れて DB へ行く — セール前なら一日前に(docs/120 §12-5)
+EOT
+}
+
+cmd_retire_previous() {
+    need_ring
+    local shards also id n
+    shards="$(cm_value CACHE_REDIS_SHARDS "${SHARDS:-}")"
+    also="$(cm_value CACHE_REDIS_SHARDS_EVICT_ALSO "${EVICT_ALSO:-}")"
+    [ -n "$shards" ] || die "CACHE_REDIS_SHARDS が空 — 片付けるシャードがない"
+    [ -n "$also" ] || die "CACHE_REDIS_SHARDS_EVICT_ALSO が空 — 二つのリングの期間(②)でだけ使う(docs/120 §4-4)"
+    shard_ids "$shards" > /dev/null; shard_ids "$also" > /dev/null
+    # ロールアウトが終わっていなければ旧設定のポッドがまだ旧リングに書く — 消した後にまたできる
+    if [ -z "${SKIP_ROLLOUT_CHECK:-}" ]; then
+        for d in catalog-service cart-service; do
+            kubectl -n "$APP_NS" rollout status "deploy/$d" --timeout=5s >/dev/null 2>&1 \
+                || die "$d ロールアウトが終わっていない — 終わってから再度(旧設定のポッドが旧い主に書いている)"
+        done
+    fi
+    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    info "今のリングで主でないキー — $([ "${APPLY:-}" = 1 ] && echo '消す(UNLINK)' || echo '乾式(APPLY=1 なら消す)')"
+    for id in $( (shard_ids "$shards"; shard_ids "$also") | awk '!seen[$0]++'); do
+        scan_shard "$id" "$tmp/keys" || die "$id を走査できなかった"
+        python3 -I "$RING_PY" strays "$shards" "$id" < "$tmp/keys" > "$tmp/strays"
+        n="$(grep -c . "$tmp/strays" || true)"
+        printf '  %-16s キー %8s · 主でない %8s\n' "$id" "$(grep -c . "$tmp/keys" || true)" "$n"
+        if [ "${APPLY:-}" = 1 ] && [ "$n" -gt 0 ]; then
+            # 引用符を付けて一行に一つずつ — キー名は画面に出さない
+            python3 - "$tmp/strays" <<'EOF' | rcli_at "$id" > "$tmp/out"
+import sys
+for k in open(sys.argv[1], encoding="utf-8", errors="surrogateescape").read().splitlines():
+    print('UNLINK "' + k.replace("\\", "\\\\").replace('"', '\\"') + '"')
+EOF
+            echo "    削除 $(awk '$1 ~ /^[0-9]+$/ {s += $1} END {print s + 0}' "$tmp/out")"
+        fi
+    done
+    [ "${APPLY:-}" = 1 ] && echo "  次: ③ CACHE_REDIS_SHARDS_EVICT_ALSO を空に → ops/28 --config-only --restart catalog-service cart-service" || true
+}
 
 cmd_inventory() {
     command -v kubectl >/dev/null || die "kubectl がありません"
@@ -100,6 +221,9 @@ EOF
 
 case "${1:-}" in
     inventory) shift; cmd_inventory "$@" ;;
-    -h|--help|"") sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "不明なコマンド: $1 (inventory)" ;;
+    status) shift; cmd_status "$@" ;;
+    plan) shift; cmd_plan "$@" ;;
+    retire-previous) shift; cmd_retire_previous "$@" ;;
+    -h|--help|"") sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "知らないコマンド: $1 (inventory · status · plan · retire-previous)" ;;
 esac

@@ -107,7 +107,7 @@ catalog · cart の Pod ─┤
 
 ## 6. 運用ツール · 観測
 
-- `ops/76-cache-shards.sh`: `status`(シャードごとのキー数 · `used_memory` · `keyspace_hits/misses` · evicted) · `plan <新しい一覧>`(キーを標本で走査して移る取り分を見積もる) · `retire-previous` · `flush <キャッシュ名>`(全シャード)— 実習の外は `ALLOW_PROD=1`、パスワードは長さだけ。
+- `ops/76-cache-shards.sh` ✅(2026-12-13 — `flush` 以外): `status`(ConfigMap の段階 · シャードごとのキー数 · `used_memory` · 上限 · ヒット率 · evicted、届かないシャードは知らせて続行) · `plan <新しい一覧>`(今のシャードのキーをすべて SCAN し、新しいリングで移る取り分 · シャード間の流れ · 抜けるシャード — キー名なし、三段階のコマンドを案内) · `retire-previous`(② でだけ — `EVICT_ALSO` が空か catalog · cart のロールアウトが終わっていなければ止まる; 今のリングで主でないキーを数え、`APPLY=1` なら `UNLINK`) · `flush <キャッシュ名>`(全シャード — ⬜)。主の計算は `ops/tools/cache_shard_ring.py`(`ids` · `strays` · `plan`) — Java のリングと試験ベクトルが一つなので、消すキー = Java が「主でない」とみなすキー(試験 `CacheShardOpsScriptTest`)。削除の関門は設計の `ALLOW_PROD=1` の代わりに `APPLY=1`(既定は乾式 · 二段階の関門 · ロールアウト確認) — パスワードはポッド内の環境変数だけ。
 - `ops/76 inventory --hotkeys` — シャードごとに `redis-cli --hotkeys`(LFU が要るのでキャッシュシャードだけ `maxmemory-policy allkeys-lfu` にするかは C1 で決める)または `MONITOR` 数秒の標本で上位キー — `CacheShardSkew` が鳴ったらまずこれ(§12-1)。
 - 警報 `CacheShardEvictFailures`(二つのリングの期間の削除失敗が 0 より大きい — 古い値が残っているかもしれない、`retire-previous` とそのキャッシュの `flush`)。
 - 指標: `cache_shard_requests_total{shard,op,result=hit|miss|error|open}` · `cache_shard_circuit_state{shard}` — 警報 `CacheShardDown`(ブレーカーオープン 5 分) · `CacheShardSkew`(一つのシャードの取り分 > 平均 × 1.5、1 時間)。

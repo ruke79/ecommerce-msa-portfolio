@@ -3,6 +3,9 @@
 # Java とビットまで同じ主を出さなければならない — 違うと ops/76 retire-previous が主のキーを消す。
 # 期待値は両方が共に読む common/src/test/resources/cache-shard-vectors.json(試験 CacheShardRingTest · CacheShardRingScriptTest)。
 # 使い方: cache_shard_ring.py owner '<CACHE_REDIS_SHARDS>' < キー(行ごと) → 'シャードid' を行ごとに
+#   ids '<一覧>'                    → シャード id を行ごとに(形が違えば止まる)
+#   strays '<一覧>' <シャードid> < キー → そのシャードにあるが一覧の主がそのシャードでないキー(ops/76 retire-previous)
+#   plan '<今>' '<新>' <ディレクトリ> → ディレクトリの keys.<シャードid> を読み、移る取り分だけ出す(キー名なし — ops/76 plan)
 import re
 import sys
 
@@ -75,12 +78,60 @@ def owner(key: bytes, shards):
     return best[1]
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "owner":
-        sys.exit("使い方: cache_shard_ring.py owner '<CACHE_REDIS_SHARDS>' < キーの行")
-    ring = parse(sys.argv[2])
+def ring_or_exit(spec):
+    try:
+        ring = parse(spec)
+    except ValueError as e:
+        sys.exit(str(e))
     if not ring:
         sys.exit("シャードがありません")
-    for line in sys.stdin.buffer.read().split(b"\n"):
-        if line:
+    return ring
+
+
+def keys_of(stream):
+    return [k for k in stream.read().split(b"\n") if k]
+
+
+def plan(cur, new, folder):
+    """今のリングのシャードごとにキーを新しいリングへ割り当て、移る分を数える — 出力は数とシャード id だけ。"""
+    moved, total, flows = 0, 0, {}
+    for sid, _ in cur:
+        try:
+            with open("%s/keys.%s" % (folder, sid), "rb") as f:
+                keys = keys_of(f)
+        except FileNotFoundError:
+            keys = []
+        for k in keys:
+            total += 1
+            to = owner(k, new)
+            if to != sid:
+                moved += 1
+                flows[(sid, to)] = flows.get((sid, to), 0) + 1
+    share = moved / total * 100 if total else 0.0
+    print("  キー %d 件中 移動 %d 件(%.1f%%) — 理想的な最小は新しいシャードの取り分だけ" % (total, moved, share))
+    for (a, b), c in sorted(flows.items()):
+        print("    %s → %s  %d" % (a, b, c))
+    gone = sorted({s for s, _ in cur} - {s for s, _ in new})
+    if gone:
+        print("  ⚠️ 新しい一覧から抜けるシャード: %s — その分はすべて移る(② の後 retire-previous が空にする)" % " ".join(gone))
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "owner" and len(sys.argv) == 3:
+        ring = ring_or_exit(sys.argv[2])
+        for line in keys_of(sys.stdin.buffer):
             print(owner(line, ring))
+    elif cmd == "ids" and len(sys.argv) == 3:
+        for sid, _ in ring_or_exit(sys.argv[2]):
+            print(sid)
+    elif cmd == "strays" and len(sys.argv) == 4:
+        ring = ring_or_exit(sys.argv[2])
+        out = sys.stdout.buffer
+        for line in keys_of(sys.stdin.buffer):
+            if owner(line, ring) != sys.argv[3]:
+                out.write(line + b"\n")
+    elif cmd == "plan" and len(sys.argv) == 5:
+        plan(ring_or_exit(sys.argv[2]), ring_or_exit(sys.argv[3]), sys.argv[4])
+    else:
+        sys.exit("使い方: cache_shard_ring.py owner|ids|strays|plan … (冒頭を参照)")
