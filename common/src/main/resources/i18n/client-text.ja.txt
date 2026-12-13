@@ -49,6 +49,22 @@ kafka.security.protocol={} 인데 SASL 자격증명이 없습니다. KAFKA_SASL_
 {} 는 eager 또는 cooperative 여야 한다: {}
 = -
 
+# 캐시층 샤드 설정(CACHE_REDIS_SHARDS — docs/120 C1) — 기동 때 설정 검증
+무게는 1 ~ 16: {}
+= -
+
+샤드가 없다
+= -
+
+샤드 id 가 겹친다: {}
+= -
+
+샤드 꼴이 아니다(id@host:port[*무게]): {}
+= -
+
+포트: {}
+= -
+
 Avro 역직렬화 실패: {} → {}
 = -
 

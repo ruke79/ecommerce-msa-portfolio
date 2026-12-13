@@ -33,7 +33,10 @@ class RedisEndpointGuardTest {
     private static final Set<String> DEDICATED = Set.of(
             "common/src/main/java/com/project/common/redis/RedisEndpoints.java",
             "gateway-server/src/main/java/com/project/gatewayserver/resolver/RateLimiterRedisConfig.java",
-            "autocomplete-service/src/main/java/com/project/autocomplete_service/engine/TrieRedisEngine.java");
+            "autocomplete-service/src/main/java/com/project/autocomplete_service/engine/TrieRedisEngine.java",
+            // 캐시층 샤드(docs/120 C1) — 공용 Redis 가 아니라 CACHE_REDIS_SHARDS 의 전용 Redis 들(캐시만 · 잃어도 된다, 가드 B-124)
+            // [JA] キャッシュ層シャード — 共用 Redis ではなく専用の Redis 群
+            "common/src/main/java/com/project/common/redis/shard/CacheShardsAutoConfiguration.java");
 
     private static final Pattern HAND_BUILT = Pattern.compile("new\\s+Redis(Standalone|Sentinel)Configuration\\s*\\(");
     private static final Pattern EMPTY_SENTINEL = Pattern.compile("SPRING_DATA_REDIS_SENTINEL_[A-Z_]+\\s*[:=]\\s*(\"\"|''|$)");

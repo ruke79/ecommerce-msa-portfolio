@@ -16,12 +16,9 @@ import org.redisson.config.Config;
 import org.redisson.spring.data.connection.RedissonConnectionFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
-import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 
 import com.fasterxml.jackson.annotation.JsonTypeInfo.As;
@@ -41,7 +38,9 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 @Configuration
-@EnableCaching // 캐시 기능을 활성화합니다. ／ [JA] キャッシュ機能を有効にする。
+// 🗑 @EnableCaching · cacheManager 는 뺐다(2026-12-13, docs/120 C1) — 캐시 어노테이션이 0곳이었다(장바구니 캐시는 CartCacheStore 가
+//    직접 쓴다). 쓰지 않는 캐시 관리자가 공용 Redis 에 남아 있으면 캐시층 샤드(가드 B-124)를 우회하는 길이 된다(order 는 C0 에서 같은 정리).
+// [JA] 使われていない @EnableCaching · cacheManager を外した — キャッシュ層シャードを迂回する道になるため。
 public class RedissonConfig {
 
     // Redis 서버의 비밀번호를 주입받습니다.
@@ -145,23 +144,6 @@ public class RedissonConfig {
         redisTemplate.setHashValueSerializer(jsonSerializer);
 
         return redisTemplate;
-    }
-
-    @Bean
-    public CacheManager cacheManager(RedissonConnectionFactory connectionFactory, 
-     @Qualifier("cacheObjectMapper") ObjectMapper cacheObjectMapper) {
-     
-        Jackson2JsonRedisSerializer<Object> jsonSerializer = new Jackson2JsonRedisSerializer<>(cacheObjectMapper,Object.class);
-        
-
-        RedisCacheConfiguration cacheConfig = RedisCacheConfiguration.defaultCacheConfig()
-                .entryTtl(Duration.ofMinutes(60))
-                .serializeKeysWith(RedisSerializationContext.SerializationPair.fromSerializer(new StringRedisSerializer()))
-                .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(jsonSerializer));
-
-        return RedisCacheManager.builder(connectionFactory)
-                .cacheDefaults(cacheConfig)
-                .build();
     }
 
 }

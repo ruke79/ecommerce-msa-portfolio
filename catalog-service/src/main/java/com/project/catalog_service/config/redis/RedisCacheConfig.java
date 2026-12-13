@@ -202,8 +202,24 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
     }
 
    
+    /**
+     * 캐시층 샤드(docs/120 C1) — {@code CACHE_REDIS_SHARDS} 에 값이 있으면 캐시는 샤드로, 공용 Redis 에는 상태(잠금 · 표시 · 유입 제한)만.
+     * 비어 있으면 예전처럼 공용 Redis 하나. [JA] シャードがあればキャッシュはシャードへ、空なら共用 Redis のまま。
+     */
     @Bean
+    public RedisCacheManager redisCacheManager(RedisConnectionFactory redisConnectionFactory,
+            org.springframework.beans.factory.ObjectProvider<com.project.common.redis.shard.CacheShards> cacheShards) {
+        com.project.common.redis.shard.CacheShards shards = cacheShards.getIfAvailable();
+        return redisCacheManager(shards == null
+                ? RedisCacheWriter.nonLockingRedisCacheWriter(redisConnectionFactory, BatchStrategies.scan(500))
+                : new com.project.common.redis.shard.ShardedRedisCacheWriter(shards));
+    }
+
     public RedisCacheManager redisCacheManager(RedisConnectionFactory redisConnectionFactory) {
+        return redisCacheManager(RedisCacheWriter.nonLockingRedisCacheWriter(redisConnectionFactory, BatchStrategies.scan(500)));
+    }
+
+    RedisCacheManager redisCacheManager(RedisCacheWriter writer) {
         // 캐시 이름별 설정 맵 생성 — 모두 수명이 있다(RedisCacheResilienceTest.noPermanentCaches)
         // [JA] キャッシュ名ごとの設定マップ — すべて寿命を持つ。
         Map<String, RedisCacheConfiguration> cacheConfigurations = new HashMap<>();
@@ -239,7 +255,7 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
         // 감싸기는 getCache 에서 한다: 안쪽 맵에는 RedisCache 를 그대로 두어야 getCacheConfigurations 가 깨지지 않는다.
         // [JA] ロックしないライター + キーごとに一度だけ計算。包むのは getCache で — 内側のマップは RedisCache のまま。
         return new RedisCacheManager(
-                RedisCacheWriter.nonLockingRedisCacheWriter(redisConnectionFactory, BatchStrategies.scan(500)),
+                writer,
                 redisCacheConfiguration(Duration.ofMinutes(10)).disableCachingNullValues(),
                 true,
                 cacheConfigurations) {

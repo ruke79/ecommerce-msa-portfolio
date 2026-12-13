@@ -1,0 +1,1147 @@
+{
+ "_comment": "docs/120 §12-5 — 자바 CacheShardRing 과 파이썬 ops/tools/cache_shard_ring.py 가 함께 읽는 기대값. 한쪽 계산을 바꾸면 다른 쪽 시험이 깨진다. 해시는 Guava murmur3_128().asLong() 으로 대조했다(2026-12-13).",
+ "rings": {
+  "one": "cache-redis-0@cache-redis-0.redis.svc.cluster.local:6379",
+  "two": "cache-redis-0@cache-redis-0.redis.svc.cluster.local:6379,cache-redis-1@cache-redis-1.redis.svc.cluster.local:6379",
+  "three": "cache-redis-0@cache-redis-0.redis.svc.cluster.local:6379,cache-redis-1@cache-redis-1.redis.svc.cluster.local:6379,cache-redis-2@cache-redis-2.redis.svc.cluster.local:6379",
+  "weighted": "cache-redis-0@cache-redis-0.redis.svc.cluster.local:6379*2,cache-redis-1@cache-redis-1.redis.svc.cluster.local:6379,cache-redis-2@cache-redis-2.redis.svc.cluster.local:6379"
+ },
+ "hashes": [
+  {
+   "key": "",
+   "murmur3_64": "0"
+  },
+  {
+   "key": "a",
+   "murmur3_64": "9607679276477937801"
+  },
+  {
+   "key": "search_cache::q1",
+   "murmur3_64": "13509820890595729803"
+  },
+  {
+   "key": "products::42",
+   "murmur3_64": "4327134829622649584"
+  },
+  {
+   "key": "carts::1001",
+   "murmur3_64": "5081622375095458258"
+  },
+  {
+   "key": "brands_cache::10",
+   "murmur3_64": "17559798564259421395"
+  },
+  {
+   "key": "colors_cache::10",
+   "murmur3_64": "6212747974242661316"
+  },
+  {
+   "key": "search_cache::{\"q\":\"운동화\",\"page\":0}",
+   "murmur3_64": "8524898464710327756"
+  },
+  {
+   "key": "search_cache::가",
+   "murmur3_64": "1656954439119195368"
+  },
+  {
+   "key": "search_cache::가나다라마바사아자차카타파하",
+   "murmur3_64": "3995879266214992445"
+  },
+  {
+   "key": "xxxxxxxxxxxxxxx",
+   "murmur3_64": "2088934356530938522"
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxx",
+   "murmur3_64": "7551617026245346269"
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxxx",
+   "murmur3_64": "16327912387190054547"
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "murmur3_64": "9834557697654635124"
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "murmur3_64": "6390256822283584528"
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "murmur3_64": "13202881899713328253"
+  },
+  {
+   "key": "€€€€€",
+   "murmur3_64": "7050717565502070473"
+  },
+  {
+   "key": "🙂🙂",
+   "murmur3_64": "18341416989597921949"
+  }
+ ],
+ "cases": [
+  {
+   "key": "",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "a",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q1",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "products::42",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "carts::1001",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "brands_cache::10",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "colors_cache::10",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::{\"q\":\"운동화\",\"page\":0}",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::가",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::가나다라마바사아자차카타파하",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "xxxxxxxxxxxxxxx",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxx",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxxx",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "€€€€€",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "🙂🙂",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q0",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q1",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q2",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q3",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q4",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q5",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q6",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q7",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q8",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q9",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q10",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q11",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q12",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q13",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q14",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q15",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q16",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q17",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q18",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q19",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q20",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q21",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q22",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q23",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q24",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q25",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q26",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q27",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q28",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q29",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q30",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q31",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q32",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q33",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q34",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q35",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q36",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q37",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q38",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q39",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q40",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q41",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q42",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q43",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q44",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q45",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q46",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q47",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q48",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q49",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q50",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q51",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q52",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q53",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q54",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q55",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q56",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q57",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q58",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q59",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q60",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q61",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q62",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q63",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q64",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q65",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q66",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q67",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q68",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q69",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q70",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q71",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q72",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q73",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q74",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q75",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q76",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q77",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q78",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q79",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q80",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q81",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q82",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q83",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q84",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q85",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q86",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q87",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q88",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q89",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q90",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q91",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q92",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-2"
+   }
+  },
+  {
+   "key": "search_cache::q93",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q94",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-1"
+   }
+  },
+  {
+   "key": "search_cache::q95",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q96",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q97",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-0",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q98",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-1",
+    "three": "cache-redis-1",
+    "weighted": "cache-redis-0"
+   }
+  },
+  {
+   "key": "search_cache::q99",
+   "owners": {
+    "one": "cache-redis-0",
+    "two": "cache-redis-0",
+    "three": "cache-redis-2",
+    "weighted": "cache-redis-0"
+   }
+  }
+ ]
+}

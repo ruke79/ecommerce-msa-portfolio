@@ -398,6 +398,9 @@ spec:
           #        セキュリティ上の意味**を持つ書き込みが何分もディスクに届かないということなので AOF を有効にする。
           #        書き込み先は作業ディレクトリ(/data)で、下のボリュームがそこである。
           #
+          #
+          #
+          #
           # --maxmemory $(REDIS_MAXMEMORY) + volatile-lru: 상한이 없으면(기본 0 · noeviction) 캐시가 쌓여 한도(limits)에서 OOMKilled →
           #   다시 뜰 때 AOF 로 같은 양을 읽어 또 죽는다(2026-12-02 실습: 검색 결과 캐시 한 건 ~65KB · 60분, 전수 점검의 서로 다른 검색
           #   1만여 건이 1GB → 21번 재시작, 그동안 catalog 검색마다 Redis 시간 초과로 7초). 상한에 닿으면 **만료가 있는 키 중 오래 안 쓴
@@ -501,6 +504,57 @@ metadata:
   labels: { ecommerce.io/infra: ratelimit-redis }
 spec:
   selector: { app: ratelimit-redis }
+  ports: [ { port: 6379, targetPort: 6379 } ]
+---
+# ── 캐시층 샤드 0(docs/120 C1) ─────────────────────────────────────────────────────────
+# catalog · cart 의 캐시만(검색 · 메뉴 · 상품 · 장바구니). 공용 Redis(세션 · 리프레시 토큰 · 잠금 · cutoff)와 **메모리를 다투지 않게** 뗀다 —
+# 🐛 C1-0 재현(2026-12-13, CacheEvictsSessionsReproTest): 공용 하나(volatile-lru)에서 캐시가 상한을 넘기면 세션 300개 중 298개가 쫓겨났다.
+#   · 영속화 없음(save "" · appendonly no · PVC 없음) — 캐시는 잃어도 된다(진실은 DB). 다시 뜨면 빈 채로 시작해 빗나간 것부터 찬다
+#   · maxmemory 128mb + allkeys-lru — 여기는 캐시뿐이라 수명과 무관하게 오래 안 쓴 것부터. 운영 캐시 몫은 약 2MB(docs/120 §8)
+#   · 공용 Redis 와 같은 네임스페이스 · 같은 Secret(redis-auth) — 앱의 비밀번호 · k8s/95 · k8s/97 규칙을 그대로 쓴다
+#   · 배치는 Ampere(C1). 둘째 샤드 cache-redis-1 은 상태 노드(C2, docs/121 §6)
+#   · 켜기: kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=cache-redis → Ready → ConfigMap CACHE_REDIS_SHARDS
+#     (k8s/10) → ops/28 --config-only --restart catalog-service cart-service. 끄기는 그 값을 비우고 같은 명령
+# [JA] キャッシュ層シャード 0 — catalog · cart のキャッシュだけ。共用 Redis とメモリを争わない。永続化なし · allkeys-lru。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cache-redis-0
+  namespace: redis
+  labels: { ecommerce.io/infra: cache-redis }
+spec:
+  replicas: 1
+  # 둘이 뜨면 같은 키가 두 곳에 갈린다 — 하나씩만 / [JA] 一つだけ
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: cache-redis-0 } }
+  template:
+    metadata: { labels: { app: cache-redis-0, ecommerce.io/cache-shard: "true" } }
+    spec:
+      containers:
+        - name: redis
+          image: mirror.gcr.io/redis:7-alpine
+          args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--save", "", "--appendonly", "no",
+                 "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: redis-auth, key: password } }
+          ports: [ { containerPort: 6379 } ]
+          readinessProbe:
+            exec: { command: ["sh", "-c", "redis-cli --no-auth-warning -a \"$REDIS_PASSWORD\" ping | grep -q PONG"] }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            # maxmemory 128mb + 연결 · 버퍼 몫 / [JA] maxmemory + 接続 · バッファ分
+            limits: { memory: 192Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cache-redis-0
+  namespace: redis
+  labels: { ecommerce.io/infra: cache-redis }
+spec:
+  selector: { app: cache-redis-0 }
   ports: [ { port: 6379, targetPort: 6379 } ]
 ---
 # ── 자동완성 Trie 전용 Redis(docs/105 §14-2) ─────────────────────────────────────

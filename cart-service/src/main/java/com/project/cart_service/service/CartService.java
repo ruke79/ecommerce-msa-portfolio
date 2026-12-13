@@ -100,7 +100,7 @@ public class CartService {
     /** @param known 이 요청에서 이미 받은 상품 정보(id → 상품) — 캐시를 다시 만들 때 색상 · SKU 코드를 여기서 먼저 찾는다 [JA] @param known この要求で既に受けた商品情報(id → 商品) — キャッシュを作り直すとき色 · SKU コードをまずここで探す */
     private CartDto getCart(Long userId, Map<String, ProductDto> known) {
         String cacheKey = cacheKey(userId);
-        CartDto cachedCart = (CartDto) redisTemplate.opsForValue().get(cacheKey);
+        CartDto cachedCart = (CartDto) cartCache().get(cacheKey);
 
         // SKU 코드가 빈 줄이 있으면 캐시를 쓰지 않는다 — 코드가 생기기 전에 만든 캐시다. 다시 만들면 catalog 에서
         // 채운다(fillMissingSkuCodes). 코드를 끝내 못 찾는 줄이 있으면 매번 다시 만들지만, 그런 줄은 드물다.
@@ -122,10 +122,26 @@ public class CartService {
         // DTO로 변환하여 캐시에 저장
         // [JA] DTO に変換してキャッシュに保存
         CartDto cartDto = convertCartToDto(cart, known);
-        redisTemplate.opsForValue().set(cacheKey, cartDto, CACHE_TTL);
+        cartCache().set(cacheKey, cartDto, CACHE_TTL);
         log.debug("Cart data saved to cache for {}", cacheKey);
 
         return cartDto;
+    }
+
+    /**
+     * 장바구니 캐시 — 캐시층 샤드가 있으면 그쪽(docs/120 C1), 없으면 공용 redisTemplate. 세터 — 생성자를 쓰는 테스트가 많다.
+     * [JA] カートキャッシュ — シャードがあればそちら、なければ共用 redisTemplate。
+     */
+    private CartCacheStore cartCache;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCacheShards(com.project.common.redis.shard.CacheShards shards) {
+        this.cartCache = new CartCacheStore(redisTemplate, shards);
+    }
+
+    private CartCacheStore cartCache() {
+        if (cartCache == null) cartCache = new CartCacheStore(redisTemplate, null);
+        return cartCache;
     }
 
     /** 재계산의 트랜잭션. 세터 — 생성자를 쓰는 테스트가 많다. 없으면(단위 테스트) 트랜잭션 없이 돈다. */
@@ -262,7 +278,7 @@ public class CartService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                redisTemplate.delete(cacheKey(userId));
+                cartCache().delete(cacheKey(userId));
                 log.debug("Cache evicted for {}", cacheKey(userId));
             }
         });
