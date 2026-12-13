@@ -47,7 +47,7 @@ class CacheInventoryScriptTest {
                 echo "ARGS $*" >> "$log"
                 case "$*" in
                   "INFO memory") printf 'used_memory:10485760\\r\\nmaxmemory:0\\r\\nmaxmemory_policy:noeviction\\r\\n' ;;
-                  --scan*) printf 'search_cache::q1\\nsearch_cache::q2\\nsearch_cache::q3\\nsearch_cache::q4\\nproduct_cache::p1\\nproduct_cache::p2\\nlogin:fail:someone@example.test\\nrefresh:42\\n' ;;
+                  --scan*) printf 'search_cache::q1\\nsearch_cache::q2\\nsearch_cache::q3\\nsearch_cache::q4\\nproduct_cache::p1\\nproduct_cache::p2\\nlogin:fail:someone@example.test\\nrefresh:42\\n0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0\\n9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d\\n12345\\nsomeone@example.test\\n' ;;
                   "")
                     while IFS= read -r line; do
                       echo "IN $line" >> "$log"
@@ -91,6 +91,10 @@ class CacheInventoryScriptTest {
                 .containsPattern("login\\s+1\\s").containsPattern("refresh\\s+1\\s")
                 .contains("2/2  ⚠️ 寿命なしキー", "used_memory 10.0 MB")
                 .doesNotContain("someone@example.test", "q1", "p2", ":42");
+        // 🐛 운영 첫 실행: 접두사 없는 키(세션 id)가 그대로 찍혔다 — 모양(<uuid> · <숫자> · <기타>)으로만 묶는다
+        // [JA] 🐛 本番の初回実行: 接頭辞のないキー(セッション id)がそのまま出力された — 形(<uuid> · <数字> · <その他>)でのみまとめる
+        assertThat(r.out()).containsPattern("<uuid>\\s+2\\s").containsPattern("<数字>\\s+1\\s").containsPattern("<その他>\\s+1\\s")
+                .doesNotContain("0f1e2d3c", "9a8b7c6d", "12345");
         // search_cache 가 가장 크다(4 × 2048) — 추정 큰 순서
         // [JA] search_cache が最大 — 推定の大きい順。
         assertThat(r.out().indexOf("search_cache")).isLessThan(r.out().indexOf("product_cache"));
@@ -105,7 +109,7 @@ class CacheInventoryScriptTest {
         Run r = run(Map.of("SAMPLE", "1"), "inventory");
         assertThat(r.code()).as(r.out()).isZero();
         String log = Files.readString(tmp.resolve("kubectl.log"));
-        assertThat(log.lines().filter(l -> l.startsWith("IN MEMORY USAGE")).count()).as("접두사 넷 × 1").isEqualTo(4);
+        assertThat(log.lines().filter(l -> l.startsWith("IN MEMORY USAGE")).count()).as("접두사 일곱(<uuid> · <숫자> · <기타> 포함) × 1").isEqualTo(7);
         assertThat(r.out()).as("search_cache 는 표본 하나로도 키 넷으로 늘려 잡는다").containsPattern("search_cache\\s+4\\s+0\\.01");
 
         Run bad = run(Map.of("SAMPLE", "0"), "inventory");

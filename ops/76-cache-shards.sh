@@ -35,13 +35,25 @@ cmd_inventory() {
     echo "  キー $(grep -c . "$tmp/keys" || true) 個"
     # 接頭辞ごとに標本キーを選び MEMORY USAGE · TTL を一度に聞く(行ごとに二コマンド — 応答も二行)
     python3 - "$tmp" "$SAMPLE" <<'EOF'
-import sys, json, collections
+import sys, json, collections, re
 tmp, n = sys.argv[1], int(sys.argv[2])
+# 🐛 2026-12-13 本番の初回実行: 接頭辞のないキー(リフレッシュセッション — キー = セッション id)が接頭辞として出力され、セッション id 1,000 個余りの先頭 28 文字が
+#    出力された。接頭辞は名前の形(英字 · 数字 · _ . -、数字だけではない)のものだけそのまま — 残りは形でまとめる。
+UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,39}$")
+def shape(p):
+    if UUID.match(p):
+        return "<uuid>"
+    if p.isdigit():
+        return "<数字>"
+    if NAME.match(p) and not re.search(r"[0-9a-fA-F]{16,}", p):
+        return p
+    return "<その他>"
 groups = collections.OrderedDict()
 for k in open(f"{tmp}/keys", encoding="utf-8", errors="replace").read().splitlines():
     if not k:
         continue
-    p = k.split("::", 1)[0] if "::" in k else k.split(":", 1)[0]
+    p = shape(k.split("::", 1)[0] if "::" in k else k.split(":", 1)[0])
     groups.setdefault(p, []).append(k)
 plan, cmds = [], []
 for p, ks in groups.items():
