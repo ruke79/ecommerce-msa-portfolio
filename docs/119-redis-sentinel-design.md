@@ -50,8 +50,8 @@
 ```
                 Sentinel ×3 (クォーラム 2)
    ┌─────────────────────────┬───────────────────┐
-   │ Ampere                  │ データノード         │
-   │ sentinel-a-0 · a-1      │ sentinel-d-0      │
+   │ Ampere                  │ 状態ノード          │
+   │ sentinel-a-0 · a-1      │ sentinel-s-0      │
    │ redis-ha-0 ◀────────────┼── redis-ha-1      │
    │  (最初の主)               │  (最初のレプリカ)     │
    └─────────────────────────┴───────────────────┘
@@ -59,10 +59,12 @@
    (自宅ノードには何も置かない — §3-1)
 ```
 
+> **2026-12-13 決定 5 — レプリカ · Sentinel 一つはデータノードではなく状態ノード(`infra-node`、docs/121 §6 ②)。** データノードは ES の分として残す。下の §3-1 · §3-3 の「データノード」はその位置(Ampere 外の同じ VCN の OCI ノード一つ)と読む — ケースごとの判断 · 分断への備えは同じ(状態ノードもトンネルアドレスが私設で、自宅ノードとは絡まない)。
+
 | 項目 | 決め | 理由 |
 |---|---|---|
-| Redis | StatefulSet `redis-ha` 2 個(ポッドごとに PVC)— 0 は Ampere、1 はデータノード(`ecommerce.io/data` 許容 + ノード指定) | 主 · レプリカが同じノードだとノード障害で一緒に落ちる |
-| Sentinel | 3 個 — **Ampere 二つ**(StatefulSet `redis-sentinel-a`、ノード指定)+ **データノード一つ**(`redis-sentinel-d`、`ecommerce.io/data` 許容 + ノード指定)。データディレクトリは `emptyDir`(メモリ) | クォーラム 2 · 選出の過半 2 — 場合ごとの表は §3-1。自宅ノードは使わない: よく止まり(そのとき Ampere の主ポッドが落ちると票が一つだけ → 切り替え不可)、WAN で `down-after` を測ると揺れだけで誤った「主が落ちた」判定が出る(2026-12-13 レビュー)。ディスクの外に置く理由: 11-30 のように Ampere のディスクが止まると、ディスクに設定を書き直す Sentinel も一緒に止まる |
+| Redis | StatefulSet `redis-ha` 2 個(ポッドごとに PVC)— 0 は Ampere、1 は状態ノード(`ecommerce.io/state` 許容 + `nodeSelector: ecommerce.io/state=true`) | 主 · レプリカが同じノードだとノード障害で一緒に落ちる |
+| Sentinel | 3 個 — **Ampere 二つ**(StatefulSet `redis-sentinel-a`、ノード指定)+ **状態ノード一つ**(`redis-sentinel-s`、`ecommerce.io/state` 許容 + ノード指定)。データディレクトリは `emptyDir`(メモリ) | クォーラム 2 · 選出の過半 2 — 場合ごとの表は §3-1。自宅ノードは使わない: よく止まり(そのとき Ampere の主ポッドが落ちると票が一つだけ → 切り替え不可)、WAN で `down-after` を測ると揺れだけで誤った「主が落ちた」判定が出る(2026-12-13 レビュー)。ディスクの外に置く理由: 11-30 のように Ampere のディスクが止まると、ディスクに設定を書き直す Sentinel も一緒に止まる |
 | マスター名 | `ecommerce` | アプリ `spring.data.redis.sentinel.master` |
 | アドレス | ヘッドレス Service のポッド DNS(`redis-ha-0.redis-ha.redis.svc.cluster.local`)+ `sentinel resolve-hostnames yes` · `announce-hostnames yes` | ポッド IP は再起動ごとに変わる — Sentinel が IP を覚えると古い IP を主として知らせる |
 | 検知 · 切り替え | `down-after-milliseconds 5000` · `failover-timeout 60000` · `parallel-syncs 1` | 検知 5 秒 + 投票 · 昇格数秒 — 目標 30 秒以内 |
@@ -170,10 +172,11 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 | ノード | 足すもの | メモリ(limits) |
 |---|---|---|
 | Ampere | Sentinel 二つ(+ 今の Redis が `redis-ha-0` に替わる) | +128Mi |
-| データノード(12GB — PG スタンバイ · 流入制限 · 自動補完 Redis、ES 予定) | Redis レプリカ + Sentinel | +384Mi +64Mi |
+| 状態ノード(12GB — 2026-12-13 参加、まだ空 · 後で `cache-redis-1` · Kafka ブローカー一つ、docs/121 §3) | Redis レプリカ + Sentinel | +384Mi +64Mi |
+| データノード | なし(ES の分として残す) | — |
 | 自宅ノード | なし | — |
 
-データノードに ES を載せるとき(docs/112 §8)この分を引いてヒープを決める。ディスク: PVC 2Gi をもう一つ(データノード)。
+ディスク: PVC 2Gi をもう一つ(状態ノード — ブロックボリューム 50GB を `/var/lib/rancher/k3s/storage` に、docs/107 §3-3)。
 
 ## 9. 利用者の決定(2026-12-13 決定)
 
@@ -181,6 +184,7 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 2. 切り替え後に主を Ampere に戻すか — ✅ **手でのみ**(`ops/75 failback`、静かな時間)。データノードが主のままでよい · データノードの保守の前には先に戻す(§3-3)。
 3. 順序 — ✅ **ES はするかどうかを文書で先に閉じ、実装は Sentinel を先に**(docs/93 §0-4 の順序を変えた)。二つはコードでは縛られないがデータノードのメモリで縛られる — ES をしなければレプリカはデータノード(§3-2)、するなら ES のヒープから Sentinel 分(+448Mi)を引くかレプリカを Ampere へ。
 4. Sentinel の配置 — ✅ **Ampere 二つ + データノード一つ**(2026-12-13 レビューを反映 — 最初の設計の自宅ノード Sentinel を外した、§3 · §3-1)。
+5. レプリカ · Sentinel 一つの位置 — ✅ **状態ノード**(2026-12-13 利用者 — docs/121 §6 の推奨どおり。4 の「データノード」を替える — 3 の ES メモリの縛りも解ける)。
 
 ## 10. 進捗
 

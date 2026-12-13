@@ -20,9 +20,9 @@ Redis を **二つの層** に分ける。
 
 | モジュール | 何 | アクセス | 層 |
 |---|---|---|---|
-| catalog | Spring Cache — `search_cache`(60 分) · `products`(30 分、ばらし付き) · フィルタメニュー四つ `brands/colors/sizes/details_cache`(48 時間) · `product_cache` · `products_cache`(**寿命なし**) · その他(`RedisCacheConfig`)— `@Cacheable` など 42 か所 · `allEntries = true` 13 か所 · `SingleFlightCache` で包む | キー一つの get/put/del · 名前全体の削除(`SCAN 500`、B-122) | **キャッシュ層** |
+| catalog | Spring Cache — `search_cache`(60 分) · `products`(30 分、ばらし付き) · フィルタメニュー四つ `brands/colors/sizes/details_cache`(48 時間) · ~~`product_cache` · `products_cache`(寿命なし)~~ — 使われておらず 2026-12-13 に削除(C0) · その他(`RedisCacheConfig`)— `@Cacheable` など 42 か所 · `allEntries = true` 13 か所 · `SingleFlightCache` で包む | キー一つの get/put/del · 名前全体の削除(`SCAN 500`、B-122) | **キャッシュ層** |
 | cart | カートキャッシュ(`CartService` — `RedisTemplate` の get/set/delete) | キー一つ | **キャッシュ層** |
-| order | `RedisCacheConfig` のキャッシュ四つ(`orderList` …)— `@Cacheable` 0 か所(2026-11-30 に取り除いた、docs/91 §4-1-1) | — | 設定の残骸 → **消す**(C0) |
+| order | `RedisCacheConfig` のキャッシュ四つ(`orderList` …)— `@Cacheable` 0 か所(2026-11-30 に取り除いた、docs/91 §4-1-1) | — | ✅ 2026-12-13 削除(C0 — `@EnableCaching` · `RedisCacheManager`、ガードは `OrderCacheClearScanTest`) |
 | catalog | `ImportLock` · `ReindexLock` · `FacetRefreshClaim`(SET NX) · `SearchBulkhead` · `SearchLogIngest`(SET NX · 週ごとのソルト) · `SearchIndexQueue` の合図 · `SearchOriginHasher` | ロック · 複数キー | 状態層 |
 | user · notification · chat · gateway | トークン · ロック · Lua 6 ファイル · 認証番号 · ファンアウトの pub/sub · セッション失効 · 流入制限(専用) | 複数キー · pub/sub | 状態層(流入制限は専用のまま) |
 
@@ -88,7 +88,7 @@ catalog · cart の Pod ─┤
 | `CACHE_REDIS_SHARDS_PREVIOUS` | 変える直前の一覧。あれば **削除(`remove` · `clean`)は二つのリングの持ち主の両方に**、読み書きは新しいリングだけ |
 | 順序 | ① 新しいシャードを立てる(アプリは知らない) ② ConfigMap に `PREVIOUS`=古い一覧 · `SHARDS`=新しい一覧 → `ops/28 --config-only --restart catalog-service cart-service` ③ ロールアウトが終わったら `ops/76 retire-previous` — 古いシャードを走査し **持ち主が変わったキーを消す**(古いコピーの片付け) ④ `PREVIOUS` を空にする |
 | 戻す | 同じ順序を逆に(`PREVIOUS`=新しい一覧 · `SHARDS`=古い一覧) |
-| 寿命のないキャッシュ | `product_cache` · `products_cache` に寿命を付ける(C0 — 例: 24 時間 + ばらし)。二つのリングの期間を逃しても永遠に古くはならないように |
+| 寿命のないキャッシュ | ✅ なし — `product_cache` · `products_cache` は使われていなかったので寿命を付けずに削除した(2026-12-13 C0、試験 `RedisCacheResilienceTest.noPermanentCaches`)。本番 Redis に残ったキーは `ops/76 inventory` で見て消す |
 
 ### 4-5. やらないこと
 
@@ -113,9 +113,9 @@ catalog · cart の Pod ─┤
 
 | 段階 | 何を | 終わりの基準 |
 |---|---|---|
-| **C0 棚卸し · 整理** | 共用 Redis のキャッシュの取り分を測る(`ops/76 inventory` — 名前の接頭辞ごとのキー数 · `MEMORY USAGE` の標本) · 寿命のない二つのキャッシュに寿命 · order のキャッシュ設定の残骸を削除 | キャッシュが共用メモリの何 % か · 名前ごとの大きさを §8 に。**キャッシュが共用の半分以上か、ノードメモリの上限に近づいたとき** C1 が急ぎになる |
+| **C0 棚卸し · 整理** — コード ✅ 2026-12-13(使われていない永久キャッシュ二つ · order のキャッシュマネージャー削除、`ops/76 inventory`) · 本番の棚卸し ⬜ | 共用 Redis のキャッシュの取り分を測る(`ops/76 inventory` — 名前の接頭辞ごとのキー数 · `MEMORY USAGE` の標本) · 寿命のない二つのキャッシュに寿命 · order のキャッシュ設定の残骸を削除 | キャッシュが共用メモリの何 % か · 名前ごとの大きさを §8 に。**キャッシュが共用の半分以上か、ノードメモリの上限に近づいたとき** C1 が急ぎになる |
 | **C1 キャッシュ層を切り出す(N=1)** | `common` の `CacheShards` · `ShardedRedisCacheWriter` · `CartCacheStore` · ガード B-124 · 試験 · `cache-redis` のマニフェスト(シャード一つ、Ampere) · スイッチを空のままデプロイ → 値を入れて catalog · cart を再起動 | 状態層(Sentinel の対象)が軽くなる — **Sentinel 第 2 段階の前にやれば複製 · 切り替えが小さくなる** |
-| **C2 N=2** | データノードに `cache-redis-1` · 二つのリングの期間の順序(§4-4) | キーの取り分 50 ± 5% · ヒット率が一日以内に以前の値 |
+| **C2 N=2** | 状態ノードに `cache-redis-1`(2026-12-13 — docs/121 §3) · 二つのリングの期間の順序(§4-4) | キーの取り分 50 ± 5% · ヒット率が一日以内に以前の値 |
 | C3 実習で増やす | 実習で負荷中に 2 → 3 → 2(`ops/53 ceiling browse`) | ヒット率の下落 ≈ 1/3 · 回復時間 · 古い値 0(`ops/76 retire-previous` の結果) · 5xx が増えない |
 | C4 本番で増やす | 必要なとき(警報 `CacheShardSkew` · メモリ)アプリノードなどに三つ目 | C3 と同じ |
 
@@ -127,8 +127,8 @@ catalog · cart の Pod ─┤
 
 ## 9. ユーザーが決めること
 
-1. C1 を Sentinel 第 2 段階の前に置くか(推奨) · 後に置くか。
-2. キャッシュシャードのメモリ — シャードごとの `maxmemory`(提案: Ampere 256MB · データノード 256MB、C0 の計測の後で調整)。
+1. ✅ C1 を Sentinel 第 2 段階の**前に**(2026-12-13 ユーザー — docs/121 §6 ⑥)。
+2. キャッシュシャードのメモリ — シャードごとの `maxmemory`(提案: Ampere 256MB · 状態ノード 256MB、C0 の計測の後で調整)。
 3. 三つ目のシャードの場所 — アプリノード(実験のときだけ点ける、docs/107)は常時ではないので合わない。常時のノードができたとき。
 
 ## 10. リクエストルーティングのコンシステントハッシュ(二番目の優先)

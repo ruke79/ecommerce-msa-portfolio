@@ -22,7 +22,7 @@ import com.project.common.dto.ProductSkuDto;
 /**
  * 상품 캐시 직렬화기 — 배포를 넘어 남은 캐시 값을 읽을 수 있는가.
  *
- * <p>{@code products} · {@code product_cache} 등은 {@link RedisCacheConfig#permanentValueSerializer()}, 그 밖의 캐시는
+ * <p>{@code products} 는 {@link RedisCacheConfig#permanentValueSerializer()}, 그 밖의 캐시는
  * {@link RedisCacheConfig#cacheValueSerializer()} 를 쓴다. 둘 다 예전에는 모르는 필드에서 실패해, {@code ProductDto} 등에 필드를
  * 더한 배포의 롤링 중 옛 파드가 새 파드가 쓴 값을 읽다 상품 조회가 깨졌다(DTO 두 개에만 {@code @JsonIgnoreProperties} 가 있었다).
  *

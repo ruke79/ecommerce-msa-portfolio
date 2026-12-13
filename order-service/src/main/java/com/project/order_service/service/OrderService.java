@@ -52,9 +52,6 @@ import com.project.order_service.repository.jpa.OrderRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.cache.annotation.Cacheable;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.CachePut;
 
 @Transactional
 @Slf4j
@@ -310,6 +307,8 @@ public class OrderService {
      * 同じクーポンで別の注文が決済中なら投げる(fail-closed)。
      *
      *
+     *
+     *
      * @return {@code stockHoldUntil}(잡았으면) 을 담은 맵. 주문이 없거나 남의 것이면 null
      *        [JA] {@code stockHoldUntil}(確保した場合)を入れたマップ。注文がない・他人のものなら null
      * @throws OrderDomainException 모자라다 — 문구는 주문 생성 때와 같은 모양("결제를 시작하지 못했습니다")
@@ -444,6 +443,8 @@ public class OrderService {
     // [JA] --- 段階的ロード(カーソルベースのページング)メソッド追加 ---
     /**
     /**
+    /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      *
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで取得する(段階的ロード)。
@@ -467,6 +468,8 @@ public class OrderService {
    
     // 결제 완료 처리 메서드    
     // [JA] 決済完了処理メソッド
+    /**
+    /**
     /**
     /**
      * 확인된 결제를 주문에 반영한다 — PayPal · Stripe 공통.

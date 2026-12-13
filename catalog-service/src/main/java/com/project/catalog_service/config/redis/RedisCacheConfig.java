@@ -204,14 +204,8 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
    
     @Bean
     public RedisCacheManager redisCacheManager(RedisConnectionFactory redisConnectionFactory) {
-        // 만료 기간이 없는 영구 캐시 설정
-        // [JA] 有効期限のない永続キャッシュ設定
-        RedisCacheConfiguration permanentCacheConfig = RedisCacheConfiguration.defaultCacheConfig()
-            .disableCachingNullValues()
-            .serializeValuesWith(SerializationPair.fromSerializer(permanentValueSerializer()));
-        
-        // 캐시 이름별 설정 맵 생성
-        // [JA] キャッシュ名ごとの設定マップを作成
+        // 캐시 이름별 설정 맵 생성 — 모두 수명이 있다(RedisCacheResilienceTest.noPermanentCaches)
+        // [JA] キャッシュ名ごとの設定マップ — すべて寿命を持つ。
         Map<String, RedisCacheConfiguration> cacheConfigurations = new HashMap<>();
 
         // `products` 캐시 — 상품 목록 · 상세. 🐛 예전에는 만료 없이 영구였다 — 무효화를 하나 놓치면(상품 등록 · 색상 추가 · 별점 ·
@@ -234,10 +228,9 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
             cacheConfigurations.put(facets, redisCacheConfiguration(FACETS_TTL));
         }
 
-        // `product_cache` 캐시 설정: 영구 보관
-        // [JA] `product_cache` キャッシュ設定: 永続保持
-        cacheConfigurations.put("product_cache", permanentCacheConfig);
-        cacheConfigurations.put("products_cache", permanentCacheConfig);
+        // 🗑 `product_cache` · `products_cache`(수명 없음)는 뺐다(2026-12-13, docs/120 C0) — 쓰는 곳이 없었다(@Cacheable · 이름 참조 0곳).
+        //    캐시 샤드를 바꿀 때 수명 없는 키는 옛 샤드에 영원히 남는다. 운영 Redis 에 남은 키는 ops/76 inventory 로 보고 지운다.
+        // [JA] 使われていない寿命なしキャッシュ二つを外した — シャード変更時に古い写しが永遠に残るため。
 
         // allEntries 비우기는 SCAN 으로 — 🐛 기본은 KEYS 였다. 결제 차감 · 복원 한 건마다 캐시 다섯 개에 KEYS 가 돌았고, KEYS 는 공유
         // Redis(로그인 잠금 · 블랙리스트 · 유입 제한과 같이 쓴다)의 키 전체를 훑는 동안 Redis 를 막는다.
@@ -302,7 +295,7 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
     }
 
     /**
-     * {@code products} · {@code product_cache} · {@code products_cache} 와 RedisTemplate 의 값 직렬화기 — 기본
+     * {@code products} 와 RedisTemplate 의 값 직렬화기 — 기본
      * {@link GenericJackson2JsonRedisSerializer} 그대로(저장 모양이 같다)에 <b>모르는 필드 무시</b>만 더한다.
      *
      * <p>기본 직렬화기는 모르는 필드를 만나면 실패한다. 캐시는 배포를 넘어 남으므로, 상품 DTO 에 필드를 더한 배포의 롤링 중 옛 파드가

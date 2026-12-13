@@ -41,6 +41,18 @@ class RedisCacheResilienceTest {
     }
 
     @Test
+    @DisplayName("🔴 설정 맵의 캐시는 모두 수명이 있다 — 영구 캐시 없음(예전 product_cache · products_cache — 쓰는 곳 없이 수명 없음, docs/120 C0)")
+    void noPermanentCaches() {
+        // 수명 없는 캐시는 캐시 샤드를 바꿀 때(docs/120 §4-4 두 링 기간) 옛 샤드의 낡은 사본이 영원히 남는다 — 가드 B-124 ③ 의 앞단
+        // [JA] 寿命のないキャッシュはシャード変更時に古い写しが永遠に残る — 設定マップのキャッシュはすべて寿命を持つ。
+        RedisCacheManager manager = new RedisCacheConfig(null).redisCacheManager(mock(RedisConnectionFactory.class));
+        manager.afterPropertiesSet();
+        assertThat(manager.getCacheConfigurations()).isNotEmpty().allSatisfy((name, config) ->
+                assertThat(config.getTtlFunction().getTimeToLive("k", "v")).as(name).isGreaterThan(Duration.ZERO));
+        assertThat(manager.getCacheConfigurations()).doesNotContainKeys("product_cache", "products_cache");
+    }
+
+    @Test
     @DisplayName("🔴 수명은 키마다 흩어진다(최대 20% 짧게) — 한꺼번에 채워진 키가 같은 초에 만료되지 않는다(예전: search_cache 48개가 모두 17:15)")
     void ttlsAreSpread() {
         RedisCacheManager manager = new RedisCacheConfig(null).redisCacheManager(mock(RedisConnectionFactory.class));

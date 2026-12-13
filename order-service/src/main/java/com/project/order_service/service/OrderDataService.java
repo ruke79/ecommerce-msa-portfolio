@@ -35,7 +35,6 @@ import com.project.order_service.repository.jpa.OrderAddressRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -198,6 +197,8 @@ public class OrderDataService {
      * 付けながら描いていた理由である。
      * 三つを一度になくす: 状態は SQL で絞り、身元照会は<b>一度だけ</b>行い、
      * 色はページ単位で<b>一度に</b>受け取る。
+     *
+     *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 null 또는 0.
      *               [JA] 最後に受け取った注文 id。最初のページは null または 0。
      * @param filter 비어 있으면 상태로 거르지 않는다(화면의 "All Orders").
@@ -296,6 +297,8 @@ public class OrderDataService {
      * そこでリモート呼び出しをすべて<b>トランザクションの外</b>({@code OrderService.createOrder})へ
      * 移し、このメソッドは既に受け取った値だけを使う。引数が増えたのはその代価である —
      * 「このメソッドはリモート呼び出しをしない」がシグネチャに表れるほうがよい。
+     *
+     *
      * @param latestCart 서버가 읽은 장바구니. 주문 품목과 금액의 근거다
      *                   [JA] サーバが読んだカート。注文品目と金額の根拠である
      * @param amounts    서버가 정한 금액(docs/40 #10)
@@ -460,6 +463,8 @@ public class OrderDataService {
      *
      * <p>[JA] 在庫が足りず成立しなかった注文を消す(docs/59)。決済前・決済参照なしが条件なので、誤って呼んでも決済済みの注文は
      * 消えない(0 行)。注文と住所が互いを指すので順番に消す。
+     *
+     *
      * @return 지웠으면 true
      *         [JA] 消したら true
      */
@@ -603,6 +608,8 @@ public class OrderDataService {
      * 別の手続きであって、この経路の仕事ではない。
      * 冪等である — 既に取消された注文にまた来ても静かに成功する。ユーザーが二回閉じる
      * ことはよくあり、その時エラーを出すと正常に取消された注文が失敗に見える。
+     *
+     *
      * @param requesterId 게이트웨이가 검증한 요청자(토큰의 uid → User-Id). 본문의 값이 아니다
      *                    [JA] ゲートウェイが検証した要求者(トークンの uid → User-Id)。本文の値ではない
      */
@@ -678,6 +685,8 @@ public class OrderDataService {
      * 確認された金額が<b>DB の注文総額</b>と同じか — リクエスト本文の金額は読まない /
      * 通貨が同じか — 金額だけ見ると 59.98 USD を 59.98 KRW にすり替えられる /
      * その決済が<b>既に別の注文に使われたか</b> — DB のユニーク制約で防ぐ。
+     *
+     *
      * @param requesterId 게이트웨이가 검증한 요청자(토큰의 uid). 웹훅이면 주문의 고객 id. <b>본문의 값이 아니다</b> — 예전에는
      *                       {@code request.getUserEmail()} 을 그대로 썼다
      *                    [JA] ゲートウェイが検証した要求者(トークンの uid)。Webhook なら注文の顧客 id。<b>本文の値ではない</b> — 以前は
@@ -942,6 +951,8 @@ public class OrderDataService {
      * 部分返金(V9)は注文状態を変えない — お金が一部残っているので依然として決済済みの
      * 注文である。売上集計は {@code total − refundedAmount} を見る。残り数量が 0 になる
      * 返金だけが {@code REFUNDED} に変え、pay-service に CANCELED を知らせる。
+     *
+     *
      * @param admin 게이트웨이의 {@code User-Role} 로 판정한 값. 본문에서 오지 않는다
      *              [JA] ゲートウェイの {@code User-Role} で判定した値。本文からは来ない
      * @param items 환불할 품목·수량. 비어 있으면 아직 환불되지 않은 전부
@@ -1020,6 +1031,12 @@ public class OrderDataService {
      * 開き直して終わりを延ばす。終わりが過ぎた試行は引き継ぐ。キーがなければ(古い画面)試行は記録しない。
      * すでに決済が付いた注文(決済記録の後、サガが PAID に変える前を含む)はキーに関係なく拒否する。
      * 例外 PaymentVerificationException: すでに決済済み · 別の画面が決済中。
+     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
+     *
+     *
+     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
+     *
+     *
      * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
      *
      * @throws PaymentVerificationException 이미 결제됐다 · 다른 창이 결제 중이다
@@ -1541,6 +1558,8 @@ public class OrderDataService {
      * 決済参照なら冪等で、別の参照(顧客が再発行を受けた)なら新しい口座に替える。金額・通貨は
      * 注文の請求額と照合する: 1 ウォンの仮想口座を付けておいて入金しても決済確認でどのみち
      * 拒絶されるが、顧客に誤った案内を見せないためにここで先に防ぐ。
+     *
+     *
      * @param requesterId 브라우저 복귀면 요청자(주문자여야 한다). 웹훅이면 {@code null} —
      *                       그때는 결제 참조가 포트원에서 이 주문을 가리킨다는 것이 근거다
      *                    [JA] ブラウザの復帰なら要求者(注文者でなければならない)。Webhook なら {@code null} —
@@ -1679,6 +1698,8 @@ public class OrderDataService {
      * 在庫復元イベントはここでは送らない — トランザクションの外で {@code OrderSaga.restock} が
      * 送る(Kafka の発行を DB トランザクションの中に置かない)。{@code restock=false}(破損など)なら
      * その数量は {@code discardedQty} へ行き、在庫には行かない。
+     *
+     *
      * @param items 품목·수량. 비어 있으면 아직 돌아오지 않은 전부
      *              [JA] 品目・数量。空ならまだ戻っていないもの全部
      * @return 입고가 기록된 주문
@@ -1779,6 +1800,8 @@ public class OrderDataService {
      * 呼び出し側が管理者であることを<b>既に確認していなければならない</b>(コントローラの {@code User-Role})。
      * このメソッドは所有権を見ない — それが管理者一覧の定義である。
      * 顧客メールは一度にまとめて付ける。注文ごとに顧客を別々に読むとページあたり N+1 である。
+     *
+     *
      * @param status     {@code OrderStatus} 이름. 비어 있으면 전체. 모르는 값이면 예외 —
      *                   조용히 전체를 주면 "필터가 안 먹는다" 가 된다(docs/50 의 교훈)
      *                   [JA] {@code OrderStatus} の名前。空なら全体。未知の値なら例外 —
