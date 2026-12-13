@@ -80,6 +80,7 @@ class CacheShardOpsScriptTest {
                 file="$d/shard.$dep"
                 [ -f "$file" ] || { echo "Error from server (NotFound)" >&2; exit 1; }
                 case "$*" in
+                  --scan*--pattern*) all="$*"; pat="${all#*--pattern }"; pat="${pat%%%% *}"; awk -v p="${pat%%\\*}" 'index($0, p) == 1' "$file" ;;
                   --scan*) cat "$file" ;;
                   DBSIZE) grep -c . "$file" || true ;;
                   "INFO memory") printf 'used_memory:2097152\\r\\nmaxmemory:134217728\\r\\n' ;;
@@ -230,5 +231,47 @@ class CacheShardOpsScriptTest {
         assertThat(rolling.out()).contains("ロールアウトが終わっていない");
         assertThat(Files.readString(tmp.resolve("kubectl.log"))).doesNotContain("UNLINK");
         assertThat(shardKeys("cache-redis-0")).hasSize(200);
+    }
+
+    @Test
+    @DisplayName("🔴 flush — 모든 샤드(두 링 포함)에서 '<이름>::*' 만 · 건식이 기본, 닿지 않는 샤드는 알리고 계속")
+    void flushRemovesOnlyThatCacheOnEveryShard() throws Exception {
+        fakeKubectl();
+        configMap("CACHE_REDIS_SHARDS", S0);
+        configMap("CACHE_REDIS_SHARDS_EVICT_ALSO", S0 + "," + S1 + ",cache-redis-2@cache-redis-2.redis.svc.cluster.local:6379");
+        shard("cache-redis-0", List.of("products::1", "products::2", "products_cache::3", "search_cache::products::4", "carts::7"));
+        shard("cache-redis-1", List.of("products::9", "products:x"));   // cache-redis-2 는 없다 — 닿지 않음
+        // [JA] cache-redis-2 はない — 届かない
+
+        Run dry = run(Map.of(), "flush", "products");
+        assertThat(dry.code()).as(dry.out()).isZero();
+        assertThat(dry.out()).contains("乾式").containsPattern("cache-redis-0\\s+キー\\s+2\\n").containsPattern("cache-redis-1\\s+キー\\s+1\\n")
+                .containsPattern("cache-redis-2\\s+⚠️ 届かない").doesNotContain("products::1");
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).doesNotContain("UNLINK");
+
+        Run apply = run(Map.of("APPLY", "1"), "flush", "products");
+        assertThat(apply.code()).as(apply.out()).isZero();
+        assertThat(apply.out()).contains("削除 2", "削除 1");
+        assertThat(shardKeys("cache-redis-0")).containsExactly("products_cache::3", "search_cache::products::4", "carts::7");
+        assertThat(shardKeys("cache-redis-1")).containsExactly("products:x");
+    }
+
+    @Test
+    @DisplayName("🔴 flush — 샤드가 꺼져 있으면 공용 Redis 에서 '<이름>::*' 만(세션 · 잠금은 그대로), 이름에 별표 · 콜론은 거절")
+    void flushOnSharedRedisAndRejectsPatterns() throws Exception {
+        fakeKubectl();
+        String session = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+        shard("redis", List.of("products::1", session, "lock:order:1", "products_cache::2"));
+        Run apply = run(Map.of("APPLY", "1"), "flush", "products");
+        assertThat(apply.code()).as(apply.out()).isZero();
+        assertThat(apply.out()).containsPattern("共用 Redis\\s+キー\\s+1").contains("削除 1");
+        assertThat(shardKeys("redis")).containsExactly(session, "lock:order:1", "products_cache::2");
+
+        for (String bad : new String[] { "", "*", "products::*", "lock:order", "a b" }) {
+            Run r = run(Map.of("APPLY", "1"), "flush", bad);
+            assertThat(r.code()).as(bad + " → " + r.out()).isNotZero();
+            assertThat(r.out()).contains("キャッシュ名を渡してください");
+        }
+        assertThat(shardKeys("redis")).hasSize(3);
     }
 }

@@ -38,7 +38,12 @@ class CacheShardsAutoConfigurationTest {
                     assertThat(s.twoRings()).isTrue();
                     SimpleMeterRegistry m = c.getBean(SimpleMeterRegistry.class);
                     assertThat(m.get("cache_shard_breaker_open").tag("shard", "s1").gauge().value()).isZero();
-                    assertThat(m.get("cache_shard_evict_failures").tag("shard", "s0").counter().count()).isZero();
+                    assertThat(m.get("cache.shard.evict.failures").tag("shard", "s0").tag("cache", "_any").counter().count()).isZero();
+                    assertThat(m.get("cache.shard.evict.failures").tag("shard", "s1").tag("cache", "_any").counter().count())
+                            .as("지우기만 하는 링의 샤드도 기동 때 0 — 두 링 기간의 실패가 그 샤드에서 난다").isZero();
+                    // 지우기 실패 콜백이 같은 계수기를 올린다 / [JA] 削除失敗のコールバックが同じカウンターを上げる
+                    s.countEvictFailure("s1", "products");
+                    assertThat(m.get("cache.shard.evict.failures").tag("shard", "s1").tag("cache", "products").counter().count()).isEqualTo(1);
                 });
     }
 }

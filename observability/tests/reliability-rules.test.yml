@@ -247,3 +247,27 @@ tests:
       exp_annotations:
         summary: "chat-service 인스턴스 하나가 응답하지 않습니다"
         description: "chat-service (ch-2) 가 10분째 스크레이프에 응답하지 않습니다 — 다른 인스턴스는 응답 중."
+
+# 캐시 샤드 지우기 실패(docs/120 §12-3) — 기동 때 0 인 계수기(B-101)가 한 번 오르면 울리고, 0 그대로인 샤드는 조용
+# [JA] キャッシュシャードの削除失敗 — 起動時 0 のカウンターが一度上がれば鳴り、0 のままのシャードは静か
+- interval: 1m
+  input_series:
+  - series: cache_shard_evict_failures_total{service="catalog-service",instance="cat-1",shard="cache-redis-1",cache="products"}
+    values: 0x5 1x25
+  - series: cache_shard_evict_failures_total{service="catalog-service",instance="cat-1",shard="cache-redis-0",cache="_any"}
+    values: 0x30
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: CacheShardEvictFailures
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: CacheShardEvictFailures
+    exp_alerts:
+    - exp_labels:
+        service: catalog-service
+        shard: cache-redis-1
+        cache: products
+        severity: warning
+      exp_annotations:
+        summary: "캐시 샤드 cache-redis-1 의 지우기가 실패했습니다(products) — 최근 30분 1건"
+        description: "catalog-service 가 지우지 못한 캐시 값이 그 샤드에 수명까지 남을 수 있습니다(손님에게 옛 가격 · 재고가 보일 수 있다). ./ops/76-cache-shards.sh status 로 샤드가 닿는지 보고, 두 링 기간이면 롤아웃 뒤 retire-previous, 아니면 ./ops/76-cache-shards.sh flush products (docs/120 §6 · §12-3)."

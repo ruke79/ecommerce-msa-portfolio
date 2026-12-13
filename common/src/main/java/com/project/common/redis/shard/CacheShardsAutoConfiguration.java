@@ -1,11 +1,8 @@
 package com.project.common.redis.shard;
 
-import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -43,8 +40,18 @@ public class CacheShardsAutoConfiguration {
     public static final String EVICT_ALSO = "CACHE_REDIS_SHARDS_EVICT_ALSO";
     static final Duration TIMEOUT = Duration.ofSeconds(1);
 
+    /** 지우기 실패 계수기 — 기동 때 0(B-101). 샤드 목록은 설정에서(두 목록의 합, 순서대로). */
+    // [JA] 削除失敗のカウンター — 起動時 0(B-101)。シャード一覧は設定から(二つの一覧の和、順序どおり)。
+    @Bean
+    CacheShardMetrics cacheShardMetrics(Environment env, ObjectProvider<MeterRegistry> registry) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        CacheShardRing.parse(env.getProperty(SHARDS)).forEach(s -> ids.add(s.id()));
+        CacheShardRing.parse(env.getProperty(EVICT_ALSO, "")).forEach(s -> ids.add(s.id()));
+        return new CacheShardMetrics(registry.getIfAvailable(), java.util.List.copyOf(ids));
+    }
+
     @Bean(destroyMethod = "close")
-    CacheShards cacheShards(Environment env, ObjectProvider<MeterRegistry> registry) {
+    CacheShards cacheShards(Environment env, ObjectProvider<MeterRegistry> registry, CacheShardMetrics metrics) {
         CacheShardRing current = new CacheShardRing(CacheShardRing.parse(env.getProperty(SHARDS)));
         var other = CacheShardRing.parse(env.getProperty(EVICT_ALSO, ""));
         CacheShardRing evictAlso = other.isEmpty() ? null : new CacheShardRing(other);
@@ -53,20 +60,11 @@ public class CacheShardsAutoConfiguration {
         boolean ssl = Boolean.parseBoolean(env.getProperty("CACHE_REDIS_SSL_ENABLED",
                 env.getProperty("spring.data.redis.ssl.enabled", "false")));
         MeterRegistry meters = registry.getIfAvailable();
-        Map<String, Counter> evictFailures = new ConcurrentHashMap<>();
 
         CacheShards shards = new CacheShards(current, evictAlso, s -> connect(s, password, ssl), System::nanoTime,
-                (shard, cache) -> {
-                    if (meters != null) {
-                        evictFailures.computeIfAbsent(shard + "|" + cache, k -> Counter.builder("cache_shard_evict_failures")
-                                .description("캐시 샤드 지우기 실패(다시 시도 뒤 · 차단기 열림) — docs/120 §12-3")
-                                .tag("shard", shard).tag("cache", cache).register(meters)).increment();
-                    }
-                });
+                metrics::evictFailure);
         if (meters != null) {
             for (String id : shards.allIds()) {
-                // 기동 때 0 으로 — increase() 경보가 첫 사고를 놓치지 않게(B-101 과 같은 까닭) / [JA] 起動時に 0 で登録
-                Counter.builder("cache_shard_evict_failures").tag("shard", id).tag("cache", "_any").register(meters);
                 ShardBreaker b = shards.breaker(id);
                 Gauge.builder("cache_shard_breaker_open", b, x -> x.isOpen() ? 1 : 0)
                         .description("캐시 샤드 차단기가 열렸는가(1) — 열린 동안 그 몫은 DB 로").tag("shard", id).register(meters);

@@ -1166,3 +1166,18 @@ groups:
         annotations:
           summary: "매일 트래픽 시험 {{ $labels.route }} 의 p99 가 7일 중앙값의 1.3 배를 넘었습니다({{ $value | humanizeDuration }})"
           description: "같은 부하(초당 20)에서 두 실행 이어 느려졌습니다 — 그 사이의 배포(docs/85 §0)부터 봅니다. 날마다의 값은 ~/loadtest/daily/<날짜>.json 의 routes (docs/106 §4)."
+
+  # 캐시층 샤드(docs/120 C1) — 지우기(@CacheEvict · 장바구니 지우기)가 다시 시도 뒤에도 실패했거나 차단기가 열려 버려졌다(§12-3).
+  # 그 샤드에 낡은 값이 수명(TTL)까지 남을 수 있다 — 두 링 기간(샤드 수 바꾸기 ① · ②)이면 특히. 계수기는 기동 때 0(B-101 —
+  # CacheShardMetrics). 처리: ops/76 status 로 그 샤드가 닿는지 보고, 두 링 기간이면 롤아웃 뒤 ops/76 retire-previous, 아니면
+  # 그 캐시의 수명이 지나기를 기다리거나 그 캐시를 비운다(ops/76 flush <캐시 이름>).
+  # [JA] キャッシュシャードの削除が再試行後も失敗した · 遮断器が開いて捨てられた — そのシャードに古い値が TTL まで残りうる。
+  #      対応: ops/76 status で届くか確認、二つのリングの期間ならロールアウト後に retire-previous、でなければ TTL を待つか flush。
+  - name: cache-tier
+    rules:
+      - alert: CacheShardEvictFailures
+        expr: sum by (service, shard, cache) (increase(cache_shard_evict_failures_total[30m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "캐시 샤드 {{ $labels.shard }} 의 지우기가 실패했습니다({{ $labels.cache }}) — 최근 30분 {{ $value | humanize }}건"
+          description: "{{ $labels.service }} 가 지우지 못한 캐시 값이 그 샤드에 수명까지 남을 수 있습니다(손님에게 옛 가격 · 재고가 보일 수 있다). ./ops/76-cache-shards.sh status 로 샤드가 닿는지 보고, 두 링 기간이면 롤아웃 뒤 retire-previous, 아니면 ./ops/76-cache-shards.sh flush {{ $labels.cache }} (docs/120 §6 · §12-3)."

@@ -8,6 +8,7 @@
 #   ./ops/76-cache-shards.sh status                 # ConfigMap の段階 · シャードごとのキー数 · メモリ · ヒット率 · 追い出し
 #   ./ops/76-cache-shards.sh plan '<新しい一覧>'     # 今のシャードのキーが新しい一覧でどこへ移るか(取り分) · 三段階のコマンド
 #   ./ops/76-cache-shards.sh retire-previous        # 今のリング(SHARDS)で主でないキーの数(乾式) — APPLY=1 なら消す(UNLINK)
+#   ./ops/76-cache-shards.sh flush <キャッシュ名>     # 全シャード(オフなら共用 Redis)の '<名前>::*' キー数(乾式) — APPLY=1 なら消す
 #
 # シャード一覧は ConfigMap(ecommerce-config の CACHE_REDIS_SHARDS · _EVICT_ALSO)から読む — SHARDS= · EVICT_ALSO= で上書きできる。
 # シャード id = redis 名前空間の Deployment 名(k8s/90 cache-redis-0 …)。主の計算は ops/tools/cache_shard_ring.py — Java と同じ
@@ -130,16 +131,52 @@ cmd_retire_previous() {
         n="$(grep -c . "$tmp/strays" || true)"
         printf '  %-16s キー %8s · 主でない %8s\n' "$id" "$(grep -c . "$tmp/keys" || true)" "$n"
         if [ "${APPLY:-}" = 1 ] && [ "$n" -gt 0 ]; then
-            # 引用符を付けて一行に一つずつ — キー名は画面に出さない
-            python3 - "$tmp/strays" <<'EOF' | rcli_at "$id" > "$tmp/out"
+            unlink_keys "$tmp/strays" rcli_at "$id"
+        fi
+    done
+    [ "${APPLY:-}" = 1 ] && echo "  次: ③ CACHE_REDIS_SHARDS_EVICT_ALSO を空に → ops/28 --config-only --restart catalog-service cart-service" || true
+}
+
+# キーファイルのキーを一行ずつ UNLINK で送り、消した数を出す — キー名は画面に出さない
+unlink_keys() {   # unlink_keys <キーファイル> <redis-cli 関数と引数…>
+    local file="$1"; shift
+    python3 - "$file" <<'EOF' | "$@" > "$tmp/out"
 import sys
 for k in open(sys.argv[1], encoding="utf-8", errors="surrogateescape").read().splitlines():
     print('UNLINK "' + k.replace("\\", "\\\\").replace('"', '\\"') + '"')
 EOF
-            echo "    削除 $(awk '$1 ~ /^[0-9]+$/ {s += $1} END {print s + 0}' "$tmp/out")"
+    echo "    削除 $(awk '$1 ~ /^[0-9]+$/ {s += $1} END {print s + 0}' "$tmp/out")"
+}
+
+cmd_flush() {
+    local name="${1:-}" shards also id n
+    command -v kubectl >/dev/null || die "kubectl がありません"
+    command -v python3 >/dev/null || die "python3 がありません"
+    # キャッシュ名だけ — アスタリスク · コロンが入ると他のキャッシュや状態キー(セッション)までかかる
+    [[ "$name" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || die "キャッシュ名を渡してください(英数字 · _ . - だけ、例: flush products) — 消すのは '<名前>::*' だけ"
+    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    shards="$(cm_value CACHE_REDIS_SHARDS "${SHARDS:-}")"
+    also="$(cm_value CACHE_REDIS_SHARDS_EVICT_ALSO "${EVICT_ALSO:-}")"
+    info "キャッシュ '$name' を空にする — $([ "${APPLY:-}" = 1 ] && echo '消す(UNLINK)' || echo '乾式(APPLY=1 なら消す)')"
+    if [ -z "$shards" ]; then
+        # シャードがオフならキャッシュは共用 Redis にある — '<名前>::*' だけなのでセッション · ロックはかからない
+        rcli --scan --pattern "$name::*" --count 1000 -i 0.01 | tr -d '\r' > "$tmp/keys"
+        n="$(grep -c . "$tmp/keys" || true)"
+        printf '  %-16s キー %8s\n' "共用 Redis" "$n"
+        if [ "${APPLY:-}" = 1 ] && [ "$n" -gt 0 ]; then unlink_keys "$tmp/keys" rcli; fi
+        return 0
+    fi
+    [ -f "$RING_PY" ] || die "主の計算ファイルがありません: $RING_PY — リポジトリのチェックアウトで動かすか RING_PY= で指してください"
+    shard_ids "$shards" > /dev/null; [ -z "$also" ] || shard_ids "$also" > /dev/null
+    for id in $( (shard_ids "$shards"; [ -z "$also" ] || shard_ids "$also") | awk '!seen[$0]++'); do
+        if ! rcli_at "$id" --scan --pattern "$name::*" --count 1000 -i 0.01 2>/dev/null | tr -d '\r' > "$tmp/keys"; then
+            printf '  %-16s %s\n' "$id" "⚠️ 届かない — このシャードは空にできなかった(戻ったら再度)"
+            continue
         fi
+        n="$(grep -c . "$tmp/keys" || true)"
+        printf '  %-16s キー %8s\n' "$id" "$n"
+        if [ "${APPLY:-}" = 1 ] && [ "$n" -gt 0 ]; then unlink_keys "$tmp/keys" rcli_at "$id"; fi
     done
-    [ "${APPLY:-}" = 1 ] && echo "  次: ③ CACHE_REDIS_SHARDS_EVICT_ALSO を空に → ops/28 --config-only --restart catalog-service cart-service" || true
 }
 
 cmd_inventory() {
@@ -224,6 +261,7 @@ case "${1:-}" in
     status) shift; cmd_status "$@" ;;
     plan) shift; cmd_plan "$@" ;;
     retire-previous) shift; cmd_retire_previous "$@" ;;
-    -h|--help|"") sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "知らないコマンド: $1 (inventory · status · plan · retire-previous)" ;;
+    flush) shift; cmd_flush "$@" ;;
+    -h|--help|"") sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "知らないコマンド: $1 (inventory · status · plan · retire-previous · flush)" ;;
 esac
