@@ -28,7 +28,7 @@
 - **A1(arm64)** — PostgreSQL の物理レプリケーションは同じアーキテクチャ同士でしかできない(Ampere · データノード · DB ノードはすべて arm64)。後でスタンバイをここへ移す道を塞がない。アプリノードが x86 だったことがこれを塞いでいた。
 - **サイズ: 2 OCPU / 12GB を勧める**(§4 の合計約 3GiB + 余裕)。ES をデータノードの代わりにここに置くなら 4 / 24(§6 ④)。
 - **作成**: `ops/26-oci-launch-retry.sh`(データノードと同じ VCN · サブネット · セキュリティリスト — ノード間 · kubelet 10250 · WireGuard 51820 はすでに開いている) → Ampere で `ops/45-multinode.sh join-file … --role <役割>` → 新ノードで参加 → `ops/45 check`(12-07 の DB ノードはここでノード間の Pod 通信が詰まった — docs/114 §4-0)。
-- **役割ラベルは新しく作る**: `ops/45` の役割は `data|remote|app|db` だけだ。`data` で参加させるとデータノードと同じ `ecommerce.io/data` ラベルになり、`autocomplete-redis` · PG スタンバイのような `nodeSelector: ecommerce.io/data` の Pod が**二つのノードのどちらにも**行ける(PVC は local-path なので一度付いたノードに縛られるが、新しく作るときにずれる)。そこで役割 `state` · テイント `ecommerce.io/state=true:NoSchedule` · ラベル `ecommerce.io/state=true` を `ops/45` に加える(コード · 試験 — 実装時)。
+- **役割ラベルは新しく作る**: `ops/45` の役割は `data|remote|app|db` だけだ。`data` で参加させるとデータノードと同じ `ecommerce.io/data` ラベルになり、`autocomplete-redis` · PG スタンバイのような `nodeSelector: ecommerce.io/data` の Pod が**二つのノードのどちらにも**行ける(PVC は local-path なので一度付いたノードに縛られるが、新しく作るときにずれる)。そこで役割 `state` · テイント `ecommerce.io/state=true:NoSchedule` · ラベル `ecommerce.io/state=true` を `ops/45` に加えた(2026-12-13 — `join-file --role state` · `prepare --role state`、試験 `MultiNodeDbRoleScriptTest` +2)。
 - アプリノードは新ノードが確保できてから廃止する — A1 の空きは数日かかることがあり、その間アプリノードは停止(ブートボリュームの料金だけ)にしておく。
 
 ## 3. 配置 — 目標
@@ -92,7 +92,7 @@ Kafka を天井測定(6)の後に置く理由: ブローカー三つ + `acks=all
 
 ## 8. 変わるところ(実装時)
 
-- `ops/45` の役割 `state`(テイント · ラベル · join-file · 試験)、`ops/26` はそのまま。
+- ✅ `ops/45` の役割 `state`(テイント · ラベル · join-file · 試験 — 2026-12-13)、`ops/26` はそのまま。
 - docs/119 §3 · §5 · §8 — レプリカ · Sentinel 一つの場所、ネットワークポリシー(k8s/95 · 97 — ノードではなくネームスペース単位なのでそのままのはず — 実装時に確認)。
 - docs/120 §3 · §7 — `cache-redis-1` の場所。
 - Kafka のオーバーレイ(新規) · `ops/02 REPLICATION=3` · ガード(ブローカー三つなら RF 3 · `min.insync.replicas=2` · プロデューサー `acks=all`)。
