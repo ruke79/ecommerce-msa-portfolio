@@ -205,6 +205,11 @@ patches:
   # [JA] 価格範囲の列の検索。2026-12-12 ~12:14 UTC に本番適用(v2c 成功 — 82 行すべて最初のリクエストが 1 秒未満)。戻すにはこの行をコメントにして --config-only。
   - path: search-price-range.yaml
 
+  # 캐시층 샤드(운영만 — docs/120 C1, 그 파일 머리말의 순서): catalog · cart 캐시를 cache-redis-0 으로. 2026-12-13 켬.
+  # 되돌리기: 이 줄을 주석으로 → ops/28 local --config-only --restart catalog-service cart-service.
+  # [JA] キャッシュ層シャード(本番だけ)。戻すにはこの行をコメントにして --config-only。
+  - path: cache-shards.yaml
+
   # 게이트웨이 유입 제한만 전용 Redis(운영만 — docs/107 §7 H1, 그 파일 머리말의 순서). 베이스 k8s/10 은 빈 값(공용)
   # [JA] ゲートウェイの流入制限だけ専用 Redis(本番のみ — docs/107 §7 H1、そのファイル冒頭の手順)。ベース k8s/10 は空値(共用)
   - path: ratelimit-redis.yaml
