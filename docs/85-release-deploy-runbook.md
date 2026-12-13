@@ -280,6 +280,9 @@ kubectl -n ecommerce logs deploy/catalog-service --since=30m --tail=-1 | grep -c
 **価格範囲の列(まれな価格帯の 503)** — expand のみで contract はない。
 
 > **2026-12-10 コード完了 — catalog V34 · `ops/69 pricerange` · スイッチ `CATALOG_SEARCH_PRICE_RANGE`(既定 false)、本番適用前。** 下の計画との違い:
+>
+> 🕰️ **2026-12-13 週次点検 — 今は本番で有効**: 埋めは 12-17 を待たず 2026-12-11 ~16:10 ~ 17:40 UTC に行い(`pricerange-check` 空欄 0 · 計算との違い 0)、スイッチは 2026-12-12 ~12:14 UTC `--config-only --restart catalog-service` で入れた(v2c — [docs/111](111-search-measurement-queries.md) §3)。本番オーバーレイ `k8s-overlays/local/kustomization.yaml` が `search-price-range.yaml`(`CATALOG_SEARCH_PRICE_RANGE: "true"`)を載せる — 下の「まだどこでも有効にしない」はその前の記録で、今の `SearchFilterKeysOverlayTest` は「本番だけ」(`priceRangeOnlyInProduction`)を見る。
+>
 > - 列の値は**企画展を除いた**表示価格(サイズ行ごとの `定価 × (100 − 常時割引) / 100`、小数 2 桁 — `product.shown_price`)の最低 · 最高。企画展は開始 · 終了 · カテゴリ全体が頻繁に変わり、列で追うとカテゴリ一つで数万行を書き直すことになる。企画展は値を下げるだけなので、下限(`max_price ≥ 下限`)はそのまま、上限(`min_price ≤ 上限`)は企画展の商品(商品指定 id · カテゴリ指定)をその条件から外す — 選んだカテゴリ全体が企画展なら上限の絞り込みはしない(`SearchService.priceRangeFilter`)。
 > - ② 新しい書き込みはアプリのコードではなく**トリガー**(V31 のフィルターキーと同じ形 — SKU 割引 · サイズ価格が変わるとその商品を計算し直す)。企画展を列から外したのでトリガーで計算でき、管理画面 · 一括登録 · ops スクリプトをすべて覆う。デモ生成器はセッションで `product.price_range_trigger = off` にして束ごとに一度に埋める。
 > - ⑤ インデックスは V34 の中の通常の `CREATE INDEX` — 埋めた列だけを持つ部分インデックス(`(category_id, min_price) WHERE status <> 'DELETED' AND min_price IS NOT NULL`)なので作成時は空(表は一度読む、V31 と同じ判断)。

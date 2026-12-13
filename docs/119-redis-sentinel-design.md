@@ -2,6 +2,8 @@
 
 日本語
 
+> 🕰️ **2026-12-13 週次点検**: 下の「コード · マニフェストなし」は設計当時 — 1 段階のコード(`common` `RedisEndpoints` · `RedisSentinelWatchdog` · ガード B-123 `RedisEndpointGuardTest`)は同じ日に入り、本番版 `a3a3133de1c7`(2026-12-12 ~23:03 UTC)にある(Sentinel 設定なし — 単一のまま)。マニフェスト(`k8s-overlays/redis-sentinel` · `ops/75`)はまだない — §10。
+>
 > 2026-12-13 · 状態 📝 設計(コード · マニフェストなし)。決定は docs/93 §0-4(2026-12-12 — Cluster ではなく Sentinel、対象は `redis` 一つ)、背景は [docs/89 §2-2](89-scale-out-migration-plan.md) · [docs/91 §7](91-slo-and-capacity.md) ④(月 0.999 の条件)。
 
 ## 0. 一行で
