@@ -70,13 +70,41 @@ public class SearchIndexQueue {
     }
 
     /**
-     * 기획전 할인이 바뀐 상품 — 화면 가격(variants.shownPrice)이 바뀌었으니 다시 색인한다. 카테고리 기획전이면 그 카테고리 상품 수만큼(한 문장).
-     * [JA] 企画展の割引が変わった商品 — 画面の価格が変わったので再索引する。
+     * 이 카테고리들에 속한 상품 전부를 다시 색인 — <b>앱으로 끌어오지 않고</b> SQL 한 문장으로 넣는다.
+     *
+     * <p>카테고리 기획전 하나가 걸리거나 풀리면 그 카테고리 상품의 화면 가격이 모두 바뀐다. 운영에는 상품이 200만 건 넘게 있고
+     * 한 카테고리에 5만 건이 넘는 것도 있다 — 상품 id 를 앱 힙에 모아 {@code enqueueAll} 로 보내면 그 목록과 JDBC 파라미터
+     * 배열이 catalog 파드의 힙(512MB)에 그대로 올라온다. 그래서 카테고리 id 만 받아 상품 테이블에서 바로 넣는다
+     * ({@code EventPricing.DiscountsChanged} 주석).
+     *
+     * <p>[JA] このカテゴリの商品を全部再索引 — アプリに取り込まず SQL 一文で入れる。商品 id をヒープに集めると 512MB に乗る。
+     *
+     * @return 대기열에 넣은(또는 다시 깨운) 행 수
+     */
+    public int enqueueByCategories(Collection<Long> categoryIds) {
+        if (categoryIds == null || categoryIds.isEmpty()) {
+            return 0;
+        }
+        return execute("INSERT INTO product.search_index_queue (product_id, enqueued_at, next_attempt_at)"
+                + " SELECT p.product_id, clock_timestamp(), clock_timestamp() FROM product.product p"
+                + " WHERE p.category_id = ANY(CAST(:ids AS bigint[]))"
+                + UPSERT_ON_CONFLICT, "ids", categoryIds.toArray(new Long[0]));
+    }
+
+    /**
+     * 기획전 할인이 바뀐 상품 — 화면 가격(variants.shownPrice)이 바뀌었으니 다시 색인한다.
+     *
+     * <p>상품 지정은 id 그대로, 카테고리 지정은 그 카테고리의 상품을 SQL 로 넣는다(위). 둘을 나눠 받는 이유는
+     * {@code EventPricing.DiscountsChanged} 주석에 있다 — 카테고리를 앱에서 펼치면 힙에 올라온다.
+     *
+     * <p>[JA] 企画展の割引が変わった商品 — 画面の価格が変わったので再索引する。カテゴリは SQL 側で展開する。
      */
     @EventListener
     public void onDiscountsChanged(EventPricing.DiscountsChanged event) {
-        int n = enqueueAll(event.productIds());
-        log.info("기획전 할인 변경 — 상품 {}개를 검색 색인 대기열에 넣었다", n);
+        int byProduct = enqueueAll(event.productIds());
+        int byCategory = enqueueByCategories(event.categoryIds());
+        log.info("기획전 할인 변경 — 상품 지정 {}건 · 카테고리 {}개에서 {}건을 검색 색인 대기열에 넣었다",
+                byProduct, event.categoryIds().size(), byCategory);
     }
 
     private int execute(String sql, String name, Object value) {

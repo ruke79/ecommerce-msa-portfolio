@@ -75,9 +75,9 @@ class SearchServiceUnitTest {
     void setUp() {
         eventPricing = mock(EventPricing.class);
         // 기획전이 없으면 상시 할인 그대로 — 실제 EventPricing.effectiveDiscount 와 같은 규칙.
-        // [JA] 企画展がなければ常時割引そのまま — 実際の EventPricing.effectiveDiscount と同じ規則。
-        when(eventPricing.effectiveDiscount(any(), org.mockito.ArgumentMatchers.anyInt()))
-                .thenAnswer(i -> i.getArgument(1));
+        // [JA] 企画展がなければ常時割引のまま — 実際の effectiveDiscount と同じ規則。
+        when(eventPricing.effectiveDiscount(any(), any(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenAnswer(i -> i.getArgument(2));
         // 필터 메뉴는 이 계산 밖이다(SearchFilterFacets.attach — 컨트롤러가 붙인다).
         // [JA] フィルタメニューはこの計算の外である(SearchFilterFacets.attach — コントローラが付ける)。
         service = new SearchService(categoryRepository, subCategoryRepository,

@@ -1144,10 +1144,13 @@ public class ProductService  {
 
             // 진행 중인 기획전이 있으면 그 할인율을 얹는다. 이 값이 **실제로 청구되는
             // 금액**을 정한다 — 화면과 다른 값을 쓰면 상세에서 본 가격과 결제 금액이
-            // 어긋난다(EventPricing 은 두 경로 모두 같은 맵을 본다).
-            // [JA] 進行中の企画展があればその割引率を載せる。この値が**実際に請求される金額**を決める — 画面と違う値を使うと、詳細で見た価格と決済金額がずれる
-            //      (EventPricing は両経路とも同じマップを見る)。
-            int discountPercent = eventPricing.effectiveDiscount(product.getProductId(), sku.getDiscount());
+            // 어긋난다(EventPricing 은 두 경로 모두 같은 규칙을 본다).
+            //
+            // 카테고리를 함께 넘긴다 — EventPricing 은 카테고리를 상품으로 펼치지 않으므로
+            // 상품 id 만 넘기면 카테고리 기획전의 할인이 조용히 빠진다(EventPricing 주석).
+            // [JA] カテゴリも渡す — 渡さないとカテゴリ企画展の割引が黙って抜ける。
+            Long categoryId = product.getCategory() != null ? product.getCategory().getCategoryId() : null;
+            int discountPercent = eventPricing.effectiveDiscount(product.getProductId(), categoryId, sku.getDiscount());
             BigDecimal priceBefore = sku.getSizes().get(size).getPrice();
             BigDecimal price = discounted(priceBefore, discountPercent);
 

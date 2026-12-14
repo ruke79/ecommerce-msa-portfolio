@@ -82,10 +82,14 @@ class ProductServiceTest {
         org.mockito.Mockito.lenient().when(eventPricing.apply(
                         org.mockito.ArgumentMatchers.any(ProductDto.class)))
                 .thenAnswer(i -> i.getArgument(0));
+        // 기획전이 없으면 상시 할인 그대로. 둘째 인자는 카테고리 id — EventPricing 이 카테고리를
+        // 펼치지 않으므로 부르는 쪽이 늘 넘긴다(EventPricing 주석).
+        // [JA] 企画展がなければ常時割引のまま。第二引数はカテゴリ id — 展開しないので呼ぶ側が必ず渡す。
         org.mockito.Mockito.lenient().when(eventPricing.effectiveDiscount(
                         org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.anyInt()))
-                .thenAnswer(i -> i.getArgument(1));
+                .thenAnswer(i -> i.getArgument(2));
 
         category = Category.builder().categoryId(1L).categoryName("fashion").build();
         subcategory = Subcategory.builder().subcategoryId(1L).subcategoryName("men's clothing").category(category).build();

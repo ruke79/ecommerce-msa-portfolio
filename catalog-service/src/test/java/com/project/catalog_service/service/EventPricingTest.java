@@ -33,15 +33,12 @@ import com.project.common.dto.ProductSkuDto;
 class EventPricingTest {
 
     private EventRepository eventRepository;
-    private ProductRepository productRepository;
     private EventPricing pricing;
 
     @BeforeEach
     void setUp() {
         eventRepository = mock(EventRepository.class);
-        productRepository = mock(ProductRepository.class);
-        when(productRepository.findProductIdsByCategoryIds(any())).thenReturn(List.of());
-        pricing = new EventPricing(eventRepository, productRepository);
+        pricing = new EventPricing(eventRepository);
     }
 
     /** 리포지터리가 돌려주는 {@code [productId, discountRate]} 행. */
@@ -75,7 +72,7 @@ class EventPricingTest {
         void keepsTheLargerBaseDiscount() {
             activeDiscounts(new Object[] { 42L, 20 });
 
-            assertThat(pricing.effectiveDiscount(42L, 40)).isEqualTo(40);
+            assertThat(pricing.effectiveDiscount(42L, null, 40)).isEqualTo(40);
         }
 
         @Test
@@ -83,7 +80,7 @@ class EventPricingTest {
         void takesTheLargerEventDiscount() {
             activeDiscounts(new Object[] { 42L, 50 });
 
-            assertThat(pricing.effectiveDiscount(42L, 10)).isEqualTo(50);
+            assertThat(pricing.effectiveDiscount(42L, null, 10)).isEqualTo(50);
         }
 
         @Test
@@ -91,7 +88,7 @@ class EventPricingTest {
         void doesNotStack() {
             activeDiscounts(new Object[] { 42L, 20 });
 
-            assertThat(pricing.effectiveDiscount(42L, 40)).isNotEqualTo(52);
+            assertThat(pricing.effectiveDiscount(42L, null, 40)).isNotEqualTo(52);
         }
 
         @Test
@@ -99,7 +96,7 @@ class EventPricingTest {
         void untouchedWhenNotInAnyEvent() {
             activeDiscounts(new Object[] { 42L, 50 });
 
-            assertThat(pricing.effectiveDiscount(99L, 10)).isEqualTo(10);
+            assertThat(pricing.effectiveDiscount(99L, null, 10)).isEqualTo(10);
         }
 
         /**
@@ -113,7 +110,7 @@ class EventPricingTest {
         void overlappingEventsTakeTheMax() {
             activeDiscounts(new Object[] { 42L, 30 }, new Object[] { 42L, 20 });
 
-            assertThat(pricing.effectiveDiscount(42L, 0)).isEqualTo(30);
+            assertThat(pricing.effectiveDiscount(42L, null, 0)).isEqualTo(30);
         }
 
         @Test
@@ -121,7 +118,7 @@ class EventPricingTest {
         void nullProductIdIsSafe() {
             activeDiscounts(new Object[] { 42L, 30 });
 
-            assertThat(pricing.effectiveDiscount(null, 15)).isEqualTo(15);
+            assertThat(pricing.effectiveDiscount(null, null, 15)).isEqualTo(15);
         }
     }
 
@@ -208,37 +205,49 @@ class EventPricingTest {
      * 新商品だけ定価のまま残り、その事実は顧客の問い合わせでようやく明らかになる。
      */
     @Nested
-    @DisplayName("카테고리 펼치기")
-    class ExpandingCategories {
+    @DisplayName("카테고리 지정 할인")
+    class CategoryRules {
 
-        /** 카테고리 대상과, 그 카테고리에 속한 상품들을 준비한다. */
-        // [JA] カテゴリ対象と、そのカテゴリに属する商品を準備する。
-        private void activeCategories(List<Object[]> categoryRows, List<Object[]> productRows) {
+        /**
+         * 카테고리 대상을 준비한다. <b>그 카테고리의 상품은 주지 않는다</b> — EventPricing 은 카테고리를 상품으로 펼치지 않고,
+         * 율을 고를 때 {@code (productId, categoryId)} 로 규칙을 본다(EventPricing 주석).
+         * [JA] カテゴリ対象だけを用意する — その商品は渡さない。展開しないからだ。
+         */
+        private void activeCategories(List<Object[]> categoryRows) {
             when(eventRepository.activeProductDiscounts()).thenReturn(List.of());
             when(eventRepository.activeCategoryDiscounts()).thenReturn(categoryRows);
-            when(productRepository.findProductIdsByCategoryIds(any())).thenReturn(productRows);
             pricing.refresh();
         }
 
         @Test
-        @DisplayName("카테고리에 속한 상품 전부에 할인이 걸린다")
+        @DisplayName("그 카테고리의 상품이면 할인이 걸린다 — 상품을 하나하나 적어 두지 않고도")
         void categoryAppliesToItsProducts() {
-            activeCategories(
-                    List.<Object[]>of(new Object[] { 3L, 20 }),
-                    List.<Object[]>of(new Object[] { 3L, 42L }, new Object[] { 3L, 43L }));
+            activeCategories(List.<Object[]>of(new Object[] { 3L, 20 }));
 
-            assertThat(pricing.effectiveDiscount(42L, 0)).isEqualTo(20);
-            assertThat(pricing.effectiveDiscount(43L, 0)).isEqualTo(20);
+            assertThat(pricing.effectiveDiscount(42L, 3L, 0)).isEqualTo(20);
+            assertThat(pricing.effectiveDiscount(43L, 3L, 0)).isEqualTo(20);
         }
 
         @Test
         @DisplayName("다른 카테고리의 상품은 건드리지 않는다")
         void otherCategoriesAreUntouched() {
-            activeCategories(
-                    List.<Object[]>of(new Object[] { 3L, 20 }),
-                    List.<Object[]>of(new Object[] { 3L, 42L }));
+            activeCategories(List.<Object[]>of(new Object[] { 3L, 20 }));
 
-            assertThat(pricing.effectiveDiscount(99L, 0)).isZero();
+            assertThat(pricing.effectiveDiscount(99L, 9L, 0)).isZero();
+        }
+
+        /**
+         * 🔴 카테고리를 펼치지 않으므로 <b>카테고리를 넘기지 않으면 그 할인이 빠진다</b>. 조용히 빠지는 것이 이 설계의 유일한
+         * 위험이라, 부르는 쪽이 늘 넘기는지를 {@code EventPricingCategoryGuardTest} 가 따로 고정한다.
+         * [JA] カテゴリを渡さなければその割引は抜ける — これがこの設計の唯一の危険。
+         */
+        @Test
+        @DisplayName("🔴 카테고리를 넘기지 않으면 카테고리 할인은 걸리지 않는다 — 부르는 쪽이 반드시 넘겨야 한다")
+        void categoryMustBePassed() {
+            activeCategories(List.<Object[]>of(new Object[] { 3L, 20 }));
+
+            assertThat(pricing.effectiveDiscount(42L, null, 0)).as("카테고리를 모르면 상시 할인 그대로").isZero();
+            assertThat(pricing.effectiveDiscount(42L, 3L, 0)).as("넘기면 걸린다").isEqualTo(20);
         }
 
         /**
@@ -252,11 +261,9 @@ class EventPricingTest {
         void productOverridesCategoryWhenDeeper() {
             when(eventRepository.activeProductDiscounts()).thenReturn(List.<Object[]>of(new Object[] { 42L, 40 }));
             when(eventRepository.activeCategoryDiscounts()).thenReturn(List.<Object[]>of(new Object[] { 3L, 20 }));
-            when(productRepository.findProductIdsByCategoryIds(any()))
-                    .thenReturn(List.<Object[]>of(new Object[] { 3L, 42L }));
             pricing.refresh();
 
-            assertThat(pricing.effectiveDiscount(42L, 0)).isEqualTo(40);
+            assertThat(pricing.effectiveDiscount(42L, 3L, 0)).isEqualTo(40);
         }
 
         @Test
@@ -264,56 +271,33 @@ class EventPricingTest {
         void categoryWinsWhenDeeper() {
             when(eventRepository.activeProductDiscounts()).thenReturn(List.<Object[]>of(new Object[] { 42L, 10 }));
             when(eventRepository.activeCategoryDiscounts()).thenReturn(List.<Object[]>of(new Object[] { 3L, 50 }));
-            when(productRepository.findProductIdsByCategoryIds(any()))
-                    .thenReturn(List.<Object[]>of(new Object[] { 3L, 42L }));
             pricing.refresh();
 
-            assertThat(pricing.effectiveDiscount(42L, 0)).isEqualTo(50);
+            assertThat(pricing.effectiveDiscount(42L, 3L, 0)).isEqualTo(50);
         }
 
         @Test
         @DisplayName("카테고리 둘이 겹쳐도 높은 쪽 하나만")
         void overlappingCategoriesTakeTheMax() {
-            activeCategories(
-                    List.<Object[]>of(new Object[] { 3L, 20 }, new Object[] { 3L, 35 }),
-                    List.<Object[]>of(new Object[] { 3L, 42L }));
+            activeCategories(List.<Object[]>of(new Object[] { 3L, 20 }, new Object[] { 3L, 35 }));
 
-            assertThat(pricing.effectiveDiscount(42L, 0)).isEqualTo(35);
+            assertThat(pricing.effectiveDiscount(42L, 3L, 0)).isEqualTo(35);
         }
 
         /**
-         * 카테고리 대상이 없는데도 상품을 조회하면, 대상 없는 기획전이 1분마다 카탈로그
-         * 전체를 읽는 질의를 만든다.
-         *
-         * <p>[JA] カテゴリ対象がないのに商品を照会すると、対象のない企画展が 1 分ごとにカタログ全体を読むクエリを作る。
+         * 🔴 규칙 수는 기획전 대상 수이지 <b>상품 수가 아니다</b>. 예전에는 카테고리를 펼쳐 맵에 담았으므로 카테고리 하나를
+         * 건 기획전 하나가 그 카테고리의 상품 수만큼 메모리를 썼다(docs 와 커밋에 측정값 — 2,000,000건에서 평상시 78MB ·
+         * 갱신 최고점 334MB). 되돌리면 이 시험이 먼저 실패한다.
+         * [JA] 規則数は対象数であって商品数ではない。展開を戻せばこのテストが先に落ちる。
          */
         @Test
-        @DisplayName("카테고리 대상이 없으면 상품을 조회하지 않는다")
-        void noCategoriesMeansNoProductQuery() {
-            when(eventRepository.activeProductDiscounts()).thenReturn(List.<Object[]>of(new Object[] { 42L, 10 }));
-            when(eventRepository.activeCategoryDiscounts()).thenReturn(List.of());
+        @DisplayName("🔴 카테고리 하나는 규칙 하나다 — 그 카테고리에 상품이 몇 개든")
+        void oneCategoryIsOneRule() {
+            activeCategories(List.<Object[]>of(new Object[] { 3L, 20 }));
 
-            pricing.refresh();
-
-            verify(productRepository, never()).findProductIdsByCategoryIds(any());
-        }
-
-        @Test
-        @DisplayName("카테고리 수만큼 질의하지 않는다 — 한 번에 묶어 읽는다")
-        void queriesCategoriesInOneCall() {
-            activeCategories(
-                    List.<Object[]>of(new Object[] { 3L, 20 }, new Object[] { 4L, 30 }, new Object[] { 5L, 10 }),
-                    List.of());
-
-            verify(productRepository).findProductIdsByCategoryIds(any());
-        }
-
-        @Test
-        @DisplayName("카테고리에 상품이 없어도 터지지 않는다")
-        void emptyCategoryIsSafe() {
-            activeCategories(List.<Object[]>of(new Object[] { 3L, 20 }), List.of());
-
-            assertThat(pricing.activeProductCount()).isZero();
+            assertThat(pricing.activeRuleCount()).isEqualTo(1);
+            assertThat(pricing.rules().categories()).containsOnly(java.util.Map.entry(3L, 20));
+            assertThat(pricing.rules().products()).isEmpty();
         }
     }
 
@@ -325,22 +309,22 @@ class EventPricingTest {
         @DisplayName("끝난 기획전의 할인은 갱신하면 사라진다")
         void endedEventsDisappearOnRefresh() {
             activeDiscounts(new Object[] { 42L, 30 });
-            assertThat(pricing.effectiveDiscount(42L, 0)).isEqualTo(30);
+            assertThat(pricing.effectiveDiscount(42L, null, 0)).isEqualTo(30);
 
             // 기획전이 끝나 ACTIVE 가 하나도 없다.
             // [JA] 企画展が終わり ACTIVE が一つもない。
             activeDiscounts();
 
-            assertThat(pricing.effectiveDiscount(42L, 0)).isZero();
-            assertThat(pricing.activeProductCount()).isZero();
+            assertThat(pricing.effectiveDiscount(42L, null, 0)).isZero();
+            assertThat(pricing.activeRuleCount()).isZero();
         }
 
         @Test
         @DisplayName("한 번도 갱신하지 않았으면 아무 할인도 얹지 않는다 — 기동 직후")
         void emptyBeforeFirstRefresh() {
-            EventPricing fresh = new EventPricing(eventRepository, productRepository);
+            EventPricing fresh = new EventPricing(eventRepository);
 
-            assertThat(fresh.effectiveDiscount(42L, 10)).isEqualTo(10);
+            assertThat(fresh.effectiveDiscount(42L, null, 10)).isEqualTo(10);
         }
     }
 
@@ -432,10 +416,10 @@ class EventPricingTest {
         when(eventRepository.activeProductDiscounts()).thenReturn(List.<Object[]>of(new Object[] { 7L, 25 }));
 
         pricing.loadOnStartup();
-        org.assertj.core.api.Assertions.assertThat(pricing.eventDiscountOf(7L)).isEqualTo(25);
+        org.assertj.core.api.Assertions.assertThat(pricing.eventDiscountOf(7L, null)).isEqualTo(25);
 
         when(eventRepository.activeProductDiscounts()).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
-        new EventPricing(eventRepository, productRepository).loadOnStartup();
+        new EventPricing(eventRepository).loadOnStartup();
     }
 
     @Test
@@ -449,14 +433,14 @@ class EventPricingTest {
                 org.mockito.ArgumentCaptor.forClass(org.springframework.transaction.TransactionDefinition.class);
         when(tm.getTransaction(def.capture())).thenReturn(status);
 
-        EventPricing fresh = new EventPricing(eventRepository, productRepository);
+        EventPricing fresh = new EventPricing(eventRepository);
         fresh.setTransactionManager(tm);
         fresh.loadOnStartup();
 
         assertThat(def.getAllValues()).as("트랜잭션 하나").hasSize(1);
         assertThat(def.getValue().isReadOnly()).as("읽기 전용").isTrue();
         verify(tm).commit(status);
-        assertThat(fresh.eventDiscountOf(7L)).isEqualTo(25);
+        assertThat(fresh.eventDiscountOf(7L, null)).isEqualTo(25);
     }
 
     @Test
@@ -467,18 +451,17 @@ class EventPricingTest {
     }
 
     @Test
-    @DisplayName("🔴 펼치기 전의 규칙도 함께 갈아 끼운다 — 상품 지정 · 카테고리 지정, 겹치면 높은 쪽(검색의 가격 필터가 SQL 로 쓴다)")
+    @DisplayName("🔴 규칙을 통째로 갈아 끼운다 — 상품 지정 · 카테고리 지정, 겹치면 높은 쪽(검색의 가격 필터도 이 규칙을 SQL 로 쓴다)")
     void rulesKeepTheUnexpandedTargets() {
         when(eventRepository.activeProductDiscounts()).thenReturn(List.of(new Object[] { 1L, 30 }, new Object[] { 1L, 40 }, new Object[] { 2L, 10 }));
         when(eventRepository.activeCategoryDiscounts()).thenReturn(List.of(new Object[] { 7L, 20 }, new Object[] { 7L, 15 }));
-        when(productRepository.findProductIdsByCategoryIds(any())).thenReturn(List.<Object[]>of(new Object[] { 7L, 70L }, new Object[] { 7L, 71L }));
 
         pricing.refresh();
 
-        assertThat(pricing.rules().products()).as("카테고리를 펼친 상품(70 · 71)은 들어가지 않는다").containsOnly(
+        assertThat(pricing.rules().products()).as("카테고리의 상품은 규칙에 펼쳐 넣지 않는다").containsOnly(
                 java.util.Map.entry(1L, 40), java.util.Map.entry(2L, 10));
         assertThat(pricing.rules().categories()).containsOnly(java.util.Map.entry(7L, 20));
-        assertThat(pricing.eventDiscountOf(70L)).as("화면 가격의 펼친 맵은 그대로").isEqualTo(20);
+        assertThat(pricing.eventDiscountOf(70L, 7L)).as("화면 가격은 그 카테고리 규칙에서 나온다").isEqualTo(20);
 
         when(eventRepository.activeProductDiscounts()).thenReturn(List.of());
         when(eventRepository.activeCategoryDiscounts()).thenReturn(List.of());
