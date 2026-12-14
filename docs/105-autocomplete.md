@@ -162,12 +162,12 @@ Elasticsearch に移すと決めるなら（docs/13 §3 · フラグ `catalog.se
 
 ### 13-2. どこに載せるか — データノード
 
-2026-11-28 時点の本番クラスターは **2 ノード**だ（自宅のリモートノードは今は外れている）:
+2026-11-28 時点の本番クラスターは **2 ノード**だ:
 
 | ノード | スペック | 役割 |
 |---|---|---|
-| `10.0.0.135` | VM.Standard.A1.Flex **4 OCPU · 24GB** | k3s サーバー · アプリ 13 個 · PostgreSQL · Kafka · Redis · 入口 |
-| `10.0.0.119` | VM.Standard.A1.Flex **2 OCPU · 12GB** | データノード（テイント `ecommerce.io/data`）— PostgreSQL スタンバイ |
+| アプリノード | VM.Standard.A1.Flex **4 OCPU · 24GB** | k3s サーバー · アプリ 13 個 · PostgreSQL · Kafka · Redis · 入口 |
+| データノード | VM.Standard.A1.Flex **2 OCPU · 12GB** | データノード（テイント `ecommerce.io/data`）— PostgreSQL スタンバイ |
 
 **ES はデータノードに置く。** 同じ VCN · 同じ AD なので往復は 1ms 未満で、テイントでアプリ Pod と
 隔離されているため **catalog の 4 コアを削らない**（読み取り天井で catalog はすでに CPU 67% — docs/95 §5-2）。
@@ -284,7 +284,7 @@ suggest 文書 = { suggest: { input: [表層形, 読み…], weight: 頻度 }, l
 
 ### 14-2. データノードに両方を — 資源の配分
 
-`10.0.0.119`（2 OCPU · 12GB、テイント `ecommerce.io/data`）に PostgreSQL スタンバイ · ES · Trie 専用 Redis を一緒に置く。アプリノード（4 OCPU · 24GB）の Redis には**触らない** — §4 の最大のリスク（セッション · リフレッシュトークン · `auth:cutoff` · 流入制限との共用）が専用 Redis で丸ごとなくなる。
+データノード（2 OCPU · 12GB、テイント `ecommerce.io/data`）に PostgreSQL スタンバイ · ES · Trie 専用 Redis を一緒に置く。アプリノード（4 OCPU · 24GB）の Redis には**触らない** — §4 の最大のリスク（セッション · リフレッシュトークン · `auth:cutoff` · 流入制限との共用）が専用 Redis で丸ごとなくなる。
 
 | | メモリ（requests · limits） | CPU | 備考 |
 |---|---|---|---|

@@ -11,10 +11,13 @@ import com.project.catalog_service.dto.ContentDtos.BannerRequest;
 import com.project.catalog_service.model.Banner;
 import com.project.catalog_service.repository.jpa.data.BannerRepository;
 import com.project.catalog_service.service.BannerService;
+import com.project.catalog_service.util.SafeLinks;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+
+import java.util.Optional;
 
 /**
  * 서비스 층의 {@code SafeLinks.check} 가 남아 있는지 — {@link SafeLink} 가 그것을 <b>대신하지 않는다</b>.
@@ -64,5 +67,39 @@ class BannerLinkServiceGuardTest {
     void rejectsWithoutHttpLayer() {
         assertThatThrownBy(() -> service.create(request("javascript:alert(1)")))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** 수정은 save 를 부르지 않는다(변경 감지) — 조회된 엔티티에 남은 값을 본다. */
+    // [JA] 更新は save を呼ばない（変更検知）— 取得したエンティティに残った値を見る。
+    private Banner existing() {
+        Banner banner = Banner.builder().title("원래").imageUrl("https://img.example/x.png").linkUrl("/old").build();
+        when(repository.findById(7L)).thenReturn(Optional.of(banner));
+        return banner;
+    }
+
+    @Test
+    @DisplayName("수정도 앞뒤 공백을 뗀다")
+    void updateStrips() {
+        Banner banner = existing();
+        service.update(7L, request("  /sale  "));
+        assertThat(banner.getLinkUrl()).isEqualTo("/sale");
+    }
+
+    @Test
+    @DisplayName("수정에서 공백뿐이면 null — 링크를 지우는 요청이다")
+    void updateBlankBecomesNull() {
+        Banner banner = existing();
+        service.update(7L, request("   "));
+        assertThat(banner.getLinkUrl()).isNull();
+    }
+
+    @Test
+    @DisplayName("수정도 서비스에서 바로 거절하고 원래 링크가 남는다")
+    void updateRejectsWithoutHttpLayer() {
+        Banner banner = existing();
+        assertThatThrownBy(() -> service.update(7L, request("javascript:alert(1)")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(SafeLinks.MESSAGE);
+        assertThat(banner.getLinkUrl()).isEqualTo("/old");
     }
 }
