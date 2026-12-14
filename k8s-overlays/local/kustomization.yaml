@@ -206,7 +206,7 @@ patches:
   - path: search-price-range.yaml
 
   # 캐시층 샤드(운영만 — docs/120 C1, 그 파일 머리말의 순서): catalog · cart 캐시를 cache-redis-0 으로. 2026-12-13 켬.
-  # 되돌리기: 이 줄을 주석으로 → ops/28 local --config-only --restart catalog-service cart-service.
+  # 되돌리기: 이 줄을 주석으로 → ops/28 local --config-only --restart catalog-service --restart cart-service.
   # [JA] キャッシュ層シャード(本番だけ)。戻すにはこの行をコメントにして --config-only。
   - path: cache-shards.yaml
 

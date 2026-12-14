@@ -16,14 +16,14 @@
 #   · tmux(または screen)の中でのみ — 外なら拒否(ALLOW_NO_TMUX=1 で通す)。切れてもダンプは最後まで受け手を持つ
 #   · バックアップ · 整理の時間帯(02:45 ~ 05:15 UTC — postgres-backup 03:00 · mongo 04:00 · 月 05:00 復元訓練)は拒否
 #   · 開始前に残ったダンプセッション(application_name pg_dump · pg_dumpall · pg_basebackup)があれば拒否 — まずそれを片付ける(下の案内)
-#   · ディスクの空き ≥ DB サイズ × 1.3 + 2GiB(物理 ≈ DB サイズ · 論理 gzip ≈ 7%、2026-10-10 実測 4.7G · 304M)
+#   · ディスクの空き ≥ DB サイズ × 0.5 + 2GiB(物理 gzip -1 ≈ 25% · 論理 gzip ≈ 7%、2026-12-14 実測 11.1G → 2.8G · 0.8G)
 #   · 取っている間は隠しフォルダ .work-pre-…(ノード外の取得 · ops/63 は pre-* だけを見る — 取りかけを受け取ったり残したりしない)、
 #     全部通ったら pre-<V>-<UTC> に名前を変える。失敗 · 中断(Ctrl-C)なら failed-pre-… で残し(消さない — 見てから消す)終了 1
 #   · Mongo の一時 Pod は実行ごとに名前が違い(mongo-backup-<UTC>)、ラベル app=mongo-backup(出ていく接続のポリシー egress-mongo-atlas — Atlas 27017 のみ)、
 #     どう終わっても消す(trap)
 #   · 秘密は画面 · ファイルに出ない — PostgreSQL は Pod 内のローカル接続、Atlas のアドレスは Secret を一時 Pod の環境変数にだけ
 #
-# 結果フォルダ: pg-base.tar · pg-all.sql.gz · mongo.archive.gz · backup-info.txt(版 · 時刻 · サイズ · コレクションごとの文書数) · SHA256SUMS
+# 結果フォルダ: pg-base.tar.gz(2026-12-14 より前のフォルダは無圧縮の pg-base.tar — verify は両方を見る) · pg-all.sql.gz · mongo.archive.gz · backup-info.txt(版 · 時刻 · サイズ · コレクションごとの文書数) · SHA256SUMS
 # 次: ノード外の写しは保管マシンの取得(毎日)、整理は ops/63(ops/28 が本番デプロイ成功の後)。
 #
 # 環境変数: BACKUP_ROOT=~/backups · KUBECTL=kubectl · PG_NS=postgres · PG_DEPLOY=postgres · PG_USER=postgres · APP_NS=ecommerce
@@ -90,9 +90,10 @@ preflight() {
     [[ "$db_bytes" =~ ^[0-9]+$ ]] || die "DB サイズを読めなかった: [$db_bytes]"
     mkdir -p "$BACKUP_ROOT"
     free_kb="$(df -Pk "$BACKUP_ROOT" | awk 'NR==2 {print $4}')"
-    need_kb=$(( db_bytes / 1024 * 13 / 10 + 2 * 1024 * 1024 ))
+    # 物理 · 論理とも圧縮して合計は DB サイズの約 1/3 — 圧縮率が落ちても入るよう半分で見積もる(2026-12-14 までは無圧縮で × 1.3)
+    need_kb=$(( db_bytes / 1024 / 2 + 2 * 1024 * 1024 ))
     if [ "$free_kb" -lt "$need_kb" ]; then
-        die "ディスクの空き $((free_kb / 1024 / 1024))GiB < 必要 $((need_kb / 1024 / 1024))GiB(DB $((db_bytes / 1024 / 1024))MiB × 1.3 + 2GiB) — 古いバックアップは ./ops/63-predeploy-backups.sh list"
+        die "ディスクの空き $((free_kb / 1024 / 1024))GiB < 必要 $((need_kb / 1024 / 1024))GiB(DB $((db_bytes / 1024 / 1024))MiB × 0.5 + 2GiB) — 古いバックアップは ./ops/63-predeploy-backups.sh list"
     fi
     # ディスク圧迫の線 — バックアップが入る場所だけ見ても足りない。🐛 2026-12-11: バックアップ(12GiB)の後に新イメージを取ると
     # サーバーが DiskPressure(87%)になり kubelet が**古い Pod まで**追い出し、新しい Pod は taint で立てず Java サービスがすべて
@@ -124,14 +125,24 @@ resolve_version() {
 }
 
 # ── フォルダの検査 — take の最後と verify が同じものを見る
+# 物理バックアップが最後まで読めて backup_label があるか。backup_label は tar の先頭なので、その行だけ数えると**後ろが切れた**ファイルも通る —
+# tar の終了コードも見る(圧縮は tar が判別する)。
+base_ok() {
+    local list
+    list="$(tar -tf "$1" 2>/dev/null)" || return 1
+    [ "$(grep -c '^backup_label$' <<<"$list")" = 1 ]
+}
+
 verify_dir() {
-    local d="$1" bad=0 f
-    for f in pg-base.tar pg-all.sql.gz; do
+    local d="$1" bad=0 f base=pg-base.tar.gz
+    # 2026-12-14 より前に取ったフォルダは無圧縮の pg-base.tar
+    [ -e "$d/$base" ] || [ ! -e "$d/pg-base.tar" ] || base=pg-base.tar
+    for f in "$base" pg-all.sql.gz; do
         [ -s "$d/$f" ] || { echo "  ❌ ない、または空のファイル: $f"; bad=1; }
     done
-    if [ -s "$d/pg-base.tar" ]; then
-        if [ "$(tar -tf "$d/pg-base.tar" 2>/dev/null | grep -c '^backup_label$' || true)" = 1 ]; then ok "pg-base.tar — backup_label 1"
-        else echo "  ❌ pg-base.tar に backup_label がない(または tar が壊れている)"; bad=1; fi
+    if [ -s "$d/$base" ]; then
+        if base_ok "$d/$base"; then ok "$base — backup_label 1"
+        else echo "  ❌ $base に backup_label がない(または tar が壊れている)"; bad=1; fi
     fi
     if [ -s "$d/pg-all.sql.gz" ]; then
         if gzip -t "$d/pg-all.sql.gz" 2>/dev/null && dump_complete "$d/pg-all.sql.gz"; then ok "pg-all.sql.gz — gzip · 'dump complete'"
@@ -190,15 +201,17 @@ take() {
     mkdir "$WORK"
     local t0=$SECONDS st
 
+    # このノードで圧縮する(DB ノードの CPU は使わない)。gzip -1 · nice — 同じノードの顧客リクエストを優先。無圧縮では一組 12G で、
+    # 二組残すだけでディスク 82% だった(2026-12-14)。
     step "① PostgreSQL 物理バックアップ(pg_basebackup — 全体をその時点に)"
     set +e
     "$KUBECTL" -n "$PG_NS" exec "deploy/$PG_DEPLOY" -c postgres -- \
-        pg_basebackup -U "$PG_USER" -D - -Ft -X fetch --checkpoint=fast > "$WORK/pg-base.tar"
-    st=$?
+        pg_basebackup -U "$PG_USER" -D - -Ft -X fetch --checkpoint=fast | nice gzip -1 > "$WORK/pg-base.tar.gz"
+    st="${PIPESTATUS[*]}"
     set -e
-    [ "$st" = 0 ] || die "pg_basebackup exit=$st"
-    [ "$(tar -tf "$WORK/pg-base.tar" 2>/dev/null | grep -c '^backup_label$' || true)" = 1 ] || die "pg-base.tar に backup_label がない"
-    ok "pg-base.tar $(du -h "$WORK/pg-base.tar" | cut -f1) — backup_label 1"
+    [ "$st" = "0 0" ] || die "pg_basebackup | gzip exit=$st"
+    base_ok "$WORK/pg-base.tar.gz" || die "pg-base.tar.gz に backup_label がない(または最後まで読めない)"
+    ok "pg-base.tar.gz $(du -h "$WORK/pg-base.tar.gz" | cut -f1) — backup_label 1"
 
     step "② PostgreSQL 論理ダンプ(pg_dumpall — 表一つを戻すとき)"
     set +e
@@ -251,7 +264,7 @@ take() {
         echo "seconds: $((SECONDS - t0))"
         printf '%s\n' "$mongo_info"
     } > "$WORK/backup-info.txt"
-    (cd "$WORK" && sha256sum pg-base.tar pg-all.sql.gz $( [ -f mongo.archive.gz ] && echo mongo.archive.gz ) backup-info.txt > SHA256SUMS)
+    (cd "$WORK" && sha256sum pg-base.tar.gz pg-all.sql.gz $( [ -f mongo.archive.gz ] && echo mongo.archive.gz ) backup-info.txt > SHA256SUMS)
     verify_dir "$WORK" || die "検査失敗"
     mv "$WORK" "$FINAL"
     DONE=1

@@ -106,7 +106,7 @@ data:
 
   # 캐시층 샤드(docs/120 C1 — catalog · cart 의 캐시만, 세션 · 잠금 · 유입 제한은 공용 Redis 그대로). 빈 값 = 캐시도 공용 Redis.
   # 꼴: id@host:port[*무게] 쉼표 목록 — 주소는 이름(가드 B-124 ④). 켜기: k8s/90 cache-redis-0 을 먼저 띄운 뒤
-  # "cache-redis-0@cache-redis-0.redis.svc.cluster.local:6379" → ops/28 --config-only --restart catalog-service cart-service.
+  # "cache-redis-0@cache-redis-0.redis.svc.cluster.local:6379" → ops/28 --config-only --restart catalog-service --restart cart-service.
   # 샤드를 늘리거나 줄일 때는 세 단계(docs/120 §4-4 — 한 번에 바꾸면 롤링 중 옛 파드가 옛 주인에만 지워 낡은 값이 남는다):
   #   ① SHARDS=옛 · _EVICT_ALSO=새 → 롤아웃 끝 ② SHARDS=새 · _EVICT_ALSO=옛 → 롤아웃 끝 → ops/76 retire-previous ③ _EVICT_ALSO 비움.
   # [JA] キャッシュ層シャード — 空ならキャッシュも共用 Redis。変更は三段階(一度に変えると旧 Pod が旧主だけ消して古い値が残る)。

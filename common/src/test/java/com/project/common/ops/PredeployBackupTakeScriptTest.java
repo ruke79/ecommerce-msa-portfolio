@@ -65,7 +65,11 @@ class PredeployBackupTakeScriptTest {
               *pg_database_size*) echo "${FAKE_DB_BYTES:-1048576}" ;;
               *pg_basebackup*)
                 [ "${FAKE_BASE_FAIL:-}" = 1 ] && { echo 'pg_basebackup: error: connection lost' >&2; exit 1; }
-                d=$(mktemp -d); echo label > "$d/backup_label"; echo data > "$d/base"; tar -cf - -C "$d" backup_label base; rm -r "$d" ;;
+                d=$(mktemp -d); echo label > "$d/backup_label"; head -c 200000 /dev/urandom > "$d/base"
+                # 뒤가 잘린 스트림인데 종료 코드는 0 — backup_label 은 맨 앞이라 남는다
+                # [JA] 後ろが切れたストリームだが終了コードは 0 — backup_label は先頭なので残る
+                if [ "${FAKE_BASE_TRUNC:-}" = 1 ]; then tar -cf - -C "$d" backup_label base | head -c 50000
+                else tar -cf - -C "$d" backup_label base; fi; rm -r "$d" ;;
               *pg_dumpall*)
                 touch "$FAKE_DIR/dumped"
                 echo 'CREATE DATABASE orderdb;'
@@ -138,7 +142,7 @@ class PredeployBackupTakeScriptTest {
         Path d = backups().resolve("pre-" + V + "-" + TS);
         try (Stream<Path> s = Files.list(d)) {
             assertThat(s.map(p -> p.getFileName().toString()).sorted().toList())
-                    .containsExactly("SHA256SUMS", "backup-info.txt", "mongo.archive.gz", "pg-all.sql.gz", "pg-base.tar");
+                    .containsExactly("SHA256SUMS", "backup-info.txt", "mongo.archive.gz", "pg-all.sql.gz", "pg-base.tar.gz");
         }
         assertThat(Files.readString(d.resolve("backup-info.txt"))).contains("version: " + V).contains("mongo chat.chat_message: 7")
                 .contains("running_version: a35853e2a720");
@@ -185,7 +189,7 @@ class PredeployBackupTakeScriptTest {
         Files.delete(tmp.resolve("calls"));
         Run base = run(Map.of("FAKE_BASE_FAIL", "1", "NOW_UTC", "20261205T111111Z", "FAKE_LEFTOVER", "0"), "take", V);
         assertThat(base.code()).isNotZero();
-        assertThat(base.out()).contains("pg_basebackup exit=1");
+        assertThat(base.out()).contains("pg_basebackup | gzip exit=1 0");
         assertThat(names()).noneMatch(n -> n.startsWith("pre-") || n.startsWith(".work"));
         assertThat(calls()).doesNotContain("pg_dumpall");
     }
@@ -248,6 +252,57 @@ class PredeployBackupTakeScriptTest {
 
         assertThat(calls()).doesNotContain("pg_basebackup").doesNotContain("pg_dumpall").doesNotContain(" run ");
         assertThat(names()).noneMatch(n -> n.contains("pre-"));
+    }
+
+    @Test
+    @DisplayName("④-2 디스크 기준은 압축한 크기로 — DB 11GiB · 96GiB 디스크에서 여유 22GiB 는 통과, 20GiB 는 거절(남길 10% · 이미지 4GiB)")
+    void diskNeedCountsCompressedBackup() throws Exception {
+        assumeTrue(posix());
+        Path bin = Files.createDirectories(tmp.resolve("bin"));
+        Path df = bin.resolve("df");
+        Files.writeString(df, "#!/usr/bin/env bash\necho header\necho \"disk $((96 * 1048576)) 0 $((FAKE_FREE_GIB * 1048576)) 0% /\"\n");
+        Files.setPosixFilePermissions(df, PosixFilePermissions.fromString("rwx------"));
+        Map<String, String> env = new HashMap<>(Map.of("PATH", bin + ":" + System.getenv("PATH"), "FAKE_DB_BYTES", "11811160064",
+                "PREDEPLOY_DISK_RESERVE_PCT", "10", "PREDEPLOY_IMAGE_MARGIN_GIB", "4", "FAKE_FREE_GIB", "22"));
+        Run enough = run(env, "check");
+        assertThat(enough.code()).as(enough.out()).isZero();
+        env.put("FAKE_FREE_GIB", "20");
+        Run tight = run(env, "check");
+        assertThat(tight.code()).isNotZero();
+        assertThat(tight.out()).contains("DiskPressure");
+    }
+
+    @Test
+    @DisplayName("⑦ 물리 백업은 압축해 두고, 뒤가 잘린 것은 거절 · 2026-12-14 전의 압축 없는 폴더도 verify 가 검사한다")
+    void baseIsCompressedAndTruncationIsCaught() throws Exception {
+        assumeTrue(posix());
+        Run trunc = run(Map.of("FAKE_BASE_TRUNC", "1"), "take", V);
+        assertThat(trunc.code()).isNotZero();
+        assertThat(trunc.out()).contains("最後まで読めない");
+        assertThat(names()).containsExactly("failed-pre-" + V + "-" + TS);
+
+        String ts2 = "20261205T111111Z";
+        assertThat(run(Map.of("NOW_UTC", ts2), "take", V).code()).isZero();
+        Path d = backups().resolve("pre-" + V + "-" + ts2);
+        Path gz = d.resolve("pg-base.tar.gz");
+        byte[] tar;
+        try (var in = new java.util.zip.GZIPInputStream(Files.newInputStream(gz))) {
+            tar = in.readAllBytes();
+        }
+
+        // 옛 폴더 모양 — pg-base.tar 만 있다 ／ [JA] 古いフォルダの形 — pg-base.tar だけ
+        Files.delete(gz);
+        Files.delete(d.resolve("SHA256SUMS"));
+        Files.write(d.resolve("pg-base.tar"), tar);
+        Run old = run(Map.of(), "verify", d.toString());
+        assertThat(old.code()).as(old.out()).isZero();
+        assertThat(old.out()).contains("pg-base.tar — backup_label 1");
+        Files.write(d.resolve("pg-base.tar"), java.util.Arrays.copyOf(tar, 50_000));
+        assertThat(run(Map.of(), "verify", d.toString()).code()).as("뒤가 잘린 옛 tar").isNotZero();
+        Files.delete(d.resolve("pg-base.tar"));
+        Run none = run(Map.of(), "verify", d.toString());
+        assertThat(none.code()).isNotZero();
+        assertThat(none.out()).contains("ない、または空のファイル: pg-base.tar.gz");
     }
 
     @Test

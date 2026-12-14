@@ -86,7 +86,7 @@ catalog · cart の Pod ─┤
 | 仕掛け | 内容 |
 |---|---|
 | `CACHE_REDIS_SHARDS_EVICT_ALSO` | **削除だけを行うもう一つの一覧**(2026-12-13 の実装で `_PREVIOUS` の代わりに — 第 1 段階では「次の」一覧なので)。あれば削除(`remove` · `clean`)は二つのリングの持ち主の両方に、読み書きは `SHARDS` だけ |
-| 順序(三段階) | ⓪ 新しいシャードを立てる(アプリは知らない) ① `SHARDS`=古い · `EVICT_ALSO`=新しい → `ops/28 --config-only --restart catalog-service cart-service` → ロールアウト完了 ② `SHARDS`=新しい · `EVICT_ALSO`=古い → 同じコマンド → ロールアウト完了 → `ops/76 retire-previous`(古いシャードで**持ち主が変わったキーを消す**) ③ `EVICT_ALSO` を空に → 同じコマンド |
+| 順序(三段階) | ⓪ 新しいシャードを立てる(アプリは知らない) ① `SHARDS`=古い · `EVICT_ALSO`=新しい → `ops/28 --config-only --restart catalog-service --restart cart-service` → ロールアウト完了 ② `SHARDS`=新しい · `EVICT_ALSO`=古い → 同じコマンド → ロールアウト完了 → `ops/76 retire-previous`(古いシャードで**持ち主が変わったキーを消す**) ③ `EVICT_ALSO` を空に → 同じコマンド |
 | 🐛 なぜ三段階か | 最初の設計(一度に `SHARDS`=新しい · `PREVIOUS`=古い)には穴があった — ローリング中**旧設定の Pod は古いリングしか知らない**。新しい Pod が新しい持ち主 c に埋めたキーを、旧 Pod が商品を直して古い持ち主からだけ消すと、c の古い値が寿命まで残る。三段階なら、どの瞬間も混ざって動く隣り合った二世代が**どちらも両リングから消す**。本物の Redis 三つ(`ShardedCacheRedisTest`、2026-12-13): 三段階 → 古い読み **0** · 第 1 段階を飛ばすと **192**(キー 400 × 二周) |
 | 戻す | 同じ三段階を逆に(① `SHARDS`=新しい · `EVICT_ALSO`=古い ② `SHARDS`=古い · `EVICT_ALSO`=新しい ③ 空に) |
 | 寿命のないキャッシュ | ✅ なし — `product_cache` · `products_cache` は使われていなかったので寿命を付けずに削除した(2026-12-13 C0、試験 `RedisCacheResilienceTest.noPermanentCaches`)。本番 Redis に残ったキーは `ops/76 inventory` で見て消す |

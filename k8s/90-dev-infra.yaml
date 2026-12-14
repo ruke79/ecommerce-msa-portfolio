@@ -401,6 +401,8 @@ spec:
           #
           #
           #
+          #
+          #
           # --maxmemory $(REDIS_MAXMEMORY) + volatile-lru: 상한이 없으면(기본 0 · noeviction) 캐시가 쌓여 한도(limits)에서 OOMKilled →
           #   다시 뜰 때 AOF 로 같은 양을 읽어 또 죽는다(2026-12-02 실습: 검색 결과 캐시 한 건 ~65KB · 60분, 전수 점검의 서로 다른 검색
           #   1만여 건이 1GB → 21번 재시작, 그동안 catalog 검색마다 Redis 시간 초과로 7초). 상한에 닿으면 **만료가 있는 키 중 오래 안 쓴
@@ -514,7 +516,7 @@ spec:
 #   · 공용 Redis 와 같은 네임스페이스 · 같은 Secret(redis-auth) — 앱의 비밀번호 · k8s/95 · k8s/97 규칙을 그대로 쓴다
 #   · 배치는 Ampere(C1). 둘째 샤드 cache-redis-1 은 상태 노드(C2, docs/121 §6)
 #   · 켜기: kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=cache-redis → Ready → ConfigMap CACHE_REDIS_SHARDS
-#     (k8s/10) → ops/28 --config-only --restart catalog-service cart-service. 끄기는 그 값을 비우고 같은 명령
+#     (k8s/10) → ops/28 --config-only --restart catalog-service --restart cart-service. 끄기는 그 값을 비우고 같은 명령
 # [JA] キャッシュ層シャード 0 — catalog · cart のキャッシュだけ。共用 Redis とメモリを争わない。永続化なし · allkeys-lru。
 apiVersion: apps/v1
 kind: Deployment

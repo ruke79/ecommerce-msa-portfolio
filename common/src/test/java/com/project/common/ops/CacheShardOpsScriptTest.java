@@ -274,4 +274,28 @@ class CacheShardOpsScriptTest {
         }
         assertThat(shardKeys("redis")).hasSize(3);
     }
+
+    private static Path repoRoot() {
+        Path cwd = Paths.get("").toAbsolutePath();
+        return cwd.getFileName().toString().equals("common") ? cwd.getParent() : cwd;
+    }
+
+    /** 2026-12-14 운영: 안내대로 `--restart a b` 를 붙여 넣자 b 가 버전으로 읽혀 ops/28 이 거절했다 — 서비스마다 --restart 를 쓴다. */
+    // [JA] 案内どおり `--restart a b` を貼ると b が版として読まれ ops/28 が拒否した — サービスごとに --restart を書く
+    @Test
+    @DisplayName("ops/28 안내 문구 — --restart 하나에 서비스 하나(둘을 붙이면 둘째가 버전으로 읽힌다)")
+    void restartHintsRepeatTheFlagPerService() throws Exception {
+        java.util.regex.Pattern two = java.util.regex.Pattern.compile("--restart\\s+[a-z][a-z0-9-]*\\s+[a-z][a-z0-9-]*-service");
+        List<String> bad = new ArrayList<>();
+        for (String dir : List.of("ops", "k8s", "k8s-overlays", "docs")) {
+            try (java.util.stream.Stream<Path> files = Files.walk(repoRoot().resolve(dir))) {
+                for (Path p : files.filter(Files::isRegularFile).filter(x -> x.toString().matches(".*\\.(sh|ya?ml|md)")).toList()) {
+                    if (two.matcher(Files.readString(p)).find()) {
+                        bad.add(repoRoot().relativize(p).toString());
+                    }
+                }
+            }
+        }
+        assertThat(bad).isEmpty();
+    }
 }

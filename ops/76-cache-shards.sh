@@ -101,7 +101,7 @@ cmd_plan() {
     cat <<EOT
   三段階(docs/120 §4-4 — 一度に変えるとローリング中に旧ポッドが旧い主だけを消し、古い値が残る):
     ⓪ 新しいシャードを立てる(k8s/90 — アプリは知らない)
-    ① CACHE_REDIS_SHARDS=今 · CACHE_REDIS_SHARDS_EVICT_ALSO=新 → ops/28 --config-only --restart catalog-service cart-service → ロールアウト完了
+    ① CACHE_REDIS_SHARDS=今 · CACHE_REDIS_SHARDS_EVICT_ALSO=新 → ops/28 --config-only --restart catalog-service --restart cart-service → ロールアウト完了
     ② CACHE_REDIS_SHARDS=新 · CACHE_REDIS_SHARDS_EVICT_ALSO=今 → 同じコマンド → ロールアウト完了 → $0 retire-previous(乾式) → APPLY=1
     ③ CACHE_REDIS_SHARDS_EVICT_ALSO を空に → 同じコマンド
   移った分はそのシャードで外れて DB へ行く — セール前なら一日前に(docs/120 §12-5)
@@ -134,7 +134,7 @@ cmd_retire_previous() {
             unlink_keys "$tmp/strays" rcli_at "$id"
         fi
     done
-    [ "${APPLY:-}" = 1 ] && echo "  次: ③ CACHE_REDIS_SHARDS_EVICT_ALSO を空に → ops/28 --config-only --restart catalog-service cart-service" || true
+    [ "${APPLY:-}" = 1 ] && echo "  次: ③ CACHE_REDIS_SHARDS_EVICT_ALSO を空に → ops/28 --config-only --restart catalog-service --restart cart-service" || true
 }
 
 # キーファイルのキーを一行ずつ UNLINK で送り、消した数を出す — キー名は画面に出さない

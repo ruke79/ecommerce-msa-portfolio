@@ -128,8 +128,8 @@ newb(){ [[ "$V" =~ ^[A-Za-z0-9._-]+$ && "$V" != REPLACE_ME ]] || { echo "⛔ V �
 ok(){ [[ -d "$B" && "$B" == "$HOME/backups/pre-"?*-20*Z ]] || { echo "⛔ B が空か不正: [$B] — newb から"; return 1; }; }
 V=REPLACE_ME                   # 上の ① 〜 ③ のどれかで埋める(手で書かない、例: V=50ef7995e94d)— <…> の山括弧は bash がリダイレクトとして読む
 newb && df -h ~ | tail -1      # B=/home/ubuntu/backups/pre-<V>-<時刻> を見て次の行へ
-ok && kubectl -n postgres exec deploy/postgres -c postgres -- pg_basebackup -U postgres -D - -Ft -X fetch --checkpoint=fast > "$B/pg-base.tar"; echo "exit=$?"   # exit=0
-ok && tar -tf "$B/pg-base.tar" | grep -c backup_label                                   # 1
+ok && kubectl -n postgres exec deploy/postgres -c postgres -- pg_basebackup -U postgres -D - -Ft -X fetch --checkpoint=fast | nice gzip -1 > "$B/pg-base.tar.gz"; echo "exit=${PIPESTATUS[*]}"   # exit=0 0
+ok && tar -tzf "$B/pg-base.tar.gz" | grep -c backup_label                                # 1
 ok && kubectl -n postgres exec deploy/postgres -c postgres -- pg_dumpall -U postgres | gzip > "$B/pg-all.sql.gz"; echo "exit=${PIPESTATUS[*]}"   # exit=0 0
 ok && gzip -t "$B/pg-all.sql.gz" && zcat "$B/pg-all.sql.gz" | tail -1                   # -- PostgreSQL database cluster dump complete
 kubectl -n postgres exec deploy/postgres -c postgres -- psql -U postgres -tAX -c "select count(*) from pg_stat_activity where application_name ~ '^pg_(dump|dumpall|basebackup)'"   # 0 — 止まって残ったダンプなし(03:00 UTC のバックアップの窓の外で — その時刻は CronJob の pg_dump がいる)
@@ -146,8 +146,9 @@ ls -l "$B"                     # ファイル三つ、0 バイトなし
 - `ok` は `$B` が今回作った `~/backups/pre-<V>-<時刻>` のときだけ次のコマンドを流す — 空(新しいシェル · `unset`)か別のパスなら何も始めない。新しいシェルなら `newb` で新しいフォルダを作るか、続けるときは `B=$(ls -d ~/backups/pre-$V-* | tail -1)`。
 - **2026-11-02 の記録(二つ目)**: 同じ日のデプロイ前バックアップで ① `B=~/backups/pre-<バージョン>-…` をそのまま流し、`<バージョン>` がリダイレクトとして読まれて `B=~/backups/pre-` になり、ブロックの残りがそのフォルダに流れた(`pg-base.tar` 4.8G · ダンプ二つは 0 バイト)。② 消した後 `unset B` の状態でブロックを貼り直し、パスが `/pg-base.tar` になって書き込みは拒否されたが、`pg_dumpall` は Pod 内で始まり受け手なしでセッションが 2 つ残った(`exit=141 1`)— 切って取り直した。そこで `V` · `newb` · `ok` と「一行ずつ」を加えた。
 - `kubectl exec` に `-t` を付けません — 端末モードになるとバイナリ出力が壊れます。
-- 正常: `backup_label` が 1、ダンプの末尾に `dump complete`、Mongo はコレクションごとの文書数。物理バックアップ(`pg-base.tar`)は全体をその時点へ、論理ダンプ(`pg-all.sql.gz`)は表一つ(例: お知らせ)を戻すときに使います。
+- 正常: `backup_label` が 1、ダンプの末尾に `dump complete`、Mongo はコレクションごとの文書数。物理バックアップ(`pg-base.tar.gz`)は全体をその時点へ、論理ダンプ(`pg-all.sql.gz`)は表一つ(例: お知らせ)を戻すときに使います。
 - **2026-10-10 の実測**: DB 全体 4,767 MB → `pg-base.tar` 4.7G・`pg-all.sql.gz` 304M、Mongo は `chat` 7 件・`auto_sequence` 1 件(936 バイト — 小さいのが正常)。サーバーのディスク空きは 30G から約 25G。
+- **2026-12-14**: 物理バックアップを圧縮する — `pg-base.tar.gz`(`nice gzip -1`)。実測(12-12 のバックアップ、DB 約 11G): 11.1G → 2.8G、論理ダンプまで一組 12G → 約 3.6G。無圧縮では最新 2 個を残すだけで本番ディスクが 82% だった。`ops/72` のディスク基準も DB × 1.3 → × 0.5 + 2GiB。復元は `tar -xzf`、それ以前のフォルダは `pg-base.tar` のままで `verify` は両方を検査する。後ろが切れた tar も検出する(以前は先頭の `backup_label` だけ数えて通っていた)。
 - バックアップは本番ディスクに同居しています — デプロイが安定したら別のマシンへ移します。Atlas M0 には自動バックアップがありません。
   🕰️ 2026-10-20: `pre-b7c5053-*` はノードの外へ移し、本番ディスクから消した。毎日の自動バックアップ · ノード外への取得は [docs/22 §2](22-alerting-and-backup-automation.md)(`k8s/85`)。
 - 末尾に `dump complete` がない、`exit` が 0 でない、または最後の点検が 0 でないとき: バックアップの窓(03:00 UTC · 月曜 05:00 の復元訓練)の外で残ったダンプのセッションを切り(`select pg_terminate_backend(pid) from pg_stat_activity where application_name ~ '^pg_(dump|dumpall|basebackup)'` — ダンプは読むだけなので切っても失うものはない)、最初から取り直します。そのフォルダの `pg-all.sql.gz` は使いません。

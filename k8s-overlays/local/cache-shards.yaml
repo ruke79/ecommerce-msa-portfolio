@@ -2,7 +2,7 @@
 #
 # 베이스(k8s/10)는 빈 값(꺼짐) 그대로 — 실습 · 데모는 cache-redis-0 을 띄운 곳만 켠다.
 # 켜는 순서(2026-12-13): ① 운영 배포 d1db79a59be8(C1 코드 — 스위치 꺼진 채) ② kubectl apply -f k8s/90-dev-infra.yaml -l ecommerce.io/infra=cache-redis
-#   → cache-redis-0 Ready ③ 이 파일이 든 커밋으로 운영 체크아웃 → ./ops/28-deploy.sh local --config-only --restart catalog-service cart-service
+#   → cache-redis-0 Ready ③ 이 파일이 든 커밋으로 운영 체크아웃 → ./ops/28-deploy.sh local --config-only --restart catalog-service --restart cart-service
 #   → ./ops/76-cache-shards.sh status 로 키가 차는지. 공용 Redis 에 남은 옛 캐시 키는 수명(TTL)이 지나면 빠진다(지울 필요 없음).
 # 되돌리기: kustomization 의 이 파일 줄을 주석으로 → 같은 --config-only 명령(캐시는 다시 공용 Redis — 비어서 시작해 찬다).
 # 샤드 수를 바꿀 때는 한 번에 바꾸지 않는다 — 세 단계(docs/120 §4-4, ops/76 plan 이 안내).
