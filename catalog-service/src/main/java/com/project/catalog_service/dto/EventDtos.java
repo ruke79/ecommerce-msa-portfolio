@@ -6,6 +6,7 @@ import java.util.List;
 import com.project.catalog_service.model.Event;
 import com.project.catalog_service.model.EventProduct;
 
+import com.project.catalog_service.validation.SafeLink;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -59,7 +60,9 @@ public final class EventDtos {
             @Size(max = 200) String slug,
             @Size(max = 2000) String description,
             @Size(max = 1000) String bannerImageUrl,
-            @Size(max = 1000) String linkUrl,
+            // 🔒 @SafeLink — 배너와 같은 규칙(SafeLinks). 입구에서 거절하고, 서비스의 check 는 그대로 둔다.
+            // [JA] 🔒 @SafeLink — バナーと同じ規則(SafeLinks)。入口で拒否し、サービスの check はそのまま残す。
+            @SafeLink @Size(max = 1000) String linkUrl,
             LocalDateTime startsAt,
             LocalDateTime endsAt,
             /** true 면 DRAFT → SCHEDULED. false 면 초안으로 되돌린다. */

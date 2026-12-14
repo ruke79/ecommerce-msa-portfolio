@@ -6,6 +6,7 @@ import java.util.List;
 import com.project.catalog_service.model.Banner;
 import com.project.catalog_service.model.Notice;
 
+import com.project.catalog_service.validation.SafeLink;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -58,7 +59,9 @@ public final class ContentDtos {
     public record BannerRequest(
             @NotBlank @Size(max = 200) String title,
             @NotBlank @Size(max = 1000) String imageUrl,
-            @Size(max = 1000) String linkUrl,
+            // 🔒 @SafeLink — 모양이 틀린 링크를 컨트롤러 앞에서 400 으로. 서비스의 SafeLinks.check 는 그대로 둔다(정규화 · 마지막 방어선).
+            // [JA] 🔒 @SafeLink — 形の不正なリンクをコントローラーの手前で 400 に。サービスの SafeLinks.check はそのまま残す(正規化 · 最後の防御線)。
+            @SafeLink @Size(max = 1000) String linkUrl,
             Integer sortOrder,
             Boolean published,
             LocalDateTime startsAt,
