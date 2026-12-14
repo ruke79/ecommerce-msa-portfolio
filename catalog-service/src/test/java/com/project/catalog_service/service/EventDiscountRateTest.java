@@ -28,7 +28,7 @@ class EventDiscountRateTest {
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     private static EventRequest request(List<EventProductRequest> products, List<EventCategoryRequest> categories) {
-        return new EventRequest("여름", null, null, null, null, null, null, null, products, categories, null, null, null, null);
+        return new EventRequest("여름", null, null, null, null, null, null, null, products, categories, null, null, null, null, null);
     }
 
     @Test

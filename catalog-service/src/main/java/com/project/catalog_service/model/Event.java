@@ -22,6 +22,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -63,6 +64,18 @@ public class Event {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "event_id")
     private Long eventId;
+
+    /**
+     * 낙관적 락 — 읽은 뒤 다른 쪽이 먼저 바꿨으면 저장이 실패한다.
+     *
+     * <p>⚠️ JPQL 벌크 UPDATE 는 이 값을 스스로 올리지 않는다. 그런 쿼리({@code EventRepository.transition})는
+     * 직접 올려야 한다 — 빠뜨리면 스케줄러가 바꾼 상태를 관리자 저장이 모르고 되돌린다.
+     *
+     * <p>[JA] 楽観ロック。JPQL の一括 UPDATE は自動で上げないので、クエリ側で上げること。
+     */
+    @Version
+    @Column(nullable = false)
+    private Long version;
 
     @Column(nullable = false, length = 200)
     private String title;

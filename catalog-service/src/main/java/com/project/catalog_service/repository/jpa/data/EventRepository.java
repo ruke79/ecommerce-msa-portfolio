@@ -91,6 +91,10 @@ public interface EventRepository extends JpaRepository<Event, Long> {
      * <p>(알림 자체도 {@code eventId} 로 한 번 더 걸러지지만, 그건 최종 방어선이다.
      * 발행 자체를 한 번만 하는 편이 낫다 — 카프카에 나간 뒤에 거르는 것보다 싸다.)
      *
+     * <p>🔴 {@code version} 도 함께 올린다. 벌크 UPDATE 는 {@code @Version} 을 올려 주지 않아, 빠뜨리면 그 사이 행을
+     * 읽어 둔 관리자 수정이 충돌 없이 저장되며 상태를 되돌린다.
+     * [JA] 一括 UPDATE は {@code @Version} を上げない — ここで上げないと、管理者の保存が状態を元に戻す。
+     *
      * @return 실제로 바뀐 행 수(0 또는 1)
      *
      * <p>[JA] 状態を条件付きで変える。
@@ -100,7 +104,7 @@ public interface EventRepository extends JpaRepository<Event, Long> {
      * 戻り値は実際に変わった行数(0 または 1)。
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update Event e set e.status = :to where e.eventId = :id and e.status = :from")
+    @Query("update Event e set e.status = :to, e.version = e.version + 1 where e.eventId = :id and e.status = :from")
     int transition(@Param("id") Long id,
                    @Param("from") EventStatus from,
                    @Param("to") EventStatus to);

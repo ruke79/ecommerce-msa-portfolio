@@ -79,14 +79,14 @@ class EventLifecycleTest {
     private static EventRequest request(Boolean publish, EventProductRequest... products) {
         return new EventRequest("가을 세일", null, "설명", null, null,
                 LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(3),
-                publish, List.of(products), List.of(), null, null, null, null);
+                publish, List.of(products), List.of(), null, null, null, null, null);
     }
 
     /** 제목만 정하고 나머지는 비운 요청 — 여러 테스트가 각자 조금씩만 바꿔 쓴다. */
     // [JA] タイトルだけ決めて残りは空にしたリクエスト — 複数のテストがそれぞれ少しずつだけ変えて使う。
     private static EventRequest minimal(String title) {
         return new EventRequest(title, null, null, null, null, null, null, null,
-                List.of(), List.of(), null, null, null, null);
+                List.of(), List.of(), null, null, null, null, null);
     }
 
     private Event existing(EventStatus status) {
@@ -163,7 +163,7 @@ class EventLifecycleTest {
 
             assertThatThrownBy(() -> service.create(new EventRequest(
                     "큰 세일", null, null, null, null, null, null, true, many,
-                    List.of(), null, null, null, null)))
+                    List.of(), null, null, null, null, null)))
                     .isInstanceOf(IllegalArgumentException.class);
         }
 

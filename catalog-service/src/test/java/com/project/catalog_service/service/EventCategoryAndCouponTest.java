@@ -81,7 +81,7 @@ class EventCategoryAndCouponTest {
             List<EventCategoryRequest> categories, String audience,
             String couponName, Integer couponDiscount, Integer validDays) {
         return new EventRequest("가을 세일", null, null, null, null, null, null, null,
-                products, categories, audience, couponName, couponDiscount, validDays);
+                products, categories, audience, couponName, couponDiscount, validDays, null);
     }
 
     @Nested

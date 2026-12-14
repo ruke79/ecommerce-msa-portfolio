@@ -28,6 +28,9 @@ const EMPTY = {
     couponName: "",
     couponDiscount: "",
     couponValidDays: "",
+    // 불러올 때의 버전. 그대로 돌려보내면 화면을 열어 둔 사이에 바뀐 것을 서버가 409 로 알린다.
+    // [JA] 読み込み時の版。そのまま送り返すと、開いている間の変更をサーバーが 409 で知らせる。
+    version: null,
 };
 
 /** 대상에 담을 때의 기본 할인율. 0 으로 두면 "담았는데 가격이 그대로"가 된다. */
@@ -274,6 +277,7 @@ const Events = () => {
                 couponName: detail.couponName ?? "",
                 couponDiscount: detail.couponDiscount ?? "",
                 couponValidDays: detail.couponValidDays ?? "",
+                version: detail.version ?? null,
             });
         } catch {
             setError(t("admin.events.error.load_one"));

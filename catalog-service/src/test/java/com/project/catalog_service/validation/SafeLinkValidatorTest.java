@@ -66,7 +66,7 @@ class SafeLinkValidatorTest {
 
             Set<ConstraintViolation<EventRequest>> event = beanValidator.validate(
                     new EventRequest("제목", null, null, null, "javascript:alert(1)", null, null, false,
-                            null, null, null, null, null, null));
+                            null, null, null, null, null, null, null));
             assertThat(event).extracting(v -> v.getPropertyPath().toString()).contains("linkUrl");
         }
     }

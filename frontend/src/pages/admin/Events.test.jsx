@@ -311,6 +311,29 @@ describe("기획전 관리", () => {
       await waitFor(() => expect(adminUpdateEvent).toHaveBeenCalledWith(1, expect.anything()));
       expect(adminCreateEvent).not.toHaveBeenCalled();
     });
+
+    /** 🔴 버전을 돌려보내지 않으면 서버는 화면이 낡았는지 알 수 없어 조용히 덮는다. */
+    // [JA] 版を送り返さないと、サーバーは画面が古いか分からず黙って上書きする。
+    it("불러온 버전을 돌려보내고, 409 면 이유를 보이고 입력을 지우지 않는다", async () => {
+      adminGetEvent.mockResolvedValue({
+        id: 1, title: "가을 세일", slug: "autumn", status: "SCHEDULED", version: 7,
+        startsAt: "2026-09-01T00:00:00", endsAt: null, products: [],
+      });
+      adminUpdateEvent.mockRejectedValue({
+        response: { status: 409, data: { message: "그 사이에 기획전이 바뀌었습니다." } },
+      });
+
+      render(withI18n(<Events />));
+      const row = (await screen.findByText("가을 세일")).closest("tr");
+      await userEvent.click(within(row).getByText("수정"));
+      await waitFor(() => expect(screen.getByLabelText(/제목/)).toHaveValue("가을 세일"));
+      await type(/제목/, "고친 제목");
+      await userEvent.click(screen.getByRole("button", { name: "저장" }));
+
+      expect(await screen.findByText("그 사이에 기획전이 바뀌었습니다.")).toBeInTheDocument();
+      expect(adminUpdateEvent).toHaveBeenCalledWith(1, expect.objectContaining({ version: 7 }));
+      expect(screen.getByLabelText(/제목/)).toHaveValue("고친 제목");
+    });
   });
 
   /**

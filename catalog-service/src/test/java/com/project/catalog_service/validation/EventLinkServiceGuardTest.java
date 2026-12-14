@@ -39,7 +39,7 @@ class EventLinkServiceGuardTest {
 
     private static EventRequest request(String linkUrl) {
         return new EventRequest("제목", "sale", null, null, linkUrl, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     private String created(String linkUrl) {

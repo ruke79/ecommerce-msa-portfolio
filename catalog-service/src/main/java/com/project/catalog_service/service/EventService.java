@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,7 @@ import com.project.catalog_service.repository.jpa.data.EventRepository;
 import com.project.catalog_service.repository.jpa.data.ProductRepository;
 import com.project.common.constants.coupon.CouponScope;
 import com.project.common.constants.event.AudienceSegment;
+import com.project.common.domain.exception.StateConflictException;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -126,17 +128,32 @@ public class EventService {
             throw new com.project.common.domain.exception.StateConflictException("이미 종료된 기획전은 수정할 수 없습니다. 새로 만들어 주세요.");
         }
 
+        // 화면을 열어 둔 사이에 바뀌었으면 거절한다. @Version 만으로는 이 트랜잭션 안의 겹침만 잡는다 — 관리자가 몇 분
+        // 전에 읽은 값을 보내와도 여기서 새로 읽은 행과는 충돌하지 않는다.
+        // [JA] 画面を開いている間に変わっていたら拒否する — @Version だけでは、このトランザクション内の重なりしか検出できない。
+        if (request.version() != null && !request.version().equals(event.getVersion())) {
+            throw changedMeanwhile();
+        }
+
+        // 🔴 조회가 필요한 값은 엔티티를 고치기 전에 모두 구한다. 고친 뒤에 조회하면 Hibernate 가 그 앞에서 자동으로 flush 해
+        // 락 실패가 flushOrConflict 밖에서 터진다(409 가 아니라 500).
+        // [JA] 照会が要る値は変更前にすべて求める — 変更後に照会すると自動 flush で競合が flushOrConflict の外で起きる。
+        String slug = uniqueSlug(request.slug(), request.title(), event);
+        List<EventProduct> products = toProducts(request.products());
+        List<EventCategory> categories = toCategories(request.categories());
+
         event.setTitle(request.title());
-        event.setSlug(uniqueSlug(request.slug(), request.title(), event));
+        event.setSlug(slug);
         event.setDescription(request.description());
         event.setBannerImageUrl(request.bannerImageUrl());
         event.setLinkUrl(com.project.catalog_service.util.SafeLinks.check(request.linkUrl()));
         event.setStartsAt(request.startsAt());
         event.setEndsAt(request.endsAt());
-        event.replaceProducts(toProducts(request.products()));
-        event.replaceCategories(toCategories(request.categories()));
+        event.replaceProducts(products);
+        event.replaceCategories(categories);
         applyCoupon(event, request);
         applyPublishFlag(event, request.publish());
+        flushOrConflict();
 
         log.info("기획전 수정: id={}, status={}, 상품 {}건, 카테고리 {}건",
                 id, event.getStatus(), event.getProducts().size(), event.getCategories().size());
@@ -162,6 +179,7 @@ public class EventService {
         // 종료 시각을 남긴다. 비워 두면 목록에서 "언제 끝났는지"를 알 수 없다.
         // [JA] 終了時刻を残す。空にしておくと一覧で「いつ終わったか」が分からない。
         event.setEndsAt(java.time.LocalDateTime.now());
+        flushOrConflict();
         log.warn("기획전 즉시 종료: id={}", id);
         return EventAdminView.of(event);
     }
@@ -176,6 +194,7 @@ public class EventService {
             throw new com.project.common.domain.exception.StateConflictException("진행 중인 기획전은 삭제할 수 없습니다. 먼저 종료해 주세요.");
         }
         eventRepository.delete(event);
+        flushOrConflict();
         log.warn("기획전 삭제: id={}", id);
     }
 
@@ -243,6 +262,22 @@ public class EventService {
         public boolean changed() {
             return !started.isEmpty() || ended > 0;
         }
+    }
+
+    /**
+     * 여기서 바로 쓴다. 커밋까지 미루면 충돌이 이 메서드 밖에서 터져 500 이 되고, 돌려주는 {@code version} 도 저장 전 값이다.
+     * [JA] ここで書き込む — コミットまで遅らせると競合がこのメソッドの外で起き、返す版も保存前の値になる。
+     */
+    private void flushOrConflict() {
+        try {
+            eventRepository.flush();
+        } catch (OptimisticLockingFailureException e) {
+            throw changedMeanwhile();
+        }
+    }
+
+    private static StateConflictException changedMeanwhile() {
+        return new StateConflictException("그 사이에 기획전이 바뀌었습니다. 다시 불러온 뒤 시도해 주세요.");
     }
 
     private Event find(Long id) {

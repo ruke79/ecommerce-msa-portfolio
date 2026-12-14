@@ -85,7 +85,13 @@ public final class EventDtos {
             // [JA] 空にするとこの企画展にはクーポンがない。
             @Size(max = 120) String couponName,
             @Min(0) @Max(100) Integer couponDiscount,
-            @Min(1) @Max(365) Integer couponValidDays) {
+            @Min(1) @Max(365) Integer couponValidDays,
+            /**
+             * 화면이 불러올 때 받은 {@link EventAdminView#version()}. 수정할 때 지금 값과 다르면 409 다 — 화면을 열어 둔
+             * 사이에 바뀐 것을 모르고 덮지 않는다. null 이면 이 비교만 건너뛴다(옛 화면 · 등록).
+             * [JA] 画面が読み込んだ時点の版。更新時に現在の値と違えば 409。null ならこの比較だけ省く。
+             */
+            Long version) {
     }
 
     /** 관리자 목록·상세. 초안과 끝난 것까지 전부 보인다. */
@@ -107,7 +113,8 @@ public final class EventDtos {
             String audience,
             String couponName,
             Integer couponDiscount,
-            Integer couponValidDays) {
+            Integer couponValidDays,
+            Long version) {
 
         public static EventAdminView of(Event e) {
             return new EventAdminView(
@@ -136,7 +143,8 @@ public final class EventDtos {
                     e.getAudience().name(),
                     e.getCouponName(),
                     e.getCouponDiscount(),
-                    e.getCouponValidDays());
+                    e.getCouponValidDays(),
+                    e.getVersion());
         }
     }
 
