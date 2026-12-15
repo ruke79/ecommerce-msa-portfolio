@@ -228,6 +228,7 @@ export function refresh(session) {
   jar.set(GATEWAY, 'REFRESH', session.refresh, { secure: true, http_only: true, path: '/' });
   const res = http.get(`${GATEWAY}/user-service/api/token/refresh`, { headers: baseHeaders(), jar, tags: { name: 'token_refresh' } });
   ok(res, 'token_refresh');
+  session.lastStatus = res.status;   // evict.js が追い出し(400)と流入制限(429)を分ける
   const access = res.headers['Access'] || res.headers['ACCESS'] || res.headers['access'];
   if (res.status !== 200 || !access) {
     return false;

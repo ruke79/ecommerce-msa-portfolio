@@ -14,6 +14,8 @@
 #   CLIENT_IPS=2000 ./ops/53-load-k6.sh daily  # 毎日のトラフィック試験(docs/106) — 読み取りだけ · 毎秒 20 · ウォームアップ 1 分 + 測定 9 分 · 5xx > 1% か p99 > 2 秒ならその場で止まる。
 #                                              # 普通は ops/70-daily-load.sh run が呼ぶ(開始前点検 · 結果 · 指標)。本番は PROD_READONLY=1 で(下) — サイレンスは遅延アラートだけ
 #   ./ops/53-load-k6.sh mixed                  # browse + ログインユーザーのレビュー書き込み(毎秒 REVIEW_RATE) — レビューごとに catalog の星評価更新(docs/83 §2.2)
+#   PRODUCTS=… SPREAD=1 ./ops/53-load-k6.sh evict   # キャッシュの圧力でセッションが追い出されるか(docs/120 §8-1) — USERS 人ログイン → browse でキャッシュを膨らませる →
+#                                              # 最後にセッションごとに更新(200 残る · 400 追い出し)。実習クラスタだけ、先に ./ops/76-cache-shards.sh repro prepare
 #   ./ops/53-load-k6.sh contention             # 在庫競合: USERS 人が在庫 STOCK 個の一つの商品を同じ瞬間に注文 — 受理された注文 ≤ STOCK(docs/83 §2.3)
 #   ADMIN_ID=<デモ番号> DELIVERY_STAGE=a|b|c|d ./ops/53-load-k6.sh delivery   # 配送トラフィック試験(docs/108) — 実習のみ。客が注文 · 入金案内、
 #                                              # 運営者 VU(OPERATORS=2 · ops/30 で ROLE_ADMIN を与えたデモアカウント ADMIN_ID — 客の範囲外)が入金確認 ·
@@ -172,7 +174,7 @@ usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' 
 
 SCENARIO="${1:-}"
 case "$SCENARIO" in
-    browse|daily|order|spike|smoke|mixed|contention|connections|delivery|delivery-report|payment|payment-report|paymock|carriermock|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
+    browse|daily|order|spike|smoke|mixed|evict|contention|connections|delivery|delivery-report|payment|payment-report|paymock|carriermock|limits|bulkhead|pool|outbox|replicas|jvm|reviews|stock|search|logs|report|ceiling) ;;
     *) usage ;;
 esac
 
@@ -2085,7 +2087,12 @@ if [ "$SCENARIO" = "payment" ]; then
     info "Webhook 署名シークレット ${#STRIPE_WEBHOOK_SECRET}文字 · Stripe → $base · 失敗模倣=$PAY_FAULTS"
 fi
 
-if [ "$SCENARIO" = "order" ] || [ "$SCENARIO" = "smoke" ] || [ "$SCENARIO" = "mixed" ] || [ "$SCENARIO" = "contention" ] \
+if [ "$SCENARIO" = "evict" ]; then
+    # セッション追い出しの再現(docs/120 §8-1) — 実習だけ。デモアカウントのセッションをわざと失わせる計測なので本番にはかけない
+    lab_cluster_or_die "セッション追い出しの再現"
+fi
+
+if [ "$SCENARIO" = "order" ] || [ "$SCENARIO" = "smoke" ] || [ "$SCENARIO" = "mixed" ] || [ "$SCENARIO" = "evict" ] || [ "$SCENARIO" = "contention" ] \
    || [ "$SCENARIO" = "connections" ] || [ "$SCENARIO" = "delivery" ] || [ "$SCENARIO" = "payment" ]; then
     [ -f "$PASSWORD_FILE" ] || die "$PASSWORD_FILE がない — 先に USERS=$USERS ./ops/48-bulk-users.sh load"
     DEMO_PASSWORD="$(cat "$PASSWORD_FILE")"

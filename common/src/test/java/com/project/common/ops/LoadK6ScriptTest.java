@@ -360,6 +360,42 @@ class LoadK6ScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 evict — 로그인 세션 → browse 로 캐시 압력 → 끝에 세션마다 갱신(400 = 쫓겨남 · 429 는 다시) · 실습에서만")
+    void evictScenarioCountsLostSessions() throws Exception {
+        // docs/120 §8-1 — 캐시층을 떼기 전후로 같은 압력에 세션이 몇 개 쫓겨나는지. 429(유입 제한)를 쫓겨남으로 세면 재현이 거짓 양성이다
+        // [JA] キャッシュ層を分ける前後で同じ圧力にセッションがいくつ追い出されるか。429(流入制限)を追い出しと数えると再現が偽陽性になる
+        String evict = read(repoRoot().resolve("ops/k6/evict.js"));
+        assertThat(evict)
+                .contains("import { browse, setup as browseSetup, options as browseOptions, PRODUCTS } from './browse.js'")
+                .contains("loginSessions(password, USERS, ID_OFFSET)")
+                .as("쫓겨남 = 400 · 401 만").contains("session.lastStatus === 400 || session.lastStatus === 401")
+                .as("429 는 쉬고 다시").contains("if (session.lastStatus !== 429) {")
+                .as("판정 — 잃은 세션 · 모르는 세션이 있으면 99").contains("session_lost: ['count<1']").contains("session_unknown: ['count<1']")
+                .contains("export function teardown(data)");
+        Matcher b = Pattern.compile("errorThresholds\\(\\[(.*?)\\]\\)", Pattern.DOTALL).matcher(read(repoRoot().resolve("ops/k6/browse.js")));
+        assertThat(b.find()).isTrue();
+        Matcher names = Pattern.compile("BROWSE_NAMES = \\[(.*?)\\]", Pattern.DOTALL).matcher(evict);
+        assertThat(names.find()).isTrue();
+        assertThat(matches(names.group(1), "'([a-z_]+)'")).as("browse 의 이름이 늘면 evict 도").isEqualTo(matches(b.group(1), "'([a-z_]+)'"));
+        String lib = read(repoRoot().resolve("ops/k6/lib.js"));
+        assertThat(lib.indexOf("session.lastStatus = res.status;")).as("갱신 결과의 상태 코드를 실패로 돌아가기 전에 남긴다")
+                .isPositive().isLessThan(lib.indexOf("if (res.status !== 200 || !access) {\n    return false;"));
+
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Run prod = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000000", "FAKE_URL", "https://www.ysyproject.com"), "evict");
+        assertThat(prod.code()).isNotZero();
+        assertThat(tmp.resolve("k6.calls")).as("운영에서는 k6 를 돌리지 않는다").doesNotExist();
+        Run unknown = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000000", "FAKE_URL", ""), "evict");
+        assertThat(unknown.code()).as("실습인지 모르는 클러스터(APP_PUBLIC_URL 빈 값)도 멈춘다").isNotZero();
+        assertThat(unknown.out()).contains("APP_PUBLIC_URL が空だ");
+        assertThat(tmp.resolve("k6.calls")).doesNotExist();
+        Run r = run(Map.of("GATEWAY", "https://shop.lab", "PRODUCTS", "1000000", "SPREAD", "1"), "evict");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(read(tmp.resolve("k6.args"))).contains("SPREAD=1").contains("evict.js");
+        assertThat(read(tmp.resolve("k6.env"))).as("데모 비밀번호는 환경 변수로").contains("DEMO_PASSWORD=S3cret-demo-pw!9");
+    }
+
+    @Test
     @DisplayName("🔴 reviews open · default — 실습 클러스터에서만 user-service 의 '받은 상품만' 확인을 끄고 되돌린다")
     void reviewsSwitchOnlyOnLabCluster() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");

@@ -141,6 +141,20 @@ catalog · cart の Pod ─┤
 - **C1-0 再現 ✅(2026-12-13、コンテナ `CacheEvictsSessionsReproTest` — 本番と同じ `volatile-lru`、上限だけ 2MB)**: セッション形のキー 300 個(寿命 7 日) + キャッシュ形のキーを上限超えまで → **共用一つでセッション 300 個中 2 個だけが残った**(298 個が追い出し = その客たちはログアウト)。キャッシュ Redis を別にすると同じ圧力で 300 個すべて残る。変異(C1 の形でキャッシュを同じ Redis に)は失敗。次は実習での再現(`maxmemory` を下げて負荷中の 401 · 追い出し · ヒット率)→ C1 の実装。
 - 寿命なしキー: `carts::*` 二つ(カートキャッシュに 30 分の寿命が付く前の古いキー — 消してよい、真実は cart DB) · `product:cache:initialized`(ウォームアップの印 — 意図どおり)。`product_cache` · `products_cache` のキーは 0。
 - 🐛 初回の実行でツールが接頭辞のないキー(セッション id)の先頭 28 文字を接頭辞として出した — 形(`<uuid>` · `<数字>` · `<その他>`)でまとめるよう直した(試験 `CacheInventoryScriptTest`)。
+- **C1 本番オン(2026-12-15)**: `ops/28 local --config-only --restart catalog-service --restart cart-service` — catalog · cart ポッドの env `CACHE_REDIS_SHARDS=cache-redis-0@…` を確認、`ops/76 status` 商品ページを数回開いた後 キー 512 → 519 · 3.3MB / 128MB · 累積ヒット率 33.7% → 35.4%(空のシャードから始めた累積値) · 追い出し 0。永続化(RDB · AOF)は入れない — メモリ不足は解けず(fork 時に最大 2 倍)、真実は DB(ユーザー決定)。
+
+### 8-1. C1-0 実習再現の手順(セッション追い出し — オフ vs オン)
+
+同じ圧力を二つの形にかける。実習クラスタだけ(`ops/76 repro` · `ops/53 evict` は APP_PUBLIC_URL が本番アドレスか空なら止まる)。
+
+0. 準備: 実習に C1 コード版(`d1db79a59be8` 以降) · `cache-redis-0`(k8s/90 `-l ecommerce.io/infra=cache-redis`) · デモアカウント(`USERS=100 ops/48 load`) · 商品(`ops/44` — データ規模モード) · `ops/53 limits load`(流入制限)。
+1. **オフ**(`CACHE_REDIS_SHARDS` 空): `./ops/76-cache-shards.sh repro prepare 4` — 共用 Redis の上限 = 今の使用量 + 4MB(ポリシー `volatile-lru` そのまま)、追い出しカウンタ 0。
+2. `USERS=100 PRODUCTS=<数> SPREAD=1 NAME_SEARCH=0.5 RATE=50 ./ops/53-load-k6.sh evict` — ログイン 100 → 閲覧で `search_cache` などを膨らませる → 最後にセッションごとに更新。期待: `session_lost > 0`(k6 が 99 で終わるのが再現成功)。
+3. `./ops/76-cache-shards.sh repro report`(共用の追い出し数) → `repro restore`。
+4. **オン**: 実習 ConfigMap に `CACHE_REDIS_SHARDS` → catalog · cart 再起動 → 1 ~ 3 を同じ値で。期待: `session_lost = 0` · 共用の追い出し 0 · シャードは自分のキャッシュだけ追い出す(allkeys-lru)。
+5. 終わったら `repro restore` · `ops/53 limits default` を必ず。結果はこの節に。
+
+- 判定を曇らせるもの: 429 は追い出しとして数えない(休んで再試行 — `session_unknown` に残るなら流入制限から)。4MB でオフの追い出しが 0 なら余裕を減らすか `RATE` · 時間を増やす(検索キー一つ ≈ 70KB)。
 
 ## 9. ユーザーが決めること
 

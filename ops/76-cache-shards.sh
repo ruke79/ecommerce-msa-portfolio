@@ -9,6 +9,9 @@
 #   ./ops/76-cache-shards.sh plan '<新しい一覧>'     # 今のシャードのキーが新しい一覧でどこへ移るか(取り分) · 三段階のコマンド
 #   ./ops/76-cache-shards.sh retire-previous        # 今のリング(SHARDS)で主でないキーの数(乾式) — APPLY=1 なら消す(UNLINK)
 #   ./ops/76-cache-shards.sh flush <キャッシュ名>     # 全シャード(オフなら共用 Redis)の '<名前>::*' キー数(乾式) — APPLY=1 なら消す
+#   ./ops/76-cache-shards.sh repro prepare [余裕 MB] # 実習だけ — 共用 Redis の上限を「今の使用量 + 余裕(既定 4MB)」に下げ、追い出しカウンタを 0 に
+#   ./ops/76-cache-shards.sh repro report           # 実習だけ — 共用 Redis · シャードの使用量 · 上限 · 追い出し(prepare 以降)
+#   ./ops/76-cache-shards.sh repro restore          # 実習だけ — 上限を prepare 前の値に。計測が終わったら必ず(docs/120 §8-1)
 #
 # シャード一覧は ConfigMap(ecommerce-config の CACHE_REDIS_SHARDS · _EVICT_ALSO)から読む — SHARDS= · EVICT_ALSO= で上書きできる。
 # シャード id = redis 名前空間の Deployment 名(k8s/90 cache-redis-0 …)。主の計算は ops/tools/cache_shard_ring.py — Java と同じ
@@ -179,6 +182,80 @@ cmd_flush() {
     done
 }
 
+# ── C1-0 実習再現(docs/120 §8-1) — 共用 Redis の上限を一時的に下げ、キャッシュの圧力でセッションが追い出されるか見る ─────────────
+# ポリシー(volatile-lru)はそのまま、上限だけ下げる — そうして本番と同じ形で「何が追い出されるか」を見る。元の上限は状態ファイルに残し
+# restore が戻す(すでに下げていれば prepare をやり直さない — 下げた値を元の値として記録しないように)。本番クラスタでは止まる。
+REPRO_STATE="${CACHE_REPRO_STATE:-$HOME/.ecommerce-msa/cache-repro/shared-redis.env}"
+
+repro_lab_or_die() {
+    local url
+    url="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null)" \
+        || die "ecommerce-config を読めなかった — kubectl のコンテキストが実習クラスタか"
+    case "$url" in
+        *ysyproject.com*) die "本番クラスタだ(APP_PUBLIC_URL=$url) — repro は実習だけ(共用 Redis の上限を下げると客のセッションが追い出される)" ;;
+        "") die "APP_PUBLIC_URL が空だ — 実習クラスタか確認できない" ;;
+    esac
+}
+
+redis_conf() { rcli CONFIG GET "$1" | tr -d '\r' | sed -n 2p; }   # redis_conf <名前> → 値
+redis_field() { rcli INFO "$1" | tr -d '\r' | sed -n "s/^$2://p"; }   # redis_field <節> <フィールド>
+
+repro_shards() {   # 今の ConfigMap のシャード id(行ごと、オフなら無し)
+    local shards; shards="$(cm_value CACHE_REDIS_SHARDS "${SHARDS:-}")"
+    [ -z "$shards" ] || shard_ids "$shards"
+}
+
+cmd_repro() {
+    need_ring
+    local sub="${1:-}" used max orig policy new headroom id
+    repro_lab_or_die
+    case "$sub" in
+        prepare)
+            headroom="${2:-4}"
+            [[ "$headroom" =~ ^[1-9][0-9]*$ ]] || die "余裕 MB は正の整数 — $headroom"
+            [ ! -f "$REPRO_STATE" ] || die "すでに下げてある($REPRO_STATE) — 先に repro restore。もう一度下げると下げた値を元の値として記録する"
+            orig="$(redis_conf maxmemory)"; policy="$(redis_conf maxmemory-policy)"; used="$(redis_field memory used_memory)"
+            [[ "$orig" =~ ^[0-9]+$ ]] && [[ "$used" =~ ^[0-9]+$ ]] || die "共用 Redis の上限 · 使用量を読めなかった(maxmemory='$orig' used='$used')"
+            new=$(( used + headroom * 1048576 ))
+            [ "$orig" -eq 0 ] || [ "$new" -lt "$orig" ] || die "下げるものがない — 今の上限 $((orig / 1048576))MB ≤ 使用量 + 余裕 $((new / 1048576))MB"
+            mkdir -p "$(dirname "$REPRO_STATE")"
+            printf 'ORIG_MAXMEMORY=%s\nPOLICY=%s\n' "$orig" "$policy" > "$REPRO_STATE"
+            rcli CONFIG SET maxmemory "$new" > /dev/null || { rm -f "$REPRO_STATE"; die "CONFIG SET maxmemory 失敗"; }
+            rcli CONFIG RESETSTAT > /dev/null
+            for id in $(repro_shards); do rcli_at "$id" CONFIG RESETSTAT > /dev/null || echo "  ⚠️ $id のカウンタを 0 にできなかった"; done
+            info "共用 Redis の上限 $((orig / 1048576))MB → $((new / 1048576))MB(使用 $((used / 1048576))MB + 余裕 ${headroom}MB) · ポリシー $policy そのまま · 追い出しカウンタ 0"
+            [ "$policy" = "volatile-lru" ] || echo "  ⚠️ ポリシーが volatile-lru ではない($policy) — 本番と違う形"
+            if [ -n "$(repro_shards)" ]; then
+                echo "  キャッシュ層オン($(repro_shards | tr '\n' ' ')) — キャッシュはシャードへ。期待: セッション追い出し 0"
+            else
+                echo "  キャッシュ層オフ — キャッシュも共用 Redis へ。期待: セッションが追い出される(再現)"
+            fi
+            echo "  次: USERS=100 PRODUCTS=<ops/44 の数> SPREAD=1 ./ops/53-load-k6.sh evict → $0 repro report → $0 repro restore"
+            ;;
+        report)
+            used="$(redis_field memory used_memory)"; max="$(redis_conf maxmemory)"
+            info "共用 Redis — 使用 $(( ${used:-0} / 1048576 ))MB / 上限 $(( ${max:-0} / 1048576 ))MB · ポリシー $(redis_conf maxmemory-policy) · 追い出し $(redis_field stats evicted_keys) · キー $(rcli DBSIZE | tr -d '\r')"
+            if [ -f "$REPRO_STATE" ]; then
+                orig="$(sed -n 's/^ORIG_MAXMEMORY=//p' "$REPRO_STATE")"
+                echo "  下げた状態 — 元の上限 $(( ${orig:-0} / 1048576 ))MB(restore で戻す)"
+            else
+                echo "  ⚠️ 状態ファイルがない — prepare をしていないか、すでに restore した(追い出し数は Redis 起動以降の累積かもしれない)"
+            fi
+            if [ -n "$(repro_shards)" ]; then cmd_status; else echo "  キャッシュ層オフ — シャード無し"; fi
+            ;;
+        restore)
+            [ -f "$REPRO_STATE" ] || die "状態ファイルがない($REPRO_STATE) — 下げたことがないか、すでに戻した。マニフェストの値は k8s/90 REDIS_MAXMEMORY"
+            orig="$(sed -n 's/^ORIG_MAXMEMORY=//p' "$REPRO_STATE")"
+            [[ "$orig" =~ ^[0-9]+$ ]] || die "状態ファイルの元の上限がおかしい: '$orig'"
+            rcli CONFIG SET maxmemory "$orig" > /dev/null || die "CONFIG SET maxmemory 失敗 — 状態ファイルは残す"
+            [ "$(redis_conf maxmemory)" = "$orig" ] || die "戻した値が違う — 状態ファイルは残す"
+            rm -f "$REPRO_STATE"
+            info "共用 Redis の上限を $((orig / 1048576))MB に戻した"
+            ;;
+        *) die "repro <prepare [余裕 MB]|report|restore>" ;;
+    esac
+}
+
 cmd_inventory() {
     command -v kubectl >/dev/null || die "kubectl がありません"
     command -v python3 >/dev/null || die "python3 がありません"
@@ -258,10 +335,11 @@ EOF
 
 case "${1:-}" in
     inventory) shift; cmd_inventory "$@" ;;
+    repro) shift; cmd_repro "$@" ;;
     status) shift; cmd_status "$@" ;;
     plan) shift; cmd_plan "$@" ;;
     retire-previous) shift; cmd_retire_previous "$@" ;;
     flush) shift; cmd_flush "$@" ;;
-    -h|--help|"") sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "知らないコマンド: $1 (inventory · status · plan · retire-previous · flush)" ;;
+    -h|--help|"") sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "知らないコマンド: $1 (inventory · status · plan · retire-previous · flush · repro)" ;;
 esac
