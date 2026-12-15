@@ -7,5 +7,6 @@ com.project.common.feign.FeignResponseBodyAutoConfiguration
 com.project.common.kafka.DltAlertCountersAutoConfiguration
 com.project.common.kafka.KafkaConsumerMetricsAutoConfiguration
 com.project.common.observability.TrafficTagAutoConfiguration
+com.project.common.observability.ErrorSeriesAutoConfiguration
 com.project.common.redis.RedisSentinelWatchdogAutoConfiguration
 com.project.common.redis.shard.CacheShardsAutoConfiguration

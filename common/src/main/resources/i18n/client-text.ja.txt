@@ -302,3 +302,10 @@ outbox.partitions.retention-months 는 0(끔) 또는 {} 이상: {}
 # 장바구니 — 한 요청의 줄 수 상한(CartRequest · ProductInfoRequest)
 장바구니 줄은 한 번에 100개까지입니다.
 = カートの行は一度に 100 件までです。
+
+# ErrorSeriesAutoConfiguration — 기동을 멈추는 설정 오류(운영자 · 개발자용, 응답으로 나가지 않는다)
+{}: @PrecreateErrorSeries 는 HTTP 메서드를 정한 매핑(@GetMapping · @PostMapping …)에만
+= -
+
+{}: @PrecreateErrorSeries 는 5xx 만 — {}
+= -

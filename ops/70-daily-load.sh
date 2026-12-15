@@ -163,9 +163,10 @@ print(" ".join(out))')"
 }
 
 check_customers() {   # ③
+    # 顧客だけ数える — 合成リクエスト(ほかの試験 · プローブ, docs/118)まで数えると試験が重なった時間を「顧客が多い」と誤ってスキップする。
     [ -n "$PROM" ] || return 0
     local v
-    if ! v="$(curl -fsS --max-time 10 -G "$PROM/api/v1/query" --data-urlencode 'query=sum(rate(spring_cloud_gateway_requests_seconds_count[10m]))' 2>/dev/null \
+    if ! v="$(curl -fsS --max-time 10 -G "$PROM/api/v1/query" --data-urlencode 'query=sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic"}[10m]))' 2>/dev/null \
         | python3 -I -c '
 import json, sys
 r = json.load(sys.stdin)

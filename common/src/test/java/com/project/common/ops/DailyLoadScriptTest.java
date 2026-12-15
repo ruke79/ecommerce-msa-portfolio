@@ -186,7 +186,7 @@ class DailyLoadScriptTest {
         assertThat(day).doesNotContain("filter_search");
         assertThat(Files.readString(tmp.resolve("curl.log"))).as("점검 ② · ③ 은 운영 노드의 Alertmanager · Prometheus 에")
                 .contains("http://localhost:9093/api/v2/alerts?active=true&silenced=false&inhibited=false")
-                .contains("spring_cloud_gateway_requests_seconds_count[10m]");
+                .contains("spring_cloud_gateway_requests_seconds_count{traffic!=\"synthetic\"}[10m]");
         assertThat(run(prod("RATE", "40")).out()).as("운영의 도착률은 고정").contains("20 固定");
     }
 

@@ -70,6 +70,9 @@ public class SearchController {
     }
 
     @GetMapping("/search")
+    // 503(격벽 · 질의 시간 초과)의 손님 시리즈를 기동 때 0 으로 — 사고 안에서 처음 생긴 시리즈는 첫 값이 SLI 에서 빠진다(docs/118 §2-5).
+    // [JA] 503 の顧客系列を起動時に 0 で — 事故の中で生まれた系列は最初の値が SLI から抜ける。
+    @com.project.common.observability.PrecreateErrorSeries(statuses = 503)
     public ResponseEntity<?> searchProducts(SearchParamsRequest params) {
 
         // 엔진은 캐시(@Cacheable) 밖에서 정한다 — 여기서 평가해야 이 요청의 서버 스팬에 변형이 남고(docs/74),

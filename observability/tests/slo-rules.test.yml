@@ -407,3 +407,58 @@ tests:
   - eval_time: 70m
     alertname: SearchCanaryDown
     exp_alerts: []
+# 손님 SLI 만(docs/118 4단계) — 합성 요청(traffic="synthetic")은 오류 · 느림이 아무리 많아도 예산을 쓰지 않는다.
+# 손님(traffic="customer")은 검색 5% 오류 · 게이트웨이 0%. 합성까지 세면 검색 오류가 48% · 게이트웨이 91% 라 빠름 경보가 둘 다 울린다.
+# 태그 없는 옛 시리즈가 손님으로 세어지는 것은 위의 시험들이 보인다(!= 는 태그 없는 시리즈도 고른다).
+# [JA] 顧客 SLI だけ — 合成リクエストはエラー · 遅さがいくら多くても予算を使わない。
+- interval: 1m
+  input_series:
+  - series: http_server_requests_seconds_count{service="catalog-service",method="GET",uri="/api/search",status="200",traffic="customer"}
+    values: 0+57x120
+  - series: http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri="/api/search",status="200",traffic="customer",le="1.0"}
+    values: 0+57x120
+  - series: http_server_requests_seconds_count{service="catalog-service",method="GET",uri="/api/search",status="503",traffic="customer"}
+    values: 0+3x120
+  - series: http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri="/api/search",status="503",traffic="customer",le="1.0"}
+    values: 0+3x120
+  - series: http_server_requests_seconds_count{service="catalog-service",method="GET",uri="/api/search",status="503",traffic="synthetic"}
+    values: 0+600x120
+  - series: http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri="/api/search",status="503",traffic="synthetic",le="1.0"}
+    values: 0x120
+  - series: spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId="catalog-service",httpMethod="GET",httpStatusCode="200",traffic="customer"}
+    values: 0+60x120
+  - series: spring_cloud_gateway_requests_seconds_bucket{service="gateway-server",routeId="catalog-service",httpMethod="GET",httpStatusCode="200",traffic="customer",le="2.0"}
+    values: 0+60x120
+  - series: spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId="catalog-service",httpMethod="GET",httpStatusCode="503",traffic="synthetic"}
+    values: 0+600x120
+  - series: spring_cloud_gateway_requests_seconds_bucket{service="gateway-server",routeId="catalog-service",httpMethod="GET",httpStatusCode="503",traffic="synthetic",le="2.0"}
+    values: 0x120
+  alert_rule_test:
+  - eval_time: 70m
+    alertname: SloErrorBudgetBurnFast
+    exp_alerts: []
+  - eval_time: 70m
+    alertname: SloLatencyBudgetBurnFast
+    exp_alerts: []
+  promql_expr_test:
+  - expr: slo:sli_error:ratio_rate1h{slo=~"catalog-search|gateway"}
+    eval_time: 70m
+    exp_samples:
+    - labels: slo:sli_error:ratio_rate1h{slo="catalog-search"}
+      value: 0.05
+    - labels: slo:sli_error:ratio_rate1h{slo="gateway"}
+      value: 0
+  - expr: slo:sli_slow:ratio_rate1h{slo=~"catalog-search|gateway"}
+    eval_time: 70m
+    exp_samples:
+    - labels: slo:sli_slow:ratio_rate1h{slo="catalog-search"}
+      value: 0
+    - labels: slo:sli_slow:ratio_rate1h{slo="gateway"}
+      value: 0
+  - expr: slo:requests:rate1h{slo=~"catalog-search|gateway"}
+    eval_time: 70m
+    exp_samples:
+    - labels: slo:requests:rate1h{slo="catalog-search"}
+      value: 1
+    - labels: slo:requests:rate1h{slo="gateway"}
+      value: 1

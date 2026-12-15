@@ -656,6 +656,10 @@ groups:
   # 15일이라 30일 예산을 셀 수 없다(docs/91 §2-4). 요청이 적으면(1시간 평균 초당 0.03 = 시간당 약 100 미만) 울리지 않는다.
   # [JA] SLO 六つ — 目標値は slo:objective:* の二行だけ。窓は 14 日(本番 Prometheus の保持が 15 日)。リクエストが少ないと鳴らない。
   - name: slo
+    # 손님 SLI 만 — 서비스 · 게이트웨이 지표의 선택자는 모두 traffic!="synthetic"(docs/118 4단계, 가드 SloRulesTest).
+    # 시험 · 탐침(X-Synthetic 허용 목록 — k6 · limit-run · ops/70 …)은 예산을 쓰지 않는다 — 12-06 HPA 실험 74만 건이 catalog-search SLI 의 99.7% 였다.
+    # != 는 태그가 없는 옛 시리즈도 고른다(배포 순서와 상관없다). 손님이 적은 날의 경보는 search-canary · site-probe 가 맡는다.
+    # [JA] 顧客 SLI だけ — サービス · ゲートウェイ指標のセレクタはすべて traffic!="synthetic"(docs/118 4段階)。試験 · プローブは予算を使わない。
     rules:
       # catalog-browse — 홈 · 상품 상세 · 배너 · 공지 · 기획전 GET(/api/search* · 관리자 · 내부 · actuator 제외): 가용성 99.5%(노드 한 대인 지금 — 목표 99.9%) · 300ms 안 99%
       # [JA] catalog-browse — ホーム・商品詳細・バナー・お知らせ・企画展の GET(/api/search*・管理者・内部・actuator
@@ -668,57 +672,57 @@ groups:
         labels: { slo: catalog-browse, threshold_seconds: "0.3" }
       - record: slo:sli_error:ratio_rate5m
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[5m])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[5m]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[5m])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[5m]))
         labels: { slo: catalog-browse }
       - record: slo:sli_slow:ratio_rate5m
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[5m]))
-                / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[5m]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[5m]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[5m]))
         labels: { slo: catalog-browse }
       - record: slo:sli_error:ratio_rate30m
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[30m])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[30m]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[30m])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[30m]))
         labels: { slo: catalog-browse }
       - record: slo:sli_slow:ratio_rate30m
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[30m]))
-                / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[30m]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[30m]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[30m]))
         labels: { slo: catalog-browse }
       - record: slo:sli_error:ratio_rate1h
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[1h])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[1h])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
         labels: { slo: catalog-browse }
       - record: slo:sli_slow:ratio_rate1h
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[1h]))
-                / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[1h]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
         labels: { slo: catalog-browse }
       - record: slo:sli_error:ratio_rate6h
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[6h])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[6h]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[6h])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[6h]))
         labels: { slo: catalog-browse }
       - record: slo:sli_slow:ratio_rate6h
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[6h]))
-                / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[6h]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[6h]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[6h]))
         labels: { slo: catalog-browse }
       - record: slo:requests:rate1h
-        expr: sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
+        expr: sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
         labels: { slo: catalog-browse }
       - record: slo:requests:increase1h
-        expr: sum(increase(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
+        expr: sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
         labels: { slo: catalog-browse }
       - record: slo:errors:increase1h
-        expr: sum(increase(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[1h])) or vector(0)
+        expr: sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",status=~"5.."}[1h])) or vector(0)
         labels: { slo: catalog-browse }
       - record: slo:slow:increase1h
         expr: |
-          sum(increase(http_server_requests_seconds_count{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
-            - sum(increase(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[1h]))
+          sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*"}[1h]))
+            - sum(increase(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri!~".*(actuator|admin|internal|search).*",le="0.3"}[1h]))
         labels: { slo: catalog-browse }
       # catalog-search — 카테고리 목록 · 필터 · 이름 검색 GET(/api/search*) — 드문 필터 조합의 5초 상한 503 은 ES 전까지 남는 한계(docs/83 §2.8): 가용성 99%(노드 한 대인 지금 — 목표 99.5%(ES 뒤 99.9%)) · 1000ms 안 95%
       # [JA] catalog-search — カテゴリ一覧・フィルタ・名前検索の GET(/api/search*) — 稀なフィルタ組み合わせの 5 秒上限
@@ -732,57 +736,57 @@ groups:
         labels: { slo: catalog-search, threshold_seconds: "1.0" }
       - record: slo:sli_error:ratio_rate5m
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[5m])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[5m]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[5m])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[5m]))
         labels: { slo: catalog-search }
       - record: slo:sli_slow:ratio_rate5m
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[5m]))
-                / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[5m]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[5m]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[5m]))
         labels: { slo: catalog-search }
       - record: slo:sli_error:ratio_rate30m
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[30m])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[30m]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[30m])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[30m]))
         labels: { slo: catalog-search }
       - record: slo:sli_slow:ratio_rate30m
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[30m]))
-                / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[30m]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[30m]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[30m]))
         labels: { slo: catalog-search }
       - record: slo:sli_error:ratio_rate1h
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[1h])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[1h])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
         labels: { slo: catalog-search }
       - record: slo:sli_slow:ratio_rate1h
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[1h]))
-                / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[1h]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
         labels: { slo: catalog-search }
       - record: slo:sli_error:ratio_rate6h
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[6h])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[6h]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[6h])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[6h]))
         labels: { slo: catalog-search }
       - record: slo:sli_slow:ratio_rate6h
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[6h]))
-                / sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[6h]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[6h]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[6h]))
         labels: { slo: catalog-search }
       - record: slo:requests:rate1h
-        expr: sum(rate(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
+        expr: sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
         labels: { slo: catalog-search }
       - record: slo:requests:increase1h
-        expr: sum(increase(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
+        expr: sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
         labels: { slo: catalog-search }
       - record: slo:errors:increase1h
-        expr: sum(increase(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[1h])) or vector(0)
+        expr: sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",status=~"5.."}[1h])) or vector(0)
         labels: { slo: catalog-search }
       - record: slo:slow:increase1h
         expr: |
-          sum(increase(http_server_requests_seconds_count{service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
-            - sum(increase(http_server_requests_seconds_bucket{service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[1h]))
+          sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*"}[1h]))
+            - sum(increase(http_server_requests_seconds_bucket{traffic!="synthetic",service="catalog-service",method="GET",uri=~"/?api/search.*",le="1.0"}[1h]))
         labels: { slo: catalog-search }
       # order-create — 주문 생성 POST: 가용성 99.5%(노드 한 대인 지금 — 목표 99.9%) · 1000ms 안 99%
       # [JA] order-create — 注文作成 POST: 可用性 99.5%(ノード一台の今 — 目標 99.9%)・1000ms 以内 99%
@@ -794,57 +798,57 @@ groups:
         labels: { slo: order-create, threshold_seconds: "1.0" }
       - record: slo:sli_error:ratio_rate5m
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[5m])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[5m]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[5m])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[5m]))
         labels: { slo: order-create }
       - record: slo:sli_slow:ratio_rate5m
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[5m]))
-                / sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[5m]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[5m]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[5m]))
         labels: { slo: order-create }
       - record: slo:sli_error:ratio_rate30m
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[30m])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[30m]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[30m])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[30m]))
         labels: { slo: order-create }
       - record: slo:sli_slow:ratio_rate30m
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[30m]))
-                / sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[30m]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[30m]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[30m]))
         labels: { slo: order-create }
       - record: slo:sli_error:ratio_rate1h
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[1h])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[1h])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
         labels: { slo: order-create }
       - record: slo:sli_slow:ratio_rate1h
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[1h]))
-                / sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[1h]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
         labels: { slo: order-create }
       - record: slo:sli_error:ratio_rate6h
         expr: |
-          (sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[6h])) or vector(0))
-            / sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[6h]))
+          (sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[6h])) or vector(0))
+            / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[6h]))
         labels: { slo: order-create }
       - record: slo:sli_slow:ratio_rate6h
         expr: |
-          1 - sum(rate(http_server_requests_seconds_bucket{service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[6h]))
-                / sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[6h]))
+          1 - sum(rate(http_server_requests_seconds_bucket{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[6h]))
+                / sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[6h]))
         labels: { slo: order-create }
       - record: slo:requests:rate1h
-        expr: sum(rate(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
+        expr: sum(rate(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
         labels: { slo: order-create }
       - record: slo:requests:increase1h
-        expr: sum(increase(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
+        expr: sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
         labels: { slo: order-create }
       - record: slo:errors:increase1h
-        expr: sum(increase(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[1h])) or vector(0)
+        expr: sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",status=~"5.."}[1h])) or vector(0)
         labels: { slo: order-create }
       - record: slo:slow:increase1h
         expr: |
-          sum(increase(http_server_requests_seconds_count{service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
-            - sum(increase(http_server_requests_seconds_bucket{service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[1h]))
+          sum(increase(http_server_requests_seconds_count{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create"}[1h]))
+            - sum(increase(http_server_requests_seconds_bucket{traffic!="synthetic",service="order-service",method="POST",uri=~"/?api/order/create",le="1.0"}[1h]))
         labels: { slo: order-create }
       # gateway — 게이트웨이를 지난 모든 라우트(spring.cloud.gateway.requests, chat-service-ws 제외 — SockJS 스트리밍 · WebSocket 은 연결이 끝날 때까지 한 요청): 가용성 99.5%(노드 한 대인 지금 — 목표 99.9%) · 2000ms 안 99%
       #   서비스 쪽 SLO 가 보지 못하는 것 — 회로 차단 폴백(/fallback 503) · 연결 실패 · 다운스트림 시간 초과(504) · 게이트웨이 자신의 지연(JWT · 유입 제한).
@@ -866,57 +870,57 @@ groups:
         labels: { slo: gateway, threshold_seconds: "2.0" }
       - record: slo:sli_error:ratio_rate5m
         expr: |
-          (sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[5m])) or vector(0))
-            / sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[5m]))
+          (sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[5m])) or vector(0))
+            / sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[5m]))
         labels: { slo: gateway }
       - record: slo:sli_slow:ratio_rate5m
         expr: |
-          1 - sum(rate(spring_cloud_gateway_requests_seconds_bucket{service="gateway-server",routeId!="chat-service-ws",le="2.0"}[5m]))
-                / sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[5m]))
+          1 - sum(rate(spring_cloud_gateway_requests_seconds_bucket{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",le="2.0"}[5m]))
+                / sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[5m]))
         labels: { slo: gateway }
       - record: slo:sli_error:ratio_rate30m
         expr: |
-          (sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[30m])) or vector(0))
-            / sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[30m]))
+          (sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[30m])) or vector(0))
+            / sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[30m]))
         labels: { slo: gateway }
       - record: slo:sli_slow:ratio_rate30m
         expr: |
-          1 - sum(rate(spring_cloud_gateway_requests_seconds_bucket{service="gateway-server",routeId!="chat-service-ws",le="2.0"}[30m]))
-                / sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[30m]))
+          1 - sum(rate(spring_cloud_gateway_requests_seconds_bucket{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",le="2.0"}[30m]))
+                / sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[30m]))
         labels: { slo: gateway }
       - record: slo:sli_error:ratio_rate1h
         expr: |
-          (sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[1h])) or vector(0))
-            / sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[1h]))
+          (sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[1h])) or vector(0))
+            / sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[1h]))
         labels: { slo: gateway }
       - record: slo:sli_slow:ratio_rate1h
         expr: |
-          1 - sum(rate(spring_cloud_gateway_requests_seconds_bucket{service="gateway-server",routeId!="chat-service-ws",le="2.0"}[1h]))
-                / sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[1h]))
+          1 - sum(rate(spring_cloud_gateway_requests_seconds_bucket{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",le="2.0"}[1h]))
+                / sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[1h]))
         labels: { slo: gateway }
       - record: slo:sli_error:ratio_rate6h
         expr: |
-          (sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[6h])) or vector(0))
-            / sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[6h]))
+          (sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[6h])) or vector(0))
+            / sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[6h]))
         labels: { slo: gateway }
       - record: slo:sli_slow:ratio_rate6h
         expr: |
-          1 - sum(rate(spring_cloud_gateway_requests_seconds_bucket{service="gateway-server",routeId!="chat-service-ws",le="2.0"}[6h]))
-                / sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[6h]))
+          1 - sum(rate(spring_cloud_gateway_requests_seconds_bucket{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",le="2.0"}[6h]))
+                / sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[6h]))
         labels: { slo: gateway }
       - record: slo:requests:rate1h
-        expr: sum(rate(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[1h]))
+        expr: sum(rate(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[1h]))
         labels: { slo: gateway }
       - record: slo:requests:increase1h
-        expr: sum(increase(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[1h]))
+        expr: sum(increase(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[1h]))
         labels: { slo: gateway }
       - record: slo:errors:increase1h
-        expr: sum(increase(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[1h])) or vector(0)
+        expr: sum(increase(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",httpStatusCode=~"5.."}[1h])) or vector(0)
         labels: { slo: gateway }
       - record: slo:slow:increase1h
         expr: |
-          sum(increase(spring_cloud_gateway_requests_seconds_count{service="gateway-server",routeId!="chat-service-ws"}[1h]))
-            - sum(increase(spring_cloud_gateway_requests_seconds_bucket{service="gateway-server",routeId!="chat-service-ws",le="2.0"}[1h]))
+          sum(increase(spring_cloud_gateway_requests_seconds_count{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws"}[1h]))
+            - sum(increase(spring_cloud_gateway_requests_seconds_bucket{traffic!="synthetic",service="gateway-server",routeId!="chat-service-ws",le="2.0"}[1h]))
         labels: { slo: gateway }
       # site-probe — 바깥 탐침 — 운영 노드의 blackbox-exporter 가 Cloudflare 를 거쳐 첫 화면 · 홈 API 를 30초마다(docs/91 §2-6): 가용성 99.5%(지금 — 목표 99.9%) · 2000ms 안 99%
       #   요청 = 탐침 한 번. 실패 = probe_success 0(연결 · TLS · 상태 코드 · 본문 확인 실패). 노드가 통째로 죽으면 탐침도 같이 죽는다 —

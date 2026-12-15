@@ -411,6 +411,39 @@ class SloRulesTest {
         assertThat(String.valueOf(dash.get("templating"))).contains("label_values(slo:objective:availability, slo)");
     }
 
+    /** 손님 요청 지표 — 합성 요청 태그(docs/118 2단계)가 붙는 두 타이머. */
+    // [JA] 顧客リクエストの指標 — 合成リクエストのタグ(docs/118 2段階)が付く二つのタイマー。
+    private static final Pattern REQUEST_SELECTOR = Pattern.compile(
+            "(?:http_server_requests_seconds|spring_cloud_gateway_requests_seconds)_(?:count|bucket)(\\{[^}]*\\})?");
+
+    @Test
+    @DisplayName("🔴 손님 SLI 만(docs/118 4단계) — slo 그룹의 서비스 · 게이트웨이 지표 선택자는 모두 traffic!=\"synthetic\", 서비스 상태 경보(High5xxRate · HighP99Latency)는 합성 요청도 센다")
+    void sliSelectorsExcludeSyntheticTraffic() throws IOException {
+        // 태그 이름 · 값은 앱이 붙이는 것과 같아야 한다 — 다르면 선택자가 아무것도 빼지 못한 채 조용히 통과한다.
+        // [JA] タグ名 · 値はアプリが付けるものと同じ — 違えば何も除外せず黙って通る。
+        String exclude = com.project.common.observability.SyntheticTraffic.TAG + "!=\""
+                + com.project.common.observability.SyntheticTraffic.SYNTHETIC + "\"";
+        List<String> missing = new java.util.ArrayList<>();
+        int seen = 0;
+        for (Map<String, Object> r : group("slo")) {
+            Matcher m = REQUEST_SELECTOR.matcher(String.valueOf(r.get("expr")));
+            while (m.find()) {
+                seen++;
+                if (m.group(1) == null || !m.group(1).contains(exclude)) {
+                    missing.add(r.getOrDefault("record", r.get("alert")) + " " + r.get("labels") + ": " + m.group());
+                }
+            }
+        }
+        assertThat(seen).as("slo 그룹이 서비스 · 게이트웨이 지표를 읽는다").isGreaterThan(50);
+        assertThat(missing).as("합성 요청(시험 · 탐침)이 손님 SLI · 예산에 섞인다 — 12-06 HPA 실험 74만 건이 catalog-search 의 99.7%").isEmpty();
+
+        // 반대 방향: 서비스 상태 경보는 합성 요청의 5xx 도 진짜 고장이라 그대로 센다.
+        // [JA] 逆方向: サービス状態のアラートは合成リクエストの 5xx も本当の故障なので数える。
+        String health = Files.readString(repoRoot().resolve("observability/alert-rules.yml"), StandardCharsets.UTF_8);
+        String outsideSlo = health.substring(0, health.indexOf("  - name: slo\n"));
+        assertThat(outsideSlo).contains("http_server_requests_seconds_count").doesNotContain(exclude);
+    }
+
     @Test
     @DisplayName("🔴 promtool 시험이 slo · slo-budget · kafka-consumer · jvm-health 그룹의 모든 경보를 다룬다")
     void promtoolTestCoversEveryAlert() throws IOException {

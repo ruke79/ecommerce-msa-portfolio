@@ -127,6 +127,9 @@ public class OrderController {
      * 例外メッセージをそのまま出さない理由は、それがたいてい内部の事情だからだ。
      */
     @PostMapping("/create")
+    // 500 · 503(아래 catch 가 돌려준다)의 손님 시리즈를 기동 때 0 으로 — SLO order-create 가 첫 오류부터 센다(docs/118 §2-5).
+    // [JA] 500 · 503 の顧客系列を起動時に 0 で — SLO order-create が最初のエラーから数える。
+    @com.project.common.observability.PrecreateErrorSeries(statuses = { 500, 503 })
     // @Valid — 배송지 검증(OrderAddressDto). 틀리면 서비스에 닿기 전에 400(CustomRestExceptionHandler).
     // [JA] @Valid — 配送先の検証。誤りがあればサービスに届く前に 400。
     ResponseEntity<?> createOrder(@jakarta.validation.Valid @RequestBody OrderRequest request,
@@ -296,6 +299,8 @@ public class OrderController {
      * 詳しくは {@code OrderDataService.getOrdersPage} のコメントにある。
      * こちらは状態を SQL で絞りカーソルで区切って渡す。画面はスクロールするたびに次のまとまりを受け取る。
      * {@code /orders} は消していない — 他の呼び出し元があるか確認できておらず、画面を移した後に整理する方が安全だ。
+     *
+     *
      *
      *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 생략하거나 0.
