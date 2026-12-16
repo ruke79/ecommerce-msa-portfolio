@@ -239,9 +239,10 @@ ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh   # postgres-backup 03:00 · 
 ./ops/44-bulk-catalog.sh estimate && ./ops/44-bulk-catalog.sh load    # 商品(既定 200 万)
 ./ops/48-bulk-users.sh load                                           # ログインできるデモユーザー(既定 10 万)
 ./ops/54-bulk-orders.sh load                                          # 注文履歴(既定 200 万)
+./ops/77-bulk-reviews.sh load                                        # レビュー · いいね(既定 400 万、docs/122) — ラボだけ
 ```
 
-3 つとも `estimate` · `load`(再実行すると続きから) · `status` · `purge`(生成範囲だけ)という同じ形です。件数を変えたなら purge も同じ値で。
+4 つとも `estimate` · `load`(再実行すると続きから) · `status` · `purge`(生成範囲だけ)という同じ形です。件数を変えたなら purge も同じ値で。
 キャッシュだけ消すのは `./ops/44-bulk-catalog.sh flush-cache`。
 
 ### 9-2. 負荷をかける
