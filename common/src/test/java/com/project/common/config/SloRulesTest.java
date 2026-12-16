@@ -456,4 +456,56 @@ class SloRulesTest {
                     .forEach(a -> assertThat(test).as("promtool 시험의 " + a).contains("alertname: " + a));
         }
     }
+    /**
+     * 🔴 critical 경보는 모두 ① promtool 단위 시험이 있고 ② 런북(docs/124)으로 가는 `runbook_url` 이 있으며 그 앵커가 실제로 있다.
+     *
+     * <p>🐛 2026-12-16 전에는 경보 71개에 `runbook_url` 이 하나도 없었다 — docs/99 §1-5 가 "경보마다 '울리면 무엇을 하나' 를 적는다" 를
+     * 원칙으로 선언해 두고 산출물이 없었고, critical 22개 중 13개는 promtool 시험도 없었다(울려야 할 때 우는지 고정돼 있지 않았다).
+     * promtool 시험은 {@code @Tag("containers")} 라 단위 단계에서 돌지 않으므로, '시험이 있다' 자체는 여기(컨테이너 없이)에서 지킨다.
+     *
+     * <p>[JA] critical 警報はすべて promtool の単体テストとランブックへの runbook_url を持ち、そのアンカーが実在する。
+     */
+    @Test
+    @DisplayName("🔴 critical 경보는 모두 promtool 시험과 런북 앵커가 있다 (docs/124)")
+    @SuppressWarnings("unchecked")
+    void everyCriticalAlertHasATestAndARunbook() throws IOException {
+        Map<String, Object> doc = new org.yaml.snakeyaml.Yaml().load(
+                Files.readString(repoRoot().resolve("observability/alert-rules.yml"), StandardCharsets.UTF_8));
+        Map<String, String> criticals = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> g : (List<Map<String, Object>>) doc.get("groups")) {
+            for (Map<String, Object> r : (List<Map<String, Object>>) g.get("rules")) {
+                Object name = r.get("alert");
+                Map<String, Object> labels = (Map<String, Object>) r.get("labels");
+                if (name != null && labels != null && "critical".equals(labels.get("severity"))) {
+                    Map<String, Object> ann = (Map<String, Object>) r.get("annotations");
+                    criticals.put((String) name, ann == null ? null : (String) ann.get("runbook_url"));
+                }
+            }
+        }
+        assertThat(criticals).as("critical 경보").isNotEmpty();
+
+        StringBuilder tests = new StringBuilder();
+        try (java.util.stream.Stream<Path> files = Files.list(repoRoot().resolve("observability/tests"))) {
+            for (Path f : files.filter(f -> f.getFileName().toString().endsWith(".test.yml")).toList()) {
+                tests.append(Files.readString(f, StandardCharsets.UTF_8)).append('\n');
+            }
+        }
+        String runbook = Files.readString(repoRoot().resolve("docs/124-alert-runbook.ko.md"), StandardCharsets.UTF_8);
+
+        for (Map.Entry<String, String> e : criticals.entrySet()) {
+            String alert = e.getKey();
+            assertThat(tests.toString())
+                    .as("critical " + alert + " — observability/tests/*.test.yml 에 'alertname: " + alert + "' 가 있어야 한다"
+                            + "(울려야 할 때만 우는지는 런북보다 앞선다, docs/124 §8)")
+                    .contains("alertname: " + alert);
+            String url = e.getValue();
+            assertThat(url).as("critical " + alert + " 의 runbook_url — 울린 사람이 열 곳이 있어야 한다").isNotNull();
+            String anchor = url.substring(url.indexOf('#') + 1);
+            assertThat(runbook).as("docs/124 에 " + alert + " 의 자리(앵커 #" + anchor + ")가 있어야 한다")
+                    .satisfiesAnyOf(
+                            r -> assertThat(r).contains("#### " + alert),
+                            r -> assertThat(r).contains("<a id=\"" + anchor + "\">"));
+        }
+    }
+
 }

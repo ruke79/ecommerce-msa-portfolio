@@ -93,6 +93,18 @@ class SloRulesPromtoolTest {
     }
 
     @Test
+    @DisplayName("🔴 promtool test rules — 금전 · 메시지 소실(docs/124 §4): DLT 한 건 · 이중 결제 · 아웃박스 행 FAILED · 수동 환불 · 결제 대사 15분 · 사가 멈춤 10분 · 다음 달 파티션 1시간(자동 환불 · 조용한 토픽은 조용)")
+    void paymentAlertsFireOnlyWhenTheyShould() {
+        assertThat(promtool("test", "rules", "/o/tests/payment-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
+    }
+
+    @Test
+    @DisplayName("🔴 promtool test rules — 바탕 · 전달(docs/124 §6): 지표가 통째로 없음 10분(그때 ServiceDown 은 못 운다) · 5xx 9% · 경보 전달 실패 · 백업 48시간 · WAL 아카이빙(방금 성공한 백업은 조용)")
+    void platformAlertsFireOnlyWhenTheyShould() {
+        assertThat(promtool("test", "rules", "/o/tests/platform-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
+    }
+
+    @Test
     @DisplayName("🔴 promtool test rules — 공용 Redis Sentinel(docs/119 §5): 주 바뀜 10분 · 복제 0 이 5분 · Sentinel 둘 아래 2분, 지표가 없거나 처음 생길 때는 조용")
     void redisHaAlerts() {
         assertThat(promtool("test", "rules", "/o/tests/redis-ha-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");

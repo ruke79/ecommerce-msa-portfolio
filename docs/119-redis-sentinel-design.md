@@ -232,7 +232,7 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 |---|---|
 | 設計(この文書) | ✅ 2026-12-13 · 決定三つ同日 · レビュー反映(Sentinel 配置 · `masterauth` · 指標ポート · 戻し手順)同日 |
 | 1 コード · ガード · コンテナ試験 | ✅ 2026-12-13 — `RedisEndpoints` · 監視 · B-123 · 切り替え試験(停止 → 書き込み 4.2 秒)、本番反映 2026-12-12 ~23:03 UTC `a3a3133de1c7`(Sentinel 設定なし — 単一のまま) |
-| 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。アプリ切り替えリハーサル 2 回(2026-12-17 — 1 回目: cart · chat が旧アドレスに残った → Redisson ヘルパー · 2 回目: 七つすべて新しい主 · 主の停止 ~7 秒 · 5xx 0、§10-2)。**本番: まだ何も上げていない** — 次: 本番デプロイ(`2ad04fc2c` 以降) · apply-manifest · seed → 窓で cutover |
+| 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。アプリ切り替えリハーサル 2 回(2026-12-17 — 1 回目: cart · chat が旧アドレスに残った → Redisson ヘルパー · 2 回目: 七つすべて新しい主 · 主の停止 ~7 秒 · 5xx 0、§10-2)。**本番: まだ何も上げていない** — 次: 本番デプロイ(`2ad04fc2c` 以降 — 12-16 のデプロイ `bd6a32837df0` には無い、CI が赤だったため) · **`ops/35 egress-apply`**(メトリクスエージェント → exporter 9121 の許可がまだ本番に無い — 12-17 デプロイの `ops/35 drift` 警告: egress ポリシー三つがノード IP の追加 · autocomplete · 9121 でリポジトリと違う) · apply-manifest · seed → 窓で cutover |
 | 6 game-day | ⬜ |
 | 7 古い Redis の整理 | ⬜ |
 

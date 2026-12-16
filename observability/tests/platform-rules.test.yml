@@ -1,0 +1,125 @@
+# promtool 단위 시험 — 바탕 · 전달의 critical 다섯(docs/124 §4 "서비스가 죽었다" · "바탕이 흔들린다"). 실행: SloRulesPromtoolTest(컨테이너) 또는
+#   docker run --rm -v "$PWD/observability:/o" --entrypoint promtool prom/prometheus:v2.53.0 test rules /o/tests/platform-rules.test.yml
+# 이 다섯은 '다른 경보가 조용해지는' 쪽이다(docs/124 §6) — 지표가 통째로 없다 · 경보가 못 나간다 · 백업이 멈췄다 · WAL 이 안 간다.
+# [JA] promtool の単体テスト — 土台 · 通知の critical 5 件。この 5 件は「他の警報が黙る」側(指標が丸ごと無い · 警報が出せない · バックアップ停止 · WAL が行かない)。
+rule_files:
+- ../alert-rules.yml
+evaluation_interval: 1m
+tests:
+# 지표가 통째로 없다 — up 이 사라지고 10분. 그때 ServiceDown(up == 0)은 울릴 수 없다(그래서 absent 경보가 따로 있다)
+# [JA] 指標が丸ごと無い — up が消えて 10 分。そのとき ServiceDown(up == 0)は鳴れない
+- interval: 1m
+  input_series:
+  - series: up{job="spring-actuator",service="catalog-service",instance="c-1"}
+    values: 1x10
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: ServiceMetricsMissing
+    exp_alerts: []
+  - eval_time: 10m
+    alertname: ServiceDown
+    exp_alerts: []
+  - eval_time: 30m
+    alertname: ServiceMetricsMissing
+    exp_alerts:
+    - exp_labels:
+        job: spring-actuator
+        severity: critical
+      exp_annotations:
+        summary: "서비스 지표가 하나도 들어오지 않습니다"
+        description: "kubectl -n ecommerce get pods -l app=metrics-agent 와 그 로그(remote write 오류), 노드의 Prometheus 가 docker-compose-observability.oci.yml 과 함께 떴는지(--web.enable-remote-write-receiver) 확인하세요 (docs/63 §5)."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#servicemetricsmissing"
+  # 지표가 없는 동안 ServiceDown 은 울리지 못한다 — 이 경보가 그 자리를 메운다
+  # [JA] 指標が無い間 ServiceDown は鳴れない — この警報がその穴を埋める
+  - eval_time: 30m
+    alertname: ServiceDown
+    exp_alerts: []
+# 5xx 비율 — 11건 중 1건(약 9%)이 5분 넘게. 정상 서비스는 조용(1% 대)
+# [JA] 5xx の割合 — 11 件に 1 件(約 9%)が 5 分超。正常なサービスは静か
+- interval: 1m
+  input_series:
+  - series: http_server_requests_seconds_count{service="catalog-service",instance="c-1",status="500",uri="/api/product"}
+    values: 0+1x40
+  - series: http_server_requests_seconds_count{service="catalog-service",instance="c-1",status="200",uri="/api/product"}
+    values: 0+10x40
+  - series: http_server_requests_seconds_count{service="cart-service",instance="ct-1",status="500",uri="/api/cart"}
+    values: 0+1x40
+  - series: http_server_requests_seconds_count{service="cart-service",instance="ct-1",status="200",uri="/api/cart"}
+    values: 0+200x40
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: High5xxRate
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: High5xxRate
+    exp_alerts:
+    - exp_labels:
+        service: catalog-service
+        severity: critical
+      exp_annotations:
+        summary: "catalog-service 5xx 비율 5% 초과"
+        description: "최근 5분 5xx 비율이 5%를 넘었습니다."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#high5xxrate"
+# 경보 전달 실패 — 한 번이라도 실패가 5분 이어지면. 이게 못 가면 아무 소리도 안 난다(docs/22 §1)
+# [JA] 警報の通知失敗 — これが出せなければ何の音もしない
+- interval: 1m
+  input_series:
+  - series: alertmanager_notifications_failed_total{integration="discord",instance="am-1"}
+    values: 0x10 1x30
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: AlertDeliveryFailing
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: AlertDeliveryFailing
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: "경보를 Discord 로 보내지 못하고 있습니다"
+        description: "docker logs alertmanager 2>&1 | grep 'Notify for alerts failed' | tail -3 — 주소 파일(observability/secrets/webhook-url-*)이 없거나 · 권한(uid 65534)이 틀렸거나 · 웹후크가 지워졌습니다. 고친 뒤 sudo ./ops/17-configure-alert-receivers.sh MODE=test (docs/22 §1)."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#alertdeliveryfailing"
+# 백업이 48시간 넘게 성공하지 않았다 · WAL 아카이빙 실패 — 둘 다 C1(금전)의 복구 가능 구간을 깎는다
+# [JA] バックアップが 48 時間以上成功していない · WAL アーカイブの失敗 — どちらも復旧可能区間を削る
+- interval: 1m
+  input_series:
+  # 성공 시각이 '지금보다 50시간 전' 인 상태(promtool 의 time() 은 시험 시작이 0 이다)
+  # [JA] 成功時刻が「今より 50 時間前」の状態(promtool の time() はテスト開始が 0)
+  - series: ecommerce_pg_backup_last_success_timestamp{instance="node-1"}
+    values: -180000x40
+  - series: pg_stat_archiver_failed_count{instance="pg-1"}
+    values: 0x10 1x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: PostgresBackupStale
+    exp_alerts:
+    - exp_labels:
+        instance: node-1
+        severity: critical
+      exp_annotations:
+        summary: "PostgreSQL 백업이 48시간 이상 성공하지 않았습니다"
+        description: "마지막 성공 이후 2d 2h 20m 0s 경과. C1(금전) 데이터의 RPO 5분 목표가 무너진 상태입니다 — ops/08-backup-postgres.sh 의 cron 과 로그를 확인하세요 (docs/15 §2)."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#postgresbackupstale"
+  - eval_time: 12m
+    alertname: PostgresWalArchivingFailing
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: PostgresWalArchivingFailing
+    exp_alerts:
+    - exp_labels:
+        instance: pg-1
+        severity: critical
+      exp_annotations:
+        summary: "WAL 아카이빙이 실패하고 있습니다"
+        description: "archive_command 가 실패 중입니다. WAL 이 pg_wal 에 계속 쌓여 디스크가 가득 차면 DB 가 멈춥니다. 동시에 PITR 복구 가능 구간도 끊깁니다 (docs/15 §2)."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#postgreswalarchivingfailing"
+# 백업이 방금 성공했으면 조용하다 — 48시간 문턱 아래
+# [JA] バックアップが今成功していれば静か
+- interval: 1m
+  input_series:
+  - series: ecommerce_pg_backup_last_success_timestamp{instance="node-1"}
+    values: 0x40
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: PostgresBackupStale
+    exp_alerts: []

@@ -330,4 +330,5 @@ critical が鳴ったら、直した後に 10 行を残す。書式はこの 6 �
 
 - **警報を足したら**このドキュメントに行を足す。critical なら §4 に 4 行(意味 · 確認 · 対応 · 終わった条件)、warning なら §5 の表に 1 行。`runbook_url` の注釈も一緒に付ける。
 - **月 1 回の衛生点検**(docs/99 §6) — 先月鳴った警報の一覧を見て、**対応せずに過ぎたもの**はしきい値を直すか消す。結果を docs/115 に 1 行で。
-- critical のうち promtool 単体試験が無いものは、試験を先に付ける(`observability/tests/`) — 鳴るべきときに鳴るかは、このドキュメントより先だ。
+- critical 22 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
+- warning 49 件のうち 21 件はまだ promtool テストが無い — 客が感じる側から付ける(ガードは critical だけを強制する)。
