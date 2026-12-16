@@ -54,6 +54,7 @@ class ReconcilerLeaseTest {
 
         verify(reviews, never()).averageRatingByProduct();
         verify(catalog, never()).updateRating(any(), anyFloat());
+        verify(catalog, never()).updateRatings(any());
         verify(users, never()).findTouchedSince(any(), anyLong(), any());
     }
 
@@ -67,7 +68,8 @@ class ReconcilerLeaseTest {
         rating().scheduled();
         replication().scheduled();
 
-        verify(catalog).updateRating(1L, 4.5F);
+        // 묶음으로 보낸다(docs/122 R4) [JA] 一括で送る
+        verify(catalog).updateRatings(List.of(new com.project.userservice.client.CatalogServiceClient.RatingUpdate(1L, 4.5F)));
         verify(users).findTouchedSince(any(), eq(0L), any());
         verify(lease, never()).release(any());
     }

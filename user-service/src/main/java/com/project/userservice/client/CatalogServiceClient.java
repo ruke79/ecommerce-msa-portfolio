@@ -25,6 +25,20 @@ public interface CatalogServiceClient {
    @RequestMapping(method=RequestMethod.PUT, value="/api/product/rating")
    public void updateRating(@RequestParam("id") Long id, @RequestParam("rating") float rating);
 
+   /**
+    * 별점 묶음(docs/122 R4) — 매일 재조정이 500 개씩 보낸다. catalog 는 값이 바뀐 행만 쓴다. 내부 경로라 경로 규칙
+    * (INTERNAL_AUTH_PATH_RULES)에 user-service 로 올라 있다.
+    */
+   // [JA] 評点の一括 — 毎日の再調整が 500 件ずつ送る。catalog は値が変わった行だけを書く。
+   @RequestMapping(method=RequestMethod.POST, value="/api/internal/product/ratings")
+   public RatingBatchResult updateRatings(@org.springframework.web.bind.annotation.RequestBody java.util.List<RatingUpdate> updates);
+
+   record RatingUpdate(Long id, float rating) {
+   }
+
+   record RatingBatchResult(int received, int changed, int rejected) {
+   }
+
    @RequestMapping(method=RequestMethod.GET, value="/api/{productId}")
    public ResponseEntity<ProductDto> getProductInfo(@PathVariable("productId") String productId);
 }

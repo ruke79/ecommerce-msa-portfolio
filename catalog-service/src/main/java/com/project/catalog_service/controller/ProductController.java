@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.io.ObjectInputFilter.Status;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.project.catalog_service.service.RatingBatchService;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,6 +50,7 @@ import lombok.extern.slf4j.Slf4j;
 public class ProductController {
 
     private final ProductService productService;
+    private final com.project.catalog_service.service.RatingBatchService ratingBatchService;
     private final ProductImportService productImportService;
     /** 손님에게 보이는 남은 수량에서 결제 전 예약을 뺀다(docs/59 §5). 관리자 목록·편집에는 쓰지 않는다. */
     // [JA] 客に見える残数から決済前の予約を引く(docs/59 §5)。管理者の一覧・編集には使わない。
@@ -435,6 +438,20 @@ public class ProductController {
      * <p>[JA] 星評価 — 内部専用(AdminWriteInterceptor)。user-service がレビュー平均を送る。範囲外または NaN なら拒否する —
      *      以前の user-service は空の一覧で割って NaN を送ったことがある(ReviewService.publishRating のコメント)。
      */
+    /**
+     * 별점 묶음 — 내부 전용({@code /api/internal/} 은 AdminWriteInterceptor · 경로 규칙 INTERNAL_AUTH_PATH_RULES). user-service 의 매일
+     * 재조정이 500 개씩 보낸다(docs/122 R4). 바뀐 행만 쓴다. 범위 밖 · NaN 은 그 항목만 거절하고 수를 돌려준다.
+     */
+    // [JA] 評点の一括 — 内部専用。user-service の毎日の再調整が 500 件ずつ送る。変わった行だけを書く。
+    @PostMapping("/internal/product/ratings")
+    public ResponseEntity<?> updateRatings(@RequestBody List<RatingBatchService.RatingUpdate> updates) {
+        if (updates == null || updates.size() > RatingBatchService.MAX_BATCH) {
+            return ResponseEntity.badRequest()
+                    .body(new MessageResponse("별점은 한 번에 " + RatingBatchService.MAX_BATCH + " 개까지 받습니다."));
+        }
+        return ResponseEntity.ok(ratingBatchService.apply(updates));
+    }
+
     @PutMapping("/product/rating")
     public ResponseEntity<?> updateRating(@RequestParam("id") Long id, @RequestParam("rating") float rating) {
         if (!Float.isFinite(rating) || rating < 0f || rating > 5f) {

@@ -24,6 +24,12 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong; // 이 import 추가 ／ [JA] この import を追加
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 // 아래의 MockMvcRequestBuilders static import를 추가하세요.
 // [JA] 下の MockMvcRequestBuilders の static import を追加すること。
@@ -58,6 +64,11 @@ class ProductControllerTest {
     //      以前は JobLauncher と Job Bean を直接注入していたので、ここでもその二つを偽物として立てる必要があった。
     @MockBean
     private ProductImportService productImportService;
+
+    // 별점 묶음(docs/122 R4) — 컨트롤러가 의존한다.
+    // [JA] 評点の一括(docs/122 R4) — コントローラが依存する。
+    @MockBean
+    private com.project.catalog_service.service.RatingBatchService ratingBatchService;
 
     // 남은 수량에서 결제 전 예약을 빼는 StockAvailability 는 진짜를 쓰고 저장소만 가짜로 — 예약이 없으면(빈 목록) 응답이
     // 서비스가 준 그대로인지, 있으면 빠지는지를 컨트롤러 경로에서 본다(docs/59 §5).
@@ -445,6 +456,40 @@ class ProductControllerTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(put("/api/product/rating").param("id", "1").param("rating", "-1"))
                 .andExpect(status().isBadRequest());
+    }
+
+    private static String ratingsJson(int n) {
+        StringBuilder b = new StringBuilder("[");
+        for (int i = 0; i < n; i++) {
+            b.append(i == 0 ? "" : ",").append("{\"id\":").append(i + 1).append(",\"rating\":4.5}");
+        }
+        return b.append("]").toString();
+    }
+
+    @Test
+    @DisplayName("🔴 별점 묶음은 내부 전용 — 로그인한 일반 사용자는 403(docs/122 R4)")
+    void updateRatings_userIsForbidden() throws Exception {
+        mockMvc.perform(post("/api/internal/product/ratings")
+                .header("User-Id", "42").header("User-Role", "ROLE_USER")
+                .contentType(MediaType.APPLICATION_JSON).content(ratingsJson(2)))
+                .andExpect(status().isForbidden());
+        verify(ratingBatchService, never()).apply(any());
+    }
+
+    @Test
+    @DisplayName("🔴 별점 묶음 — 내부 호출은 200 · 상한(1,000) 넘으면 400 으로 통째 거절")
+    void updateRatings_internalAndLimit() throws Exception {
+        when(ratingBatchService.apply(any())).thenReturn(new com.project.catalog_service.service.RatingBatchService.Result(2, 1, 0));
+        mockMvc.perform(post("/api/internal/product/ratings")
+                .contentType(MediaType.APPLICATION_JSON).content(ratingsJson(2)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.changed").value(1));
+
+        mockMvc.perform(post("/api/internal/product/ratings")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(ratingsJson(com.project.catalog_service.service.RatingBatchService.MAX_BATCH + 1)))
+                .andExpect(status().isBadRequest());
+        verify(ratingBatchService, times(1)).apply(any());
     }
 
     // 여기에 있던 "카테고리/서브카테고리 API" 테스트는 삭제했다.

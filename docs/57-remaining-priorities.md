@@ -534,6 +534,7 @@ Secret の形は cert-manager の Certificate（`keystores.pkcs12`）が作る�
 | `/api/coupon/internal/payment-claim` | order-service | 決済開始時のクーポン確保(V7) |
 | `/api/internal/stock/reservations` | order-service | 在庫予約・解除 |
 | `/api/product/rating` | user-service | レビュー評価・日次突合 |
+| `/api/internal/product/ratings` | user-service | 評価の一括 — 日次突合(500 件ずつ、docs/122 R4) |
 | `/api/auth/user/emails` · `/name` | order-service | 管理者の注文一覧 |
 | `/api/auth/user/segments` | coupon-service | 特集クーポン |
 | `/api/auth/user/id` | coupon・order・chat | クーポン発行（chat・order は宣言のみ） |
