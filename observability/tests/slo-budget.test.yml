@@ -52,6 +52,7 @@ tests:
       exp_annotations:
         summary: SLO catalog-browse — 14일 error 예산을 다 썼습니다(120%)
         description: '정책(docs/91 §2-4): 기능 배포를 멈추고 안정화 수정만 합니다. 이 상태가 되풀이되면 docs/89 단계 1(데이터 계층을 노드 밖으로)을 앞당기는 근거입니다.'
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#sloerrorbudgetexhausted"
   - eval_time: 15d
     alertname: SloErrorBudgetHalfSpent
     exp_alerts:

@@ -31,6 +31,7 @@ tests:
         summary: SLO catalog-browse — 오류 예산을 14.4배 빠르기로 쓰고 있습니다(1h 10%)
         description: 14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback
           을 먼저 생각하세요 (docs/91 §2).
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#sloerrorbudgetburnfast"
   - eval_time: 7h
     alertname: SloErrorBudgetBurnSlow
     exp_alerts:
@@ -84,6 +85,7 @@ tests:
         summary: SLO order-create — 느린 요청 예산을 14.4배 빠르기로 쓰고 있습니다(1h 50%)
         description: 14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback
           을 먼저 생각하세요 (docs/91 §2).
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#slolatencybudgetburnfast"
   - eval_time: 70m
     alertname: SloErrorBudgetBurnFast
     exp_alerts: []
@@ -205,6 +207,7 @@ tests:
         summary: 바깥에서 https://www.ysyproject.com/catalog-service/api/content/home?probe=site-probe 를 열지 못합니다
         description: 운영 노드의 blackbox-exporter 가 Cloudflare 를 거쳐 3분 연속 실패했습니다. cloudflared 터널 · 게이트웨이 · frontend 파드와 인증서를 보세요. probe_http_status_code 로 상태 코드를, Cloudflare 의 403 · 챌린지면 봇 차단 설정을 확인하세요 (docs/91
           §2-6).
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#siteprobedown"
   - eval_time: 115m
     alertname: SloErrorBudgetBurnFast
     exp_alerts:
@@ -215,6 +218,7 @@ tests:
         summary: SLO site-probe — 오류 예산을 14.4배 빠르기로 쓰고 있습니다(1h 50%)
         description: 14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback
           을 먼저 생각하세요 (docs/91 §2).
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#sloerrorbudgetburnfast"
   promql_expr_test:
   - expr: slo:sli_error:ratio_rate1h
     eval_time: 70m
@@ -242,6 +246,7 @@ tests:
         summary: SLO site-probe — 느린 요청 예산을 14.4배 빠르기로 쓰고 있습니다(1h 50%)
         description: 14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback
           을 먼저 생각하세요 (docs/91 §2).
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#slolatencybudgetburnfast"
   - eval_time: 70m
     alertname: SloErrorBudgetBurnFast
     exp_alerts: []
@@ -292,6 +297,7 @@ tests:
       exp_annotations:
         summary: "SLO gateway — 오류 예산을 14.4배 빠르기로 쓰고 있습니다(1h 10%)"
         description: "14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback 을 먼저 생각하세요 (docs/91 §2)."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#sloerrorbudgetburnfast"
   - eval_time: 70m
     alertname: SloLatencyBudgetBurnFast
     exp_alerts: []
@@ -359,6 +365,7 @@ tests:
       exp_annotations:
         summary: 검색 카나리가 실패합니다 — https://www.ysyproject.com/catalog-service/api/search?category=1&lowPrice=10&highPrice=10.99&probe=search-canary
         description: 운영 노드의 blackbox-exporter 가 Cloudflare 를 거쳐 같은 검색을 3분 연속 실패했습니다(200 · JSON · 결과 1건 이상 · searchTimedOut 아님). probe_http_status_code · probe_duration_seconds 와 catalog 로그(검색 시간 초과 · 격벽)를 보고, SiteProbeDown 도 함께 울리면 터널 · 게이트웨이부터 보세요 (docs/118 §2-3).
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#searchcanarydown"
   - eval_time: 115m
     alertname: SloErrorBudgetBurnFast
     exp_alerts:
@@ -369,6 +376,7 @@ tests:
         summary: SLO search-canary — 오류 예산을 14.4배 빠르기로 쓰고 있습니다(1h 50%)
         description: 14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback
           을 먼저 생각하세요 (docs/91 §2).
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#sloerrorbudgetburnfast"
   - eval_time: 115m
     alertname: SiteProbeDown
     exp_alerts: []
@@ -401,6 +409,7 @@ tests:
         summary: SLO search-canary — 느린 요청 예산을 14.4배 빠르기로 쓰고 있습니다(1h 100%)
         description: 14일 오류 예산의 4%를 1시간에 쓰는 빠르기입니다. 1h 과 5m 창이 둘 다 넘었습니다 — 지금도 계속되는 문제입니다. 서비스별 5xx · p99(High5xxRate · HighP99Latency) · 탐침(SiteProbeDown)과 추적(Jaeger)에서 원인을 보고, 배포 직후면 ops/28 --rollback
           을 먼저 생각하세요 (docs/91 §2).
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#slolatencybudgetburnfast"
   - eval_time: 70m
     alertname: SloErrorBudgetBurnFast
     exp_alerts: []

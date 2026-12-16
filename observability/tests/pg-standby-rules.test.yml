@@ -152,3 +152,4 @@ tests:
       exp_annotations:
         summary: "스탠바이 슬롯이 버려졌습니다 — 스탠바이를 다시 받아야 합니다"
         description: "WAL 이 상한을 넘어 슬롯이 lost 가 됐습니다. 스탠바이는 더 따라잡을 수 없고, 지금은 복제본이 없는 상태입니다. ./ops/65-pg-standby.sh remove 뒤 prepare · apply 로 다시 받습니다."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#pgstandbyslotlost"

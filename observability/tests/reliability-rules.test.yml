@@ -136,6 +136,7 @@ tests:
       exp_annotations:
         summary: "결제 완료가 취소 · 환불된(또는 없는) 주문에 도착했습니다 — 최근 30분 1건"
         description: "손님은 돈을 냈는데 받을 주문이 없습니다. order-service 로그 '결제를 받을 수 없는 주문' 의 orderId 로 결제 제공자 콘솔에서 결제를 찾아 환불하세요(설계상 생기지 않는 경우 5 · 6단계 12)."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#orderpaymentforinactiveorder"
 # 결제 분쟁 한 건 · 콘솔 일부 환불 한 건 — 둘 다 울린다(5단계 14). 다른 결과(full)는 조용
 # [JA] 紛争一件 · コンソールの一部返金一件 — どちらも鳴る。full は静か
 - interval: 1m
@@ -160,6 +161,7 @@ tests:
       exp_annotations:
         summary: "paypal 결제 분쟁 이벤트가 왔습니다 — 최근 30분 1건"
         description: "order-service 로그 'PayPal 분쟁' 의 캡처 id 로 주문을 찾아 배송을 멈출지 정하고, 제공자 콘솔에서 기한 안에 증빙을 내세요."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#paymentdisputeopened"
   - eval_time: 4m
     alertname: ExternalRefundNeedsReview
     exp_alerts:
@@ -233,6 +235,7 @@ tests:
       exp_annotations:
         summary: "cart-service 다운"
         description: "cart-service 의 인스턴스가 하나도 2분째 스크레이프에 응답하지 않습니다."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#servicedown"
   - eval_time: 9m
     alertname: ServiceInstanceDown
     exp_alerts: []
