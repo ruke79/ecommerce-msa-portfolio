@@ -22,7 +22,7 @@
 # 2단계(2026-11-20, docs/57 §26):
 #   3) public 그룹의 인터넷은 **TCP 443 만** — 바깥 API 는 모두 https 다(가드 B-117 이 코드의 http:// 를 막는다).
 #      메일(587 · 465)은 notification 에만, MongoDB Atlas(27017)는 chat · mongo-backup 에만 따로 연다.
-#   4) 1단계에서 정책 밖이던 것: metrics-agent(관리 포트 9180 · API 서버 · remote write 9090), cloudflared(Cloudflare 7844 ·
+#   4) 1단계에서 정책 밖이던 것: metrics-agent(관리 포트 9180 · redis 네임스페이스 exporter 9121(docs/119 §5) · API 서버 · remote write 9090), cloudflared(Cloudflare 7844 ·
 #      443 · gateway · traefik), PostgreSQL 백업 · 복원 훈련(postgres 5432 만). 손님 요청을 받지 않지만 뚫리면 노드 · 사설망으로
 #      가는 다리가 된다.
 #
@@ -198,6 +198,16 @@ spec:
         - podSelector: {}
       ports:
         - { protocol: TCP, port: 9180 }
+    # 공용 Redis · Sentinel 의 redis_exporter(9121, docs/119 §5) — 그 파드만 · 그 포트만
+    # [JA] 共用 Redis · Sentinel の redis_exporter(9121) — その Pod だけ · そのポートだけ
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: redis }
+          podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [ redis-ha, redis-sentinel ] }
+      ports:
+        - { protocol: TCP, port: 9121 }
     - to:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: kube-system }

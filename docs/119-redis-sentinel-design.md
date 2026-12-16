@@ -110,6 +110,21 @@ Sentinel が Ampere 二つ + データノード一つなので、**過半(2)は�
 - **データノードの保守(OCI の再起動など)の前**に主がデータノードなら `ops/75 failback` で先に Ampere へ — しなくても Ampere の Sentinel 二つが移すが(§3-1)、そうすると計画した保守が計画外の数秒の書き込みエラーになる。保守手順(docs/114 · ops/45 のノード作業)にこの一行を入れる。
 - 自動の戻しを置かない理由: 戻しも切り替えなので数秒の書き込みエラー · 非同期数秒分の損失がある(自動なら客のいる時間に)、障害の原因(OOM · ディスク)が残るノードに主を戻して障害を繰り返しうる。データノードが主である代価はコマンドごとに VCN 一ホップ(1ms 未満)だけ。
 
+### 3-4. 2 段階の実装で変わったこと(2026-12-16 — 実習で見つけたことを含む)
+
+| 項目 | 設計(上) | 実装 | 理由 |
+|---|---|---|---|
+| StatefulSet | `redis-ha` 一つに 2 個 | `redis-ha-a`(Ampere) · `redis-ha-s`(状態ノード)の二つ、Pod `redis-ha-a-0` · `redis-ha-s-0` | StatefulSet 一つでは順番ごとにノードを変えられない — Sentinel も `-a`(2) · `-s`(1) |
+| イメージ | `redis:7.4.x-alpine@sha256` | `redis:7.4.12-alpine@sha256:7f7d…` · `redis_exporter:v1.100.0@sha256:726d…`(どちらも arm64 あり) | 7.4.13 以上はミラーにない(2026-12-16 確認) |
+| 切り替え印 | なし | キー `redis-ha:cutover`(値 = 切り替え時刻)— `ops/75 cutover` が新しい主に書き、複製で広がる | 切り替え前は二つの Redis が空の主で立っている — Sentinel がそれを「主」として監視すると旧 redis を追う鎖を乱す。印のある主だけを受ける |
+| Sentinel 再起動 | 誰も答えなければ `redis-ha-0` | 他の Sentinel → 印のある主 → 見つかるまで 5 秒ごと(Init に留まる)。印のある主が二つなら待つ(人が決める) | 推測で最初の主を書くと切り替え後に旧主を監視する |
+| Redis の起動 | 引数だけ(`replicaof` なし) | 起動スクリプト `redis-start.sh` — Sentinel が知る主が自分でなければ最初から `--replicaof <主>` | 🐛 実習: 再起動した旧主が AOF を持って単独の主として立ち、Sentinel が下げるまで(~10 秒)に受けた書き込みを失った(INCR 90 回 → 89)— 直した後は 0(一度は READONLY として表に出た) |
+| 切り替え ④ の ①②(§6) | 新しい主を昇格 → 旧を複製に | **旧 redis の書き込み停止(`CLIENT PAUSE … WRITE`)** → 新しい主が同じオフセットまで → 昇格 · 印 → 旧を `replica-priority 0` · 複製に → 解除 | 昇格と降格の間に旧が受けた書き込みが新しい主にない隙間をなくす — 止めた書き込みは解除後 READONLY として表に出る。追いつかなければ(10 秒)解除して何も変えない |
+| 旧 redis の昇格候補 | — | `replica-priority 0`(rollback で 100 に) | 🐛 実習: Sentinel が旧 redis も新しい主の複製として数え(「複製 2」)、新しい主が死ぬと旧を上げうる |
+| 指標ポート(§5) | (ア) · (イ)を 2 段階で | **(イ)** — exporter のポート名 `metrics`(9121)、エージェントのジョブ `redis-ha` · `redis-sentinel`、外向きポリシー `egress-metrics-agent` に redis 名前空間のその Pod · 9121 を一行、読み取り権限(Role)は重ねがけ側 | B-119(9180 = Java の管理ポート)を広げない · external の重ねがけは名前空間を ecommerce に上書きするので redis の Role を置けない |
+| 警報の等級 | `RedisMasterChanged` は情報 | warning(Discord) | Alertmanager の経路は warning · critical の二つだけ |
+| `ops/75` の待ち | — | 変更系のコマンドは一時的な「印のある主が二つ」を `SETTLE`(20 秒)まで待つ · failback は旧主が複製(リンク up)になるまで | 🐛 実習: failback 直後の数秒(目覚めた旧主を Sentinel が下げる前)を rollback が分断と見て止まり、旧 redis が複製のまま実習アプリが約 2 分 READONLY |
+
 ## 4. アプリ側
 
 Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` があれば Sentinel 接続を作る — **Boot 自動構成を使うサービスは設定だけで済む**。接続ファクトリを手で作った箇所はその設定を無視するので直す必要がある。
@@ -192,6 +207,23 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 |---|---|
 | 設計(この文書) | ✅ 2026-12-13 · 決定三つ同日 · レビュー反映(Sentinel 配置 · `masterauth` · 指標ポート · 戻し手順)同日 |
 | 1 コード · ガード · コンテナ試験 | ✅ 2026-12-13 — `RedisEndpoints` · 監視 · B-123 · 切り替え試験(停止 → 書き込み 4.2 秒)、本番反映 2026-12-12 ~23:03 UTC `a3a3133de1c7`(Sentinel 設定なし — 単一のまま) |
-| 2 〜 5 マニフェスト · ops/75 · 切り替え | ⬜ |
+| 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。**本番: まだ何も上げていない** — 次: 実習でアプリまで Sentinel へ(ConfigMap · 再起動)→ 本番 apply-manifest · seed → 窓で cutover |
 | 6 game-day | ⬜ |
 | 7 古い Redis の整理 | ⬜ |
+
+### 10-1. 実習リハーサル(2026-12-16、実習クラスタ)
+
+ノード一つ(`agent1`)に `ecommerce.io/state=true` ラベルだけ(テイントなし)を付けて状態ノードとし、旧 `redis` · アプリはそのまま新しいオブジェクトだけを立てた。
+
+| 試験 | 結果 |
+|---|---|
+| 配置 | `redis-ha-a-0` · Sentinel 二つ → サーバーノード、`redis-ha-s-0` · Sentinel 一つ → 状態ノード |
+| 印の前 | Sentinel 三つとも Init で待つ(空の主二つを監視しない) |
+| 主の停止(`DEBUG SLEEP 40`) | 切り替え **6.6 秒**(`+sdown` → `+odown` 3/2 → `+switch-master`)、目覚めた旧主は新しい主の複製に · 切り替え後に書いたキーも受けた |
+| Sentinel 三つを同時に再起動 · 全部 0 → 戻す | すべて**今の主**(切り替え後の s-0)を見つけた — 他の Sentinel から · 誰もいないときは印で |
+| 手での戻し(`SENTINEL FAILOVER`) | 昇格 0.8 秒、旧主が複製として付くまで数秒 |
+| 主 Pod の再起動中に 1 秒ごとに INCR 90 回 | 直す前: エラー 0 · **失った書き込み 1**(再起動した旧主が単独の主)→ 起動スクリプト後: **失った書き込み 0** · READONLY 1 回(表に出た) |
+| 指標 | エージェントの対象五つ(`redis-ha` 二つ · `redis-sentinel` 三つ)すべて up — `redis_sentinel_master_ok_sentinels` 3 · `ok_slaves` 1 · `ckquorum` OK |
+| `ops/75` | fresh → seed(キー 1,087 · オフセット一致)→ cutover **3 秒** →(候補除外の確認 — 旧 redis `slave-priority 0`)→ 主の停止 → s-0 昇格 → failback → rollback → 旧 redis が主(書き込み OK · `replica-priority 100`) |
+
+実習アプリは旧アドレスを使っているので、cutover 〜 rollback の間(二回合わせて約 4 分 — うち一回は上の 🐛 で約 2 分長引いた)は Redis の書き込みが READONLY だった。実習の新しいオブジェクト(StatefulSet 四つ · Service 二つ · ConfigMap · Role)と `agent1` のラベルは残した — 次のリハーサル(アプリまで Sentinel へ)に使う。最初の名前 `redis-sentinel-init` の ConfigMap も実習に残っている(消すもの)。

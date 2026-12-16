@@ -1,0 +1,139 @@
+# promtool 단위 시험 — 공용 Redis Sentinel 감시(alert-rules.yml 의 redis-ha, docs/119 §5). 실행: SloRulesPromtoolTest(컨테이너) 또는
+#   docker run --rm -v "$PWD/observability:/o" --entrypoint promtool prom/prometheus:v2.53.0 test rules /o/tests/redis-ha-rules.test.yml
+# 울릴 때만 울리고, 지표가 없을 때(전환 전 — Sentinel 이 Init) · 처음 지표가 생길 때는 조용하다.
+# [JA] promtool の単体テスト — Sentinel 監視。鳴るべきときだけ鳴り、指標がないとき(切り替え前)・指標が出始めたときは静か。
+rule_files:
+- ../alert-rules.yml
+evaluation_interval: 1m
+tests:
+# 주가 a → s 로 바뀜(20분째): 바로 울리고, 10분이 지나면 그친다
+# [JA] 主が a → s に変わる(20 分目): すぐ鳴り、10 分過ぎると止む
+- interval: 1m
+  input_series:
+  - series: redis_instance_info{job="redis-ha", pod="redis-ha-a-0", role="master"}
+    values: 1x19 _x20
+  - series: redis_instance_info{job="redis-ha", pod="redis-ha-a-0", role="slave"}
+    values: _x19 1x20
+  - series: redis_instance_info{job="redis-ha", pod="redis-ha-s-0", role="slave"}
+    values: 1x19 _x20
+  - series: redis_instance_info{job="redis-ha", pod="redis-ha-s-0", role="master"}
+    values: _x19 1x20
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: RedisMasterChanged
+    exp_alerts: []
+  - eval_time: 21m
+    alertname: RedisMasterChanged
+    exp_alerts:
+    - exp_labels: { pod: redis-ha-s-0, severity: warning }
+      exp_annotations:
+        summary: "공용 Redis 의 주가 redis-ha-s-0 로 바뀌었습니다"
+        description: "Sentinel 이 전환했거나 사람이 되돌렸습니다(ops/75 failback). 옛 주가 왜 멈췄는지 — kubectl -n redis logs <옛 주> -c redis --previous · Sentinel 로그의 +switch-master. 주가 상태 노드에 있으면 그 노드 정비 전에 ./ops/75-redis-sentinel.sh failback (docs/119 §3-3)."
+  - eval_time: 32m
+    alertname: RedisMasterChanged
+    exp_alerts: []
+# 처음 지표가 생길 때(10분 전에 아무 지표도 없음) — 주가 '새로' 보여도 조용
+# [JA] 指標が出始めたとき(10 分前に指標が一つもない) — 主が「新しく」見えても静か
+- interval: 1m
+  input_series:
+  - series: redis_instance_info{job="redis-ha", pod="redis-ha-a-0", role="master"}
+    values: _x10 1x20
+  alert_rule_test:
+  - eval_time: 12m
+    alertname: RedisMasterChanged
+    exp_alerts: []
+  - eval_time: 25m
+    alertname: RedisMasterChanged
+    exp_alerts: []
+
+# 복제 0 이 5분: 울린다. 3분은 조용
+# [JA] 複製 0 が 5 分: 鳴る。3 分は静か
+- interval: 1m
+  input_series:
+  - series: redis_sentinel_master_ok_slaves{job="redis-sentinel", master_name="ecommerce", pod="redis-sentinel-a-0"}
+    values: 1x5 0x15
+  - series: redis_sentinel_master_ok_slaves{job="redis-sentinel", master_name="ecommerce", pod="redis-sentinel-s-0"}
+    values: 1x5 0x15
+  alert_rule_test:
+  - eval_time: 9m
+    alertname: RedisReplicaDown
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: RedisReplicaDown
+    exp_alerts:
+    - exp_labels: { master_name: ecommerce, severity: warning }
+      exp_annotations:
+        summary: "공용 Redis 에 살아 있는 복제가 없습니다(마스터 ecommerce)"
+        description: "주 하나로만 돌고 있습니다 — 지금 주를 잃으면 전환할 곳이 없습니다. ./ops/75-redis-sentinel.sh status 로 복제 파드 · master_link_status 를 보고, 상태 노드가 꺼졌는지 kubectl get node."
+
+# Sentinel 셋 중 둘이 죽음: 남은 하나는 ok_sentinels 1 · up 합 1 → 울린다
+# [JA] Sentinel 三つのうち二つが死ぬ: 残る一つは ok_sentinels 1 · up の合計 1 → 鳴る
+- interval: 1m
+  input_series:
+  - series: redis_sentinel_master_ok_sentinels{job="redis-sentinel", master_name="ecommerce", pod="redis-sentinel-a-0"}
+    values: 3x5 1x10
+  - series: up{job="redis-sentinel", pod="redis-sentinel-a-0"}
+    values: 1x15
+  - series: up{job="redis-sentinel", pod="redis-sentinel-a-1"}
+    values: 1x5 0x10
+  - series: up{job="redis-sentinel", pod="redis-sentinel-s-0"}
+    values: 1x5 0x10
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: RedisSentinelQuorumLost
+    exp_alerts: []
+  - eval_time: 9m
+    alertname: RedisSentinelQuorumLost
+    exp_alerts:
+    - exp_labels: { master_name: ecommerce, severity: warning }
+      exp_annotations:
+        summary: "공용 Redis 의 Sentinel 이 둘 아래로 보입니다 — 지금 주가 죽으면 자동 전환이 되지 않습니다"
+        description: "Sentinel 은 Ampere 둘 · 상태 노드 하나(정족수 2). kubectl -n redis get pod -l app=redis-sentinel -o wide · find-master 초기화 로그(표지 있는 주가 둘이면 멈춘다 — ./ops/75-redis-sentinel.sh status)."
+# 셋 모두 지표를 못 냄(지표 없음 · up 0 셋): up 합 0 → 울린다
+# [JA] 三つとも指標を出せない(指標なし · up 0 が三つ): up の合計 0 → 鳴る
+- interval: 1m
+  input_series:
+  - series: up{job="redis-sentinel", pod="redis-sentinel-a-0"}
+    values: 0x10
+  - series: up{job="redis-sentinel", pod="redis-sentinel-a-1"}
+    values: 0x10
+  - series: up{job="redis-sentinel", pod="redis-sentinel-s-0"}
+    values: 0x10
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: RedisSentinelQuorumLost
+    exp_alerts:
+    - exp_labels: { severity: warning }
+      exp_annotations:
+        summary: "공용 Redis 의 Sentinel 이 둘 아래로 보입니다 — 지금 주가 죽으면 자동 전환이 되지 않습니다"
+        description: "Sentinel 은 Ampere 둘 · 상태 노드 하나(정족수 2). kubectl -n redis get pod -l app=redis-sentinel -o wide · find-master 초기화 로그(표지 있는 주가 둘이면 멈춘다 — ./ops/75-redis-sentinel.sh status)."
+# 전환 전(대상도 지표도 없음) · 셋 모두 정상: 조용
+# [JA] 切り替え前(対象も指標もない) · 三つとも正常: 静か
+- interval: 1m
+  input_series:
+  - series: redis_sentinel_master_ok_sentinels{job="redis-sentinel", master_name="ecommerce", pod="redis-sentinel-a-0"}
+    values: 3x10
+  - series: up{job="redis-sentinel", pod="redis-sentinel-a-0"}
+    values: 1x10
+  - series: up{job="redis-sentinel", pod="redis-sentinel-a-1"}
+    values: 1x10
+  - series: up{job="redis-sentinel", pod="redis-sentinel-s-0"}
+    values: 1x10
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: RedisSentinelQuorumLost
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: up{job="spring-actuator", pod="x"}
+    values: 1x10
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: RedisSentinelQuorumLost
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: RedisReplicaDown
+    exp_alerts: []
+  - eval_time: 8m
+    alertname: RedisMasterChanged
+    exp_alerts: []

@@ -91,4 +91,10 @@ class SloRulesPromtoolTest {
     void esSearchAlertsFireOnlyWhenTheyShould() {
         assertThat(promtool("test", "rules", "/o/tests/es-search-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
     }
+
+    @Test
+    @DisplayName("🔴 promtool test rules — 공용 Redis Sentinel(docs/119 §5): 주 바뀜 10분 · 복제 0 이 5분 · Sentinel 둘 아래 2분, 지표가 없거나 처음 생길 때는 조용")
+    void redisHaAlerts() {
+        assertThat(promtool("test", "rules", "/o/tests/redis-ha-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
+    }
 }

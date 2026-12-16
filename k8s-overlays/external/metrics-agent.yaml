@@ -99,6 +99,48 @@ data:
             target_label: pod
           - source_labels: [__meta_kubernetes_pod_node_name]
             target_label: node
+      # 공용 Redis · Sentinel(docs/119 §5, k8s-overlays/redis-sentinel) — redis_exporter 곁 컨테이너의 포트 이름 metrics(9121).
+      # 자바의 관리 포트(9180 · B-119)와 따로 둔다. 읽기 권한(redis 네임스페이스의 Role)은 그 덧씌우기에 있다 — 이 오버레이는
+      # 네임스페이스를 ecommerce 로 덮어쓴다. Init 에 머문 Sentinel(전환 전)은 Running 이 아니라 대상이 아니다.
+      # [JA] 共用 Redis · Sentinel — exporter のポート名 metrics(9121)。Java の管理ポートとは別。読み取り権限はその重ねがけ側。
+      - job_name: redis-ha
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [redis]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            regex: redis-ha
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+      - job_name: redis-sentinel
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [redis]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            regex: redis-sentinel
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
     remote_write:
       - url: http://__HOST_IP__:9090/api/v1/write
 ---
