@@ -54,7 +54,8 @@ rc_old() { kc exec "$OLD" -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$
 rc_ha()  { local p="$1"; shift; kc exec "$p" -c redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"' rc "$@"; }
 rc_sen() { local p="$1"; shift; kc exec "$p" -c sentinel -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 26379 "$@"' rc "$@"; }
 # INFO の一項目 — 答えがなければ空
-field() { tr -d '\r' | sed -n "s/^$1://p" | head -1; }
+# head の代わりに sed -n 1p — 入力を最後まで読む(前のコマンドが SIGPIPE で死ぬと pipefail でスクリプトが 141 で終わる)
+field() { tr -d '\r' | sed -n "s/^$1://p" | sed -n 1p; }
 repl_old() { rc_old INFO replication 2>/dev/null | tr -d '\r' || true; }
 repl_ha()  { rc_ha "$1" INFO replication 2>/dev/null | tr -d '\r' || true; }
 has_mark() { [ "$(rc_ha "$1" EXISTS "$MARK" 2>/dev/null | tr -d '\r')" = "1" ]; }
@@ -238,7 +239,7 @@ cmd_cutover() {
     kc rollout status sts/redis-sentinel-a --timeout=180s >/dev/null || die "Sentinel(a) が立たなかった — kubectl -n $NS logs redis-sentinel-a-0 -c find-master"
     kc rollout status sts/redis-sentinel-s --timeout=180s >/dev/null || die "Sentinel(s) が立たなかった — kubectl -n $NS logs redis-sentinel-s-0 -c find-master"
     local m
-    m="$(rc_sen redis-sentinel-a-0 SENTINEL get-master-addr-by-name "$MASTER_NAME" | head -1 | tr -d '\r')"
+    m="$(rc_sen redis-sentinel-a-0 SENTINEL get-master-addr-by-name "$MASTER_NAME" | sed -n 1p | tr -d '\r')"
     [ "$m" = "$A_HOST" ] || die "Sentinel が知る主が $A ではない($m) — status"
     ok "Sentinel 三つが $A を監視"
     cat <<EOF

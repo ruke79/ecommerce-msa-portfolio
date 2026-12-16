@@ -112,8 +112,10 @@ class RedisSentinelScriptTest {
                 esac ;;
               *"-c sentinel -- "*)
                 case "$cmd" in
+                  # 둘째 줄(포트)을 늦게 — 첫 줄만 읽고 닫는 파이프(head -1)면 SIGPIPE 로 스크립트가 141 로 죽는다(2026-12-16 전체 실행에서 한 번)
+                  # [JA] 二行目(ポート)を遅らせる — 一行目だけ読んで閉じるパイプ(head -1)なら SIGPIPE でスクリプトが 141 で死ぬ
                   "SENTINEL get-master-addr-by-name ecommerce")
-                    if [ "$(v a_role master)" = master ] && [ "$(v a_mark 0)" = 1 ]; then echo "$AH"; else echo "$SH"; fi; echo 6379 ;;
+                    if [ "$(v a_role master)" = master ] && [ "$(v a_mark 0)" = 1 ]; then echo "$AH"; else echo "$SH"; fi; sleep 0.3; echo 6379 ;;
                   "SENTINEL master ecommerce") printf 'ip\\n%s\\nnum-slaves\\n1\\nnum-other-sentinels\\n2\\n' "$AH" ;;
                   "SENTINEL FAILOVER ecommerce") put a_role master; put a_host ''; put s_demote "${FAKE_DEMOTE:-3}"; o failover ;;
                   *) echo "unexpected sentinel: $cmd" >&2; exit 1 ;;
