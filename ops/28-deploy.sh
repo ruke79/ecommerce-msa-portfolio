@@ -1012,6 +1012,27 @@ check_secret_drift() {
     fi
 }
 
+# ---------------------------------------------------------------- 本番の NetworkPolicy がリポジトリと同じか
+#
+# ポリシー(k8s/95 受信 · k8s/97 送信)はこのデプロイが適用しない — ops/35 が叩いて確かめながら適用する。🐛 2026-11-20 ~ 23 本番: 管理ポート
+# のマニフェストはデプロイされたが受信ポリシーを再適用せず、同じ名前空間に全ポートが開いた古いポリシーが 3 日残った。デプロイは止めず
+# 違うポリシーの名前だけ知らせる(ops/35 drift — 本文 · ノード IP は出さない)。ポリシーが一つもないクラスター(実習 · デモ)は一行の案内。
+# 無効化 SKIP_NETPOL_DRIFT=1。テスト EgressPolicyScriptTest。
+check_netpol_drift() {
+    [ "${SKIP_NETPOL_DRIFT:-0}" = "1" ] && return 0
+    if [ -z "$(kubectl -n "$NS" get networkpolicy -o name 2>/dev/null)" ]; then
+        info "$NS に NetworkPolicy が一つもありません — 本番なら ./ops/35-network-policy.sh apply · egress-apply"
+        return 0
+    fi
+    local out
+    if out=$(./ops/35-network-policy.sh drift 2>&1); then
+        info "NetworkPolicy = リポジトリ(k8s/95 · k8s/97)"
+    else
+        warn "本番の NetworkPolicy がリポジトリと違います — デプロイは続けます:"
+        printf '%s\n' "$out" | sed 's/^/    /' >&2
+    fi
+}
+
 # ---------------------------------------------------------------- 本番トンネルのゲートウェイ経路がリポジトリと同じか
 #
 # トンネル設定(ConfigMap cloudflared-config — k8s-overlays/prod/cloudflared.yaml、トンネル ID は ops/24 がクラスタでだけ置換)はこのデプロイが
@@ -1079,6 +1100,7 @@ check_ratelimit_redis() {
 check_identity_secrets
 check_secret_drift
 check_tunnel_paths
+check_netpol_drift
 check_ratelimit_redis
 # --config-only はスモークを回さない。
 [ "$CONFIG_ONLY" = "1" ] || check_load_overrides

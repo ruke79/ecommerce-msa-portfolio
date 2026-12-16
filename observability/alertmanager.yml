@@ -7,17 +7,11 @@
 #      docker-compose : ./observability/secrets/webhook-url-*        (gitignore 됨)
 #      k8s            : Secret alertmanager-secrets → /etc/alertmanager/secrets/
 #
-#    파일이 없으면 Alertmanager 가 기동에 실패한다. 그게 맞다 — "알림이 설정된 줄 알았는데
-#    실은 아무 데도 안 가고 있었다"보다 낫다(이 저장소가 바로 그 상태였다).
-#    설정 상태는 `./ops/05-check-observability.sh` 가 점검한다.
-# [JA] Alertmanager のルーティング。
-#      ⚠️ このファイルには秘密を入れない。Webhook URL 自体が認証手段なので(URL
-#      を知る人は誰でもそのチャネルに書き込める)コミットしてはならない。そこで値ではなく**ファイルパス**を指し、
-#      そのファイルは配備環境がマウントする(docker-compose: ./observability/secrets/webhook-url-*(gitignore 済み)、k8s:
-#      Secret alertmanager-secrets → /etc/alertmanager/secrets/)。
-#      ファイルがないと Alertmanager は起動に失敗する。それが正しい — 「通知が設定されていると思っていたが実はどこにも
-#      行っていなかった」よりよい(このリポジトリがまさにその状態だった)。設定状態は `./ops/05-check-observability.sh`
-#      が点検する。
+#    ⚠️ 파일이 없어도 Alertmanager 는 **기동한다** — 파일은 보낼 때마다 읽히고, 알림마다
+#    `read url_file: … no such file or directory` 로 실패할 뿐이다(2026-09 ~ 10 운영에서 4주 동안 경보 0건 — docs/22).
+#    그래서 기동이 아니라 전달을 확인한다: 파일은 `./ops/05-check-observability.sh`,
+#    Discord 전달까지는 `./ops/17-configure-alert-receivers.sh`.
+#    [JA] ファイルがなくても Alertmanager は起動する — 送るたびに失敗するだけ。起動ではなく配送を ops/05 · ops/17 で確かめる。
 
 route:
   receiver: warning

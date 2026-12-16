@@ -81,15 +81,14 @@ public class KafkaConsumerConfig {
     public ConsumerFactory<String, UserCreatedRequest> userCreatedConsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 UserCreatedRequest 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).
         // [JA] ヘッダー(__TypeId__)があれば使い、なければ UserCreatedRequest として読む — CDC リレーはヘッダーを載せられない(docs/38 §5 A3)。
-        JsonDeserializer<UserCreatedRequest> deserializer = new JsonDeserializer<>(UserCreatedRequest.class, true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(deserializer);  // B-115: "*" 금지 — 메시지 DTO 패키지만 ／ [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
 
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "user-2")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, deserializer)
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
+                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
                 // 다시 읽어도 안전하다 — 가입 쿠폰은 같은 이름 · 사용자면 다시 만들지 않는다(CP4). [JA] 最初から — 同じ名前 · 利用者なら作り直さない(docs/89 §2-1)。
@@ -120,15 +119,14 @@ public class KafkaConsumerConfig {
     public ConsumerFactory<String, CouponRollbackRequest> couponRollbackConsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 CouponRollbackRequest 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).
         // [JA] ヘッダー(__TypeId__)があれば使い、なければ CouponRollbackRequest として読む — CDC リレーはヘッダーを載せられない(docs/38 §5 A3)。
-        JsonDeserializer<CouponRollbackRequest> deserializer = new JsonDeserializer<>(CouponRollbackRequest.class, true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(deserializer);  // B-115: "*" 금지 — 메시지 DTO 패키지만 ／ [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
 
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "coupon")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, deserializer)
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
+                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
                 // 다시 읽어도 안전하다 — 쿠폰 보상은 그 주문이 쓴 쿠폰만 되돌린다(used_order_id), 없으면 "되돌릴 것 없음". [JA] 最初から — その注文が使ったクーポンだけ戻す(docs/89 §2-1)。
@@ -159,15 +157,14 @@ public class KafkaConsumerConfig {
     public ConsumerFactory<String, PaymentResponse> paymentResponseConsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 PaymentResponse 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).
         // [JA] ヘッダー(__TypeId__)があれば使い、なければ PaymentResponse として読む — CDC リレーはヘッダーを載せられない(docs/38 §5 A3)。
-        JsonDeserializer<PaymentResponse> deserializer = new JsonDeserializer<>(PaymentResponse.class, true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(deserializer);  // B-115: "*" 금지 — 메시지 DTO 패키지만 ／ [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
 
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "coupon-used")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, deserializer)
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
+                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
                 // 다시 읽어도 안전하다 — 결제 응답의 쿠폰 사용 처리는 eventId 처리 원장이 거른다. [JA] 最初から — 処理台帳が重複を除く(docs/89 §2-1)。

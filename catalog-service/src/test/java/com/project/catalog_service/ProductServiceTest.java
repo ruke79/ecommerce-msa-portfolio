@@ -61,6 +61,10 @@ class ProductServiceTest {
      */
     @Mock private com.project.catalog_service.service.EventPricing eventPricing;
 
+    /** addProduct 의 DB 단계(TransactionTemplate) — 목은 getTransaction 이 null 을 주고 commit 은 아무것도 하지 않는다. */
+    // [JA] addProduct の DB 段階(TransactionTemplate) — モックは getTransaction が null を返し commit は何もしない。
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     // @Spy 가 필요하다: warmUpProductCaches 테스트는 같은 객체의 다른 메서드를
     // 스텁/검증하는데, @InjectMocks 만으로는 실제 객체라 stubbing 시점에 진짜 메서드가
     // 호출돼 PageRequest.of(0, 0) → "Page size must not be less than one" 로 깨졌다.
@@ -471,6 +475,52 @@ class ProductServiceTest {
         order.verify(productskuRepository).save(any(ProductSku.class));
         order.verify(productSizeRepository).flush();
         order.verify(productSizeRepository).assignSkuCodes();
+    }
+
+    /**
+     * 🐛 2026-12-16: 업로드(S3)가 클래스의 @Transactional 안에서 돌아 업로드 내내 DB 커넥션을 쥐었다. 업로드는 트랜잭션을
+     * 열기 <b>전에</b> 끝나고, DB 단계가 실패하면(커밋 실패 포함) 올린 파일을 모두 지운다.
+     * <p>[JA] アップロード(S3)がクラスの @Transactional の中で走り DB 接続を握っていた。アップロードはトランザクションを開く前に終わり、DB 段階が失敗したら(コミット失敗を含む)上げたファイルをすべて消す。
+     */
+    @Test
+    @DisplayName("🔴 addProduct: 이미지 업로드는 트랜잭션 밖(열기 전) — DB 단계가 실패하면 올린 파일을 모두 지운다")
+    void addProduct_uploadsOutsideTransaction_andCleansUpOnDbFailure() throws Exception {
+        com.project.common.dto.catalog.request.ProductRequest req = request(
+                "{\"name\":\"밖에서 올리기\",\"shippingFee\":\"0\",\"category\":\"1\","
+                        + "\"subCategories\":[],\"sizes\":[],"
+                        + "\"color\":{\"color\":\"#fff\"}}");
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+        when(subCategoryRepository.findBySubcategoryIdIn(anyList())).thenReturn(Collections.emptyList());
+        when(imageService.upload(any(MultipartFile.class), anyString())).thenReturn("https://s3/a.jpg", "https://s3/b.jpg", "https://s3/c.jpg");
+        when(productskuRepository.nextSkuNumber()).thenReturn(100042L);
+        when(productskuRepository.existsBySku("FAS-100042")).thenReturn(false);
+        when(productskuRepository.save(any(ProductSku.class))).thenThrow(new IllegalStateException("DB 실패"));
+
+        assertThrows(IllegalStateException.class,
+                () -> productService.addProduct(req, List.of(img("a"), img("b")), img("color")));
+
+        // 업로드 셋이 모두 트랜잭션을 열기 전에 끝났다
+        // [JA] 三つのアップロードはすべてトランザクションを開く前に終わった
+        org.mockito.InOrder order = inOrder(imageService, transactionManager);
+        order.verify(imageService, times(3)).upload(any(MultipartFile.class), anyString());
+        order.verify(transactionManager).getTransaction(any());
+        // 실패한 DB 단계 뒤에 셋 모두 지운다
+        // [JA] 失敗した DB 段階の後に三つとも消す
+        verify(imageService).deleteByUrl("https://s3/a.jpg");
+        verify(imageService).deleteByUrl("https://s3/b.jpg");
+        verify(imageService).deleteByUrl("https://s3/c.jpg");
+        verify(transactionManager).rollback(any());
+    }
+
+    @Test
+    @DisplayName("🔴 addProduct 는 클래스의 @Transactional 을 물려받지 않는다(NOT_SUPPORTED) — 트랜잭션은 DB 단계만")
+    void addProduct_isNotTransactionalItself() throws Exception {
+        java.lang.reflect.Method m = ProductService.class.getMethod("addProduct",
+                com.project.common.dto.catalog.request.ProductRequest.class, List.class, MultipartFile.class);
+        org.springframework.transaction.annotation.Transactional tx =
+                m.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertNotNull(tx, "메서드에 없으면 클래스의 @Transactional(REQUIRED)이 업로드까지 감싼다");
+        assertEquals(org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED, tx.propagation());
     }
 
     @Test

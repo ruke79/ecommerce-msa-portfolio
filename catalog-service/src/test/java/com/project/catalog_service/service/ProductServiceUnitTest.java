@@ -71,6 +71,7 @@ class ProductServiceUnitTest {
     // 품절·재입고 알림(docs/53). 전이 판정 자체는 StockEventProducerTest 가 본다 — 여기서는 호출만.
     // [JA] 品切れ・再入荷通知(docs/53)。遷移判定自体は StockEventProducerTest が見る — ここでは呼び出しだけ。
     @Mock com.project.catalog_service.message.producer.StockEventProducer stockEvents;
+    @Mock org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     ProductService service;
 
@@ -80,7 +81,7 @@ class ProductServiceUnitTest {
                 categoryRepository, subCategoryRepository, productRepository,
                 productSizeRepository, productskuRepository, productColorRepository,
                 productQARepository, imageService, searchIndexQueue, eventPricing,
-                stockEvents));
+                stockEvents, transactionManager));
     }
 
     private ProductUpdateRequest requestWithItems(int count) {

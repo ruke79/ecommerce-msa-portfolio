@@ -98,15 +98,14 @@ public class KafkaConsumerConfig {
     public ConsumerFactory<String, ProductUpdateRequest> productUpdateonsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 ProductUpdateRequest 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).
         // [JA] ヘッダー(__TypeId__)があれば使い、なければ ProductUpdateRequest として読む — CDC リレーはヘッダーを載せられない(docs/38 §5 A3)。
-        JsonDeserializer<ProductUpdateRequest> deserializer = new JsonDeserializer<>(ProductUpdateRequest.class, true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(deserializer);  // B-115: "*" 금지 — 메시지 DTO 패키지만 ／ [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
 
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "product")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, deserializer)
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
+                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
                 // 다시 읽어도 안전하다 — 결제 확정 차감은 eventId 처리 원장(processed_event)이 거른다. [JA] 最初から — 処理台帳が重複を除く(docs/89 §2-1)。
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")

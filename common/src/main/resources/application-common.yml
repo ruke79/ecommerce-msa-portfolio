@@ -141,8 +141,10 @@ spring:
     #
     # 타임아웃이 없으면 느린 다운스트림 응답이 서블릿 워커 스레드와 DB 커넥션을 점유해
     # 정상 기능까지 동반 장애(cascading failure)로 번진다.
-    # (Feign 레벨 서킷브레이커/폴백은 FeignConfig의 RequestContextHolder(ThreadLocal) 기반
-    #  인증 헤더 전파와 충돌할 수 있어 docs/03 로드맵에서 컨텍스트 전파와 함께 도입한다.)
+    # (서킷 브레이커는 Spring Cloud 의 Feign 서킷 브레이커(spring.cloud.openfeign.circuitbreaker)를 켜지 않는다 —
+    #  다른 스레드에서 돌아 FeignConfig 의 RequestContextHolder(ThreadLocal) 인증 헤더 전파가 끊긴다. 대신 2026-11 부터
+    #  common 의 UpstreamCircuitBreakers 가 같은 스레드에서 감싼다: cart→catalog · order→catalog · order→coupon 세 경로만
+    #  (docs/101). 나머지 경로는 이 타임아웃뿐이다.)
     # [JA] サービス間 OpenFeign 呼び出しのデフォルトタイムアウト標準 — **全サービスで唯一の定義箇所**。
     #
     #      ⚠️ 接頭辞は `spring.cloud.openfeign` でなければならない。以前はトップレベルの `feign.client.config`
@@ -157,8 +159,9 @@ spring:
     #
     #      タイムアウトがないと、遅い下流の応答がサーブレットのワーカースレッドと DB コネクションを占有し、
     #      正常な機能まで巻き込む連鎖障害(cascading failure)へと広がる。
-    #      (Feign レベルのサーキットブレーカー/フォールバックは、FeignConfig の RequestContextHolder(ThreadLocal)ベースの
-    #       認証ヘッダー伝播と衝突しうるため、docs/03 のロードマップでコンテキスト伝播と合わせて導入する。)
+    #      (Spring Cloud の Feign サーキットブレーカーは有効にしない — 別スレッドで動き認証ヘッダーの伝播が切れる。代わりに
+    #       2026-11 から common の UpstreamCircuitBreakers が同じスレッドで包む: cart→catalog · order→catalog · order→coupon の
+    #       三経路だけ(docs/101)。残りの経路はこのタイムアウトだけ。)
     openfeign:
       client:
         config:

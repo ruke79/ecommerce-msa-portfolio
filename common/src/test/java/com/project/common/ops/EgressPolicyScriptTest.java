@@ -78,6 +78,19 @@ class EgressPolicyScriptTest {
               *"apply -f -"*) cat > "$STATE/rendered.yaml"; touch "$STATE/applied"; echo applied ;;
               *"delete networkpolicy"*) echo "$a" >> "$STATE/deleted"; rm -f "$STATE/applied" ;;
               *"get pods --no-headers"*) echo "cart-service-1 1/1 Running 0 1m" ;;
+              *"diff -f k8s/95-network-policy.yaml"*|*"diff -f -"*)
+                [[ "$a" == *"diff -f -"* ]] && cat > /dev/null
+                [ "${FAKE_DIFF_FAIL:-}" = 1 ] && { echo "error: unable to recognize" >&2; exit 2; }
+                if [[ "$a" == *k8s/95* ]]; then names="${FAKE_DIFF_INGRESS:-}"; else names="${FAKE_DIFF_EGRESS:-}"; fi
+                [ -z "$names" ] && exit 0
+                for n in $names; do
+                  echo "diff -u -N /tmp/LIVE-1/networking.k8s.io.v1.NetworkPolicy.ecommerce.$n /tmp/MERGED-1/networking.k8s.io.v1.NetworkPolicy.ecommerce.$n"
+                  echo "+  - ipBlock: {cidr: 10.0.0.5/32}"
+                done
+                exit 1 ;;
+              *"get networkpolicy -o name"*)
+                ns=$(sed -E 's/.*-n ([a-z0-9-]+) .*/\\1/' <<<"$a")
+                for e in ${FAKE_LIVE:-}; do [ "${e%%/*}" = "$ns" ] && echo "networkpolicy.networking.k8s.io/${e#*/}"; done; true ;;
               *) echo "unexpected: $a" >&2; exit 1 ;;
             esac
             """;
@@ -209,6 +222,72 @@ class EgressPolicyScriptTest {
         assertThat(r.code()).isEqualTo(2);
         assertThat(r.out()).contains("執行しないか");
         assertThat(state.resolve("deleted")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("🔴 이미 적용된 정책을 다시 적용하면(막혀야 할 것이 적용 전부터 모두 막힘) 성공 — 예전에는 종료 2(⚠️)")
+    void reapplyWhenAlreadyEnforcedSucceeds() throws Exception {
+        Run r = run("egress-apply", ENFORCED, ENFORCED, IN_CLUSTER);
+
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).contains("適用済みポリシーの再適用").doesNotContain("執行しないか");
+        assertThat(state.resolve("deleted")).doesNotExist();
+
+        // 재적용이어도 하나라도 열려 있으면 성공이 아니다
+        // [JA] 再適用でも一つでも開いていれば成功ではない
+        Run leak = run("egress-apply", ENFORCED, ENFORCED.replace("internal:1.1.1.1:443 ", ""), IN_CLUSTER);
+        assertThat(leak.code()).as(leak.out()).isEqualTo(2);
+        assertThat(leak.out()).doesNotContain("適用済みポリシーの再適用");
+    }
+
+    /** 저장소의 정책 — "네임스페이스/이름"(k8s/95 · k8s/97). */
+    // [JA] リポジトリのポリシー — 「名前空間/名前」(k8s/95 · k8s/97)。
+    private static String expectedPolicies() throws Exception {
+        List<String> out = new java.util.ArrayList<>();
+        for (String f : List.of("k8s/95-network-policy.yaml", "k8s/97-network-policy-egress.yaml")) {
+            for (String doc : Files.readString(repoRoot().resolve(f)).split("(?m)^---")) {
+                if (!doc.contains("kind: NetworkPolicy")) {
+                    continue;
+                }
+                java.util.regex.Matcher n = java.util.regex.Pattern.compile("(?m)^  name: (\\S+)").matcher(doc);
+                java.util.regex.Matcher ns = java.util.regex.Pattern.compile("(?m)^  namespace: (\\S+)").matcher(doc);
+                assertThat(n.find() && ns.find()).as(f).isTrue();
+                out.add(ns.group(1) + "/" + n.group(1));
+            }
+        }
+        return String.join(" ", out);
+    }
+
+    @Test
+    @DisplayName("🔴 drift — 클러스터 정책이 저장소와 같으면 0, 다르거나 클러스터에만 있으면 이름만 내고 1(본문 · 노드 IP 는 찍지 않는다)")
+    void driftReportsChangedAndExtraPoliciesByName() throws Exception {
+        // 데이터 노드 ES 의 정책(ops/71 이 적용)은 알려진 정책 — 클러스터에 있어도 '저장소에 없는 정책' 이 아니다
+        // [JA] データノード ES のポリシー(ops/71 が適用)は既知のポリシー — クラスターにあっても「リポジトリにないポリシー」ではない
+        String live = expectedPolicies() + " elasticsearch/allow-search-clients-only";
+        Run same = run("drift", "", "", IN_CLUSTER, "", Map.of("FAKE_LIVE", live));
+        assertThat(same.code()).as(same.out()).isZero();
+        assertThat(same.out()).contains("すべてリポジトリ");
+
+        Run changed = run("drift", "", "", IN_CLUSTER, "", Map.of("FAKE_LIVE", live,
+                "FAKE_DIFF_INGRESS", "allow-same-namespace", "FAKE_DIFF_EGRESS", "egress-cluster-only"));
+        assertThat(changed.code()).as(changed.out()).isEqualTo(1);
+        assertThat(changed.out()).contains("ecommerce/allow-same-namespace", "ecommerce/egress-cluster-only")
+                .doesNotContain("10.0.0.5");
+
+        Run extra = run("drift", "", "", IN_CLUSTER, "", Map.of("FAKE_LIVE", live + " ecommerce/allow-everything"));
+        assertThat(extra.code()).as(extra.out()).isEqualTo(1);
+        assertThat(extra.out()).contains("リポジトリにないポリシー", "ecommerce/allow-everything");
+
+        Run broken = run("drift", "", "", IN_CLUSTER, "", Map.of("FAKE_LIVE", live, "FAKE_DIFF_FAIL", "1"));
+        assertThat(broken.code()).as(broken.out()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("🔴 배포(ops/28)가 매번 drift 를 부른다 — 막지 않고 알린다(2026-11-20 ~ 23 옛 받기 정책이 3일 남았다)")
+    void deployCallsDrift() throws Exception {
+        String deploy = Files.readString(repoRoot().resolve("ops/28-deploy.sh"));
+        assertThat(deploy).contains("./ops/35-network-policy.sh drift");
+        assertThat(deploy).containsPattern("(?m)^check_netpol_drift$");
     }
 
     @Test

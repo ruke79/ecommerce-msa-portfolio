@@ -8,7 +8,7 @@
 
 - **SLO の数字を試験が決めている。** `catalog-search` の 7 日のリクエストの 99.7% が 12-06 の HPA 実験(74 万件)で、14 日の遅い塊はデプロイ · 私たちの測定だった(docs/91 §7-4)。SLI(`http_server_requests` · `spring_cloud_gateway_requests`)に客と試験を分けるタグがない。
 - **印がばらばら。** `X-Synthetic` ヘッダーは `daily.js` だけが載せる。k6 の共通ヘッダー(`ops/k6/lib.js` の `BASE_HEADERS`)には印がなく、`limit-run.py` は `User-Agent: limit-run`、blackbox は `User-Agent: … site-probe`。`probe=` クエリは前段キャッシュを通り越すスイッチで、指標のタグではない(`EdgeCacheHeaders`)。
-- **外すだけだと警報が六つ死ぬ。** 同じ門(毎秒 0.03 = 1 時間に約 108 件)が消費率の警報四つ(`SloErrorBudgetBurnFast` · `BurnSlow` · `SloLatencyBudgetBurnFast` · `BurnSlow` — `slo:requests:rate1h > 0.03`、critical 二つ · warning 二つ)と予算の警報二つ(`SloErrorBudgetHalfSpent` · `Exhausted` — `slo:requests:avg_rate14d > 0.03`)に掛かっている。客の検索はほぼ常にその下(12-08 のその時間は 37 件)— 段階 4 の後 catalog-search は六つが事実上すべて消える。「なぜ警報が鳴らなかったか」を再び掘らないよう書いておく。
+- **外すだけだと警報が六つ死ぬ。** 同じ門(毎秒 0.03 = 1 時間に約 108 件)が消費率の警報四つ(`SloErrorBudgetBurnFast` · `BurnSlow` · `SloLatencyBudgetBurnFast` · `BurnSlow` — `slo:requests:rate1h > 0.03`、critical 二つ · warning 二つ)と予算の警報二つ(`SloErrorBudgetHalfSpent` · `Exhausted` — `slo:requests:avg_rate14d > 0.03`)に掛かっている。客の検索はほぼ常にその下(12-08 のその時間は 32 件 — docs/91 §7-4。2026-12-16 に 37 → 32 へ訂正、37 は出どころがなかった)— 段階 4 の後 catalog-search は六つが事実上すべて消える。「なぜ警報が鳴らなかったか」を再び掘らないよう書いておく。
 - **エラーを少なく数える。** 12-08 14:01 ~ 14:03 の 503 は 9 件(隔壁の計数器 0 → 9)だが `increase(http_server_requests…{status="503"})` は 4 — 503 の系列が事故の中で初めてでき、最初の値が増加に数えられない(B-101 と同じ罠)。
 
 ## 2. 設計 — 五段階(それぞれコミット一つ)

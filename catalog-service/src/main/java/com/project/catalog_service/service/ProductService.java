@@ -130,6 +130,12 @@ public class ProductService  {
     // [JA] 在庫が 0 をまたいだら(品切れ・再入荷)通知する — docs/53。
     private final com.project.catalog_service.message.producer.StockEventProducer stockEvents;
 
+    /**
+     * addProduct 의 DB 단계만 감싸는 트랜잭션 — 이미지 업로드(S3)는 그 밖에서 한다(@Transactional 과 같은 주 관리자).
+     * [JA] addProduct の DB 段階だけを包むトランザクション — 画像アップロード(S3)はその外で行う。
+     */
+    private final org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     // private final ObjectMapper objectMapper;
 
     // @Resource(name = "redisTemplate")
@@ -489,7 +495,11 @@ public class ProductService  {
         return existingSubcategories;
     }
 
-    @Transactional
+    // 🐛 2026-12-16: 이미지 업로드(S3 — 원격 호출)가 클래스의 @Transactional 안에서 돌아, 업로드 내내 DB 커넥션을 쥐었다
+    //    (풀 크기는 몇 개뿐 — 큰 이미지 몇 장이면 검색까지 커넥션을 기다린다). 이제 세 단계: ① 거절 검사(읽기만 — 트랜잭션 없음,
+    //    거절은 업로드 전에) ② 업로드(트랜잭션 밖) ③ DB 쓰기만 짧은 트랜잭션. ③ 이 실패하면(커밋 실패 포함) 올린 파일을 지운다.
+    // [JA] 画像アップロードがトランザクション内で DB 接続を握っていた。① 拒否の検査 ② アップロード(外) ③ DB 書き込みだけ短いトランザクション。
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     // 신규 상품 등록 시 검색/필터 캐시를 무효화하지 않으면 최대 60분(search_cache TTL) 동안
     // 등록한 상품이 검색 결과에 나타나지 않는다.
     // 🐛 예전 @CachePut(value = "product", key = "#result.productId") — 돌려주는 ProductSku 에는 productId 가 없어 프록시에서
@@ -535,13 +545,111 @@ public class ProductService  {
             throw new IllegalArgumentException("색상(스타일) 이미지가 없습니다");
         }
 
+        rejectInvalidAddRequest(request);                         // ① 거절은 업로드 전에 — 고아 이미지 예방의 첫 줄 ／ [JA] ① 拒否はアップロードの前に — 孤児画像の予防の第一線
+        List<String> uploaded = uploadImages(images, colorImage); // ② 트랜잭션 밖 ／ [JA] ② トランザクションの外
+        try {
+            return new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                    .execute(status -> persistNewSku(request, uploaded));   // ③ DB 만 ／ [JA] ③ DB だけ
+        } catch (RuntimeException | Error e) {
+            for (String url : uploaded) {
+                imageService.deleteByUrl(url);
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * addProduct 의 거절을 업로드 <b>전에</b> — 읽기만 한다. 같은 검사가 {@link #persistNewSku} 안에서 한 번 더 돈다
+     * (그 사이에 바뀔 수 있다 — SKU 는 마지막에 V7 의 UNIQUE 가 막는다).
+     * [JA] 拒否をアップロードの前に(読むだけ)。同じ検査が persistNewSku の中でもう一度走る。
+     */
+    private void rejectInvalidAddRequest(ProductRequest request) {
+        if (request.getParent() != null && request.getParent().length() > 0) {
+            if (productRepository.findById(parseId(request.getParent(), "parent")).isEmpty()) {
+                throw new IllegalArgumentException("부모 상품이 없습니다: id=" + request.getParent());
+            }
+        } else {
+            try {
+                new BigDecimal(request.getShippingFee());
+            } catch (NumberFormatException | NullPointerException e) {
+                throw new IllegalArgumentException("배송비가 숫자가 아닙니다: " + request.getShippingFee());
+            }
+            Category category = categoryRepository.findById(parseId(request.getCategory(), "category"))
+                    .orElseThrow(() -> new IllegalArgumentException("카테고리가 없습니다: id=" + request.getCategory()));
+            subcategoriesOf(request, category);
+        }
+        if (request.getSku() != null && !request.getSku().isBlank() && productskuRepository.existsBySku(request.getSku().trim())) {
+            throw new IllegalArgumentException(
+                    "이미 사용 중인 SKU 입니다: " + request.getSku().trim() + " — 비워 두면 자동 생성됩니다");
+        }
+        if (request.getDiscount() != null && !request.getDiscount().isBlank()) {
+            try {
+                Integer.parseInt(request.getDiscount());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("할인율이 숫자가 아닙니다: " + request.getDiscount());
+            }
+        }
+    }
+
+    /** 요청의 하위 카테고리 — 모두 있고 모두 상품의 카테고리에 속해야 한다. */
+    // [JA] 要求のサブカテゴリ — すべて存在し、すべて商品のカテゴリに属していなければならない。
+    private List<Subcategory> subcategoriesOf(ProductRequest request, Category category) {
+        List<Long> subcategoryIds = new ArrayList<>();
+        if (request.getSubCategories() != null) {
+            for (String subcategory : request.getSubCategories()) {
+                subcategoryIds.add(parseId(subcategory, "subCategory"));
+            }
+        }
+        List<Subcategory> subCategories = subCategoryRepository.findBySubcategoryIdIn(subcategoryIds);
+        if (subCategories.size() != subcategoryIds.size()) {
+            // 일부만 존재하면 "찾은 것만" 붙이고 조용히 넘어가는 편이 더 나쁘다 —
+            // 화면에서 고른 분류와 실제 저장이 어긋난 채 성공한 것으로 보인다.
+            // [JA] 一部だけ存在するとき「見つかった分だけ」付けて黙って進むほうが悪い — 画面で選んだ分類と実際の保存がずれたまま成功に見える。
+            throw new IllegalArgumentException(
+                    "존재하지 않는 서브카테고리가 있습니다: 요청 " + subcategoryIds.size()
+                            + "개 중 " + subCategories.size() + "개만 찾음");
+        }
+        // 🐛 하위 카테고리가 상품의 카테고리에 속하는지 보지 않았다. 시드 데이터의 연결 81% 가 다른 카테고리였다
+        //    (올리브유가 "테이블 · 스마트폰" 에) — 검색 화면의 하위 카테고리 필터가 엉뚱한 상품을 보여 준 원인이다(V16).
+        // [JA] サブカテゴリが商品のカテゴリに属するか見ていなかった。シードデータの紐付けの 81% が別カテゴリで、検索画面のサブカテゴリ絞り込みが的外れな商品を出した原因(V16)。
+        for (Subcategory sub : subCategories) {
+            if (sub.getCategory() == null || !sub.getCategory().getCategoryId().equals(category.getCategoryId())) {
+                throw new IllegalArgumentException("서브카테고리가 상품의 카테고리에 속하지 않습니다: " + sub.getSubcategoryId());
+            }
+        }
+        return subCategories;
+    }
+
+    /**
+     * 이미지 업로드 — 트랜잭션 밖에서. 순서: 상품 이미지들, 마지막이 색상 이미지. 중간에 실패하면 올린 것을 지우고 원래 예외.
+     * [JA] 画像のアップロード — トランザクションの外で。最後が色画像。途中で失敗したらアップロード済みを消して元の例外。
+     */
+    private List<String> uploadImages(List<MultipartFile> images, MultipartFile colorImage) throws IOException {
+        List<String> uploaded = new ArrayList<>();
+        try {
+            for (MultipartFile image : images) {
+                uploaded.add(imageService.upload(image, productImageKey(image, FileUtil.getRandomFilename())));
+            }
+            uploaded.add(imageService.upload(colorImage, productImageKey(colorImage, "color_" + FileUtil.getRandomFilename())));
+            return uploaded;
+        } catch (IOException | RuntimeException e) {
+            for (String url : uploaded) {
+                imageService.deleteByUrl(url);
+            }
+            throw e;
+        }
+    }
+
+    /** addProduct ③ — DB 만. {@code uploaded} 는 상품 이미지들 + 마지막 색상 이미지의 URL. */
+    // [JA] addProduct ③ — DB だけ。uploaded は商品画像 + 最後に色画像の URL。
+    private ProductSku persistNewSku(ProductRequest request, List<String> uploaded) {
         if (request.getParent() != null && request.getParent().length() > 0) {
 
             Product parent = productRepository.findById(parseId(request.getParent(), "parent"))
                     .orElseThrow(() -> new IllegalArgumentException(
                             "부모 상품이 없습니다: id=" + request.getParent()));
 
-            ProductSku newSku = createSku(request, parent, images, colorImage, false);   // 변형 — 상품 정보는 그대로 ／ [JA] バリエーション — 商品情報はそのまま
+            ProductSku newSku = createSku(request, parent, uploaded, false);   // 변형 — 상품 정보는 그대로 ／ [JA] バリエーション — 商品情報はそのまま
             productRepository.save(parent);
             reindex(parent.getProductId());
             return newSku;
@@ -566,31 +674,7 @@ public class ProductService  {
                         "카테고리가 없습니다: id=" + request.getCategory()));
         product.setCategory(category);
 
-        List<Long> subcategoryIds = new ArrayList<>();
-        if (request.getSubCategories() != null) {
-            for (String subcategory : request.getSubCategories()) {
-                subcategoryIds.add(parseId(subcategory, "subCategory"));
-            }
-        }
-
-        List<Subcategory> subCategories = subCategoryRepository.findBySubcategoryIdIn(subcategoryIds);
-        if (subCategories.size() != subcategoryIds.size()) {
-            // 일부만 존재하면 "찾은 것만" 붙이고 조용히 넘어가는 편이 더 나쁘다 —
-            // 화면에서 고른 분류와 실제 저장이 어긋난 채 성공한 것으로 보인다.
-            // [JA] 一部だけ存在するとき「見つかったものだけ」付けて黙って進む方がもっと悪い — 画面で選んだ分類と実際の保存がずれたまま成功したように見える。
-            throw new IllegalArgumentException(
-                    "존재하지 않는 서브카테고리가 있습니다: 요청 " + subcategoryIds.size()
-                            + "개 중 " + subCategories.size() + "개만 찾음");
-        }
-        // 🐛 하위 카테고리가 상품의 카테고리에 속하는지 보지 않았다. 시드 데이터의 연결 81% 가 다른 카테고리였다
-        //    (올리브유가 "테이블 · 스마트폰" 에) — 검색 화면의 하위 카테고리 필터가 엉뚱한 상품을 보여 준 원인이다(V16).
-        // [JA] 🐛 サブカテゴリが商品のカテゴリに属するかを見ていなかった。シードデータの紐付けの 81% が別カテゴリだった(オリーブオイルが「テーブル・スマートフォン」に)
-        //      — 検索画面のサブカテゴリフィルタが見当違いの商品を見せた原因である(V16)。
-        for (Subcategory sub : subCategories) {
-            if (sub.getCategory() == null || !sub.getCategory().getCategoryId().equals(category.getCategoryId())) {
-                throw new IllegalArgumentException("서브카테고리가 상품의 카테고리에 속하지 않습니다: " + sub.getSubcategoryId());
-            }
-        }
+        List<Subcategory> subCategories = subcategoriesOf(request, category);
 
         List<ProductSubcategory> list = new ArrayList<>();
         for (Subcategory sub : subCategories) {
@@ -602,7 +686,7 @@ public class ProductService  {
         product.setSubcategories(list);
 
         productRepository.save(product);
-        ProductSku created = createSku(request, product, images, colorImage, true);
+        ProductSku created = createSku(request, product, uploaded, true);
         // 색인은 SKU(이미지·가격)까지 저장된 뒤에 — 문서에 SKU 목록이 들어간다.
         // [JA] 索引は SKU(画像 · 価格)まで保存した後で — 文書に SKU リストが入る。
         reindex(product.getProductId());
@@ -928,8 +1012,9 @@ public class ProductService  {
 
     }
 
-    private ProductSku createSku(ProductRequest request, Product product, List<MultipartFile> images,
-            MultipartFile colorImage, boolean newProduct) throws IOException {
+    /** {@code uploaded} — 트랜잭션 밖에서 이미 올린 URL(상품 이미지들 + 마지막 색상). 실패 시 지우기는 addProduct 가 한다. */
+    // [JA] uploaded — トランザクションの外ですでに上げた URL(商品画像 + 最後に色)。失敗時の削除は addProduct が行う。
+    private ProductSku createSku(ProductRequest request, Product product, List<String> uploaded, boolean newProduct) {
 
         // SKU: 비우면 생성하고, 주면 중복을 거절한다. 어느 쪽이든 유일성은 V7 의
         // UNIQUE 인덱스가 최후 방어선이다 — 여기 검사는 좋은 에러 메시지를 위한 것이다.
@@ -959,49 +1044,20 @@ public class ProductService  {
 
         skuProject.setColor( ProductColorMapper.toEntity(request.getColor()));
 
-        // ⚠️ 여기서부터는 S3 에 부수효과가 생긴다. 업로드 **뒤에** 어떤 단계든 실패하면
-        //    (엔티티 매핑, DB 저장, 다음 업로드…) 이미 올라간 파일은 아무도 참조하지
-        //    않는 고아가 된다 — 눈에 안 보이고 요금만 나간다. 그래서 올린 것을 전부
-        //    기록해 두고, 실패하면 지운 뒤 원래 예외를 그대로 다시 던진다.
-        // [JA] ⚠️ ここから S3 に副作用が生じる。アップロードの**後で**どの段階が失敗しても(エンティティのマッピング、DB 保存、次のアップロード…)、
-        //      すでに上がったファイルは誰も参照しない孤児になる — 見えず料金だけかかる。だから上げたものをすべて記録しておき、失敗したら消してから元の例外をそのまま投げ直す。
-        List<String> uploaded = new ArrayList<>();
-        try {
-            List<String> imageUrls = new ArrayList<String>();
+        skuProject.setImages(new ArrayList<>(uploaded.subList(0, uploaded.size() - 1)));
+        skuProject.getColor().setColorImage(uploaded.get(uploaded.size() - 1));
 
-            for (MultipartFile image : images) {
-                String filename = productImageKey(image, FileUtil.getRandomFilename());
-                String filepath = imageService.upload(image, filename);
-                uploaded.add(filepath);
-                imageUrls.add(filepath);
-            }
-
-            skuProject.setImages(imageUrls);
-
-            String filename = productImageKey(colorImage, "color_" + FileUtil.getRandomFilename());
-            String colorImageUrl = imageService.upload(colorImage, filename);
-            uploaded.add(colorImageUrl);
-
-            skuProject.getColor().setColorImage(colorImageUrl);
-
-            skuProject.setSizes(sizesOf(request.getSizes(), skuProject));
-            if (newProduct) {
-                attachDetailsAndQuestions(product, request.getDetails(), request.getQuestions());
-            }
-
-            skuProject.setProduct(product);
-            // 양쪽을 맞춘다 — 예전엔 상품의 skus 에 넣지 않아, 바로 뒤의 검색 색인이 SKU 없는 문서를 만들었다.
-            // [JA] 両側を合わせる — 以前は商品の skus に入れておらず、直後の検索索引が SKU のないドキュメントを作っていた。
-            product.getSkus().add(skuProject);
-
-            return withSizeSkuCodes(productskuRepository.save(skuProject));
-
-        } catch (Exception e) {
-            for (String url : uploaded) {
-                imageService.deleteByUrl(url);
-            }
-            throw e;
+        skuProject.setSizes(sizesOf(request.getSizes(), skuProject));
+        if (newProduct) {
+            attachDetailsAndQuestions(product, request.getDetails(), request.getQuestions());
         }
+
+        skuProject.setProduct(product);
+        // 양쪽을 맞춘다 — 예전엔 상품의 skus 에 넣지 않아, 바로 뒤의 검색 색인이 SKU 없는 문서를 만들었다.
+        // [JA] 両側をそろえる — 以前は商品の skus に入れず、直後の検索索引が SKU のない文書を作っていた。
+        product.getSkus().add(skuProject);
+
+        return withSizeSkuCodes(productskuRepository.save(skuProject));
     }
 
     private String encodeFileToBase64(MultipartFile file) {

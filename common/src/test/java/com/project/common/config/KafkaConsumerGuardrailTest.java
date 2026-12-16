@@ -56,9 +56,11 @@ class KafkaConsumerGuardrailTest {
     private static final Pattern FACTORY = Pattern.compile("\\.setConsumerFactory\\(");
     private static final Pattern LISTENER = Pattern.compile("setConsumerRebalanceListener\\(");
     private static final Pattern ASSIGNOR = Pattern.compile("RebalanceSettings\\.assignors\\(");
+    private static final Pattern VALUE_DESERIALIZER_INSTANCE =
+            Pattern.compile("VALUE_DESERIALIZER_CLASS_CONFIG\\s*,\\s*+(?![\\w.]+\\.class\\s*\\))([^)]+)\\)");
 
     @Test
-    @DisplayName("타입 없는 JsonDeserializer 가 없고, 그룹마다 어사이너가, 팩토리마다 리밸런스 리스너가 있다")
+    @DisplayName("타입 없는 JsonDeserializer 가 없고, 값 역직렬화기 설정은 .class 만, 그룹마다 어사이너가, 팩토리마다 리밸런스 리스너가 있다")
     void consumerConfigsAreComplete() throws IOException {
         List<String> offenders = new ArrayList<>();
         int inspected = 0;
@@ -76,6 +78,14 @@ class KafkaConsumerGuardrailTest {
 
                 if (body.contains("new JsonDeserializer<>()")) {
                     offenders.add(rel + " → 타입 없는 new JsonDeserializer<>() — CDC 레코드(헤더 없음)를 못 읽는다");
+                }
+                // 🐛 2026-12-16: 설정 Map 의 값 역직렬화기에 인스턴스를 넣고 생성자에도 인스턴스를 넘겼다 — 생성자 것만 쓰여
+                //    Map 쪽(JsonDeserializer · 신뢰 패키지 설정)은 한 번도 쓰이지 않았다. 설정 값은 .class 만.
+                // [JA] 🐛 2026-12-16: 設定 Map とコンストラクタの両方にインスタンスを渡し、コンストラクタ側だけが使われて Map 側は一度も使われなかった。設定値は .class だけ。
+                java.util.regex.Matcher dead = VALUE_DESERIALIZER_INSTANCE.matcher(body);
+                while (dead.find()) {
+                    offenders.add(rel + " → VALUE_DESERIALIZER_CLASS_CONFIG 에 인스턴스(" + dead.group(1)
+                            + ") — 생성자의 역직렬화기만 쓰여 이 값은 무시된다(.class 만)");
                 }
                 int groups = count(GROUP_ID, body);
                 int assignors = count(ASSIGNOR, body);

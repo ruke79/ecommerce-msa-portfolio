@@ -16,6 +16,9 @@
 #   ./ops/35-network-policy.sh egress-apply    # 事前点検 → 適用前に叩く → 適用 → 叩く → ふさがれたら戻す
 #   ./ops/35-network-policy.sh egress-remove   # egress ポリシーだけを消す(戻す)
 #
+#   ./ops/35-network-policy.sh drift   # クラスターのポリシーがリポジトリ(k8s/95 · 描画した k8s/97)と同じか — 変えない、違うポリシーの名前だけ
+#                                       (終了 0 同じ · 1 違う · 2 比べられない)。ops/28 がデプロイごとに呼ぶ(止めずに知らせる)。
+#
 # 叩く方法: 一時的に起動する busybox Pod から `nc -z` で TCP 接続だけ試す(資格情報は使わない)。
 #   · 許可されるべき流れ — ecommerce 名前空間から: 各サービス、Postgres・Redis・Kafka・Mongo・ES
 #   · ふさがれるべき流れ — default 名前空間から: user-service・order-service の内部 API、Postgres・Redis
@@ -338,7 +341,7 @@ egress_probe() {   # $1 = internal | public
 
 EGRESS_BEFORE=""
 egress_check() {
-    local bad=0 blocked=0 leaked=0 group target result
+    local bad=0 blocked=0 leaked=0 preblocked=0 group target result
     local results=""
     for group in $EGRESS_GROUPS; do
         results+=$(egress_probe "$group")$'\n'
@@ -360,7 +363,7 @@ egress_check() {
             local before
             before=$(awk -v g="$group" -v t="$target" '$1==g && $2==t {print $3}' <<<"$EGRESS_BEFORE" | tail -1)
             if [ "$result" = FAIL ]; then
-                if [ -n "$EGRESS_BEFORE" ] && [ "$before" != OK ]; then echo "  ℹ️  $target — ふさがれたがポリシー前からそうだった(判定から外す)"
+                if [ -n "$EGRESS_BEFORE" ] && [ "$before" != OK ]; then echo "  ℹ️  $target — ふさがれたがポリシー前からそうだった(判定から外す)"; preblocked=1
                 else echo "  ✅ $target — ふさがれた"; blocked=1; fi
             else
                 echo "  ⚠️  $target — 開いている"; leaked=1
@@ -376,6 +379,50 @@ egress_check() {
     CHECK_BAD=$bad
     # ふさがれるべきものがすべてふさがれたときだけ "執行済み" — 一部だけふさがれるならポリシー・コントローラが期待と違う(戻しはしない、それ以上開きはしない)。
     if [ "$blocked" = 1 ] && [ "$leaked" = 0 ]; then CHECK_ENFORCED=1; else CHECK_ENFORCED=0; fi
+    # ふさがれるべきものが適用前からすべてふさがっていた(新たにふさがれたもの 0 · 開いているもの 0) — 適用済みのポリシーを再適用した形。
+    # 執行は新たに判定できないが、開いているものもない。🐛 2026-12-01 本番の再適用がこの場合に終了 2(⚠️)で終わっていた。
+    if [ "$blocked" = 0 ] && [ "$leaked" = 0 ] && [ "$preblocked" = 1 ]; then CHECK_ALREADY=1; else CHECK_ALREADY=0; fi
+}
+
+# 🐛 2026-11-20 ~ 23 本番: 管理ポート(9180)を分けたマニフェストはデプロイされたが受信ポリシー(k8s/95)は再適用せず、同じ名前空間の
+#    Pod に全ポートが開いた古いポリシーが 3 日残った — デプロイ(ops/28)は NetworkPolicy を見ず、ずれを知らせる所もなかった。
+#    kubectl diff でリポジトリと比べ、違うポリシー · リポジトリにないポリシーの名前だけ出す(diff の本文にはノード IP があるので出さない)。
+netpol_names() {
+    awk '/^kind: NetworkPolicy/{k=1} /^---/{k=0; n=""} k && /^  name:/{n=$2} k && /^  namespace:/ && n!=""{print $2 "/" n; n=""}' "$@" | sort -u
+}
+netpol_expected() { netpol_names "$MANIFEST" "$EGRESS_MANIFEST"; }
+# 別のスクリプトが適用するポリシー — 比べず、「リポジトリにないポリシー」からも外す(データノードの ES、ops/71)。
+NETPOL_OTHER_MANIFESTS="k8s-overlays/es-data-node/netpol-elasticsearch.yaml"
+# shellcheck disable=SC2086
+netpol_known_other() { netpol_names $NETPOL_OTHER_MANIFESTS; }
+
+netpol_drift() {
+    local rendered out rc changed="" ns extra expected live
+    rendered=$(egress_render) || { echo "🔴 egress ポリシーを描画できなかった — 比べられなかった"; return 2; }
+    for src in ingress egress; do
+        set +e
+        if [ "$src" = ingress ]; then out=$(kubectl diff -f "$MANIFEST" 2>&1); rc=$?
+        else out=$(kubectl diff -f - <<<"$rendered" 2>&1); rc=$?; fi
+        set -e
+        if [ "$rc" -gt 1 ]; then echo "🔴 kubectl diff 失敗($src) — 比べられなかった"; return 2; fi
+        changed+=$(grep -oE 'NetworkPolicy\.[a-z0-9-]+\.[a-z0-9-]+' <<<"$out" | sed -E 's/^NetworkPolicy\.([a-z0-9-]+)\.([a-z0-9-]+)$/\1\/\2/' || true)$'\n'
+    done
+    changed=$(grep -v '^$' <<<"$changed" | sort -u || true)
+    expected=$(netpol_expected)
+    extra=""
+    for ns in $(cut -d/ -f1 <<<"$expected" | sort -u); do
+        live=$(kubectl -n "$ns" get networkpolicy -o name 2>/dev/null | sed "s|^networkpolicy[^/]*/|$ns/|") || true
+        extra+=$(comm -23 <(sort -u <<<"$live" | grep -v '^$' || true) <( (grep "^$ns/" <<<"$expected"; netpol_known_other) | sort -u))$'\n'
+    done
+    extra=$(grep -v '^$' <<<"$extra" || true)
+    if [ -z "$changed" ] && [ -z "$extra" ]; then
+        echo "✅ NetworkPolicy $(wc -l <<<"$expected") 個すべてリポジトリ(k8s/95 · k8s/97)と同じ"
+        return 0
+    fi
+    [ -z "$changed" ] || { echo "⚠️  リポジトリと違うかクラスターにないポリシー:"; sed 's/^/     /' <<<"$changed"; }
+    [ -z "$extra" ] || { echo "⚠️  リポジトリにないポリシー(クラスターだけ) — 何かを確かめてから消す(kubectl -n <ns> delete networkpolicy <名前>):"; sed 's/^/     /' <<<"$extra"; }
+    echo "   直し方: ./ops/35-network-policy.sh apply · egress-apply(叩いて確かめながら適用)"
+    return 1
 }
 
 egress_apply() {
@@ -397,6 +444,12 @@ egress_apply() {
         # shellcheck disable=SC2086
         kubectl -n ecommerce delete networkpolicy $EGRESS_POLICIES --ignore-not-found
         exit 1
+    fi
+    if [ "$CHECK_ENFORCED" != 1 ] && [ "${CHECK_ALREADY:-0}" = 1 ]; then
+        echo "ℹ️  ふさがれるべき流れが適用前からすべてふさがっていた — 適用済みポリシーの再適用と見る(開いた流れ 0 · 許可の流れ正常)。"
+        echo "   執行を新たに判定するには egress-remove → egress-apply。"
+        echo "✅ egress 第 1 · 2 段階の再適用 — 開いた流れなし。"
+        return 0
     fi
     if [ "$CHECK_ENFORCED" != 1 ]; then
         echo "⚠️  ポリシーは適用されたがふさがれるべき流れが開いている(⚠️ 行) — クラスターが egress ポリシーを執行しないかポリシーが期待と違う。残しておく(害はない)。"
@@ -446,10 +499,13 @@ case "${1:-}" in
   egress-apply)
     egress_apply
     ;;
+  drift)
+    netpol_drift
+    ;;
   egress-remove)
     # shellcheck disable=SC2086
     kubectl -n ecommerce delete networkpolicy $EGRESS_POLICIES --ignore-not-found
     ;;
   *)
-    sed -n '2,27p' "$0"; exit 1 ;;
+    sed -n '2,29p' "$0"; exit 1 ;;
 esac

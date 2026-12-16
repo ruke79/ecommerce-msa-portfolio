@@ -30,8 +30,11 @@ receivers:
       - url_file: /etc/alertmanager/secrets/webhook-url-critical
 ```
 
-ファイルがなければ Alertmanager は**起動に失敗する。** わざとそうしてある — 「通知が設定されていると
-思っていたのに、実はどこにも届いていなかった」よりましだ。本当に通知が不要なら receiver を空にする。
+~~ファイルがなければ Alertmanager は起動に失敗する~~ — **誤り**(2026-12-16 訂正)。ファイルは送るたびに読まれる —
+ファイルがなくても Alertmanager は起動し、通知を送るたびに `read url_file: … no such file or directory` で失敗するだけだ
+(本番で 4 週間、警報 0 件 — 下の「本番で一度も届いていなかった」)。だから起動ではなく**配送**を確かめる: `ops/05` がファイルを、
+`ops/17` がテスト警報の Discord 配送までを見る。本当に通知が不要なら receiver を空にする。
+(今の受信は `discord_configs` + `webhook_url_file` — B-96。)
 
 ### severity ルーティングと抑制
 

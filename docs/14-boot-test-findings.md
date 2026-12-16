@@ -19,7 +19,7 @@
 
 ## 発見された起動不能バグ
 
-### B-1. profile-specific ファイル内の `spring.profiles.active` — 6 サービス 🔴
+### B-1. profile-specific ファイル内の `spring.profiles.active` — 9 サービス(最初は 6 つだけ直した) 🔴
 
 ```
 InvalidConfigDataPropertyException: Property 'spring.profiles.active' imported from

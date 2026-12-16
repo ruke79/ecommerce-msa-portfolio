@@ -58,16 +58,14 @@ public class KafkaConsumerConfig {
     public ConsumerFactory<String, PaymentRequest> paymentRequestConsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 PaymentRequest 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).
         // [JA] ヘッダー(__TypeId__)があれば使い、なければ PaymentRequest として読む — CDC
-        //      リレーはヘッダーを載せられない(docs/38 §5 A3)。
-        JsonDeserializer<PaymentRequest> deserializer = new JsonDeserializer<>(PaymentRequest.class, true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(deserializer);  // B-115: "*" 금지 — 메시지 DTO 패키지만 ／ [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
 
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "payment-request")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, deserializer)
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
+                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 // 그룹 오프셋이 없을 때(첫 배포 · 보존 기간 만료) 쌓인 결제 요청을 건너뛰지 않는다(PY7) — 다시 처리해도 중복 판정이 흡수한다.
                 // [JA] グループオフセットがないとき(初回デプロイ・保持期間切れ)溜まった決済リクエストを飛ばさない(PY7)— 再処理しても重複判定が吸収する。

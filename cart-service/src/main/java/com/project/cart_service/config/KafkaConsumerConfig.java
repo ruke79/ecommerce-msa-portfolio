@@ -85,15 +85,14 @@ public class KafkaConsumerConfig {
     public ConsumerFactory<String, CouponUseRequest> couponUseConsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 CouponUseRequest 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).
         // [JA] ヘッダ(__TypeId__)があれば使い、なければ CouponUseRequest として読む — CDC リレーはヘッダを載せられない(docs/38 §5 A3)。
-        JsonDeserializer<CouponUseRequest> deserializer = new JsonDeserializer<>(CouponUseRequest.class, true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(deserializer);  // B-115: "*" 금지 — 메시지 DTO 패키지만 ／ [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
 
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "coupon")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, deserializer)
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
+                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, AUTO_OFFSET_RESET)
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
@@ -123,15 +122,14 @@ public class KafkaConsumerConfig {
     public ConsumerFactory<String, CartEmptyRequest> cartEmptyConsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 CartEmptyRequest 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).
         // [JA] ヘッダ(__TypeId__)があれば使い、なければ CartEmptyRequest として読む — CDC リレーはヘッダを載せられない(docs/38 §5 A3)。
-        JsonDeserializer<CartEmptyRequest> deserializer = new JsonDeserializer<>(CartEmptyRequest.class, true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(deserializer);  // B-115: "*" 금지 — 메시지 DTO 패키지만 ／ [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
 
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "cart")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, deserializer)
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
+                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                  .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, AUTO_OFFSET_RESET)
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
@@ -161,15 +159,14 @@ public class KafkaConsumerConfig {
     public ConsumerFactory<String, CartRollbackRequest> cartRollbackConsumerFactory() {
         // 헤더(__TypeId__)가 있으면 쓰고, 없으면 CartRollbackRequest 로 읽는다 — CDC 릴레이는 헤더를 못 싣는다(docs/38 §5 A3).
         // [JA] ヘッダ(__TypeId__)があれば使い、なければ CartRollbackRequest として読む — CDC リレーはヘッダを載せられない(docs/38 §5 A3)。
-        JsonDeserializer<CartRollbackRequest> deserializer = new JsonDeserializer<>(CartRollbackRequest.class, true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(deserializer);  // B-115: "*" 금지 — 메시지 DTO 패키지만 ／ [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
 
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "cart-rollback")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, deserializer)
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
+                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                  .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, AUTO_OFFSET_RESET)
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)

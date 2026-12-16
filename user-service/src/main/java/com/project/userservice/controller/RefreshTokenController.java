@@ -141,8 +141,10 @@ public class RefreshTokenController {
         //
         // 토큰을 찾아 지우지 않고 발급 시각으로 거르는 이유: 리프레시 토큰은 Redis 에
         // sessionId 로만 저장돼 "이 사용자의 모든 세션" 을 뒤집어 찾을 수 없고,
-        // RedisSessionManager 는 이름과 달리 인메모리 HashMap 이라 레플리카마다 따로 논다.
+        // RedisSessionManager 도 사용자마다 마지막 세션 하나(login-session:<userId>)만 기억해 모든 세션을 열거할 수 없다
+        // (이 주석을 처음 쓸 때는 인메모리 HashMap 이라 레플리카마다 따로 놀았다 — 지금은 Redis).
         // DB 한 곳만 보면 레플리카 수와 무관하게 동작한다.
+        // [JA] セッション管理も利用者ごとに最後の一つしか覚えず全セッションを列挙できない(当初はインメモリ HashMap、今は Redis)。
         //
         // ⚠️ passwordChangedAt 이 null 이면(= 한 번도 바꾼 적 없음) 아무것도 거절하지 않는다.
         //    V10 이 기본값을 넣지 않는 것도 같은 이유다 — 넣었다면 배포 순간 전원이 로그아웃된다.

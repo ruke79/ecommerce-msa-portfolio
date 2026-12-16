@@ -4976,7 +4976,12 @@ class ConfigurationGuardrailTest {
             }
         }
         assertThat(offenders).as("\"*\" 는 헤더 하나로 아무 클래스나 만들게 한다 — KafkaTrustedPackages.trustMessageDtos 로(B-115)").isEmpty();
-        assertThat(trusted).as("메시지 DTO 패키지만 믿는 역직렬화기가 있다").isGreaterThanOrEqualTo(10);
+        // 2026-12-16: 컨슈머 설정 Map 의 JsonDeserializer 아홉(쓰이지 않던 것 — KafkaConsumerGuardrailTest)을 걷어내 실제 경로 하나가 남았다 —
+        //   모든 컨슈머가 쓰는 AvroDtoDeserializer 안의 JSON 역직렬화기.
+        // [JA] 2026-12-16: 使われていなかった設定 Map の JsonDeserializer 九つを外し、実際の経路一つ(全コンシューマが使う AvroDtoDeserializer 内の JSON デシリアライザ)が残った。
+        assertThat(trusted).as("메시지 DTO 패키지만 믿는 역직렬화기가 있다").isGreaterThanOrEqualTo(1);
+        assertThat(stripComments(Files.readString(repoRoot().resolve("common/src/main/java/com/project/common/kafka/avro/AvroDtoDeserializer.java"))))
+                .as("실제 JSON 경로(AvroDtoDeserializer)가 신뢰 패키지를 좁힌다").contains("KafkaTrustedPackages.trustMessageDtos(");
     }
 
     private static int count(String text, String needle) {

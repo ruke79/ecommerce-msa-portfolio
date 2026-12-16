@@ -313,7 +313,7 @@ kubectl -n ecommerce logs deploy/catalog-service --since=30m --tail=-1 | grep -c
 
 | サービス | マイグレーション | 消すもの | 戻し |
 |---|---|---|---|
-| order | V29 | `orders.order_address.order_id`(住所 → 注文の外部キー · `idx_order_address` も一緒に)· `orders.orders.tax_price` | ROLLBACK-UNSAFE — 4415e498565c 以降のイメージはそのまま起動する |
+| order | V29 | `orders.order_address.order_id`(住所 → 注文の外部キー · `idx_order_address` も一緒に)· `orders.orders.tax_price` | ROLLBACK-UNSAFE — 4415e498565c 以降のイメージはそのまま起動する。⚠️ 実際の境目はもっと前(2026-12-16 確認): 二列のマッピングを外したのは `0c105d5aa`(2026-10-04)— それ以降のイメージ(V29 ファイルが「使う」と書いた `b7c5053a45e8` を含む)もそのまま起動する。適用済みのマイグレーションなのでファイルの説明は直さない(チェックサム) |
 | user | V19 | `users.users.lock_expires_at` · `failed_login_attempts`(ロックは Redis) | ROLLBACK-UNSAFE — 同じ |
 | catalog | V24 | `product.idx_product_name_trgm`(V21、`lower(name)` — 名前検索は V23 の search_key インデックス) | インデックスだけ — 戻しても起動する |
 
