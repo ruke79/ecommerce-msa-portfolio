@@ -203,7 +203,7 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 
 🐛 実験ツールで見つけた罠 — Redis コンテナに `kubectl exec` で孤児プロセスを作らない: 最初の書き手は busybox の `timeout 2 redis-cli` を Redis コンテナの中で回した。`timeout` の監視子プロセスが孤児になって PID 1 の `redis-server` に引き取られ、Redis は**子(AOF 書き直し · BGSAVE)が動いているときだけ `waitpid(-1)` を cron 一回(100ms)に一つずつ**刈り取る。ゾンビ 2,796 個がたまり、自分の AOF 子の終了に 126 秒気づかず、その間レプリカの全同期(ディスクレス BGSAVE)が先送りされて failback が `failover-timeout`(60 秒)まで延びた(ops/75 は 30 秒で諦めた)。ゾンビが抜けた後の failback は 18 秒。本番で起こりうる経路: 毎秒十回を超えて exec する診断ループ · `&` で起動したもの · busybox `timeout`。exec プローブ(`redis-cli ping | grep`)は sh が子を刈り取るので問題ない。`redis-start.sh` の `timeout 3` は `exec` 前の五回までなので残す。
 
-実習に残したもの: どのポッドも選ばないポリシー三つ(`ecommerce.io/experiment=redis-partition` — 消すもの) · 実験キー `pt:*`(2 時間で失効)。次: 同じシナリオを、アプリ(Lettuce)まで Sentinel に切り替えたリハーサルで再び — game-day のシナリオ `redis-partition` · `redis-stall` の候補。
+実験のポリシー三つは終わった後に消した(2026-12-16) · 実験キー `pt:*` は 2 時間で失効。次: 同じシナリオを、アプリ(Lettuce)まで Sentinel に切り替えたリハーサルで再び — game-day のシナリオ `redis-partition` · `redis-stall` の候補。
 
 ## 8. 資源
 
@@ -249,4 +249,4 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 | 指標 | エージェントの対象五つ(`redis-ha` 二つ · `redis-sentinel` 三つ)すべて up — `redis_sentinel_master_ok_sentinels` 3 · `ok_slaves` 1 · `ckquorum` OK |
 | `ops/75` | fresh → seed(キー 1,087 · オフセット一致)→ cutover **3 秒** →(候補除外の確認 — 旧 redis `slave-priority 0`)→ 主の停止 → s-0 昇格 → failback → rollback → 旧 redis が主(書き込み OK · `replica-priority 100`) |
 
-実習アプリは旧アドレスを使っているので、cutover 〜 rollback の間(二回合わせて約 4 分 — うち一回は上の 🐛 で約 2 分長引いた)は Redis の書き込みが READONLY だった。実習の新しいオブジェクト(StatefulSet 四つ · Service 二つ · ConfigMap · Role)と `agent1` のラベルは残した — 次のリハーサル(アプリまで Sentinel へ)に使う。最初の名前 `redis-sentinel-init` の ConfigMap も実習に残っている(消すもの)。
+実習アプリは旧アドレスを使っているので、cutover 〜 rollback の間(二回合わせて約 4 分 — うち一回は上の 🐛 で約 2 分長引いた)は Redis の書き込みが READONLY だった。実習の新しいオブジェクト(StatefulSet 四つ · Service 二つ · ConfigMap · Role)と `agent1` のラベルは残した — 次のリハーサル(アプリまで Sentinel へ)に使う。最初の名前 `redis-sentinel-init` の ConfigMap は 2026-12-16 に消した。
