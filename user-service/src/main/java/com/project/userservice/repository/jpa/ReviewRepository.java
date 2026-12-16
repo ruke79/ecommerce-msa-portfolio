@@ -2,6 +2,7 @@ package com.project.userservice.repository.jpa;
 
 import java.util.List;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -25,15 +26,39 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     //      レビューを照会して修正・削除するときにロックをかけて他のトランザクションを遮断する。
     Optional<Review> findById(Long id);
     
+    // 한 상품의 리뷰를 전부 읽는 메서드(findByProductId)는 지웠다 — 리뷰 5,000건 상품에 OOMKilled(docs/122 §9-1). 목록은 쪽으로
+    // (findPageByProductId), 내 리뷰는 한 행(findMine), 평균 · 총수는 별점별 수(countByRating)로. 작성자 · 스타일은 join fetch 로
+    // 함께 읽는다(예전 파생 쿼리는 리뷰마다 LAZY 를 따로 불러 300건에 쿼리 약 600개였다 — ReviewQueryCountTest).
+    // [JA] 商品のレビューを全部読むメソッドは削除した(5,000 件で OOMKilled)。一覧はページ、自分のレビューは一行、平均は評点ごとの件数で。
+
     /**
-     * 한 상품의 리뷰 — 작성자 · 스타일을 함께 읽는다.
+     * 한 상품의 리뷰 한 쪽 — 최신순(TSID 는 만든 순서라 review_id 내림차순 = 최신순). 작성자 · 스타일은 to-one 이라 join fetch 와
+     * 페이지 나눔이 함께 SQL 의 LIMIT/OFFSET 으로 간다(메모리에서 자르지 않는다).
      *
-     * <p>🐛 예전: 파생 쿼리라 리뷰를 읽은 뒤 리뷰마다 LAZY 인 {@code style}(OneToOne)과 {@code reviewedBy} 를 따로 불렀다 — 리뷰 300건짜리
-     * 상품 상세 한 번에 쿼리 약 600개. 등록 · 삭제의 "내 리뷰 찾기" 도 작성자 프록시를 전부 깨웠다.
+     * <p>🐛 예전: 목록이 {@link #findByProductId} 하나뿐이라 리뷰 5,000건짜리 상품 한 번에 2MB 응답을 만들다 user-service 파드
+     * 두 개가 OOMKilled 됐다(2026-12-16 실습, docs/122 §9-1).
      */
-    // [JA] 一商品のレビュー — 作成者 · スタイルを一緒に読む。以前はレビューごとに LAZY を別々に読んでいた(300 件で約 600 クエリ)。
-    @Query("select r from Review r join fetch r.reviewedBy join fetch r.style where r.productId = :productId")
-    List<Review> findByProductId(@Param("productId") Long productId);
+    // [JA] 一商品のレビュー一ページ — 新しい順。以前は全件を読み、5,000 件の商品で user-service が OOMKilled した(docs/122 §9-1)。
+    @Query("select r from Review r join fetch r.reviewedBy join fetch r.style where r.productId = :productId "
+            + "order by r.reviewId desc")
+    List<Review> findPageByProductId(@Param("productId") Long productId, Pageable pageable);
+
+    /**
+     * 내가 이 상품에 쓴 리뷰 — (user_id, product_id) 유일 인덱스(V18)로 한 행. 등록 · 삭제가 내 리뷰를 찾으려고 그 상품 리뷰를
+     * 전부 읽던 자리(docs/122 R3).
+     */
+    // [JA] 自分のレビュー — 一意インデックス(V18)で一行。以前は商品のレビューを全部読んで探していた(docs/122 R3)。
+    @Query("select r from Review r join fetch r.reviewedBy join fetch r.style "
+            + "where r.productId = :productId and r.reviewedBy.userId = :userId")
+    Optional<Review> findMine(@Param("productId") Long productId, @Param("userId") Long userId);
+
+    /**
+     * 한 상품의 별점별 리뷰 수 — 행: [rating(Float), count(Long)]. 별점은 0.5 단위라 많아야 열 줄이다. 총수 · 평균 · 분포를 모두
+     * 여기서 계산한다(리뷰를 읽지 않는다).
+     */
+    // [JA] 評点ごとの件数 — 多くて十行。総数 · 平均 · 分布をここから計算する。
+    @Query("select r.rating, count(r) from Review r where r.productId = :productId group by r.rating")
+    List<Object[]> countByRating(@Param("productId") Long productId);
 
     @Modifying
     @Query("delete from Review where reviewId = :id")

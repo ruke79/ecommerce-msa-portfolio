@@ -185,7 +185,7 @@ class DemoReviewGeneratorIntegrationTest {
 
         assertThat(one("userdb", "SELECT count(*) FROM users.review WHERE " + DEMO)).isEqualTo(4000);
         List<Review> list = new TransactionTemplate(tx).execute(s -> {
-            List<Review> found = reviews.findByProductId(ten);
+            List<Review> found = reviews.findPageByProductId(ten, org.springframework.data.domain.PageRequest.of(0, 1_000));
             found.forEach(r -> assertThat(r.getReviewedBy().getUsername()).isNotBlank());
             return found;
         });

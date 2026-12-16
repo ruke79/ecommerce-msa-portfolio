@@ -46,6 +46,12 @@ public class ReviewController {
 
     private final ReviewLikeService reviewLikeService;
 
+    private final io.micrometer.core.instrument.MeterRegistry meterRegistry;
+
+    /** 옛 목록 경로가 불린 수 — 0 으로 머물면 다음 릴리스에서 그 경로를 지운다. */
+    // [JA] 旧一覧パスが呼ばれた回数 — 0 のままなら次のリリースでそのパスを消す。
+    static final String LEGACY_LIST_COUNTER = "review.list.legacy.requests";
+
     
     /**
      * 리뷰 목록. 로그인하지 않아도 볼 수 있다.
@@ -64,6 +70,9 @@ public class ReviewController {
     ResponseEntity<?> getReviews(@PathVariable("productId") Long productId,
             @AuthenticationPrincipal UserDetails userDetails) {
 
+            // 옛 경로 — 한 릴리스만 둔다(docs/122 §8). 아직 불리는지 이 계수기로 보고 다음 릴리스에서 지운다.
+            // [JA] 旧パス — 一リリースだけ残す。まだ呼ばれているかをこのカウンタで見て次のリリースで消す。
+            meterRegistry.counter(LEGACY_LIST_COUNTER).increment();
 
             try {
 
@@ -82,6 +91,26 @@ public class ReviewController {
                 .body(new MessageResponse(StatusMessages.REVIEW_LOAD_FAILED));
             }
 
+    }
+
+    /**
+     * 리뷰 목록 한 쪽(docs/122 R1 · R2) — 최신순, {@code size} 는 서버가 1 ~ {@link ReviewService#MAX_PAGE_SIZE} 로 자른다.
+     * 총수 · 평균 · 별점 분포 · 내 리뷰를 함께 싣는다. 로그인하지 않아도 볼 수 있다(그때 {@code mine} 은 null).
+     */
+    // [JA] レビュー一覧の一ページ — 新しい順、size はサーバーが切る。総数 · 平均 · 分布 · 自分のレビューも載せる。
+    @GetMapping("/reviews/{productId}/page")
+    ResponseEntity<?> getReviewPage(@PathVariable("productId") Long productId,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "" + ReviewService.DEFAULT_PAGE_SIZE) int size,
+            @AuthenticationPrincipal UserDetails userDetails) {
+        try {
+            String viewer = userDetails == null ? null : userDetails.getUsername();
+            return ResponseEntity.ok(reviewService.getReviewPage(productId, viewer, page, size));
+        } catch (RuntimeException e) {
+            log.warn("리뷰 목록 조회 실패 productId={} page={}", productId, page, e);
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(new MessageResponse(StatusMessages.REVIEW_LOAD_FAILED));
+        }
     }
 
     /**

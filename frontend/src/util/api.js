@@ -93,6 +93,7 @@ const api = axios.create({
 // [JA] サーバーが返す文言(エラー・案内)を画面の言語で — サーバーは Accept-Language で選ぶ(docs/60 §4)。リクエストごとにその瞬間の言語。
 /**
 /**
+/**
  * 경로는 언제나 사이트 루트 기준이다 — 맨 앞 `/` 를 빠뜨린 경로를 바로잡는다.
  *
  * 🐛 검색이 `getRequest("catalog-service/api/search")` 였다. API_BASE 가 비어 있으면(같은 출처 — 상대 경로) 이 경로는 **지금
@@ -358,6 +359,7 @@ export const getCartStock = async (keys) => {
 // [JA] 追加 — 同じ行なら数量をこの値に。ボディは catalog の追加応答(`/catalog-service/api/cart/{id}`) + qty・_uid。
 /**
 /**
+/**
  * 응답이 **아예 없는** 실패(연결 끊김·ERR_NETWORK_CHANGED·배포 중 재시작)면 잠깐 뒤 **한 번** 더 보낸다.
  *
  * <p>장바구니의 담기·수량·삭제에만 쓴다 — 셋 다 "이 줄의 수량을 이 값으로" 라서 두 번 가도 결과가 같다(멱등). 첫 요청이 서버에
@@ -417,8 +419,15 @@ export const getCoupons = async () => {
   return data;
 };
 
-export const getReviews = async (productId) => {
-  const { data } = await getRequest(`/user-service/api/review/reviews/${productId}`);
+/** 리뷰 목록 한 쪽(최신순). 총수 · 평균 · 별점 분포 · 내 리뷰를 함께 받는다(docs/122 R1). */
+// [JA] レビュー一覧の一ページ(新しい順)。総数 · 平均 · 評点分布 · 自分のレビューも一緒に受け取る(docs/122 R1)。
+export const REVIEW_PAGE_SIZE = 5;
+
+// 🐛 예전: 상품의 리뷰를 전부 받았다 — 리뷰 5,000건 상품 한 번에 2MB, 서버 파드가 OOMKilled 됐다(docs/122 §9-1).
+// [JA] 🐛 以前: 商品のレビューを全部受け取っていた — 5,000 件の商品で一度に 2MB、サーバーの Pod が OOMKilled した(docs/122 §9-1)。
+export const getReviews = async (productId, page = 0, size = REVIEW_PAGE_SIZE) => {
+  const { data } = await getRequest(
+    `/user-service/api/review/reviews/${productId}/page?page=${page}&size=${size}`);
   return data;
 };
 

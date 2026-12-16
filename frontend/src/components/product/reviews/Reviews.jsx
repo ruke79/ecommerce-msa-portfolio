@@ -6,13 +6,19 @@ import Table from "./Table";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "i18n/I18nProvider";
 
-const Reviews = ({ product, num_reviews, userReviews, updateReviews }) => {
+/**
+ * 리뷰 영역. 목록은 한 쪽뿐이다(docs/122 R1) — 평균 · 별점 분포 · 총수 · 내 리뷰는 서버가 상품 전체로 센 값을 받는다.
+ * 🐛 예전: 리뷰 전부를 받아 화면이 평균을 직접 더했다.
+ * [JA] レビュー領域。一覧は一ページだけ(docs/122 R1) — 平均 · 評点分布 · 総数 · 自分のレビューはサーバーが商品全体で数えた値を受け取る。
+ * 🐛 以前: レビューを全部受け取り画面が平均を自分で足していた。
+ */
+const Reviews = ({ product, num_reviews, userReviews, average, ratings, mine, page = 0, pageCount = 0, onPageChange, updateReviews }) => {
     const navigate = useNavigate();
     const { t } = useTranslation();
 
     const { token } = useAuthContext();
     const [key] = useState(0);
-    const [prdRating, setPrdRating] = useState(product.rating);
+    const prdRating = average ?? product.rating ?? 0;
 
     const [reviews, setReviews] = useState(userReviews);
 
@@ -25,24 +31,6 @@ const Reviews = ({ product, num_reviews, userReviews, updateReviews }) => {
             setReviews(userReviews);
         }
     }, [userReviews]);
-
-    useEffect(() => {
-
-        if (reviews && reviews.length > 0) {
-            // 리뷰 본문에는 사용자가 쓴 글이 들어 있다. 콘솔에 통째로 찍지 않는다.
-            // [JA] レビュー本文にはユーザーが書いた文章が入っている。コンソールに丸ごと出さない。
-            const totalPoints = reviews.reduce((acc, currReview) => {
-                return acc + currReview.rating;
-            }, 0.0);
-            setPrdRating(totalPoints / reviews.length);
-        } else if (reviews) {
-            // 마지막 리뷰를 지웠다 — 예전에는 삭제 쪽이 0 을 직접 박았다(남은 리뷰가 있어도).
-            // [JA] 最後のレビューを消した — 以前は削除側が 0 を直接固定していた(残ったレビューがあっても)。
-            setPrdRating(0);
-        }
-        
-
-    }, [reviews, setReviews]);
 
     /*
      * 좋아요 상태는 리뷰 목록의 일부다. 그래서 카드가 각자 들고 있지 않고 목록을 소유한
@@ -92,7 +80,7 @@ const Reviews = ({ product, num_reviews, userReviews, updateReviews }) => {
                     </div>
                 </div>
                 <div className="flex flex-col mt-4">
-                    {product.ratings.map((rating, i) => (
+                    {(ratings ?? []).map((rating, i) => (
                         <div
                             className="flex items-center space-x-4 max-md:mb-3"
                             key={i}
@@ -121,7 +109,7 @@ const Reviews = ({ product, num_reviews, userReviews, updateReviews }) => {
             {token ? (                
                   <AddReview
                       product={product}
-                      myReview={reviews?.find((r) => r.mine) ?? null}
+                      myReview={mine ?? reviews?.find((r) => r.mine) ?? null}
                       setReviews={setReviews}
                       updateReviews={updateReviews}
                   />
@@ -137,6 +125,9 @@ const Reviews = ({ product, num_reviews, userReviews, updateReviews }) => {
                 reviews?.length > 0 && (
                     <Table
                         reviews={reviews}
+                        page={page}
+                        pageCount={pageCount}
+                        onPageChange={onPageChange}
                         allSizes={product.allSizes}
                         colors={product.colors}
                         onLikeChange={handleLikeChange}

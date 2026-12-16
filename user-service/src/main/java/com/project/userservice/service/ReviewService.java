@@ -22,6 +22,7 @@ import com.project.userservice.model.User;
 import com.project.userservice.repository.jpa.ReviewRepository;
 import com.project.userservice.repository.jpa.UserRepository;
 import com.project.userservice.security.request.ReviewRequest;
+import com.project.userservice.security.response.ReviewPageResponse;
 import com.project.userservice.security.response.ReviewsResponse;
 import com.project.userservice.service.ReviewLikeService.LikeSnapshot;
 
@@ -110,6 +111,7 @@ public class ReviewService {
      *
      * <p>[JA] 一覧変換。いいねはレビューごとに数えず ReviewLikeService#snapshot で一度に集める — レビュー数だけクエリが増えないようにするため。
      *
+     *
      * @param viewerId 비로그인 조회면 null
      *     [JA] 未ログインの閲覧なら null
      */
@@ -168,48 +170,70 @@ public class ReviewService {
         }
     }
 
+    /** 한 쪽 기본 크기 — 화면이 크기를 주지 않을 때 · 등록 · 삭제 응답의 목록. */
+    // [JA] 一ページの既定サイズ — 画面がサイズを渡さないとき · 登録 · 削除の応答の一覧。
+    public static final int DEFAULT_PAGE_SIZE = 10;
+
+    /** 한 쪽 상한 — 요청이 더 크게 달라고 해도 여기서 자른다(docs/122 R1: 크기를 손님이 정하면 다시 전부를 읽을 수 있다). */
+    // [JA] 一ページの上限 — もっと大きく求められてもここで切る(docs/122 R1: サイズを客が決めると再び全件を読める)。
+    public static final int MAX_PAGE_SIZE = 50;
+
     /**
-     * 내가 이 상품에 쓴 리뷰를 찾는다. 없으면 null.
-     *
-     * <p>예전에는 이 자리에 {@code .findFirst().get()} 이 있었다. {@code Optional.get()} 은
-     * 비어 있으면 {@code NoSuchElementException} 을 던지므로, <b>이미 다른 사람의 리뷰가 있는
-     * 상품에 내가 처음 리뷰를 쓰면</b> 그대로 터졌다(컨트롤러가 RuntimeException 을 잡아
-     * 400 으로 바꾸므로 원인도 보이지 않았다). 결과적으로 상품당 <b>첫 리뷰어 한 명만</b>
-     * 리뷰를 쓸 수 있었다. 바로 아래 {@code if (null != review)} 는 {@code get()} 이 null 을
-     * 돌려줄 수 없으므로 죽은 코드였다 — 원래 의도가 "없을 수도 있다"였음을 보여 준다.
-     *
-     * <p>[JA] 自分がこの商品に書いたレビューを探す。なければ null。
-     * <p>以前はここに .findFirst().get() があった。Optional.get() は空なら NoSuchElementException を投げるので、<b>既に他人のレビューがある商品に自分が初めてレビューを書くと</b>そのまま爆発した
-     * (コントローラが RuntimeException を捕まえて 400 に変えるので原因も見えなかった)。結果として商品ごとに<b>最初のレビュアー一人だけ</b>がレビューを書けた。
-     * すぐ下の if (null != review) は get() が null を返せないので死んだコードだった — 本来の意図が「ないこともある」だったことを示している。
+     * 옛 목록 경로({@link #getReviews})가 싣는 리뷰 상한 — 한 릴리스 동안 옛 화면(배포 중 열려 있던 탭)을 위해 두는 경로라, 전부가
+     * 아니라 최신 이만큼만. 2026-12-16 실습에서 1,000건(420KB)까지는 정상, 5,000건(2MB)에 OOMKilled 였다(docs/122 §9-1).
      */
-    private Review findMyReview(List<Review> reviews, User user) {
-        return reviews.stream()
-                .filter(r -> r.getReviewedBy().equals(user))
-                .findFirst()
-                .orElse(null);
+    // [JA] 旧一覧の上限 — 旧画面のために一リリース残すが、全件ではなく最新のこの件数だけ。
+    public static final int LEGACY_LIMIT = 100;
+
+    /**
+     * 별점별 리뷰 수에서 총수 · 평균 · 분포를 만든다 — 리뷰를 읽지 않는다.
+     *
+     * <p>🐛 예전: 평균을 그 상품의 리뷰 목록 전부를 읽어 더했다(등록 · 삭제마다) — 인기 상품에 리뷰 하나 쓰는 것이 목록 조회만큼
+     * 무거웠다(docs/122 R3). 리뷰가 없으면 0 이다(예전 코드는 빈 목록으로 나눠 NaN 을 catalog 에 보냈다).
+     */
+    // [JA] 評点ごとの件数から総数 · 平均 · 分布を作る — レビューを読まない。レビューがなければ 0(以前は NaN を送った)。
+    record RatingSummary(long total, float average, long[] starCounts) {
+        static RatingSummary of(List<Object[]> rows) {
+            long total = 0;
+            double sum = 0;
+            long[] stars = new long[6];
+            for (Object[] row : rows) {
+                float rating = ((Number) row[0]).floatValue();
+                long n = ((Number) row[1]).longValue();
+                total += n;
+                sum += (double) rating * n;
+                stars[Math.max(0, Math.min(5, (int) Math.floor(rating)))] += n;
+            }
+            return new RatingSummary(total, total == 0 ? 0F : (float) (sum / total), stars);
+        }
+    }
+
+    private RatingSummary summaryOf(Long productId) {
+        return RatingSummary.of(reviewRepository.countByRating(productId));
+    }
+
+    /** 최신순 한 쪽. 크기는 부르는 쪽이 정한 상수이거나 {@link #clampSize} 를 거친 값이다 — 손님 값을 그대로 넘기지 않는다. */
+    // [JA] 新しい順の一ページ。サイズは呼ぶ側が決めた定数か clampSize を通した値 — 客の値をそのまま渡さない。
+    private List<Review> pageOf(Long productId, int page, int size) {
+        return reviewRepository.findPageByProductId(productId,
+                org.springframework.data.domain.PageRequest.of(page, size));
+    }
+
+    static int clampSize(int size) {
+        return Math.max(1, Math.min(MAX_PAGE_SIZE, size));
     }
 
     /**
-     * 상품 평점을 리뷰 목록으로 다시 계산해 catalog 에 알린다. 목록이 비면 0 이다.
+     * 내가 이 상품에 쓴 리뷰. 없으면 null — 한 행(V18 유일 인덱스).
      *
-     * <p>🐛 실패하면 <b>리뷰까지 롤백됐다</b> — 이 호출이 리뷰 저장과 같은 트랜잭션 안에서 예외를 던졌다. 그리고
-     * catalog 가 신원 헤더 없는 이 호출을 401 로 막고 있어서(docs/57 §3) 실제로 늘 실패했다. 평점은 리뷰에서 다시
-     * 계산할 수 있는 <b>파생 값</b>이다 — 반영이 실패해도 리뷰는 남기고, 다음 리뷰가 다시 계산해 보낸다.
-     *
-     * <p>[JA] 商品評価をレビュー一覧から計算し直して catalog に知らせる。一覧が空なら 0。
-     * <p>🐛 失敗すると<b>レビューまでロールバックされた</b> — この呼び出しがレビュー保存と同じトランザクション内で例外を投げていた。しかも catalog が
-     * 身元ヘッダのないこの呼び出しを 401 で止めていたので(docs/57 §3)実際には常に失敗していた。評価はレビューから再計算できる<b>派生値</b>である — 反映が失敗してもレビューは残し、次のレビューが再計算して送る。
+     * <p>🐛 예전 ①: {@code .findFirst().get()} 이라 남이 먼저 리뷰를 쓴 상품에 내가 처음 쓰면 {@code NoSuchElementException} 으로
+     * 터졌다 — 상품당 첫 리뷰어 한 명만 쓸 수 있었다. 예전 ②: 내 리뷰를 찾으려고 그 상품 리뷰를 전부 읽었다(docs/122 R3).
+     * <p>[JA] 自分がこの商品に書いたレビュー。なければ null — 一行(V18 の一意インデックス)。
+     * 以前 ①: .findFirst().get() だったため、他人が先にレビューを書いた商品に自分が初めて書くと NoSuchElementException で落ちた —
+     * 商品ごとに最初のレビュアー一人しか書けなかった。以前 ②: 自分のレビューを探すためにその商品のレビューを全部読んでいた(docs/122 R3)。
      */
-    private static float ratingOf(List<Review> reviews) {
-        if (reviews.isEmpty()) {
-            // 0 으로 나누면 NaN 이 된다. 예전 코드는 첫 리뷰를 쓸 때 비어 있는 목록으로
-            // 나눠서 NaN 을 catalog 로 보냈다.
-            // [JA] 0 で割ると NaN になる。以前のコードは最初のレビューを書くとき空の一覧で割って NaN を catalog に送っていた。
-            return 0.0F;
-        }
-        float totalPoints = reviews.stream().map(Review::getRating).reduce(0F, Float::sum);
-        return totalPoints / reviews.size();
+    private Review findMine(Long productId, User user) {
+        return reviewRepository.findMine(productId, user.getUserId()).orElse(null);
     }
 
     /** 커밋 뒤에 부른다 — 롤백될 리뷰의 평점을 먼저 보내지 않게. */
@@ -275,6 +299,7 @@ public class ReviewService {
      * <p>🐛 以前は自分が書いたレビューがなくても何もせず現在の一覧を 200 で返していた — 「消すものがないのはエラーではない(冪等)」という考えだったが、画面は 200 を受けて
      * <b>「レビューが削除されました」</b>を表示した。客は消したことのないレビューが消されたと案内される。消すものがなければそう言う(404、「削除するレビューがありません。」)。
      *
+     *
      * @throws NoSuchElementException 회원이 없거나, 이 상품에 내 리뷰가 없다
      *     [JA] 会員がいないか、この商品に自分のレビューがない
      */
@@ -283,16 +308,16 @@ public class ReviewService {
             User user = userRepository.findByUsername(username)
                     .orElseThrow(() -> new NoSuchElementException(StatusMessages.USER_NOT_FOUND));
 
-            List<Review> reviews = reviewRepository.findByProductId(id);
-
-            Review mine = findMyReview(reviews, user);
+            Review mine = findMine(id, user);
             if (mine == null) {
                 throw new NoSuchElementException(StatusMessages.REVIEW_NOT_FOUND);
             }
 
             reviewRepository.deleteById(mine.getReviewId());
-            reviews.remove(mine);
-            return new Written(ratingOf(reviews), toDtos(reviews, user.getUserId()));
+            // 응답은 첫 쪽만 — 새 화면은 이 뒤에 목록을 다시 읽는다, 옛 화면은 이것으로 목록을 바꾼다.
+            // [JA] 応答は最初のページだけ — 新しい画面はこの後一覧を読み直す、古い画面はこれで一覧を差し替える。
+            return new Written(summaryOf(id).average(),
+                    toDtos(pageOf(id, 0, DEFAULT_PAGE_SIZE), user.getUserId()));
         });
         publishRating(id, w.rating());
         return w.dtos();
@@ -307,18 +332,46 @@ public class ReviewService {
     @Transactional(readOnly = true)
     public ReviewsResponse getReviews(Long id, String viewerUsername) {
 
-        List<Review> reviews = reviewRepository.findByProductId(id);
+        Long viewerId = viewerIdOf(viewerUsername);
 
-        Long viewerId = viewerUsername == null ? null
-                : userRepository.findByUsername(viewerUsername).map(User::getUserId).orElse(null);
-
-        List<ReviewDto> dtos = toDtos(reviews, viewerId);
+        // 옛 경로 — 전부가 아니라 최신 LEGACY_LIMIT 건까지. 총수는 따로 센다(예전에는 실은 목록의 길이였다).
+        // [JA] 旧パス — 全件ではなく最新 LEGACY_LIMIT 件まで。総数は別に数える(以前は実は一覧の長さだった)。
+        List<ReviewDto> dtos = toDtos(pageOf(id, 0, LEGACY_LIMIT), viewerId);
 
         ReviewsResponse result = new ReviewsResponse();
-        result.setNum_reviews(dtos.size());
+        result.setNum_reviews(summaryOf(id).total());
         result.setReviews(dtos);
 
         return result;
+    }
+
+    private Long viewerIdOf(String viewerUsername) {
+        return viewerUsername == null ? null
+                : userRepository.findByUsername(viewerUsername).map(User::getUserId).orElse(null);
+    }
+
+    /**
+     * 리뷰 목록 한 쪽(docs/122 R1 · R2) — 최신순, 크기는 1 ~ {@link #MAX_PAGE_SIZE}. 좋아요 집계도 이 쪽의 리뷰 id 만 묻는다.
+     *
+     * @param viewerUsername 비로그인이면 null — 그때 {@code mine} 은 null, {@code likedByMe} 는 모두 false
+     */
+    // [JA] レビュー一覧の一ページ — 新しい順、サイズは 1 ~ MAX_PAGE_SIZE。いいね集計もこのページの id だけ。
+    @Transactional(readOnly = true)
+    public ReviewPageResponse getReviewPage(Long id, String viewerUsername, int page, int size) {
+        Long viewerId = viewerIdOf(viewerUsername);
+        int p = Math.max(0, page);
+        int s = clampSize(size);
+
+        List<ReviewDto> dtos = toDtos(pageOf(id, p, s), viewerId);
+        RatingSummary summary = summaryOf(id);
+
+        ReviewDto mine = null;
+        if (viewerId != null) {
+            mine = reviewRepository.findMine(id, viewerId)
+                    .map(r -> toDtos(List.of(r), viewerId).get(0))
+                    .orElse(null);
+        }
+        return new ReviewPageResponse(dtos, p, s, summary.total(), summary.average(), summary.starCounts(), mine);
     }
 
 
@@ -327,11 +380,11 @@ public class ReviewService {
      *
      * <p><b>분기 기준은 "상품에 리뷰가 있는가"가 아니라 "내가 썼는가"다.</b> 예전에는
      * 전자로 갈라서, 남이 이미 리뷰를 쓴 상품에 내가 처음 리뷰를 쓰면 수정 분기로 들어간 뒤
-     * 내 리뷰를 찾지 못해 예외로 끝났다({@link #findMyReview} 주석 참조).
+     * 내 리뷰를 찾지 못해 예외로 끝났다({@link #findMine} 주석 참조).
      *
      * <p>[JA] レビュー登録/修正。一人が一商品に残すレビューは一つなので、既に書いていれば上書きする。
      * <p><b>分岐の基準は「商品にレビューがあるか」ではなく「自分が書いたか」である。</b> 以前は前者で分けていたので、他人が既にレビューを書いた商品に自分が初めて書くと
-     * 修正分岐に入った後に自分のレビューが見つからず例外で終わっていた(findMyReview のコメント参照)。
+     * 修正分岐に入った後に自分のレビューが見つからず例外で終わっていた(findMine のコメント参照)。
      */
     public List<ReviewDto> addReview(String username, Long id, ReviewRequest request, List<MultipartFile> images)
             throws IOException {
@@ -343,7 +396,7 @@ public class ReviewService {
         Long[] who = tx.execute(status -> {
             User user = userRepository.findByUsername(username)
                     .orElseThrow(() -> new NoSuchElementException(StatusMessages.USER_NOT_FOUND));
-            Review mine = findMyReview(reviewRepository.findByProductId(id), user);
+            Review mine = findMine(id, user);
             return new Long[] {user.getUserId(), mine == null ? null : mine.getReviewId()};
         });
         Long userId = who[0];
@@ -365,8 +418,7 @@ public class ReviewService {
         Written w = tx.execute(status -> {
             User user = userRepository.findByUsername(username)
                     .orElseThrow(() -> new NoSuchElementException(StatusMessages.USER_NOT_FOUND));
-            List<Review> reviews = reviewRepository.findByProductId(id);
-            Review mine = findMyReview(reviews, user);
+            Review mine = findMine(id, user);
             if (mine == null && !isNew && requirePurchase) {
                 // ①과 ③ 사이에 내 리뷰가 지워졌다 — 새 리뷰가 되는데 자격은 확인하지 않았다. 드문 경합이라 다시 하게 한다.
                 // [JA] ① と ③ の間に自分のレビューが消された — 新しいレビューになるのに資格は確認していない。稀な競合なのでやり直させる。
@@ -422,13 +474,16 @@ public class ReviewService {
 
                 reviewRepository.save(created);
 
-                // 방금 쓴 리뷰가 평균 계산과 응답 목록에 들어가야 한다. 예전에는 여기서
-                // 빠져 있어서, 리뷰를 쓴 직후 화면에 자기 리뷰가 보이지 않았고 평점도
-                // 갱신 전 목록으로 계산됐다.
-                // [JA] 今書いたレビューが平均計算と応答一覧に入らなければならない。以前はここで抜けていて、レビューを書いた直後に画面に自分のレビューが見えず、評価も更新前の一覧で計算されていた。
-                reviews.add(created);
+                // 방금 쓴 리뷰가 평균 계산과 응답 목록에 들어가야 한다 — 아래 flush 뒤 질의가 DB 에서 센다. 예전에는 빠져 있어서
+                // 리뷰를 쓴 직후 화면에 자기 리뷰가 보이지 않았고 평점도 갱신 전 목록으로 계산됐다.
+                // [JA] 今書いたレビューが平均計算と応答一覧に入らなければならない — 下の flush の後のクエリが DB で数える。以前はここで抜けていて、
+                // [JA] レビューを書いた直後に画面に自分のレビューが見えず、評価も更新前の一覧で計算されていた。
             }
-            return new Written(ratingOf(reviews), toDtos(reviews, user.getUserId()));
+            // 평균은 별점별 수로(방금 쓴 리뷰도 든다 — 질의 전에 Hibernate 가 flush 한다), 응답은 첫 쪽만.
+            // [JA] 平均は評点ごとの件数で(今書いたレビューも入る — クエリの前に Hibernate が flush する)、応答は最初のページだけ。
+            reviewRepository.flush();
+            return new Written(summaryOf(id).average(),
+                    toDtos(pageOf(id, 0, DEFAULT_PAGE_SIZE), user.getUserId()));
         });
 
         // ④ 커밋 뒤 — 평점(catalog).

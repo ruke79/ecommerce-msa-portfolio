@@ -89,7 +89,7 @@ class ReviewQueryCountTest {
                     + "VALUES (?, ?, ?, true, true, true, true, true, false)", uid, "rv" + i, "rv" + i + "@example.com");
             jdbc.update("INSERT INTO users.review_style (rstyle_id, color, image) VALUES (?, 'black', 'img')", 9_300L + i);
             jdbc.update("INSERT INTO users.review (review_id, rating, product_id, rstyle_id, user_id, review) "
-                    + "VALUES (?, 4, ?, ?, ?, 'ok')", 9_400L + i, PRODUCT, 9_300L + i, uid);
+                    + "VALUES (?, ?, ?, ?, ?, 'ok')", 9_400L + i, (i % 5) + 1, PRODUCT, 9_300L + i, uid);
         }
     }
 
@@ -99,7 +99,7 @@ class ReviewQueryCountTest {
         Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
         stats.clear();
 
-        List<Review> found = reviews.findByProductId(PRODUCT);
+        List<Review> found = reviews.findPageByProductId(PRODUCT, org.springframework.data.domain.PageRequest.of(0, REVIEWS));
         // 화면 변환(ReviewService.toDto)이 만지는 것들
         // [JA] 画面変換(ReviewService.toDto)が触るもの
         found.forEach(r -> {
@@ -110,5 +110,35 @@ class ReviewQueryCountTest {
 
         assertThat(found).hasSize(REVIEWS);
         assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("🔴 한 쪽은 최신순(review_id 내림차순) · 쿼리 1개 — 리뷰 수와 상관없이 쪽 크기만큼만(docs/122 R1)")
+    void pageIsNewestFirstInOneQuery() {
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+        stats.clear();
+
+        List<Review> second = reviews.findPageByProductId(PRODUCT, org.springframework.data.domain.PageRequest.of(1, 10));
+        second.forEach(r -> r.getReviewedBy().getUsername());
+
+        assertThat(second).extracting(Review::getReviewId)
+                .containsExactlyElementsOf(java.util.stream.LongStream.iterate(9_400L + REVIEWS - 11, id -> id - 1)
+                        .limit(10).boxed().toList());
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("내 리뷰는 (상품, 작성자) 한 행 · 별점별 수는 상품 전체로")
+    void mineAndCounts() {
+        assertThat(reviews.findMine(PRODUCT, 9_200_000_007L)).get()
+                .extracting(Review::getReviewId).isEqualTo(9_407L);
+        assertThat(reviews.findMine(PRODUCT + 1, 9_200_000_007L)).isEmpty();
+
+        java.util.Map<Float, Long> byRating = new java.util.TreeMap<>();
+        reviews.countByRating(PRODUCT).forEach(row ->
+                byRating.put(((Number) row[0]).floatValue(), ((Number) row[1]).longValue()));
+        assertThat(byRating).containsExactly(
+                java.util.Map.entry(1F, 6L), java.util.Map.entry(2F, 6L), java.util.Map.entry(3F, 6L),
+                java.util.Map.entry(4F, 6L), java.util.Map.entry(5F, 6L));
     }
 }

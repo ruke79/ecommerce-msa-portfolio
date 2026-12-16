@@ -107,14 +107,19 @@ export const useLogout = (isMultipleLogin = false) => {
 // [JA] レビュー一覧を読み直す周期 — 他の人が押したいいね・新しいレビューが見えるように。タブが見えているときだけ回る。
 export const REVIEWS_REFRESH_MS = 30_000;
 
-export const useFetchReviews = (productId) => {
+export const useFetchReviews = (productId, page = 0) => {
 
   const { data, isPending, refetch, isSuccess } = useQuery({
-    queryKey: [`reviews/${productId}`],
+    // 쪽마다 따로 담는다 — 앞 키가 같아 리뷰를 쓰고 지운 뒤 invalidate 하나로 모든 쪽이 낡음 표시된다.
+    // [JA] ページごとに別々に入れる — 先頭キーが同じなので、レビューの作成 · 削除後に invalidate 一つで全ページが古い印になる。
+    queryKey: [`reviews/${productId}`, page],
     queryFn: async () => {
-      const res = await getReviews(productId);
+      const res = await getReviews(productId, page);
       return res;
     },
+    // 다음 쪽을 읽는 동안 지금 쪽을 그대로 보여 준다 — 비었다가 다시 그려지며 화면이 튀지 않게.
+    // [JA] 次のページを読む間は今のページをそのまま見せる — 空になってから描き直して画面が跳ねないように。
+    placeholderData: (previous) => previous,
     throwOnError: throwWithoutData,
     // 예전에는 페이지를 열 때 한 번만 읽었다 — 다른 사람이 누른 좋아요는 새로고침해야 보였다. 좋아요 수는 몇 초 늦어도 되는
     // 값이라 푸시(SSE) 대신 주기적으로 다시 읽는다. 탭이 가려져 있으면 쉬고(refetchIntervalInBackground 기본 false),

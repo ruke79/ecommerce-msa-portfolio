@@ -141,11 +141,47 @@ class ReviewServiceTest {
         return r;
     }
 
-    /** findByProductId 가 돌려주는 목록은 서비스가 직접 수정하므로 가변이어야 한다. */
-    // [JA] findByProductId が返すリストはサービスが直接変更するので可変でなければならない。
+    /** 이 상품의 리뷰 — 저장소 가짜가 읽고 쓴다(저장 · 삭제가 쪽 · 내 리뷰 · 별점별 수에 바로 보인다). */
+    // [JA] この商品のレビュー — リポジトリの偽物が読み書きする(保存 · 削除がページ · 自分のレビュー · 評点ごとの件数にすぐ見える)。
+    private List<Review> store;
+
+    /**
+     * 저장소를 메모리 목록으로 흉내 낸다 — 서비스가 쪽(findPageByProductId) · 내 리뷰(findMine) · 별점별 수(countByRating)를
+     * 어떻게 섞어 쓰든 실제 DB 처럼 같은 행을 본다.
+     * [JA] リポジトリをメモリの一覧で真似る — サービスがページ · 自分のレビュー · 評点ごとの件数をどう混ぜて使っても、実 DB のように同じ行を見る。
+     */
     private void givenExistingReviews(Review... reviews) {
-        when(reviewRepository.findByProductId(PRODUCT_ID))
-                .thenReturn(new ArrayList<>(List.of(reviews)));
+        store = new ArrayList<>(List.of(reviews));
+        when(reviewRepository.findMine(eq(PRODUCT_ID), anyLong())).thenAnswer(inv -> {
+            Long uid = inv.getArgument(1);
+            return store.stream().filter(r -> uid.equals(r.getReviewedBy().getUserId())).findFirst();
+        });
+        when(reviewRepository.findPageByProductId(eq(PRODUCT_ID), any())).thenAnswer(inv -> {
+            org.springframework.data.domain.Pageable pg = inv.getArgument(1);
+            return store.stream()
+                    .sorted(java.util.Comparator.comparing((Review r) -> r.getReviewId() == null ? Long.MAX_VALUE : r.getReviewId())
+                            .reversed())
+                    .skip(pg.getOffset()).limit(pg.getPageSize()).toList();
+        });
+        when(reviewRepository.countByRating(PRODUCT_ID)).thenAnswer(inv -> {
+            java.util.Map<Float, Long> byRating = new java.util.TreeMap<>();
+            store.forEach(r -> byRating.merge(r.getRating(), 1L, Long::sum));
+            List<Object[]> rows = new ArrayList<>();
+            byRating.forEach((k, v) -> rows.add(new Object[] {k, v}));
+            return rows;
+        });
+        when(reviewRepository.save(any(Review.class))).thenAnswer(inv -> {
+            Review r = inv.getArgument(0);
+            if (!store.contains(r)) {
+                store.add(r);
+            }
+            return r;
+        });
+        org.mockito.Mockito.doAnswer(inv -> {
+            Long id = inv.getArgument(0);
+            store.removeIf(r -> id.equals(r.getReviewId()));
+            return null;
+        }).when(reviewRepository).deleteById(anyLong());
     }
 
     @Test
@@ -401,5 +437,113 @@ class ReviewServiceTest {
         service.addReview("me", PRODUCT_ID, request(5F), List.of(jpg));
 
         assertThat(key.getValue()).matches("images/review/[0-9a-f]{32}\\.jpg");
+    }
+
+    // ── 리뷰 목록 쪽 나눔(docs/122 R1 · R2 · R3) ────────────────────────────────────
+    // ── [JA] レビュー一覧のページ分け(docs/122 R1 · R2 · R3) ──
+
+    private Review[] manyReviews(int n) {
+        Review[] all = new Review[n];
+        for (int i = 0; i < n; i++) {
+            all[i] = reviewBy(1_000L + i, user(10_000L + i, "u" + i), (i % 5) + 1);
+        }
+        return all;
+    }
+
+    @Test
+    @DisplayName("🔴 쪽 크기는 서버가 자른다 — size=100000 을 달라고 해도 MAX_PAGE_SIZE 건(크기를 손님이 정하면 다시 전부를 읽는다)")
+    void pageSizeIsClamped() {
+        givenExistingReviews(manyReviews(120));
+
+        var page = service.getReviewPage(PRODUCT_ID, null, 0, 100_000);
+
+        assertThat(page.reviews()).hasSize(ReviewService.MAX_PAGE_SIZE);
+        assertThat(page.size()).isEqualTo(ReviewService.MAX_PAGE_SIZE);
+        assertThat(page.total()).isEqualTo(120);
+        ArgumentCaptor<org.springframework.data.domain.Pageable> asked =
+                ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        verify(reviewRepository).findPageByProductId(eq(PRODUCT_ID), asked.capture());
+        assertThat(asked.getValue().getPageSize()).isEqualTo(ReviewService.MAX_PAGE_SIZE);
+        // 음수 · 0 도 막는다
+        // [JA] 負数 · 0 も止める
+        assertThat(service.getReviewPage(PRODUCT_ID, null, -3, 0).reviews()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("쪽은 최신순 · 총수 · 평균 · 별점 분포는 쪽이 아니라 상품 전체로")
+    void pageCarriesWholeProductSummary() {
+        givenExistingReviews(manyReviews(12));   // 별점 1,2,3,4,5,1,2,… → 1·2 가 셋씩, 3·4·5 가 둘씩
+        // [JA] 評点 1,2,3,4,5,1,2,… → 1·2 が三つずつ、3·4·5 が二つずつ
+
+        var second = service.getReviewPage(PRODUCT_ID, null, 1, 5);
+
+        assertThat(second.reviews()).extracting(ReviewDto::getReviewId).containsExactly(1_006L, 1_005L, 1_004L, 1_003L, 1_002L);
+        assertThat(second.total()).isEqualTo(12);
+        assertThat(second.average()).isEqualTo((3 * 1 + 3 * 2 + 2 * 3 + 2 * 4 + 2 * 5) / 12F);
+        assertThat(second.starCounts()).containsExactly(0, 3, 3, 2, 2, 2);
+        assertThat(second.mine()).isNull();   // 비로그인
+        // [JA] 未ログイン
+    }
+
+    @Test
+    @DisplayName("🔴 내 리뷰는 어느 쪽에 있든 함께 싣는다 — 쓰기 폼이 고칠 대상을 첫 쪽에서만 찾으면 '새로 쓰기' 로 보인다")
+    void mineComesWithEveryPage() {
+        Review[] others = manyReviews(30);
+        Review mine = reviewBy(1L, me, 2F);   // 가장 오래된 리뷰 — 첫 쪽 밖
+        // [JA] 最も古いレビュー — 最初のページの外
+        Review[] all = java.util.Arrays.copyOf(others, 31);
+        all[30] = mine;
+        givenExistingReviews(all);
+
+        var first = service.getReviewPage(PRODUCT_ID, "me", 0, 10);
+
+        assertThat(first.reviews()).extracting(ReviewDto::getReviewId).doesNotContain(1L);
+        assertThat(first.mine()).isNotNull();
+        assertThat(first.mine().getReviewId()).isEqualTo(1L);
+        assertThat(first.mine().isMine()).isTrue();
+    }
+
+    @Test
+    @DisplayName("🔴 옛 목록 경로는 최신 LEGACY_LIMIT 건까지만 · num_reviews 는 총수 — 전부를 실으면 5,000건 상품에 OOMKilled(docs/122 §9-1)")
+    void legacyListIsCapped() {
+        givenExistingReviews(manyReviews(ReviewService.LEGACY_LIMIT + 50));
+
+        var legacy = service.getReviews(PRODUCT_ID, null);
+
+        assertThat(legacy.getReviews()).hasSize(ReviewService.LEGACY_LIMIT);
+        assertThat(legacy.getNum_reviews()).isEqualTo(ReviewService.LEGACY_LIMIT + 50);
+        assertThat(legacy.getReviews().get(0).getReviewId()).isEqualTo(1_000L + ReviewService.LEGACY_LIMIT + 49);   // 최신부터
+        // [JA] 新しいものから
+    }
+
+    @Test
+    @DisplayName("🔴 리뷰 쓰기 · 지우기는 상품 리뷰를 전부 읽지 않는다 — 내 리뷰는 한 행, 응답은 첫 쪽(docs/122 R3)")
+    void writesDoNotReadWholeProduct() throws Exception {
+        givenExistingReviews(manyReviews(200));
+
+        List<ReviewDto> added = service.addReview("me", PRODUCT_ID, request(5F), null);
+        List<ReviewDto> afterDelete = service.deleteReview("me", PRODUCT_ID);
+
+        assertThat(added).hasSize(ReviewService.DEFAULT_PAGE_SIZE);
+        assertThat(afterDelete).hasSize(ReviewService.DEFAULT_PAGE_SIZE);
+        ArgumentCaptor<org.springframework.data.domain.Pageable> asked =
+                ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        verify(reviewRepository, org.mockito.Mockito.atLeastOnce()).findPageByProductId(eq(PRODUCT_ID), asked.capture());
+        assertThat(asked.getAllValues()).allSatisfy(p -> assertThat(p.getPageSize()).isLessThanOrEqualTo(ReviewService.DEFAULT_PAGE_SIZE));
+        verify(reviewRepository, org.mockito.Mockito.atLeastOnce()).findMine(PRODUCT_ID, 1L);
+    }
+
+    @Test
+    @DisplayName("별점 분포의 칸 — 0.5 는 칸 0, 4.5 는 칸 4, 5 는 칸 5 · 리뷰가 없으면 평균 0(NaN 아님)")
+    void ratingSummaryBuckets() {
+        var s = ReviewService.RatingSummary.of(List.of(
+                new Object[] {0.5F, 1L}, new Object[] {4.5F, 2L}, new Object[] {5F, 1L}));
+        assertThat(s.starCounts()).containsExactly(1, 0, 0, 0, 2, 1);
+        assertThat(s.total()).isEqualTo(4);
+        assertThat(s.average()).isEqualTo((0.5F + 9F + 5F) / 4);
+
+        var none = ReviewService.RatingSummary.of(List.of());
+        assertThat(none.average()).isZero();
+        assertThat(none.total()).isZero();
     }
 }
