@@ -86,11 +86,13 @@ class DeployConcurrentRunScriptTest {
         Process p = new ProcessBuilder("setsid", "bash", "-c", "exec -a \"$0\" sleep 300", argv0).start();
         spawned.add(p);
         long pid = p.pid();
-        for (int i = 0; i < 50; i++) {   // exec 가 끝나 명령줄이 바뀔 때까지 [JA] exec が終わりコマンドラインが変わるまで
-            String cmd = ProcessHandle.of(pid).flatMap(h -> h.info().commandLine()).orElse("");
-            if (Files.exists(Path.of("/proc/" + pid + "/cmdline"))
-                    && Files.readString(Path.of("/proc/" + pid + "/cmdline")).startsWith(argv0.split(" ")[0])) break;
-            if (cmd.contains(name)) break;
+        // exec 가 끝나 명령줄이 바뀔 때까지. 🐛 예전 조건은 '첫 낱말(bash)로 시작' · '이름이 들어 있음' 이라 exec 전의
+        // `bash -c exec -a … <argv0>` 도 곧바로 통과했다 — 그때 STOP 하면 명령줄이 argv0 가 아니어서 ops/28 이 멈춘 실행을
+        // 못 알아봤다(전체 실행에서 세 번에 한 번 실패). 이제 첫 인자가 argv0 통째인지 본다(exec -a 뒤: "<argv0>\0300\0").
+        // [JA] exec 完了まで待つ。以前の条件は exec 前の `bash -c …` も通し、その状態で STOP すると ops/28 が止まった実行を見分けられなかった。
+        Path cmdline = Path.of("/proc/" + pid + "/cmdline");
+        for (int i = 0; i < 100; i++) {
+            if (Files.exists(cmdline) && Files.readString(cmdline).startsWith(argv0 + "\0")) break;
             Thread.sleep(50);
         }
         if (stopped) {
