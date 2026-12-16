@@ -138,6 +138,10 @@ dependencies {
 	compileOnly 'org.springframework.data:spring-data-redis'
 	// 캐시층 샤드 연결(CacheShardsAutoConfiguration — 명령 · 연결 상한, 끊긴 동안 명령 거절). 같은 까닭으로 compileOnly. [JA] 同じ理由で compileOnly
 	compileOnly 'io.lettuce:lettuce-core'
+	// Redisson 을 쓰는 서비스(cart · chat · order)의 공용 Redis 설정(RedissonEndpoints, docs/119 §4) — 그 서비스는 starter 로 이미 갖고 있다. 같은 까닭으로 compileOnly.
+	// [JA] Redisson を使うサービスの共用 Redis 設定 — そのサービスは starter で既に持つので compileOnly
+	compileOnly 'org.redisson:redisson:3.50.0'
+	testImplementation 'org.redisson:redisson:3.50.0'
 	testImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
 	// 관측 설정(observability/*.yml)을 구조로 읽는 가드(B-72) — 파이프라인 순서는 문자열로는 못 본다.
 	// [JA] 観測設定(observability/*.yml)を構造として読むガード(B-72) — パイプラインの順序は文字列では見られない。

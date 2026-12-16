@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.DisplayName;
@@ -19,6 +20,8 @@ import org.springframework.data.redis.connection.RedisSentinelConfiguration;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.mock.env.MockEnvironment;
 
 /**
@@ -75,6 +78,37 @@ class RedisEndpointsTest {
                 .withProperty(RedisEndpoints.SENTINEL_MASTER, "ecommerce")
                 .withProperty(RedisEndpoints.SENTINEL_NODES, "s-a-0")))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("host:port");
+    }
+
+    /** 켜는 창의 ConfigMap 값 셋 — 비밀번호는 Secret 의 값을 자리표시자로 가리킨다(ConfigMap 에 비밀을 두지 않는다, docs/119 §6). */
+    // [JA] 有効にする窓の ConfigMap の値三つ — パスワードは Secret の値をプレースホルダーで指す(ConfigMap に秘密を置かない)
+    private static final Map<String, Object> SWITCH_ENV = Map.of(
+            "SPRING_DATA_REDIS_SENTINEL_MASTER", "ecommerce",
+            "SPRING_DATA_REDIS_SENTINEL_NODES", "s-a-0:26379,s-a-1:26379,s-s-0:26379",
+            "SPRING_DATA_REDIS_SENTINEL_PASSWORD", "${spring.data.redis.password}",
+            "SPRING_DATA_REDIS_PASSWORD", "data-pw");
+
+    @Test
+    @DisplayName("켜는 ConfigMap 의 Sentinel 비밀번호 자리표시자 ${spring.data.redis.password} 는 Secret 의 값으로 풀린다 — 도우미 · Boot 자동 구성 둘 다")
+    void sentinelPasswordPlaceholderResolvesFromSecret() {
+        // 클러스터처럼 환경 변수 이름(SPRING_DATA_…)으로 — envFrom 의 ConfigMap · Secret 이 이렇게 들어온다
+        // [JA] クラスタと同じく環境変数名で — envFrom の ConfigMap · Secret はこの形で入る
+        StandardEnvironment env = new StandardEnvironment();
+        env.getPropertySources().addFirst(new SystemEnvironmentPropertySource("switch-systemEnvironment", SWITCH_ENV));
+        RedisSentinelConfiguration s = (RedisSentinelConfiguration) RedisEndpoints.from(env);
+        assertThat(new String(s.getSentinelPassword().get())).isEqualTo("data-pw");
+        assertThat(new String(s.getPassword().get())).isEqualTo("data-pw");
+
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(RedisAutoConfiguration.class))
+                .withInitializer(ctx -> ctx.getEnvironment().getPropertySources()
+                        .addFirst(new SystemEnvironmentPropertySource("switch-systemEnvironment", SWITCH_ENV)))
+                .run(ctx -> {
+                    assertThat(ctx.getStartupFailure()).isNull();
+                    RedisSentinelConfiguration boot = ctx.getBean(LettuceConnectionFactory.class).getSentinelConfiguration();
+                    assertThat(boot.getMaster().getName()).isEqualTo("ecommerce");
+                    assertThat(new String(boot.getSentinelPassword().get())).as("cart · chat · notification · gateway").isEqualTo("data-pw");
+                });
     }
 
     @Test

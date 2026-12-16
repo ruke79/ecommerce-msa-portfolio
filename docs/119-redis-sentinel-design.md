@@ -133,17 +133,18 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 |---|---|---|
 | user | `RedisSslConfig` — `RedisStandaloneConfiguration` を直接 | 直す |
 | catalog | `RedisCacheConfig` — 直接 | 直す |
-| order | `RedisCacheConfig` — 直接 | 直す |
-| cart · chat | `RedisSslConfig` がコメントアウト — Boot 自動構成 | 設定だけ |
+| order | `RedisCacheConfig` — 直接 · そして starter が自動で作る `RedissonClient`(使う所なし) | 直す · クライアントもヘルパーで(2026-12-17) |
+| cart · chat | `RedissonConfig` — **手作りの `useSingleServer` の `RedissonClient`**、Spring Data Redis もその上(starter の `RedissonConnectionFactory`) · chat のロック · ファンアウト購読も | 直す(2026-12-17 — 最初は「設定だけ」と誤って見ていた、§10-2) |
 | notification · gateway(共用) | Boot 自動構成 | 設定だけ |
 | gateway の流入制限 · autocomplete | 専用 Redis(対象外) | そのまま |
 
 - **共通ヘルパー一つ**: `common` の `RedisEndpoints.from(environment)`(2026-12-13 実装)— `spring.data.redis.sentinel.master` があれば `RedisSentinelConfiguration`(ノード · パスワード · Sentinel パスワード)、なければ今の `RedisStandaloneConfiguration`。マスター名があるのにノードがないかポートがなければ起動を止める(黙って単一に落ちないように)。三サービスはこれだけを呼ぶ(TLS · RESP3 のクライアントオプションはそのまま)。開発 PC · 実習は設定がないので今と同じ。
-- **ガード B-123**(`RedisEndpointGuardTest`): 共用 Redis を使うモジュールの `src/main` に `new RedisStandaloneConfiguration` · `new RedisSentinelConfiguration` がない(ヘルパー外)· 三サービスは `RedisEndpoints.from(environment)` · マニフェストに空の `SPRING_DATA_REDIS_SENTINEL_*` がない— 手作りのファクトリがまたできると Sentinel を黙って無視する。流入制限 · autocomplete の専用ファクトリは許可リスト。
+- **Redisson ヘルパー**: `common` の `RedissonEndpoints.config(environment)`(2026-12-17)— 同じキーで単一なら `useSingleServer`、Sentinel なら `useSentinelServers`(ノード · パスワード二つ · **読み取り · 購読とも主だけ** `ReadMode.MASTER` · `SubscriptionMode.MASTER` — 複製は非同期で書いた直後を読めず、ロック解除通知を逃すと待ちがタイムアウトまで続く。複製には接続を開かない)。cart · chat · order は `@Bean RedissonClient = Redisson.create(RedissonEndpoints.config(environment))` — order はこの Bean があって初めて starter の自動構成(既定 `ReadMode.SLAVE`)が退く。Redisson は互いを知る Sentinel が二つ以上届かないと起動しない(`checkSentinelsList` — 三つのうち一つが落ちても起動する)。コンテナ試験: 主の停止 → Redisson の最初の書き込み **8.3 秒**(Lettuce 4.3 秒) · 切り替え前の書き込みが読める · 新しい主でロック。
+- **ガード B-123**(`RedisEndpointGuardTest`): 共用 Redis を使うモジュールの `src/main` に `new RedisStandaloneConfiguration` · `new RedisSentinelConfiguration` · Redisson の `.useSingleServer(` · `.useSentinelServers(` などがない(ヘルパー外 — Redisson の行は 2026-12-17 のリハーサルが見逃したのを見て追加) · Redisson starter を使うモジュールは `Redisson.create(RedissonEndpoints.config(` を置く· 三サービスは `RedisEndpoints.from(environment)` · マニフェストに空の `SPRING_DATA_REDIS_SENTINEL_*` がない— 手作りのファクトリがまたできると Sentinel を黙って無視する。流入制限 · autocomplete の専用ファクトリは許可リスト。
 - 🐛 **止まった主にアプリが張り付く → 監視(`RedisSentinelWatchdog`)**(2026-12-13 コンテナ試験 `RedisSentinelFailoverTest`): 主を止めると(プロセス · TCP は生きたまま — `DEBUG SLEEP` · 応答しないノード)Sentinel は数秒でレプリカを昇格したのに、**アプリは 90 秒ずっと古い主でタイムアウトし続けた**(75 回失敗)。Lettuce は接続が切れたときだけ Sentinel に主を問い直す — 止まった主は接続を切らず、pub/sub の接続はコマンドもないのでタイムアウトすらない。修正: Sentinel 設定があれば自動構成(`RedisSentinelWatchdogAutoConfiguration`)が監視を置く — 1 秒(`ecommerce.redis.sentinel.watch-interval`)ごとに Sentinel に主を聞き、替われば Sentinel を知るすべての接続ファクトリの接続を捨て(`resetConnection` — 次のコマンドが問い直す)購読コンテナを再起動する。結果: **停止 → 最初の書き込み 4.2 秒(失敗 4 回)**· 複数キー Lua が新しい主で · pub/sub はすぐ受け直す。コマンドごとに PING する `validateConnection` は往復が二つになり pub/sub を直せないので捨てた。
 - **pub/sub**: 監視が購読コンテナを再起動し新しい主で購読し直す(上)。切り替え数秒のメッセージは失う(pub/sub は元々そう — チャット履歴は Mongo にあり、画面は取り直すときに埋まる)。
 - **コマンドの時間上限**: 今の値のまま。切り替え中(~10 秒)のコマンドは時間切れ → 各サービスの Redis 障害時の動作(流入制限は通過 · キャッシュは飛ばす · ログインはエラー)がその数秒出る — game-day `redis-pause` で既に見た動作。
-- ConfigMap: `SPRING_DATA_REDIS_SENTINEL_MASTER=ecommerce` · `SPRING_DATA_REDIS_SENTINEL_NODES=redis-sentinel-0.redis-sentinel.redis.svc.cluster.local:26379,…-1…,…-2…` — **有効にする窓(§6 段階 4)で値と一緒に入れる · 空の値で先に置かない**: Boot 自動構成(cart · chat · notification · gateway)は空のマスター名で起動が壊れる(`RedisEndpointsTest` で確認 — 単一に退かない、ガード B-123)。`SPRING_DATA_REDIS_HOST` は残す(戻し用 · `ops/35` の事前点検が読む — その点検に Sentinel のアドレスも入れる)。
+- ConfigMap(値三つ): `SPRING_DATA_REDIS_SENTINEL_MASTER=ecommerce` · `SPRING_DATA_REDIS_SENTINEL_NODES=redis-sentinel-a-0.redis-sentinel.redis.svc.cluster.local:26379,redis-sentinel-a-1…,redis-sentinel-s-0…`(`ops/75 cutover` がそのまま出力する) · `SPRING_DATA_REDIS_SENTINEL_PASSWORD="${spring.data.redis.password}"` — Sentinel の `requirepass` はデータノードと同じパスワードなので **プレースホルダーで Secret の値を指す**(ConfigMap に秘密を置かず、Deployment も直さない — Boot 自動構成 · `RedisEndpoints` · `RedissonEndpoints` の三つとも解決されることを試験で · 実習で確認)。**有効にする窓(§6 段階 4)で値と一緒に入れる · 空の値で先に置かない**: Boot 自動構成(cart · chat · notification · gateway)は空のマスター名で起動が壊れる(`RedisEndpointsTest` で確認 — 単一に退かない、ガード B-123)。`SPRING_DATA_REDIS_HOST` は残す(戻し用 · `ops/35` の事前点検が読む — その点検に Sentinel のアドレスも入れる)。
 
 ## 5. マニフェスト · ネットワーク · 観測
 
@@ -231,7 +232,7 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 |---|---|
 | 設計(この文書) | ✅ 2026-12-13 · 決定三つ同日 · レビュー反映(Sentinel 配置 · `masterauth` · 指標ポート · 戻し手順)同日 |
 | 1 コード · ガード · コンテナ試験 | ✅ 2026-12-13 — `RedisEndpoints` · 監視 · B-123 · 切り替え試験(停止 → 書き込み 4.2 秒)、本番反映 2026-12-12 ~23:03 UTC `a3a3133de1c7`(Sentinel 設定なし — 単一のまま) |
-| 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。**本番: まだ何も上げていない** — 次: 実習でアプリまで Sentinel へ(ConfigMap · 再起動)→ 本番 apply-manifest · seed → 窓で cutover |
+| 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。アプリ切り替えリハーサル 1 回目(2026-12-17 — cart · chat が旧アドレスに残った → Redisson ヘルパー、§10-2)。**本番: まだ何も上げていない** — 次: 実習イメージを作り直す → リハーサル 2 回目 → 本番デプロイ · apply-manifest · seed → 窓で cutover |
 | 6 game-day | ⬜ |
 | 7 古い Redis の整理 | ⬜ |
 
@@ -251,6 +252,23 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 | `ops/75` | fresh → seed(キー 1,087 · オフセット一致)→ cutover **3 秒** →(候補除外の確認 — 旧 redis `slave-priority 0`)→ 主の停止 → s-0 昇格 → failback → rollback → 旧 redis が主(書き込み OK · `replica-priority 100`) |
 
 実習アプリは旧アドレスを使っているので、cutover 〜 rollback の間(二回合わせて約 4 分 — うち一回は上の 🐛 で約 2 分長引いた)は Redis の書き込みが READONLY だった。実習の新しいオブジェクト(StatefulSet 四つ · Service 二つ · ConfigMap · Role)と `agent1` のラベルは残した — 次のリハーサル(アプリまで Sentinel へ)に使う。最初の名前 `redis-sentinel-init` の ConfigMap は 2026-12-16 に消した。
+
+### 10-2. アプリ切り替えリハーサル(2026-12-17、実習クラスタ)
+
+実習アプリ(イメージ `9ab89e0f423e` — 1 段階のコードあり)を seeded の状態から §6 段階 4 のとおり: `ops/75 cutover` → すぐに ConfigMap の値三つ(§4)を入れたチェックアウトから `SKIP_SECRET_DRIFT=1 ops/28 demo --config-only --restart <七つ>`。外から 0.25 秒ごとに商品検索 · 誤ったログイン(user-service の Redis)を送った。
+
+| 何を | 結果 |
+|---|---|
+| cutover | 3.8 秒 |
+| 設定反映 + 七つの再起動 | 217 秒(実習はノード資源が窮屈で新しい Pod 8 個が Pending — ロールアウトが直列化) |
+| プローブ | 検索 943 回のうち 200 が 942 · 503 が 1 回(再起動が終わって +30 秒) · ログイン 401/429(429 はログインの流入制限 — 正常) |
+| 新しい主に付いたもの | user · gateway · catalog(Lettuce · 監視) · order 50 |
+| **旧 redis(その時は複製 = 読み取り専用)に残ったもの** | **cart 50 · chat 24 + ファンアウト購読 · order 50** |
+| 戻し(`ops/75 rollback` + ConfigMap を戻して再起動) | 2.3 秒 + 207 秒、プローブ 651 回すべて正常 → seeded |
+
+- 🐛 **cart · chat は Sentinel の値を無視した** — 二つのサービスは `RedissonClient` を `useSingleServer(spring.data.redis.host)` で手作りし、starter の `RedissonConnectionFactory` がそのクライアントを Spring Data Redis の接続として使う。だからカート · チャットのロック · ファンアウトがすべて旧アドレスだった。本番でそのまま有効にしていたら、カートの書き込み · チャットの部屋作成ロックが `READONLY` を返していたはず(今回のプローブはその経路を呼ばないのでログは 0)。1 段階の表(§4)が cart · chat を「Boot 自動構成 — 設定だけ」と誤って書き、ガード B-123 は `new Redis…Configuration` だけを見て Redisson を見逃した。
+- ⚠️ **order は starter が作ったクライアントが Sentinel を読んだが、複製から読んでいた**(Redisson 既定の `ReadMode.SLAVE` — 新しい主 50 · 複製 50)。order のコードは Redisson を使わないので害はなかったが、使った瞬間に書いた直後を読めなくなる。
+- 修正(同じ日): Redisson ヘルパー `RedissonEndpoints` · cart · chat · order の Bean · ガード B-123 の拡張 · コンテナ試験に Redisson(§4)。次: 実習イメージを作り直し、同じリハーサルにカート · チャットの確認と主の停止を加える。
 
 ## 11. ロック · 「一度だけ」印の全数調査 — 持ち主が二人になると何が壊れるか(2026-12-16)
 

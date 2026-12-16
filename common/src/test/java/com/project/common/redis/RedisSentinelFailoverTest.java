@@ -19,6 +19,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.redisson.Redisson;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.listener.ChannelTopic;
@@ -122,7 +125,7 @@ class RedisSentinelFailoverTest {
     }
 
     @Test
-    @DisplayName("주를 멈추면 Sentinel 이 복제를 승격하고 앱이 30초 안에 새 주에 쓴다 — 여러 키 Lua · pub/sub 도")
+    @DisplayName("주를 멈추면 Sentinel 이 복제를 승격하고 앱이 30초 안에 새 주에 쓴다 — 여러 키 Lua · pub/sub · Redisson(cart · chat · order) 도")
     void failsOverWithinThirtySeconds() throws Exception {
         assumeTrue(reachable(ip(primary), 6379), "도커 브리지 주소에 닿지 못한다 — Sentinel 이 알려 주는 주소로 붙을 수 없는 환경");
 
@@ -140,7 +143,22 @@ class RedisSentinelFailoverTest {
         RedisSentinelWatchdog watchdog = new RedisSentinelWatchdog(List.of(factory), () -> List.of(listener), MASTER,
                 Duration.ofMillis(500));
         watchdog.start();
+        // cart · chat · order 의 클라이언트와 같은 설정(2026-12-17 리허설 — 손으로 만든 useSingleServer 는 옛 주에 남았다)
+        // [JA] cart · chat · order のクライアントと同じ設定
+        // Redisson 은 서로를 아는 Sentinel 이 둘 이상이어야 뜬다(checkSentinelsList) — 막 띄운 Sentinel 은 hello(2초)로 서로를 찾는다.
+        // 운영 · 실습의 셋은 늘 서로를 안다 — 하나가 죽어도 둘이 닿으면 뜬다.
+        // [JA] Redisson は互いを知る Sentinel が二つ以上で起動する — 起動直後の Sentinel は hello で互いを見つける
+        long discover = System.nanoTime();
+        while (sentinels.get(0).execInContainer("redis-cli", "-p", "26379", "SENTINEL", "SENTINELS", MASTER).getStdout()
+                .split("\\bname\\b", -1).length - 1 < 2 && System.nanoTime() - discover < TimeUnit.SECONDS.toNanos(30)) {
+            Thread.sleep(500);
+        }
+        RedissonClient redisson = Redisson.create(RedissonEndpoints.config(sentinelEnv()));
         try {
+            redisson.getBucket("redisson:before").set("1");
+            RLock lock = redisson.getLock("redisson:lock");
+            lock.lock();
+            lock.unlock();
             redis.opsForValue().set("before", "1");
             DefaultRedisScript<Long> twoKeys = new DefaultRedisScript<>(
                     "redis.call('SET', KEYS[1], ARGV[1]); return redis.call('INCR', KEYS[2])", Long.class);
@@ -173,6 +191,28 @@ class RedisSentinelFailoverTest {
             assertThat(watchdog.changes()).as("감시가 주 변경을 봤다").isEqualTo(1);
             assertThat(seconds).as("docs/119 §7 끝난 조건 — 30초").isLessThan(30);
 
+            // Redisson — 자기 Sentinel 구독(+switch-master) · 주기 확인으로 새 주를 찾는다(감시 RedisSentinelWatchdog 는 Lettuce 용)
+            // [JA] Redisson は自前の Sentinel 購読 · 定期確認で新しい主を見つける
+            long redissonRecovered = -1;
+            int redissonFailures = 0;
+            while (System.nanoTime() - paused < TimeUnit.SECONDS.toNanos(90)) {
+                try {
+                    redisson.getBucket("redisson:after").set("1");
+                    redissonRecovered = System.nanoTime();
+                    break;
+                } catch (RuntimeException e) {
+                    redissonFailures++;
+                    Thread.sleep(200);
+                }
+            }
+            double redissonSeconds = redissonRecovered < 0 ? -1 : (redissonRecovered - paused) / 1e9;
+            System.out.printf("[failover] Redisson 멈춤 → 첫 쓰기 성공 %.1f초 · 실패 %d번%n", redissonSeconds, redissonFailures);
+            assertThat(redissonRecovered).as("Redisson 도 90초 안에 새 주에 쓴다").isPositive();
+            assertThat(redissonSeconds).as("Redisson — docs/119 §7 끝난 조건 30초").isLessThan(30);
+            assertThat(redisson.<String>getBucket("redisson:before").get()).as("Redisson 은 주에서 읽는다 — 전환 전 쓰기").isEqualTo("1");
+            assertThat(lock.tryLock(5, 10, TimeUnit.SECONDS)).as("새 주에서 잠금").isTrue();
+            lock.unlock();
+
             assertThat(redis.opsForValue().get("before")).as("전환 전 쓰기가 복제에 있었다").isEqualTo("1");
             assertThat(redis.execute(twoKeys, List.of("lua:a", "lua:b"), "y")).as("여러 키 Lua 가 새 주에서").isEqualTo(2L);
             long published = System.nanoTime();
@@ -184,6 +224,7 @@ class RedisSentinelFailoverTest {
             System.out.printf("[failover] pub/sub 다시 받기까지 %.1f초%n", (System.nanoTime() - published) / 1e9);
             assertThat(got).as("구독이 새 주에서 다시 산다").isEqualTo("after");
         } finally {
+            redisson.shutdown();
             watchdog.stop();
             primary.getDockerClient().unpauseContainerCmd(primary.getContainerId()).exec();
             listener.stop();

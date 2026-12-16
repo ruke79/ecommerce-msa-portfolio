@@ -32,13 +32,17 @@ class RedisEndpointGuardTest {
     /** 전용 Redis — 공용 Sentinel 대상 밖(docs/119 §1). [JA] 専用 Redis — 共用 Sentinel の対象外。 */
     private static final Set<String> DEDICATED = Set.of(
             "common/src/main/java/com/project/common/redis/RedisEndpoints.java",
+            "common/src/main/java/com/project/common/redis/RedissonEndpoints.java",
             "gateway-server/src/main/java/com/project/gatewayserver/resolver/RateLimiterRedisConfig.java",
             "autocomplete-service/src/main/java/com/project/autocomplete_service/engine/TrieRedisEngine.java",
             // 캐시층 샤드(docs/120 C1) — 공용 Redis 가 아니라 CACHE_REDIS_SHARDS 의 전용 Redis 들(캐시만 · 잃어도 된다, 가드 B-124)
             // [JA] キャッシュ層シャード — 共用 Redis ではなく専用の Redis 群
             "common/src/main/java/com/project/common/redis/shard/CacheShardsAutoConfiguration.java");
 
-    private static final Pattern HAND_BUILT = Pattern.compile("new\\s+Redis(Standalone|Sentinel)Configuration\\s*\\(");
+    // Redisson 의 use…Servers 도 — 2026-12-17 실습 리허설에서 cart · chat 의 손으로 만든 useSingleServer 가 옛 redis 에 남았다(이 가드가 놓쳤다)
+    // [JA] Redisson の use…Servers も — リハーサルで cart · chat の手作り useSingleServer が古い redis に残った(このガードが見逃した)
+    private static final Pattern HAND_BUILT = Pattern.compile(
+            "new\\s+Redis(Standalone|Sentinel)Configuration\\s*\\(|\\.use(SingleServer|SentinelServers|MasterSlaveServers|ClusterServers|ReplicatedServers)\\s*\\(");
     private static final Pattern EMPTY_SENTINEL = Pattern.compile("SPRING_DATA_REDIS_SENTINEL_[A-Z_]+\\s*[:=]\\s*(\"\"|''|$)");
 
     @Test
@@ -81,6 +85,39 @@ class RedisEndpointGuardTest {
     }
 
     @Test
+    @DisplayName("B-123 Redisson starter 를 쓰는 모듈은 RedissonClient 를 RedissonEndpoints 로 만든다 — 자동 구성 클라이언트는 Sentinel 에서 복제를 읽는다")
+    void redissonModulesBuildClientFromRedissonEndpoints() throws IOException {
+        List<String> missing = new ArrayList<>();
+        List<String> modules = new ArrayList<>();
+        try (Stream<Path> dirs = Files.list(repoRoot())) {
+            for (Path dir : (Iterable<Path>) dirs.filter(Files::isDirectory)::iterator) {
+                Path gradle = dir.resolve("build.gradle");
+                if (!Files.isRegularFile(gradle) || !Files.readString(gradle).contains("org.redisson:redisson-spring-boot-starter")) {
+                    continue;
+                }
+                modules.add(dir.getFileName().toString());
+                boolean found = false;
+                Path main = dir.resolve("src/main/java");
+                if (Files.isDirectory(main)) {
+                    try (Stream<Path> files = Files.walk(main)) {
+                        for (Path f : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".java"))::iterator) {
+                            if (Files.readString(f).contains("Redisson.create(RedissonEndpoints.config(")) {
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!found) {
+                    missing.add(dir.getFileName().toString());
+                }
+            }
+        }
+        assertThat(modules).as("starter 를 쓰는 모듈을 찾았다(cart · chat · order)").contains("cart-service", "chat-service", "order-service");
+        assertThat(missing).as("@Bean RedissonClient = Redisson.create(RedissonEndpoints.config(environment)) 를 둔다").isEmpty();
+    }
+
+    @Test
     @DisplayName("B-123 매니페스트에 빈 SPRING_DATA_REDIS_SENTINEL_* 가 없다 — 켤 때만 값과 함께 넣는다")
     void noEmptySentinelKeysInManifests() throws IOException {
         List<String> offenders = new ArrayList<>();
@@ -116,6 +153,9 @@ class RedisEndpointGuardTest {
         assertThat(EMPTY_SENTINEL.matcher("SPRING_DATA_REDIS_SENTINEL_NODES:").find()).isTrue();
         assertThat(EMPTY_SENTINEL.matcher("SPRING_DATA_REDIS_SENTINEL_MASTER: \"ecommerce\"").find()).isFalse();
         assertThat(HAND_BUILT.matcher("RedisStandaloneConfiguration c = new RedisStandaloneConfiguration();").find()).isTrue();
+        assertThat(HAND_BUILT.matcher("SingleServerConfig serverConfig = config.useSingleServer();").find()).isTrue();
+        assertThat(HAND_BUILT.matcher("config.useSentinelServers().setMasterName(m)").find()).isTrue();
+        assertThat(HAND_BUILT.matcher("return Redisson.create(RedissonEndpoints.config(environment));").find()).isFalse();
     }
 
     /** 사본은 빼고 본다 — Gradle build · Eclipse bin · 숨은 디렉터리(작업 트리 사본 등). [JA] コピーは除く — build · bin · 隠しディレクトリ */

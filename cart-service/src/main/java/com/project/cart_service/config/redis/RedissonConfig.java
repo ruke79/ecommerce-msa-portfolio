@@ -7,15 +7,14 @@ import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSeriali
 import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
-import java.io.File;
 import java.math.BigDecimal;
-import java.net.URL;
 
 import org.redisson.Redisson;
-import org.redisson.config.Config;
+
+import com.project.common.redis.RedissonEndpoints;
+import org.springframework.core.env.Environment;
 import org.redisson.spring.data.connection.RedissonConnectionFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
@@ -43,76 +42,12 @@ import java.util.function.Predicate;
 // [JA] 使われていない @EnableCaching · cacheManager を外した — キャッシュ層シャードを迂回する道になるため。
 public class RedissonConfig {
 
-    // Redis 서버의 비밀번호를 주입받습니다.
-    // [JA] Redis サーバーのパスワードを注入する。
-    @Value("${spring.data.redis.password}")
-    private String password;
-
-    @Value("${spring.data.redis.ssl.enabled}")
-    private boolean useSsl;
-
-    @Value("${spring.data.redis.ssl.truststore}")
-    private String truststoreFileLocation;
-
-    @Value("${spring.data.redis.ssl.keystore}")
-    private String keystoreFileLocation;
-
-    @Value("${spring.data.redis.ssl.storePassword}")
-    private String storePassword;
-
-    @Value("${spring.data.redis.host}")
-    private String host;
-    @Value("${spring.data.redis.port}")
-    private int port;
-
-    private static boolean isSet(String value) {
-        return value != null && !value.isBlank();
-    }
-
-    @Bean
-    public RedissonClient redissonClient() {
-        Config config = new Config();
-        config.useSingleServer()
-                // 스킴은 SSL 사용 여부를 따라가야 한다. rediss:// 로 고정돼 있으면
-                // ssl.enabled=false 인 평문 Redis 에 TLS 핸드셰이크를 시도해
-                // SslHandshakeTimeoutException 으로 기동이 실패한다(docs/14 B-14).
-                // [JA] スキームは SSL 使用有無に従うべきである。rediss:// に固定されていると
-                //      ssl.enabled=false の平文 Redis に TLS ハンドシェイクを試み、
-                //      SslHandshakeTimeoutException で起動が失敗する(docs/14 B-14)。
-                .setAddress((useSsl ? "rediss://" : "redis://") + host + ":" + port)
-                .setPassword(password);
-
-        if (useSsl) {
-            try {
-                // ⚠️ 경로가 비어 있으면 **아무것도 설정하지 않는다** — JVM 기본 트러스트스토어를 쓴다.
-                //    관리형 Redis(Upstash 등)는 공개 CA 로 발급된 인증서에 TLS + 비밀번호 인증이고,
-                //    클라이언트 인증서는 아예 없다. 예전 코드는 빈 문자열을 그대로 File 로 감싸
-                //    `new File("")` → 현재 작업 디렉터리 URL 을 트러스트스토어로 넘겼고,
-                //    ssl.enabled 를 켜는 순간 keystore 로딩 실패로 기동이 죽었다(docs/32 §4).
-                // [JA] ⚠️ パスが空なら **何も設定しない** — JVM 既定のトラストストアを使う。
-                //         マネージド Redis(Upstash など)は公開 CA 発行の証明書で TLS + パスワード認証であり、
-                //         クライアント証明書はそもそもない。以前のコードは空文字列をそのまま File で包み、
-                //         `new File("")` → 現在の作業ディレクトリの URL をトラストストアとして渡していたため、
-                //         ssl.enabled を有効にした瞬間に keystore の読み込み失敗で起動が死んだ(docs/32 §4)。
-                if (isSet(truststoreFileLocation)) {
-                    URL truststoreUrl = new File(truststoreFileLocation).toURI().toURL();
-                    config.useSingleServer().setSslTruststore(truststoreUrl);
-                    if (isSet(storePassword)) {
-                        config.useSingleServer().setSslTruststorePassword(storePassword);
-                    }
-                }
-                if (isSet(keystoreFileLocation)) {
-                    URL keystoreUrl = new File(keystoreFileLocation).toURI().toURL();
-                    config.useSingleServer().setSslKeystore(keystoreUrl);
-                    if (isSet(storePassword)) {
-                        config.useSingleServer().setSslKeystorePassword(storePassword);
-                    }
-                }
-            } catch (Exception e) {
-                throw new IllegalStateException("Failed to load SSL certificates for Redis.", e);
-            }
-        }
-        return Redisson.create(config);
+    // 공용 Redis — 단일 또는 Sentinel(docs/119 §4). Redisson 클라이언트는 RedissonEndpoints 에서만 만든다(가드 B-123 —
+    // 손으로 useSingleServer 를 쓰면 Sentinel 로 바꿔도 옛 주소에 붙는다, 2026-12-17 실습 리허설). Spring Data Redis 도 이 클라이언트를 거친다.
+    // [JA] 共用 Redis — 単一か Sentinel。Redisson クライアントは RedissonEndpoints でだけ作る(手作りの useSingleServer は古い主に残る)
+    @Bean(destroyMethod = "shutdown")
+    public RedissonClient redissonClient(Environment environment) {
+        return Redisson.create(RedissonEndpoints.config(environment));
     }
 
 
