@@ -232,7 +232,7 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 |---|---|
 | 設計(この文書) | ✅ 2026-12-13 · 決定三つ同日 · レビュー反映(Sentinel 配置 · `masterauth` · 指標ポート · 戻し手順)同日 |
 | 1 コード · ガード · コンテナ試験 | ✅ 2026-12-13 — `RedisEndpoints` · 監視 · B-123 · 切り替え試験(停止 → 書き込み 4.2 秒)、本番反映 2026-12-12 ~23:03 UTC `a3a3133de1c7`(Sentinel 設定なし — 単一のまま) |
-| 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。アプリ切り替えリハーサル 1 回目(2026-12-17 — cart · chat が旧アドレスに残った → Redisson ヘルパー、§10-2)。**本番: まだ何も上げていない** — 次: 実習イメージを作り直す → リハーサル 2 回目 → 本番デプロイ · apply-manifest · seed → 窓で cutover |
+| 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。アプリ切り替えリハーサル 2 回(2026-12-17 — 1 回目: cart · chat が旧アドレスに残った → Redisson ヘルパー · 2 回目: 七つすべて新しい主 · 主の停止 ~7 秒 · 5xx 0、§10-2)。**本番: まだ何も上げていない** — 次: 本番デプロイ(`2ad04fc2c` 以降) · apply-manifest · seed → 窓で cutover |
 | 6 game-day | ⬜ |
 | 7 古い Redis の整理 | ⬜ |
 
@@ -268,7 +268,22 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 
 - 🐛 **cart · chat は Sentinel の値を無視した** — 二つのサービスは `RedissonClient` を `useSingleServer(spring.data.redis.host)` で手作りし、starter の `RedissonConnectionFactory` がそのクライアントを Spring Data Redis の接続として使う。だからカート · チャットのロック · ファンアウトがすべて旧アドレスだった。本番でそのまま有効にしていたら、カートの書き込み · チャットの部屋作成ロックが `READONLY` を返していたはず(今回のプローブはその経路を呼ばないのでログは 0)。1 段階の表(§4)が cart · chat を「Boot 自動構成 — 設定だけ」と誤って書き、ガード B-123 は `new Redis…Configuration` だけを見て Redisson を見逃した。
 - ⚠️ **order は starter が作ったクライアントが Sentinel を読んだが、複製から読んでいた**(Redisson 既定の `ReadMode.SLAVE` — 新しい主 50 · 複製 50)。order のコードは Redisson を使わないので害はなかったが、使った瞬間に書いた直後を読めなくなる。
-- 修正(同じ日): Redisson ヘルパー `RedissonEndpoints` · cart · chat · order の Bean · ガード B-123 の拡張 · コンテナ試験に Redisson(§4)。次: 実習イメージを作り直し、同じリハーサルにカート · チャットの確認と主の停止を加える。
+- 修正(同じ日): Redisson ヘルパー `RedissonEndpoints` · cart · chat · order の Bean · ガード B-123 の拡張 · コンテナ試験に Redisson(§4)。→ 2 回目(下)。
+
+**2 回目(同じ日 — イメージ `2ad04fc2cd86`、Redisson ヘルパー入り)** — 同じ順序に主の停止 · failback を加えた。プローブにデモアカウントのログイン + カート(`/cart/loadcart` — cart の Redis は Redisson の上)を加えた。
+
+| 何を | 結果 |
+|---|---|
+| cutover · 設定反映 + 七つの再起動 | 3.7 秒 · 217 秒 |
+| 新しい主(a-0)に付いたもの | **七つすべて** — cart 50 · order 50 · chat 24 · user · gateway · catalog 2 ずつ。**旧 redis のアプリ接続 0** |
+| 主の停止(a-0 `DEBUG SLEEP 15`) | 監視(Lettuce — 五つのサービス) · Redisson(cart · chat · order)とも **停止から 6.6 〜 7.4 秒**で s-0 へ(`RedisSentinelWatchdog`「主が変わった」 · Redisson `master … has been changed`)、60 秒後にアプリ接続はすべて s-0 · a-0 は 0 |
+| failback(`ops/75 failback`) | 18.6 秒、Redisson は開始から ~3 秒で a-0 へ · アプリ接続はすべて a-0 |
+| プローブ | 1,045 回 — 検索 · カートとも 200 · **5xx 0**、最も遅いのは停止中のログイン一つ 5.1 秒 |
+| アプリログ | `READONLY` 0 · エラーは停止中のゲートウェイ流入制限 `EVALSHA` 500ms タイムアウトだけ(制限は通過 — B-84 の設計どおり) |
+| 戻し(rollback + ConfigMap を戻して再起動) | 0.2 秒 + 207 秒、プローブ 628 回すべて正常 → seeded · アプリ接続はすべて旧 redis |
+
+- Redisson は旧 redis を複製として一覧に載せるが(`slave … added`)、`ReadMode.MASTER` なので接続しない。
+- 本番で有効にするには、このコミット(`2ad04fc2c`)を含むイメージが先にデプロイされている必要がある — 今の本番版 `1017b23b846e` の cart · chat は旧アドレスに残る。
 
 ## 11. ロック · 「一度だけ」印の全数調査 — 持ち主が二人になると何が壊れるか(2026-12-16)
 
