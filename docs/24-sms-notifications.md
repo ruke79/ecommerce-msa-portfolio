@@ -168,8 +168,8 @@ notification は新しい内部パスが 404 なので、user は「届かない
 
 有効にする順序:
 1. SOLAPI のコンソールで **送信元番号を登録**（韓国の番号 — 電気通信事業法）。日本へ送るには **海外送信権限（国番号 81）** を別途申請する — 2026-03 から承認制 · 既定の上限 100 件、受信者には送信者が `NURIGO` と表示され、海外の失敗分は返金されない。
-2. `k8s/20-secret.yaml`（SOPS なら暗号文）に `SOLAPI_API_KEY` · `SOLAPI_API_SECRET` — 会話 · コミットに書かない。
-3. `k8s/47` の `SMS_FROM` に登録番号、`SMS_PROVIDER` を `solapi` に → デプロイ（`ops/28`）。起動ログ `SMS 발송기: solapi → …`。
+2. `k8s/20-secret.yaml`（SOPS なら暗号文 — `ops/62` decrypt → 編集 → encrypt → `EXPECT_CHANGED="SOLAPI_API_KEY SOLAPI_API_SECRET SMS_FROM"` apply）に `SOLAPI_API_KEY` · `SOLAPI_API_SECRET` · `SMS_FROM`（登録した送信元番号）— 会話 · コミットに書かない。送信元番号も Secret（2026-12-17 — `k8s/47` は公開ポートフォリオへ移されるため、実在の電話番号が履歴に残る; ガード `SmsSenderNumberGuardTest`）。
+3. `k8s/47` の `SMS_PROVIDER` を `solapi` に → `ops/28 local --config-only`（イメージはそのまま — Deployment の env が変わり notification が再起動する; 次の通常デプロイに載せてもよい）。起動ログ `SMS 발송기: solapi → …`。
 4. **韓国の番号で一件**（携帯電話認証）→ 到着を確認。次に **日本の番号で一件** — 届かなければ `SOLAPI_INTL_TO_FORMAT=national` に変えてもう一件、届いた形式をこの表に書く。
 5. 外へ出る経路はすでに開いている（`egress-public-no-private` が notification の 443 を許可、k8s/97）。
 

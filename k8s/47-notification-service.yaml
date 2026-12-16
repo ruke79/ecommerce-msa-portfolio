@@ -102,10 +102,12 @@ spec:
             - name: SMS_PROVIDER
               value: "logging"
             # 솔라피로 켤 때(SMS_PROVIDER=solapi, docs/24 §9-1): 발신번호(솔라피에 등록한 번호) · 키 · 비밀이 모두 있어야 기동한다.
-            # 키 · 비밀은 Secret 에만 — 없으면 비어 있고(optional), logging 이면 읽지 않는다.
-            # [JA] SOLAPI を使うとき: 発信番号 · キー · シークレットが揃わないと起動しない。キーは Secret のみ。
+            # 셋 다 Secret 에만 — 없으면 비어 있고(optional), logging 이면 읽지 않는다. 발신번호는 실제 전화번호라 매니페스트에
+            # 적지 않는다(이 파일은 공개 포트폴리오로 옮겨진다 — 한 번 커밋하면 이력에 남는다 · 가드 SmsSenderNumberGuardTest).
+            # [JA] SOLAPI を使うとき: 発信番号 · キー · シークレットが揃わないと起動しない。三つとも Secret のみ — 発信番号は実在の電話番号なのでマニフェストに書かない。
             - name: SMS_FROM
-              value: ""
+              valueFrom:
+                secretKeyRef: { name: ecommerce-secrets, key: SMS_FROM, optional: true }
             - name: SOLAPI_API_KEY
               valueFrom:
                 secretKeyRef: { name: ecommerce-secrets, key: SOLAPI_API_KEY, optional: true }

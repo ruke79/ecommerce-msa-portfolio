@@ -1,0 +1,24 @@
+# 운영만 실제 SMS 발송(솔라피, docs/24 §9-1) — notification-service 의 SMS_PROVIDER 를 solapi 로.
+#
+# 베이스(k8s/47)는 안전하게 "logging"(발송 안 함) 그대로 — 실습 · 데모에는 솔라피 키가 없고, solapi 인데 키 · 비밀 · 발신번호 중
+# 하나라도 비면 notification 이 기동하지 못한다(SmsConfig 기동 검사).
+# 켜는 순서(2026-12-17): ① Secret 에 SOLAPI_API_KEY · SOLAPI_API_SECRET · SMS_FROM(따옴표 — "010…", 앞자리 0)
+#   → ops/62 encrypt → EXPECT_CHANGED="SOLAPI_API_KEY SOLAPI_API_SECRET SMS_FROM" ops/62 apply
+#   ② 이 파일이 든 커밋으로 운영 체크아웃 → ./ops/28-deploy.sh local --config-only(Deployment env 가 바뀌어 notification 이 새로 뜬다)
+#   ③ 기동 로그 'SMS 발송기: solapi → …' → 한국 번호 한 건(휴대폰 인증).
+# 되돌리기: kustomization 의 이 파일 줄을 주석으로 → 같은 --config-only(다시 logging — 발송 안 함).
+# [JA] 本番だけ実際の SMS 送信(SOLAPI)。ベース(k8s/47)は安全な logging のまま — 実習 · デモには SOLAPI のキーがなく、solapi で
+#      キー · シークレット · 送信元番号のどれかが空だと notification が起動しない。戻すにはこの行をコメントにして同じ --config-only。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  namespace: ecommerce
+spec:
+  template:
+    spec:
+      containers:
+        - name: notification-service
+          env:
+            - name: SMS_PROVIDER
+              value: "solapi"

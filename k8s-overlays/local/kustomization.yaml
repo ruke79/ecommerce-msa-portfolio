@@ -214,6 +214,12 @@ patches:
   # [JA] ゲートウェイの流入制限だけ専用 Redis(本番のみ — docs/107 §7 H1、そのファイル冒頭の手順)。ベース k8s/10 は空値(共用)
   - path: ratelimit-redis.yaml
 
+  # 실제 SMS 발송(솔라피, 운영만 — docs/24 §9-1, 그 파일 머리말의 순서). 베이스 k8s/47 은 "logging" 그대로.
+  # Secret 에 SOLAPI_API_KEY · SOLAPI_API_SECRET · SMS_FROM 이 없으면 notification 이 기동하지 못한다 — ops/62 apply 가 먼저.
+  # 되돌리기: 이 줄을 주석으로 → ops/28 local --config-only.
+  # [JA] 実際の SMS 送信(本番だけ)。Secret に三つが無いと notification が起動しない — ops/62 apply が先。
+  - path: sms-solapi.yaml
+
   # 실제 메일 발송. 베이스는 안전하게 "logging"(발송 안 함)이므로 여기서 켠다.
   # ⚠️ Secret 의 MAIL_* 만 채우고 이 패치를 빼면 메일은 로그에만 찍히고 나가지 않는다.
   #    회원가입 인증 메일이 안 온다면 대개 이 줄이 빠진 것이다.
