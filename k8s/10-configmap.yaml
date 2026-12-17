@@ -98,6 +98,12 @@ data:
   # ---- Redis (spring.data.redis.*) ----
   SPRING_DATA_REDIS_HOST: "redis.redis.svc.cluster.local"
   SPRING_DATA_REDIS_PORT: "6379"
+  # 공용 Redis Sentinel(docs/119 §6 ④ — 2026-12-17 운영 cutover). 이 셋이 있으면 RedisEndpoints 가 Sentinel 로 붙는다(HOST · PORT 는 무시).
+  # 비밀번호는 자리표시자 — Secret 의 SPRING_DATA_REDIS_PASSWORD 를 Spring 이 풀어 넣는다(ConfigMap 에 비밀 없음).
+  # [JA] 共用 Redis Sentinel。この三つがあれば RedisEndpoints は Sentinel で接続する。パスワードはプレースホルダ(Secret の値を Spring が解決)。
+  SPRING_DATA_REDIS_SENTINEL_MASTER: "ecommerce"
+  SPRING_DATA_REDIS_SENTINEL_NODES: "redis-sentinel-a-0.redis-sentinel.redis.svc.cluster.local:26379,redis-sentinel-a-1.redis-sentinel.redis.svc.cluster.local:26379,redis-sentinel-s-0.redis-sentinel.redis.svc.cluster.local:26379"
+  SPRING_DATA_REDIS_SENTINEL_PASSWORD: "${spring.data.redis.password}"
   # 게이트웨이 유입 제한만 전용 Redis 로(k8s/90 ratelimit-redis — 영속화 없음, docs/107 §7). 빈 값 = 공용 Redis(위).
   # 켜기: ratelimit-redis 를 먼저 띄운 뒤 "ratelimit-redis.redis.svc.cluster.local" → ops/28 --config-only --restart gateway-server
   # (먼저 바꾸면 닿지 못해 유입 제한이 fail-open). 로그인 해제 확인(auth:cutoff)은 늘 공용 Redis.
