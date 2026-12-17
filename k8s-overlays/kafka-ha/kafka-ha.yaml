@@ -250,3 +250,72 @@ spec:
       spec:
         accessModes: ["ReadWriteOnce"]
         resources: { requests: { storage: 10Gi } }
+---
+# 브로커 셋의 지표(docs/126 §4-1 ⑤) — kafka-exporter 하나가 세 브로커에 붙어 클러스터 전체를 낸다(브로커 수 · 파티션마다 ISR ·
+# 복제 모자람). 브로커마다 곁 컨테이너로 두면 같은 수가 세 번 나온다. 포트 이름 metrics(9308) — 자바의 관리 포트(9180, B-119)와
+# 따로, 지표 에이전트는 이 이름만 긁는다. cp-kafka 에는 JMX 수집 에이전트가 없어 이미지를 바꾸지 않는 이 길을 골랐다
+# (활성 컨트롤러 수는 없다 — 정족수는 ops/78 status).
+# [JA] 3 台の指標 — kafka-exporter 一つがクラスタ全体を出す(ブローカー数 · パーティションごとの ISR · 複製不足)。ポート名 metrics(9308)、
+#      Java の管理ポート(9180)とは別。cp-kafka に JMX エージェントがないのでイメージを変えないこの道に。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-ha-exporter
+  namespace: kafka
+  labels: { app: kafka-ha-exporter, ecommerce.io/infra: kafka-ha }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: kafka-ha-exporter }
+  template:
+    metadata:
+      labels: { app: kafka-ha-exporter, ecommerce.io/infra: kafka-ha }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: exporter
+          image: mirror.gcr.io/danielqsj/kafka-exporter:v1.9.0@sha256:4150e46b2e9697ac30e4be8de03ec1704b4bdc7037577b83b8d35a32be298c16
+          args:
+            - --kafka.server=kafka-ha-a-0.kafka-ha.kafka.svc.cluster.local:9092
+            - --kafka.server=kafka-ha-d-0.kafka-ha.kafka.svc.cluster.local:9092
+            - --kafka.server=kafka-ha-s-0.kafka-ha.kafka.svc.cluster.local:9092
+            - --web.listen-address=:9308
+            # 컨슈머 그룹 지연은 앱 쪽 지표(records-lag-max)로 이미 본다 — 그룹마다 오프셋을 묻는 부하를 더하지 않는다
+            # [JA] グループ遅延はアプリ側の指標で見ている — ここでは問わない
+            - --group.filter=^$
+          ports:
+            - { name: metrics, containerPort: 9308 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+---
+# 지표 에이전트(ecommerce 의 metrics-agent)가 이 네임스페이스의 파드 목록을 읽는다 — 작업 kafka-ha 의 대상 찾기(redis-sentinel 과 같은 모양).
+# [JA] 指標エージェントがこの名前空間の Pod 一覧を読む(redis-sentinel と同じ形)。
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: metrics-agent-pods
+  namespace: kafka
+  labels: { ecommerce.io/infra: kafka-ha }
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: metrics-agent-pods
+  namespace: kafka
+  labels: { ecommerce.io/infra: kafka-ha }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: metrics-agent-pods
+subjects:
+  - kind: ServiceAccount
+    name: metrics-agent
+    namespace: ecommerce

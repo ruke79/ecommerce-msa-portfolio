@@ -2,7 +2,7 @@
 
 警報を受けた人が**最初に開く一箇所**。しきい値の決め方は [docs/99](99-alert-thresholds.md)、SLO とエラーバジェットは [docs/91](91-slo-and-capacity.md)、通知設定は [docs/22](22-alerting-and-backup-automation.md)、復旧手順は [docs/15](15-backup-and-dr.md)、デプロイと戻しは [docs/85](85-release-deploy-runbook.md) · [docs/96](96-ops-scripts-by-scenario.md) にある。このドキュメントは**その間**をつなぐ — 鳴った →(ここ)→ 直した。
 
-対象: `observability/alert-rules.yml` の **69 件**(critical 23 · warning 46)と `observability/loki-rules/`。規則を足す · 変えるときはこのドキュメントの該当行も一緒に直す(§8)。
+対象: `observability/alert-rules.yml` の **72 件**(critical 24 · warning 48)と `observability/loki-rules/`。規則を足す · 変えるときはこのドキュメントの該当行も一緒に直す(§8)。
 
 ---
 
@@ -104,7 +104,7 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 ---
 
-## 4. critical 23 — 警報ごとの手順
+## 4. critical 24 — 警報ごとの手順
 
 各節は 4 行: **意味 · 確認 · 対応 · 終わった条件**。警報の `description` にすでに書いてあることは繰り返さず、判断が分かれるところだけを書く。
 
@@ -234,6 +234,13 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 - **対応** — ブローカーを生かす(`kubectl -n kafka rollout status deploy/kafka` · ノード · ディスク)。戻ればアウトボックスが自分で空にする(実習 P0: 300 秒停止の後 約 42 秒、docs/126 §5-1)。直接送ったメッセージの失敗はログで探し、必要なものだけ送り直す。
 - **終わった条件** — fetch の回復 · アウトボックス未送信が開始前の水準 · FAILED 0 · コンシューマー遅延 0。繰り返すなら docs/126(ブローカー 3 台)を前倒しする根拠。
 
+#### KafkaPartitionBelowMinIsr
+
+- **意味** — ブローカー 3 台(docs/126)で ISR が 2(min.insync.replicas)未満のパーティションがある — そのトピックの `acks=all` 書き込みが `NOT_ENOUGH_REPLICAS` で拒否される。アウトボックス経由は溜まってから出るが、直接送るメッセージは失敗する。
+- **確認** — `./ops/78-kafka-ha.sh status`(Pod · ブローカー · ISR 不足のパーティション)。ブローカー 2 台が同時に落ちたか(ノード · ディスク · OOM)、そのトピックだけ RF 1 か(`kafka-topics --describe --topic <トピック>` — `ops/02` が RF 不足を知らせる)。
+- **対応** — ブローカーを戻す(`kubectl -n kafka get pod -l ecommerce.io/infra=kafka-ha -o wide` · そのノード)。RF 1 のトピックなら RF 3 で作り直すか再配置する(min ISR を 1 に下げるのは最後 — 失いうるという意味だ)。`unclean.leader.election` は有効にしない。
+- **終わった条件** — 警報が消える · `KafkaPartitionUnderReplicated` も消える · アウトボックス未送信行が開始前の水準。
+
 #### PostgresWalArchivingFailing
 
 - **意味** — `archive_command` が失敗中。**2 つが同時に悪くなる** — pg_wal が溜まってディスクが埋まれば DB が止まり、PITR の復旧区間が切れる。夜間例外。
@@ -271,7 +278,7 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 ---
 
-## 5. warning 46 — グループごとの要旨
+## 5. warning 48 — グループごとの要旨
 
 warning は**チケット**。その日のうちに見て、客への影響が見えたら critical として扱う。
 
@@ -289,7 +296,7 @@ warning は**チケット**。その日のうちに見て、客への影響が�
 | `backup-health` | PostgresBackupMetricMissing · MongoBackupStale · MongoBackupEmpty | バックアップ側。Mongo は Atlas(`chat`) |
 | `postgres-standby` | MetricsStale · NotStreaming · ReplayLagging · SlotRetainingWal | レプリケーション。`SlotRetainingWal` を放置すると `PgStandbySlotLost`(critical)になる — **ここで処理する** |
 | `slo` | BurnSlow 2 件 · BudgetHalfSpent | 遅い消費。`HalfSpent` はポリシー上**大きなデプロイを延期する**信号(docs/91 §2-4) |
-| `kafka-consumer` | KafkaConsumerLagHigh | コンシューマ遅延(docs/91 §3) |
+| `kafka-consumer` | KafkaConsumerLagHigh · KafkaPartitionUnderReplicated · KafkaBrokerMissing | コンシューマ遅延(docs/91 §3) · 3 台の複製不足(10 分) · ブローカーが 3 台未満(5 分) — `ops/78 status`(docs/126) |
 | `daily-load` | Missing · Aborted · Regression | 毎日の負荷試験(docs/106)。`Regression` は性能回帰の早期信号 |
 | `cache-tier` | CacheShardEvictFailures | 消せなかったキャッシュが寿命まで残る — **客に古い価格 · 在庫が見える可能性**。`./ops/76-cache-shards.sh status` → `flush`(docs/120 §6 · §12-3) |
 
@@ -337,5 +344,5 @@ critical が鳴ったら、直した後に 10 行を残す。書式はこの 6 �
 
 - **警報を足したら**このドキュメントに行を足す。critical なら §4 に 4 行(意味 · 確認 · 対応 · 終わった条件)、warning なら §5 の表に 1 行。`runbook_url` の注釈も一緒に付ける。
 - **月 1 回の衛生点検**(docs/99 §6) — 先月鳴った警報の一覧を見て、**対応せずに過ぎたもの**はしきい値を直すか消す。結果を docs/115 に 1 行で。
-- critical 23 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
+- critical 24 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
 - warning 49 件のうち 21 件はまだ promtool テストが無い — 客が感じる側から付ける(ガードは critical だけを強制する)。

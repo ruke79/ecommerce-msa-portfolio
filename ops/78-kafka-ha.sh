@@ -8,7 +8,7 @@
 #   ./ops/78-kafka-ha.sh apply-manifest   # K1 — 差分を見せて尋ねる — そのラベルだけ。旧 kafka には触れない
 #   ./ops/78-kafka-ha.sh status           # 新しい 3 台(Pod · クォーラム · ブローカー · ISR 不足のパーティション · トピック数) · 旧(トピック数 · グループ遅延) · アプリの KAFKA_URL
 #   ./ops/78-kafka-ha.sh topics           # K2 — 旧クラスタのトピックをすべて新しい 3 台へ(同じパーティション数 · RF 3 · トピック設定そのまま)。あるものは飛ばす
-#   ./ops/78-kafka-ha.sh cutover-check    # K4 の直前 — 旧 DLT 空 · 旧グループ遅延 0 · 新ブローカー 3 · ISR 不足 0 · 旧トピックがすべて新に。
+#   ./ops/78-kafka-ha.sh cutover-check    # K4 の直前 — 旧 DLT 空 · 旧グループ遅延 0(LAG_MAX) · 新ブローカー 3 · ISR 不足 0 · 旧トピックがすべて新に。
 #                                         #   通れば旧クラスタの末尾オフセットを記録する(tail の基準)
 #   ./ops/78-kafka-ha.sh tail             # K5 — その後に旧クラスタへ書かれたメッセージ(尻尾)をトピックごとに数える · 旧グループ遅延
 #   ./ops/78-kafka-ha.sh retire-previous  # K7 — 旧 kafka を 0 に(消さない · PVC は残す)。アプリが新を指し尻尾が 0 のときだけ
@@ -82,8 +82,12 @@ old_topics() { kx_old kafka-topics --bootstrap-server "$BS" --describe 2>/dev/nu
 new_topics() { kx_new kafka-topics --bootstrap-server "$BS" --describe 2>/dev/null | topic_table; }
 
 # グループ遅延の合計 — 'GROUP TOPIC PARTITION CURRENT LOG-END LAG …' の LAG(数字だけ)。出力: グループ<TAB>遅延
+# Kafka Streams の内部トピック(<アプリ id>-…-repartition · -changelog)は数えない — 負荷が流れる間は commit 間隔(既定 30 秒)ぶん常に数件残り
+# 0 にならない(ラボ P1-1: 12 回すべて saga-projection=5 〜 11 で失敗)。新クラスタの Streams は元トピックから作り直す。INTERNAL_LAG=1 で含める。
 group_lag() {
-    awk 'NF >= 6 && $1 != "GROUP" && $6 ~ /^[0-9]+$/ { lag[$1] += $6; seen[$1] = 1 }
+    awk -v internal="${INTERNAL_LAG:-0}" '
+         internal != "1" && $2 ~ /-(repartition|changelog)$/ { next }
+         NF >= 6 && $1 != "GROUP" && $6 ~ /^[0-9]+$/ { lag[$1] += $6; seen[$1] = 1 }
          NF >= 6 && $1 != "GROUP" { seen[$1] = 1 }
          END { for (g in seen) printf "%s\t%d\n", g, lag[g] + 0 }' | sort
 }
@@ -184,8 +188,10 @@ cmd_cutover_check() {
                         <(old_offsets -2 | awk -F: '$1 ~ /\.DLT$/ { print $1"/"$2":"$3 }' | ksort) \
            | awk -F: '{ d = $2 - $3; if (d > 0) { split($1, a, "/"); n[a[1]] += d } } END { for (t in n) printf "%s=%d ", t, n[t] }')"
     if [ -n "$dlt" ]; then bad "DLT にメッセージが残っている: $dlt— ops/56 list で整理(docs/126 §4-2 K3)"; fail=1; else ok "DLT は空"; fi
-    lag="$(old_group_lag | awk -F'\t' '$2 > 0 { printf "%s=%s ", $1, $2 }')"
-    if [ -n "$lag" ]; then bad "グループ遅延が残っている: $lag"; fail=1; else ok "グループ遅延 0"; fi
+    # LAG_MAX — お客様が流れる窓では commit 間隔ぶん常に数件残る(ラボ P1-1: order-status 2 · 内部トピック 7)。そのときは小さな許容値で通し
+    # 本当の判定は切り替え後の tail(旧グループ遅延 0 · 尻尾 0)が行う。既定 0 — 静かな窓。
+    lag="$(old_group_lag | awk -F'\t' -v max="${LAG_MAX:-0}" '$2 > max { printf "%s=%s ", $1, $2 }')"
+    if [ -n "$lag" ]; then bad "グループ遅延が残っている(許容 ${LAG_MAX:-0}): $lag"; fail=1; else ok "グループ遅延 ≤ ${LAG_MAX:-0}"; fi
     say "新しい 3 台"
     if ! new_up; then
         bad "新しい 3 台の Pod がすべて立っていない"; fail=1
@@ -209,7 +215,10 @@ tail_counts() {
     # -a1 -e 0: 記録にないトピック · パーティション(記録の後に旧クラスタで新しくできたもの)も 0 から数える — 組だけ数えるとそのメッセージが尻尾から漏れる
     LC_ALL=C join -t: -a1 -e 0 -o 0,1.2,2.2 <(old_offsets -1 | awk -F: '{ print $1"/"$2":"$3 }' | ksort) \
         <(awk -F: '{ print $1"/"$2":"$3 }' "$SNAPSHOT" | ksort) \
-        | awk -F: '{ d = $2 - $3; if (d > 0) { split($1, a, "/"); n[a[1]] += d } } END { for (t in n) printf "%s\t%d\n", t, n[t] }' | sort
+        | awk -F: -v internal="${INTERNAL_LAG:-0}" '{ d = $2 - $3; split($1, a, "/")
+              # ブローカー内部(__*) · Streams 内部(-repartition · -changelog)は移す対象ではない — 新クラスタで自ら作り直される(ラボ P1-1)
+              if (a[1] ~ /^__/ || (internal != "1" && a[1] ~ /-(repartition|changelog)$/)) next
+              if (d > 0) n[a[1]] += d } END { for (t in n) printf "%s\t%d\n", t, n[t] }' | sort
 }
 
 cmd_tail() {

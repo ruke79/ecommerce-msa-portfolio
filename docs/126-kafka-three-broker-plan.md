@@ -72,9 +72,9 @@ B は切り替えの窓がないという利点があるが、コントローラ
 
 1. ✅ オーバーレイ `k8s-overlays/kafka-ha`（2026-12-17 — StatefulSet 3 · ヘッドレス（Ready 前でも名前が引ける） · PVC テンプレート 10Gi · ラベル、ガード `KafkaHaManifestTest` 五つ = 下の ④ の ① · ② · ⑤ + 同じ版 · CLUSTER_ID） — 基本 kustomization に入れない（適用は段階スクリプトでだけ — docs/119 と同じ）。
 2. ✅（2026-12-17 — MirrorMaker 2 のミラーは P1 の後、試験 `KafkaHaScriptTest` 9） 段階スクリプト `ops/78-kafka-ha.sh`: `status`（クォーラム · ブローカー 3 · ISR の足りないパーティション · 旧クラスタのグループ遅延） · `apply-manifest`（ラベルでだけ） · `topics`（旧クラスタのトピック · パーティション数 · ポリシーを読み、新クラスタに RF 3 で — 中で `ops/02` を `REPLICATION=3`） · `cutover-check`（旧 DLT 0 · 旧グループ遅延 0 · 新クラスタの ISR すべて 3） · `tail`（切り替え後に旧クラスタに残った尻尾 — §4-3） · `retire-previous`（旧 Deployment を 0 に — 消さない）。
-3. `ops/02`: `REPLICATION=3` のときトピックごとに `min.insync.replicas=2` を一緒にかける · 既存トピックの RF が望む値と違えば知らせる（RF は `kafka-configs` では直せない — 再配置が必要）。
+3. ✅（2026-12-17 — 3 台を指せば既定 RF 3 · min ISR 2、試験 `DltTopicsScriptTest` +2、ラボの新しい 3 台で「RF すべて ≥ 3」） `ops/02`: `REPLICATION=3` のときトピックごとに `min.insync.replicas=2` を一緒にかける · 既存トピックの RF が望む値と違えば知らせる（RF は `kafka-configs` では直せない — 再配置が必要）。
 4. ガード（新 — 番号は実装時）: ① `kafka-ha` オーバーレイのブローカー既定値が §2 の一覧（特に `default.replication.factor=3` · `min.insync.replicas=2` · `auto.create.topics.enable=false`） ② ノードごとに StatefulSet 一つ · nodeSelector · テイント許容が §2 の表 ③ `KAFKA_URL` が 3 台なら三つの名前すべて · 旧 Service 名と混ぜない ④ `acks=all` でないプロデューサーは許可リスト（検索ログ）だけ ⑤ Streams の `REPLICATION_FACTOR_CONFIG` は -1（ブローカー既定）か 3。
-5. 観測: Kafka 指標（JMX — ブローカーの under-replicated · offline パーティション · ISR の縮小 · アクティブコントローラー数）をノードの Prometheus へ。**収集ポートは B-119 ガードから決める**（docs/119 §5 と同じ問題 — 9180 は metrics-agent だけ）。警報: `UnderReplicatedPartitions > 0` 10 分 · `OfflinePartitions > 0` 即時 · アクティブコントローラー ≠ 1 · **ブローカーなし** — ✅ `KafkaUnreachable`（critical、2026-12-17 — 全コンシューマーの fetch の合計が 2 分 0 · for 2m。ブローカー数に関係なく今の本番にも使う。P0-1: それまでは 5 分の停止で警報 0、§5-1）。
+5. 観測: Kafka 指標（JMX — ブローカーの under-replicated · offline パーティション · ISR の縮小 · アクティブコントローラー数）をノードの Prometheus へ。**収集ポートは B-119 ガードから決める**（docs/119 §5 と同じ問題 — 9180 は metrics-agent だけ）。警報: `UnderReplicatedPartitions > 0` 10 分 · `OfflinePartitions > 0` 即時 · アクティブコントローラー ≠ 1 · **ブローカーなし** — ✅ `KafkaUnreachable`（critical、2026-12-17 — 全コンシューマーの fetch の合計が 2 分 0 · for 2m。ブローカー数に関係なく今の本番にも使う。P0-1: それまでは 5 分の停止で警報 0、§5-1）。✅ 収集（2026-12-17）: JMX の代わりに **kafka-exporter 一つ**（ポート名 `metrics` 9308 — cp-kafka に JMX エージェントがなくイメージを変えない道、アクティブコントローラー数はないのでクォーラムは `ops/78 status`） · 警報 `KafkaPartitionBelowMinIsr`（critical、ISR < 2 が 1 分 — 書き込み失敗） · `KafkaPartitionUnderReplicated`（10 分） · `KafkaBrokerMissing`（5 分）、ラボ P1-2 で指標を確認（§5-2）。
 
 ### 4-2. 本番の順序（ユーザーが実行 — バルクヘッド · 天井測定の後）
 
@@ -141,6 +141,36 @@ B は切り替えの窓がないという利点があるが、コントローラ
 - コンシューマーグループ 32 個 · すべて遅延 0。「台帳のないグループ」（§4-3 ①）の洗い出しは P1-1 リハーサルの前にコードから（グループ → リスナー → 処理台帳 / 冪等かどうか）。
 
 実習側の設定変更: ゲートウェイの流入制限 `ops/53 limits load`（2000 / 4000 — 負荷スクリプトが既定値を拒む） — 実習にそのまま置く。
+
+### 5-2. P1 結果(2026-12-17、ラボクラスタ — 新しい 3 台はサーバー · データノード · 状態ラベルのノード、アプリはサービスごとに 2 Pod)
+
+**K1 · K2**: `ops/78 apply-manifest` — 3 ブローカー · クォーラム [1,2,3] · ブローカー 3。最初に同時に起動したとき 1 台が 1 回再起動(互いの名前がまだ DNS になく、クォーラムを約 70 秒待って諦め → 2 回目でつながった、害なし)。`ops/78 topics` — 57 個を 75 秒で、コンパクション設定そのまま · RF 3 · min ISR 2。`ops/02`(KUBE_WORKLOAD=pod/kafka-ha-a-0) — 「RF すべて ≥ 3」。
+
+**P1-1 — 注文負荷(毎秒 1 件)中の切り替え(11:54 〜 12:12 UTC)**
+
+| 見たもの | 値 |
+|---|---|
+| `cutover-check` | 負荷中は **12 回すべて失敗** — saga-projection の遅延が常に数件(Streams 内部 `…-repartition` 5 〜 11 · 元の `order-status` 2): commit 間隔ぶん残り 0 になれない → 修正: Streams 内部トピックは判定から外し、許容値 `LAG_MAX`(既定 0 — 静かな窓)を置く。本当の判定は切り替え後の `tail`(旧グループ遅延 0 · 尻尾 0) |
+| 注文 | リクエスト 8,566 失敗 0 · checks 17,010 / 17,010 · 5xx 0 · 窓内の注文 764 件すべて CANCELED(シナリオどおり) · アウトボックス未送信 最大 1 · FAILED 0 |
+| 新しい 3 台 | グループ 28 個すべて遅延 0 · ISR 不足 0 |
+| 🐛 尻尾 | **order-status 1,859 · order-timeline 212 · order-completed 200** — 下のミスで order の Pod 一つが約 10 分旧 kafka に残って書いた。新しい 3 台へ移った saga-projection(旧側の遅延 1,545) · notification(`order-completed` 200)はそれを読めなかった。`order-completed` は**自動購入確定スケジューラが直接送ったもの**(アウトボックスではない) — お客様への通知 200 件が抜け、作り直せない |
+| `tail` の修正 | ブローカー内部(`__consumer_offsets` 319 · `__transaction_state` 516) · Streams 内部トピックを尻尾として数えていた → 除く |
+
+- ⚠️ ミス: `ops/28 demo --config-only` は ConfigMap **全体**をチェックアウトの値で上書きする — 今日本番に入れた Sentinel の 3 値までラボに入り、Sentinel を止めているラボで cart · catalog · chat · user · order の新 Pod が起動失敗(旧 Pod が残りお客様のエラーは 0)。ラボの値(Sentinel 3 行を除く)で再適用し 3 分 28 秒で完了。本番ではチェックアウト = 本番の値なのでこれは起きないが、**ロールアウトが詰まり旧 Pod が残る時間がそのまま尻尾になる**ことを示した。
+- 読み: 尻尾は「再起動の数分」ではなく「旧アドレスで書く Pod が一つでも残る時間」だけ生まれる。直接送るメッセージ(スケジューラ · メール · セキュリティ通知)はアウトボックスのように出し直されない → 本番 K4 の前に ① ミラー(MirrorMaker 2, §4-3 ①)を入れ、② 窓の間は自動購入確定のようなスケジューラを止めるかその時刻を避ける。ラボは新しい 3 台につないだままにする(旧 kafka は尻尾があり `retire-previous` が拒否する)。
+
+**P1-2 — 新しい 3 台でデータノード位置のブローカーを 300 秒停止(12:14 〜 12:24 UTC、注文負荷 毎秒 1 件)**
+
+| 見たもの | 値 |
+|---|---|
+| 注文 | リクエスト 5,925 失敗 0 · checks 11,728 / 11,728 · 5xx 0 · 窓内の注文 524 件すべて CANCELED · アウトボックス未送信 最大 1 · FAILED 0 |
+| アプリ | order · pay · notification · saga-projection · cart のログに Kafka エラー行 0 · 再起動 0 |
+| 指標(exporter) | ブローカー 3 → 2 · 複製不足のパーティション 209(全部) · **ISR < 2 のパーティション 0**(書き込みは止まらない) · fetch 合計は 0 にならない(`KafkaUnreachable` は静か — 正しい) |
+| 戻し | Ready 21 秒 · 1 秒後に複製不足 0 · グループ遅延 0 |
+
+P0-1(ブローカー 1 台 · 同じ 300 秒)ではアウトボックスが 1,017 まで溜まりサーガが止まった — 3 台ではお客様側に変化がない。警報: `KafkaBrokerMissing`(5 分)は 300 秒停止なら境界 · `KafkaPartitionUnderReplicated`(10 分)は鳴らないのが正しい(ラボの Prometheus は規則ファイルが旧版なので発火は見ず、式を直接問い合わせた)。
+
+残り: P1-3(Ampere 位置 · 外の 2 台停止) · P1-4(RF 1 対 3 の発行 p99) · ミラー(MirrorMaker 2)を入れた P1-1 のやり直し。
 
 ## 6. 決めること（ユーザー） — ✅ 2026-12-17 五つとも推奨案どおり
 

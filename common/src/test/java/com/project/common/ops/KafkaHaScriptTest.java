@@ -108,16 +108,24 @@ class KafkaHaScriptTest {
         return Files.exists(p) ? Files.readString(p, StandardCharsets.UTF_8) : "";
     }
 
+    /** args 중 "KEY=VALUE" 꼴은 환경 변수로. [JA] "KEY=VALUE" は環境変数に。 */
     private Run run(String... args) throws Exception {
-        String[] cmd = new String[args.length + 1];
-        cmd[0] = repoRoot().resolve("ops/78-kafka-ha.sh").toString();
-        System.arraycopy(args, 0, cmd, 1, args.length);
+        java.util.List<String> cmd = new java.util.ArrayList<>(java.util.List.of(repoRoot().resolve("ops/78-kafka-ha.sh").toString()));
+        Map<String, String> extra = new java.util.HashMap<>();
+        for (String a : args) {
+            if (a.matches("[A-Z_]+=.*")) {
+                extra.put(a.substring(0, a.indexOf('=')), a.substring(a.indexOf('=') + 1));
+            } else {
+                cmd.add(a);
+            }
+        }
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
         Map<String, String> env = pb.environment();
         env.put("PATH", tmp.resolve("bin") + ":" + System.getenv("PATH"));
         env.put("FAKE", fake.toString());
         env.put("STATE_DIR", stateDir.toString());
         env.put("YES", "1");
+        env.putAll(extra);
         Process p = pb.start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(p.waitFor(60, TimeUnit.SECONDS)).isTrue();
@@ -132,7 +140,9 @@ class KafkaHaScriptTest {
         state("old_end", "order:0:120\norder.DLT:0:7\norder.DLT:1:0\norder.DLT:2:0\n");
         state("old_begin", "order:0:0\norder.DLT:0:7\norder.DLT:1:0\norder.DLT:2:0\n");
         state("old_groups", "GROUP TOPIC PARTITION CURRENT-OFFSET LOG-END-OFFSET LAG CONSUMER-ID HOST CLIENT-ID\n"
-                + "payment-request order 0 120 120 0 - - -\n");
+                + "payment-request order 0 120 120 0 - - -\n"
+                // Streams 내부 토픽 — 부하 중 늘 몇 건 남는다(실습 P1-1), 판정에서 뺀다 / [JA] Streams 内部トピック — 判定から除く
+                + "saga-projection saga-projection-timeline-by-order-repartition 0 2591932 2591939 7 - - -\n");
     }
 
     @Test
@@ -176,9 +186,24 @@ class KafkaHaScriptTest {
         healthy();
         Run r = run("cutover-check");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("DLT は空").contains("グループ遅延 0").contains("ブローカー 3").contains("ISR 不足のパーティション 0")
+        assertThat(r.out()).contains("DLT は空").contains("グループ遅延 ≤ 0").contains("ブローカー 3").contains("ISR 不足のパーティション 0")
                 .contains("旧トピックがすべて新しい 3 台に").contains("通過");
         assertThat(Files.readString(stateDir.resolve("old-end-offsets.txt"))).contains("order:0:120");
+    }
+
+    @Test
+    @DisplayName("cutover-check — Streams 내부 토픽(repartition · changelog)의 지연은 빼지만 같은 그룹의 원천 토픽 지연은 막는다")
+    void streamsInternalLagIgnored() throws Exception {
+        healthy();
+        state("old_groups", file("old_groups") + "saga-projection order 0 100 120 20 - - -\n");
+        Run r = run("cutover-check");
+        assertThat(r.code()).isNotZero();
+        assertThat(r.out()).contains("グループ遅延が残っている(許容 0): saga-projection=20");
+
+        // 손님이 흐르는 창 — 허용치 안이면 넘기고 진짜 판정은 tail(실습 P1-1) / [JA] 許容値内なら通す
+        Run tolerated = run("cutover-check", "LAG_MAX=20");
+        assertThat(tolerated.code()).as(tolerated.out()).isZero();
+        assertThat(tolerated.out()).contains("グループ遅延 ≤ 20");
     }
 
     @Test
@@ -195,7 +220,7 @@ class KafkaHaScriptTest {
         Run r = run("cutover-check");
 
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("DLT にメッセージが残っている: order.DLT=2").contains("グループ遅延が残っている: payment-request=20")
+        assertThat(r.out()).contains("DLT にメッセージが残っている: order.DLT=2").contains("グループ遅延が残っている(許容 0): payment-request=20")
                 .contains("登録ブローカー 2").contains("ISR 不足のパーティション 1").contains("新しい 3 台にないトピック: order.DLT")
                 .contains("切り替え前の確認に失敗");
         assertThat(stateDir.resolve("old-end-offsets.txt")).doesNotExist();
@@ -225,10 +250,14 @@ class KafkaHaScriptTest {
 
         // 기록 뒤 옛 클러스터에 새로 생긴 토픽(전환 중 자동 생성)의 메시지도 꼬리다 — 기록에 없다고 빠지면 안 된다
         // [JA] 記録の後に旧クラスタで新しくできたトピック(切り替え中の自動作成)のメッセージも尻尾 — 記録にないからと漏れてはいけない
-        state("old_end", "order:0:123\norder:1:5\norder:10:51\norder.DLT:0:7\norder.DLT:1:0\norder.DLT:2:0\nlate:0:3\n");
+        state("old_end", "order:0:123\norder:1:5\norder:10:51\norder.DLT:0:7\norder.DLT:1:0\norder.DLT:2:0\nlate:0:3\n"
+                // 브로커 · Streams 내부 토픽은 꼬리가 아니다(실습 P1-1 — __consumer_offsets 319 · __transaction_state 516 이 섞였다)
+                // [JA] ブローカー · Streams の内部トピックは尻尾ではない(ラボ P1-1 — __consumer_offsets 319 · __transaction_state 516 が混じった)
+                + "__consumer_offsets:0:9\nsaga-projection-x-changelog:0:5\n");
         Run some = run("tail");
         assertThat(some.code()).isNotZero();
-        assertThat(some.out()).contains("order 4").contains("late 3").doesNotContain("order.DLT");
+        assertThat(some.out()).contains("order 4").contains("late 3").doesNotContain("order.DLT")
+                .doesNotContain("__consumer_offsets").doesNotContain("changelog");
     }
 
     @Test

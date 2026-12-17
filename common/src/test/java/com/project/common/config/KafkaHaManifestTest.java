@@ -198,4 +198,50 @@ class KafkaHaManifestTest {
         assertThat(rf.find()).as("KafkaStreamsConfig 의 REPLICATION_FACTOR_CONFIG").isTrue();
         assertThat(rf.group(1)).as("-1 이면 브로커의 default.replication.factor(3)를 따른다").isIn("-1", "3");
     }
+
+    @Test
+    @DisplayName("지표 — kafka-exporter 하나가 세 브로커에 붙고 포트 이름 metrics(9308, 관리 포트 9180 아님) · 이미지 판 + 다이제스트 · 에이전트 작업 · 망 정책 · Role 이 같은 이름을 쓴다")
+    void exporterIsScrapedByName() throws IOException {
+        List<Map<String, Object>> all = docs(MANIFEST);
+        Map<String, Object> dep = find(all, "Deployment", "kafka-ha-exporter");
+        Map<String, Object> spec = podSpec(dep);
+        assertThat(m(m(m(dep, "spec"), "template"), "metadata")).extracting(md -> m(md, "labels"))
+                .satisfies(l -> assertThat((Map<String, Object>) l).containsEntry("app", "kafka-ha-exporter"));
+        assertThat(m(dep, "spec")).as("같은 수가 겹쳐 나오지 않게 하나").containsEntry("replicas", 1);
+        List<Map<String, Object>> cs = list(spec, "containers");
+        assertThat(cs).hasSize(1);
+        Map<String, Object> c = cs.get(0);
+        assertThat((String) c.get("image")).as("정확한 판 + 다이제스트").matches("mirror\\.gcr\\.io/danielqsj/kafka-exporter:v\\d+\\.\\d+\\.\\d+@sha256:[0-9a-f]{64}");
+        @SuppressWarnings("unchecked")
+        List<String> args = (List<String>) c.get("args");
+        List<String> servers = args.stream().filter(a -> a.startsWith("--kafka.server=")).map(a -> a.substring(15)).toList();
+        assertThat(servers).as("세 브로커의 고정 이름 — 하나만이면 그 브로커가 내려갈 때 지표도 사라진다")
+                .containsExactlyInAnyOrder(PLACEMENT.keySet().stream().map(n -> n + "-0." + DOMAIN + ":9092").toArray(String[]::new));
+        assertThat(args).contains("--web.listen-address=:9308");
+        assertThat(list(c, "ports")).as("에이전트는 포트 이름 metrics 만 긁는다(B-119 — 9180 은 자바 관리 포트)")
+                .containsExactly(Map.of("name", "metrics", "containerPort", 9308));
+        Map<String, Object> role = find(all, "Role", "metrics-agent-pods");
+        assertThat(role.toString()).contains("pods").contains("list").doesNotContain("secrets");
+        assertThat(find(all, "RoleBinding", "metrics-agent-pods").toString()).contains("name=metrics-agent, namespace=ecommerce");
+
+        for (String agent : List.of("k8s-overlays/external/metrics-agent.yaml")) {
+            String a = read(agent);
+            int at = a.indexOf("- job_name: kafka-ha");
+            assertThat(at).as(agent + " 의 작업 kafka-ha").isPositive();
+            int next = a.indexOf("- job_name:", at + 5);
+            String job = a.substring(at, next < 0 ? a.length() : next);
+            assertThat(job).as(agent).contains("names: [kafka]").contains("regex: kafka-ha-exporter").contains("regex: metrics")
+                    .contains("regex: Running");
+        }
+        String egress = read("k8s/97-network-policy-egress.yaml");
+        assertThat(egress).as("metrics-agent 의 나가는 연결 — 그 파드 · 그 포트만")
+                .containsPattern("kubernetes\\.io/metadata\\.name: kafka \\}\\s+podSelector:\\s+matchLabels: \\{ app: kafka-ha-exporter \\}\\s+ports:\\s+- \\{ protocol: TCP, port: 9308 \\}");
+        String rules = read("observability/alert-rules.yml");
+        for (String alert : List.of("KafkaPartitionBelowMinIsr", "KafkaPartitionUnderReplicated", "KafkaBrokerMissing")) {
+            int at = rules.indexOf("- alert: " + alert);
+            assertThat(at).as(alert).isPositive();
+            assertThat(rules.substring(at, rules.indexOf("annotations:", at))).as(alert + " — 작업 이름이 에이전트와 같아야 지표를 본다")
+                    .contains("{job=\"kafka-ha\"}");
+        }
+    }
 }

@@ -101,8 +101,11 @@ class DltTopicsScriptTest {
                         "--entity-name outgoing-mail.DLT --add-config retention.ms=3600000");
     }
 
-    /** 브로커 흉내 — kafka-topics 인자를 기록하고, --describe 는 STUB_PARTS("토픽=수 …")의 수를 낸다. 실제 모드로 돈다. */
-    // [JA] ブローカーの模倣 — kafka-topics の引数を記録し、--describe は STUB_PARTS(「トピック=数 …」)の数を返す。実モードで回る。
+    /**
+     * 브로커 흉내 — kafka-topics · kafka-configs 인자를 기록하고(configs 는 앞에 "CFG"), --describe 는 STUB_PARTS("토픽=수 …")의 수와
+     * STUB_RF("토픽=RF …", 없으면 1)의 복제 계수를 낸다. 실제 모드로 돈다. env 에 KUBE_WORKLOAD 가 있으면 가짜 kubectl 로(kube 모드).
+     * [JA] ブローカーの真似 — 引数を記録し、--describe は STUB_PARTS の数と STUB_RF の複製係数を返す。KUBE_WORKLOAD があれば偽 kubectl で。
+     */
     private record Run(int exit, String out, String calls) {}
 
     private Run stubRun(String stubParts, String... env) throws Exception {
@@ -114,20 +117,36 @@ class DltTopicsScriptTest {
                 + "echo \"$*\" >> '" + log + "'\n"
                 + "if [[ \" $* \" == *' --describe '* ]]; then\n"
                 + "  t=''; prev=''; for a in \"$@\"; do [ \"$prev\" = --topic ] && t=\"$a\"; prev=\"$a\"; done\n"
-                + "  for kv in $STUB_PARTS; do [ \"${kv%%=*}\" = \"$t\" ] && echo \"Topic: $t PartitionCount: ${kv##*=} ReplicationFactor: 1\" && exit 0; done\n"
+                + "  rf=1; for kv in $STUB_RF; do [ \"${kv%%=*}\" = \"$t\" ] && rf=\"${kv##*=}\"; done\n"
+                + "  for kv in $STUB_PARTS; do [ \"${kv%%=*}\" = \"$t\" ] && echo \"Topic: $t PartitionCount: ${kv##*=} ReplicationFactor: $rf\" && exit 0; done\n"
                 + "  exit 1\n"
                 + "fi\n"
                 + "exit 0\n";
         Files.writeString(bin.resolve("kafka-topics.sh"), topics, StandardCharsets.UTF_8);
-        Files.writeString(bin.resolve("kafka-configs.sh"), "#!/bin/sh\nexit 0\n", StandardCharsets.UTF_8);
-        for (String name : new String[] {"kafka-topics.sh", "kafka-configs.sh"}) {
+        Files.writeString(bin.resolve("kafka-configs.sh"), "#!/bin/sh\necho \"CFG $*\" >> '" + log + "'\nexit 0\n", StandardCharsets.UTF_8);
+        // kube 모드 — exec <워크로드> -- <명령…> 을 이 기계에서 그대로 돌린다 / [JA] exec の後ろをそのまま実行
+        Files.writeString(bin.resolve("kubectl"), "#!/bin/bash\n"
+                + "case \" $* \" in *' get '*) exit 0 ;; esac\n"
+                + "while [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done; shift; exec \"$@\"\n", StandardCharsets.UTF_8);
+        for (String name : new String[] {"kafka-topics.sh", "kafka-configs.sh", "kubectl"}) {
             Files.setPosixFilePermissions(bin.resolve(name), PosixFilePermissions.fromString("rwxr-xr-x"));
         }
         ProcessBuilder pb = new ProcessBuilder("bash", repoRoot().resolve("ops/02-create-dlt-topics.sh").toString());
         pb.environment().put("SKIP_STATE", "1");
-        pb.environment().put("KAFKA_BIN", bin.toString());
+        boolean kube = false;
+        for (int k = 0; k + 1 < env.length; k += 2) {
+            kube |= env[k].equals("KUBE_WORKLOAD");
+        }
+        pb.environment().put("PATH", bin + ":" + System.getenv("PATH"));
+        pb.environment().remove("REPLICATION");
+        pb.environment().remove("MIN_ISR");
+        pb.environment().remove("KUBE_WORKLOAD");
+        if (!kube) {
+            pb.environment().put("KAFKA_BIN", bin.toString());
+        }
         pb.environment().put("BOOTSTRAP", "localhost:9092");
         pb.environment().put("STUB_PARTS", stubParts);
+        pb.environment().putIfAbsent("STUB_RF", "");
         pb.environment().remove("RAISE_PARTITIONS");
         for (int k = 0; k + 1 < env.length; k += 2) {
             pb.environment().put(env[k], env[k + 1]);
@@ -169,5 +188,41 @@ class DltTopicsScriptTest {
         Run bad = stubRun("", "SCALE_TOPICS", "delivery-status");
         assertThat(bad.exit()).isNotZero();
         assertThat(bad.out()).contains("<トピック>:<パーティション数>");
+    }
+
+    @Test
+    @DisplayName("🔴 브로커 셋(kafka-ha)을 가리키면 기본 RF 3 · 토픽마다 min.insync.replicas=2 — RF 1 이면 셋의 min ISR 2 와 겹쳐 acks=all 이 처음부터 실패")
+    void brokerSetDefaultsToRf3AndMinIsr2() throws Exception {
+        Run ha = stubRun("", "KUBE_WORKLOAD", "pod/kafka-ha-a-0");
+        assertThat(ha.exit()).as(ha.out()).isZero();
+        assertThat(ha.out()).contains("kubectl exec — kafka/pod/kafka-ha-a-0");
+        assertThat(ha.calls()).containsPattern("--topic order\\.DLT --partitions 3 --replication-factor 3 .*--config min\\.insync\\.replicas=2")
+                .containsPattern("--topic delivery-status --partitions 3 --replication-factor 3 --config min\\.insync\\.replicas=2")
+                .doesNotContain("--replication-factor 1");
+
+        // 지금 운영(브로커 하나)은 그대로 — RF 1 · min ISR 을 걸지 않는다 / [JA] 今の 1 台はそのまま
+        Run single = stubRun("", "KUBE_WORKLOAD", "deploy/kafka");
+        assertThat(single.exit()).as(single.out()).isZero();
+        assertThat(single.calls()).contains("--replication-factor 1").doesNotContain("min.insync.replicas");
+    }
+
+    @Test
+    @DisplayName("🔴 이미 있는 토픽 — RF 가 모자라면 알리기만(min ISR 을 걸면 그 토픽 쓰기가 멈춘다) · RF 가 맞으면 min ISR 을 건다 · MIN_ISR > RF 는 거절")
+    void existingTopicsReplicationCheck() throws Exception {
+        Run r = stubRun("delivery-status=3 delivery-status.DLT=3 order.DLT=3", "REPLICATION", "3",
+                "STUB_RF", "delivery-status=1 delivery-status.DLT=3 order.DLT=3");
+        assertThat(r.exit()).as(r.out()).isZero();
+        assertThat(r.out()).contains("delivery-status の RF 1 < 3");
+        assertThat(r.calls()).contains("CFG --bootstrap-server localhost:9092 --alter --entity-type topics --entity-name order.DLT --add-config min.insync.replicas=2",
+                        "--entity-name delivery-status.DLT --add-config min.insync.replicas=2")
+                .doesNotContain("--entity-name delivery-status --add-config min.insync.replicas");
+
+        Run noFix = stubRun("order.DLT=3", "REPLICATION", "3", "STUB_RF", "order.DLT=3", "FIX_CONFIGS", "0");
+        assertThat(noFix.calls()).doesNotContain("--add-config min.insync.replicas");
+
+        Run bad = stubRun("", "REPLICATION", "1", "MIN_ISR", "2");
+        assertThat(bad.exit()).isNotZero();
+        assertThat(bad.out()).contains("MIN_ISR=2 > REPLICATION=1");
+        assertThat(bad.calls()).isEmpty();
     }
 }

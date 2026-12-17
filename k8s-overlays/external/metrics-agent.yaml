@@ -141,6 +141,25 @@ data:
             target_label: pod
           - source_labels: [__meta_kubernetes_pod_node_name]
             target_label: node
+      # Kafka 브로커 셋(docs/126 §4-1 ⑤, k8s-overlays/kafka-ha) — kafka-exporter 의 포트 이름 metrics(9308). 읽기 권한은 그 덧씌우기의 Role.
+      # [JA] Kafka 3 台 — kafka-exporter のポート名 metrics(9308)。読み取り権限はその重ねがけの Role。
+      - job_name: kafka-ha
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [kafka]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            regex: kafka-ha-exporter
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
     remote_write:
       - url: http://__HOST_IP__:9090/api/v1/write
 ---

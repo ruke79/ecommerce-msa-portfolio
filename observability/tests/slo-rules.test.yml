@@ -303,6 +303,61 @@ tests:
   - eval_time: 30m
     alertname: KafkaUnreachable
     exp_alerts: []
+# 브로커 셋 — 브로커 하나가 10분에 내려감: 브로커 3 → 2 · order 파티션 둘이 ISR 3 → 2(복제 모자람, 쓰기는 됨).
+# 25분에 하나 더 내려감: order 파티션 하나가 ISR 1 → 쓰기 멈춤(critical). 다른 작업(job)의 같은 지표는 세지 않는다.
+# [JA] 3 台 — 10 分にブローカー一つが落ちる: ブローカー 3 → 2 · order の 2 パーティションが ISR 3 → 2(複製不足、書き込みは可)。
+#      25 分にもう一つ落ちる: order の 1 パーティションが ISR 1 → 書き込み停止(critical)。別ジョブの同じ指標は数えない。
+- interval: 1m
+  input_series:
+  - series: kafka_brokers{job="kafka-ha"}
+    values: 3x9 2x30
+  - series: kafka_topic_partition_in_sync_replica{job="kafka-ha",topic="order",partition="0"}
+    values: 3x9 2x14 1x15
+  - series: kafka_topic_partition_in_sync_replica{job="kafka-ha",topic="order",partition="1"}
+    values: 3x9 2x30
+  - series: kafka_topic_partition_in_sync_replica{job="other",topic="order",partition="0"}
+    values: 1x40
+  - series: kafka_topic_partition_under_replicated_partition{job="kafka-ha",topic="order",partition="0"}
+    values: 0x9 1x30
+  - series: kafka_topic_partition_under_replicated_partition{job="kafka-ha",topic="order",partition="1"}
+    values: 0x9 1x30
+  alert_rule_test:
+  - eval_time: 14m
+    alertname: KafkaBrokerMissing
+    exp_alerts: []
+  - eval_time: 16m
+    alertname: KafkaBrokerMissing
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Kafka 브로커가 2 개만 있습니다(셋이어야)
+        description: 브로커 하나가 내려갔습니다. kubectl -n kafka get pod -l ecommerce.io/infra=kafka-ha -o wide · 그 노드 · 디스크를 보세요 (docs/126 §4-4).
+  - eval_time: 19m
+    alertname: KafkaPartitionUnderReplicated
+    exp_alerts: []
+  - eval_time: 21m
+    alertname: KafkaPartitionUnderReplicated
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        topic: order
+      exp_annotations:
+        summary: Kafka 토픽 order 의 파티션 2 개가 복제가 모자랍니다
+        description: 브로커 하나가 내려갔거나 따라오지 못합니다 — 하나를 더 잃으면 그 토픽 쓰기가 멈춥니다. ops/78 status 의 브로커 · ISR 을 보세요 (docs/126 §4-1 ⑤).
+  - eval_time: 22m
+    alertname: KafkaPartitionBelowMinIsr
+    exp_alerts: []
+  - eval_time: 26m
+    alertname: KafkaPartitionBelowMinIsr
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        topic: order
+      exp_annotations:
+        summary: Kafka 토픽 order 의 파티션 1 개가 ISR 2 아래입니다 — 그 토픽 쓰기가 실패합니다
+        description: acks=all 쓰기가 NOT_ENOUGH_REPLICAS 로 거절됩니다. 브로커 둘이 내려갔는지(ops/78 status) · 그 토픽이 RF 1 인지(ops/02 의 RF 경고)를 보세요 (docs/126 §4-1 ⑤).
+        runbook_url: https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#kafkapartitionbelowminisr
 # gateway — 회로 차단 폴백 503 이 10%: 오류 빠름은 gateway 에. chat-service-ws(SockJS · WebSocket — 연결이 끝날 때까지 한 요청)는 2초를 넘어도 지연 예산을 쓰지 않는다
 # [JA] gateway — サーキットブレーカーのフォールバック 503 が 10%: エラー高速は gateway に。chat-service-ws(SockJS · WebSocket — 接続が終わるまで 1 リクエスト)は 2 秒を超えても遅延予算を使わない
 - interval: 1m

@@ -44,6 +44,8 @@
 #
 #   COMMAND_CONFIG=/path/client-ssl.properties          # SSL/SASL ブローカー
 #   PARTITIONS=3 REPLICATION=1 RETENTION_MS=1209600000(14日) EXTRA_TOPICS="foo bar"
+#   REPLICATION — 空なら 3 台(KUBE_WORKLOAD が kafka-ha)は 3、それ以外は 1(docs/126 §4-1 ③)
+#   MIN_ISR — 空なら REPLICATION ≥ 3 のとき 2(トピックごとの min.insync.replicas)、それ以外は掛けない(ブローカー既定値)
 #   STATE_TOPICS="order-saga-state order-timeline" STATE_PARTITIONS=<n>   # 空なら order トピックと同じ数に合わせる
 #   FIX_CONFIGS=0 → 既存トピックの誤ったポリシーを直さず警告だけ
 #   SKIP_STATE=1  → 状態トピック · saga-projection の入力トピックには触れない (DLT のみ)
@@ -54,7 +56,12 @@
 set -euo pipefail
 
 PARTITIONS="${PARTITIONS:-3}"
-REPLICATION="${REPLICATION:-1}"
+KUBE_WORKLOAD="${KUBE_WORKLOAD:-deploy/kafka}"
+# 複製係数 — 3 台(k8s-overlays/kafka-ha)に RF 1 で作ると、そのトピックはブローカー一つが落ちると読み書きが止まり、3 台の既定
+# min.insync.replicas=2 と重なって acks=all の書き込みが最初から NOT_ENOUGH_REPLICAS で失敗する。だから 3 台を指せば既定 3。
+case "$KUBE_WORKLOAD" in *kafka-ha*) REPLICATION="${REPLICATION:-3}" ;; *) REPLICATION="${REPLICATION:-1}" ;; esac
+if [ -z "${MIN_ISR:-}" ] && [ "$REPLICATION" -ge 3 ]; then MIN_ISR=2; fi
+MIN_ISR="${MIN_ISR:-}"
 RETENTION_MS="${RETENTION_MS:-1209600000}"   # 14日 — DLT は再処理の猶予期間だけ保存
 # 🔒 生きた秘密(登録確認 · パスワード再設定リンク)が流れるトピック — 本トピックと DLT の両方を短く(docs/29 §5.3)。以前は DLT も
 # 14日で、処理に失敗したメール要求の確認リンクが DLT に2週間残った(値は原本のまま · デシリアライズ失敗なら例外ヘッダにも)。
@@ -77,7 +84,6 @@ SOURCE_TOPICS="${SOURCE_TOPICS:-order payment order-status}"
 STATE_SOURCE_TOPIC="${STATE_SOURCE_TOPIC:-order}"
 
 KUBE_NAMESPACE="${KUBE_NAMESPACE:-kafka}"
-KUBE_WORKLOAD="${KUBE_WORKLOAD:-deploy/kafka}"
 
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
 
@@ -98,6 +104,17 @@ for t in ${EXTRA_TOPICS:-}; do TOPICS+=("$t"); done
 info() { printf '  \033[0;32m✓\033[0m %s\n' "$*"; }
 warn() { printf '  \033[0;33m!\033[0m %s\n' "$*"; }
 die()  { printf '\n\033[0;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+
+[[ "$REPLICATION" =~ ^[1-9][0-9]*$ ]] || die "REPLICATION=$REPLICATION — 1 以上の数"
+if [ -n "$MIN_ISR" ]; then
+    [[ "$MIN_ISR" =~ ^[1-9][0-9]*$ ]] || die "MIN_ISR=$MIN_ISR — 1 以上の数"
+    # min ISR > RF なら acks=all の書き込みは常に失敗 · = RF ならブローカー一つ落ちるだけで書き込みが止まる
+    [ "$MIN_ISR" -le "$REPLICATION" ] || die "MIN_ISR=$MIN_ISR > REPLICATION=$REPLICATION — acks=all の書き込みが常に失敗する"
+    [ "$MIN_ISR" -lt "$REPLICATION" ] || warn "MIN_ISR=$MIN_ISR = REPLICATION — ブローカー一つ落ちるだけでそのトピックの書き込みが止まる"
+fi
+# 新しく作るトピックごとに付ける設定
+ISR_CFG=()
+[ -z "$MIN_ISR" ] || ISR_CFG=(--config "min.insync.replicas=$MIN_ISR")
 
 # ---------------------------------------------------------------- 実行方式の決定
 
@@ -202,7 +219,7 @@ for t in "${TOPICS[@]}"; do
     is_secret "$t" && keep="$SECRET_RETENTION_MS"
     ARGS=(--create --if-not-exists --topic "$DLT"
           --partitions "$PARTITIONS" --replication-factor "$REPLICATION"
-          --config "retention.ms=$keep")
+          --config "retention.ms=$keep" ${ISR_CFG[@]+"${ISR_CFG[@]}"})
     if [ "$DRY_RUN" = "1" ]; then
         echo "[DRY_RUN] $CLI ${CFG_ARGS[*]} ${ARGS[*]}"
     else
@@ -245,7 +262,7 @@ ensure_partitions() {  # ensure_partitions <トピック> <最小パーティシ
     have="$(partition_count "$name")"
     if [ -z "$have" ]; then
         kafka_topics "${CFG_ARGS[@]}" --create --if-not-exists --topic "$name" --partitions "$want" \
-            --replication-factor "$REPLICATION" >/dev/null || die "$name 作成失敗"
+            --replication-factor "$REPLICATION" ${ISR_CFG[@]+"${ISR_CFG[@]}"} >/dev/null || die "$name 作成失敗"
         info "$name 作成 — パーティション $want"
     elif [ "$have" -ge "$want" ]; then
         info "$name パーティション $have (≥ $want)"
@@ -296,7 +313,7 @@ done
 if [ "$SKIP_STATE" != "1" ]; then
     printf '\n\033[1;36m▶ saga-projection 入力トピック\033[0m\n'
     for t in $SOURCE_TOPICS; do
-        SRC_ARGS=(--create --if-not-exists --topic "$t" --replication-factor "$REPLICATION")
+        SRC_ARGS=(--create --if-not-exists --topic "$t" --replication-factor "$REPLICATION" ${ISR_CFG[@]+"${ISR_CFG[@]}"})
         if [ "$DRY_RUN" = "1" ]; then
             echo "[DRY_RUN] $CLI ${CFG_ARGS[*]} ${SRC_ARGS[*]}"
         else
@@ -377,7 +394,7 @@ else
         fi
     else
         ARGS=(--create --if-not-exists --topic "$STATE_TOPIC"
-              --partitions "$STATE_PARTITIONS" --replication-factor "$REPLICATION")
+              --partitions "$STATE_PARTITIONS" --replication-factor "$REPLICATION" ${ISR_CFG[@]+"${ISR_CFG[@]}"})
         for c in "${STATE_CONFIGS[@]}"; do ARGS+=(--config "$c"); done
         kafka_topics "${CFG_ARGS[@]}" "${ARGS[@]}" >/dev/null || die "$STATE_TOPIC 作成失敗"
         info "$STATE_TOPIC 作成 — パーティション $STATE_PARTITIONS, $STATE_CONFIG_CSV"
@@ -394,6 +411,36 @@ else
     for st in $STATE_TOPICS; do
         provision_state_topic "$st"
     done
+fi
+
+# ------------------------------------------------- 複製係数 · min ISR の確認 (docs/126 §4-1 ③)
+
+# --create --if-not-exists は既存トピック(アプリが先に起動して自動作成したものを含む)の RF を変えない — RF は kafka-configs でも
+# 直せず再配置(kafka-reassign-partitions)が要る。だから違えば知らせるだけ。min ISR は RF が望む値以上の
+# トピックにだけ掛ける — RF 1 のトピックに min ISR 2 を掛けるとそのトピックの書き込みがすぐ止まる。
+replication_of() {  # replication_of <トピック> — なければ空
+    kafka_topics "${CFG_ARGS[@]}" --describe --topic "$1" 2>/dev/null \
+        | sed -n 's/.*ReplicationFactor: *\([0-9][0-9]*\).*/\1/p' | head -1 || true
+}
+RF_SHORT=0
+if [ "$DRY_RUN" != "1" ]; then
+    printf '\n\033[1;36m▶ 複製係数 %s · min ISR %s\033[0m\n' "$REPLICATION" "${MIN_ISR:-ブローカー既定値}"
+    managed=()
+    for t in "${TOPICS[@]}"; do managed+=("$t.DLT"); done
+    for spec in $SCALE_TOPICS; do managed+=("${spec%%:*}"); done
+    if [ "$SKIP_STATE" != "1" ]; then for t in $SOURCE_TOPICS $STATE_TOPICS; do managed+=("$t"); done; fi
+    for name in "${managed[@]}"; do
+        rf="$(replication_of "$name")"
+        [ -n "$rf" ] || continue
+        if [ "$rf" -lt "$REPLICATION" ]; then
+            warn "$name の RF $rf < $REPLICATION — kafka-configs では直せない(再配置か新クラスタに作り直す — docs/126 §4-2)"
+            RF_SHORT=$((RF_SHORT + 1))
+        elif [ -n "$MIN_ISR" ] && [ "$FIX_CONFIGS" = "1" ]; then
+            kafka_configs "${CFG_ARGS[@]}" --alter --entity-type topics --entity-name "$name" \
+                --add-config "min.insync.replicas=$MIN_ISR" >/dev/null || die "$name の min.insync.replicas の変更に失敗"
+        fi
+    done
+    if [ "$RF_SHORT" = 0 ]; then info "RF すべて ≥ $REPLICATION${MIN_ISR:+ · min.insync.replicas=$MIN_ISR}"; fi
 fi
 
 if [ "$DRY_RUN" != "1" ]; then
