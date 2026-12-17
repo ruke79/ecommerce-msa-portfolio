@@ -110,6 +110,12 @@ data:
   # [JA] ゲートウェイの流入制限だけを専用 Redis へ(k8s/90 ratelimit-redis — 永続化なし)。空値 = 共用 Redis。先に ratelimit-redis を起動してから設定 → ops/28 --config-only --restart gateway-server(先に変えると届かず fail-open)。ログイン解除の確認(auth:cutoff)は常に共用 Redis。
   GATEWAY_RATE_LIMITER_REDIS_HOST: ""
 
+  # 게이트웨이 격벽(회로마다 · 파드마다 동시 호출 상한 — 대기 0) — 기본 25(gateway application-local.yml).
+  # 2026-12-17 운영 천장 다시 재기(docs/93 §0-6 ③): 11-23 천장 174.6 요청/초를 막은 것이 이 25(catalog CPU 67% · DB 대기 0 — docs/95 §5-2).
+  # 같은 창에서 25 → 50 을 번갈아 잰다 — 나빠지면 이 줄을 지우고 ops/28 --config-only --restart gateway-server.
+  # [JA] ゲートウェイのバルクヘッド(既定 25)。2026-12-17 本番の天井を測り直す — 同じ窓で 25 と 50 を比べ、悪ければこの行を消して戻す。
+  GATEWAY_BULKHEAD_MAX_CONCURRENT: "50"
+
   # 캐시층 샤드(docs/120 C1 — catalog · cart 의 캐시만, 세션 · 잠금 · 유입 제한은 공용 Redis 그대로). 빈 값 = 캐시도 공용 Redis.
   # 꼴: id@host:port[*무게] 쉼표 목록 — 주소는 이름(가드 B-124 ④). 켜기: k8s/90 cache-redis-0 을 먼저 띄운 뒤
   # "cache-redis-0@cache-redis-0.redis.svc.cluster.local:6379" → ops/28 --config-only --restart catalog-service --restart cart-service.
