@@ -183,6 +183,19 @@ class SolapiSmsSenderTest {
     }
 
     @Test
+    @DisplayName("403 해외 IP 차단 — 솔라피가 실은 우리 공인 IP 는 결과 · 로그 문구에 남지 않는다(docs/24 §9-1)")
+    void 해외_IP_차단_문구의_IP_를_가린다() {
+        SolapiSmsSender s = sender(IntlNumberFormat.SIGNIFICANT);
+        status = 403;
+        response = "{\"errorCode\":\"OverseasAccessBlocked\",\"errorMessage\":"
+                + "\"전송자격인증제 및 법령 개정에 따라 해외 IP(203.0.113.45, US)에서는 문자 · RCS 발송을 이용할 수 없습니다.\"}";
+        SmsResult r = s.send("+821012345678", "x");
+        assertThat(r.status()).isEqualTo(SmsResult.Status.PERMANENT);
+        assertThat(r.detail()).contains("403").contains("OverseasAccessBlocked").contains("해외 IP(<ip>, US)")
+                .doesNotContain("203.0.113.45");
+    }
+
+    @Test
     @DisplayName("닿지 못함 → 재시도")
     void 연결_실패() throws IOException {
         HttpServer closed = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -237,5 +250,15 @@ class SolapiSmsSenderTest {
     void scrub() {
         assertThat(SolapiSmsSender.scrub("to 819012345678 failed")).isEqualTo("to *** failed");
         assertThat(SolapiSmsSender.scrub("a".repeat(300))).hasSize(201);
+    }
+
+    @Test
+    @DisplayName("공급자 메시지의 IPv4 · IPv6 는 가리고, 판 번호 · 금액 · 상태 코드는 남긴다")
+    void scrubIp() {
+        assertThat(SolapiSmsSender.scrub("IP(198.51.100.7, US) blocked")).isEqualTo("IP(<ip>, US) blocked");
+        assertThat(SolapiSmsSender.scrub("from 2001:db8::1 denied")).isEqualTo("from <ip> denied");
+        assertThat(SolapiSmsSender.scrub("from 2001:db8:0:0:0:0:2:1, US")).isEqualTo("from <ip>, US");
+        assertThat(SolapiSmsSender.scrub("from ::ffff:192.0.2.9")).isEqualTo("from ::ffff:<ip>");
+        assertThat(SolapiSmsSender.scrub("api v4.1.2 · 1,200원 · 3030 잔액 부족")).isEqualTo("api v4.1.2 · 1,200원 · 3030 잔액 부족");
     }
 }

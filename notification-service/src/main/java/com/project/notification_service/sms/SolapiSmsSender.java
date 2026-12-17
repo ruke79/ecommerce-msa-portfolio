@@ -107,6 +107,16 @@ public class SolapiSmsSender implements SmsSender {
     /** 공급자 메시지에 섞여 올 수 있는 전화번호를 로그에서 가린다. */
     // [JA] プロバイダーのメッセージに混ざりうる電話番号をログで伏せる。
     private static final Pattern DIGIT_RUN = Pattern.compile("\\d{7,}");
+    /**
+     * 공급자 메시지의 IP 를 가린다 — 해외 IP 차단(403 OverseasAccessBlocked)은 우리 운영 공인 IP 를
+     * 메시지에 그대로 싣는다(docs/24 §9-1). 공용 마스커는 IP 를 일부러 가리지 않으므로 여기서 가린다.
+     * [JA] プロバイダのメッセージ中の IP を隠す — 海外 IP 遮断(403)は運用の公開 IP をそのまま載せる。共通マスカーは IP を隠さない。
+     */
+    private static final Pattern IPV4 = Pattern.compile("(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\d.])");
+    /** IPv6(축약 :: 포함) — 시각 꼴(12:34:56)도 걸리지만 공급자 오류 문구에서는 가려도 해가 없다. */
+    // [JA] IPv6(省略形 :: を含む) — 時刻の形(12:34:56)にもかかるが、プロバイダのエラー文言では隠しても害はない。
+    private static final Pattern IPV6 = Pattern.compile(
+            "(?i)(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{1,4}(?![0-9a-z:])");
     private static final PhoneNumberUtil UTIL = PhoneNumberUtil.getInstance();
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -297,13 +307,15 @@ public class SolapiSmsSender implements SmsSender {
         return null;
     }
 
-    /** 공급자 메시지는 길이를 자르고 긴 숫자(전화번호일 수 있다)를 가린다. */
-    // [JA] プロバイダーのメッセージは長さを切り詰め、長い数字(電話番号の可能性がある)を伏せる。
+    /** 공급자 메시지는 길이를 자르고 IP · 긴 숫자(전화번호일 수 있다)를 가린다. */
+    // [JA] プロバイダのメッセージは長さを切り、IP · 長い数字(電話番号の可能性)を隠す。
     static String scrub(String message) {
         if (message == null) {
             return "";
         }
-        String masked = DIGIT_RUN.matcher(message).replaceAll("***");
+        String masked = IPV4.matcher(message).replaceAll("<ip>");
+        masked = IPV6.matcher(masked).replaceAll("<ip>");
+        masked = DIGIT_RUN.matcher(masked).replaceAll("***");
         return masked.length() <= 200 ? masked : masked.substring(0, 200) + "…";
     }
 
