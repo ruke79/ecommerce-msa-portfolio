@@ -70,11 +70,11 @@ B は切り替えの窓がないという利点があるが、コントローラ
 
 ### 4-1. 準備（本番に触れない — 測定中でも可能、push だけ遅らせる）
 
-1. オーバーレイ `k8s-overlays/kafka-ha`（StatefulSet 3 · ヘッドレス · PVC テンプレート · ラベル） — 基本 kustomization に入れない（適用は段階スクリプトでだけ — docs/119 と同じ）。
-2. 段階スクリプト `ops/78-kafka-ha.sh`: `status`（クォーラム · ブローカー 3 · ISR の足りないパーティション · 旧クラスタのグループ遅延） · `apply-manifest`（ラベルでだけ） · `topics`（旧クラスタのトピック · パーティション数 · ポリシーを読み、新クラスタに RF 3 で — 中で `ops/02` を `REPLICATION=3`） · `cutover-check`（旧 DLT 0 · 旧グループ遅延 0 · 新クラスタの ISR すべて 3） · `tail`（切り替え後に旧クラスタに残った尻尾 — §4-3） · `retire-previous`（旧 Deployment を 0 に — 消さない）。
+1. ✅ オーバーレイ `k8s-overlays/kafka-ha`（2026-12-17 — StatefulSet 3 · ヘッドレス（Ready 前でも名前が引ける） · PVC テンプレート 10Gi · ラベル、ガード `KafkaHaManifestTest` 五つ = 下の ④ の ① · ② · ⑤ + 同じ版 · CLUSTER_ID） — 基本 kustomization に入れない（適用は段階スクリプトでだけ — docs/119 と同じ）。
+2. ✅（2026-12-17 — MirrorMaker 2 のミラーは P1 の後、試験 `KafkaHaScriptTest` 9） 段階スクリプト `ops/78-kafka-ha.sh`: `status`（クォーラム · ブローカー 3 · ISR の足りないパーティション · 旧クラスタのグループ遅延） · `apply-manifest`（ラベルでだけ） · `topics`（旧クラスタのトピック · パーティション数 · ポリシーを読み、新クラスタに RF 3 で — 中で `ops/02` を `REPLICATION=3`） · `cutover-check`（旧 DLT 0 · 旧グループ遅延 0 · 新クラスタの ISR すべて 3） · `tail`（切り替え後に旧クラスタに残った尻尾 — §4-3） · `retire-previous`（旧 Deployment を 0 に — 消さない）。
 3. `ops/02`: `REPLICATION=3` のときトピックごとに `min.insync.replicas=2` を一緒にかける · 既存トピックの RF が望む値と違えば知らせる（RF は `kafka-configs` では直せない — 再配置が必要）。
 4. ガード（新 — 番号は実装時）: ① `kafka-ha` オーバーレイのブローカー既定値が §2 の一覧（特に `default.replication.factor=3` · `min.insync.replicas=2` · `auto.create.topics.enable=false`） ② ノードごとに StatefulSet 一つ · nodeSelector · テイント許容が §2 の表 ③ `KAFKA_URL` が 3 台なら三つの名前すべて · 旧 Service 名と混ぜない ④ `acks=all` でないプロデューサーは許可リスト（検索ログ）だけ ⑤ Streams の `REPLICATION_FACTOR_CONFIG` は -1（ブローカー既定）か 3。
-5. 観測: Kafka 指標（JMX — ブローカーの under-replicated · offline パーティション · ISR の縮小 · アクティブコントローラー数）をノードの Prometheus へ。**収集ポートは B-119 ガードから決める**（docs/119 §5 と同じ問題 — 9180 は metrics-agent だけ）。警報: `UnderReplicatedPartitions > 0` 10 分 · `OfflinePartitions > 0` 即時 · アクティブコントローラー ≠ 1 · **ブローカーなし**（アクティブコントローラー 0 または収集失敗 2 分 — P0-1: 今は 5 分の停止で警報 0、§5-1）。
+5. 観測: Kafka 指標（JMX — ブローカーの under-replicated · offline パーティション · ISR の縮小 · アクティブコントローラー数）をノードの Prometheus へ。**収集ポートは B-119 ガードから決める**（docs/119 §5 と同じ問題 — 9180 は metrics-agent だけ）。警報: `UnderReplicatedPartitions > 0` 10 分 · `OfflinePartitions > 0` 即時 · アクティブコントローラー ≠ 1 · **ブローカーなし** — ✅ `KafkaUnreachable`（critical、2026-12-17 — 全コンシューマーの fetch の合計が 2 分 0 · for 2m。ブローカー数に関係なく今の本番にも使う。P0-1: それまでは 5 分の停止で警報 0、§5-1）。
 
 ### 4-2. 本番の順序（ユーザーが実行 — バルクヘッド · 天井測定の後）
 

@@ -2,7 +2,7 @@
 
 警報を受けた人が**最初に開く一箇所**。しきい値の決め方は [docs/99](99-alert-thresholds.md)、SLO とエラーバジェットは [docs/91](91-slo-and-capacity.md)、通知設定は [docs/22](22-alerting-and-backup-automation.md)、復旧手順は [docs/15](15-backup-and-dr.md)、デプロイと戻しは [docs/85](85-release-deploy-runbook.md) · [docs/96](96-ops-scripts-by-scenario.md) にある。このドキュメントは**その間**をつなぐ — 鳴った →(ここ)→ 直した。
 
-対象: `observability/alert-rules.yml` の **68 件**(critical 22 · warning 46)と `observability/loki-rules/`。規則を足す · 変えるときはこのドキュメントの該当行も一緒に直す(§8)。
+対象: `observability/alert-rules.yml` の **69 件**(critical 23 · warning 46)と `observability/loki-rules/`。規則を足す · 変えるときはこのドキュメントの該当行も一緒に直す(§8)。
 
 ---
 
@@ -104,7 +104,7 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 ---
 
-## 4. critical 22 — 警報ごとの手順
+## 4. critical 23 — 警報ごとの手順
 
 各節は 4 行: **意味 · 確認 · 対応 · 終わった条件**。警報の `description` にすでに書いてあることは繰り返さず、判断が分かれるところだけを書く。
 
@@ -227,6 +227,13 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 ### 土台が揺れている
 
+#### KafkaUnreachable
+
+- **意味** — すべてのサービスのコンシューマー fetch が 2 分以上 0 — ブローカーがないか届かない。アウトボックスの行は積もってから出るので**失いはしない**が、その間サガ(決済 · 配送 · 在庫)が止まり、直接送るメッセージ(メール · セキュリティ通知)は失敗する。
+- **確認** — `kubectl -n kafka get pod -o wide` · その Pod のイベント · ログ(OOM · ディスク · ノード)。たった今 Kafka をわざと止めたなら(ゲームデー `kafka-pause` · 整備)その時間だけ想定どおり。アウトボックス未送信の行数が増えているか(docs/67 `kafka-pause` のクエリ)。
+- **対応** — ブローカーを生かす(`kubectl -n kafka rollout status deploy/kafka` · ノード · ディスク)。戻ればアウトボックスが自分で空にする(実習 P0: 300 秒停止の後 約 42 秒、docs/126 §5-1)。直接送ったメッセージの失敗はログで探し、必要なものだけ送り直す。
+- **終わった条件** — fetch の回復 · アウトボックス未送信が開始前の水準 · FAILED 0 · コンシューマー遅延 0。繰り返すなら docs/126(ブローカー 3 台)を前倒しする根拠。
+
 #### PostgresWalArchivingFailing
 
 - **意味** — `archive_command` が失敗中。**2 つが同時に悪くなる** — pg_wal が溜まってディスクが埋まれば DB が止まり、PITR の復旧区間が切れる。夜間例外。
@@ -330,5 +337,5 @@ critical が鳴ったら、直した後に 10 行を残す。書式はこの 6 �
 
 - **警報を足したら**このドキュメントに行を足す。critical なら §4 に 4 行(意味 · 確認 · 対応 · 終わった条件)、warning なら §5 の表に 1 行。`runbook_url` の注釈も一緒に付ける。
 - **月 1 回の衛生点検**(docs/99 §6) — 先月鳴った警報の一覧を見て、**対応せずに過ぎたもの**はしきい値を直すか消す。結果を docs/115 に 1 行で。
-- critical 22 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
+- critical 23 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
 - warning 49 件のうち 21 件はまだ promtool テストが無い — 客が感じる側から付ける(ガードは critical だけを強制する)。

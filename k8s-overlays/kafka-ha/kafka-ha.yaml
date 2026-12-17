@@ -1,0 +1,252 @@
+# 공용 Kafka 를 브로커 겸 KRaft 컨트롤러 셋으로(docs/126 §2). 옛 k8s/90 의 `kafka`(Deployment 하나 · PVC kafka-data · Service kafka)는 그대로 두고
+# 그 옆에 띄운다 — 옮기기는 ops/78 의 단계로만(K1 ~ K7). 모든 객체에 `ecommerce.io/infra: kafka-ha` — ops/78 이 그 라벨로만
+# 그리고 · 비교하고 · 적용한다. kubectl apply -k 하지 않는다(README — kustomization.yaml 이 없다).
+# [JA] 共用 Kafka をブローカー兼 KRaft コントローラー 3 台に。旧 kafka はそのままその横に立てる — 移行は ops/78 の段階でだけ。全オブジェクトに
+#      ecommerce.io/infra: kafka-ha — ops/78 はそのラベルでだけ描画 · 比較 · 適用する。
+#
+# 배치(docs/126 §2 · docs/121 §6 ③): Ampere(control-plane) · 데이터 노드(`ecommerce.io/data` 라벨 · 테인트) · 상태 노드(`ecommerce.io/state`)에
+# 하나씩. 집 노드에는 없다. StatefulSet 하나는 순번마다 노드를 다르게 둘 수 없어 노드마다 StatefulSet 을 따로 둔다(kafka-ha-a · d · s).
+# [JA] 配置: Ampere · データノード · 状態ノードに一つずつ。自宅ノードには置かない。ノードごとに StatefulSet を分ける。
+#
+# 이미지: 옛 브로커와 **같은 판**(docs/126 §6 ③ — 이 일에서 바뀌는 것을 '노드 셋' 하나로). 판 올림은 따로.
+# 정족수: 세 파드의 고정 이름(헤드리스 kafka-ha)으로 — 파드 IP 가 아니다. CLUSTER_ID 는 옛 클러스터와 다르다(옛 브로커가 잘못 붙지 못하게).
+# 지표: 아직 없다 — 브로커 쪽 지표(under-replicated · offline)의 수집 포트는 B-119 가드부터 정한다(docs/126 §4-1 ⑤). '브로커 없음' 은 앱 쪽
+# 지표의 경보 KafkaUnreachable 이 본다.
+# [JA] イメージは旧ブローカーと同じ版。クォーラムは三つの Pod の固定名で。CLUSTER_ID は旧と別。ブローカー側の指標はまだない(ポートは B-119 から決める)。
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-ha
+  namespace: kafka
+  labels: { ecommerce.io/infra: kafka-ha }
+spec:
+  # 헤드리스 — 파드마다 고정 이름(kafka-ha-a-0.kafka-ha.kafka.svc.cluster.local). 준비되기 전에도 이름이 풀려야 한다(publishNotReadyAddresses) —
+  # 컨트롤러 셋은 서로를 찾은 뒤에야 정족수를 만들고, readiness(9092)는 정족수가 선 뒤에야 열린다. 닭과 달걀.
+  # [JA] ヘッドレス。Ready 前でも名前が引けること — コントローラーは互いを見つけてからクォーラムを作り、readiness はその後に開く。
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: kafka-ha }
+  ports:
+    - { name: client, port: 9092, targetPort: 9092 }
+    - { name: controller, port: 9093, targetPort: 9093 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-ha-a
+  namespace: kafka
+  labels: { ecommerce.io/infra: kafka-ha }
+spec:
+  serviceName: kafka-ha
+  replicas: 1
+  selector:
+    matchLabels: { app: kafka-ha, ecommerce.io/kafka-node: ampere }
+  template:
+    metadata:
+      labels: { app: kafka-ha, ecommerce.io/kafka-node: ampere, ecommerce.io/infra: kafka-ha }
+    spec:
+      nodeSelector: { node-role.kubernetes.io/control-plane: "true" }
+      # 같은 네임스페이스의 Service(kafka · kafka-ha)가 KAFKA_PORT=tcp://… 꼴로 주입되면 cp-kafka 가 그것을 브로커 설정 `port` 로 읽어 죽는다(k8s/90 과 같은 까닭).
+      # [JA] Service の旧式環境変数注入を止める — cp-kafka が KAFKA_PORT を設定 port と誤読して落ちる。
+      enableServiceLinks: false
+      # 정상 종료(제어된 종료 — 리더를 넘기고 내려간다)에 시간을 준다.
+      # [JA] 制御された停止(リーダーを渡してから落ちる)に時間を与える。
+      terminationGracePeriodSeconds: 60
+      securityContext: { fsGroup: 1000 }
+      containers:
+        - name: kafka
+          image: mirror.gcr.io/confluentinc/cp-kafka:7.6.1
+          env:
+            - { name: KAFKA_NODE_ID, value: "1" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@kafka-ha-a-0.kafka-ha.kafka.svc.cluster.local:9093,2@kafka-ha-d-0.kafka-ha.kafka.svc.cluster.local:9093,3@kafka-ha-s-0.kafka-ha.kafka.svc.cluster.local:9093" }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: KAFKA_LISTENERS, value: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://$(POD_NAME).kafka-ha.kafka.svc.cluster.local:9092" }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT" }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: "CONTROLLER" }
+            - { name: KAFKA_INTER_BROKER_LISTENER_NAME, value: "PLAINTEXT" }
+            # 복제 기본값(docs/126 §2) — default.replication.factor 는 saga-projection Streams 의 내부 토픽(RF -1 = 브로커 기본)을 셋으로 만든다.
+            # min ISR 2: 노드 하나가 죽어도 acks=all 쓰기가 계속되고, 한 노드만 받은 메시지로 '확인' 하지 않는다. 자동 생성 끔 — 토픽은 ops/78 · ops/02 로만.
+            # [JA] 複製の既定値。default.replication.factor は Streams の内部トピックを 3 にする。min ISR 2。自動作成はオフ — トピックは ops/78 · ops/02 でだけ。
+            - { name: KAFKA_DEFAULT_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_MIN_INSYNC_REPLICAS, value: "2" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "2" }
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false" }
+            - { name: KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE, value: "false" }
+            - { name: CLUSTER_ID, value: "z-qndVeJSHOdEEw-1X4hQw" }
+            - { name: KAFKA_LOG_DIRS, value: "/var/lib/kafka/data" }
+            - { name: KAFKA_HEAP_OPTS, value: "-Xmx512m -Xms256m" }
+          ports:
+            - { name: client, containerPort: 9092 }
+            - { name: controller, containerPort: 9093 }
+          readinessProbe:
+            # kafka-topics 같은 CLI 는 JVM 을 하나 더 띄워 상한에서 OOM 이 난다(k8s/90 실측) — TCP 로 충분하다.
+            # [JA] kafka-topics などの CLI は JVM をもう一つ起こし上限で OOM になる(k8s/90 実測) — TCP で十分。
+            tcpSocket: { port: 9092 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 200m, memory: 768Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/kafka/data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels: { ecommerce.io/infra: kafka-ha }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 10Gi } }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-ha-d
+  namespace: kafka
+  labels: { ecommerce.io/infra: kafka-ha }
+spec:
+  serviceName: kafka-ha
+  replicas: 1
+  selector:
+    matchLabels: { app: kafka-ha, ecommerce.io/kafka-node: data }
+  template:
+    metadata:
+      labels: { app: kafka-ha, ecommerce.io/kafka-node: data, ecommerce.io/infra: kafka-ha }
+    spec:
+      nodeSelector: { ecommerce.io/data: "true" }
+      tolerations:
+        - { key: ecommerce.io/data, operator: Equal, value: "true", effect: NoSchedule }
+      # 같은 네임스페이스의 Service(kafka · kafka-ha)가 KAFKA_PORT=tcp://… 꼴로 주입되면 cp-kafka 가 그것을 브로커 설정 `port` 로 읽어 죽는다(k8s/90 과 같은 까닭).
+      # [JA] Service の旧式環境変数注入を止める — cp-kafka が KAFKA_PORT を設定 port と誤読して落ちる。
+      enableServiceLinks: false
+      # 정상 종료(제어된 종료 — 리더를 넘기고 내려간다)에 시간을 준다.
+      # [JA] 制御された停止(リーダーを渡してから落ちる)に時間を与える。
+      terminationGracePeriodSeconds: 60
+      securityContext: { fsGroup: 1000 }
+      containers:
+        - name: kafka
+          image: mirror.gcr.io/confluentinc/cp-kafka:7.6.1
+          env:
+            - { name: KAFKA_NODE_ID, value: "2" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@kafka-ha-a-0.kafka-ha.kafka.svc.cluster.local:9093,2@kafka-ha-d-0.kafka-ha.kafka.svc.cluster.local:9093,3@kafka-ha-s-0.kafka-ha.kafka.svc.cluster.local:9093" }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: KAFKA_LISTENERS, value: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://$(POD_NAME).kafka-ha.kafka.svc.cluster.local:9092" }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT" }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: "CONTROLLER" }
+            - { name: KAFKA_INTER_BROKER_LISTENER_NAME, value: "PLAINTEXT" }
+            # 복제 기본값(docs/126 §2) — default.replication.factor 는 saga-projection Streams 의 내부 토픽(RF -1 = 브로커 기본)을 셋으로 만든다.
+            # min ISR 2: 노드 하나가 죽어도 acks=all 쓰기가 계속되고, 한 노드만 받은 메시지로 '확인' 하지 않는다. 자동 생성 끔 — 토픽은 ops/78 · ops/02 로만.
+            # [JA] 複製の既定値。default.replication.factor は Streams の内部トピックを 3 にする。min ISR 2。自動作成はオフ — トピックは ops/78 · ops/02 でだけ。
+            - { name: KAFKA_DEFAULT_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_MIN_INSYNC_REPLICAS, value: "2" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "2" }
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false" }
+            - { name: KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE, value: "false" }
+            - { name: CLUSTER_ID, value: "z-qndVeJSHOdEEw-1X4hQw" }
+            - { name: KAFKA_LOG_DIRS, value: "/var/lib/kafka/data" }
+            - { name: KAFKA_HEAP_OPTS, value: "-Xmx512m -Xms256m" }
+          ports:
+            - { name: client, containerPort: 9092 }
+            - { name: controller, containerPort: 9093 }
+          readinessProbe:
+            # kafka-topics 같은 CLI 는 JVM 을 하나 더 띄워 상한에서 OOM 이 난다(k8s/90 실측) — TCP 로 충분하다.
+            # [JA] kafka-topics などの CLI は JVM をもう一つ起こし上限で OOM になる(k8s/90 実測) — TCP で十分。
+            tcpSocket: { port: 9092 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 200m, memory: 768Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/kafka/data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels: { ecommerce.io/infra: kafka-ha }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 10Gi } }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-ha-s
+  namespace: kafka
+  labels: { ecommerce.io/infra: kafka-ha }
+spec:
+  serviceName: kafka-ha
+  replicas: 1
+  selector:
+    matchLabels: { app: kafka-ha, ecommerce.io/kafka-node: state }
+  template:
+    metadata:
+      labels: { app: kafka-ha, ecommerce.io/kafka-node: state, ecommerce.io/infra: kafka-ha }
+    spec:
+      nodeSelector: { ecommerce.io/state: "true" }
+      tolerations:
+        - { key: ecommerce.io/state, operator: Equal, value: "true", effect: NoSchedule }
+      # 같은 네임스페이스의 Service(kafka · kafka-ha)가 KAFKA_PORT=tcp://… 꼴로 주입되면 cp-kafka 가 그것을 브로커 설정 `port` 로 읽어 죽는다(k8s/90 과 같은 까닭).
+      # [JA] Service の旧式環境変数注入を止める — cp-kafka が KAFKA_PORT を設定 port と誤読して落ちる。
+      enableServiceLinks: false
+      # 정상 종료(제어된 종료 — 리더를 넘기고 내려간다)에 시간을 준다.
+      # [JA] 制御された停止(リーダーを渡してから落ちる)に時間を与える。
+      terminationGracePeriodSeconds: 60
+      securityContext: { fsGroup: 1000 }
+      containers:
+        - name: kafka
+          image: mirror.gcr.io/confluentinc/cp-kafka:7.6.1
+          env:
+            - { name: KAFKA_NODE_ID, value: "3" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@kafka-ha-a-0.kafka-ha.kafka.svc.cluster.local:9093,2@kafka-ha-d-0.kafka-ha.kafka.svc.cluster.local:9093,3@kafka-ha-s-0.kafka-ha.kafka.svc.cluster.local:9093" }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: KAFKA_LISTENERS, value: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://$(POD_NAME).kafka-ha.kafka.svc.cluster.local:9092" }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT" }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: "CONTROLLER" }
+            - { name: KAFKA_INTER_BROKER_LISTENER_NAME, value: "PLAINTEXT" }
+            # 복제 기본값(docs/126 §2) — default.replication.factor 는 saga-projection Streams 의 내부 토픽(RF -1 = 브로커 기본)을 셋으로 만든다.
+            # min ISR 2: 노드 하나가 죽어도 acks=all 쓰기가 계속되고, 한 노드만 받은 메시지로 '확인' 하지 않는다. 자동 생성 끔 — 토픽은 ops/78 · ops/02 로만.
+            # [JA] 複製の既定値。default.replication.factor は Streams の内部トピックを 3 にする。min ISR 2。自動作成はオフ — トピックは ops/78 · ops/02 でだけ。
+            - { name: KAFKA_DEFAULT_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_MIN_INSYNC_REPLICAS, value: "2" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "3" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "2" }
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false" }
+            - { name: KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE, value: "false" }
+            - { name: CLUSTER_ID, value: "z-qndVeJSHOdEEw-1X4hQw" }
+            - { name: KAFKA_LOG_DIRS, value: "/var/lib/kafka/data" }
+            - { name: KAFKA_HEAP_OPTS, value: "-Xmx512m -Xms256m" }
+          ports:
+            - { name: client, containerPort: 9092 }
+            - { name: controller, containerPort: 9093 }
+          readinessProbe:
+            # kafka-topics 같은 CLI 는 JVM 을 하나 더 띄워 상한에서 OOM 이 난다(k8s/90 실측) — TCP 로 충분하다.
+            # [JA] kafka-topics などの CLI は JVM をもう一つ起こし上限で OOM になる(k8s/90 実測) — TCP で十分。
+            tcpSocket: { port: 9092 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 200m, memory: 768Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/kafka/data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels: { ecommerce.io/infra: kafka-ha }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 10Gi } }
