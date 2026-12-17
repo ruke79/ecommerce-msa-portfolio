@@ -58,6 +58,22 @@ rc_sen() { local p="$1"; shift; kc exec "$p" -c sentinel -- sh -c 'REDISCLI_AUTH
 field() { tr -d '\r' | sed -n "s/^$1://p" | sed -n 1p; }
 repl_old() { rc_old INFO replication 2>/dev/null | tr -d '\r' || true; }
 repl_ha()  { rc_ha "$1" INFO replication 2>/dev/null | tr -d '\r' || true; }
+# 旧 redis のアプリ接続 — redis 名前空間の外から来た接続だけを数える。connected_clients は Sentinel(Pod ごとに二つ) · 複製リンク ·
+# readiness 確認(127.0.0.1) · Pod 自身まで数え、アプリが全部離れても 0 にならなかった(2026-12-17 本番 — 「アプリ接続 8」がすべてこれ)。
+# 数えられなければ(CLIENT LIST · Pod 一覧の失敗) '?' — 0 に見えないように。
+app_clients() {
+    local ips list
+    ips="$(kc get pods -o jsonpath='{range .items[*]}{.status.podIP}{" "}{end}' 2>/dev/null)" || { echo '?'; return; }
+    list="$(rc_old CLIENT LIST 2>/dev/null | tr -d '\r')" || { echo '?'; return; }
+    [ -n "$list" ] || { echo '?'; return; }
+    awk -v ips="$ips" 'BEGIN { n = split(ips, a, " "); for (i = 1; i <= n; i++) if (a[i] != "") skip[a[i]] = 1 }
+        { addr = ""; flags = ""
+          for (i = 1; i <= NF; i++) { if ($i ~ /^addr=/) addr = substr($i, 6); if ($i ~ /^flags=/) flags = substr($i, 7) }
+          ip = addr; sub(/:[0-9]+$/, "", ip)
+          if (ip == "" || ip == "127.0.0.1" || ip == "::1" || (ip in skip) || flags ~ /[SM]/) next
+          c++ }
+        END { print c + 0 }' <<< "$list"
+}
 has_mark() { [ "$(rc_ha "$1" EXISTS "$MARK" 2>/dev/null | tr -d '\r')" = "1" ]; }
 pod_up()   { [ "$(kc get pod "$1" -o jsonpath='{.status.phase}' 2>/dev/null || true)" = Running ]; }
 
@@ -116,9 +132,9 @@ cmd_status() {
     esac
     r="$(repl_old)"
     if [ -n "$r" ]; then
-        printf '  %-14s 役割 %-6s 複製 %-2s オフセット %-12s キー %-8s アプリ接続 %s\n' "旧 redis" "$(field role <<< "$r")" \
+        printf '  %-14s 役割 %-6s 複製 %-2s オフセット %-12s キー %-8s アプリ接続 %s(全体 %s)\n' "旧 redis" "$(field role <<< "$r")" \
             "$(field connected_slaves <<< "$r")" "$(field master_repl_offset <<< "$r")" \
-            "$(rc_old DBSIZE 2>/dev/null | tr -d '\r')" "$(rc_old INFO clients 2>/dev/null | field connected_clients)"
+            "$(rc_old DBSIZE 2>/dev/null | tr -d '\r')" "$(app_clients)" "$(rc_old INFO clients 2>/dev/null | field connected_clients)"
     else
         echo "  旧 redis: 届かない"
     fi

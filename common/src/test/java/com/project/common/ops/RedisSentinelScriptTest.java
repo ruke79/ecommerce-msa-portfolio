@@ -66,6 +66,7 @@ class RedisSentinelScriptTest {
                 case "$a" in *"redis-sentinel-a-"*) n="$(v sent_a 2)" ;; *) n="$(v sent_s 1)" ;; esac
                 [ "$n" -gt 0 ] && echo Running; true ;;
               *"get pod redis-ha-"*) [ -e "$FAKE/no_ha" ] || echo Running ;;
+              *"get pods -o jsonpath="*) v pod_ips '' ;;
               *"get sts redis-sentinel-a -o jsonpath={.spec.replicas}"*) v sent_a 2 ;;
               *"get sts redis-sentinel-s -o jsonpath={.spec.replicas}"*) v sent_s 1 ;;
               *"scale sts/redis-sentinel-a sts/redis-sentinel-s --replicas=0"*) put sent_a 0; put sent_s 0; o sentinels-0 ;;
@@ -80,6 +81,7 @@ class RedisSentinelScriptTest {
                 case "$cmd" in
                   "INFO replication") info "$(v old_role master)" "$(v old_host '')" up "$(v old_off 100)" ;;
                   "INFO clients") echo "connected_clients:7" ;;
+                  "CLIENT LIST") v client_list '' ;;
                   DBSIZE) echo 10 ;;
                   "CLIENT PAUSE "*) o old-pause ;;
                   "CLIENT UNPAUSE") o old-unpause ;;
@@ -270,6 +272,29 @@ class RedisSentinelScriptTest {
 
         Run again = run("failback");
         assertThat(again.out()).contains("戻すものはない");
+    }
+
+    @Test
+    @DisplayName("status 의 앱 연결 — redis 네임스페이스 파드 · 루프백 · 복제 링크는 빼고 센다, 셀 수 없으면 '?'(0 으로 보이지 않게)")
+    void statusCountsOnlyAppClients() throws Exception {
+        cutOver();
+        // 2026-12-17 운영 모양: Sentinel 둘 · 복제 링크 · probe(127.0.0.1) · 파드 자신 — 그리고 앱 둘
+        // [JA] 2026-12-17 本番の形: Sentinel 二つ · 複製リンク · probe · 自分自身 — そしてアプリ二つ
+        state("pod_ips", "10.0.0.10 10.0.0.11 10.0.0.12 ",
+                "client_list", String.join("\n",
+                        "id=1 addr=10.0.0.10:40000 laddr=10.0.0.10:6379 fd=8 name= age=9 idle=0 flags=N db=0 cmd=ping",
+                        "id=2 addr=10.0.0.11:41000 laddr=10.0.0.10:6379 fd=9 name=sentinel-cmd age=99 idle=0 flags=N db=0 cmd=ping",
+                        "id=3 addr=127.0.0.1:42000 laddr=127.0.0.1:6379 fd=10 name= age=1 idle=0 flags=N db=0 cmd=client|list",
+                        "id=4 addr=::1:42001 laddr=::1:6379 fd=11 name= age=1 idle=0 flags=N db=0 cmd=ping",
+                        "id=5 addr=10.0.9.9:43000 laddr=10.0.0.10:6379 fd=12 name= age=500 idle=1 flags=M db=0 cmd=ping",
+                        "id=6 addr=10.0.3.7:44000 laddr=10.0.0.10:6379 fd=13 name= age=60 idle=3 flags=N db=0 cmd=get",
+                        "id=7 addr=10.0.3.8:44001 laddr=10.0.0.10:6379 fd=14 name= age=60 idle=3 flags=N db=0 cmd=set"));
+        Run r = run("status");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).contains("アプリ接続 2(全体 7)");
+
+        state("client_list", "");
+        assertThat(run("status").out()).contains("アプリ接続 ?(全体 7)");
     }
 
     @Test
