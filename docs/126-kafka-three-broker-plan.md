@@ -71,7 +71,7 @@ B は切り替えの窓がないという利点があるが、コントローラ
 ### 4-1. 準備（本番に触れない — 測定中でも可能、push だけ遅らせる）
 
 1. ✅ オーバーレイ `k8s-overlays/kafka-ha`（2026-12-17 — StatefulSet 3 · ヘッドレス（Ready 前でも名前が引ける） · PVC テンプレート 10Gi · ラベル、ガード `KafkaHaManifestTest` 五つ = 下の ④ の ① · ② · ⑤ + 同じ版 · CLUSTER_ID） — 基本 kustomization に入れない（適用は段階スクリプトでだけ — docs/119 と同じ）。
-2. ✅（2026-12-17 — MirrorMaker 2 のミラーは P1 の後、試験 `KafkaHaScriptTest` 9） 段階スクリプト `ops/78-kafka-ha.sh`: `status`（クォーラム · ブローカー 3 · ISR の足りないパーティション · 旧クラスタのグループ遅延） · `apply-manifest`（ラベルでだけ） · `topics`（旧クラスタのトピック · パーティション数 · ポリシーを読み、新クラスタに RF 3 で — 中で `ops/02` を `REPLICATION=3`） · `cutover-check`（旧 DLT 0 · 旧グループ遅延 0 · 新クラスタの ISR すべて 3） · `tail`（切り替え後に旧クラスタに残った尻尾 — §4-3） · `retire-previous`（旧 Deployment を 0 に — 消さない）。
+2. ✅（2026-12-17 — MirrorMaker 2 のミラーは P1 の後、試験 `KafkaHaScriptTest` 9） 段階スクリプト `ops/78-kafka-ha.sh`: `status`（クォーラム · ブローカー 3 · ISR の足りないパーティション · 旧クラスタのグループ遅延） · `apply-manifest`（ラベルでだけ） · `topics`（旧クラスタのトピック · パーティション数 · ポリシーを読み、新クラスタに RF 3 で — 中で `ops/02` を `REPLICATION=3`） · `cutover-check`（旧 DLT 0 · 旧グループ遅延 0 · 新クラスタの ISR すべて 3） · `tail`（切り替え後に旧クラスタに残った尻尾 — §4-3） · `retire-previous`（旧 Deployment を 0 に — 消さない）。✅ 尻尾ミラー（2026-12-18、§5-3 — 重ねがけ `kafka-ha-mirror.yaml` · 試験 `KafkaHaScriptTest` +5 · `KafkaHaManifestTest` +1）: `mirror-start`（cutover-check の前 — 前回の記録があれば `RESET_MIRROR=1`） · `cutover-check` がミラーの稼働を見る · `tail` がミラーが尻尾を移しきったか判定 · `mirror-stop`（旧 kafka が静かで移しきったときだけ 0） · `retire-previous` はミラー停止後だけ。
 3. ✅（2026-12-17 — 3 台を指せば既定 RF 3 · min ISR 2、試験 `DltTopicsScriptTest` +2、ラボの新しい 3 台で「RF すべて ≥ 3」） `ops/02`: `REPLICATION=3` のときトピックごとに `min.insync.replicas=2` を一緒にかける · 既存トピックの RF が望む値と違えば知らせる（RF は `kafka-configs` では直せない — 再配置が必要）。
 4. ガード（新 — 番号は実装時）: ① `kafka-ha` オーバーレイのブローカー既定値が §2 の一覧（特に `default.replication.factor=3` · `min.insync.replicas=2` · `auto.create.topics.enable=false`） ② ノードごとに StatefulSet 一つ · nodeSelector · テイント許容が §2 の表 ③ `KAFKA_URL` が 3 台なら三つの名前すべて · 旧 Service 名と混ぜない ④ `acks=all` でないプロデューサーは許可リスト（検索ログ）だけ ⑤ Streams の `REPLICATION_FACTOR_CONFIG` は -1（ブローカー既定）か 3。
 5. 観測: Kafka 指標（JMX — ブローカーの under-replicated · offline パーティション · ISR の縮小 · アクティブコントローラー数）をノードの Prometheus へ。**収集ポートは B-119 ガードから決める**（docs/119 §5 と同じ問題 — 9180 は metrics-agent だけ）。警報: `UnderReplicatedPartitions > 0` 10 分 · `OfflinePartitions > 0` 即時 · アクティブコントローラー ≠ 1 · **ブローカーなし** — ✅ `KafkaUnreachable`（critical、2026-12-17 — 全コンシューマーの fetch の合計が 2 分 0 · for 2m。ブローカー数に関係なく今の本番にも使う。P0-1: それまでは 5 分の停止で警報 0、§5-1）。✅ 収集（2026-12-17）: JMX の代わりに **kafka-exporter 一つ**（ポート名 `metrics` 9308 — cp-kafka に JMX エージェントがなくイメージを変えない道、アクティブコントローラー数はないのでクォーラムは `ops/78 status`） · 警報 `KafkaPartitionBelowMinIsr`（critical、ISR < 2 が 1 分 — 書き込み失敗） · `KafkaPartitionUnderReplicated`（10 分） · `KafkaBrokerMissing`（5 分）、ラボ P1-2 で指標を確認（§5-2）。
@@ -84,8 +84,8 @@ B は切り替えの窓がないという利点があるが、コントローラ
 | K1 | `ops/78 apply-manifest` — 新しい 3 台を立てる（アプリは旧クラスタのまま） · `status` でクォーラム 3 · ブローカー 3 | `retire-new`（新しい 3 台を 0 に） |
 | K2 | `ops/78 topics` — 旧トピック · パーティション数そのままで RF 3 · min ISR 2 · コンパクショントピックのポリシー確認 | 新トピックを消す — アプリはまだ使わない |
 | K3 | 旧 DLT の整理（`ops/56 list` → 必要なものを再送 → 空に） — 新クラスタへは移さない（docs/89 §2-1 ③） | — |
-| K4 | コミット: `k8s/10` の `KAFKA_URL` を三つの名前に → `ops/78 cutover-check`（旧グループ遅延 0） → **すぐ** `ops/28 local --config-only` + Kafka を使う Java サービスをすべて再起動 | `KAFKA_URL` を戻して同じ再起動 — **新クラスタにだけあるメッセージが生まれるまでに限る**（§4-4） |
-| K5 | `ops/78 tail` — 切り替え中に旧クラスタへ入った尻尾を確認 · 処理（§4-3） · `status` で新クラスタのグループがすべてつながったか | — |
+| K4 | `ops/78 mirror-start`（尻尾ミラー — latest からなので記録の前に） → コミット: `k8s/10` の `KAFKA_URL` を三つの名前に → `ops/78 cutover-check`（旧グループ遅延 0） → **すぐ** `ops/28 local --config-only` + Kafka を使う Java サービスをすべて再起動 | `KAFKA_URL` を戻して同じ再起動 — **新クラスタにだけあるメッセージが生まれるまでに限る**（§4-4） |
+| K5 | `ops/78 tail` — 切り替え中に旧クラスタへ入った尻尾をミラーが移しきったか（§4-3） → `mirror-stop` · `status` で新クラスタのグループがすべてつながったか | — |
 | K6 | 一日見守る — サガ · メール · 通知 · saga-projection の再構築（Streams の状態は新クラスタで earliest から作り直す） | — |
 | K7 | `ops/78 retire-previous` — 旧 Deployment 0（PVC は残す） · 数日後に消すか決める | 旧 Deployment 1 · `KAFKA_URL` を戻す |
 
@@ -170,12 +170,30 @@ B は切り替えの窓がないという利点があるが、コントローラ
 
 P0-1(ブローカー 1 台 · 同じ 300 秒)ではアウトボックスが 1,017 まで溜まりサーガが止まった — 3 台ではお客様側に変化がない。警報: `KafkaBrokerMissing`(5 分)は 300 秒停止なら境界 · `KafkaPartitionUnderReplicated`(10 分)は鳴らないのが正しい(ラボの Prometheus は規則ファイルが旧版なので発火は見ず、式を直接問い合わせた)。
 
-残り: P1-3(Ampere 位置 · 外の 2 台停止) · P1-4(RF 1 対 3 の発行 p99) · ミラー(MirrorMaker 2)を入れた P1-1 のやり直し。
+残り: P1-3(Ampere 位置 · 外の 2 台停止) · P1-4(RF 1 対 3 の発行 p99)。
+
+### 5-3. ミラーを入れた P1-1 のやり直し(2026-12-18、ラボ — 同じ負荷: 注文毎秒 1 件 13 分)
+
+先に**戻し**(§4-4): ミラー 0 → ラボの ConfigMap(Sentinel の 3 行を除く · 旧アドレス)で `ops/28 demo --config-only` + 十サービス再起動 — 3 分 47 秒 · rc 0、旧コンシューマーが前回の尻尾をすべて読み旧グループ遅延 0。
+
+| 段階 | 結果 |
+|---|---|
+| ミラー設定の実測 | 探針トピックに 5 件 → ミラー → 3 件: 新しい 3 台には **3 件だけ**(latest から — 過去を書き直さない) · 記録のキー `["MirrorSourceConnector",{…"topic":…,"partition":…}]` 値 `{"offset":<最後のレコード>}` |
+| 🐛 ミラー設定二つ | ① イメージの `connect-mirror-maker` が存在しない場所の log4j 設定を探し**ログが一行も出なかった** → ConfigMap に標準出力の設定 ② 記録周期 `offset.flush.interval.ms` は接頭辞なしでも `old->new.` でもワーカーに入らず 60 秒のまま → **`new.`(対象クラスタ)接頭辞**で 5 秒 |
+| 🐛 `mirror-start` | ミラーは 2 分以内に 106 パーティションを移し始めたのに 180 秒待ちが失敗 — `kubectl logs \| grep -q` が最初の一致で切り kubectl が SIGPIPE で失敗、`pipefail` が判定を反転(短い試験ログでは見えない) → 最後まで読む、試験の偽ログを 20 万行に(変異 `grep -q` の失敗を確認)。実行スクリプトにも確認 12 回失敗の後に切り替えへ進む欠陥があり、記録は切り替え開始 29 秒後(最初の再起動の前)に手で取った — ミラーはその 3 分前から動いていた |
+| 切り替え(4 分 18 秒) | リクエスト 8,567 · 失敗 2(5xx 2 — カート追加 · 注文作成が一回ずつ、再起動中の Pod が接続を切った `Connection reset by peer` — ラボの `ops/28` がサービスごとに Pod を二つに増やさず再起動するモードのため、Kafka とは無関係) · 窓内の注文 763 件すべて CANCELED · アウトボックス未送信 最大 1 · FAILED 0 |
+| 尻尾 | **321(order-status 211 · order-timeline 110) — ミラーがすべて新しい 3 台へ移した**(`tail` 3 回 · 旧レコードの探針でトランザクションマーカーを確認)。初回(ミラーなし)の 2,271 · 欠落と比べて |
+| `mirror-stop` | 旧 kafka 30 秒間新しい書き込みなし → 尻尾移しきり → ミラー 0 |
+| 新しい 3 台のグループ | 28 個すべて遅延 0 — ミラーで来たメッセージまで読んだ · 旧側に残った遅延 saga-projection 55 はミラーが移したもので捨ててよい |
+
+読み:
+- ミラーを立てた後 · 切り替え前に旧 kafka へ書かれたメッセージは新しい 3 台で**もう一度**読まれる(今回ミラー開始 ~15:56 → 最後の再起動 16:05、約 9 分ぶん) — 今回の注文 763 件はすべて一つの状態で終わり新グループ遅延 0。通知の `order-completed` は `sourceEventId` UNIQUE で一つだけ作る → 直接送るスケジューラーのメッセージもミラーが移すので**切り替え窓の間スケジューラーを別に止めない**(§5-2 の対策二つのうち一つで足りる)。本番では `mirror-start` を K4 の直前に — ミラーが長く動くほど二度読まれる量が増える。
+- ミラーを止めて立て直すと前回の記録の位置から続ける → `mirror-start` は記録が残っていれば拒否し `RESET_MIRROR=1` ならその記録トピックを消す(戻しの後にもう一度切り替えるとき)。
 
 ## 6. 決めること（ユーザー） — ✅ 2026-12-17 五つとも推奨案どおり
 
 1. ✅ **道 A（新クラスタ + 一つの窓で切り替え）** にするか — 推奨。B はコントローラーの単一障害点が残る（§3）。
-2. ✅ **尻尾: ① ミラー（MirrorMaker 2）** にするか — 推奨。② は手で。
+2. ✅ **尻尾: ① ミラー（MirrorMaker 2）** にするか — 推奨。② は手で。→ 実装 · ラボ ✅（2026-12-18、§5-3）。
 3. ✅ **同じ版（7.6.1）** で移り、版上げは別に — 推奨。
 4. ✅ **保存 10Gi**（P0-2 で見直す） · 状態ノードのディスクを Redis · キャッシュと分け合う。
 5. ✅ **旧クラスタを残す期間** — 一週間（推奨、戻しは §4-4 の限界の中でだけ）の後に PVC を消すか。

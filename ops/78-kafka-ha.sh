@@ -8,17 +8,22 @@
 #   ./ops/78-kafka-ha.sh apply-manifest   # K1 — 差分を見せて尋ねる — そのラベルだけ。旧 kafka には触れない
 #   ./ops/78-kafka-ha.sh status           # 新しい 3 台(Pod · クォーラム · ブローカー · ISR 不足のパーティション · トピック数) · 旧(トピック数 · グループ遅延) · アプリの KAFKA_URL
 #   ./ops/78-kafka-ha.sh topics           # K2 — 旧クラスタのトピックをすべて新しい 3 台へ(同じパーティション数 · RF 3 · トピック設定そのまま)。あるものは飛ばす
-#   ./ops/78-kafka-ha.sh cutover-check    # K4 の直前 — 旧 DLT 空 · 旧グループ遅延 0(LAG_MAX) · 新ブローカー 3 · ISR 不足 0 · 旧トピックがすべて新に。
-#                                         #   通れば旧クラスタの末尾オフセットを記録する(tail の基準)
-#   ./ops/78-kafka-ha.sh tail             # K5 — その後に旧クラスタへ書かれたメッセージ(尻尾)をトピックごとに数える · 旧グループ遅延
-#   ./ops/78-kafka-ha.sh retire-previous  # K7 — 旧 kafka を 0 に(消さない · PVC は残す)。アプリが新を指し尻尾が 0 のときだけ
+#   ./ops/78-kafka-ha.sh mirror-start     # K3 の終わり — 尻尾ミラー(MirrorMaker 2、kafka-ha-mirror.yaml)を立て、移し始めを待つ
+#   ./ops/78-kafka-ha.sh cutover-check    # K4 の直前 — ミラーが動く · 旧 DLT 空 · 旧グループ遅延 0(LAG_MAX) · 新ブローカー 3 · ISR 不足 0 ·
+#                                         #   旧トピックがすべて新に。通れば旧クラスタの末尾オフセットを記録する(tail の基準)
+#   ./ops/78-kafka-ha.sh tail             # K5 — その後旧クラスタに書かれたメッセージ(尻尾)をトピックごとに数える · ミラーが移しきったか · 旧グループ遅延
+#   ./ops/78-kafka-ha.sh mirror-stop      # K5 の終わり — 旧 kafka に QUIET 秒新しい書き込みがなくミラーが尻尾を移しきったらミラーを 0 に
+#   ./ops/78-kafka-ha.sh retire-previous  # K7 — 旧 kafka を 0 に(消さない · PVC 残す)。アプリが新 · 尻尾を移しきった · ミラー停止のときだけ
 #   ./ops/78-kafka-ha.sh retire-new       # 戻し — 新しい 3 台を 0 に。アプリがまだ旧 kafka を指すときだけ
 #
 # アプリ側の変更(k8s/10 の KAFKA_URL を新しい 3 台の名前に)はこのスクリプトでは行わない — 切り替えコミット(K4) → ops/28 --config-only + 再起動。
-# 尻尾のミラー(MirrorMaker 2 — docs/126 §4-3 ①)は P1 リハーサルの後に足す。
+# 尻尾ミラー(docs/126 §4-3 ①): ミラーは latest から移す — だから cutover-check の記録より先に立てる(cutover-check がミラーの稼働を見る)。
+# ミラーなしなら NO_MIRROR=1(尻尾は手で — §4-3 ②)。
 #
 # 環境変数: NS(kafka) · OLD(deploy/kafka) · NEW_POD(kafka-ha-a-0) · APP_NS(ecommerce) · YES=1(確認の質問を飛ばす)
 #   · STATE_DIR(末尾オフセットの記録、既定 ~/.ecommerce-msa/kafka-ha) · CLI_HEAP(Pod 内 CLI のヒープ、既定 -Xmx128m)
+#   · NO_MIRROR=1(ミラーなし) · MIRROR_WAIT(移し始めを待つ秒、180) · QUIET(mirror-stop が旧 kafka の静かさを見る秒、30)
+#   · RESET_MIRROR=1(mirror-start — 前回のミラーの記録を消して latest から)
 # 🔒 メッセージの中身は読まない — トピック名 · オフセット · 数だけ。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,6 +34,11 @@ NEW_POD="${NEW_POD:-kafka-ha-a-0}"
 APP_NS="${APP_NS:-ecommerce}"
 MANIFEST="${MANIFEST:-$ROOT/k8s-overlays/kafka-ha/kafka-ha.yaml}"
 LABEL="ecommerce.io/infra=kafka-ha"
+MIRROR_MANIFEST="${MIRROR_MANIFEST:-$ROOT/k8s-overlays/kafka-ha/kafka-ha-mirror.yaml}"
+MIRROR_LABEL="ecommerce.io/infra=kafka-ha-mirror"
+MIRROR_DEPLOY="deploy/kafka-ha-mirror"
+# ミラー(MirrorMaker 2)が新しい 3 台に残す「どこまで移したか」の記録 — Connect のオフセットトピック(mm2-offsets.<元>.internal)
+MIRROR_OFFSETS="mm2-offsets.old.internal"
 NEW_STS="kafka-ha-a kafka-ha-d kafka-ha-s"
 NEW_PODS="kafka-ha-a-0 kafka-ha-d-0 kafka-ha-s-0"
 NEW_HOST_PART="kafka-ha.kafka.svc.cluster.local"
@@ -105,6 +115,37 @@ new_under()   { kx_new kafka-topics --bootstrap-server "$BS" --describe --under-
 # join の組み合わせは列で並べた入力が要る — 行全体で並べると 'a/1:5' と 'a/10:3' の順が join とずれて組を逃す。
 ksort() { LC_ALL=C sort -t: -k1,1; }
 
+# ブローカー内部(__*) · Streams 内部(-repartition · -changelog) — 移す対象ではない(新クラスタで自ら作り直される、ラボ P1-1)
+not_internal() { awk -F: -v internal="${INTERNAL_LAG:-0}" '{ split($1, a, "/"); if (a[1] ~ /^__/ || (internal != "1" && a[1] ~ /-(repartition|changelog)$/)) next; print }'; }
+
+# ミラー — Pod が準備でき「移し始め(replicating … old->new)」のログがあるか
+mirror_ready_replicas() { kc get "$MIRROR_DEPLOY" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true; }
+mirror_replicating() {
+    [ "$(mirror_ready_replicas)" = 1 ] || return 1
+    # grep -q は最初の一致で終わり kubectl logs が SIGPIPE で失敗、pipefail が判定を「いいえ」に反転する — 最後まで読む(ラボ P1-1 やり直し: ミラーは移しているのに 180 秒待ちが失敗)
+    kc logs "$MIRROR_DEPLOY" --tail=-1 2>/dev/null | grep 'replicating .* old->new' >/dev/null
+}
+# ミラーが移した最後のレコードのオフセット — 'topic/part:offset'(キーごとの最後の値)。キー '["MirrorSourceConnector",{"cluster":"old","partition":0,"topic":"order"}]'
+# · 値 '{"offset":123}'。メッセージの中身ではなくミラー自身の記録。
+mirror_offsets() {
+    kx_new kafka-console-consumer --bootstrap-server "$BS" --topic "$MIRROR_OFFSETS" --from-beginning --timeout-ms 8000 \
+        --property print.key=true --property key.separator='|' 2>/dev/null \
+    | awk -F'|' '{ t = ""; p = ""; o = ""
+          if (match($1, /"topic":"[^"]*"/)) t = substr($1, RSTART + 9, RLENGTH - 10)
+          if (match($1, /"partition":[0-9]+/)) p = substr($1, RSTART + 12, RLENGTH - 12)
+          if (match($2, /"offset":[0-9]+/)) o = substr($2, RSTART + 9, RLENGTH - 9)
+          if (t != "" && p != "" && o != "") last[t "/" p] = o }
+        END { for (k in last) print k ":" last[k] }' | ksort
+}
+# 旧クラスタのそのパーティションでオフセット <from> 以上のコミット済みレコードがあるか — read_committed で一つだけ、値は出さない(オフセットだけ)。
+# 末尾オフセットにはトランザクションのマーカー(サガの戻し · saga-projection はトランザクションで書く)が挟まり「末尾 - 1」がレコードとは限らず、オフセットの計算では決められない。
+old_has_record_from() {
+    local tp="$1" from="$2"
+    kx_old kafka-console-consumer --bootstrap-server "$BS" --topic "${tp%/*}" --partition "${tp##*/}" --offset "$from" \
+        --max-messages 1 --timeout-ms "${PROBE_MS:-4000}" --isolation-level read_committed \
+        --property print.offset=true --property print.value=false 2>/dev/null | grep '^Offset:' >/dev/null
+}
+
 cmd_render() { cat "$MANIFEST"; }
 
 cmd_diff() {
@@ -136,6 +177,11 @@ cmd_status() {
         voters="$(new_voters)"; leader="$(new_leader)"; brokers="$(new_brokers)"; under="$(new_under)"
         echo "  クォーラムの投票者: ${voters:-?} · リーダー: ${leader:-?} · 登録ブローカー: ${brokers:-?} · ISR 不足のパーティション: ${under:-?}"
         echo "  トピック: $(new_topics | wc -l | tr -d ' ')"
+    fi
+    if [ "$(mirror_ready_replicas)" = 1 ]; then
+        echo "  尻尾ミラー: $(mirror_replicating && echo '移している(old->new)' || echo '立ったがまだ移していない')"
+    else
+        echo "  尻尾ミラー: 動いていない"
     fi
     say "旧 kafka($OLD)"
     echo "  トピック: $(old_topics | wc -l | tr -d ' ')"
@@ -180,6 +226,15 @@ cmd_topics() {
 
 cmd_cutover_check() {
     local fail=0 dlt lag brokers under missing
+    say "尻尾ミラー"
+    if [ "${NO_MIRROR:-}" = 1 ]; then
+        warn "NO_MIRROR=1 — ミラーなし。尻尾は tail で数え手で移す(docs/126 §4-3 ②)"
+    elif mirror_replicating; then
+        ok "ミラーが移している(old->new)"
+    else
+        # ミラーは latest から移す — 記録の後に立てるとその間に書かれた尻尾は誰も移さない
+        bad "ミラーが動いていない — mirror-start が先(記録より先に立っている必要がある)"; fail=1
+    fi
     say "旧 kafka"
     # オフセットが読めなければ(CLI 失敗) 下の DLT · 尻尾の判定がすべて「空」に見える — 先に止める
     [ -n "$(old_offsets -1)" ] || die "旧 kafka のオフセットを読めなかった($OLD) — kubectl exec · kafka-get-offsets を確認"
@@ -208,37 +263,117 @@ cmd_cutover_check() {
     ok "通過 — 旧の末尾オフセットを記録した($SNAPSHOT, $(wc -l < "$SNAPSHOT" | tr -d ' ') 行)。すぐ KAFKA_URL 切り替えコミット → ops/28 --config-only + 再起動 → tail"
 }
 
-# 尻尾 = 記録の後に旧クラスタへ書かれたメッセージ数(トピックごと)。出力: トピック<TAB>数(0 より大きいものだけ)
-tail_counts() {
+# 尻尾のパーティション — 記録の後に旧クラスタへ書かれたもの。出力: 'topic/part:今の末尾:記録した末尾'(今の末尾 > 記録した末尾だけ)
+tail_partitions() {
     [ -f "$SNAPSHOT" ] || die "末尾オフセットの記録がない — cutover-check が先($SNAPSHOT)"
     [ -n "$(old_offsets -1)" ] || die "旧 kafka のオフセットを読めなかった($OLD) — 尻尾を数えられない"
     # -a1 -e 0: 記録にないトピック · パーティション(記録の後に旧クラスタで新しくできたもの)も 0 から数える — 組だけ数えるとそのメッセージが尻尾から漏れる
     LC_ALL=C join -t: -a1 -e 0 -o 0,1.2,2.2 <(old_offsets -1 | awk -F: '{ print $1"/"$2":"$3 }' | ksort) \
         <(awk -F: '{ print $1"/"$2":"$3 }' "$SNAPSHOT" | ksort) \
-        | awk -F: -v internal="${INTERNAL_LAG:-0}" '{ d = $2 - $3; split($1, a, "/")
-              # ブローカー内部(__*) · Streams 内部(-repartition · -changelog)は移す対象ではない — 新クラスタで自ら作り直される(ラボ P1-1)
-              if (a[1] ~ /^__/ || (internal != "1" && a[1] ~ /-(repartition|changelog)$/)) next
-              if (d > 0) n[a[1]] += d } END { for (t in n) printf "%s\t%d\n", t, n[t] }' | sort
+        | not_internal | awk -F: '$2 > $3'
+}
+
+# 尻尾 = トピックごとの数。入力 tail_partitions · 出力: トピック<TAB>数
+tail_counts() { awk -F: '{ split($1, a, "/"); n[a[1]] += $2 - $3 } END { for (t in n) printf "%s\t%d\n", t, n[t] }' | sort; }
+
+# ミラーが移しきれていない尻尾のパーティション — ミラーの最後のオフセットが「末尾 - 1」以上なら移した。そうでなければその後(または記録した末尾から)にコミット済みレコードが
+# 旧クラスタに残っているか一つだけ見る — なければ残りの枠はトランザクションのマーカーだけ。入力 tail_partitions · 出力は同じ形(移せていないものだけ)。
+tail_unmirrored() {
+    local parts mirrored tp end snap m from
+    parts="$(cat)"
+    [ -n "$parts" ] || return 0
+    if [ "${NO_MIRROR:-}" = 1 ]; then printf '%s\n' "$parts"; return 0; fi
+    mirrored="$(mirror_offsets)"
+    while IFS=: read -r tp end snap m; do
+        [ -n "$tp" ] || continue
+        if [ -n "$m" ] && [ "$m" -ge $((end - 1)) ]; then continue; fi
+        from="$snap"
+        if [ -n "$m" ] && [ $((m + 1)) -gt "$from" ]; then from=$((m + 1)); fi
+        old_has_record_from "$tp" "$from" && printf '%s:%s:%s\n' "$tp" "$end" "$snap"
+    done < <(LC_ALL=C join -t: -a1 -o 0,1.2,1.3,2.2 <(printf '%s\n' "$parts" | ksort) <(printf '%s\n' "$mirrored"))
+    return 0
 }
 
 cmd_tail() {
-    local t lag
-    t="$(tail_counts)"
-    if [ -n "$t" ]; then
-        bad "記録の後に旧 kafka へ書かれたメッセージ(尻尾):"
-        awk -F'\t' '{ printf "      %s %s\n", $1, $2 }' <<< "$t"
-        echo "    — まだ旧アドレスで書く Pod があるか(ロールアウト中) · そのメッセージを新しい 3 台へ移すか(docs/126 §4-3)"
-    else
+    local parts t left lag
+    parts="$(tail_partitions)"
+    t="$(tail_counts <<< "$parts")"
+    if [ -z "$parts" ]; then
         ok "尻尾 0 — 記録の後に旧 kafka へ書かれたメッセージはない"
+    else
+        left="$(tail_unmirrored <<< "$parts")"
+        if [ -z "$left" ]; then
+            ok "尻尾 $(awk -F'\t' '{ s += $2 } END { print s + 0 }' <<< "$t")(トピック $(wc -l <<< "$t" | tr -d ' ')) — ミラーがすべて新しい 3 台へ移した(オフセット数 · トランザクションのマーカーを含む)"
+            awk -F'\t' '{ printf "      %s %s\n", $1, $2 }' <<< "$t"
+        else
+            bad "記録の後に旧 kafka へ書かれたメッセージ(尻尾):"
+            awk -F'\t' -v left="$(awk -F: '{ split($1, a, "/"); print a[1] }' <<< "$left" | sort -u | tr '\n' ' ')" '
+                BEGIN { n = split(left, l, " "); for (i = 1; i <= n; i++) miss[l[i]] = 1 }
+                { printf "      %s %s%s\n", $1, $2, ($1 in miss) ? " — 新しい 3 台へ移せていない" : "" }' <<< "$t"
+            if [ "${NO_MIRROR:-}" = 1 ]; then
+                echo "    — ミラーなし(NO_MIRROR=1): まだ旧アドレスに書く Pod があるか · そのメッセージを手で移すか(docs/126 §4-3 ②)"
+            else
+                echo "    — ミラーがまだ追いついている途中(記録周期 数秒) · 止まっていないか(kubectl -n $NS logs $MIRROR_DEPLOY) · ミラーが記録の後に立っていないか"
+            fi
+        fi
     fi
     lag="$(old_group_lag | awk -F'\t' '$2 > 0 { printf "%s=%s ", $1, $2 }')"
     [ -z "$lag" ] || warn "旧 kafka のグループ遅延: $lag"
-    [ -z "$t" ]
+    [ -z "$parts" ] || [ -z "$left" ]
+}
+
+cmd_mirror_start() {
+    [ -f "$MIRROR_MANIFEST" ] || die "ミラーのマニフェストがない: $MIRROR_MANIFEST"
+    new_up || die "新しい 3 台がすべて立っていない — apply-manifest · status が先"
+    # ミラーは latest から — アプリがもう新しい 3 台ならその間に旧 kafka へ書かれた尻尾はミラーに見えない
+    app_on_new && die "アプリの KAFKA_URL がもう新しい 3 台だ — ミラーは切り替え(K4)の前に立てる(latest から移す)"
+    local missing
+    # ミラーはトピック設定(コンパクション · 保持)を移さない — 新しい 3 台にないトピックをミラーが既定値で作らないよう topics が先
+    missing="$(LC_ALL=C join -t$'\t' -v1 <(old_topics | cut -f1 | LC_ALL=C sort) <(new_topics | cut -f1 | LC_ALL=C sort) | tr '\n' ' ')"
+    [ -z "$missing" ] || die "新しい 3 台にないトピック: $missing— topics が先"
+    # 前回の記録が残っていればミラーは latest ではなくその位置から続けて移す — 止まっていた間に旧 kafka へ書かれたもの(旧コンシューマーが
+    # 処理済みのもの)を新しい 3 台にもう一度書く。動いていないときだけ見る(動いていればもう移している)。
+    if [ "$(kc get "$MIRROR_DEPLOY" -o jsonpath='{.spec.replicas}' 2>/dev/null || true)" != 1 ] && [ -n "$(mirror_offsets)" ]; then
+        [ "${RESET_MIRROR:-}" = 1 ] || die "前回のミラーの記録($MIRROR_OFFSETS)が残っている — その位置から続けて移すとその間に書かれたものを新しい 3 台にもう一度書く。RESET_MIRROR=1 ならその記録を消して latest から"
+        confirm "前回のミラーの記録トピック $MIRROR_OFFSETS を新しい 3 台から消す"
+        kx_new kafka-topics --bootstrap-server "$BS" --delete --topic "$MIRROR_OFFSETS" >/dev/null
+        ok "前回の記録を消した"
+    fi
+    confirm "尻尾ミラー(旧 kafka → 新しい 3 台、latest から)を立てる"
+    kubectl apply -l "$MIRROR_LABEL" -f "$MIRROR_MANIFEST"
+    kc rollout status "$MIRROR_DEPLOY" --timeout=300s
+    local waited=0
+    until mirror_replicating; do
+        [ "$waited" -lt "${MIRROR_WAIT:-180}" ] || die "ミラーが ${MIRROR_WAIT:-180} 秒以内に移し始めなかった — kubectl -n $NS logs $MIRROR_DEPLOY"
+        sleep 5; waited=$((waited + 5))
+    done
+    ok "ミラーが移している(old->new) — 次: cutover-check"
+}
+
+cmd_mirror_stop() {
+    app_on_new || die "アプリの KAFKA_URL はまだ旧 kafka — 切り替え(K4)の後だけ"
+    local a b changed
+    a="$(old_offsets -1 | awk -F: '{ print $1"/"$2":"$3 }' | not_internal | ksort)"
+    [ -n "$a" ] || die "旧 kafka のオフセットが読めなかった($OLD)"
+    say "旧 kafka に ${QUIET:-30} 秒間新しい書き込みがないか"
+    # ミラーの記録周期より長く見る — 終わった書き込みの最後のレコードまで記録に入る
+    sleep "${QUIET:-30}"
+    b="$(old_offsets -1 | awk -F: '{ print $1"/"$2":"$3 }' | not_internal | ksort)"
+    changed="$(LC_ALL=C join -t: -a2 -e 0 -o 0,1.2,2.2 <(printf '%s\n' "$a") <(printf '%s\n' "$b") \
+               | awk -F: '$2 != $3 { split($1, t, "/"); print t[1] }' | sort -u | tr '\n' ' ')"
+    [ -z "$changed" ] || die "旧 kafka にまだ書く Pod がある: $changed— ロールアウトが終わったか · 旧アドレスを握る Pod(status · tail)"
+    ok "新しい書き込みなし"
+    cmd_tail || die "ミラーが尻尾を移しきれていない — ミラーを止めない"
+    confirm "ミラー($MIRROR_DEPLOY)を 0 に(消さない)"
+    kc scale "$MIRROR_DEPLOY" --replicas=0
+    ok "ミラー 0 — 次: retire-previous"
 }
 
 cmd_retire_previous() {
     app_on_new || die "アプリの KAFKA_URL はまだ旧 kafka — 切り替え(K4)の後だけ"
     cmd_tail || die "尻尾が残っている — 移すか捨てるか決めてから"
+    # ミラーが動いていれば旧 kafka を下げた瞬間ミラーがエラーで回る — 先に mirror-stop(静かさ · 移しきりを見る)
+    [ "$(kc get "$MIRROR_DEPLOY" -o jsonpath='{.spec.replicas}' 2>/dev/null || true)" != 1 ] || die "ミラーがまだ動いている — mirror-stop が先"
     confirm "旧 kafka($OLD)を 0 に(PVC は残す — 戻すなら 1)"
     kc scale "$OLD" --replicas=0
     ok "旧 kafka 0 — 戻し: kubectl -n $NS scale $OLD --replicas=1 + KAFKA_URL を戻す(docs/126 §4-4)"
@@ -258,10 +393,12 @@ case "$ACTION" in
     apply-manifest)   cmd_apply_manifest ;;
     status)           cmd_status ;;
     topics)           cmd_topics ;;
+    mirror-start)     cmd_mirror_start ;;
     cutover-check)    cmd_cutover_check ;;
     tail)             cmd_tail ;;
+    mirror-stop)      cmd_mirror_stop ;;
     retire-previous)  cmd_retire_previous ;;
     retire-new)       cmd_retire_new ;;
-    help|-h|--help)   sed -n '2,27p' "$0" ;;
-    *) die "不明な動作: $ACTION (render · diff · apply-manifest · status · topics · cutover-check · tail · retire-previous · retire-new)" ;;
+    help|-h|--help)   sed -n '2,31p' "$0" ;;
+    *) die "不明な動作: $ACTION (render · diff · apply-manifest · status · topics · mirror-start · cutover-check · tail · mirror-stop · retire-previous · retire-new)" ;;
 esac

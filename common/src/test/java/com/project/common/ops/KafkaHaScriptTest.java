@@ -40,8 +40,11 @@ class KafkaHaScriptTest {
      * 상태 파일(없으면 기본값): old_topics · new_topics(kafka-topics --describe 꼴) · old_end · old_begin(topic:part:off) · old_groups
      * (kafka-consumer-groups --describe 꼴) · brokers(3) · under(0) · app_url · new_down(있으면 새 셋 파드 Pending).
      * 새 셋의 --create 는 new_topics 에 줄을 더하고 create.log 에 인자를 남긴다. scale · apply 는 order.log.
-     * [JA] 状態ファイル(なければ既定値): 旧/新のトピック(describe の形) · 旧の末尾/先頭オフセット · 旧グループ · ブローカー数 · ISR 不足 ·
-     *      アプリの URL · new_down。新への --create は new_topics に行を足し create.log に引数を残す。scale · apply は order.log。
+     * 거울: mirror_ready(준비된 수 — 1 이면 '옮기기 시작' 로그도) · mirror_spec(원하는 수) · mirror_raw(새 셋의 거울 기록 — 키|값 줄)
+     * · old_records(옛 클러스터의 커밋된 레코드 'topic/part:offset' — 없으면 모든 오프셋이 레코드) · old_end_after(있으면 두 번째
+     * '--time -1' 부터 그 값 — 쓰기가 이어지는 옛 클러스터).
+     * [JA] 状態ファイル(なければ既定値)で偽の kubectl が答える。ミラー: 準備数 · 望む数 · 新しい 3 台のミラー記録 · 旧クラスタのコミット済みレコード ·
+     *      二回目の '--time -1' からの値(書き込みが続く旧クラスタ)。
      */
     private static final String FAKE_KUBECTL = """
             #!/usr/bin/env bash
@@ -52,11 +55,23 @@ class KafkaHaScriptTest {
             case "$a" in
               *"get pod kafka-ha-"*) [ -e "$FAKE/new_down" ] && echo Pending || echo Running ;;
               *"get configmap ecommerce-config"*) v app_url 'kafka.kafka.svc.cluster.local:9092' ;;
+              *"get deploy/kafka-ha-mirror -o jsonpath={.status.readyReplicas}"*) v mirror_ready '' ;;
+              *"get deploy/kafka-ha-mirror -o jsonpath={.spec.replicas}"*) v mirror_spec '' ;;
+              *"logs deploy/kafka-ha-mirror"*)
+                # 일치 줄 뒤에 긴 로그 — 읽는 쪽이 첫 일치에서 끊으면 여기가 SIGPIPE 로 실패한다(실습의 거울 로그는 수천 줄)
+                if [ "$(v mirror_ready '')" = 1 ]; then echo "INFO task-thread-MirrorSourceConnector-0 replicating 3 topic-partitions old->new: [order-0]"; seq 1 200000; fi ;;
               *"exec deploy/kafka -c kafka -- env KAFKA_HEAP_OPTS=-Xmx128m KAFKA_JMX_OPTS= "*)
                 case "$a" in
                   *"kafka-topics --bootstrap-server localhost:9092 --describe"*) v old_topics '' ;;
                   *"kafka-consumer-groups"*) v old_groups '' ;;
-                  *"kafka-get-offsets"*"--time -1"*) v old_end '' ;;
+                  *"kafka-get-offsets"*"--time -1"*)
+                    if [ -e "$FAKE/old_end_after" ] && [ -e "$FAKE/old_end_read" ]; then v old_end_after ''; else touch "$FAKE/old_end_read"; v old_end ''; fi ;;
+                  *"kafka-console-consumer"*"--isolation-level read_committed"*)
+                    t="$(sed -E 's/.*--topic ([^ ]+).*/\\1/' <<< "$a")"; p="$(sed -E 's/.*--partition ([0-9]+).*/\\1/' <<< "$a")"
+                    f="$(sed -E 's/.*--offset ([0-9]+).*/\\1/' <<< "$a")"; echo "probe $t/$p:$f" >> "$FAKE/probe.log"
+                    if [ -e "$FAKE/old_records" ]; then
+                      awk -F: -v k="$t/$p" -v f="$f" '$1 == k && $2 >= f { print "Offset:" $2; exit }' "$FAKE/old_records"
+                    else echo "Offset:$f"; fi ;;
                   *"kafka-get-offsets"*"--time -2"*) v old_begin '' ;;
                   *) echo "unexpected old: $a" >&2; exit 1 ;;
                 esac ;;
@@ -70,8 +85,13 @@ class KafkaHaScriptTest {
                   *"kafka-topics --bootstrap-server localhost:9092 --describe"*) v new_topics '' ;;
                   *"kafka-broker-api-versions"*) n="$(v brokers 3)"; for i in $(seq 1 "$n"); do echo "kafka-ha-x-0:9092 (id: $i rack: null) -> ("; done ;;
                   *"describe --status"*) printf 'ClusterId: z\\nLeaderId: 1\\nCurrentVoters: [1,2,3]\\n' ;;
+                  *"kafka-console-consumer"*"--topic mm2-offsets.old.internal"*) v mirror_raw '' ;;
+                  *"--delete --topic mm2-offsets.old.internal"*) o mirror-reset; rm -f "$FAKE/mirror_raw" ;;
                   *) echo "unexpected new: $a" >&2; exit 1 ;;
                 esac ;;
+              *"apply -l ecommerce.io/infra=kafka-ha-mirror -f "*) o mirror-apply ;;
+              *"rollout status deploy/kafka-ha-mirror"*) o mirror-rollout ;;
+              *"scale deploy/kafka-ha-mirror --replicas=0"*) o mirror-0 ;;
               *"diff -l ecommerce.io/infra=kafka-ha -f "*) o diff; exit "${FAKE_DIFF_RC-0}" ;;
               *"apply -l ecommerce.io/infra=kafka-ha -f "*) o apply ;;
               *"rollout status sts/"*) o "rollout-${a##*sts/}" ;;
@@ -143,7 +163,14 @@ class KafkaHaScriptTest {
                 + "payment-request order 0 120 120 0 - - -\n"
                 // Streams 내부 토픽 — 부하 중 늘 몇 건 남는다(실습 P1-1), 판정에서 뺀다 / [JA] Streams 内部トピック — 判定から除く
                 + "saga-projection saga-projection-timeline-by-order-repartition 0 2591932 2591939 7 - - -\n");
+        state("mirror_ready", "1");
     }
+
+    private static String mirrored(String topic, int part, long offset) {
+        return "[\"MirrorSourceConnector\",{\"cluster\":\"old\",\"partition\":" + part + ",\"topic\":\"" + topic + "\"}]|{\"offset\":" + offset + "}\n";
+    }
+
+    private static final String ON_NEW = "kafka-ha-a-0.kafka-ha.kafka.svc.cluster.local:9092,kafka-ha-d-0.kafka-ha.kafka.svc.cluster.local:9092";
 
     @Test
     @DisplayName("topics — 옛 토픽을 모두 같은 파티션 수 · RF 3 · 토픽 설정 그대로(min ISR 은 옮기지 않음) · 내부 토픽 · 있는 것은 건너뜀")
@@ -305,5 +332,135 @@ class KafkaHaScriptTest {
         assertThat(file("order.log").split("\n")).containsExactly("diff", "apply", "rollout-kafka-ha-a --timeout=600s",
                 "rollout-kafka-ha-d --timeout=600s", "rollout-kafka-ha-s --timeout=600s");
         assertThat(file("kubectl.log")).doesNotContain("apply -k").doesNotContain("deploy/kafka");
+    }
+
+    @Test
+    @DisplayName("mirror-start — 전환 전 · 토픽이 모두 새 셋에 있을 때만 거울 라벨로 띄우고 옮기기 시작을 기다린다")
+    void mirrorStartBeforeSwitchOnly() throws Exception {
+        healthy();
+        state("app_url", ON_NEW);
+        Run afterSwitch = run("mirror-start");
+        assertThat(afterSwitch.code()).isNotZero();
+        assertThat(afterSwitch.out()).contains("切り替え(K4)の前に");
+
+        state("app_url", "kafka.kafka.svc.cluster.local:9092");
+        state("new_topics", topicLine("order", 1, ""));
+        Run missing = run("mirror-start");
+        assertThat(missing.code()).isNotZero();
+        assertThat(missing.out()).contains("新しい 3 台にないトピック: order.DLT");
+        assertThat(file("order.log")).doesNotContain("mirror-apply");
+
+        healthy();
+        Run r = run("mirror-start");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(file("order.log").split("\n")).containsExactly("mirror-apply", "mirror-rollout");
+        assertThat(r.out()).contains("ミラーが移している");
+
+        // 지난 실행의 기록이 남으면 그 자리부터 이어 옮긴다 — 거절하고, RESET_MIRROR=1 이면 기록을 지우고 띄운다
+        // [JA] 前回の記録が残ればその位置から続けて移す — 拒否し、RESET_MIRROR=1 なら記録を消して立てる
+        Files.delete(fake.resolve("order.log"));
+        state("mirror_raw", mirrored("order", 0, 3));
+        Run stale = run("mirror-start");
+        assertThat(stale.code()).isNotZero();
+        assertThat(stale.out()).contains("RESET_MIRROR=1");
+        assertThat(file("order.log")).doesNotContain("mirror-apply");
+        Run reset = run("mirror-start", "RESET_MIRROR=1");
+        assertThat(reset.code()).as(reset.out()).isZero();
+        assertThat(file("order.log").split("\n")).containsExactly("mirror-reset", "mirror-apply", "mirror-rollout");
+
+        state("mirror_ready", "0");
+        Run never = run("mirror-start", "MIRROR_WAIT=0");
+        assertThat(never.code()).isNotZero();
+        assertThat(never.out()).contains("移し始めなかった");
+    }
+
+    @Test
+    @DisplayName("cutover-check — 거울이 돌지 않으면 실패(거울은 latest 부터라 기록 전에 떠야 한다) · NO_MIRROR=1 이면 경고만")
+    void cutoverCheckNeedsMirror() throws Exception {
+        healthy();
+        state("mirror_ready", "");
+        Run r = run("cutover-check");
+        assertThat(r.code()).isNotZero();
+        assertThat(r.out()).contains("ミラーが動いていない");
+
+        Run without = run("cutover-check", "NO_MIRROR=1");
+        assertThat(without.code()).as(without.out()).isZero();
+        assertThat(without.out()).contains("NO_MIRROR=1");
+    }
+
+    @Test
+    @DisplayName("tail — 거울의 마지막 오프셋이 끝 - 1 이상이면 옮김 · 끝 - 1 이 트랜잭션 표지면 옮김 · 그 뒤 레코드가 남으면 못 옮김")
+    void tailJudgesMirrorCoverage() throws Exception {
+        healthy();
+        state("old_end", "order:0:120\norder:1:50\norder.DLT:0:7\norder.DLT:1:0\norder.DLT:2:0\n");
+        assertThat(run("cutover-check").code()).isZero();
+        state("old_end", "order:0:123\norder:1:60\norder.DLT:0:7\norder.DLT:1:0\norder.DLT:2:0\n");
+
+        // order/0 는 마지막 레코드 122 까지 · order/1 은 58 까지 옮겼고 59 는 커밋 표지
+        // [JA] order/0 は最後のレコード 122 まで · order/1 は 58 まで移し 59 はコミットのマーカー
+        state("mirror_raw", mirrored("order", 0, 110) + mirrored("order", 0, 122) + mirrored("order", 1, 58));
+        state("old_records", "order/0:121\norder/0:122\norder/1:57\norder/1:58\n");
+        Run covered = run("tail");
+        assertThat(covered.code()).as(covered.out()).isZero();
+        assertThat(covered.out()).contains("ミラーがすべて新しい 3 台へ移した").contains("order 13");
+        // 끝 - 1 이상이면 묻지 않는다 — 표지인지 볼 파티션만 옛 클러스터에 하나씩 묻는다
+        // [JA] 末尾 - 1 以上なら問わない — マーカーか見るパーティションだけ旧クラスタに一つずつ問う
+        assertThat(file("probe.log").trim()).isEqualTo("probe order/1:59");
+
+        // 59 가 레코드(아직 안 옮김)면 못 옮김
+        // [JA] 59 がレコード(まだ移していない)なら移せていない
+        state("old_records", "order/0:122\norder/1:58\norder/1:59\n");
+        Run left = run("tail");
+        assertThat(left.code()).isNotZero();
+        assertThat(left.out()).contains("order 13 — 新しい 3 台へ移せていない");
+
+        // 거울 기록이 없는 파티션은 기록한 끝부터 묻는다
+        // [JA] ミラーの記録がないパーティションは記録した末尾から問う
+        state("mirror_raw", mirrored("order", 0, 122));
+        Files.deleteIfExists(fake.resolve("probe.log"));
+        assertThat(run("tail").code()).isNotZero();
+        assertThat(file("probe.log").trim()).isEqualTo("probe order/1:50");
+    }
+
+    @Test
+    @DisplayName("mirror-stop — 전환 뒤 · 옛 kafka 에 새 쓰기가 없고 거울이 꼬리를 다 옮겼을 때만 거울을 0 으로")
+    void mirrorStopNeedsQuietAndCoverage() throws Exception {
+        healthy();
+        assertThat(run("cutover-check").code()).isZero();
+        Run beforeSwitch = run("mirror-stop", "QUIET=0");
+        assertThat(beforeSwitch.code()).isNotZero();
+        assertThat(beforeSwitch.out()).contains("まだ旧 kafka");
+
+        state("app_url", ON_NEW);
+        state("old_end", "order:0:121\norder.DLT:0:7\norder.DLT:1:0\norder.DLT:2:0\n");
+        state("old_end_after", "order:0:122\norder.DLT:0:7\norder.DLT:1:0\norder.DLT:2:0\n");
+        Files.deleteIfExists(fake.resolve("old_end_read"));
+        Run writing = run("mirror-stop", "QUIET=0");
+        assertThat(writing.code()).isNotZero();
+        assertThat(writing.out()).contains("まだ書く Pod がある: order");
+
+        Files.delete(fake.resolve("old_end_after"));
+        Run notMirrored = run("mirror-stop", "QUIET=0");
+        assertThat(notMirrored.code()).isNotZero();
+        assertThat(notMirrored.out()).contains("移しきれていない");
+        assertThat(file("order.log")).doesNotContain("mirror-0");
+
+        state("mirror_raw", mirrored("order", 0, 120));
+        Run done = run("mirror-stop", "QUIET=0");
+        assertThat(done.code()).as(done.out()).isZero();
+        assertThat(file("order.log")).contains("mirror-0");
+    }
+
+    @Test
+    @DisplayName("retire-previous — 거울이 아직 돌면 거절(mirror-stop 먼저)")
+    void retirePreviousNeedsMirrorStopped() throws Exception {
+        healthy();
+        assertThat(run("cutover-check").code()).isZero();
+        state("app_url", ON_NEW);
+        state("mirror_spec", "1");
+        Run r = run("retire-previous");
+        assertThat(r.code()).isNotZero();
+        assertThat(r.out()).contains("mirror-stop が先");
+        assertThat(file("order.log")).doesNotContain("old-0");
     }
 }

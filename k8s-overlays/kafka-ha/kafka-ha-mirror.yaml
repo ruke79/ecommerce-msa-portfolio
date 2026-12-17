@@ -1,0 +1,99 @@
+# 전환 창의 꼬리 거울 — MirrorMaker 2(같은 cp-kafka 이미지의 connect-mirror-maker)로 옛 kafka → 새 셋(docs/126 §4-3 ①).
+# 새 셋(kafka-ha.yaml)과 라벨이 다르다(`ecommerce.io/infra: kafka-ha-mirror`) — apply-manifest 가 함께 띄우지 않고, ops/78 mirror-start 가
+# cutover-check 앞에 띄우고 mirror-stop 이 0 으로 내린다(지우지 않음). 창 밖에서는 돌지 않는다.
+# [JA] 切り替え窓の尻尾ミラー — MirrorMaker 2 で旧 kafka → 新しい 3 台。ラベルが別(kafka-ha-mirror)— ops/78 mirror-start が
+#      cutover-check の前に立て、mirror-stop が 0 に下げる(消さない)。窓の外では動かない。
+#
+# 설정의 까닭:
+# - 토픽 이름 그대로(IdentityReplicationPolicy) · 한 방향(new->old 끔) — 앱이 같은 이름을 읽는다, 되돌아오는 고리가 없다
+# - 원천 컨슈머는 **latest 부터** — 과거 7일을 새 셋에 다시 쓰면 새 그룹(earliest, B-110)이 모두 다시 처리한다. 그래서 cutover-check 의
+#   기록보다 **먼저** 띄운다(ops/78 이 막는다) — 기록 뒤의 꼬리는 모두 거울이 켜진 뒤에 쓰인 것이다
+# - read_committed — 사가 되돌림 · saga-projection 은 트랜잭션으로 쓴다(지운 트랜잭션을 옮기지 않는다)
+# - 토픽 설정 · ACL · 그룹 오프셋 · 하트비트 · 체크포인트는 옮기지 않는다 — 토픽은 ops/78 topics 가 미리 만들었다(RF 3)
+# - Streams 내부(-repartition · -changelog) · 브로커 내부(__*) · MM2 자신의 토픽은 빼고, 오프셋 동기화 토픽은 새 셋에(옛 것에 쓰지 않는다)
+# - 오프셋 기록(새 셋의 mm2-offsets.old.internal)은 5초마다(new. 접두사 — 아래) — ops/78 tail 이 그것으로 '꼬리를 다 옮겼나' 를 판정한다
+# [JA] 設定の理由: 名前そのまま · 一方向 · 元のコンシューマーは latest から(過去 7 日を再送しない — だから cutover-check の記録より先に立てる)·
+#      read_committed · 設定 · ACL · グループオフセットは移さない · 内部トピックは除く · オフセット記録は 5 秒ごと(ops/78 tail の判定に使う)。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-ha-mirror
+  namespace: kafka
+  labels: { ecommerce.io/infra: kafka-ha-mirror }
+data:
+  mm2.properties: |
+    clusters = old, new
+    old.bootstrap.servers = kafka.kafka.svc.cluster.local:9092
+    new.bootstrap.servers = kafka-ha-a-0.kafka-ha.kafka.svc.cluster.local:9092,kafka-ha-d-0.kafka-ha.kafka.svc.cluster.local:9092,kafka-ha-s-0.kafka-ha.kafka.svc.cluster.local:9092
+    old->new.enabled = true
+    new->old.enabled = false
+    replication.policy.class = org.apache.kafka.connect.mirror.IdentityReplicationPolicy
+    topics = .*
+    topics.exclude = __.*, .*-repartition, .*-changelog, mm2-.*, .*[-.]internal, .*[.]replica, heartbeats
+    refresh.topics.interval.seconds = 30
+    old->new.consumer.auto.offset.reset = latest
+    old->new.consumer.isolation.level = read_committed
+    sync.topic.configs.enabled = false
+    sync.topic.acls.enabled = false
+    sync.group.offsets.enabled = false
+    emit.checkpoints.enabled = false
+    emit.heartbeats.enabled = false
+    offset-syncs.topic.location = target
+    replication.factor = 3
+    offset-syncs.topic.replication.factor = 3
+    checkpoints.topic.replication.factor = 3
+    heartbeats.topic.replication.factor = 3
+    config.storage.replication.factor = 3
+    offset.storage.replication.factor = 3
+    status.storage.replication.factor = 3
+    # 워커 설정은 대상 클러스터 접두사로만 들어간다 — 접두사 없이 · old->new. 로 적으면 기본 60초 그대로였다(실습 2026-12-18)
+    # [JA] ワーカー設定は対象クラスタの接頭辞でだけ入る — 接頭辞なし · old->new. では既定の 60 秒のままだった(ラボ)
+    new.offset.flush.interval.ms = 5000
+    tasks.max = 1
+  # 이미지의 connect-mirror-maker 는 없는 경로(/usr/bin/../config)에서 log4j 설정을 찾아 로그가 하나도 나오지 않는다 — 표준 출력 하나로
+  # [JA] イメージの connect-mirror-maker は存在しない場所の log4j 設定を探しログが一行も出ない — 標準出力一つに
+  log4j.properties: |
+    log4j.rootLogger = INFO, stdout
+    log4j.appender.stdout = org.apache.log4j.ConsoleAppender
+    log4j.appender.stdout.layout = org.apache.log4j.PatternLayout
+    log4j.appender.stdout.layout.ConversionPattern = [%d] %p %m (%c)%n
+    log4j.logger.org.apache.kafka.clients = WARN
+    log4j.logger.org.apache.kafka.common = WARN
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-ha-mirror
+  namespace: kafka
+  labels: { app: kafka-ha-mirror, ecommerce.io/infra: kafka-ha-mirror }
+spec:
+  replicas: 1
+  # 둘이 함께 돌면 같은 기록을 두고 다툰다 — 바꿀 때는 먼저 내리고 띄운다
+  # [JA] 二つ同時に動くと同じ記録を取り合う — 入れ替えは先に下げてから
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: kafka-ha-mirror }
+  template:
+    metadata:
+      labels: { app: kafka-ha-mirror, ecommerce.io/infra: kafka-ha-mirror }
+    spec:
+      enableServiceLinks: false
+      # 옛 브로커와 같은 Ampere(control-plane) — 집 노드로 가지 않게
+      # [JA] 旧ブローカーと同じ Ampere に — 自宅ノードへ行かないように
+      nodeSelector: { node-role.kubernetes.io/control-plane: "true" }
+      containers:
+        - name: mirror
+          image: mirror.gcr.io/confluentinc/cp-kafka:7.6.1
+          command: ["connect-mirror-maker", "/etc/mm2/mm2.properties"]
+          env:
+            - { name: KAFKA_HEAP_OPTS, value: "-Xmx256m -Xms128m" }
+            - { name: KAFKA_JMX_OPTS, value: "" }
+            - { name: KAFKA_LOG4J_OPTS, value: "-Dlog4j.configuration=file:/etc/mm2/log4j.properties" }
+          volumeMounts:
+            - { name: conf, mountPath: /etc/mm2, readOnly: true }
+          resources:
+            requests: { cpu: 50m, memory: 384Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: conf
+          configMap: { name: kafka-ha-mirror }

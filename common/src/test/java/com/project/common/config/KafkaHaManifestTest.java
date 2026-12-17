@@ -244,4 +244,53 @@ class KafkaHaManifestTest {
                     .contains("{job=\"kafka-ha\"}");
         }
     }
+
+    @Test
+    @DisplayName("꼬리 거울(MirrorMaker 2) — 다른 라벨 · 같은 이미지 · 이름 그대로 한 방향 · latest · read_committed · 그룹 · 설정을 옮기지 않음 · 기록 주기 5초 · ops/78 과 같은 이름")
+    void tailMirror() throws IOException {
+        String path = "k8s-overlays/kafka-ha/kafka-ha-mirror.yaml";
+        List<Map<String, Object>> all = docs(path);
+        for (Map<String, Object> d : all) {
+            assertThat(m(m(d, "metadata"), "labels")).as(d.get("kind") + " — apply-manifest(kafka-ha 라벨)가 거울까지 띄우지 않게 따로")
+                    .containsEntry("ecommerce.io/infra", "kafka-ha-mirror");
+            assertThat(m(d, "metadata")).containsEntry("namespace", "kafka");
+        }
+        Map<String, Object> dep = find(all, "Deployment", "kafka-ha-mirror");
+        assertThat(m(dep, "spec")).as("둘이 돌면 같은 기록을 두고 다툰다").containsEntry("replicas", 1)
+                .containsEntry("strategy", Map.of("type", "Recreate"));
+        Map<String, Object> c = list(podSpec(dep), "containers").get(0);
+        assertThat(c.get("image")).as("브로커와 같은 이미지의 connect-mirror-maker")
+                .isEqualTo(kafka(podSpec(find(docs(MANIFEST), "StatefulSet", "kafka-ha-a"))).get("image"));
+        assertThat(env(c)).as("이미지의 기본 log4j 경로가 없어 로그가 한 줄도 안 나왔다(실습)").containsKey("KAFKA_LOG4J_OPTS");
+
+        Map<String, String> props = new LinkedHashMap<>();
+        for (String line : ((String) m(find(all, "ConfigMap", "kafka-ha-mirror"), "data").get("mm2.properties")).split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq > 0 && !line.trim().startsWith("#")) {
+                props.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
+            }
+        }
+        assertThat(props.get("old.bootstrap.servers")).isEqualTo("kafka.kafka.svc.cluster.local:9092");
+        assertThat(props.get("new.bootstrap.servers").split(",")).as("세 브로커의 고정 이름")
+                .containsExactlyInAnyOrder(PLACEMENT.keySet().stream().map(n -> n + "-0." + DOMAIN + ":9092").toArray(String[]::new));
+        assertThat(props).as("이름 그대로(앱이 같은 이름을 읽는다) · 한 방향(되돌아오는 고리 없음)")
+                .containsEntry("replication.policy.class", "org.apache.kafka.connect.mirror.IdentityReplicationPolicy")
+                .containsEntry("old->new.enabled", "true").containsEntry("new->old.enabled", "false")
+                .as("latest — 과거 7일을 새 셋에 다시 쓰면 새 그룹(earliest)이 모두 다시 처리한다 · 트랜잭션 토픽은 커밋된 것만")
+                .containsEntry("old->new.consumer.auto.offset.reset", "latest")
+                .containsEntry("old->new.consumer.isolation.level", "read_committed")
+                .as("토픽은 ops/78 topics 가 RF 3 · 설정째 만든다 · 그룹 오프셋은 새 셋에서 새로(docs/126 §4-2)")
+                .containsEntry("sync.topic.configs.enabled", "false").containsEntry("sync.group.offsets.enabled", "false")
+                .containsEntry("emit.checkpoints.enabled", "false")
+                .as("옛 클러스터(RF 1)에 거울의 토픽을 만들지 않는다").containsEntry("offset-syncs.topic.location", "target")
+                .as("워커 설정은 대상 접두사로만 들어간다(접두사 없이는 60초) — tail · mirror-stop 이 이 기록을 읽는다")
+                .containsEntry("new.offset.flush.interval.ms", "5000");
+        assertThat(props.get("topics.exclude")).as("브로커 · Streams 내부 · 거울 자신").contains("__.*").contains(".*-repartition")
+                .contains(".*-changelog").contains("mm2-.*");
+
+        String script = read("ops/78-kafka-ha.sh");
+        assertThat(script).as("ops/78 이 같은 라벨 · 이름 · 기록 토픽(mm2-offsets.<원천 별칭>.internal)을 쓴다")
+                .contains("MIRROR_LABEL=\"ecommerce.io/infra=kafka-ha-mirror\"").contains("MIRROR_DEPLOY=\"deploy/kafka-ha-mirror\"")
+                .contains("MIRROR_OFFSETS=\"mm2-offsets.old.internal\"").contains("k8s-overlays/kafka-ha/kafka-ha-mirror.yaml");
+    }
 }
