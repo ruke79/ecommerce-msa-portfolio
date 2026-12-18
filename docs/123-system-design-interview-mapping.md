@@ -32,7 +32,7 @@
 | Vol.2 5 章 メトリクス監視 · アラート | 収集 → 保存 → ルール → アラート配信 | 全サービス · `observability/` | Prometheus remote write(B-95)、SLO バーンレートのアラート、Alertmanager → Discord(B-96)、Loki、テールサンプリングのトレース(B-102) | [91](91-slo-and-capacity.md) |
 | Vol.2 7 章 ホテル予約 | 在庫の確保 · 同時実行制御 · 冪等な予約 | catalog-service(在庫) · order-service · coupon · cart | `StockReservation` + gRPC の確保、`@Version` の楽観ロック · 悲観ロック | [03](03-architecture-and-reliability.md) |
 | Vol.2 8 章 分散メール | 送信キュー · 状態機械 · リトライ · アドレス検証 | notification-service | `MailMessage` · `MailStatus` · `OutgoingMailListener` · `SmtpMailSender` — 本を明記した唯一の実装 | [29](29-transactional-email.md) |
-| Vol.2 11 章 決済システム | 冪等キー · PSP の Webhook · 照合 · 失敗時のリトライ | order-service · pay-service · delivery-service · user-service | 注文の冪等キー、PayPal · Stripe · PortOne の Webhook 検証、アウトボックスのリレー(`OrderOutboxScheduler`)、配送会社の Webhook、`ReviewRatingReconciler` | [76](76-order-status-read-model.md) · [108](108-delivery-traffic-test.md) |
+| Vol.2 11 章 決済システム | 冪等キー · PSP の Webhook · 照合 · 失敗時のリトライ | order-service · pay-service · delivery-service · user-service | 注文の冪等キー、PayPal · Stripe · PortOne の Webhook 検証、アウトボックスのリレー(`OrderOutboxScheduler`)、配送会社の Webhook — 決済の元帳 · 照合はまだない(設計 [127](127-double-entry-ledger-plan.md); `ReviewRatingReconciler` はレビュー評価の照合なのでここには入らない) | [76](76-order-status-read-model.md) · [108](108-delivery-traffic-test.md) · [127](127-double-entry-ledger-plan.md) |
 | Vol.2 12 章 デジタルウォレット | 分散トランザクション(Saga) · イベントソーシング · CQRS | order · pay · catalog · coupon · saga-projection | 注文 → 決済 → 在庫の Saga と補償、アウトボックス、読み取りモデルを分けた `SagaTopology` | [03](03-architecture-and-reliability.md) · [38](38-code-review.md) |
 
 ## 3. このリポジトリにない章
