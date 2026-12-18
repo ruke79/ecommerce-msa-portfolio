@@ -260,3 +260,37 @@ timeout 5 bash -c "</dev/tcp/<アプリノードのプライベート IP>/10250"
 - 同じ瞬間 postgres の CPU 待ちが実行の ~2 倍(Ampere 4 コアを JVM 起動 · メニュー計算と分け合う)— 短い集中、客への影響なし。
 - ツール(今回直した): ① `ops/53 ceiling` の本番サイレンスが「段の数 × 5 + 30 分」で、維持 60 分に 35 分 — 手でもう一つ掛けた → 段ごとに(上げ + 維持 + 100 秒)+ 30 分 ② k6 Job がアプリノードに載った — 測定の終わる前に `down` すると測定が消える → `ops/tools/k6-job.sh` が `ecommerce.io/role=app` のノードを避ける(`K6_AVOID_ROLES`)。試験 `LoadK6ScriptTest` +2(変異二つ)。③ `kubectl get hpa -w` の記録(`hpa3-hpa.log`)は残せなかった — Pod 数は ceiling 表の最大値だけ。
 - **結論**: アプリノード + HPA(gateway · catalog 目標 120%)で段 100(~490 リクエスト/秒)を一時間 SLO 内。プライマリを切り離す根拠はない — docs/114 の判定 **C**。
+
+### 7-2. 次の実験 — バルクヘッド 25 対 50(2026-12-18 計画、まだ行っていない)
+
+**なぜ**: 2026-12-18 の本番の測定(docs/91 §4-2-1)はアプリノードなしで gateway · catalog 1 Pod だった — 天井は 25 · 50 とも段 80(約 354 リクエスト/秒)で、50 は列を catalog のコネクション待ちに移すだけで悪かった(段 80 の p99 51 → 206ms)。ラボ(gateway 2 · catalog 2 → 3)では段 160 で 50 が明らかに良かった(5xx 1.9% → 0.004%)。つまり 50 が得かどうかは **catalog に受け手の Pod があるか**次第で、本番でその条件はこの実験だけだ。バルクヘッドは Pod ごとなので 25 でも gateway 3 Pod なら枠は 75(§7) — 問うのは「Pod が複数のとき Pod あたり 50 のほうが良いか」だ。
+
+```bash
+# 条件: 02:45 ~ 05:15 UTC の外 · 警報 0 · DB 作業なし · 測る間 push なし
+./ops/68-hpa-trial.sh up
+kubectl -n ecommerce get hpa gateway-server catalog-service      # 両方 3 になるまで — 増えている最中に測ると回ごとに Pod 数が違う
+
+# 段: 11-30 は 25 で段 200 を越えた — 上限(既定 200)を上げないと天井が見えない(PROD_MAX_RATE は明示しないと上がらない)
+M="PROD_READONLY=1 PROD_MAX_RATE=300 K6=ops/tools/k6-job.sh GATEWAY=https://gateway-server.ecommerce.svc.cluster.local:8000 CLIENT_IPS=2000 PROM=http://localhost:9090 ALERTMANAGER=http://localhost:9093 CEILING_RATES=40,80,120,160,200,250,300 CEILING_HOLD=2m"
+
+# 1) H25
+env $M ./ops/53-load-k6.sh ceiling browse
+
+# 2) 50 へ — そのときの本番チェックアウトの k8s/10 に一行を手で足す(バルクヘッド 50 は 2026-12-18 にリポジトリから消した)
+#      GATEWAY_BULKHEAD_MAX_CONCURRENT: "50"      ← GATEWAY_RATE_LIMITER_REDIS_HOST の行の下
+./ops/28-deploy.sh local --config-only --restart gateway-server  # 実験の目印があれば HPA の数をいまの値に固定する(§5)
+for p in $(kubectl -n ecommerce get pods -l app=gateway-server -o name); do   # 数回のリクエストの後 — 三つの Pod すべて 50
+  kubectl -n ecommerce exec $p -- sh -c 'curl -sk https://localhost:9180/actuator/prometheus' | grep '^resilience4j_bulkhead_max_allowed'; done
+#    3 分温めてから
+
+# 3) H50 — 1) と同じコマンド
+env $M ./ops/53-load-k6.sh ceiling browse
+
+# 4) 戻し → H25 再び: 手で足した行を消して同じ ops/28 → 三つの Pod 25 → 3 分 → 1) と同じコマンド
+# 5) ./ops/68-hpa-trial.sh down → OCI コンソールで Stop
+```
+
+- **25 → 50 → 25 再び** で測る — 12-18 に catalog を再起動しないまま三回測ると old 領域が 46 → 96% まで溜まり、三回目の段 120 で全体 GC 548ms が出た(順序の効果)。二つの 25 が近いときだけ 50 との差を信じる。
+- 比べるもの: 同じ段の p99 · 5xx · catalog のコネクション待ち · バルクヘッドの残り、天井の段。catalog のプールは Pod ごとに 5 なので 3 Pod なら 15 — 50 が待ちを増やすなら次の限界は DB プールだ。
+- 判定: 50 が天井より下の段で悪くならず天井が上がれば「アプリノードを点けるときだけ 50」。そのとき `k8s/10` に入れるとアプリノードが消えている普段(1 Pod)にまた悪くなる(12-18)ので、**`ops/68 up` が 50 · `down` が 25 に変えるよう**ツールを直す。同じか悪ければ 25 のまま — この節に結果だけ書く。
+- 時間: 測定一回が段 7 × 2 分 30 秒 ≈ 20 分、三回とアプリノードの起動 · 停止で約 1 時間 30 分。
