@@ -42,6 +42,34 @@ public final class ContentDtos {
         }
     }
 
+    /**
+     * 공개 배너 캐시에 담는 한 줄 — 노출 판정(기간)에 쓰는 값까지 담는다. 응답은 {@link BannerView} 로 바꿔 내보낸다(기간이 공개
+     * 응답에 새지 않게 — 위). Redis 를 거쳐 같은 타입으로 돌아오는지는 {@code BannerCacheSerializationTest}.
+     *
+     * <p>[JA] 公開バナーのキャッシュに入れる一行。期間の判定に使う値まで持ち、応答は {@link BannerView} に変えて返す
+     * (期間が公開応答に漏れないように)。
+     */
+    public record BannerSlot(Long id, String title, String imageUrl, String linkUrl,
+                             LocalDateTime startsAt, LocalDateTime endsAt) {
+
+        public static BannerSlot of(Banner b) {
+            return new BannerSlot(b.getBannerId(), b.getTitle(), b.getImageUrl(), b.getLinkUrl(),
+                    b.getStartsAt(), b.getEndsAt());
+        }
+
+        /** {@link Banner#isVisibleAt} 의 기간 판정 — 공개 여부는 담을 때 이미 걸렀다. ／ [JA] 期間の判定(公開は入れる時に済み)。 */
+        public boolean inPeriod(LocalDateTime now) {
+            if (startsAt != null && now.isBefore(startsAt)) {
+                return false;
+            }
+            return endsAt == null || !now.isAfter(endsAt);
+        }
+
+        public BannerView view() {
+            return new BannerView(id, title, imageUrl, linkUrl);
+        }
+    }
+
     /** 관리자 응답. 노출 판정에 쓰인 값까지 전부 보여 줘야 왜 안 보이는지 알 수 있다. */
     // [JA] 管理者レスポンス。表示判定に使った値まで全部見せないと、なぜ表示されないのかが分からない。
     public record BannerAdminView(Long id, String title, String imageUrl, String linkUrl,

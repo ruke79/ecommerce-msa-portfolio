@@ -3,7 +3,6 @@ package com.project.catalog_service.repository.jpa.data;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,25 +14,17 @@ import com.project.catalog_service.model.Banner;
 public interface BannerRepository extends JpaRepository<Banner, Long> {
 
     /**
-     * 지금 노출되는 배너.
+     * 공개 배너 캐시의 후보 — 공개된 것 가운데 <b>아직 끝나지 않은</b> 것(시작 전 포함), 노출 순서대로. 시작 · 끝 판정은 요청마다
+     * 메모리에서 한다({@code BannerService.visible}) — 그래서 캐시가 있어도 노출 시작 · 끝이 늦어지지 않는다. 끝난 기획전은 여기서
+     * 빠지므로 수백 개 쌓여도 메모리에 오르지 않는다.
      *
-     * <p>기간 판정을 애플리케이션이 아니라 <b>쿼리</b>에서 하는 이유: 전부 읽어 와서
-     * 거르면 종료된 기획전 배너가 수백 개 쌓였을 때 그걸 전부 메모리에 올린다. 노출
-     * 개수 상한({@code content.banner.max-visible})도 DB 가 잘라 주는 편이 싸다.
-     *
-     * <p>{@link Banner#isVisibleAt} 과 <b>같은 판정</b>이어야 한다. 두 곳에 있는 규칙이라
-     * 테스트로 묶어 두었다(ContentServiceTest).
-     *
-     * <p>[JA] 今表示されるバナー。
-     * 期間判定をアプリケーションではなくクエリで行う理由: 全部読んできてから絞ると、終了した企画展のバナーが数百個たまったときにそれを全部メモリに載せる。
-     * 表示件数の上限(content.banner.max-visible)も DB が切るほうが安い。
-     * Banner#isVisibleAt と同じ判定でなければならない。二か所にある規則なのでテストで結び付けておいた(ContentServiceTest)。
+     * <p>[JA] 公開バナーキャッシュの候補 — 公開済みで<b>まだ終わっていない</b>もの(開始前を含む)。開始 · 終了の判定は
+     * 要求ごとにメモリで行う — キャッシュがあっても表示の開始 · 終了は遅れない。
      */
     @Query("select b from Banner b where b.published = true "
-            + "and (b.startsAt is null or b.startsAt <= :now) "
             + "and (b.endsAt is null or b.endsAt >= :now) "
             + "order by b.sortOrder asc, b.bannerId asc")
-    List<Banner> findVisible(@Param("now") LocalDateTime now, Pageable pageable);
+    List<Banner> findNotEnded(@Param("now") LocalDateTime now);
 
     /** 관리자 목록 — 비공개·기간 지난 것까지 전부. */
     // [JA] 管理者一覧 — 非公開・期間切れのものまで全部。

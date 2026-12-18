@@ -223,6 +223,10 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
 
         
 
+        // 공개 배너 후보(BannerService) — 관리자 변경은 커밋 뒤 비우고 시작 · 끝은 요청마다 판정하므로 수명은 비우기를 놓쳤을 때의 상한일 뿐.
+        // [JA] 公開バナー候補 — 変更はコミット後に消し、開始 · 終了は要求ごとに判定。寿命は消し漏れの上限にすぎない。
+        cacheConfigurations.put("banners_cache", redisCacheConfiguration(Duration.ofMinutes(10)));
+
         // 필터 메뉴 넷 — 48시간(다시 계산은 값의 계산 시각으로 24시간마다 뒤에서, FACETS_TTL)
         // [JA] フィルタメニュー 4 つ — 48 時間(再計算は値の計算時刻から 24 時間ごとに裏で、FACETS_TTL)
         for (String facets : FACET_CACHES) {
@@ -358,7 +362,7 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
         mapper.registerModule(new JavaTimeModule());
         mapper.registerModule(new PageJacksonModule());
         mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        // 모르는 필드는 무시한다 — permanentValueSerializer 와 같은 이유. [JA] 未知のフィールドは無視する(同じ理由)。
+        // 모르는 필드는 무시한다 — permanentValueSerializer 와 같은 이유. ／ [JA] 未知のフィールドは無視する(同じ理由)。
         mapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
         // GenericJackson2JsonRedisSerializer 기본 동작과 동일하게 @class 로 타입을 남긴다. 단, @class 로 되살릴 수 있는 타입을
         // 캐시가 실제로 담는 것들로만 좁힌다 — 맨 ObjectMapper 의 기본 검증기({@code getPolymorphicTypeValidator()})는

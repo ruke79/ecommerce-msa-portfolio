@@ -32,14 +32,14 @@ import com.project.catalog_service.repository.jpa.data.NoticeRepository;
 /**
  * 배너 노출 판정과 공지 공개 규칙.
  *
- * <p>여기서 검증되지 <b>않는</b> 것: {@code BannerRepository.findVisible} 의 JPQL 자체
- * (실제 DB 가 필요하다). 그 쿼리와 {@link Banner#isVisibleAt} 은 <b>같은 규칙을 두 번</b>
- * 적는 자리라, 아래 경계 테스트가 그 규칙의 정의를 고정하는 역할을 한다 — 쿼리를 고칠 때
- * 이 표를 보고 맞추면 된다.
+ * <p>여기서 검증되지 <b>않는</b> 것: {@code BannerRepository.findNotEnded} 의 JPQL 자체
+ * (실제 DB 가 필요하다). 공개 목록의 기간 판정은 {@code BannerSlot.inPeriod} 가 하고, 그것과
+ * {@link Banner#isVisibleAt} 이 같은 규칙인지는 {@code BannerCacheTest} 가 묶는다. 아래 경계
+ * 테스트가 그 규칙의 정의를 고정한다. 공개 목록의 상한 · 캐시는 {@code BannerCacheTest}.
  *
- * <p>[JA] バナーの表示判定とお知らせの公開規則。
- * <p>ここで検証<b>しない</b>もの: {@code BannerRepository.findVisible} の JPQL 自体(実際の DB が必要)。そのクエリと {@link Banner#isVisibleAt} は<b>同じ規則を二回</b>書く場所なので、
- * 下の境界テストがその規則の定義を固定する役割を担う — クエリを直すときはこの表を見て合わせればよい。
+ * <p>[JA] バナーの表示判定とお知らせの公開ルール。ここで検証しないのは {@code BannerRepository.findNotEnded} の JPQL 自体
+ * (実 DB が必要)。公開一覧の期間判定は {@code BannerSlot.inPeriod} が行い、それと {@link Banner#isVisibleAt} が同じルールかは
+ * {@code BannerCacheTest} が結ぶ。下の境界テストがそのルールの定義を固定する。公開一覧の上限 · キャッシュは {@code BannerCacheTest}。
  */
 @DisplayName("콘텐츠")
 class ContentServiceTest {
@@ -93,27 +93,6 @@ class ContentServiceTest {
         void openEndedPeriodsWork() {
             assertThat(banner(true, now.minusDays(1), null).isVisibleAt(now)).isTrue();
             assertThat(banner(true, null, now.plusDays(1)).isVisibleAt(now)).isTrue();
-        }
-    }
-
-    @Nested
-    @DisplayName("배너 목록")
-    class BannerListing {
-
-        @Test
-        @DisplayName("공개 목록은 상한만큼만 요청한다 — 실수로 100개가 공개돼도 홈이 전부 받지 않는다")
-        void visibleIsCapped() {
-            BannerRepository repository = mock(BannerRepository.class);
-            when(repository.findVisible(any(), any())).thenReturn(List.of());
-
-            BannerService service = new BannerService(repository);
-            ReflectionTestUtils.setField(service, "maxVisible", 10);
-
-            service.visible();
-
-            ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
-            verify(repository).findVisible(any(), page.capture());
-            assertThat(page.getValue().getPageSize()).isEqualTo(10);
         }
     }
 
