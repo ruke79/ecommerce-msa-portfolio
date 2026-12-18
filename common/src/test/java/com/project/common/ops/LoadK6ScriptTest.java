@@ -881,6 +881,7 @@ class LoadK6ScriptTest {
                   *"-d orderdb"*"outbox_status = 'STARTED'"*) printf '0' ;;
                   *"-d deliverydb"*"outbox_status = 'STARTED'"*) printf '2' ;;
                   *"get configmap feature-flags"*) printf '%s' "${FAKE_FLAGS:-}" ;;
+                  *"get configmap ecommerce-config"*"GATEWAY_BULKHEAD"*) printf '%s' "${FAKE_CM_BULKHEAD:-}" ;;
                   *"get configmap ecommerce-config"*) printf '%s' "${FAKE_URL-https://shop.lab}" ;;
                   *"exec "*" -- java -version"*) printf 'openjdk version "%s" 2026-10-21\nOpenJDK Runtime Environment Temurin\n' "${FAKE_JAVA:-21.0.13}" ;;
                   *"get pods -l app=catalog-service -o json") [ -f "$FAKE/pods.json" ] && cat "$FAKE/pods.json" ;;
@@ -2265,6 +2266,13 @@ class LoadK6ScriptTest {
         assertThat(status.out()).contains("隔壁 同時 60").contains("bulkhead default");
         Run plain = run(Map.of("FAKE_ENV", "SPRING_PROFILES_ACTIVE=local\n"), "bulkhead", "status");
         assertThat(plain.out()).contains("既定値(同時 25)");
+        // 2026-12-18: ConfigMap(k8s/10)이 50 인데 '기본값(동시 25)' 이라고 알렸다 — 되돌린 뒤의 값은 ConfigMap 이 정한다
+        // [JA] 2026-12-18: ConfigMap が 50 なのに既定値 25 と知らせていた — 戻した後の値は ConfigMap が決める
+        Run cm = run(Map.of("FAKE_ENV", "SPRING_PROFILES_ACTIVE=local\n", "FAKE_CM_BULKHEAD", "50"), "bulkhead", "status");
+        assertThat(cm.out()).contains("ConfigMap の値(同時 50)").doesNotContain("既定値(同時 25)");
+        Run cmBack = run(Map.of("GATEWAY_LOG_DIR", logs.toString(), "FAKE_CM_BULKHEAD", "50"), "bulkhead", "default");
+        assertThat(cmBack.code()).as(cmBack.out()).isZero();
+        assertThat(cmBack.out()).contains("ConfigMap の値(同時 50)").doesNotContain("同時 25");
 
         Files.deleteIfExists(log);
         Run back = run(lab, "bulkhead", "default");

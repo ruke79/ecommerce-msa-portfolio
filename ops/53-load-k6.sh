@@ -363,31 +363,39 @@ fi
 # — 他の上限を実習で交互に測るために置く(docs/92 §4-1: 設定は ops/53 のモードでだけ)。待ち(max-wait-duration)は 0 のまま — 待ちは呼んだ
 # スレッド(Netty · Lettuce のイベントループ)を塞ぐ。本番クラスターは拒否する。ゲートウェイ Pod が再起動するのでその前のログを残す(limits と同じ)。
 BULKHEAD_DEFAULT=25   # gateway-server application-local.yml の ${GATEWAY_BULKHEAD_MAX_CONCURRENT:25}(ガード LoadK6ScriptTest)
+# 戻した後の値 — ConfigMap(k8s/10)に GATEWAY_BULKHEAD_MAX_CONCURRENT があればその値、なければ設定ファイルの既定値(2026-12-18: ConfigMap 50 なのに
+# '既定値(同時 25)' と知らせていた)。Pod がその値で起動したかは、再起動後の最初のリクエストから生まれる指標で見る。
+bulkhead_base() {
+    local v
+    v="$(kubectl -n "$APP_NS" get configmap ecommerce-config -o jsonpath='{.data.GATEWAY_BULKHEAD_MAX_CONCURRENT}' 2>/dev/null || true)"
+    if [[ "$v" =~ ^[1-9][0-9]*$ ]]; then echo "ConfigMap の値(同時 $v)"; else echo "既定値(同時 $BULKHEAD_DEFAULT)"; fi
+}
 cmd_bulkhead() {
     lab_cluster_or_die "ゲートウェイの隔壁"
-    local action="${2:-status}" n cur
+    local action="${2:-status}" n cur base
+    base="$(bulkhead_base)"
     case "$action" in
         load)
             n="${3:-50}"
             [[ "$n" =~ ^[1-9][0-9]*$ ]] && [ "$n" -ge 5 ] && [ "$n" -le 200 ] \
                 || die "同時数は 5 ~ 200 — それより大きいと下流(catalog 1 コア)の中で列に並ぶだけ(docs/83 §5: 100 が 25 より悪かった)"
             save_gateway_logs "bulkhead-load"
-            info "ゲートウェイの隔壁 → 同時 $n (既定 $BULKHEAD_DEFAULT · 待ち 0 のまま, $PUBLIC_URL) — ゲートウェイの Pod が再び立ち上がる"
+            info "ゲートウェイの隔壁 → 同時 $n (戻すと $base · 待ち 0 のまま, $PUBLIC_URL) — ゲートウェイの Pod が再び立ち上がる"
             kubectl -n "$APP_NS" set env deploy/gateway-server GATEWAY_BULKHEAD_MAX_CONCURRENT="$n" >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/gateway-server --timeout=300s
             echo "  確認:   max(resilience4j_bulkhead_max_allowed_concurrent_calls{service=\"gateway-server\"}) = $n"
-            echo "  終わったら: ./ops/53-load-k6.sh bulkhead default — 基準($BULKHEAD_DEFAULT)と交互に測る(docs/92 §4-1)"
+            echo "  終わったら: ./ops/53-load-k6.sh bulkhead default — $base に戻る · 基準と交互に測る(docs/92 §4-1)"
             ;;
         default)
             save_gateway_logs "bulkhead-default"
-            info "ゲートウェイの隔壁 → 既定値(同時 $BULKHEAD_DEFAULT) — ゲートウェイの Pod が再び立ち上がる"
+            info "ゲートウェイの隔壁 → $base — ゲートウェイの Pod が再び立ち上がる"
             kubectl -n "$APP_NS" set env deploy/gateway-server GATEWAY_BULKHEAD_MAX_CONCURRENT- >/dev/null
             kubectl -n "$APP_NS" rollout status deploy/gateway-server --timeout=300s
             ;;
         status)
             cur="$(kubectl -n "$APP_NS" get deploy gateway-server -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' \
                 | sed -n 's/^GATEWAY_BULKHEAD_MAX_CONCURRENT=//p' || true)"
-            if [ -n "$cur" ]; then echo "隔壁 同時 $cur (測定用 — 戻し方: ./ops/53-load-k6.sh bulkhead default)"; else echo "既定値(同時 $BULKHEAD_DEFAULT)"; fi
+            if [ -n "$cur" ]; then echo "隔壁 同時 $cur (測定用 — 戻し方: ./ops/53-load-k6.sh bulkhead default)"; else echo "$base"; fi
             ;;
         *) usage ;;
     esac

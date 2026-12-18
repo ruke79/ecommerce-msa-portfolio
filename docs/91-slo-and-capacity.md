@@ -472,6 +472,50 @@ CEILING_RATES=5,10,20,40,80,160 CEILING_HOLD=2m \
 - 解釈: k6 Job はサーバーと同じノードの CPU 1 つを使う — 天井はその分保守的だ（ceiling.md のサービス別 CPU で見る）。トンネル · Cloudflare の時間は入らない（それは `site-probe` が見る）。
 - テスト: `LoadK6ScriptTest` — 本番での拒否 8 種 · サイレンスを一度掛けて外す · 指標のセレクター · サイレンス失敗 · `k6-job.sh`（版固定 · 公開 CA だけ · 非 root · 終了コード · 後片付け · 秘密の拒否）。変異の確認 5 種。
 
+#### 4-2-1. バルクヘッド 25 対 50 — 夜の手順（2026-12-18 準備、docs/93 §0-6 ③）
+
+11-23 の本番天井（段 40 · 174.6 リクエスト/秒）はゲートウェイのバルクヘッド 25 が決めた（docs/95 §5-2）。同じ窓で **25 → 50** を測る。バルクヘッド 50 は `k8s/10` にある（`7552392e0`、2026-12-17）。本番チェックアウト `6d69f904d` にはその行がなく、いまの本番は 25 だ。
+
+```bash
+# 本番ノード — 条件: 02:45 ~ 05:15 UTC の外 · 警報 0 · DB 作業なし · 測る間 push なし
+Q='query=max(resilience4j_bulkhead_max_allowed_concurrent_calls{service="gateway-server"})'
+M="PROD_READONLY=1 K6=ops/tools/k6-job.sh GATEWAY=https://gateway-server.ecommerce.svc.cluster.local:8000 CLIENT_IPS=2000 PROM=http://localhost:9090 ALERTMANAGER=http://localhost:9093 CEILING_RATES=5,10,20,40,60,80,120,160 CEILING_HOLD=2m"
+
+# 1) いまの値 — 25
+curl -s localhost:9090/api/v1/query --data-urlencode "$Q"          # 25
+
+# 2) P25
+env $M ./ops/53-load-k6.sh ceiling browse
+
+# 3) 50 へ — チェックアウトをバルクヘッドの行を含むコミットへ移し、ゲートウェイを再起動する
+git fetch -q origin && git switch --detach <バルクヘッド 50 を含む improve のコミット>
+./ops/28-deploy.sh local --config-only --restart gateway-server
+for p in $(kubectl -n ecommerce get pods -l app=gateway-server -o name); do   # ロールアウト完了 + 数回のリクエストの後 — Pod ごとに 50
+  kubectl -n ecommerce exec $p -- sh -c 'curl -sk https://localhost:9180/actuator/prometheus' | grep '^resilience4j_bulkhead_max_allowed'; done
+#    3 分温めてから 4)
+
+# 4) P50 — 2) と同じコマンド
+env $M ./ops/53-load-k6.sh ceiling browse
+
+# 5) 50 が悪ければ戻す: 旧チェックアウトへ → ./ops/28-deploy.sh local --config-only --restart gateway-server → 指標 25 → k8s/10 の行を消すコミット
+```
+
+- **`--restart gateway-server` を落とさない** — ConfigMap だけ変えてもゲートウェイは古い値のままだ（2026-12-18 ラボ: ConfigMap 50 · Pod の指標 25）。だから 3) の後に値を見る。
+- **3) の確認は Pod で直接** — バルクヘッドの指標は再起動後の最初のリクエストで生まれ、Prometheus には消えた旧 Pod の 25 が数分残る（2026-12-18 ラボで両方を経験した）。
+- 段に 60 · 120 を入れた — 11-23 は 80 で破れ、ラボは 80 と 160 の間が空いていて二つの値の天井の段が同じに出た（下）。
+- 3) の `--config-only` はチェックアウトの k8s 全体を適用し直す。`6d69f904d` と最新 improve の差はバルクヘッドの一行と `k8s/97`（kafka-exporter の許可）だけだ。`k8s/97` は `ops/35 egress-apply` でしか適用されないので一緒には変わらない。別のコミットへ移すときは先に `git diff 6d69f904d <コミット> -- k8s/ k8s-overlays/local` で見る。
+- 判定: 25 の天井の段 · 5xx が 50 で消えて天井が上がれば、バルクヘッドが最初の限界だった。変わらなければ次の限界の候補は catalog CPU · DB プール 5（コネクション待ち）· GC 停止 — ceiling.md のサービス別の表で分ける。
+- **ラボのリハーサル（2026-12-18 07:58 ~ 09:01 UTC）** — 五 VM のラボ · gateway · catalog 2（段 160 で HPA により 3）· 段 5,10,20,40,80,160 · 維持 2 分 · CI VM 停止。25 → 50 → 25 再び（`ops/53 bulkhead load` — ラボは env で変える）。
+
+  | 段 160 | B25 | B50 | B25 再び |
+  |---|---|---|---|
+  | リクエスト/秒 | 657 | **706** | 648 |
+  | p99 | 4,419ms | **595ms** | 4,859ms |
+  | 5xx | 1.879% | **0.004%** | 1.747% |
+  | 詰まった所 | バルクヘッド満杯 · gateway CPU 98% · 負荷機の取りこぼし 1,614 | **catalog のコネクション待ち 53**（プール 5） | バルクヘッドの残り 0/25 · gateway CPU 89% · 取りこぼし 1,903 |
+
+  段 80 までは三つとも通過（354 リクエスト/秒 · 5xx 0 ~ 0.016%）で天井の段は同じ。160 で **25 は二回ともバルクヘッドが詰まり、50 は 5xx がほぼ 0** — ラボでもバルクヘッドが最初の限界だ（11-27 の別のラボ構成 X-15 は差がなかった — docs/92 §5）。**50 の次の限界は catalog の DB プール 5** — 夜に 50 が良ければ次の候補は `DB_POOL_SIZE`（ラボの `ops/53 pool` で先に）。結果: `load-results/ceiling-browse-20261218T080200Z` · `…T082232Z` · `…T084254Z`（ラボ PC）。
+
 ### 4-3. GC — 測定の配線（2026-11-15）
 
 - **なぜ**: 文書に GC の測定計画がなかった（docs/19 の「GC チューニング — 持続的な負荷が必要」の一行）。実習の飽和段階でゲートウェイの Pod 一つが GC 負担 12 〜 17% だったという観測（docs/83）は Grafana で手で見たもので、`ops/53` には GC の指標が一つもなかった。
