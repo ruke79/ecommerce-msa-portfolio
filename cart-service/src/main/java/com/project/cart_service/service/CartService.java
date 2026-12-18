@@ -68,17 +68,9 @@ public class CartService {
     /**
      * 장바구니 캐시의 키 — <b>사용자 id</b>.
      *
-     * <p>예전에는 {@code carts::<이메일>} 이었다. 장바구니는 DB 에 id 로 저장되는데 캐시만 이메일이라, 캐시를 갱신·삭제하는
-     * 모든 경로(Kafka 로 오는 cart-empty·coupon-use·cart-rollback 포함)가 <b>user-service 에 id → 이메일을 물어야</b>
-     * 했다. 그 호출에 쓸 토큰이 없어 사용자 액세스 토큰을 Kafka 메시지에 실어 날랐고(docs/54 §10.1), user-service 가
-     * 멈추면 커밋이 끝난 뒤에 예외가 나 메시지가 재처리됐다. 이메일이 캐시 키(= Redis 키 이름)에 평문으로 남기도 했다.
-     * id 면 그 호출이 전부 필요 없다(docs/48 §6-⑥).
-     * <p>[JA] カートキャッシュのキー — <b>ユーザー id</b>。
-     *      以前は {@code carts::<メール>} だった。カートは DB に id で保存されるのにキャッシュだけメールだったため、キャッシュを更新・削除する
-     *      すべての経路(Kafka で来る cart-empty・coupon-use・cart-rollback を含む)が <b>user-service に id → メールを問い合わせる</b>
-     *      必要があった。その呼び出しに使うトークンがなく、ユーザーのアクセストークンを Kafka メッセージに載せて運び(docs/54 §10.1)、user-service が
-     *      止まるとコミットが終わった後に例外が出てメッセージが再処理された。メールがキャッシュキー(= Redis キー名)に平文で残ってもいた。
-     *      id ならその呼び出しはすべて不要である(docs/48 §6-⑥)。
+     * <p>DB 와 같은 id 를 쓰므로 캐시를 갱신 · 삭제하는 모든 경로(Kafka 로 오는 cart-empty · coupon-use · cart-rollback 포함)가
+     * user-service 에 묻지 않는다. Redis 키 이름에 이메일이 남지 않는다(docs/48 §6-⑥).
+     * [JA] カートキャッシュのキー — ユーザー id。
      */
     static String cacheKey(Long userId) {
         return "carts::" + userId;
@@ -157,8 +149,7 @@ public class CartService {
      * 체크아웃 — 주문의 근거(order · coupon 이 {@code /checkout} 으로 읽는다). 고른 줄의 가격 · 배송비를 <b>catalog 의 지금 값</b>으로
      * 다시 맞춘 뒤 돌려준다.
      *
-     * <p>🐛 예전에는 담을 때의 가격을 그대로 썼다 — 할인 중에 담아 두면 할인이 끝난 뒤에도 할인가로 결제됐다(반대로 값이 내렸어도 옛
-     * 값). order 는 이 합계를 결제 금액으로 쓴다(OrderPricing).
+     * <p>담을 때의 가격을 쓰지 않는다 — 할인이 끝났거나 값이 바뀌어도 지금 값으로 결제한다. order 는 이 합계를 결제 금액으로 쓴다(OrderPricing).
      *
      * <p>catalog 는 트랜잭션 밖에서 부르고, 바뀐 줄이 있을 때만 짧은 트랜잭션으로 저장한다. catalog 에 닿지 못하면 저장된 가격 그대로 —
      * 주문을 막지는 않는다(경고를 남긴다).
@@ -170,6 +161,9 @@ public class CartService {
      * — 注文は止めない(警告を残す)。
      * <p>[JA] チェックアウト — 選んだ行の価格 · 送料を catalog の現在値に合わせて返す。以前は入れた時の価格のままで、セール終了後も
      * セール価格で決済された。
+     *
+     * <p>[JA] チェックアウト — 選んだ行の価格 · 送料を catalog の現在値に合わせて返す。入れた時の価格ではなく
+     * 今の値で決済する。
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public CartDto getCartForCheckout(Long userId) {
@@ -186,9 +180,8 @@ public class CartService {
                 transactions.executeWithoutResult(status -> applyPrices(userId, fresh));
             }
         }
-        // 가격 확인에 받은 상품 정보를 응답(캐시 DTO)에도 쓴다 — 색상 · SKU 코드가 그 안에 있다. 🐛 2026-11-24 실습(주문 천장):
-        // 예전에는 체크아웃 저장(savecart)이 캐시를 지운 뒤라 여기서 색상을 catalog 에 한 번 더 물었다(/api/colors/info).
-        // [JA] 価格確認で受けた商品情報を応答にも使う — 色 · SKU コードはその中にある。以前は色を catalog にもう一度問い合わせていた。
+        // 가격 확인에 받은 상품 정보를 응답(캐시 DTO)에도 쓴다 — 색상 · SKU 코드가 그 안에 있어 catalog 에 다시 묻지 않는다.
+        // [JA] 価格確認で受けた商品情報を応答にも使う — 色 · SKU コードはその中にあるので catalog に再び問い合わせない。
         return getCart(userId, catalog);
     }
 
@@ -287,18 +280,18 @@ public class CartService {
     /**
      * 장바구니 캐시의 만료 — 커밋 뒤 갱신 · 삭제가 실패해도 옛 값이 이 시간 뒤에는 사라진다.
      *
-     * <p>🐛 예전에는 만료 없이 썼다. 커밋 뒤 캐시 갱신이 실패하면(Redis 순간 장애 · DTO 변환 실패) 옛 장바구니가 영영 남아, 주문이 옛 줄 ·
-     * 옛 합계로 만들어졌다(order 가 /checkout 으로 이 캐시를 읽는다).
-     * [JA] カートキャッシュの有効期限 — 以前は期限なしで、コミット後の更新が失敗すると古いカートが残り、注文が古い行と合計で作られた。
+     * <p>만료가 없으면 커밋 뒤 캐시 갱신이 실패할 때(Redis 순간 장애 · DTO 변환 실패) 옛 장바구니가 남아 주문이 옛 줄 · 옛 합계로
+     * 만들어진다(order 가 /checkout 으로 이 캐시를 읽는다).
+     * [JA] カートキャッシュの有効期限 — コミット後の更新が失敗しても、古いカートはこの時間で消える(注文が古い行と合計で作られない)。
      */
     static final java.time.Duration CACHE_TTL = java.time.Duration.ofMinutes(30);
 
     /**
      * 바꾼 장바구니 — 커밋 뒤에 캐시를 <b>지운다</b>. 다음 조회(getCart)가 트랜잭션 밖에서 다시 만든다.
      *
-     * <p>🐛 예전에는 커밋 뒤에 새 DTO 를 만들어 넣었다 — 그 변환이 catalog(색상 · SKU)를 부르는데, afterCommit 은 트랜잭션 자원을 정리하기
-     * 전이라 DB 커넥션을 쥔 채 catalog 를 기다렸다(풀 5개, B-87).
-     * [JA] 変更したカート — コミット後にキャッシュを消す。以前は afterCommit で catalog を呼び、接続を持ったまま待っていた。
+     * <p>커밋 뒤에 새 DTO 를 만들지 않는다 — 그 변환은 catalog(색상 · SKU)를 부르는데, afterCommit 은 트랜잭션 자원을 정리하기
+     * 전이라 DB 커넥션을 쥔 채 기다리게 된다(풀 5개, B-87).
+     * [JA] 変更したカート — コミット後にキャッシュを消す。afterCommit で catalog を呼ぶと接続を持ったまま待つことになる。
      */
     private void putAfterCommit(Cart cart) {
         evictAfterCommit(cart.getUserId());
@@ -311,11 +304,10 @@ public class CartService {
     /**
      * 트랜잭션 하나로 — 원격 호출을 앞뒤로 뺀 쓰기 경로가 쓴다. 트랜잭션 관리자가 없으면(단위 테스트) 그대로 돈다.
      *
-     * <p>🐛 낙관적 잠금 충돌({@code Cart} 의 {@code @Version})은 새 트랜잭션으로 {@value #OPTIMISTIC_LOCK_ATTEMPTS} 번까지 다시 한다.
-     * 2026-12-08 실습 배송 시험 D: 같은 손님의 장바구니 빼기가 앞 주문의 {@code cart-empty} 반영과 겹쳐
-     * {@code ObjectOptimisticLockingFailureException} → 503 이었다(docs/108 §8-3-11). 쓰기 경로는 모두 트랜잭션 안에서 장바구니를
+     * <p>낙관적 잠금 충돌({@code Cart} 의 {@code @Version})은 새 트랜잭션으로 {@value #OPTIMISTIC_LOCK_ATTEMPTS} 번까지 다시 한다
+     * (예: 같은 손님의 장바구니 빼기가 앞 주문의 {@code cart-empty} 반영과 겹칠 때, docs/108 §8-3-11). 쓰기 경로는 모두 트랜잭션 안에서 장바구니를
      * 다시 읽고 절대값(수량 · 고른 줄)을 쓰므로 다시 해도 같은 결과다. 원격 호출(catalog)은 이 밖이라 다시 부르지 않는다.
-     * [JA] 楽観ロックの衝突は新しいトランザクションで 3 回まで再試行 — 同じ客のカート削除が前の注文の cart-empty と重なり 503 だった。
+     * [JA] 楽観ロックの衝突は新しいトランザクションで 3 回まで再試行(例: 同じ客のカート削除が前の注文の cart-empty と重なるとき)。
      *      書き込み経路はトランザクション内でカートを読み直し絶対値を書くので、再試行しても同じ結果になる。
      */
     private <T> T inTransaction(java.util.function.Supplier<T> work) {
@@ -369,11 +361,11 @@ public class CartService {
 
         Optional<Cart> optionalCart = cartRepository.findByUserId(userId);
         if (optionalCart.isEmpty()) {
-            // 장바구니가 없으면 빈 목록 — null 이 아니다. 🐛 2026-10-24 운영: null 이면 200 에 본문이 비고, 화면(axios)은 그것을 빈
-            // 문자열로 받아 `(items ?? []).map` 에서 TypeError — 장바구니 화면이 오류 화면이 됐다. 장바구니 행이 없는 것은 흔하다:
+            // 장바구니가 없으면 빈 목록 — null 이 아니다. null 이면 200 에 본문이 비고, 화면(axios)은 그것을 빈
+            // 문자열로 받아 `(items ?? []).map` 에서 TypeError 가 난다. 장바구니 행이 없는 것은 흔하다:
             // 처음 온 사용자, 주문 뒤(장바구니 비우기가 행을 지운다), 마지막 줄을 뺀 직후(removeItem 이 이 값을 돌려준다).
             // [JA] カートがなければ空のリスト(null ではない)。null だと 200 で本文が空になり、画面はそれを空文字列として受けて
-            //      TypeError — カート画面がエラー画面になった。注文後 · 最後の行を消した直後など、カートの行がないのはよくある。
+            //      TypeError になる。注文後 · 最後の行を消した直後など、カートの行がないのはよくある。
             log.debug("Cart not found for user ID: {}", userId);
             return List.of();
         }
@@ -384,10 +376,10 @@ public class CartService {
                         .map(String::valueOf).collect(Collectors.toList()));
 
         // 두 번째 왕복 — 항목별 (상품, 스타일, 사이즈) 정보. 사이즈 인덱스는 첫 왕복의 SKU 목록에서
-        // 구하므로 순서가 이렇다. 예전에는 이것도 항목마다였다(항목 N 개 = 2N 왕복, 지금은 2).
+        // 구하므로 순서가 이렇다(항목 수와 상관없이 왕복 2).
         //
-        // 🐛 catalog 가 더는 모르는 줄(삭제·사이즈 변경·판매 중지)이 하나라도 있으면 예전에는 장바구니 전체가 예외였다. 담기·수량·
-        // 삭제가 이 응답을 돌려주게 된 뒤로는 그 줄을 <b>빼는 요청까지</b> 같은 트랜잭션에서 롤백된다 — 장바구니가 영영 막힌다.
+        // catalog 가 더는 모르는 줄(삭제·사이즈 변경·판매 중지)이 있어도 장바구니 전체를 예외로 만들지 않는다 — 담기·수량·삭제가
+        // 이 응답을 돌려주므로, 예외면 그 줄을 <b>빼는 요청까지</b> 롤백되어 장바구니가 막힌다.
         // 그런 줄은 응답에서만 빼고(경고 로그) 남은 줄을 돌려준다. 체크아웃이 고르지 못하니 주문(/checkout)에도 들어가지 않는다.
         // [JA] 2 回目の往復 — 項目ごとの(商品, スタイル, サイズ)情報。サイズのインデックスは 1 回目の往復の SKU 一覧から
         //      求めるのでこの順序になる。以前はこれも項目ごとだった(項目 N 個 = 2N 往復、今は 2)。
@@ -441,11 +433,11 @@ public class CartService {
     /**
      * 이 줄이 가리키는 SKU(스타일)가 지금 상품의 SKU 목록에서 몇 번째인지. 없으면 -1.
      *
-     * <p>🐛 줄은 담을 때의 <b>목록 위치</b>({@code style})만 믿었다. 위치는 catalog 의 SKU 목록이 바뀌면(변형이 빠지거나 순서가
-     * 달라지면) 다른 색상 · 가격을 가리킨다 — 장바구니가 조용히 다른 변형을 보여 주고 그 값으로 청구한다. 줄에는 담을 때 SKU 가
+     * <p>담을 때의 <b>목록 위치</b>({@code style})만 믿지 않는다. 위치는 catalog 의 SKU 목록이 바뀌면(변형이 빠지거나 순서가
+     * 달라지면) 다른 색상 · 가격을 가리킨다. 줄에는 담을 때 SKU 가
      * 정한 색상 id 가 있으므로 그것으로 찾고, 저장된 위치는 그 위치의 색상이 같을 때만 쓴다. 색상 id 가 없는 옛 줄만 위치를 그대로 쓴다.
      */
-    // [JA] 行は追加時の一覧上の位置(style)だけを信じていた。位置は SKU 一覧が変わると別の色・価格を指すので、保存した色 id で探す。
+    // [JA] 追加時の一覧上の位置(style)だけを信じない。位置は SKU 一覧が変わると別の色・価格を指すので、保存した色 id で探す。
     static int styleIndexOf(CartProduct p, ProductDto product) {
         List<ProductSkuDto> skus = product.getSkus();
         if (skus == null) {
@@ -497,17 +489,11 @@ public class CartService {
     /**
      * 체크아웃 — 고른 줄을 표시한다(담긴 줄은 지우지 않는다).
      *
-     * <p>🐛 예전에는 서버 장바구니를 <b>고른 줄로 통째로 바꿨다</b>(지우고 새로 만들기). 고르지 않은 줄은 서버에서 사라졌고, 담기·수량·삭제는
-     * 브라우저에만 있어 다른 기기에서는 옛 장바구니가 보였다(docs/40 0-b). 이제 담기·수량·삭제는 {@link #putItem}·{@link #setItemQty}·
+     * <p>장바구니를 고른 줄로 바꾸지 않는다(고르지 않은 줄도 남는다, docs/40 0-b). 담기·수량·삭제는 {@link #putItem}·{@link #setItemQty}·
      * {@link #removeItem} 이 바로 서버에 반영하고, 체크아웃은 고른 줄을 (없으면 더해) selected 로, 나머지는 selected=false 로 둔다.
      * 주문(order-service 가 읽는 /checkout)은 고른 줄로만 만든다.
      *
-     * @return 장바구니, 고른 줄이 없으면 null(예전과 같다)
-     * <p>[JA] チェックアウト — 選んだ行に印を付ける(カートに入った行は消さない)。
-     *      🐛 以前はサーバーのカートを <b>選んだ行で丸ごと置き換えていた</b>(消して作り直す)。選ばなかった行はサーバーから消え、追加・数量・削除は
-     *      ブラウザにしかなく、別の端末では古いカートが見えた(docs/40 0-b)。今は追加・数量・削除は {@link #putItem}・{@link #setItemQty}・
-     *      {@link #removeItem} がすぐサーバーに反映し、チェックアウトは選んだ行を(なければ足して)selected に、残りを selected=false にする。
-     *      注文(order-service が読む /checkout)は選んだ行だけで作る。
+     * @return 장바구니, 고른 줄이 없으면 null
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 는 앞에서, 저장은 짧은 트랜잭션으로(B-87) ／ [JA] catalog は前で、保存は短いトランザクションで(B-87)
     public Cart saveCart(CartRequest request, Long userId) {
@@ -570,8 +556,7 @@ public class CartService {
             line.setSelected(true);
             return saveRecomputed(cart);
         });
-        // 담은 상품은 방금 받았다 — 응답은 그 밖의 줄만 catalog 에 묻는다. 🐛 2026-11-24 실습(주문 천장): 예전에는 같은 상품을
-        // 한 요청 안에서 두 번 물었다(/api/products/info). [JA] 入れた商品は今受けた — 応答はそれ以外の行だけ catalog に問う。
+        // 담은 상품은 방금 받았다 — 응답은 그 밖의 줄만 catalog 에 묻는다(한 요청 안에서 같은 상품을 두 번 묻지 않는다). [JA] 入れた商品は今受けた — 応答はそれ以外の行だけ catalog に問う。
         return loadCart(userId, catalog);
     }
 
@@ -599,9 +584,9 @@ public class CartService {
         CartProduct line = findLine(cart, productId, colorId, size);
         if (line != null) {
             if (qty <= 0) {
-                // 동일성으로 뺀다 — 엔티티는 동일성으로만 비교한다(예전 BaseEntity @Data 의 equals 는 줄을 가리지 못했다).
-                // [JA] 同一性で外す — エンティティは同一性でのみ比較する(以前の BaseEntity @Data の equals は行を区別できなかった)。
-                cart.getCartProducts().removeIf(l -> l == line);   // orphanRemoval 이 행을 지운다 ／ [JA] orphanRemoval が行を消す
+                // 동일성으로 뺀다 — 엔티티는 동일성으로만 비교한다.
+                cart.getCartProducts().removeIf(l -> l == line);   // orphanRemoval 이 행을 지운다
+                // [JA] 同一性で外す — エンティティは同一性でだけ比べる。行は orphanRemoval が消す。
             } else {
                 line.setQty(qty);
             }
@@ -631,11 +616,10 @@ public class CartService {
     /**
      * 사용자의 장바구니 — 없으면 만든다.
      *
-     * <p>🐛 예전에는 "읽고 없으면 save" 였다. 처음 담기가 두 탭에서 동시에 오면 장바구니가 둘 생겼고, 그 뒤로 이 사용자의
-     * {@code findByUserId} 는 결과가 둘이라 예외 — 장바구니가 영영 열리지 않았다. 이제 user_id 는 유니크(V5)이고, 만들기는
-     * {@link CartRepository#insertIfAbsent} 로 해서 늦은 쪽도 실패하지 않고 같은 장바구니를 쓴다.
+     * <p>user_id 는 유니크(V5)이고, 만들기는 {@link CartRepository#insertIfAbsent} 로 한다 — 처음 담기가 두 탭에서 동시에 와도
+     * 장바구니는 하나이고, 늦은 쪽도 실패하지 않고 같은 장바구니를 쓴다("읽고 없으면 save" 는 둘을 만든다).
      */
-    // [JA] 以前は「読んで無ければ save」で、同時の初回追加でカートが二つでき、以後そのユーザーのカートが開けなくなっていた。
+    // [JA] user_id は一意(V5)、作成は insertIfAbsent — 同時の初回追加でもカートは一つで、遅い側も同じカートを使う。
     private Cart cartOf(Long userId) {
         Cart cart = getCartByUserId(userId);
         if (cart == null) {
@@ -649,13 +633,9 @@ public class CartService {
     /**
      * 상품 id 가 없는 줄을 지운다 — 쓰는 경로(담기·수량·삭제·체크아웃)마다.
      *
-     * <p>🐛 옛 스키마 때 만든 줄은 product_id 가 비어 있다. 이런 줄은 보여 줄 수도(catalog 에 물을 id 가 없다) 주문할 수도 없고,
-     * 결제 뒤 비우기(상품·색상·사이즈로 맞춘다)에도 걸리지 않아 장바구니에 영영 남았다. 서버가 장바구니의 기준이 된 뒤로는 담기 응답이
-     * 장바구니 전체를 읽다가 이 줄에서 NPE 가 나 <b>담기가 전부 400</b> 이 됐다.
-     * <p>[JA] 商品 id のない行を消す — 書き込み経路(追加・数量・削除・チェックアウト)ごとに。
-     *      🐛 旧スキーマ時代に作った行は product_id が空である。こういう行は表示も(catalog に問い合わせる id がない)注文もできず、
-     *      決済後の削除(商品・色・サイズで照合する)にもかからず、カートに永久に残った。サーバーがカートの基準になってからは、追加の応答が
-     *      カート全体を読む途中でこの行で NPE になり、<b>追加がすべて 400</b> になった。
+     * <p>옛 스키마 때 만든 줄은 product_id 가 비어 있다. 이런 줄은 보여 줄 수도(catalog 에 물을 id 가 없다) 주문할 수도 없고,
+     * 결제 뒤 비우기(상품·색상·사이즈로 맞춘다)에도 걸리지 않는다. 남겨 두면 장바구니 전체를 읽는 담기 응답이 이 줄에서 실패한다.
+     * [JA] 商品 id のない行を消す — 書く経路(追加 · 数量 · 削除 · チェックアウト)ごとに。
      */
     private static void dropLinesWithoutProduct(Cart cart) {
         int before = cart.getCartProducts().size();
@@ -687,10 +667,9 @@ public class CartService {
     /**
      * 한 줄의 수량은 1 ~ {@link #MAX_LINE_QTY}.
      *
-     * <p>🐛 예전에는 체크아웃 저장(savecart)이 본문의 수량을 그대로 저장했다 — {@code qty=-5} 인 줄이 고른 줄이 되어 장바구니 총액이
-     * 음수가 됐고, 그 장바구니로 만든 주문의 금액이 다른 줄의 값을 깎았다(담기 · 수량 변경은 하한을 봤지만 저장은 보지 않았다).
+     * <p>담기 · 수량 변경 · 체크아웃 저장(savecart) 모두 이 검사를 거친다 — 음수 수량은 총액과 주문 금액을 깎는다.
      *
-     * <p>[JA] 一行の数量は 1〜1000。以前は savecart が本文の数量をそのまま保存し、負の数量で合計が減った。
+     * <p>[JA] 一行の数量は 1〜1000。追加 · 数量変更 · savecart すべてがこの検査を通る — 負の数量は合計を減らす。
      */
     static int checkedQty(int qty) {
         if (qty < 1 || qty > MAX_LINE_QTY) {
@@ -717,12 +696,9 @@ public class CartService {
             return existing;
         }
         cart.getCartProducts().add(fresh);
-        // 🐛 새 줄은 <b>직접 저장한다.</b> 컬렉션에 더하기만 하고 연쇄(cascade = PERSIST)에 맡겼더니, 이미 저장된 장바구니에서는
-        // 저장이 merge 로 가고(PERSIST 는 merge 에 연쇄되지 않는다) 줄이 DB 에 남지 않았다. 응답(같은 트랜잭션의 메모리 상태)에는
-        // 보이다가 다음 요청에서 사라졌다 — "에러 없이 담기가 안 된다"(CartPersistenceJpaTest).
-        // [JA] 🐛 新しい行は <b>直接保存する。</b> コレクションに足すだけでカスケード(cascade = PERSIST)に任せたら、既に保存済みのカートでは
-        //      保存が merge になり(PERSIST は merge にカスケードしない)、行が DB に残らなかった。応答(同じトランザクションのメモリ状態)には
-        //      見えていたのに次のリクエストで消えた — 「エラーなしで追加できない」(CartPersistenceJpaTest)。
+        // 새 줄은 <b>직접 저장한다.</b> 이미 저장된 장바구니의 저장은 merge 로 가므로, 연쇄에만 맡기면 줄이 DB 에 남지 않을 수 있다
+        // (응답에는 보이다가 다음 요청에서 사라진다 — CartPersistenceJpaTest).
+        // [JA] 新しい行は直接保存する — 保存済みカートの保存は merge になり、連鎖だけに任せると行が DB に残らないことがある(CartPersistenceJpaTest)。
         cartProductRepository.save(fresh);
         return fresh;
     }
@@ -772,16 +748,16 @@ public class CartService {
      */
     public void cartEmpty(CartEmptyRequest request) {
         log.debug("Emptying cart for user ID: {}", request.getUserId());
-        // 주문당 한 번 — 🐛 예전에는 재전달되면 주문한 줄을 한 번 더 뺐다(그 사이 다시 담은 같은 상품까지). 옛 발행자(orderId 없음)는 그대로.
-        // [JA] 注文ごとに一度 — 以前は再配信で注文した行をもう一度取り除いた。
+        // 주문당 한 번 — 재전달돼도 주문한 줄을 다시 빼지 않는다(그 사이 다시 담은 같은 상품을 지키려고). 옛 발행자(orderId 없음)는 그대로.
+        // [JA] 注文ごとに一度 — 再配信でも注文した行をもう一度取り除かない。
         if (request.getOrderId() != null && cartRepository.markProcessed("cart-empty-" + request.getOrderId()) == 0) {
             log.info("이미 반영한 장바구니 비우기 — 건너뛴다. orderId={} userId={}", request.getOrderId(), request.getUserId());
             return;
         }
         if (request.isEmptyCart()) {
             if (request.getItems().isEmpty()) {
-                // 옛 발행자 — 품목이 없다. 예전처럼 전부 비운다.
-                // [JA] 旧発行者 — 品目がない。以前どおりすべて空にする。
+                // 옛 발행자 — 품목이 없다. 전부 비운다.
+                // [JA] 旧発行者 — 品目がない。すべて空にする。
                 deleteCartByUserId(request.getUserId());
                 log.info("Cart emptied successfully for user ID: {}", request.getUserId());
             } else {
@@ -797,15 +773,11 @@ public class CartService {
     /**
      * 주문한 품목만 장바구니에서 뺀다.
      *
-     * <h3>🐛 환불했더니 환불과 무관한 물건까지 사라졌다</h3>
-     *
-     * <p>사라진 것은 환불 때문이 아니라 <b>그 전 결제의 cart-empty</b> 때문이었다. 이 이벤트는
-     * 결제 응답 뒤 사가가 비동기로 보내고, 예전에는 "이 사용자의 장바구니를 통째로 지워라" 였다.
-     * 확정이 늦어지는 동안 손님이 새로 담은 물건이 있으면 그것까지 같이 지워졌다 — 늦어질수록
-     * 자주. 이제 발행자가 주문의 품목(상품·사이즈·색상·수량)을 싣고, 여기서는 그 줄만 뺀다.
+     * <p>cart-empty 는 결제 응답 뒤 사가가 비동기로 보낸다. 그 사이 손님이 새로 담은 물건을 지우지 않도록
+     * 발행자가 주문의 품목(상품·사이즈·색상·수량)을 싣고, 여기서는 그 줄만 뺀다(장바구니를 통째로 지우지 않는다).
      *
      * <p>같은 상품·사이즈·색상이 같은 줄이다(담기 규칙과 같다). 주문 수량만큼 줄이고, 0 이 되면
-     * 줄을 지운다. 줄이 하나도 안 남으면 장바구니 자체를 지운다(예전과 같은 끝 상태).
+     * 줄을 지운다. 줄이 하나도 안 남으면 장바구니 자체를 지운다.
      * 주문에는 있는데 장바구니에 없는 줄은 이미 뺀 것이다(재전달) — 조용히 넘어간다.
      * <p>[JA] 注文した品目だけをカートから外す。
      *      🐛 返金したら返金と無関係な品物まで消えた
@@ -867,10 +839,9 @@ public class CartService {
     /**
      * 결제 실패의 보상 — 쿠폰 적용액을 지우고 총액을 다시 센다. <b>줄의 수량은 건드리지 않는다.</b>
      *
-     * <p>🐛 예전에는 모든 줄의 수량을 1 로 바꿨다 — 3개를 담고 결제가 실패하면 장바구니가 1개가 됐다. 장바구니는 결제가 <b>성공한 뒤에만</b>
-     * 비워지므로(cart-empty) 결제 실패로 되돌릴 수량이 애초에 없다.
+     * <p>장바구니는 결제가 <b>성공한 뒤에만</b> 비워지므로(cart-empty) 결제 실패로 되돌릴 수량이 없다.
      *
-     * <p>[JA] 決済失敗の補償 — クーポン適用額を消し、合計を数え直す。行の数量には触れない。以前はすべての行を 1 にしていた。
+     * <p>[JA] 決済失敗の補償 — クーポン適用額を消し、合計を数え直す。行の数量には触れない(決済成功後にしか空にしないので戻す数量がない)。
      */
     public Cart cartRollback(CartRollbackRequest request) {
         log.debug("Rolling back cart for user ID: {}", request.getUserId());
@@ -897,14 +868,10 @@ public class CartService {
     /**
      * 사용자 ID를 통해 카트를 조회합니다. 없으면 null을 반환합니다.
      *
-     * <p>트랜잭션은 부르는 쪽의 것이다 — private 이라 프록시를 지나지 않는다(B-108). 예전의 {@code @Transactional(readOnly = true)}
-     * 는 한 번도 적용되지 않았다: NOT_SUPPORTED 경로(getCart · getCartForCheckout)에서는 저장소 호출 하나가 자기 트랜잭션으로 돌고,
+     * <p>트랜잭션은 부르는 쪽의 것이다 — private 이라 프록시를 지나지 않는다(B-108, 여기에 {@code @Transactional} 을 붙여도
+     * 적용되지 않는다). NOT_SUPPORTED 경로(getCart · getCartForCheckout)에서는 저장소 호출 하나가 자기 트랜잭션으로 돌고,
      * 줄 · 연관은 {@code findByUserId} 가 함께 읽는다.
-     * <p>[JA] ユーザー ID でカートを照会する。なければ null を返す。
-     * トランザクションは呼び出し側のもの — private なのでプロキシを通らない(B-108)。以前の {@code @Transactional(readOnly = true)}
-     * は一度も適用されていなかった: NOT_SUPPORTED の経路(getCart · getCartForCheckout)ではリポジトリ呼び出し一つが自分のトランザクションで動き、
-     * 行 · 関連は {@code findByUserId} が一緒に読む。
-     * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない。以前の readOnly は一度も効いていなかった。
+     * <p>[JA] トランザクションは呼び出し側のもの — private なのでプロキシを通らない(@Transactional を付けても効かない)。
      */
     private Cart getCartByUserId(long userId) {
         return cartRepository.findByUserId(userId).orElse(null);
@@ -923,7 +890,6 @@ public class CartService {
      * 사용자 ID를 통해 카트를 삭제합니다.
      * <p>[JA] ユーザー ID でカートを削除する。
      */
-    //@Transactional
     private void deleteCartByUserId(Long userId) {
         cartRepository.findByUserId(userId).ifPresent(cartRepository::delete);
     }
@@ -1027,8 +993,8 @@ public class CartService {
     /**
      * 장바구니에 든 상품들을 catalog-service 에서 <b>한 번에</b> 가져온다.
      *
-     * <p>예전에는 항목마다 {@code getProductInfo} 를 직렬로 불렀다 — 항목 N 개면 Feign 왕복 N 번,
-     * 각각 연결 3초·읽기 5초 타임아웃을 안고서. 스레드 풀로 병렬화하는 길은 막혀 있다:
+     * <p>항목마다 {@code getProductInfo} 를 부르면 항목 N 개에 Feign 왕복 N 번이다.
+     * 스레드 풀로 병렬화하는 길은 막혀 있다:
      * {@code FeignConfig} 가 {@code Authorization} 을 요청 스레드의 컨텍스트에서 복사하므로
      * 워커 스레드에서는 헤더가 빠진다. 그래서 배치 엔드포인트다(docs/38 §1.13).
      *
@@ -1170,10 +1136,9 @@ public class CartService {
         dto.setPrice(price.toPlainString());
 
         dto.setQty(p.getQty());
-        // 🐛 줄의 식별자는 <b>줄 id</b> 다. 저장된 _uid 는 화면이 "상품명_스타일_사이즈" 로 만든 값이라, 이름이 같은 다른 상품(시드에
-        // "Digital Camera" 가 여럿)이 같은 값을 가졌다 — 하나를 고르면 셋이 함께 선택되고, 목록의 React key 가 겹쳤다.
-        // [JA] 🐛 行の識別子は <b>行 id</b> である。保存された _uid は画面が「商品名_スタイル_サイズ」で作った値なので、名前が同じ別の商品(シードに
-        //      "Digital Camera" が複数)が同じ値を持っていた — 1 つを選ぶと 3 つが一緒に選択され、一覧の React key が重複した。
+        // 줄의 식별자는 <b>줄 id</b> 다. 저장된 _uid 는 화면이 "상품명_스타일_사이즈" 로 만든 값이라 이름이 같은 다른 상품끼리
+        // 겹친다(함께 선택되고 목록의 React key 가 겹친다). 줄 id 가 없는 옛 줄만 _uid 를 쓴다.
+        // [JA] 行の識別子は行 id。保存された _uid は画面が「商品名_スタイル_サイズ」で作った値で、同名の別商品同士で重なる。行 id のない古い行だけ _uid を使う。
         dto.set_uid(p.getCartproductId() != null ? Long.toString(p.getCartproductId()) : p.get_uid());
         dto.setShipping(product.getShipping());
 
@@ -1183,10 +1148,9 @@ public class CartService {
     /**
      * 할인가 — 할인 값은 퍼센트다. 식은 common 의 {@link com.project.common.pricing.Discount} 하나뿐이다.
      *
-     * <p>🐛 예전 식은 {@code price − price / discount} 였다 — catalog · 화면은 9월에 퍼센트 식으로 고쳤는데 여기만 남아,
-     * 50% 할인 상품이 장바구니 · 결제에서 정가의 98% 로 청구됐다(주문 금액은 이 장바구니 합계에서 온다 — order OrderPricing).
+     * <p>catalog · 화면과 같은 식을 쓴다 — 주문 금액은 이 장바구니 합계에서 온다(order OrderPricing).
      */
-    // [JA] 割引価格 — 割引値はパーセント。旧式(price − price / discount)がここだけ残り、50% 割引の商品が定価の 98% で請求されていた。
+    // [JA] 割引価格 — 割引値はパーセント。式は common の Discount 一つ(catalog · 画面と同じ)。注文金額はこのカート合計から来る。
     private static BigDecimal discountedPrice(BigDecimal originalPrice, int discountPercent) {
         return com.project.common.pricing.Discount.apply(originalPrice, discountPercent);
     }
@@ -1205,11 +1169,10 @@ public class CartService {
     /**
      * SKU와 사이즈에 따른 가격을 반환합니다. 사이즈는 {@link #normalize} 로 비교한다 — 빈 사이즈(단일 사이즈 상품)는 null · "" 가 같다.
      *
-     * <p>🐛 2026-10-18 order 부하 측정: 담기 실패 536건이 모두 여기의 {@code NullPointerException} 이었다. 사이즈가 하나뿐인 상품은
-     * 사이즈 이름이 비어 있고(시드 1,290줄 중 1,025줄), catalog DB 에는 {@code ''} 또는 NULL 로 있다(데모 생성기의 CSV COPY 는
-     * 빈 칸을 NULL 로 넣었다). NULL 인 상품은 {@code getSize().equals(...)} 에서 터져 <b>담기가 모두 실패</b>했다.
+     * <p>사이즈가 하나뿐인 상품은 사이즈 이름이 비어 있고, catalog DB 에는 {@code ''} 또는 NULL 로 있다 — 둘 다 같은 빈 사이즈로 본다
+     * ({@code getSize().equals(...)} 는 NULL 에서 NPE).
      */
-    // [JA] サイズは normalize で比較する — 単一サイズ商品の空のサイズ(null と "")は同じ。以前は NULL のサイズで NPE になり、カート追加が全て失敗した。
+    // [JA] サイズは normalize で比較する — 単一サイズ商品の空のサイズ(null と "")は同じ(NULL でも NPE にならない)。
     private BigDecimal getPriceFromSkuBySize(ProductSkuDto sku, String size) {
         BigDecimal price = sku.getSizes().stream()
                 .filter(p -> java.util.Objects.equals(normalize(p.getSize()), normalize(size)))
@@ -1222,11 +1185,9 @@ public class CartService {
     /**
      * 요청의 스타일(SKU 목록 위치)이 가리키는 SKU — 범위 밖이면 고칠 수 있는 요청 오류(400).
      *
-     * <p>🐛 예전: 본문의 {@code style} 로 바로 {@code List.get()} 해 {@code IndexOutOfBoundsException} 이 났다 — {@code
-     * IllegalArgumentException} 이 아니라 {@code CartController.failure()} 가 <b>503</b> 으로 내렸다. 낡은 화면 하나가 보낸 {@code
-     * style: 99} 가 서버 장애로 기록되고 5xx 오류율 · 경보에 들어갔다. 사이즈를 못 찾음도 같았다({@code RuntimeException}).
-     * [JA] リクエストの style が指す SKU — 範囲外なら直せる要求エラー(400)。以前は List.get() の IndexOutOfBounds で 503 になり、
-     *      古い画面一つが 5xx 率 · 警報に入った。サイズが見つからない場合も同じだった。
+     * <p>{@code IllegalArgumentException} 이라 {@code CartController.failure()} 가 400 으로 낸다 — 낡은 화면이 보낸 잘못된
+     * {@code style} 이 서버 장애(5xx 오류율 · 경보)로 잡히지 않는다.
+     * [JA] リクエストの style が指す SKU — 範囲外なら直せる要求エラー(400)。古い画面の誤った style が 5xx 率 · 警報に入らない。
      */
     static ProductSkuDto skuAt(List<ProductSkuDto> skus, int style) {
         if (skus == null || style < 0 || style >= skus.size()) {
@@ -1235,8 +1196,8 @@ public class CartService {
         return skus.get(style);
     }
 
-    /** SKU 에 색상이 없을 때만 요청의 색상 — 없거나 숫자가 아니면 400(예전에는 NPE · NumberFormatException 이 503). */
-    // [JA] SKU に色がないときだけリクエストの色 — ないか数字でなければ 400(以前は NPE · NumberFormatException で 503)。
+    /** SKU 에 색상이 없을 때만 요청의 색상 — 없거나 숫자가 아니면 400. */
+    // [JA] SKU に色がないときだけリクエストの色 — ないか数字でなければ 400。
     private static long requestColorId(ProductInfoDto cartItem) {
         if (cartItem.getColor() == null || cartItem.getColor().getId() == null) {
             throw new IllegalArgumentException("Product color not found");

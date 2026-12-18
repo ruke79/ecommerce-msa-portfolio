@@ -35,13 +35,8 @@ import java.util.Map;
 public class KafkaConsumerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 1 か所で作る。
-     *      以前はこのクラスごとに同じ 6 行を複製し、値が空でもそのまま入れていたため
-     *      SSL を有効にした瞬間に空のパスで死ぬ組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} の一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -57,16 +52,13 @@ public class KafkaConsumerConfig {
     @Value("${kafka.url}")
     private String kafkaServerUrl;
 
-    // (예전의 paymentFailedConsumerFactory · paymentFailedListenerContainerFactory 는 지웠다 — payment-failed 를 듣는 리스너가 없었다.
-    //  결제 실패 보상은 cart-rollback 이 한다.)
-    // [JA] (以前の paymentFailedConsumerFactory · paymentFailedListenerContainerFactory は消した — payment-failed を聞くリスナーがなかった。
-    //       決済失敗の補償は cart-rollback が行う。)
+    // 결제 실패 보상은 cart-rollback 리스너가 한다(payment-failed 는 듣지 않는다).
+    // [JA] 決済失敗の補償は cart-rollback リスナーが行う(payment-failed は購読しない)。
 
     /**
-     * 오프셋이 없을 때(그룹이 처음 뜸 · 무활동 7일로 오프셋 만료) — 처음부터 읽는다.
-     * 🐛 예전: latest. 그 사이의 cart-empty 가 사라져 주문한 물건이 장바구니에 남았다. 다시 읽어도 안전하다 — cart-empty 는 처리 원장(V6)이
-     * 거르고, coupon-use · cart-rollback 은 총액을 다시 계산할 뿐이다. notification(N-M5) · delivery(D-M7) · chat 과 같다.
-     * [JA] オフセットがないとき — 最初から読む。以前は latest で、その間の cart-empty が消えて注文した物がカートに残った。読み直しても安全。
+     * 오프셋이 없을 때(그룹이 처음 뜸 · 무활동 7일로 오프셋 만료) — 처음부터 읽는다(earliest). 그 사이의 cart-empty 를 건너뛰지 않는다.
+     * 다시 읽어도 안전하다 — cart-empty 는 처리 원장(V6)이 거르고, coupon-use · cart-rollback 은 총액을 다시 계산할 뿐이다.
+     * [JA] オフセットがないとき — 最初から読む(earliest)。間の cart-empty を飛ばさない。読み直しても安全(処理台帳が重複を除く)。
      */
     static final String AUTO_OFFSET_RESET = "earliest";
 
@@ -91,8 +83,8 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "coupon")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
-                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다 — 여기에는
+                // 값 역직렬화기 설정을 넣지 않는다. [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, AUTO_OFFSET_RESET)
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
@@ -128,8 +120,8 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "cart")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
-                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다 — 여기에는
+                // 값 역직렬화기 설정을 넣지 않는다. [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                  .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, AUTO_OFFSET_RESET)
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
@@ -165,8 +157,8 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "cart-rollback")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
-                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다 — 여기에는
+                // 값 역직렬화기 설정을 넣지 않는다. [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                  .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, AUTO_OFFSET_RESET)
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)

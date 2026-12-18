@@ -37,13 +37,13 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 @Configuration
-// 🗑 @EnableCaching · cacheManager 는 뺐다(2026-12-13, docs/120 C1) — 캐시 어노테이션이 0곳이었다(장바구니 캐시는 CartCacheStore 가
-//    직접 쓴다). 쓰지 않는 캐시 관리자가 공용 Redis 에 남아 있으면 캐시층 샤드(가드 B-124)를 우회하는 길이 된다(order 는 C0 에서 같은 정리).
-// [JA] 使われていない @EnableCaching · cacheManager を外した — キャッシュ層シャードを迂回する道になるため。
+// @EnableCaching · cacheManager 를 두지 않는다(docs/120 C1) — 장바구니 캐시는 CartCacheStore 가 직접 쓴다. 공용 Redis 의 캐시 관리자는
+//    캐시층 샤드(가드 B-124)를 우회하는 길이 된다.
+// [JA] @EnableCaching · cacheManager を置かない — カートキャッシュは CartCacheStore が直接使う。キャッシュ層シャードを迂回する道になるため。
 public class RedissonConfig {
 
     // 공용 Redis — 단일 또는 Sentinel(docs/119 §4). Redisson 클라이언트는 RedissonEndpoints 에서만 만든다(가드 B-123 —
-    // 손으로 useSingleServer 를 쓰면 Sentinel 로 바꿔도 옛 주소에 붙는다, 2026-12-17 실습 리허설). Spring Data Redis 도 이 클라이언트를 거친다.
+    // 손으로 useSingleServer 를 쓰면 Sentinel 로 바꿔도 옛 주소에 붙는다). Spring Data Redis 도 이 클라이언트를 거친다.
     // [JA] 共用 Redis — 単一か Sentinel。Redisson クライアントは RedissonEndpoints でだけ作る(手作りの useSingleServer は古い主に残る)
     @Bean(destroyMethod = "shutdown")
     public RedissonClient redissonClient(Environment environment) {

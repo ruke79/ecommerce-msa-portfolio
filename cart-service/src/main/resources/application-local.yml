@@ -46,11 +46,7 @@ feign:
   user-url: ${FEIGN_USER_URL:https://localhost:8080}
   # 타임아웃은 여기 두지 않는다 — common/application-common.yml 의
   # spring.cloud.openfeign.client.config.default 가 전 서비스의 유일한 정의다(docs/37 §2.1).
-  # 예전에 여기 있던 feign.client.config.* 는 OpenFeign 4.x 가 읽지 않는 키였다.
-  # [JA] user-url はない — cart は user-service を呼ばない(アイデンティティ・キャッシュキーがユーザー id である、docs/48 §6-⑥)。
-  #      タイムアウトはここに置かない — common/application-common.yml の
-  #      spring.cloud.openfeign.client.config.default が全サービスの唯一の定義である(docs/37 §2.1)。
-  #      以前ここにあった feign.client.config.* は OpenFeign 4.x が読まないキーだった。
+  # [JA] タイムアウトはここに置かない — common/application-common.yml の spring.cloud.openfeign.client.config.default が全サービス唯一の定義(docs/37 §2.1)。
 
 spring:
     # profiles: 
@@ -98,16 +94,14 @@ spring:
         sslfactory: org.postgresql.ssl.DefaultJavaSSLFactory
         sslrootcert: ${LOCAL_KEY_STORE_PATH}
         sslpassword: ${LOCAL_KEY_PASSWORD}
-    # Redis: RedisCacheConfig 가 요구하나 기존엔 블록 자체가 없어 기동 불가였다.
-    # [JA] Redis: RedisCacheConfig が要求するのに以前はブロック自体がなく起動不能だった。
+    # Redis: 이 블록이 없으면 기동하지 못한다.
+    # [JA] Redis: このブロックがないと起動できない。
     data:
       redis:
         host: ${REDIS_HOST:localhost}
         port: ${REDIS_PORT:6379}
-        # 다른 서비스는 전부 LOCAL_DB_PASSWORD 로 Redis 에 인증하는데 여기만 기본값이 빈 값이었다.
-        # requirepass Redis 앞에서 cart-service 만 기동 실패 — 스테이징 리허설 6라운드에서 실측.
-        # [JA] 他のサービスはすべて LOCAL_DB_PASSWORD で Redis に認証するのに、ここだけ既定値が空だった。
-        #      requirepass の Redis の前で cart-service だけ起動失敗 — ステージングリハーサル 6 ラウンド目で実測。
+        # 다른 서비스와 같이 기본값은 LOCAL_DB_PASSWORD — 빈 값이면 requirepass Redis 앞에서 기동에 실패한다.
+        # [JA] 他サービスと同じく既定値は LOCAL_DB_PASSWORD — 空だと requirepass の Redis の前で起動に失敗する。
         password: ${REDIS_PASSWORD:${LOCAL_DB_PASSWORD:}}
         ssl:
           enabled: ${REDIS_SSL_ENABLED:false}

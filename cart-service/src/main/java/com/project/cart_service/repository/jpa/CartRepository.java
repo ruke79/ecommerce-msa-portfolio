@@ -7,36 +7,27 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
-import org.springframework.data.jpa.repository.Lock;
-import jakarta.persistence.LockModeType;
 
 import com.project.cart_service.model.Cart;
 
 @Repository
 public interface CartRepository extends JpaRepository<Cart, Long> {
     
-    // 비관적 잠금: 사용자의 장바구니를 조회할 때 쓰기 락을 걸어 다른 트랜잭션이 수정하지 못하도록 합니다.
-    // 이 메서드를 호출하면 데이터베이스에 "SELECT ... FOR UPDATE" 쿼리가 실행됩니다.
-    //@Lock(LockModeType.PESSIMISTIC_WRITE)
     // 줄을 함께 읽는다 — 조회 · 체크아웃은 트랜잭션 밖에서 줄을 쓴다(open-in-view 를 끈 뒤로는 지연 로딩이 거기서 실패한다, B-87).
     // [JA] 悲観的ロック: ユーザーのカートを照会するときに書き込みロックをかけ、他のトランザクションが変更できないようにする。
     //      このメソッドを呼ぶとデータベースで "SELECT ... FOR UPDATE" クエリが実行される。
     //      行を一緒に読む — 照会 · チェックアウトはトランザクションの外で行を使う(open-in-view を切って以降、遅延ロードはそこで失敗する、B-87)。
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"cartProducts"})
-    // 🐛 2026-11-24 실습(주문 천장): 선언한 조회 메서드는 Spring Data 가 트랜잭션을 붙이지 않는다 — NOT_SUPPORTED 구간(loadCart ·
-    //    getCartForCheckout)에서 부르면 Spring 이 EntityManager 를 그 메서드 끝까지 묶고 Hibernate 는 커넥션을 놓지 않아(HOLD), 이어지는
-    //    catalog 호출 내내 커넥션을 쥐었다 — 풀 5 가 원격 대기로 차 장바구니 경로가 모두 5xx(B-87 의 의도가 깨져 있었다).
-    //    자기 읽기 트랜잭션 안에서 돌면 끝날 때 커넥션을 돌려준다(줄은 EntityGraph 로 함께 읽었다). 시험 CartConnectionHoldTest.
-    // [JA] 宣言した照会メソッドにはトランザクションが付かない — NOT_SUPPORTED 区間では接続がメソッドの終わりまで握られ、catalog 呼び出しの
-    //      間も持たれていた。自分の読み取りトランザクションで回せば終わりで接続を返す。
+    // 자기 읽기 트랜잭션 안에서 돈다 — 끝날 때 커넥션을 돌려준다(줄은 EntityGraph 로 함께 읽었다). 선언한 조회 메서드에는 Spring Data 가
+    //    트랜잭션을 붙이지 않아, NOT_SUPPORTED 구간(loadCart · getCartForCheckout)에서 부르면 Hibernate 가 커넥션을 놓지 않고(HOLD)
+    //    이어지는 catalog 호출 내내 쥔다 — 풀 5 가 원격 대기로 찬다(B-87). 시험 CartConnectionHoldTest.
+    // [JA] 自分の読み取りトランザクションで回す — 終わりで接続を返す。宣言した照会メソッドにはトランザクションが付かず、NOT_SUPPORTED
+    //      区間では接続が握られたまま catalog 呼び出しの間も持たれる。
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     Optional<Cart> findByUserId(Long userId);
     
-    // 낙관적 잠금: @Version 필드를 사용하여 동시성 충돌을 감지하고, 별도의 DB 락은 걸지 않습니다.
-    // 이 메서드로 조회된 엔티티가 이후 수정될 때 @Version 필드를 기반으로 충돌을 감지합니다.
-    //@Lock(LockModeType.OPTIMISTIC)
-    // [JA] 楽観的ロック: @Version フィールドを使って同時実行の衝突を検知し、別途の DB ロックはかけない。
-    //      このメソッドで照会したエンティティが後で更新されるとき、@Version フィールドに基づいて衝突を検知する。
+    // 낙관적 잠금 — 조회한 엔티티를 고칠 때 @Version 으로 충돌을 감지한다(DB 락은 걸지 않는다).
+    // [JA] 楽観的ロック — 照会したエンティティを直すとき @Version で衝突を検知する(DB ロックはかけない)。
     @Override
     Optional<Cart> findById(Long id);
 

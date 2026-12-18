@@ -10,7 +10,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
@@ -38,7 +37,6 @@ import lombok.AccessLevel;
 public class CartProduct extends BaseEntity {
 
     @Id @Tsid
-    //@GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "cartproduct_id")
     private Long cartproductId;
 
@@ -64,14 +62,8 @@ public class CartProduct extends BaseEntity {
 
     private int qty;
 
-    // @ManyToOne(fetch=FetchType.LAZY)
-    //     @JoinColumn(name="product_id", referencedColumnName = "product_id", nullable=false)
-    //     private Product product;
     private Long productId;
 
-    //     @ManyToOne(fetch=FetchType.LAZY)
-    //     @JoinColumn(name="color_id", referencedColumnName = "color_id", nullable=false)
-    //     private ProductColorAttribute color;
     private Long colorId;
 
     @JsonBackReference

@@ -37,10 +37,9 @@ public class FeignErrorDecoder implements ErrorDecoder {
         if (response.status() == 404 && methodKey.contains("find")) {
             throw ErrorCode.throwUserNotFound();
         }
-        // 🐛 예전에는 다른 상태면 상류 본문을 담은 RuntimeException 을 돌려줘 그 내부 문구가 손님에게 나갔고(ClientMessage 가
-        // RuntimeException 을 허용한다), 400 · 그 밖의 404 에는 null 을 돌려줘 Feign 이 던질 예외가 없어 NPE(500)가 났다.
-        // 본문은 위 로그에만 남긴다.
-        // [JA] 以前は上流の本文を含む RuntimeException を返して内部文言が客に出ており、400 などでは null を返して NPE(500)になっていた。
+        // 그 밖의 상태는 모두 UpstreamCallException(메서드 · 상태만) — 상류의 본문은 손님 응답에 싣지 않고 위 로그에만 남긴다.
+        // 늘 예외를 돌려준다(null 이면 Feign 이 던질 것이 없어 NPE 가 된다).
+        // [JA] それ以外の状態はすべて UpstreamCallException(メソッド · 状態のみ)— 上流の本文は客の応答に載せず上のログだけに残す。常に例外を返す。
         return new com.project.common.exception.UpstreamCallException(methodKey, response.status());
     }
 }

@@ -11,7 +11,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 
 /**
  * 장바구니 캐시의 읽기 · 쓰기 · 지우기 한 곳(docs/120 §4-3) — 캐시층 샤드({@link CacheShards})가 있으면 키의 주인 샤드에, 없으면(스위치 빈
- * 값) 공용 Redis 의 {@code redisTemplate} 그대로(예전과 같은 동작).
+ * 값) 공용 Redis 의 {@code redisTemplate} 그대로.
  *
  * <p>샤드가 있을 때: 읽기 실패 · 차단기 열림은 '없음'(→ DB 에서 다시 만든다 — 진실은 cart DB), 쓰기 실패는 버린다, 지우기는 두 링의 주인
  * 모두에 한 번 다시 시도까지(§12-3 — 그래도 실패면 30분 수명 안에 풀린다). 장바구니가 상태층에 남지 않으므로 캐시가 불어나도 세션 · 잠금과
