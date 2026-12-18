@@ -1662,8 +1662,9 @@ cmd_ceiling() {
     [[ "$hold" =~ ^[1-9][0-9]*[sm]$ ]] && [[ "$ramp" =~ ^[1-9][0-9]*[sm]$ ]] || die "CEILING_HOLD · CEILING_RAMP は 30s · 3m の形"
     # 本番のサイレンスをかける前に — ここで止まるとかけたサイレンスが残る
     case "$scenario" in browse|mixed) ceiling_es_guard ;; esac
-    local prod_url; prod_url="$(cluster_public_url)"
+    local prod_url cluster=lab; prod_url="$(cluster_public_url)"
     if is_prod_url "$prod_url" || [ "${PROD_READONLY:-}" = "1" ]; then
+        cluster=prod
         prod_readonly_guard "$scenario" "${rates##*,}"
         local n_steps; n_steps="$(tr ',' '\n' <<< "$rates" | wc -l)"
         prod_confirm "ceiling $scenario · 段 $rates"
@@ -1685,7 +1686,8 @@ cmd_ceiling() {
     dir="$OUT/ceiling-$scenario-$stamp"
     mkdir -p "$dir/steps"
     local prom="${PROM:-${PROM_RW:-}}"; prom="${prom%/api/v1/write}"
-    { echo "scenario=$scenario rates=$rates hold=$hold ramp=$ramp"
+    # cluster — 表末の注記を実習 · 本番で分ける(2026-12-18 本番の隔壁測定の結果に「実習クラスタ基準」と出た)。古い meta は lab。
+    { echo "scenario=$scenario rates=$rates hold=$hold ramp=$ramp cluster=$cluster"
       echo "slo_p99_ms=$CEILING_P99_MS slo_metric=$CEILING_METRIC slo_max_5xx=$max5xx target_rps=${CEILING_TARGET_RPS:-}"
       echo "git=$(git -C "$HERE/.." rev-parse --short HEAD 2>/dev/null || echo '?') prom=${prom:-なし} prom_env=${PROM_ENV:-demo}"; } > "$dir/ceiling.meta"
     info "天井探し $scenario — 段 $rates (段ごとに $ramp 上げて $hold 維持) · SLO p99 ≤ ${CEILING_P99_MS}ms · 5xx ≤ $max5xx (結果: $dir)"
@@ -1976,7 +1978,10 @@ if svc:
                        f"{f(pct('cpu'), '%.0f%%')} | {f(v.get('pending'), '%.0f')} | {f(v.get('lag'), '%.0f')} | "
                        f"{' · '.join(v.get('gctype') or []) or '-'} | {f(pct('gc'), '%.1f%%')} | "
                        f"{f(v['pause'] * 1000 if v.get('pause') is not None else None, '%.0f')} | {f(alloc, '%.1f')} | {f(pct('oldgen'), '%.0f%%')} |")
-out += ["", "> 実習クラスタ基準 — コアを分け合った値なので絶対値として使わない(docs/83)。表は docs/91 §4 の天井表へ移す。"]
+if meta.get("cluster") == "prod":
+    out += ["", "> 本番クラスタ — お客様のリクエストが混ざった実際の値。表は docs/91 §4-2 の本番の天井へ移す。"]
+else:
+    out += ["", "> 実習クラスタ基準 — コアを分け合った値なので絶対値として使わない(docs/83)。表は docs/91 §4 の天井表へ移す。"]
 open(f"{d}/ceiling.md", "w", encoding="utf-8").write("\n".join(out) + "\n")
 print("\n".join(out))
 PY

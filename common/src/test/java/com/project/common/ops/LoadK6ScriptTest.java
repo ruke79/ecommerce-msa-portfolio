@@ -2342,7 +2342,7 @@ class LoadK6ScriptTest {
         //    rate 는 setup 을 흉내 내 절반이라 k6 rate 를 쓰면 위 '| 100 | 500.0 |' 이 깨진다. [JA] サーバー側の窓は維持区間だけ。
         assertThat(Files.readString(tmp.resolve("curl.log"))).as("유지 구간 3m = 180초 — 실행 전체(가짜는 빨라 최소 60초)가 아니다")
                 .contains("[180s]").doesNotContain("[60s]");
-        assertThat(ceilingMd()).contains("その段の維持区間の");
+        assertThat(ceilingMd()).contains("その段の維持区間の", "> 実習クラスタ基準").doesNotContain("本番クラスタ —");
     }
 
     @Test
@@ -2637,7 +2637,9 @@ class LoadK6ScriptTest {
         assertThat(curl).contains("-X POST", "http://am.test:9093/api/v2/silences", "-X DELETE", "http://am.test:9093/api/v2/silence/sil-1");
         assertThat(curl.split("/api/v2/silences", -1)).as("묵음은 ceiling 이 한 번만(계단마다가 아니다)").hasSize(2);
         assertThat(curl).contains("job=\"spring-actuator\"").doesNotContain("environment=");
-        assertThat(ceilingMd()).contains("すべての段を通過");
+        // 🐛 2026-12-18 운영 격벽 25 · 50 측정의 표 끝에 '실습 클러스터 기준' 이 찍혔다 — 각주는 meta 의 cluster 로 가른다.
+        // [JA] 本番の天井表の末尾に「実習クラスタ基準」と出ていた — 注記は meta の cluster で分ける。
+        assertThat(ceilingMd()).contains("すべての段を通過", "> 本番クラスタ — お客様のリクエストが混ざった実際の値").doesNotContain("実習クラスタ基準");
     }
 
     @Test
