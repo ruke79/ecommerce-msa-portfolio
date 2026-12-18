@@ -104,6 +104,79 @@ B は切り替えの窓がないという利点があるが、コントローラ
 
 切り替え後に新クラスタだけで出たメッセージ（アウトボックスの行がすでに PUBLISHED）は旧クラスタへ作り直せない — **戻しは新クラスタのグループ遅延が 0 のときだけ**。戻した後、旧クラスタのグループのオフセットは切り替え前の位置なので、その間に旧クラスタへ入ったものだけを読む。一日過ぎたら、戻すより前へ直す。
 
+### 4-5. 本番ランブック — コマンド単位(2026-12-18、ユーザーが実行)
+
+バルクヘッド · 天井の測定が終わり(2026-12-18、docs/91 §4-2-1)本番切り替えの前提が解けた。ラボのリハーサル(§5-6 のツール)と同じ順序を本番のコマンドに移したもの — ラボのツールはラボのクラスターでしか動かないので、本番では以下を手で打つ。すべて本番ノードのチェックアウトのルートで。
+
+**A. 窓の前(いつでも — アプリに触れない)**
+
+```bash
+# A1) 本番チェックアウトを移す — いまは 256015e98 + 手で入れた Sentinel の三つの値(k8s/10)
+git status --short                      # ' M k8s/10-configmap.yaml' 一つだけのはず
+git diff k8s/10-configmap.yaml          # SPRING_DATA_REDIS_SENTINEL_* の三行だけ — ほかがあれば止まる
+git stash && git fetch -q origin && git switch --detach <improve の最新コミット>
+grep -n 'SENTINEL\|GATEWAY_BULKHEAD\|KAFKA_URL' k8s/10-configmap.yaml
+#   SENTINEL 三行(コミットにある)· BULKHEAD なし · KAFKA_URL は旧 "kafka.kafka.svc.cluster.local:9092" — 合っていれば git stash drop
+git diff --stat 256015e98 HEAD -- k8s/ k8s-overlays/external   # このランブックを書いた時点: k8s/10(Sentinel · 値の変化なし)· k8s/97 · metrics-agent
+
+# A2) 観測 — 新しい 3 台の指標 · 警報が切り替えの前に立っていること
+./ops/35-network-policy.sh egress-apply                         # k8s/97 — kafka-exporter 9308 の許可(叩いてみて塞がれば戻す)
+kubectl apply -f k8s-overlays/external/metrics-agent.yaml && kubectl -n ecommerce rollout restart deploy/metrics-agent   # kafka-ha の収集ジョブ
+docker compose -f docker-compose-observability.yml -f docker-compose-observability.oci.yml up -d --force-recreate prometheus
+curl -s localhost:9090/api/v1/rules | grep -o 'Kafka[A-Za-z]*' | sort -u   # KafkaUnreachable · KafkaPartitionBelowMinIsr · …UnderReplicated · KafkaBrokerMissing
+
+# A3) 空き — 三つのノードに Pod ごとの要求 768Mi(+ Ampere にミラー 384Mi · exporter)
+kubectl describe node <各ノード> | sed -n '/Allocated resources/,/Events/p'   # memory requests に 1.2Gi の余裕
+#   状態ノードのディスク: そのノードで df -h /var/lib/rancher/k3s/storage — 10Gi の PVC 一つ + Redis の複製 · キャッシュシャード(docs/107 §3-3)
+```
+
+**B. 窓(約 40 分 — 02:45 ~ 05:15 UTC の外 · お客様の少ない時間 · 警報 0 · デプロイ · 測定 · DB 作業なし · その間 push なし)**
+
+```bash
+# K0) デプロイ前バックアップ — 戻す地点
+./ops/72-predeploy-backup.sh check && ./ops/72-predeploy-backup.sh take running
+
+# K1) 新しい 3 台を立てる — アプリは旧 kafka のまま
+./ops/78-kafka-ha.sh apply-manifest      # 差分を見せて尋ねる(ラベル kafka-ha だけ)
+./ops/78-kafka-ha.sh status              # クォーラム [1,2,3] · ブローカー 3 · ISR 不足 0 — でなければここで retire-new
+
+# K2) トピック — 旧のまま(パーティション数 · 設定)RF 3 · min ISR 2、DLT まで
+./ops/78-kafka-ha.sh topics
+KUBE_WORKLOAD=pod/kafka-ha-a-0 ./ops/02-create-dlt-topics.sh
+./ops/78-kafka-ha.sh status              # 「RF すべて ≥ 3」
+
+# K3) 旧 DLT — 新しい 3 台へは移さない
+./ops/56-dlt-replay.sh list <トピック>.DLT   # 残っていれば送り直すかを決めて空にする(cutover-check が旧 DLT 0 を見る)
+
+# K4) 切り替え — ミラー(尻尾)→ 確認 → すぐにアプリ再起動
+./ops/78-kafka-ha.sh mirror-start        # 前回のミラーの記録があると言われたら RESET_MIRROR=1
+git fetch -q origin && git switch --detach <切り替えコミット>   # KAFKA_URL を三つの名前にしたコミット — 窓の直前に作って push する(下)
+grep -n 'KAFKA_URL\|SENTINEL' k8s/10-configmap.yaml     # KAFKA_URL 三つの名前 · SENTINEL 三行
+./ops/78-kafka-ha.sh cutover-check       # 旧グループの遅れ 0 · 旧 DLT 0 · ミラー稼働 · 新しい 3 台の ISR 3 — 通ればすぐ次の行
+./ops/28-deploy.sh local --config-only --restart cart-service --restart catalog-service --restart chat-service \
+  --restart coupon-service --restart order-service --restart pay-service --restart user-service \
+  --restart delivery-service --restart notification-service --restart saga-projection
+kubectl -n ecommerce exec deploy/order-service -- printenv KAFKA_URL   # 三つの名前
+
+# K5) 尻尾 — 切り替え中に旧 kafka に入ったものをミラーが移し終えたか
+./ops/78-kafka-ha.sh tail                # 「ミラーがすべて新しい 3 台に移した」または尻尾 0
+./ops/78-kafka-ha.sh mirror-stop         # 旧 kafka が 30 秒静かで移し終えたときだけ 0 に
+./ops/78-kafka-ha.sh status              # 新しい 3 台のグループがすべて付いた · 遅れ 0 · アプリの KAFKA_URL 三つの名前
+```
+
+- **切り替えコミット**: `k8s/10` の `KAFKA_URL` 一行だけを変えたコミットを**窓の直前に**作って push する(言っていただければそのときの improve の上に)。前もって improve に入れない — その間に誰かが `ops/28 --config-only` を回すと窓の外で切り替わる。イメージは変えない(設定だけ)。
+- **戻し(窓の中 — §4-4 の限界の中でだけ)**: 新しい 3 台のグループの遅れが 0 のとき `git switch --detach <K4 の前のコミット>` で前のチェックアウト → K4 と同じ `ops/28` 再起動 → `printenv KAFKA_URL` が旧アドレス → 必要なら `mirror-stop` · `retire-new`。ラボの戻しは ~4 分(§5-6)。
+- お客様側の確認: 窓の間サイト · 外部プローブ 200、警報(`KafkaUnreachable` など)0、アウトボックスは再起動の間少し溜まって 0(ラボの溜まり最大 1 ~ 数件)。ラボの ops/28 再起動時の 5xx 数件は Kafka と関係ないロールアウトの分だった(§5-6 の判定)。
+
+**C. 窓の後**
+
+| いつ | 何を |
+|---|---|
+| その日 | 切り替えコミットを improve に入れ、運用記録 · この文書に結果を書く |
+| 一日(K6) | サガ · メール · 通知 · saga-projection の再構築(Streams の状態は新しい 3 台で earliest から)· `ops/78 status` · Kafka 警報 0 |
+| 一週間以内(K7) | `./ops/78-kafka-ha.sh retire-previous` — 旧 Deployment 0 · PVC は残す(§6 ⑤: 一週間後に PVC を消すか) |
+| その後 | game-day の `kafka-pause` を「ブローカー一つ」に(§8)· docs/89 §2-1 · docs/121 §7 · docs/124 の更新 |
+
 ## 5. 試験 · 実習（P0 · P1）
 
 「先回り」の原則どおり — 本番が暇でも**実習クラスタで問題が見えることを先に再現**し、同じ再現で解けることを測る。
@@ -243,7 +316,7 @@ P1-3 は §5-4 · P1-4 は §5-5 — P1 終わり。
 
 ## 7. 順序 · 残り
 
-docs/121 §7 順番 7 — バルクヘッド · 天井測定（順番 6）の後。今できること: この文書（✅ 2026-12-17） → §6 の決定 → P0 実習 · オーバーレイ · `ops/78` · ガード · 指標ポート（測定の窓には push しない） → P1 リハーサル → 本番 K0 〜 K7。
+docs/121 §7 順番 7 — バルクヘッド · 天井測定（順番 6）の後。今できること: この文書（✅ 2026-12-17） → §6 の決定 → P0 実習 · オーバーレイ · `ops/78` · ガード · 指標ポート（測定の窓には push しない） → P1 リハーサル → 本番 K0 〜 K7。 🕰️ 2026-12-18: バルクヘッド · 天井の測定が終わり → 本番の前提が解けた · コマンド単位のランブック §4-5(窓はユーザーが決める)。
 
 ## 8. 変わる所（実装時）
 
