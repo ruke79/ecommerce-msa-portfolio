@@ -163,6 +163,21 @@ class PaypalPaymentVerificationTest {
     }
 
     @Test
+    @DisplayName("🔴 확인된 결제는 원장에 결제 분개를 남긴다(docs/127 E1) — 거부된 결제는 남기지 않는다")
+    void verifiedPaymentIsPostedToLedger() {
+        var ledger = new com.project.order_service.ledger.RecordingLedger();
+        service.setLedger(ledger);
+        paypalSays("COMPLETED", "1", "USD");
+        assertThatThrownBy(() -> record(PAYPAL_ORDER_ID)).isInstanceOf(PaymentVerificationException.class);
+        assertThat(ledger.calls).isEmpty();
+
+        paypalSays("COMPLETED", "5998", "USD");
+        record(PAYPAL_ORDER_ID);
+
+        assertThat(ledger.calls).containsExactly("paid:" + order.getOrderId());
+    }
+
+    @Test
     @DisplayName("페이로드의 금액은 요청 본문이 아니라 PayPal 이 확인해 준 값이다")
     void amountComesFromPaypalNotFromRequest() {
         paypalSays("COMPLETED", "5998", "USD");

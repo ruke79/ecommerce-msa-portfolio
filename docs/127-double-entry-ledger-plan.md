@@ -2,7 +2,7 @@
 
 > 🌐 日本語
 
-作成 2026-12-18（ユーザー — 「決済サービスに複式簿記がまだ未実装のようだが」→「docs/127 の設計文書から」） · 状態 📝 設計（§8 決定前 · コードなし）
+作成 2026-12-18（ユーザー — 「決済サービスに複式簿記がまだ未実装のようだが」→「docs/127 の設計文書から」） · 状態 🔨 P1 コード完了（2026-12-18 — §8 の六つすべて推奨案で決定、結果 §9-1） · 本番反映前 · P1-1 の埋め戻し · P2 の照合はまだ
 先行文書: [docs/49](49-payment-providers.md)（提供者 · 決済確認 · 返金のルール） · [docs/53](53-restock-and-sold-out.md)（在庫不足の自動返金） · [docs/76](76-order-status-read-model.md)（注文状態は `OrderStatusChanger` だけで） · [docs/123](123-system-design-interview-mapping.md)（Vol.2 11 章 決済システム · 12 章 電子ウォレット）
 
 ## 0. 一行
@@ -99,7 +99,7 @@
 ## 5. 表
 
 ```sql
--- order-service、スキーマ ledger（V31 — 次の番号）
+-- order-service、スキーマ ledger（V31 — 次の番号） — ⚠️ 実装は下の表の形に従うが置き場所が違う（すぐ下の「実装」）
 ledger.account(code PK, name, kind, normal_side, provider NULL, active)
 ledger.transaction(
   transaction_id bigint PK,          -- TSID
@@ -113,6 +113,8 @@ ledger.entry(
   charged_amount numeric(19,2) NULL, charged_currency char(3) NULL, fx_rate numeric NULL)
 ```
 
+**実装（V31、2026-12-18）**: 新しいスキーマは作らず `orders` スキーマに `ledger_account` · `ledger_transaction` · `ledger_entry`（新しいスキーマは本番 DB アカウントの CREATE 権限に頼ることになる）。`transaction_id` · `entry_id` は identity（TSID ではない — ブラウザに送らない）、店舗通貨 `currency` は取引（`ledger_transaction`）に一つ、請求通貨 · 為替レートは行ごとの参考列。勘定は十二（`1100-PAYPAL` · `1100-STRIPE` · `1100-PORTONE` · 1110 · 1200 · 2100 · 4100 · 4200 · 4900 · 4950 · 5100 · 5200 — 1200 · 5100 · 5200 は P3 で使う）。ビューは `orders.ledger_balance_by_order` 一つ（勘定ごとは P2 で）。
+
 - **貸借一致トリガー**: `entry` に `CONSTRAINT TRIGGER … DEFERRABLE INITIALLY DEFERRED` — コミット時にその取引の `sum(D) = sum(C)` を確かめ、違えば例外。
 - **積むだけトリガー**: `transaction` · `entry` の UPDATE · DELETE を拒否（`BEFORE UPDATE OR DELETE … RAISE`）。アプリの DB アカウントから権限を外すことも併せて検討（アプリが Flyway と同じアカウントなら権限だけでは防げない — トリガーが本線）。
 - 残高は保存しない — 勘定 · 注文ごとの合計はビュー（`ledger.balance_by_account` · `ledger.balance_by_order`）で。行が増えたらその時に日次スナップショット表を足す。
@@ -120,10 +122,11 @@ ledger.entry(
 
 ## 6. コードの形
 
+- **実装の名前（2026-12-18）**: `LedgerPoster` は `OrderLedger` になった — 出来事ごとのメソッド三つ `paid(order)` · `refunded(order, refund)` · `delivered(order)`、中で `post(LedgerTransaction)`。呼ぶ所は `poster.post(...)` の代わりにその一行。
 - `com.project.order_service.ledger` — `LedgerPoster.post(LedgerTransaction)`: 貸借一致を確認 → 既に同じ `source_key` なら何もしない（`ON CONFLICT DO NOTHING` で 0 行なら飛ばす — 処理台帳 `ProcessedEventLedger` と同じ形） → INSERT。`@Transactional(propagation = MANDATORY)` — 呼び出し側のトランザクションの外で呼ぶとすぐ失敗（原子性 §2-4 をコードで強制）。
 - `LedgerRules` — 出来事（E1 〜 E7）ごとに注文 · 返金の値を受けて仕訳行を作る純粋関数。金額を計算し直さず注文が保存した値を使う。
 - 呼ぶ所（一行ずつ）: `recordPayment` · 銀行振込の入金確認 · PortOne 仮想口座の入金 · `refundOrder` · `recordExternalRefund` · `DELIVERED` への遷移。遷移は `OrderStatusChanger` 一か所で掛けられる（このクラスが既に状態変更とアウトボックスを一つのトランザクションに束ねている — docs/76）。
-- ガード（B-125 候補）: ① `ledger` 表を書くコードは `ledger` パッケージの中だけ ② そのパッケージに UPDATE · DELETE のクエリなし ③ 上の呼ぶ所の一覧のメソッドが `LedgerPoster` を呼ぶ（お金の経路を新しく作って元帳を漏らすことを防ぐ — 一覧はガードの中に置く）。
+- ガード **B-125**（`common` の `LedgerGuardTest`、2026-12-18 — ④ 後のマイグレーション（V32 〜）が元帳を更新 · 削除したりトリガーを外したりしない · V31 のトリガー · `MANDATORY` も見る）: ① `ledger` 表を書くコードは `ledger` パッケージの中だけ ② そのパッケージに UPDATE · DELETE のクエリなし ③ 上の呼ぶ所の一覧のメソッドが `LedgerPoster` を呼ぶ（お金の経路を新しく作って元帳を漏らすことを防ぐ — 一覧はガードの中に置く）。
 
 ## 7. 照合
 
@@ -134,6 +137,8 @@ ledger.entry(
 | P3 PG 精算の照合 | 提供者の精算報告（Stripe balance transactions · PayPal 取引レポート · PortOne 精算明細）の一件ごとの金額 · 手数料 ↔ PG 未収金 | 精算仕訳 E8 + ずれの一覧。精算報告にだけある件（コンソールで直接決済など）は人が |
 
 ## 8. 決めること（ユーザー）
+
+**決定（2026-12-18 ユーザー — 「推奨案で決定」）**: ① 〜 ⑥ すべて下の「推奨」列のとおり。
 
 | # | 質問 | 推奨 | 他の案 |
 |---|---|---|---|
@@ -156,6 +161,19 @@ ledger.entry(
 | P3 | PG 精算の照合 · 手数料 · 為替差 · 銀行勘定 | 提供者一つ（Stripe テストモード）から |
 
 本番への反映は他のデプロイと同じ道（`ops/72` デプロイ前バックアップ → `ops/28`）。マイグレーションは表を**足すだけ**なので戻しても安全（`ROLLBACK-UNSAFE` なし）。
+
+
+### 9-1. P1 の結果（2026-12-18）
+
+- **V31** `orders.ledger_*` の三表 · 積むだけのトリガー二つ（`BEFORE UPDATE OR DELETE` → 例外） · 貸借一致の遅延制約トリガー二つ（行の借方 = 貸方 · 行のない取引の禁止、コミット時） · ビュー `ledger_balance_by_order`。
+- **コード** `ledger` パッケージ — `LedgerLine` · `LedgerTransaction`（作る時に貸借一致 · 空の取引を拒否） · `LedgerAccounts`（提供者 → `1100-<提供者>`、銀行振込 → 1110） · `LedgerRules`（純粋関数: 決済 `pay:<注文>` · 返金 `refund:<返金 id>` · 認識 `deliver:<注文>` — 送料が先、商品 = 純商品分 × (B − S) / (T − S) を HALF_UP で丸め、割引が端数を受ける） · `OrderLedger`（`@Transactional(MANDATORY)` · `ON CONFLICT (source_key) DO NOTHING`）。
+- **呼ぶ所**: E1 · E2' `OrderDataService.recordVerifiedPayment`（PayPal · Stripe · PortOne · 仮想口座はすべてこの短いトランザクションに来る） · E2 `confirmDeposit` · E4 · E5 · E7 `refundOrder` · E6 `recordExternalRefund` · E3 `OrderStatusChanger.change` の `DELIVERED` **または `COMPLETED`**（配送完了なしで購入確定が来る経路も — 同じキーなので一度だけ）。
+- **元帳以前の注文**: `pay:` 仕訳のない注文の返金 · 配送完了は積まずにログだけ残す（P1-1 の埋め戻しがまとめて — 半分だけの元帳が照合を乱さないように）。
+- 🐛 **統合試験が見つけた落とし穴**: 既に管理されている `Order` を `saveAndFlush` すると MERGE が伝わり、新しい `OrderRefund` は**コピー**が保存され手元のオブジェクトの id は null のまま → `refund:<null>` で仕訳しようとして例外 → 提供者は既にお金を返したのに返金トランザクションが丸ごと巻き戻るところだった。`OrderLedger` が注文の返金一覧から同じ参照 · 金額の保存済みの行を探して使う（試験が「元のオブジェクトの id は null」も一緒に確かめる）。
+- **試験**: `LedgerRulesTest` 7（§4-3 の 95 → 30 返金 → 配送完了 65 = 商品 66.67 · 送料 5 · 割引 6.67 · 返品 4950 · 丸め 7.78 · 0 円注文） · 呼ぶ所四つ（PayPal 決済 · 銀行振込は一度 · 返金二つ · 配送完了 / 購入確定） · `OrderLedgerIntegrationTest` 4（コンテナ — 注文一つの全生涯の残高 65 / 0 / 66.67 / 5 / 6.67 · 同じキー二度で一度 · トランザクション外の呼び出しの失敗 · 元帳以前の注文を飛ばす · 不一致のコミット · UPDATE · DELETE を DB が拒否） · ガード `LedgerGuardTest` 4。
+- **変異（すべて失敗で捕まった）**: 呼ぶ所五つを一つずつ消す · 返品の借方勘定を入れ替える · 返金 id の探索を切る · V31 の貸借検査を切る（`IF false`） · ガード側 — パッケージ外での表名 · パッケージ内の UPDATE · `MANDATORY` → `REQUIRED` · V32 でトリガーを消す。
+- P0-1（元帳がないことを示す試験）は別に残さなかった — 統合試験の残高の問い（前受金 · 注文の PG 未収金）がその答え。
+- 残り: 本番反映（次のデプロイ — 新しいトピックなし） → P1-1 の埋め戻し → P2 の照合。
 
 ## 10. 参考
 

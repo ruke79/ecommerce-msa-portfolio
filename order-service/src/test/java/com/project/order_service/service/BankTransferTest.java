@@ -157,6 +157,19 @@ class BankTransferTest {
     }
 
     @Test
+    @DisplayName("🔴 입금 확인은 원장에 결제 분개를 한 번 남긴다(docs/127 E2) — 두 번 확인해도 한 번")
+    void confirmDepositIsPostedToLedgerOnce() {
+        var ledger = new com.project.order_service.ledger.RecordingLedger();
+        service.setLedger(ledger);
+        order.setOrderStatus(OrderStatus.UNPAID);
+
+        service.confirmDeposit("track-1", null);
+        service.confirmDeposit("track-1", null);
+
+        assertThat(ledger.calls).containsExactly("paid:1");
+    }
+
+    @Test
     @DisplayName("이미 확인된 입금은 아웃박스를 또 채우지 않는다 (멱등)")
     void confirmDepositIsIdempotent() {
         order.setOrderStatus(OrderStatus.UNPAID);

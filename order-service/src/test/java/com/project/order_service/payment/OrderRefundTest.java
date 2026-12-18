@@ -547,6 +547,22 @@ class OrderRefundTest {
     }
 
     @Test
+    @DisplayName("🔴 환불 · 외부 환불은 원장에 환불 분개를 남긴다(docs/127 E4 ~ E6) — 제공자가 거절한 환불은 남기지 않는다")
+    void refundsArePostedToLedger() {
+        var ledger = new com.project.order_service.ledger.RecordingLedger();
+        service.setLedger(ledger);
+        providerSays(false, null, null);
+        assertThatThrownBy(this::refundAsCustomer).isInstanceOf(PaymentVerificationException.class);
+        assertThat(ledger.calls).isEmpty();
+
+        assertThat(external("re_ext_2", "1000.00", "USD")).isEqualTo(OrderDataService.ExternalRefund.RECORDED_PARTIAL);
+        providerSays(true, "4998.00", "USD");
+        refundAsCustomer();
+
+        assertThat(ledger.calls).containsExactly("refunded:1:1000", "refunded:1:4998");
+    }
+
+    @Test
     @DisplayName("🔴 콘솔 전액 환불 — 제공자를 다시 부르지 않고 REFUNDED · pay 에 CANCELED(배송 취소 · 쿠폰 · 재고가 같은 길)")
     void externalFullRefundCompletesOrder() {
         assertThat(external("re_ext_1", "5998.00", "USD")).isEqualTo(OrderDataService.ExternalRefund.RECORDED_FULL);

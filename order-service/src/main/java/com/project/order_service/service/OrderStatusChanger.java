@@ -67,6 +67,15 @@ public class OrderStatusChanger {
         this.clock = clock;
     }
 
+    /** 복식부기 원장(docs/127) — 배송 완료에 매출 인식. 세터 — 기본값은 쓰지 않음(단위 테스트). */
+    // [JA] 複式簿記の元帳 — 配送完了で売上認識。セッター — 既定値は書かない。
+    private com.project.order_service.ledger.OrderLedger ledger = com.project.order_service.ledger.OrderLedger.NONE;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setLedger(com.project.order_service.ledger.OrderLedger ledger) {
+        this.ledger = ledger;
+    }
+
     /** 이벤트를 남기지 않는 변경기 — 세터 주입 전의 기본값(단위 테스트). */
     // [JA] イベントを残さない変更器 — セッター注入前の既定値(単体テスト)。
     public static OrderStatusChanger withoutEvents() {
@@ -77,6 +86,7 @@ public class OrderStatusChanger {
      * 상태를 바꾼다. 같은 상태면 아무것도 하지 않는다(이벤트도 없다).
      *
      * <p>[JA] 状態を変える。同じ状態なら何もしない(イベントもない)。
+     *
      *
      *
      * @param source 무엇이 바꿨나 — payment-saga · delivery · customer · admin · bank-transfer · auto-confirm · expiry …
@@ -91,6 +101,11 @@ public class OrderStatusChanger {
         }
         order.setOrderStatus(to);
         record(order, from, source);
+        // 매출 인식 — 배송 완료, 또는 배송 완료를 건너뛴 구매 확정(같은 멱등 키라 둘 다 와도 한 번).
+        // [JA] 売上認識 — 配送完了、または配送完了を飛ばした購入確定(同じ冪等キーで一度だけ)。
+        if (to == OrderStatus.DELIVERED || to == OrderStatus.COMPLETED) {
+            ledger.delivered(order);
+        }
         return true;
     }
 

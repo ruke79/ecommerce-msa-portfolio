@@ -91,6 +91,15 @@ public class OrderDataService {
         this.statusChanger = statusChanger;
     }
 
+    /** 복식부기 원장(docs/127) — 돈이 움직인 트랜잭션에서 분개. 세터 — 기본값은 쓰지 않음(단위 테스트). */
+    // [JA] 複式簿記の元帳 — お金が動いたトランザクションで仕訳。セッター — 既定値は書かない(単体テスト)。
+    private com.project.order_service.ledger.OrderLedger ledger = com.project.order_service.ledger.OrderLedger.NONE;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setLedger(com.project.order_service.ledger.OrderLedger ledger) {
+        this.ledger = ledger;
+    }
+
     @Transactional(readOnly = true)
     public List<Order> getOrdersByCustomerId(Long customerId) {
         log.debug("Data Service: Fetching orders for customer ID: {}", customerId);
@@ -178,6 +187,7 @@ public class OrderDataService {
      * 付けながら描いていた理由である。
      * 三つを一度になくす: 状態は SQL で絞り、身元照会は<b>一度だけ</b>行い、
      * 色はページ単位で<b>一度に</b>受け取る。
+     *
      *
      *
      *
@@ -410,6 +420,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @return 지웠으면 true
      *         [JA] 消したら true
      */
@@ -511,6 +522,7 @@ public class OrderDataService {
      * 別の手続きであって、この経路の仕事ではない。
      * 冪等である — 既に取消された注文にまた来ても静かに成功する。ユーザーが二回閉じる
      * ことはよくあり、その時エラーを出すと正常に取消された注文が失敗に見える。
+     *
      *
      *
      *
@@ -755,6 +767,7 @@ public class OrderDataService {
             throw new PaymentVerificationException(
                     "이미 다른 주문에 사용된 결제입니다: " + providerPaymentId, e);
         }
+        ledger.paid(order);
 
         // ⚠️ 페이로드는 **서버가 확인한 값**으로 만든다. 요청 본문의 amounts·paymentStatus 는
         //    쓰지 않는다(docs/35).
@@ -829,6 +842,7 @@ public class OrderDataService {
      * 部分返金(V9)は注文状態を変えない — お金が一部残っているので依然として決済済みの
      * 注文である。売上集計は {@code total − refundedAmount} を見る。残り数量が 0 になる
      * 返金だけが {@code REFUNDED} に変え、pay-service に CANCELED を知らせる。
+     *
      *
      *
      *
@@ -910,6 +924,9 @@ public class OrderDataService {
      * 開き直して終わりを延ばす。終わりが過ぎた試行は引き継ぐ。キーがなければ(古い画面)試行は記録しない。
      * すでに決済が付いた注文(決済記録の後、サガが PAID に変える前を含む)はキーに関係なく拒否する。
      * 例外 PaymentVerificationException: すでに決済済み · 別の画面が決済中。
+     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
+     *
+     *
      * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
      *
      *
@@ -1090,16 +1107,18 @@ public class OrderDataService {
         order.setRefundId(refundRef);
         order.setRefundedAt(LocalDateTime.now());
         order.setAwaitingReturn(awaitingReturn(order));
-        order.getRefunds().add(OrderRefund.builder()
+        OrderRefund refund = OrderRefund.builder()
                 .order(order).refundRef(refundRef)
                 .amount(quote.storeAmount()).chargedAmount(expected).currency(expectedCurrency)
                 .reason(safeReason.isBlank() ? null : safeReason)
                 .items(itemsJson(quote.items()))
-                .build());
+                .build();
+        order.getRefunds().add(refund);
         if (quote.completesOrder()) {
             statusChanger.change(order, OrderStatus.REFUNDED, admin ? "admin" : "customer");
         }
         orderRepository.saveAndFlush(order);
+        ledger.refunded(order, refund);
         log.info("환불 반영: orderId={} provider={} refundId={} by={} store={} charged={} {} complete={} awaitingReturn={}",
                 order.getOrderId(), order.getPaymentProvider(), refundRef, admin ? "admin" : "customer",
                 quote.storeAmount(), expected, expectedCurrency, quote.completesOrder(), order.isAwaitingReturn());
@@ -1181,15 +1200,17 @@ public class OrderDataService {
         order.setRefundedChargedAmount(chargedAfter.min(expected.amount()));
         order.setRefundId(refundRef);
         order.setRefundedAt(LocalDateTime.now());
-        order.getRefunds().add(OrderRefund.builder()
+        OrderRefund refund = OrderRefund.builder()
                 .order(order).refundRef(refundRef)
                 .amount(store).chargedAmount(chargedAmount).currency(expected.currency())
                 .reason(sanitizeReason("external:" + source))
-                .build());
+                .build();
+        order.getRefunds().add(refund);
         if (full) {
             statusChanger.change(order, OrderStatus.REFUNDED, "provider");
         }
         orderRepository.saveAndFlush(order);
+        ledger.refunded(order, refund);
         log.info("외부 환불 반영: orderId={} provider={} refund={} charged={} {} store={} full={}",
                 order.getOrderId(), provider, refundRef, chargedAmount, currency, store, full);
         if (full) {
@@ -1405,6 +1426,7 @@ public class OrderDataService {
         } catch (DataIntegrityViolationException e) {
             throw new PaymentVerificationException("이미 다른 주문에 사용된 입금 참조입니다: " + paymentRef, e);
         }
+        ledger.paid(order);
         log.info("입금 확인: orderId={} ref={}", order.getOrderId(), order.getProviderPaymentId());
 
         PaymentRequest payload = PaymentRequest.builder()
@@ -1439,6 +1461,7 @@ public class OrderDataService {
      * 決済参照なら冪等で、別の参照(顧客が再発行を受けた)なら新しい口座に替える。金額・通貨は
      * 注文の請求額と照合する: 1 ウォンの仮想口座を付けておいて入金しても決済確認でどのみち
      * 拒絶されるが、顧客に誤った案内を見せないためにここで先に防ぐ。
+     *
      *
      *
      *
@@ -1583,6 +1606,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param items 품목·수량. 비어 있으면 아직 돌아오지 않은 전부
      *              [JA] 品目・数量。空ならまだ戻っていないもの全部
      * @return 입고가 기록된 주문
@@ -1683,6 +1707,7 @@ public class OrderDataService {
      * 呼び出し側が管理者であることを<b>既に確認していなければならない</b>(コントローラの {@code User-Role})。
      * このメソッドは所有権を見ない — それが管理者一覧の定義である。
      * 顧客メールは一度にまとめて付ける。注文ごとに顧客を別々に読むとページあたり N+1 である。
+     *
      *
      *
      *

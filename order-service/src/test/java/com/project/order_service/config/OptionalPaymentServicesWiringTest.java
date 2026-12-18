@@ -57,6 +57,8 @@ class OptionalPaymentServicesWiringTest {
             //      はモックのサブクラスにも適用される — Bean がないと立ち上がらない。
             .withBean(com.project.order_service.service.OrderStatusChanger.class,
                     com.project.order_service.service.OrderStatusChanger::withoutEvents)
+            // 원장(docs/127)도 같은 이유 — 둘 다 @Autowired 세터다. [JA] 元帳も同じ理由 — どちらも @Autowired セッター。
+            .withBean(com.project.order_service.ledger.OrderLedger.class, () -> com.project.order_service.ledger.OrderLedger.NONE)
             .withBean(BankTransferService.class, () -> mock(BankTransferService.class))
             .withBean(ObjectMapper.class, ObjectMapper::new)
             .withPropertyValues("frontend.url=https://shop.example")

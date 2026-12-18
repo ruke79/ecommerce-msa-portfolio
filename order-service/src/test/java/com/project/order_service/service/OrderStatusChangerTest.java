@@ -101,6 +101,22 @@ class OrderStatusChangerTest {
     }
 
     @Test
+    @DisplayName("🔴 배송 완료 · 구매 확정은 원장에 매출 인식을 부른다(docs/127 E3) — 다른 상태는 부르지 않는다")
+    void deliveredAndCompletedRecognizeRevenue() {
+        var ledger = new com.project.order_service.ledger.RecordingLedger();
+        changer.setLedger(ledger);
+        Order order = Order.builder().orderId(42L).customerId(7L).orderStatus(OrderStatus.PAID).build();
+
+        changer.change(order, OrderStatus.PROCESSING, "delivery");
+        changer.change(order, OrderStatus.DISPATCHED, "delivery");
+        assertThat(ledger.calls).isEmpty();
+        changer.change(order, OrderStatus.DELIVERED, "delivery");
+        changer.change(order, OrderStatus.COMPLETED, "customer");
+
+        assertThat(ledger.calls).containsExactly("delivered:42", "delivered:42");
+    }
+
+    @Test
     @DisplayName("기본값(withoutEvents)은 상태만 바꾼다 — 생성자를 쓰는 단위 테스트의 동작")
     void withoutEventsOnlyChangesStatus() {
         Order order = order(OrderStatus.PAID);
