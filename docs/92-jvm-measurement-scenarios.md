@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | ① 負荷なしですぐ | JVM がコンテナー上限を見て選んだもの — GC · ヒープ · スレッド · ForkJoin 並列度 · コードキャッシュ | `ops/60-jvm-facts.sh`（新）· Prometheus 一回 | F-1 〜 F-6（§2） | 6 — すべてすぐ可能 |
 | ② 負荷中 | 天井の階段の遅延 · CPU か GC か · CPU の使い道 · 割り当て · 待ち · メモリー · リバランス | `ops/53 ceiling`（GC 列）· `ops/58` · `vmstat` · PromQL | L-1 〜 L-12（§3） | 12 — すべてすぐ可能（二つはツールの動作確認が要る） |
-| ③ 比較実験 | 変数を一つだけ替えて同じ負荷で — GC · ヒープ · CPU 上限 · 暖機 · レプリカ · プール · 起動 | `ops/53`（`replicas` · `pool` · `jvm` · `STAGES`）· 新ツール | X-1 〜 X-14（§4） | 14 — すぐ可能 8 · 新ツールが必要 6 |
+| ③ 比較実験 | 変数を一つだけ替えて同じ負荷で — GC · ヒープ · CPU 上限 · 暖機 · レプリカ · プール · 起動 | `ops/53`（`replicas` · `pool` · `jvm` · `STAGES`）· 新ツール | X-1 〜 X-16（§4） | 16 — すぐ可能 10 · 新ツールが必要 6 |
 | 該当なし | このシステムに対象がない、またはすでに反映済み | — | N-1 〜 N-12（§4-4） | 書籍シナリオ 29 個 |
 
 - 書籍の表記: **JP** = Scott Oaks *Java Performance* 第 2 版の測定シナリオ（S2-1 … S11-3、30 個）、**OC** = Evans · Gough *Optimizing Cloud Native Java* 第 2 版の測定シナリオ（1-1 … 15-3 · A-1 … B-3、48 個）。78 個すべてが下のどれか一行（または該当なし）に入っている — 索引は §4-5。
@@ -128,6 +128,7 @@ PROM=$PROM WHEN=rps:gateway-server:900 ./ops/58-cpu-profile.sh    # 別の窓 �
 | X-4 | OC 8-2、JP S7-2 | catalog（1Gi）· 768Mi のサービス一つ | ヒープ比率 50 · 60 · 70% | `jvm load catalog-service heap=60` · `heap=70`（65 以上ならスクリプトが警告）— メモリ上限はそのまま | GC 負担 · GC 後ヒープが下がり `OOMKilled`（`kubectl get pods` の lastState）が 0 なら上げる根拠。イメージのコメントは「65% 以上なら 768Mi のサービスはコンテナー上限に先に届く」— 測定はない、これで確かめる。データは 100 万（2026-10-19 に 25% で catalog がヒープ不足を繰り返した条件、docs/83 §5）。ヒープの OOM はそのスレッドだけを終わらせ JVM は生きる（JP S7-2）— 今は `ExitOnOutOfMemoryError` がなく、liveness が殺した |
 | X-5 | JP S5-3、OC 10-3 · 5-3 | gateway（GC 負担が跳ねた Pod、docs/83） | GC ログを有効に | `jvm load gateway-server gclog=1` — `-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:…`（一つのファイル、3 個 × 10MB でローテーション）→ `kubectl -n ecommerce cp <Pod>:/var/log/jvm/gc.log ./gc.log`（emptyDir — Pod を消す前に） | 指標（5 分窓 · 最大）とログの停止イベントを同じ時刻に並べ、窓が隠した偏り（毎分 1 件 vs 最後の 0.1 秒に 60 件）があるか。セーフポイントへの到達時間が GC 停止より長ければ GC ではなく止まるのが遅いスレッド |
 | X-15 | (本の外 — docs/95 §5-2 ① · docs/91 §4-1-1) | gateway | バルクヘッドの同時数 25 → 50(待ち 0 のまま) | `./ops/53-load-k6.sh bulkhead load 50` → `ceiling browse` → `bulkhead default`、25 と交互に — 順序は §4-2-2 | 25 の天井の階段 · 5xx(バルクヘッド満杯)が 50 で消えて天井が上がればバルクヘッドが最初の限界。代わりに catalog の CPU · 接続待ち · p99 が上がれば次の限界はそれ。10-18 の実習では 100 が 25 より悪かった(catalog CPU 飽和 — docs/83 §5) |
+| X-16 | (本の外 — 本番 2026-12-17 · docs/91 §4-3) | cart · order · user · catalog · gateway(長く動いた Pod) | ロールアウトの波(他のサービスを複数再起動)あり vs なし | `./ops/53-load-k6.sh jvm load <サービス…> gclog=1 cclog=1` → 6 時間寝かせる → `ops/tools/jvm-cpu-sampler.sh <フォルダ>` を付けたまま波 · 休みを交互に → `python3 ops/tools/gc-cpu-report.py <フォルダ>` — 順序は §4-2-4 | ① 波の間の CodeCache 停止が Real ≥ 2 × (User + Sys) で、その区間のスロットル ms が増えれば CPU 飢餓(ノードの奪い合い · 1 コア上限)。Real ≈ User + Sys なら GC の仕事が増えたもの — 別の仮説へ ② 波の開始 2 分以内の CodeCache GC の頻度が、平常時の同じ長さの窓の期待頻度より確かに高いか |
 
 ### 4-2-1. X-2 · X-3 の最初の実行計画 — order 天井の GC 停止（2026-11-25 決定）
 
@@ -223,6 +224,24 @@ grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<回>/*.log                           # 
 - 階段ごとの時刻は `loadgen` の `load-results/ceiling-*/steps.txt`(階段 · 開始 · 終了 epoch)— 維持区間は開始 + 30 秒から 3 分。
 - **gateway 版**(§5-3-2): 同じ順序で `catalog-service` を `gateway-server` に — 基準(Serial)も **新しく立ち上げた Pod** で測り直す(長く動いた Pod はヒープがすでに広がっている)、`xms=1`(初期ヒープ = 最大)· 両方変えるときは `jvm load gateway-server catalog-service gc=g1 gclog=1`。503 の原因は `kubectl -n ecommerce logs <gateway Pod> --since=40m | grep 'Fallback triggered'` を秒単位で(階段 400 まで行かなかった回はログが残っている)。
 - この行も X-15 と同じく**天井の比較**(4 回)— 判定は階段 200 の p99 · 5xx · 停止の分布で行い、天井の階段は 5xx の境界(0.1%)付近で裏返るので使わない(2026-11-27 の B25 は 0.119% で 100、同じイメージの G0 は 0.030% で 200)。
+
+### 4-2-4. X-16 の実行順序 — ロールアウト中の CodeCache GC(2026-12-18 決定)
+
+背景(本番、読み取りだけ — docs/91 §4-3): 7 日間で 1 秒を超えた停止七件はすべて 2026-12-17 朝のロールアウトの数分以内の `Pause Full (CodeCache GC Threshold)` だった(最大 1.7 秒、Serial · 1 コア)。同じ原因の平常時の停止は 0.23 〜 0.42 秒 — ロールアウト中だけ 3 〜 5 倍。三件は 6 時間以上動いた Pod が他サービスのロールアウト開始から 15 〜 52 秒後、四件は 06:31 UTC に起動した Pod が 06:39 のロールアウトから 1 〜 2.5 分後。本番にはコンテナのスロットル · ノード CPU の指標がない。1 分指標でさらに見たこと(2026-12-18): 停止前の 1 〜 2 分間コードキャッシュ(profiled)は増えておらず(cart 50.7MB → 停止後 41.5MB · order 56.2 → 48.4MB)、JIT のコンパイル時間は停止の**後**に跳ねた(cart 4,963ms/分 · order 864ms/分 — 普段は 3 〜 110)。GC が捨てたコードを再コンパイルしたもので停止の原因ではない — 「なぜその瞬間に閾値に届いたか」は 1 分指標では解けず、JVM のログで見る。
+
+問い: **Q1** なぜ同じ GC がロールアウト中だけ 3 〜 5 倍長いのか(仮説: CPU の奪い合い) · **Q2** なぜ長く動いた Pod が他の Pod の起動の瞬間に閾値に届くのか。
+
+| 段階 | やること |
+|---|---|
+| 0. 準備 | kubectl のコンテキスト · エージェントの `K3S_URL` が実習サーバーか(§1)。`./ops/60-jvm-facts.sh` で Serial · 1 コア · 本番と同じヒープか — 違えば合わせてから。同じ日に他の実習(docs/122 R4 の再測定など)を走らせない — 互いの CPU を汚す |
+| 1. ログ | `./ops/53-load-k6.sh jvm load cart-service order-service user-service catalog-service gateway-server gclog=1 cclog=1` — gc.log に停止ごとの `User · Sys · Real`、codecache.log に閾値の行(debug) |
+| 2. 標本 | `NODES="<ノード…>" NODE_EXEC="<ノードでコマンドを回す前置き>" ops/tools/jvm-cpu-sampler.sh ~/x16/<日付>` を最後まで付けておく — Pod ごとに cgroup の `cpu.stat` を 1 秒 · 二つのログを流し受け(ロールアウトが Pod を消しても残る) · ノードの `/proc/stat`(steal を含む) · `pods.tsv`(Pod → ノード) |
+| 3. 寝かせる | 6 時間以上触らない — 本番の「6 時間以上動いた Pod」の条件。負荷は本番のように低く一定に(Pod あたり毎分数要求 — 本番は 4 〜 5)。この間の停止が平常の基準 |
+| 4. 波 | 測る五つ以外のサービス(pay · coupon · notification · delivery · chat · saga-projection · autocomplete)を `kubectl -n ecommerce rollout restart` で一度に → 10 分 → もう一度(12-17 朝の 06:05 · 06:15 のように)。波の組と寝かせ(1 〜 2 時間)を**交互に 5 回以上**(§4-1)。波の時刻を `~/x16/<日付>/waves.txt` に書く |
+| 5. 判定(事前に決める) | `python3 ops/tools/gc-cpu-report.py ~/x16/<日付>` — **Q1**: 波の 2 分以内の停止が「CPU 飢餓」(Real ≥ 2 × (User + Sys) · Real ≥ 50ms)で、スロットル ms · ノードの忙しさが一緒に上がり、平常時の停止は「GC の仕事」か。**Q2**: 波の 2 分以内の CodeCache GC 数 ÷ 平常時の同じ長さの窓の期待数、直前の閾値の行(threshold · aggressive と使用率)。どちらも基準に届かなければ「結論なし」(同じ、ではない) |
+| 6. 緩和(原因が掴めた後だけ) | 一つずつ: ロールアウトの間隔 · 順序(`ops/28`) · `-XX:ReservedCodeCacheSize` · CPU 上限。再現しなければやらない。終わったら `./ops/53-load-k6.sh jvm default <サービス…>` |
+
+期間は一日(準備 · 寝かせ 6 時間 · 波 5 回)。標本器は読み取りだけで、本番クラスター(公開アドレスが本番)では exec 一つせずに拒否する(テスト `JvmCpuSamplerScriptTest`)。
 
 ### 4-3. 新ツールが必要なもの
 
@@ -330,6 +349,7 @@ grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<回>/*.log                           # 
 | X-4 | — | ヒープ 50 → 60 · 70% | — | — | — | — | — | — |
 | X-5 | — | GC ログ（指標の窓 vs イベント） | — | — | — | — | — | — |
 | X-15 | 2026-11-27 · 道具 `a0e2015fb7d` · 実習(catalog · gateway 3、遅延なし) | バルクヘッド 25 → 50 | 1 / 1(+ 朝の L-A 25) | 階段 200: B25 45ms → B50 **154ms** | 同じ(どちらも天井は階段 100 · 458.2 要求/秒) | 階段 200: catalog CPU 64 → 63% · gateway 62 → 56% · 接続待ち 0 · 0、catalog GC 停止最大 270 → 303ms(Serial) | — | **50 でも天井はそのまま** — 階段 200 の 5xx 0.119 → 0.129%、どちらもバルクヘッド満杯(ゲートウェイのログ 239 · 260 件)。B50 の満杯は二回に固まり(11:11 · 11:13 JST)catalog の Serial 停止 238 · 265 · 303ms と同じ 15 秒の枠 — 停止の間に Pod あたり毎秒 333 要求が溜まり 50 も超える。枠を増やすと拒否の代わりに待ちになり p99 だけが延びる。→ バルクヘッドの値はそのまま、実習の最初の原因は catalog の長い GC 停止(X-2 · X-3 へ)。本番の A-1(docs/95 §5-2)は 503 の間の停止が 9 〜 28ms で原因が違った ⚠️ **2026-11-28 訂正(§5-3-1 — X-2)**: その集中(02:11 〜 02:14 UTC)の同じ枠に gateway 三 Pod の major GC もあった(02:11:45 〜 02:14:15)。catalog の Full GC がない回(X-2 G0)でも同じ集中が gateway の Full GC と一緒に起きた → 最初の原因は catalog ではなく **gateway の Serial Full GC** に訂正する |
+| X-16 | — | ロールアウトの波 vs 平常(CodeCache 停止の CPU — §4-2-4) | — | — | — | — | — | — |
 | X-9 · X-11 〜 X-14 | — | （新ツールの後） | — | — | — | — | — | — |
 
 
@@ -401,6 +421,7 @@ GC ログの原本は 実習ホスト の `~/Documents/ecommerce-msa/gc-x2/G0 �
 
 | 重要度 | 項目 | なぜ |
 |---|---|---|
+| **高 — 本番の原因(Boot 4 を待たない)** | X-16 ロールアウト中の CodeCache GC が 3 〜 5 倍(§4-2-4) | 本番 7 日間の 1 秒超えの停止七件がすべてロールアウトの数分以内 — 今の本番のデプロイ方法の問題で版上げとは関係ない |
 | **高 — 規模の見積もり** | X-4 gateway のヒープ割合 · メモリ上限 | 階段 400 で両 JDK とも gateway の old 領域が埋まった(GC 後 80 〜 93% · 3 分に Full GC 17 〜 21 — [docs/75 §6](75-jdk21.md))— 次の限界 |
 | **高 — 規模の見積もり** | X-15 バルクヘッド 25 対 50(GC を直した上で) | 階段 200 の残りの 503 はバルクヘッド 25 の瞬間的な満杯(§5-3-2 H4) |
 | **高 — 規模の見積もり** | X-3 1 コア二つ対 2 コア一つ(G1 · Z · Shenandoah) | データセンターの Pod の大きさ |

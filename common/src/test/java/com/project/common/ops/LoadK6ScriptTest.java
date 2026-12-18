@@ -1907,6 +1907,26 @@ class LoadK6ScriptTest {
     }
 
     @Test
+    @DisplayName("🔴 cclog=1 — 코드 캐시 debug 로그를 /var/log/jvm/codecache.log(2 × 5MB — gc.log 30MB 와 64Mi emptyDir 안), gclog 와 함께 · 0 · 1 밖은 거절(docs/92 X-16)")
+    void jvmCodeCacheLogFitsEmptyDir() throws Exception {
+        assumeTrue(posix(), "bash · POSIX 권한이 없다");
+        Path log = tmp.resolve("kubectl.log");
+        deployJson("-Dfoo=1", null, "1000m", null);
+        Run bad = run(Map.of(), "jvm", "load", "cart-service", "cclog=yes");
+        assertThat(bad.code()).isNotZero();
+        assertThat(bad.out()).contains("cclog は 0 · 1");
+        assertThat(Files.exists(log) ? read(log) : "").doesNotContain("set env");
+
+        Run ok = run(Map.of(), "jvm", "load", "cart-service", "gclog=1", "cclog=1");
+        assertThat(ok.code()).as(ok.out()).isZero();
+        String setEnv = read(log).lines().filter(l -> l.contains("set env deploy/cart-service JAVA_OPTS=")).findFirst().orElseThrow();
+        assertThat(setEnv).contains("-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:")
+                .as("CodeCache GC 를 건 문턱 줄은 debug 에서만 나온다")
+                .contains("-Xlog:codecache=debug:file=/var/log/jvm/codecache.log:time,uptime,level,tags:filecount=2,filesize=5m");
+        assertThat(ok.out()).contains("jvm-cpu-sampler.sh");
+    }
+
+    @Test
     @DisplayName("🔴 jfr=1 — JFR profile 기록을 기동부터, 기록소는 /tmp/jfr(64Mi emptyDir 인 /var/log/jvm 이 아니다) · 4MB 조각 · 256MB 상한, 0 · 1 밖은 거절")
     void jvmFlightRecordingGoesToTmp() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");

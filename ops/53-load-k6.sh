@@ -75,9 +75,10 @@
 #   ./ops/53-load-k6.sh replicas status [サービス…]    # 今のレプリカ · 準備 · HPA(既定 catalog-service gateway-server — 2026-11-24 以前は
 #                                              # 名前を与えてもその二つだけが見えた: order の測定前に cart · coupon · user を確認できなかった)
 #
-#   ./ops/53-load-k6.sh jvm load [サービス…] [gc=serial|parallel|g1|z|shenandoah] [heap=25~75] [cpu=1|2|1500m …] [gclog=1] [xms=1] [vt=0|1] [pinning=1] [coh=1] [jfr=1]
+#   ./ops/53-load-k6.sh jvm load [サービス…] [gc=serial|parallel|g1|z|shenandoah] [heap=25~75] [cpu=1|2|1500m …] [gclog=1] [cclog=1] [xms=1] [vt=0|1] [pinning=1] [coh=1] [jfr=1]
 #                                              # coh=1 — Compact Object Headers(-XX:+UseCompactObjectHeaders、JDK 25 の製品機能 JEP 519)。Pod の JRE が
 #                                              #   25 未満なら拒否する(21 は知らないオプションで JVM が起動しない) — JRE 25 イメージは docs/75 §7
+#                                              # cclog=1 — コードキャッシュのログ /var/log/jvm/codecache.log(CodeCache GC の閾値、docs/92 X-16)
 #                                              # JVM 測定用の設定を一時的に(docs/92 §4-3 X-2 ~ X-5) — 実習クラスターだけ。既定のサービスは catalog-service
 #                                              # gateway-server。元の値(JAVA_OPTS · JVM_MAX_RAM_PERCENTAGE · CPU 上限)を Deployment の注釈に書いておいて
 #                                              # 変える(一回のロールアウト)。再び load すると元の値の上に新しく — 重ねて積まない。確認は ops/60-jvm-facts.sh
@@ -1061,6 +1062,10 @@ fi
 JVM_ANNOTATION="ecommerce.io/jvm-measure"
 JVM_IMAGE_HEAP_PERCENT=50   # ops/Dockerfile.runtime の ENV JVM_MAX_RAM_PERCENTAGE — 変えたらここも(試験 LoadK6ScriptTest が照合する)
 JVM_GC_LOG="-Xlog:gc*,safepoint:file=/var/log/jvm/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"
+# cclog=1 — コードキャッシュのログ(debug: CodeCache GC を起こした閾値 · 'aggressive' とそのときの使用率)。本番の 1 秒超えの停止七件はすべてロールアウト中の
+# 'CodeCache GC Threshold' Full GC だったが、1 分指標ではなぜその瞬間に閾値に届いたか見えなかった(docs/92 X-16)。gc.log 30MB と合わせて
+# 64Mi の emptyDir に収まるよう 2 × 5MB。
+JVM_CODECACHE_LOG="-Xlog:codecache=debug:file=/var/log/jvm/codecache.log:time,uptime,level,tags:filecount=2,filesize=5m"
 # jfr=1 — JFR の 'profile' 設定(割り当てサンプル jdk.ObjectAllocationSample · メソッドサンプル · ロック)を起動から継続。記録先は /tmp/jfr(コンテナの書き込み領域):
 # /var/log/jvm は 64Mi の emptyDir なのであふれると Pod が追い出される。チャンク(chunk)を 4MB ごとに閉じ、測定区間が終わった後に閉じたチャンクだけを取り出してその区間の事象だけを数える
 # — JRE イメージには jcmd がなくダンプを呼べない。取り出し: kubectl exec <Pod> -- tar -C /tmp/jfr -cf - . > rec.tar (docs/75 §7)
@@ -1116,7 +1121,7 @@ for p in json.load(sys.stdin).get("items", []):
     done
 }
 cmd_jvm() {
-    local action="${2:-status}" gc="" heap="" cpu="" gclog="" xms="" vt="" pinning="" coh="" jfr="" svcs="" a d
+    local action="${2:-status}" gc="" heap="" cpu="" gclog="" cclog="" xms="" vt="" pinning="" coh="" jfr="" svcs="" a d
     if [ "$action" = "startup" ]; then
         shift $(( $# < 2 ? $# : 2 ))
         # shellcheck disable=SC2086
@@ -1132,12 +1137,13 @@ cmd_jvm() {
             heap=*)  heap="${a#heap=}" ;;
             cpu=*)   cpu="${a#cpu=}" ;;
             gclog=*) gclog="${a#gclog=}" ;;
+            cclog=*) cclog="${a#cclog=}" ;;
             xms=*)   xms="${a#xms=}" ;;
             vt=*)    vt="${a#vt=}" ;;
             pinning=*) pinning="${a#pinning=}" ;;
             coh=*)   coh="${a#coh=}" ;;
             jfr=*)   jfr="${a#jfr=}" ;;
-            *=*)     die "未知の設定: $a (gc= · heap= · cpu= · gclog= · xms= · vt= · pinning= · coh= · jfr=)" ;;
+            *=*)     die "未知の設定: $a (gc= · heap= · cpu= · gclog= · cclog= · xms= · vt= · pinning= · coh= · jfr=)" ;;
             *)       svcs="$svcs $a" ;;
         esac
     done
@@ -1157,12 +1163,13 @@ cmd_jvm() {
         kubectl -n "$APP_NS" get deploy "$d" >/dev/null 2>&1 || die "そんな Deployment はない: $d"
     done
     if [ "$action" = "load" ]; then
-        [ -n "$gc$heap$cpu$gclog$xms$vt$pinning$coh$jfr" ] || die "変えるものがない — gc= · heap= · cpu= · gclog=1 · xms=1 · vt= · pinning=1 · coh=1 · jfr=1 のうち一つ以上"
+        [ -n "$gc$heap$cpu$gclog$cclog$xms$vt$pinning$coh$jfr" ] || die "変えるものがない — gc= · heap= · cpu= · gclog=1 · cclog=1 · xms=1 · vt= · pinning=1 · coh=1 · jfr=1 のうち一つ以上"
         [ -z "$jfr" ] || [[ "$jfr" =~ ^[01]$ ]] || die "jfr は 0 · 1"
         [ -z "$gc" ] || [[ "$gc" =~ ^(serial|parallel|g1|z|shenandoah)$ ]] || die "gc は serial · parallel · g1 · z · shenandoah"
         [ -z "$heap" ] || { [[ "$heap" =~ ^[0-9]+$ ]] && [ "$heap" -ge 25 ] && [ "$heap" -le 75 ]; } || die "heap は 25 ~ 75(%)"
         [ -z "$cpu" ] || [[ "$cpu" =~ ^([1-4]|[1-9][0-9]{2,3}m)$ ]] || die "cpu は 1 ~ 4 またはミリコア(例 1500m)"
         [ -z "$gclog" ] || [[ "$gclog" =~ ^[01]$ ]] || die "gclog は 0 · 1"
+        [ -z "$cclog" ] || [[ "$cclog" =~ ^[01]$ ]] || die "cclog は 0 · 1(コードキャッシュのログ)"
         [ -z "$xms" ] || [[ "$xms" =~ ^[01]$ ]] || die "xms は 0 · 1(1 = 初期ヒープ = 最大ヒープ)"
         [ -z "$vt" ] || [[ "$vt" =~ ^[01]$ ]] || die "vt は 0 · 1(仮想スレッド オフ · オン)"
         [ -z "$pinning" ] || [[ "$pinning" =~ ^[01]$ ]] || die "pinning は 0 · 1"
@@ -1207,6 +1214,7 @@ cmd_jvm() {
             esac
         fi
         [ "$gclog" = "1" ] && opts="$opts $JVM_GC_LOG"
+        [ "$cclog" = "1" ] && opts="$opts $JVM_CODECACHE_LOG"
         # 初期ヒープ = 最大ヒープ — 割合は今回の heap= · 元の JVM_MAX_RAM_PERCENTAGE · イメージ既定(ops/Dockerfile.runtime の ENV、50)の順。
         # JAVA_OPTS がエントリーポイントで -XX:MaxRAMPercentage の後に来るので同じ割合を数字で書く(変数は展開されない)。
         if [ "$xms" = "1" ]; then
@@ -1225,6 +1233,7 @@ cmd_jvm() {
     if [ "$action" = "load" ]; then
         [ -z "$cpu" ] || info "CPU 上限だけが変わる(requests はそのまま — スケジュール予算はそのままだ)。ノードの実際の CPU は kubectl top nodes で一緒に見る"
         [ "$gclog" != "1" ] || info "GC ログ: kubectl -n $APP_NS cp <Pod>:/var/log/jvm/gc.log ./gc.log (emptyDir — Pod を消す前に)"
+        [ "$cclog" != "1" ] || info "コードキャッシュのログ: /var/log/jvm/codecache.log — ロールアウトで消える前に集めるには ops/tools/jvm-cpu-sampler.sh が流し受ける(docs/92 X-16)"
         [ -z "$vt" ] || info "仮想スレッド vt=$vt — JDK 21 イメージ(jdk21-build)だけが読む。JDK 17 イメージでは何も起きない(イメージの版: ./ops/60-jvm-facts.sh の JDK 列)"
         [ "$jfr" != "1" ] || info "JFR 記録: kubectl -n $APP_NS exec <Pod> -- tar -C /tmp/jfr -cf - . > rec.tar — 閉じた断片(*.jfr)だけが読める(4MB ごとに閉じる)"
         [ "$pinning" != "1" ] || info "pinning 記録: kubectl -n $APP_NS logs <Pod> | grep -B2 -A12 'monitors:' (キャリアを掴んだまま詰まった仮想スレッドのスタック)"
