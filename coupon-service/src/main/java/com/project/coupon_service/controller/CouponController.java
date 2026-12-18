@@ -42,8 +42,8 @@ public class CouponController {
     /**
      * 쿠폰 발급 — <b>관리자 전용</b>.
      *
-     * <p>🔒 예전에는 권한 검사가 없었다. 게이트웨이는 로그인만 확인하므로({@code JwtAuthorization}), 로그인한
-     * 아무나 <b>자기 id 로 할인율을 마음대로 정한 쿠폰</b>을 만들 수 있었다. 주문 총액은 서버가 그 쿠폰으로
+     * <p>🔒 권한을 여기서 검사한다. 게이트웨이는 로그인만 확인하므로({@code JwtAuthorization}), 검사가 없으면 로그인한
+     * 아무나 <b>자기 id 로 할인율을 마음대로 정한 쿠폰</b>을 만들 수 있다. 주문 총액은 서버가 그 쿠폰으로
      * 계산하므로 결제 금액 대조도 통과한다 — 금액 검증이 막아 주지 못하는 종류다. 화면(프론트)은 이 경로를
      * 부르지 않는다. 일반 사용자의 발급은 조건을 서버가 판정하는 {@code /events/{slug}/claim} 뿐이다.
      *
@@ -82,14 +82,12 @@ public class CouponController {
      * <p>🔒 <b>누구의 쿠폰인지는 게이트웨이가 검증한 {@code User-Id} 헤더(토큰의 uid)가 정한다.</b>
      * 요청 본문의 {@code userEmail} 은 무시한다.
      *
-     * <p>예전에는 본문의 이메일로 사용자를 찾았다. 로그인만 돼 있으면 본문에 <b>남의
+     * <p>본문의 이메일로 사용자를 찾으면, 로그인만 돼 있어도 본문에 <b>남의
      * 이메일</b>을 넣어 그 사람이 가진 미사용 쿠폰이 있는지 알아내고, 그 할인율로 계산된
-     * 금액을 받고, 그 사람 id 로 쿠폰 사용 이벤트까지 발행시킬 수 있었다 — OWASP API 1위
-     * BOLA(www-security 데모 시나리오 10)가 정확히 이 모양이다. 바로 아래
-     * {@code /coupons} 는 이미 헤더를 쓰고 있었는데 이 엔드포인트만 빠져 있었다.
-     *
-     * <p>[JA] クーポン適用。🔒 <b>誰のクーポンかはゲートウェイが検証した {@code User-Id} ヘッダー(トークンの uid)が決める。</b>リクエスト本文の {@code userEmail} は無視する。
-     * <p>以前は本文のメールでユーザーを探した。ログインさえしていれば本文に<b>他人のメール</b>を入れてその人の未使用クーポンの有無を知り、その割引率で計算された金額を受け取り、その人の id でクーポン使用イベントまで発行させられた — OWASP API 1 位 BOLA(www-security デモシナリオ 10)がまさにこの形だ。すぐ下の {@code /coupons} は既にヘッダーを使っていたが、このエンドポイントだけ抜けていた。
+     * 금액을 받고, 그 사람 id 로 쿠폰 사용 이벤트까지 발행시킬 수 있다 — OWASP API 1위
+     * BOLA(www-security 데모 시나리오 10)가 정확히 이 모양이다.
+     * [JA] クーポン適用。誰のクーポンかはゲートウェイが検証した {@code User-Id} ヘッダ(トークンの uid)が決める。本文の {@code userEmail} は無視する。
+     * [JA] 本文のメールでユーザーを探すと、ログインさえしていれば他人のメールを入れて未使用クーポンの有無・割引額を知り、その人の id でクーポン使用イベントまで発行させられる — OWASP API 1 位 BOLA の形そのもの。
      */
     @PostMapping("/applycoupon")
     ResponseEntity<?> applyCoupon(@RequestBody CouponApplyRequest request,
@@ -118,17 +116,16 @@ public class CouponController {
      *
      * <p>이 규칙이 없으면 로그인한 아무나 <b>남의 이메일</b>로 "그 사람이 이 쿠폰을
      * 가졌는지, 얼마가 깎이는지"를 물어볼 수 있다 — {@code /applycoupon} 이 본문 이메일을
-     * 버리고 헤더만 쓰도록 고친 바로 그 구멍이 여기로 되살아난다.
-     *
-     * <p>[JA] いくら引かれるか — <b>副作用なしで</b>。order-service が注文総額をサーバーで再計算するときに呼ぶ(docs/40 #10)。
-     * <p>🔒 ゲートウェイを通ったリクエストには身元ヘッダーが付く — <b>ヘッダーがある = 外部からのリクエスト</b>で、その場合は管理者だけ許可する。サービス間の Feign 呼び出しはゲートウェイを通らずヘッダーがない。判定は {@link InternalCallGuard} が行う。
-     * <p>⚠️ {@code User-Role} <b>一つだけ</b>を見てはならない。ゲートウェイはトークンから取り出した値があるときだけそのヘッダーを付けるので、role クレームのないトークンはヘッダーなしで届き「内部呼び出し」として通ってしまう。三つのヘッダーのうち一つでもあれば外部とみなす。
-     * <p>この規則がないと、ログインした誰でも<b>他人のメール</b>で「その人がこのクーポンを持っているか、いくら引かれるか」を尋ねられる — {@code /applycoupon} が本文のメールを捨ててヘッダーだけ使うよう直したまさにその穴がここで蘇る。
+     * 버리고 헤더만 쓰는 까닭인 그 구멍이 여기로 되살아난다.
+     * [JA] いくら割り引かれるか — <b>副作用なしで</b>。order-service が注文総額をサーバーで再計算するときに呼ぶ(docs/40 #10)。
+     * [JA] ゲートウェイを通った要求には身元ヘッダが付く — ヘッダがある = 外部からの要求で、そのときは管理者だけ許す。判定は {@link InternalCallGuard}。
+     * [JA] {@code User-Role} 一つだけを見てはいけない — role クレームのないトークンはヘッダなしで届き「内部呼び出し」として通る。三つのうち一つでもあれば外部とみなす。
+     * [JA] この規則がないと、ログインした誰でも他人のメールでクーポンの所持と割引額を問える — /applycoupon が塞いだ穴がここで蘇る。
      */
     @PostMapping("/internal/quote")
     ResponseEntity<?> quote(
-            // 누구의 견적인가 — 사용자 id(docs/48 §6-⑥). 예전에는 이메일을 받아 user-service 에 id 를 다시 물었다.
-            // [JA] 誰の見積もりか — ユーザー id(docs/48 §6-⑥)。以前はメールを受け取り user-service に id を問い直していた。
+            // 누구의 견적인가 — 사용자 id(docs/48 §6-⑥). user-service 에 id 를 다시 묻지 않는다.
+            // [JA] 誰の見積りか — ユーザー id(docs/48 §6-⑥)。user-service に id を問い直さない。
             @RequestParam("userId") Long userId,
             @RequestParam("couponName") String couponName,
             // 주문이 읽은 장바구니 — 이것으로 계산한다(주문의 품목과 금액이 같은 장바구니에서 나온다). 없으면(옛 order) 여기서 읽는다.
@@ -159,6 +156,8 @@ public class CouponController {
      * <p>[JA] 決済を開始する — この注文がクーポンを {@code holdSeconds} の間押さえる(V7)。order-service が決済画面を開く直前 · 入金案内のときに
      * 呼ぶ。結果は常に 200 の {@code {"result": CLAIMED | NOT_FOUND | USED | IN_PAYMENT_ELSEWHERE}} — 決済を開くかは order が決める。
      * quote と同じ内部呼び出し判定(パス規則は order-service、B-80)。
+     *
+     * <p>[JA] 決済開始 — この注文がクーポンを押さえる。order-service が決済画面を開く直前に呼ぶ。
      */
     @PostMapping("/internal/payment-claim")
     ResponseEntity<?> claimForPayment(
@@ -216,11 +215,10 @@ public class CouponController {
     }
 
     /**
-     * 🔒 예전에는 {@code ?email=} 로 <b>남의 쿠폰 목록</b>을 그대로 볼 수 있었다. 신원은
-     * 게이트웨이가 검증한 토큰에서만 온다({@code User-Id} 헤더 = 토큰의 uid — 클라이언트가 보낸 동명
-     * 헤더는 게이트웨이가 지운다). 예전에는 {@code User-Email} 을 받아 user-service 에 id 를 다시 물었다.
-     *
-     * <p>[JA] 🔒 以前は {@code ?email=} で<b>他人のクーポン一覧</b>をそのまま見られた。身元はゲートウェイが検証したトークンからのみ来る({@code User-Id} ヘッダー = トークンの uid — クライアントが送った同名ヘッダーはゲートウェイが消す)。以前は {@code User-Email} を受け取り user-service に id を問い直していた。
+     * 🔒 신원은 게이트웨이가 검증한 토큰에서만 온다({@code User-Id} 헤더 = 토큰의 uid — 클라이언트가 보낸 동명
+     * 헤더는 게이트웨이가 지운다). {@code ?email=} 같은 파라미터를 받으면 <b>남의 쿠폰 목록</b>을 볼 수 있다.
+     * [JA] 身元はゲートウェイが検証したトークンからだけ来る({@code User-Id} ヘッダ = トークンの uid — クライアントが送った同名ヘッダはゲートウェイが消す)。
+     * [JA] {@code ?email=} のようなパラメータを受けると<b>他人のクーポン一覧</b>が見える。
      */
     @GetMapping("/coupons")
     ResponseEntity<?> getNotUsedCoupons(
@@ -248,12 +246,10 @@ public class CouponController {
     /**
      * 쿠폰 삭제 — <b>관리자 전용</b>.
      *
-     * <p>🔒 예전에는 권한 검사도 소유권 검사도 없었다. 로그인한 아무나 쿠폰 id 만 넣으면
-     * 남의 쿠폰(또는 전체 프로모션 쿠폰)을 지울 수 있었다. id 를 훑으면 발행된 쿠폰을
-     * 통째로 지우는 것도 가능하다.
-     *
-     * <p>[JA] クーポン削除 — <b>管理者専用</b>。
-     * <p>🔒 以前は権限チェックも所有権チェックもなかった。ログインした誰でもクーポン id さえ入れれば他人のクーポン(または全体プロモーションクーポン)を消せた。id を総当たりすれば発行済みクーポンを丸ごと消すことも可能だった。
+     * <p>🔒 관리자만 지운다 — 검사가 없으면 로그인한 아무나 쿠폰 id 만 넣어
+     * 남의 쿠폰(또는 전체 프로모션 쿠폰)을 지울 수 있고, id 를 훑으면 발행된 쿠폰을
+     * 통째로 지울 수 있다.
+     * [JA] クーポン削除 — <b>管理者専用</b>。検査がないと、ログインした誰でもクーポン id だけで他人のクーポン(や全体プロモーション)を消せ、id を走査すれば発行済みを丸ごと消せる。
      */
     @DeleteMapping("/delete")
     ResponseEntity<?> deleteCoupon(@RequestParam("id") String id,
@@ -278,8 +274,8 @@ public class CouponController {
 
     static final String UPDATE_UNSUPPORTED_MESSAGE = "쿠폰 수정은 지원하지 않습니다. 쿠폰을 지우고 다시 발급해 주세요.";
 
-    /** 쿠폰 수정 — <b>관리자 전용</b>. 지금은 서비스가 아무것도 하지 않지만, 채워지는 순간 할인율을 바꾸는 경로다. */
-    // [JA] クーポン修正 — <b>管理者専用</b>。今はサービスが何もしないが、実装された瞬間に割引率を変える経路になる。
+    /** 쿠폰 수정 — <b>관리자 전용</b>. 지원하지 않는다(501) — 쿠폰 수정은 할인율을 바꾸는 경로라 관리자 검사를 먼저 둔다. */
+    // [JA] クーポン修正 — 管理者専用。サポートしない(501) — 割引率を変える経路なので管理者検査を先に置く。
     @PutMapping("/update")
     ResponseEntity<?> updateCoupon(@RequestBody CouponRequest request,
             @RequestHeader(value = "User-Role", required = false) String userRole) {
@@ -289,10 +285,9 @@ public class CouponController {
                     .body(new MessageResponse("쿠폰을 수정할 권한이 없습니다."));
         }
 
-        // 🐛 예전에는 서비스가 아무것도 하지 않고(본문은 주석) 200 에 빈 본문을 돌려줬다 — 관리자는 바뀐 줄 알았다(CP8). 지원하지 않는다고
-        //    말한다. 이미 나간 쿠폰의 할인율을 바꾸는 것은 결제 중 · 쓴 주문과 어긋나므로, 필요하면 지우고 다시 발급한다.
-        // [JA] 以前はサービスが何もせず(本体はコメント)200 に空の本文を返していた — 管理者は変わったと思っていた(CP8)。対応していないと
-        //      伝える。既に出たクーポンの割引率を変えるのは決済中 · 使用済みの注文と食い違うので、必要なら削除して発行し直す。
+        // 지원하지 않는다고 말한다(501, CP8) — 200 을 돌려주면 관리자는 바뀐 줄 안다. 이미 나간 쿠폰의 할인율을 바꾸는 것은
+        //    결제 중 · 쓴 주문과 어긋나므로, 필요하면 지우고 다시 발급한다.
+        // [JA] 対応していないと返す(501)— 200 だと管理者は変わったと思う。必要なら削除して再発行する。
         return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED)
                 .body(new MessageResponse(UPDATE_UNSUPPORTED_MESSAGE));
     }

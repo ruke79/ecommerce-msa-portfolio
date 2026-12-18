@@ -29,11 +29,9 @@ import org.springframework.kafka.core.ProducerFactory;
 public class KafkaProducerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。以前はクラスごとに同じ六行を複製し、値が空でもそのまま入れていたため、SSL を有効にした瞬間に空パスで落ちる組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 빈 값은 넣지 않아
+     * SSL 을 켜도 빈 경로로 죽지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れないので SSL を有効にしても空のパスで落ちない。
      */
     @Autowired
     private Environment environment;

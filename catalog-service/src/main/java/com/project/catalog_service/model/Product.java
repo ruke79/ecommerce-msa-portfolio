@@ -13,7 +13,6 @@ import com.fasterxml.jackson.annotation.JsonBackReference;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 
-import io.hypersistence.utils.hibernate.id.Tsid;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -23,7 +22,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
@@ -41,7 +39,7 @@ import lombok.experimental.SuperBuilder;
 @Entity
 @Getter
 @Setter
-@SuperBuilder // @Builder 대신 @SuperBuilder 사용 ／ [JA] @Builder の代わりに @SuperBuilder を使う
+@SuperBuilder // @Builder 대신 @SuperBuilder 사용 [JA] @Builder の代わりに @SuperBuilder を使う
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name="product",  schema="product",
        indexes = {
@@ -58,7 +56,7 @@ public class Product extends BaseEntity {
 
     
 
-    @Id //@Tsid        
+    @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)  
     @Column(name = "product_id")
     private Long productId;
@@ -116,14 +114,13 @@ public class Product extends BaseEntity {
     private String slug;
 
 
-    @JsonBackReference // Category로의 순환 참조를 끊습니다. ／ [JA] Category への循環参照を断つ。
+    @JsonBackReference // Category로의 순환 참조를 끊습니다. [JA] Category への循環参照を断つ。
     @ManyToOne(fetch=FetchType.LAZY)
     @JoinColumn(name="category_id", referencedColumnName = "category_id", nullable=false)
     private Category category;    
 
     // ⚠️ 배치 페치 — 이 네 컬렉션은 모두 LAZY 이고 ProductMapper.toDto 가 **넷 다** 순회한다.
     // 배치 페치가 없으면 상품 N건 조회가 1 + 4N 쿼리가 된다(20건이면 81번).
-    // 예전에는 @BatchSize 가 주석 처리된 채 남아 있었다 — 문제를 알았지만 켜지 않은 흔적이다.
     // ProductQueryCountTest 가 선언과 실제 쿼리 수를 함께 검증한다(docs/19 §2).
     // [JA] ⚠️ バッチフェッチ — この四つのコレクションはすべて LAZY で、ProductMapper.toDto が四つすべてを走査する。
     //      バッチフェッチがないと商品 N 件の照会が 1 + 4N クエリになる(20 件なら 81 回)。
@@ -134,33 +131,30 @@ public class Product extends BaseEntity {
     @JsonManagedReference
     @OneToMany(mappedBy="product", fetch = FetchType.LAZY, 
     cascade = CascadeType.PERSIST, targetEntity = ProductSubcategory.class, orphanRemoval = true)    
-//     @JoinTable(name="product_subcatgeory",
-//     joinColumns =  { @JoinColumn(name="product_id", referencedColumnName = "product_id") },
-//     inverseJoinColumns = { @JoinColumn(name="subcategory_id", referencedColumnName = "subcategory_id")})    
     private List<ProductSubcategory> subcategories = new ArrayList<>();   
 
     @Builder.Default
     @BatchSize(size = 20)
-    @JsonManagedReference // ProductDetails로의 순환 참조를 관리합니다. ／ [JA] ProductDetails への循環参照を管理する。
+    @JsonManagedReference // ProductDetails로의 순환 참조를 관리합니다. [JA] ProductDetails への循環参照を管理する。
     @OneToMany(mappedBy="product", fetch = FetchType.LAZY,
     cascade = CascadeType.PERSIST,targetEntity = ProductDetails.class, orphanRemoval = true)
     private Set<ProductDetails> details = new java.util.HashSet<>();
 
-    // 🐛 예전 cascade 가 MERGE 뿐이라, 새 상품을 persist 하면 Q&A 가 저장되지 않고 <b>조용히 빠졌다</b>(details 는 PERSIST 라 저장됐다).
-    // [JA] 🐛 以前の cascade が MERGE だけだったので、新しい商品を persist すると Q&A が保存されず黙って抜けていた(details は PERSIST なので保存された)。
+    // cascade 에 PERSIST 가 있어야 새 상품을 persist 할 때 Q&A 도 저장된다(MERGE 뿐이면 <b>조용히 빠진다</b> — details 와 같다).
+    // [JA] cascade に PERSIST がないと新商品の persist 時に Q&A が保存されない(MERGE だけだと黙って抜ける — details と同じ)。
     @Builder.Default
     @BatchSize(size = 20)
-    @JsonManagedReference // ProductQA로의 순환 참조를 관리합니다. ／ [JA] ProductQA への循環参照を管理する。
+    @JsonManagedReference // ProductQA로의 순환 참조를 관리합니다. [JA] ProductQA への循環参照を管理する。
     @OneToMany(mappedBy="product", fetch = FetchType.LAZY,
     cascade = {CascadeType.PERSIST, CascadeType.MERGE}, targetEntity = ProductQA.class, orphanRemoval = true)
     private Set<ProductQA> questions = new java.util.HashSet<>();
 
     @BatchSize(size = 20)
-    @JsonManagedReference // ProductColorAttribute로의 순환 참조를 관리합니다. ／ [JA] ProductColorAttribute への循環参照を管理する。
+    @JsonManagedReference // ProductColorAttribute로의 순환 참조를 관리합니다. [JA] ProductColorAttribute への循環参照を管理する。
     @OneToMany(mappedBy="product", fetch = FetchType.LAZY,
             cascade = CascadeType.PERSIST,targetEntity = ProductSku.class, orphanRemoval = true)
     // 순서를 정한다 — 스타일(색상)은 인덱스로 주고받는다(?style=1, 장바구니의 style). 순서 없는 Set 이면 같은 인덱스가 상품
-    // 화면(캐시된 DTO)과 장바구니 담기(새로 읽은 엔티티)에서 다른 SKU 를 가리킬 수 있었다. @OrderBy 면 Hibernate 가 순서를
+    // 화면(캐시된 DTO)과 장바구니 담기(새로 읽은 엔티티)에서 다른 SKU 를 가리킬 수 있다. @OrderBy 면 Hibernate 가 순서를
     // 지키는 Set 을 쓴다.
     // [JA] 順序を決める — スタイル(色)はインデックスでやり取りする(?style=1、カートの style)。順序のない Set だと、同じインデックスが商品画面(キャッシュされた DTO)と
     //      カート追加(新たに読んだエンティティ)で別の SKU を指しうる。@OrderBy なら Hibernate は順序を保つ Set を使う。
@@ -171,10 +165,10 @@ public class Product extends BaseEntity {
     /**
      * 상세를 <b>바꿔 넣는다</b> — 컬렉션 객체는 그대로 두고 내용만(orphanRemoval 이 빠진 행을 지운다).
      *
-     * <p>🐛 예전: {@code setDetails(new HashSet<>())} 로 컬렉션을 통째로 갈아 끼웠다. 이미 저장된 상품(변형 추가 · 대량 적재의
-     * 부모)에서는 Hibernate 가 "orphan deletion 컬렉션이 더 이상 참조되지 않는다" 로 flush 를 거절했다 — 변형 등록이 늘 500 이었다.
+     * <p>{@code setDetails(new HashSet<>())} 로 컬렉션을 통째로 갈아 끼우면 이미 저장된 상품(변형 추가 · 대량 적재의
+     * 부모)에서 Hibernate 가 "orphan deletion 컬렉션이 더 이상 참조되지 않는다" 로 flush 를 거절한다.
      */
-    // [JA] 詳細を入れ替える — コレクション自体はそのままで中身だけ。以前はコレクションを丸ごと差し替え、保存済みの商品では flush が拒否されていた。
+    // [JA] 詳細を入れ替える — コレクション自体はそのままで中身だけ。丸ごと差し替えると保存済みの商品では flush が拒否される。
     public void replaceDetails(java.util.Collection<ProductDetails> next) {
         if (details == null) {
             details = new java.util.HashSet<>();
@@ -209,8 +203,6 @@ public class Product extends BaseEntity {
 
     @Builder.Default 
     private float rating = 0F;
-
-    //private int num_reviews = 0;
 
     private BigDecimal shipping;
 }

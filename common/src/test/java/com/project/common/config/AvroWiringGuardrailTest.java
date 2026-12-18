@@ -35,7 +35,7 @@ class AvroWiringGuardrailTest {
         return cwd.getFileName().toString().equals("common") ? cwd.getParent() : cwd;
     }
 
-    /** 파일 → 그 파일에 반드시 있어야 하는 문자열. ／ [JA] ファイル → そのファイルに必ずなければならない文字列。 */
+    /** 파일 → 그 파일에 반드시 있어야 하는 문자열. [JA] ファイル → そのファイルに必ずなければならない文字列。 */
     private static final Map<String, List<String>> REQUIRED = Map.ofEntries(
             // 프로듀서
             // [JA] プロデューサー

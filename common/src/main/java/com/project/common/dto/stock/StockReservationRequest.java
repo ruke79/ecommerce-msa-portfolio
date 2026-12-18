@@ -23,11 +23,11 @@ import lombok.NoArgsConstructor;
 public class StockReservationRequest {
 
     private Long orderId;
-    /** 예약을 유지할 시간(초). catalog 가 상한을 둔다. ／ [JA] 予約を維持する時間(秒)。catalog が上限を設ける。 */
+    /** 예약을 유지할 시간(초). catalog 가 상한을 둔다. [JA] 予約を維持する時間(秒)。catalog が上限を設ける。 */
     private long ttlSeconds;
     private List<Line> lines;
 
-    /** 재고 한 단위 — 상품·색상·사이즈. ／ [JA] 在庫の一単位 — 商品 · 色 · サイズ。 */
+    /** 재고 한 단위 — 상품·색상·사이즈. [JA] 在庫の一単位 — 商品 · 色 · サイズ。 */
     @Getter
     @Builder
     @NoArgsConstructor

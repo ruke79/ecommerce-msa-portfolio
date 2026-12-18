@@ -1,10 +1,8 @@
 package com.project.userservice.model;
 
 import com.fasterxml.jackson.annotation.JsonBackReference;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import io.hypersistence.utils.hibernate.id.Tsid;
-import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -12,10 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
-import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.Version;
-import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -49,9 +44,6 @@ public class WishItem extends BaseEntity{
     private User user;
 
     
-    // @OneToOne(fetch=FetchType.LAZY, cascade=CascadeType.PERSIST, targetEntity=Product.class)
-    // @JoinColumn(name="product_id", referencedColumnName = "product_id", nullable = false)
-    // private Product product;
     private Long productId;
 
     public WishItem(String style, Long productId) {

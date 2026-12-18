@@ -19,8 +19,8 @@ import java.util.Objects;
 /**
  * STOMP 프레임의 인증 · 권한(CONNECT · SUBSCRIBE · SEND). 빈은 {@code WebSocketConfiguration.myChannelInterceptor()} 하나다.
  *
- * <p>🐛 예전: {@code @Component} 도 붙어 있어 같은 인터셉터가 빈 둘로 떴다(인터셉터로 쓰이는 것은 하나). 지웠다.
- * [JA] 以前は @Component も付いていて、同じインターセプターが Bean 二つで起動していた。
+ * <p>{@code @Component} 를 붙이지 않는다 — 붙이면 같은 인터셉터가 빈 둘로 뜬다(인터셉터로 쓰이는 것은 하나).
+ * [JA] @Component は付けない — 付けると同じインターセプターが Bean 二つで起動する。
  */
 @Slf4j
 public class StompHandler implements ChannelInterceptor {
@@ -49,7 +49,7 @@ public class StompHandler implements ChannelInterceptor {
             java.util.regex.Pattern.compile("^/sub/chat/room/([A-Za-z0-9-]{1,64})$");
 
     /**
-     * 🐛 {@code @Lazy} 가 없어 chat-service 가 기동하지 못했다(2026-09-26, docs/57 §17). 순환:
+     * {@code @Lazy} 가 없으면 chat-service 가 기동하지 못한다(docs/57 §17). 순환:
      * 브로커 템플릿 → clientInboundChannel → 이 인터셉터 → SupportService → SupportDeskNotifier → 브로커 템플릿.
      * 처음 쓸 때 받는다 — STOMP 프레임을 처리할 때는 컨텍스트가 이미 다 떠 있다. {@code WebSocketWiringTest} 가 막는다.
      *
@@ -113,8 +113,8 @@ public class StompHandler implements ChannelInterceptor {
             long expiresAt = tokenHandler.getExpiresAtEpochMs(accessToken);
             Objects.requireNonNull(accessor.getSessionAttributes()).put(SESSION_ATTR_USER_ID, userId);
             accessor.getSessionAttributes().put(SESSION_ATTR_EXPIRES_AT, expiresAt);
-            // 🔴 연결은 토큰 만료에 닫힌다(close 4401) — 예전에는 CONNECT 뒤 끊길 때까지 살아 있었다.
-            // [JA] 🔴 接続はトークン有効期限で閉じる(close 4401) — 以前は CONNECT 後、切断されるまで生き続けていた。
+            // 🔴 연결은 토큰 만료에 닫힌다(close 4401).
+            // [JA] 🔴 接続はトークン満了で閉じる(close 4401)。
             liveSessions.bind(accessor.getSessionId(), userId, expiresAt);
             String role = tokenHandler.getRole(accessToken);
             if (role != null) {
@@ -173,7 +173,7 @@ public class StompHandler implements ChannelInterceptor {
 
             log.info("Subscribe : room={}, session={}", roomId, userSessionId);
 
-            // 🐛 <b>여기서 던진 예외가 구독 자체를 죽였다.</b> 클라이언트에는 STOMP ERROR 의
+            // 여기서 예외를 던지면 구독 자체가 죽는다 — 클라이언트에는 STOMP ERROR 의
             //    "Failed to send message to ExecutorSubscribableChannel[clientInboundChannel]"
             //    만 보이고, 그 방은 영영 못 들어간다. 그런데 참여자 등록은 <b>기록</b>이지
             //    권한 검사가 아니다 — 구독 자체는 누구에게도 막혀 있지 않다. 기록에 실패하면
@@ -194,10 +194,9 @@ public class StompHandler implements ChannelInterceptor {
 
             // 🔒 클라이언트는 애플리케이션 주소(/pub/**)로만 보낸다. 브로커 주소(/sub/**)로 보낸 SEND 는 기본 브로커가
             //    <b>그대로 구독자에게 배달한다</b> — 컨트롤러의 발신자 덮어쓰기·상담 권한 검사를 건너뛰고 아무 방(남의
-            //    상담 포함)에나 임의의 발신자·내용을 넣을 수 있었다(docs/58 §9).
-            // [JA] 🔒 クライアントはアプリケーション宛先(/pub/**)にだけ送る。ブローカー宛先(/sub/**)に送った SEND はシンプルブローカーが
-            //      <b>そのまま購読者に配送する</b> — コントローラの送信者上書き・相談権限検査を飛ばして任意のルーム(他人の
-            //      相談を含む)に任意の送信者・内容を入れられた(docs/58 §9)。
+            //    상담 포함)에나 임의의 발신자·내용을 넣을 수 있다(docs/58 §9).
+            // [JA] 🔒 クライアントはアプリケーション宛先(/pub/**)にだけ送る。ブローカー宛先(/sub/**)への SEND は既定のブローカーが
+            //      <b>そのまま購読者に配達する</b> — コントローラの送信者上書き・相談権限の検査を飛ばし、どの部屋(他人の相談を含む)にも任意の送信者・内容を入れられる(docs/58 §9)。
             getAuthenticatedUserId(accessor);
             requireUnexpired(accessor);
             String destination = accessor.getDestination();

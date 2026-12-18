@@ -36,10 +36,10 @@ public class PaymentRequest implements Serializable {
     // [JA] 古い PayPal 専用フィールド(paypalOrderId)はない — 参照は providerPaymentId 一つである(スキーマ v4, docs/49 §3)。古い JSON が送っても
     //      ignoreUnknown で捨てる。
 
-    /** 이 결제를 확인해 준 곳. ／ [JA] この決済を確認してくれた相手。 */
+    /** 이 결제를 확인해 준 곳. [JA] この決済を確認してくれた相手。 */
     private PaymentProvider paymentProvider;
 
-    /** 제공자가 확인해 준 결제 참조 — PayPal 이면 PayPal 주문 ID, Stripe 면 Checkout 세션 ID. ／ [JA] プロバイダーが確認してくれた決済参照 — PayPal なら PayPal 注文 ID、Stripe なら Checkout セッション ID。 */
+    /** 제공자가 확인해 준 결제 참조 — PayPal 이면 PayPal 주문 ID, Stripe 면 Checkout 세션 ID. [JA] プロバイダーが確認してくれた決済参照 — PayPal なら PayPal 注文 ID、Stripe なら Checkout セッション ID。 */
     private String providerPaymentId;
 
     private String couponName;

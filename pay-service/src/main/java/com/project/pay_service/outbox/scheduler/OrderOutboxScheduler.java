@@ -23,9 +23,9 @@ import java.util.stream.Collectors;
 /**
  * 결제 응답 아웃박스 폴러.
  *
- * <p>order-service 의 {@code PaymentOutboxScheduler} 와 같은 이유로 고쳤다: 잠금 없는 조회 +
- * 비동기 상태 갱신은 레플리카가 둘 이상일 때 <b>같은 결제 응답을 두 번 발행</b>한다. 주문
- * 서비스는 같은 사가 단계를 두 번 받게 된다. {@code FOR UPDATE SKIP LOCKED} 로 선점하고
+ * <p>order-service 의 {@code PaymentOutboxScheduler} 와 같은 방식이다: 잠금 없는 조회 +
+ * 비동기 상태 갱신은 레플리카가 둘 이상일 때 <b>같은 결제 응답을 두 번 발행</b>한다(주문
+ * 서비스가 같은 사가 단계를 두 번 받는다). {@code FOR UPDATE SKIP LOCKED} 로 선점하고
  * 발행을 트랜잭션 안에서 동기로 확정한다.
  *
  * <p>[JA] 決済応答アウトボックスのポーラー。
@@ -75,11 +75,11 @@ public class OrderOutboxScheduler implements OutboxScheduler {
                         () -> paymentResponseMessagePublisher.publish(outbox, this::updateOutboxStatus));
             } catch (RuntimeException e) {
                 if (com.project.common.kafka.DltRetryPolicy.isTransient(e)) {
-                    throw e;   // DB 가 흔들린다 — 배치째 롤백하고 다음 폴링에서 다시(행의 잘못이 아니다) ／ [JA] DB が揺らいでいる — バッチごとロールバックし次のポーリングで再試行(行の問題ではない)
+                    throw e;   // DB 가 흔들린다 — 배치째 롤백하고 다음 폴링에서 다시(행의 잘못이 아니다) [JA] DB が揺らいでいる — バッチごとロールバックし次のポーリングで再試行(行の問題ではない)
                 }
-                // 🔒 행 하나의 영구 오류(깨진 페이로드 등)는 그 행만 FAILED 로(order 와 같다) — 🐛 예전에는 예외가 배치 트랜잭션째 롤백시켜
-                //    같은 행을 매 폴링 맨 앞에서 다시 집었다. 그 뒤의 결제 응답이 전부 멈췄다(PY6).
-                // [JA] 一行の恒久エラーはその行だけ FAILED に — 以前はバッチごとロールバックし、後ろの決済応答がすべて止まった。
+                // 🔒 행 하나의 영구 오류(깨진 페이로드 등)는 그 행만 FAILED 로(order 와 같다) — 배치 트랜잭션째 롤백하면
+                //    같은 행을 매 폴링 맨 앞에서 다시 집어 그 뒤의 결제 응답이 전부 멈춘다(PY6).
+                // [JA] 一行の恒久エラーはその行だけ FAILED に — バッチごとロールバックすると後ろの決済応答がすべて止まる。
                 log.error("결제 응답 아웃박스 행을 보낼 수 없다 — FAILED 로 둔다(수동 확인). id={} ({})", outbox.getId(), e.toString());
                 io.micrometer.core.instrument.Metrics.counter(FAILED_METRIC).increment();
                 updateOutboxStatus(outbox, OutboxStatus.FAILED);
@@ -103,7 +103,7 @@ public class OrderOutboxScheduler implements OutboxScheduler {
 
     /**
      * 경보가 {@code increase()} 로 보는 계수기를 기동 때 0 으로 만든다(B-101) — 처음 늘 때 생기면 첫 값이 이미 1 이라 increase() 가
-     * 첫 사고를 0 으로 본다(2026-10-22 실습: FAILED 3건에도 OrderOutboxRowFailed 가 울리지 않았다).
+     * 첫 사고를 0 으로 본다(경보가 울리지 않는다).
      * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る — 初回の増加で生まれると最初の値が 1 で、increase() が初回を 0 と見る。
      */
     @jakarta.annotation.PostConstruct

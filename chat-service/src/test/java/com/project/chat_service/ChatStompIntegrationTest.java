@@ -316,7 +316,7 @@ class ChatStompIntegrationTest {
         session.send("/pub/chat/message", MessageDto.builder()
                 .type(MessageType.TEXT_TALK)
                 .roomId(roomId)
-                .senderId(999L)                // ← 위조 시도 ／ [JA] ← 偽造の試み
+                .senderId(999L)                // ← 위조 시도 [JA] ← 偽造の試み
                 .nickname("피해자")
                 .content("명의 도용 시도")
                 .imageUrl("")
@@ -392,7 +392,7 @@ class ChatStompIntegrationTest {
                     .as("닫아도 옛 토큰으로 곧장 다시 붙으면 소용이 없다")
                     .isNotNull();
 
-            Thread.sleep(1_100);   // 해제 뒤에 발급된 토큰 — iat 는 초 단위이고, 미래의 iat 는 서명 검증이 거절한다 ／ [JA] ログアウト後に発行されたトークン — iat は秒単位で、未来の iat は署名検証が拒否する
+            Thread.sleep(1_100);   // 해제 뒤에 발급된 토큰 — iat 는 초 단위이고, 미래의 iat 는 서명 검증이 거절한다 [JA] ログアウト後に発行されたトークン — iat は秒単位で、未来の iat は署名検証が拒否する
             StompSession fresh = connect(tokenExpiringIn(java.time.Duration.ofHours(1), Instant.now()));
             assertThat(fresh.isConnected()).as("갱신한 토큰(로그인이 살아 있는 기기)은 다시 붙는다").isTrue();
             fresh.disconnect();

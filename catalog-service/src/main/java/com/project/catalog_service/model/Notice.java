@@ -55,9 +55,9 @@ public class Notice {
      *
      * <p>[JA] 本文。長さが予測できないので text にする — varchar(n) にするといつか n を広げるマイグレーションをすることになり、その間運用者は文字数を数える羽目になる。
      */
-    // 🐛 예전에는 @Lob 이었다 — Hibernate 6 은 PostgreSQL 에서 그것을 대형 객체로 저장해, 열에는 OID 번호만 남고 고칠 때마다
-    //    옛 대형 객체가 버려진 채 쌓였다(V18 이 옮기고 해제한다). text 열이면 String 그대로 충분하다.
-    // [JA] 以前は @Lob — PostgreSQL ではラージオブジェクトになり、列には OID の番号だけが残っていた。
+    // @Lob 을 쓰지 않는다 — Hibernate 6 은 PostgreSQL 에서 그것을 대형 객체로 저장해, 열에는 OID 번호만 남고 고칠 때마다
+    //    옛 대형 객체가 버려진 채 쌓인다(V18). text 열이면 String 그대로 충분하다.
+    // [JA] @Lob は使わない — PostgreSQL ではラージオブジェクトになり、列には OID の番号だけが残る。
     @Column(nullable = false, columnDefinition = "text")
     private String body;
 

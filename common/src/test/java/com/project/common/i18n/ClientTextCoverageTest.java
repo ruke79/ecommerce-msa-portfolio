@@ -253,7 +253,7 @@ class ClientTextCoverageTest {
                 continue;
             }
             if (c == '?' && depth == 0) {
-                return null;   // 삼항식 — 모양을 하나로 정할 수 없다 ／ [JA] 三項式 — 形を一つに決められない
+                return null;   // 삼항식 — 모양을 하나로 정할 수 없다 [JA] 三項式 — 形を一つに決められない
             }
             if (!Character.isWhitespace(c)) {
                 pendingExpr = true;

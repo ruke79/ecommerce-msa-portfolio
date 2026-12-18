@@ -109,7 +109,7 @@ class EventCategoryAndCouponTest {
         @Test
         @DisplayName("없는 카테고리는 거절한다")
         void rejectsUnknownCategories() {
-            categoriesExist(3L);   // 99 는 없다 ／ [JA] 99 は存在しない
+            categoriesExist(3L);   // 99 는 없다 [JA] 99 は存在しない
 
             assertThatThrownBy(() -> service.create(with(List.of(),
                     List.of(new EventCategoryRequest(3L, 20), new EventCategoryRequest(99L, 20)),

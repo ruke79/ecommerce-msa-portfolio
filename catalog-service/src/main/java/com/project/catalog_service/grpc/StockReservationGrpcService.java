@@ -34,8 +34,8 @@ public class StockReservationGrpcService extends StockReservationGrpc.StockReser
 
     @Override
     public void reserve(ReserveRequest request, StreamObserver<ReserveResponse> out) {
-        // 🔒 호출자의 기한을 지킨다(docs/66 §5) — 🐛 예전에는 Context 를 보지 않아, 기한이 지난 호출도 잠금을 기다리며 일을 계속했다.
-        // [JA] 呼び出し側の期限を守る。以前は Context を見ず、期限切れの呼び出しもロックを待ち続けた。
+        // 호출자의 기한을 지킨다(docs/66 §5) — Context 를 보지 않으면 기한이 지난 호출도 잠금을 기다리며 일을 계속한다.
+        // [JA] 呼び出し側の期限を守る。Context を見ないと期限切れの呼び出しもロックを待ち続ける。
         java.time.Duration budget = remainingBudget(io.grpc.Context.current());
         if (budget != null && (budget.isNegative() || budget.isZero())) {
             out.onError(Status.DEADLINE_EXCEEDED.withDescription("deadline exceeded before reservation").asRuntimeException());

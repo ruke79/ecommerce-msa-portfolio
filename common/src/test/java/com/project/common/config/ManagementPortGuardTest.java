@@ -165,7 +165,7 @@ class ManagementPortGuardTest {
         for (String rel : List.of("k8s-overlays/external/metrics-agent.yaml")) {
             Path f = repoRoot().resolve(rel);
             if (!Files.exists(f)) {
-                continue;   // 데모 오버레이가 없는 저장소 ／ [JA] デモオーバーレイがないリポジトリ
+                continue;   // 데모 오버레이가 없는 저장소 [JA] デモオーバーレイがないリポジトリ
             }
             Map<String, Object> cm = docs(f).stream().filter(d -> "ConfigMap".equals(d.get("kind"))).findFirst().orElseThrow();
             Map<String, Object> data = map(cm, "data");

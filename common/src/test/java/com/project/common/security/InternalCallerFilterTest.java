@@ -35,9 +35,9 @@ class InternalCallerFilterTest {
     static Path dir;
 
     static X509Certificate ca;
-    static X509Certificate service;      // 내부 CA 가 서명, CN=order-service ／ [JA] 内部 CA が署名、CN=order-service
-    static X509Certificate stranger;     // 다른 CA 가 서명 ／ [JA] 別の CA が署名
-    static X509Certificate gateway;      // 내부 CA 가 서명, CN=gateway-server ／ [JA] 内部 CA が署名、CN=gateway-server
+    static X509Certificate service;      // 내부 CA 가 서명, CN=order-service [JA] 内部 CA が署名、CN=order-service
+    static X509Certificate stranger;     // 다른 CA 가 서명 [JA] 別の CA が署名
+    static X509Certificate gateway;      // 내부 CA 가 서명, CN=gateway-server [JA] 内部 CA が署名、CN=gateway-server
 
     @BeforeAll
     static void issue() throws Exception {
@@ -252,7 +252,7 @@ class InternalCallerFilterTest {
     @DisplayName("🔴 인코딩 · ;… · // 로 경로 규칙을 피하지 못한다 — 컨트롤러가 매칭하는 것과 같은 경로로 대조한다")
     void encodedPathsCannotDodgeRules() throws Exception {
         var f = withRules(InternalCallerFilter.Mode.ENFORCE, Set.of(),
-                rule("/api/order/internal/orders", "delivery-service"));   // service = CN=order-service — 부를 수 없다 ／ [JA] service = CN=order-service — 呼べない
+                rule("/api/order/internal/orders", "delivery-service"));   // service = CN=order-service — 부를 수 없다 [JA] service = CN=order-service — 呼べない
         for (String uri : List.of("/api/order/internal/orders/123/shipping",
                 "/api/order/intern%61l/orders/123/shipping",
                 "/api/order/internal;x/orders/123/shipping",
@@ -353,7 +353,7 @@ class InternalCallerFilterTest {
                 InternalCallerFilter.Mode.OBSERVE, InternalCallerFilter.Mode.OBSERVE, Set.of("order-service"));
         var logs = capture();
         try {
-            pass(f, internalPath(service));   // service 인증서의 CN(order-service)을 게이트웨이로 둔다 ／ [JA] service 証明書の CN(order-service)をゲートウェイとして置く
+            pass(f, internalPath(service));   // service 인증서의 CN(order-service)을 게이트웨이로 둔다 [JA] service 証明書の CN(order-service)をゲートウェイとして置く
             assertThat(logs.list).anyMatch(e -> e.getFormattedMessage().contains("게이트웨이(order-service)"))
                     .noneMatch(e -> e.getFormattedMessage().contains("내부 인증서 없이"));
         } finally {

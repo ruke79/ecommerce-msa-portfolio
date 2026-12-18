@@ -102,9 +102,9 @@ public class NotificationPreference {
     public NotificationPreference(Long userId) {
         this.userId = userId;
         this.phoneVerified = false;
-        this.smsEnabled = true;          // 번호가 인증되기 전까지는 어차피 아무것도 안 나간다 ／ [JA] 番号が認証されるまではどのみち何も送られない
-        this.emailEnabled = true;        // 주소가 채워지기 전까지는 어차피 아무것도 안 나간다 ／ [JA] アドレスが埋まるまではどのみち何も送られない
-        this.twoFactorEnabled = false;   // 2FA 는 사용자가 명시적으로 켜야 한다 ／ [JA] 2FA はユーザーが明示的に有効にしなければならない
+        this.smsEnabled = true;          // 번호가 인증되기 전까지는 어차피 아무것도 안 나간다 [JA] 番号が認証されるまではどのみち何も送られない
+        this.emailEnabled = true;        // 주소가 채워지기 전까지는 어차피 아무것도 안 나간다 [JA] アドレスが埋まるまではどのみち何も送られない
+        this.twoFactorEnabled = false;   // 2FA 는 사용자가 명시적으로 켜야 한다 [JA] 2FA はユーザーが明示的に有効にしなければならない
         this.updatedAt = LocalDateTime.now(ZoneOffset.UTC);
     }
 
@@ -146,7 +146,7 @@ public class NotificationPreference {
     public void removePhone() {
         this.phoneE164 = null;
         this.phoneVerified = false;
-        this.twoFactorEnabled = false;   // 번호가 없으면 2FA 를 켜 둘 수 없다 — 로그인이 막힌다 ／ [JA] 番号がなければ 2FA を有効にしておけない — ログインが塞がる
+        this.twoFactorEnabled = false;   // 번호가 없으면 2FA 를 켜 둘 수 없다 — 로그인이 막힌다 [JA] 番号がなければ 2FA を有効にしておけない — ログインが塞がる
         touch();
     }
 

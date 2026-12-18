@@ -49,21 +49,16 @@ public class ProcessedEvent implements Persistable<String> {
     // 고르고, 그 결과가 둘이다.
     //
     //  1. merge 는 붙일 대상을 찾으려 SELECT 를 먼저 던진다 — 결제 응답을 처리할 때마다
-    //     빈손으로 끝나는 SELECT 가 한 번씩 더 나갔다. 바로 앞 줄의 existsById 와 같은
-    //     조회가 두 번 나간 셈이다.
+    //     빈손으로 끝나는 SELECT 가 한 번씩 더 나간다(바로 앞 줄의 existsById 와 같은 조회).
     //
     //  2. 더 중요한 쪽. merge 는 다른 트랜잭션이 이미 커밋한 같은 eventId 를 찾아내면
     //     PK 충돌 대신 **UPDATE** 를 낸다. 예외가 없으니 롤백도 없고, 쿠폰 사용 처리가
-    //     두 번 반영된다. existsById 를 동시에 통과한 두 소비자를 막아 줄 마지막 방어선이
-    //     그 경로에서만 조용히 빠져 있었다. persist() 로 가야 실제로 충돌한다.
-    // [JA] ── なぜ Persistable を実装するのか ──
-    //      eventId は "payment-<paymentId>" を**そのまま割り当てる**自然キーだ。save() 時点で id が既に null でないので、
-    //      SimpleJpaRepository は persist() ではなく merge() を選び、その結果が二つある。
-    //      1. merge は付ける対象を探すため先に SELECT を投げる — 決済応答を処理するたびに空振りの SELECT が一回ずつ余分に出た。
-    //      すぐ前の行の existsById と同じ照会が二回出ていたことになる。
-    //      2. より重要な方。merge は別トランザクションが既にコミットした同じ eventId を見つけると、PK 衝突の代わりに **UPDATE** を出す。
-    //      例外がないのでロールバックもなく、クーポン使用処理が二回反映される。existsById を同時に通過した二つのコンシューマーを止める
-    //      最後の防衛線がその経路でだけ静かに抜けていた。persist() に行ってこそ実際に衝突する。
+    //     두 번 반영된다 — existsById 를 동시에 통과한 두 소비자를 막아 줄 마지막 방어선이
+    //     사라진다. persist() 로 가야 실제로 충돌한다.
+    // [JA] なぜ Persistable を実装するか: eventId は "payment-<paymentId>" をそのまま割り当てる自然キー。save() 時点で id が null でないので
+    //      SimpleJpaRepository は persist() ではなく merge() を選ぶ。結果は二つ: 1. merge は対象を探すため SELECT を先に投げる — 決済応答ごとに無駄な SELECT が一回増える。
+    //      2. より重要 — merge は他トランザクションがコミット済みの同じ eventId を見つけると PK 衝突ではなく UPDATE を出す。例外もロールバックもなく
+    //      クーポン使用処理が二重に反映され、existsById を同時に通った二つのコンシューマを止める最後の防衛線が消える。persist() に行けば実際に衝突する。
     @Transient
     private boolean persisted;
 

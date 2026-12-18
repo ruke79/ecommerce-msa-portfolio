@@ -27,7 +27,7 @@ public class PaymentResponseMessageListener {
 
     /**
      * 경보가 {@code increase()} 로 보는 계수기를 기동 때 0 으로 만든다(B-101) — 처음 늘 때 생기면 첫 값이 이미 1 이라 increase() 가
-     * 첫 사고를 0 으로 본다(2026-10-22 실습: FAILED 3건에도 OrderOutboxRowFailed 가 울리지 않았다).
+     * 첫 사고를 0 으로 본다(경보가 울리지 않는다).
      * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る — 初回の増加で生まれると最初の値が 1 で、increase() が初回を 0 と見る。
      */
     @jakarta.annotation.PostConstruct
@@ -39,9 +39,9 @@ public class PaymentResponseMessageListener {
     public void completeCoupon(PaymentResponse response) {
 
         // 쿠폰을 쓴 결제 완료만 — 실패 · 취소(환불)는 이 토픽에도 온다. 환불 때의 쿠폰 복원은 사가가 따로 한다(OrderSaga).
-        // 🐛 예전: 쿠폰이 없는 결제(대부분)도 아래까지 내려가 null 을 받고 예외 → 재시도 3번 뒤 DLT 로 쌓였다.
-        // [JA] クーポンを使った決済完了のみ — 失敗 · 取消(返金)もこのトピックに来る。返金時のクーポン復元はサーガが別途行う(OrderSaga)。
-        //      🐛 以前: クーポンのない決済(大半)も下まで降りて null を受け取り例外 → 3 回リトライ後 DLT に溜まっていた。
+        // 쿠폰이 없는 결제(대부분)는 여기서 끝낸다 — 아래까지 내려가면 null 을 받고 예외 → 재시도 뒤 DLT 로 쌓인다.
+        // [JA] クーポンを使った決済完了だけ — 失敗 · 取消(返金)もこのトピックに来る。返金時のクーポン復元はサガが別に行う(OrderSaga)。
+        //      クーポンのない決済(大半)はここで終える — 下まで行くと null を受けて例外 → リトライ後 DLT に溜まる。
         if (response.getPaymentStatus() != PaymentStatus.COMPLETED
                 || response.getCouponName() == null || response.getCouponName().isBlank()) {
             return;

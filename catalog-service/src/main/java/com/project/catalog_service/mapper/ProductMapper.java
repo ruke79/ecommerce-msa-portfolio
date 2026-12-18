@@ -34,11 +34,10 @@ public class ProductMapper {
                 .slug(product.getSlug())
                 .category(CategoryMapper.toDto(product.getCategory()))
                 // 연관 컬렉션은 엔티티가 부분적으로만 채워진 경우(신규 생성 직후, 분리된
-                // 엔티티, 일부 조회 경로) null 일 수 있다. 무방비 .stream() 이라 그런 상품이
-                // 하나만 섞여도 조회 응답 전체가 NPE 로 500 이 됐다(docs/14 B-15).
-                // [JA] 関連コレクションは、エンティティが部分的にしか埋まっていない場合(新規作成直後、デタッチされた
-                //      エンティティ、一部の照会経路)に null になりうる。無防備な .stream() のため、そうした商品が
-                //      一つ混ざるだけで照会レスポンス全体が NPE で 500 になった(docs/14 B-15)。
+                // 엔티티, 일부 조회 경로) null 일 수 있다 — 그대로 .stream() 하면 그런 상품이
+                // 하나만 섞여도 조회 응답 전체가 NPE 로 500 이 된다(docs/14 B-15).
+                // [JA] 関連コレクションはエンティティが部分的にしか埋まっていない場合(新規作成直後・分離エンティティ・一部の照会経路)null になりうる —
+                //     そのまま .stream() するとそういう商品が一つ混じるだけで照会応答全体が NPE で 500 になる(docs/14 B-15)。
                 .subCategories(mapList(product.getSubcategories(), ProductSubcategoryMapper::toDto))
                 .details(mapList(product.getDetails(), ProductDetailsMapper::toDto))
                 .questions(mapList(product.getQuestions(), ProductQAMapper::toDto))
@@ -47,10 +46,9 @@ public class ProductMapper {
                 .status(product.getStatus())
                 .rating(product.getRating())
                 // shipping 은 nullable 컬럼이고 createdAt 도 DB 에서 NULL 로 읽힐 수 있다.
-                // 무방비 역참조라 배송비가 비어 있는 상품 하나만 있어도 목록 조회 전체가
-                // NPE 로 500 이 됐다(docs/14 B-15).
-                // [JA] shipping は nullable カラムで、createdAt も DB から NULL として読まれうる。
-                //      無防備な参照のため、送料が空の商品が一つあるだけで一覧照会全体が NPE で 500 になった(docs/14 B-15)。
+                // 그대로 역참조하면 배송비가 비어 있는 상품 하나만 있어도 목록 조회 전체가
+                // NPE 로 500 이 된다(docs/14 B-15).
+                // [JA] shipping は nullable 列で createdAt も DB から NULL で読まれうる。そのまま参照すると送料が空の商品一つで一覧照会全体が NPE で 500 になる(docs/14 B-15)。
                 .shipping(product.getShipping() != null ? product.getShipping().toPlainString() : null)
                 .createdAt(product.getCreatedAt() != null ? product.getCreatedAt().toString() : null)
                 .build();

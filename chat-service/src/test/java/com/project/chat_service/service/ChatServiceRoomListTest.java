@@ -65,6 +65,6 @@ class ChatServiceRoomListTest {
         List<ChatRoom> rooms = service.fildAllRooms();
 
         assertThat(rooms).extracting(ChatRoom::getRoomName).containsExactly("test1", "test2");
-        org.mockito.Mockito.verifyNoInteractions(chatRoomRepository);   // Redis 에는 방이 없다(사본을 없앴다) ／ [JA] Redis にはルームがない(コピーをなくした)
+        org.mockito.Mockito.verifyNoInteractions(chatRoomRepository);   // Redis 에는 방이 없다(사본을 없앴다) [JA] Redis にはルームがない(コピーをなくした)
     }
 }

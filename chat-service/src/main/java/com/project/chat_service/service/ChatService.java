@@ -42,12 +42,11 @@ import lombok.extern.log4j.Log4j2;
 
 
 
-// 🐛 2026-11-21 까지 클래스 전체에 @Transactional 이 있었다 — 메시지 하나(sendMessage)마다 DB 커넥션을 쥔 채 Kafka 로 보냈고
-//    (max.block 5초), 입장 · 퇴장 안내 · 끊김(Redis) · Mongo 저장 · 방 만들기의 Redisson 잠금 대기(최대 10초)도 그랬다. 브로커가
-//    흔들리면 채팅 메시지마다 커넥션이 묶여 풀이 바닥나고 방 · 상담 조회까지 막힐 수 있었다(docs/93 ③ 3단계, docs/37 #21).
-//    이제 DB(JPA)를 쓰는 메서드에만 트랜잭션을 둔다 — 시험 ChatServiceTransactionBoundaryTest.
-// [JA] 以前はクラス全体に @Transactional があり、メッセージ一つごとに DB 接続を握ったまま Kafka へ送っていた(入退室の案内 · 切断(Redis)
-//      · Mongo 保存 · 部屋作成の Redisson ロック待ちも)。ブローカーが揺れるとプールが尽き得た。今は JPA を使うメソッドだけにトランザクション。
+// 트랜잭션은 DB(JPA)를 쓰는 메서드에만 둔다 — 클래스 전체에 두면 메시지 하나(sendMessage)마다 DB 커넥션을 쥔 채 Kafka 로 보내고
+//    (max.block 5초), 입장 · 퇴장 안내 · 끊김(Redis) · Mongo 저장 · 방 만들기의 Redisson 잠금 대기(최대 10초)도 그렇다. 브로커가
+//    흔들리면 풀이 바닥나 방 · 상담 조회까지 막힌다(docs/93 ③ 3단계, docs/37 #21). 시험 ChatServiceTransactionBoundaryTest.
+// [JA] トランザクションは JPA を使うメソッドだけ — クラス全体だとメッセージ一つごとに DB 接続を握ったまま Kafka へ送り(入退室の案内 ·
+//      切断(Redis) · Mongo 保存 · 部屋作成の Redisson ロック待ちも)、ブローカーが揺れるとプールが尽きる。
 @Log4j2
 @RequiredArgsConstructor
 @Service
@@ -85,11 +84,8 @@ public class ChatService {
     /**
      * 구독(입장) 시의 참여자 등록.
      *
-     * <p>{@code userId} 는 CONNECT 때 검증된 토큰의 {@code uid} 이고, 그것이 곧 신원이다(member_id). 예전에는
-     * 이메일이 신원이었고 uid 는 회원 행을 즉석에서 만들 때만 따로 넘겼다(docs/48 §6-⑥).
-     *
-     * <p>[JA] 購読(入室)時の参加者登録。
-     * <p>{@code userId} は CONNECT 時に検証されたトークンの {@code uid} で、それがそのまま身元である(member_id)。以前はメールが身元で、uid は会員行を即席で作るときにだけ別に渡していた(docs/48 §6-⑥)。
+     * <p>{@code userId} 는 CONNECT 때 검증된 토큰의 {@code uid} 이고, 그것이 곧 신원이다(member_id, docs/48 §6-⑥).
+     * [JA] 購読(入室)時の参加者登録。{@code userId} は CONNECT 時に検証したトークンの {@code uid} で、それがそのまま身元だ(member_id, docs/48 §6-⑥)。
      */
     @Transactional
     public void connect(String roomId, String userSessionId, Long userId) {
@@ -113,9 +109,6 @@ public class ChatService {
     public void disconnect(String userSessionId) {
 
         String roomId = chatRoomRepository.getUserEnterRoomId(userSessionId);
-
-        // create quit message
-        // sendMessage(qit meesage);
 
         chatRoomRepository.removeUserEnterInfo(userSessionId);
     }
@@ -150,13 +143,10 @@ public class ChatService {
     /**
      * 메시지를 보낸다.
      *
-     * <h3>🐛 회원 복제 행이 없으면 id 도 시각도 없는 메시지가 나갔다</h3>
+     * <h3>회원 복제 행이 없어도 id 와 시각을 붙인다</h3>
      *
-     * <p>예전에는 {@code if (member != null)} 안에서만 id 와 {@code createdAt} 을 붙였다.
-     * 회원 복제 행({@code ChatMember})은 {@code user-created} 이벤트로 채워지는데, 그
-     * 이벤트가 발행되지 않던 경로가 있었다(docs/48 — 메일 인증을 끈 가입). 그런 계정이
-     * 보낸 메시지는 <b>id 없이, 시각 없이</b> 카프카로 나갔고, 화면은 {@code createdAt}
-     * 이 없는 메시지를 그리다 죽었다.
+     * <p>회원 복제 행({@code ChatMember})은 {@code user-created} 이벤트로 채워지므로 없을 수 있다(docs/48).
+     * id 나 {@code createdAt} 이 없는 메시지는 화면이 그리다 죽는다.
      *
      * <p>id 와 시각은 <b>발신자가 누구든</b> 붙인다 — 그 둘은 메시지의 속성이지 회원의
      * 속성이 아니다. 닉네임만 회원 행에서 오고, 없으면 대체값을 쓴다.
@@ -194,11 +184,9 @@ public class ChatService {
     }
 
     /**
-     * 회원 행이 없을 때의 닉네임. <b>식별자에서 만들지 않는다</b> — 닉네임은 상대방 화면에 보인다. 예전에는 이메일
-     * 로컬 파트를 썼는데, 로컬 파트가 곧 계정 아이디인 경우가 흔하고, 가입 이벤트가 전부 DLT 로 가던 동안
-     * (docs/48 §6-⑤) 이 경로가 사실상 모든 사람의 이름이었다.
-     *
-     * <p>[JA] 会員行がないときのニックネーム。<b>識別子からは作らない</b> — ニックネームは相手の画面に見える。以前はメールのローカルパートを使っていたが、ローカルパートがそのままアカウント ID であることがよくあり、加入イベントがすべて DLT に行っていた間(docs/48 §6-⑤)この経路が事実上全員の名前だった。
+     * 회원 행이 없을 때의 닉네임. <b>식별자에서 만들지 않는다</b> — 닉네임은 상대방 화면에 보인다. 이메일 로컬 파트는
+     * 곧 계정 아이디인 경우가 흔하다(docs/48 §6-⑤).
+     * [JA] 会員行がないときのニックネーム。<b>識別子から作らない</b> — ニックネームは相手の画面に見える。メールのローカル部はそのままアカウント ID であることが多い(docs/48 §6-⑤)。
      */
     static String fallbackNickname() {
         return UNKNOWN_NICKNAME;
@@ -209,14 +197,10 @@ public class ChatService {
     /**
      * 채팅방 목록 — <b>DB 기준</b>.
      *
-     * <p>🐛 예전에는 Redis 해시에서 읽었다. 그런데 방은 DB 에도 저장된다(createChatRoom). 두
-     * 저장소가 어긋나는 순간 — Redis 가 비워지거나(재시작·만료·다른 인스턴스), 한쪽 쓰기만
-     * 성공하거나 — DB 에 멀쩡히 있는 방이 목록에서 <b>사라졌다.</b> 진실은 한 곳이어야 하고,
-     * 그것은 트랜잭션이 있는 DB 다. Redis 의 방 해시는 이제 생성 시점의 중복 방지 잠금과
-     * 함께 남는 거울일 뿐, 읽는 곳이 없다.
-     *
-     * <p>[JA] チャットルーム一覧 — <b>DB 基準</b>。
-     * <p>🐛 以前は Redis ハッシュから読んでいた。しかしルームは DB にも保存される(createChatRoom)。二つのストアが食い違った瞬間 — Redis が空になる(再起動・期限切れ・別インスタンス)か、片方の書き込みだけ成功する — DB にちゃんとあるルームが一覧から<b>消えた。</b>真実は一か所でなければならず、それはトランザクションのある DB である。Redis のルームハッシュは今や作成時点の重複防止ロックと一緒に残る鏡にすぎず、読む箇所はない。
+     * <p>진실은 한 곳이어야 하고, 그것은 트랜잭션이 있는 DB 다 — Redis 에 둔 사본에서 읽으면 두 저장소가 어긋나는 순간
+     * (Redis 가 비워지거나 한쪽 쓰기만 성공하거나) DB 에 멀쩡히 있는 방이 목록에서 <b>사라진다.</b>
+     * [JA] チャットルーム一覧 — <b>DB 基準</b>。真実は一か所でなければならず、それはトランザクションのある DB だ — Redis の写しから読むと
+     *      二つのストアがずれた瞬間(Redis が空になる、片方の書き込みだけ成功する等)DB に無事にある部屋が一覧から<b>消える。</b>
      */
     @Transactional(readOnly = true)
     public List<ChatRoom> fildAllRooms() {
@@ -228,8 +212,8 @@ public class ChatService {
     public static final int ROOM_NAME_MAX_LENGTH = 20;
 
     /**
-     * 🐛 예전: 이름을 보지 않았다 — 빈 이름의 방이 생기고, 255자를 넘으면 DB 오류가 500 으로 나갔다. 화면은 20자로 막는다.
-     * [JA] 以前は名前を見ていなかった — 空の名前のルームができ、255 字を超えると DB エラーが 500 になった。
+     * 방 이름은 1 ~ {@value #ROOM_NAME_MAX_LENGTH}자(앞뒤 공백 제외) — 아니면 400. 화면도 20자로 막는다.
+     * [JA] ルーム名は 1 〜 20 字(前後の空白除く) — それ以外は 400。
      */
     public ChatRoomDto createChatRoom(String roomName, Long userId) throws Exception {
         if (roomName == null || roomName.isBlank() || roomName.strip().length() > ROOM_NAME_MAX_LENGTH) {
@@ -247,8 +231,8 @@ public class ChatService {
                 try {
                     // 잠금을 잡은 뒤의 저장만 한 트랜잭션 — 잠금을 기다리는 동안은 커넥션을 쥐지 않는다.
                     // [JA] ロックを取った後の保存だけを一つのトランザクションで — ロック待ちの間は接続を握らない。
-                    // 예전에는 Redis 해시(CHAT_ROOM)에도 방 사본을 넣었다 — 목록이 DB 기준이 된 뒤로 읽는 곳이 없는, 쌓이기만 하는 사본이었다.
-                    // [JA] 以前は Redis のハッシュ(CHAT_ROOM)にも部屋の写しを入れていた — 一覧が DB 基準になってから読む所のない写しだった。
+                    // 방은 DB 에만 둔다 — Redis 에 사본을 두지 않는다(목록은 DB 기준).
+                    // [JA] 部屋は DB にだけ置く — Redis に写しを置かない(一覧は DB 基準)。
                     final String name = roomName;
                     chatRoomDto = tx.execute(status -> {
                         ChatRoom chatRoom = ChatRoom.create(name);
@@ -274,11 +258,7 @@ public class ChatService {
      * 입장 안내. 🔒 문구는 방의 상대방 화면에 그대로 찍힌다 — 식별자를 넣지 않는다. 닉네임은 본문(클라이언트
      * 임의값)이 아니라 회원 행에서 온다(sendMessage 와 같다, docs/48 §6-⑥).
      *
-     * <p>예전에는 여기서 세션 속성 {@code email}(세션 값을 다시 적었다)과 {@code nickname}(<b>본문 값</b>)을 적었다.
-     * 둘 다 읽는 곳이 없었다. 이제 세션에는 방 번호만 적는다. 신원은 CONNECT 가 적은 {@code userId} 하나다.
-     *
-     * <p>[JA] 入室案内。🔒 文言はルームの相手の画面にそのまま表示される — 識別子を入れない。ニックネームは本文(クライアントの任意値)ではなく会員行から来る(sendMessage と同じ、docs/48 §6-⑥)。
-     * <p>以前はここでセッション属性 {@code email}(セッション値を再記録していた)と {@code nickname}(<b>本文の値</b>)を記録していた。どちらも読む箇所がなかった。今はセッションにはルーム番号だけを記録する。身元は CONNECT が記録した {@code userId} 一つである。
+     * <p>세션에는 방 번호만 적는다. 신원은 CONNECT 가 적은 {@code userId} 하나다.
      */
     // Kafka 로 보낸다 — 트랜잭션 밖(커넥션을 쥔 채 브로커를 기다리지 않는다). [JA] Kafka へ送る — トランザクションの外。
     public void  sendEnterMessage(MessageDto msg, SimpMessageHeaderAccessor headerAccessor) {
@@ -308,9 +288,7 @@ public class ChatService {
     /**
      * 사용자를 채팅방 참여자로 등록한다.
      *
-     * <p>🐛 <b>채팅방을 만들면 500 이 나던 자리다.</b> 회원 조회
-     * 은 회원 행이 없으면 {@code null} 을 돌려준다(orElse(null)). 그런데 아래에서 곧바로
-     * {@code member.getRoomList()} 를 불러 NPE 가 났다.
+     * <p>회원 조회는 회원 행이 없으면 {@code null} 을 돌려준다(orElse(null)) — 그대로 쓰면 NPE 로 500 이다.
      *
      * <p>회원 행이 없는 것은 예외 상황이 아니라 <b>흔한 정상 상태</b>다. {@code chat_member}
      * 행은 오직 {@code user-created} 카프카 이벤트로만 만들어지므로(UserMessageListener),
@@ -321,8 +299,6 @@ public class ChatService {
      *   <li>그 사용자의 {@code user-created} 이벤트가 DLT 로 간 경우</li>
      *   <li>DB 에 직접 만든 계정(관리자·테스트 계정)</li>
      * </ul>
-     *
-     * 즉 "예전 가입자는 채팅방을 만들 수 없다"였고, 화면에는 500 만 보였다.
      *
      * <p>없으면 만든다. 채팅 회원은 파생 데이터이고, 필요한 것은 member_id(= uid) 하나다. 가입 이벤트가 나중에
      * 도착하면 같은 id 의 행을 원본 프로필로 채운다(UserMessageListener).
@@ -338,16 +314,10 @@ public class ChatService {
             member = createMissingMember(userId);
         }
 
-        // 🔴 방은 **DB 에서** 읽는다. 예전에는 Redis 에서 읽은 것을 그대로 연관으로 걸었는데,
-        //    그것은 역직렬화된 분리 객체라 JPA 가 관리하지 않는다. 그 객체로 참여자 행을
-        //    만들면 flush 단계에서 터지고, 그 예외가 SUBSCRIBE 프레임을 죽였다
-        //    (ChatRoomJpaRepository 주석). 방을 만든 사람은 이미 참여자라 아래 if 를 건너뛰므로
-        //    **자기가 만든 방에서는 멀쩡하고 남이 만든 방에서만 실패**하는 모양이었다.
-        // [JA] 🔴 ルームは**DB から**読む。以前は Redis から読んだものをそのまま関連に設定していたが、
-        //      それはデシリアライズされた切り離されたオブジェクトなので JPA が管理していない。そのオブジェクトで参加者行を
-        //      作ると flush 段階で爆発し、その例外が SUBSCRIBE フレームを殺した
-        //      (ChatRoomJpaRepository のコメント)。ルームを作った人はすでに参加者なので下の if を飛ばすため、
-        //      **自分が作ったルームでは問題なく、他人が作ったルームでだけ失敗**する形だった。
+        // 🔴 방은 **DB 에서** 읽는다. Redis 에서 읽은 것은 역직렬화된 분리 객체라 JPA 가 관리하지 않는다 — 그 객체로
+        //    참여자 행을 만들면 flush 단계에서 터지고, 그 예외가 SUBSCRIBE 프레임을 죽인다(ChatRoomJpaRepository 주석).
+        // [JA] 🔴 部屋は<b>DB から</b>読む。Redis から読んだものは逆シリアル化された切り離しオブジェクトで JPA が管理しない — そのオブジェクトで
+        //      参加者行を作ると flush で落ち、その例外が SUBSCRIBE フレームを殺す(ChatRoomJpaRepository のコメント)。
         ChatRoom chatRoom = chatRoomJpaRepository.findByRoomUid(roomId).orElse(null);
         if (chatRoom == null) {
             // 무엇이 없는지 말한다. Redis 에만 있고 DB 에 없다면 그것도 여기서 드러난다.
@@ -356,9 +326,8 @@ public class ChatService {
         }
 
         // 재구독/재접속마다 호출되므로, 이미 참여중인 사용자는 다시 저장하지 않는다.
-        // 🐛 예전에는 "있나 보고 없으면 persist" 였다 — 두 탭이 동시에 구독하면 둘 다 "없음" 을 읽어 참여 행이 둘 생겼다.
-        //    이제 (방, 회원)은 유니크(V9)이고, 넣기는 없을 때만이라 늦은 쪽도 실패하지 않는다.
-        // [JA] 以前は「あるか見て無ければ persist」で、同時の購読で参加行が二つできていた。今は(ルーム, 会員)ユニーク + 無ければ挿入。
+        // (방, 회원)은 유니크(V9)이고, 넣기는 없을 때만이라 두 탭이 동시에 구독해도 행은 하나 · 늦은 쪽도 실패하지 않는다.
+        // [JA] (ルーム, 会員)ユニーク + 無ければ挿入 — 同時の購読でも参加行は一つで、遅い方も失敗しない。
         if (!participantChatRoomRepository.existsByRoom_RoomUidAndMember_Id(roomId, member.getId())) {
             participantChatRoomRepository.insertIfAbsent(chatRoom.getId(), member.getId());
         }
@@ -404,12 +373,9 @@ public class ChatService {
                 .id(userId)
                 // 이메일은 두지 않는다 — 신원은 id 다(docs/48 §6-⑥).
                 // 닉네임은 user-created 이벤트가 주는 값이다(도착하면 UserMessageListener 가 채운다). 그 전까지의
-                // 임시값에 이메일 앞부분을 쓰지 않는다 — 닉네임은 **상대방 화면에 보인다.** 예전에는 가입 이벤트가
-                // 전부 DLT 로 가(docs/48 §6-⑤) 모든 채팅 회원이 이메일 아이디를 이름으로 달고 있었다.
-                // [JA] メールは置かない — 身元は id である(docs/48 §6-⑥)。
-                //      ニックネームは user-created イベントがくれる値である(届けば UserMessageListener が埋める)。それまでの
-                //      仮の値にメールの前半を使わない — ニックネームは**相手の画面に見える。**以前は加入イベントが
-                //      すべて DLT に行き(docs/48 §6-⑤)、すべてのチャット会員がメールの ID を名前として付けていた。
+                // 임시값에 이메일 앞부분을 쓰지 않는다 — 닉네임은 **상대방 화면에 보인다**(docs/48 §6-⑤).
+                // [JA] メールは置かない — 身元は id だ(docs/48 §6-⑥)。ニックネームは user-created イベントがくれる値(届けば UserMessageListener が埋める)。
+                //      それまでの仮の値にメールの前半を使わない — ニックネームは<b>相手の画面に見える</b>(docs/48 §6-⑤)。
                 .nickname(ChatNotices.tempNickname(userId))
                 .build();
 

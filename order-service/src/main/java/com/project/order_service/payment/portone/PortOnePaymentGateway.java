@@ -181,19 +181,18 @@ public class PortOnePaymentGateway implements PortOneGateway {
      */
     @Override
     public RefundResult refund(String impUid, BigDecimal amount, String currency, String reason,
-            String refundKey) {   // 포트원 V1 에는 멱등 헤더가 없다 — 키는 쓰지 않는다 ／ [JA] PortOne V1 には冪等ヘッダがない — キーは使わない
+            String refundKey) {   // 포트원 V1 에는 멱등 헤더가 없다 — 키는 쓰지 않는다 [JA] PortOne V1 には冪等ヘッダがない — キーは使わない
         return refund(impUid, amount, currency, reason, refundKey, null);
     }
 
     /**
      * 포트원 V1 취소(전액·부분).
      *
-     * <h3>🐛 부분 환불이 "실패" 로 읽혀 <b>여러 번 나갔다</b></h3>
+     * <h3>부분 환불을 "실패" 로 읽지 않는다 — 다시 보내면 <b>또 나간다</b></h3>
      *
-     * <p>예전에는 {@code status == "cancelled"} 일 때만 받아들였다. V1 은 <b>부분 취소 뒤에도 {@code paid}</b> 다 — 돈은
-     * 나갔는데 거부로 읽었고, 호출자는 예외를 던졌다. 재고 부족 자동 환불은 Kafka 가 세 번 더 다시 보냈고, V1 에는 멱등 헤더가
-     * 없어 <b>보낼 때마다 실제로 또 환불됐다.</b> 두 번째 부분 환불부터는 누적 취소액({@code cancel_amount})을 이번 환불액으로
-     * 읽어 "금액이 다르다" 로 또 실패했다.
+     * <p>V1 은 <b>부분 취소 뒤에도 {@code paid}</b> 다 — {@code status == "cancelled"} 만 받아들이면 돈은 나갔는데 거부로 읽고,
+     * 호출자가 예외를 던져 Kafka 가 다시 보낸다. V1 에는 멱등 헤더가 없어 <b>보낼 때마다 실제로 또 환불된다.</b> 누적 취소액
+     * ({@code cancel_amount})은 이번 환불액이 아니다.
      *
      * <ul>
      *   <li>{@code checksum} — 취소 직전 환불 가능 잔액(우리 기록). 포트원 잔액과 다르면 취소를 거절한다. 앞선 시도가 포트원에서는

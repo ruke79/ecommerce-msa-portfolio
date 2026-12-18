@@ -27,15 +27,13 @@ public class ImageService {
     /**
      * 업로드 파일을 S3 로 <b>흘려보낸다</b> — 힙에 통째로 올리지 않는다.
      *
-     * <p>예전에는 {@code IOUtils.toByteArray(file.getInputStream())} 로 파일 전체를 byte[] 에
-     * 담았다. S3 SDK 가 요구하는 Content-Length 를 알기 위해서였는데, 그 값은
-     * {@link MultipartFile#getSize()} 가 이미 알고 있다(톰캣이 받으면서 임시 파일에 써 둔다).
-     * 스트림을 그대로 넘기면 프로필 이미지가 힙을 거치지 않는다. catalog-service 의
-     * ImageService 와 같은 수정이다.
+     * <p>S3 SDK 가 요구하는 Content-Length 는 {@link MultipartFile#getSize()} 가 이미 알고 있다(톰캣이 받으면서
+     * 임시 파일에 써 둔다) — byte[] 로 읽지 않고 스트림을 그대로 넘겨 프로필 이미지가 힙을 거치지 않는다.
+     * catalog-service 의 ImageService 와 같다.
      *
      * <p>[JA] アップロードファイルを S3 へ<b>流す</b> — ヒープに丸ごと載せない。
-     * <p>以前は IOUtils.toByteArray(file.getInputStream()) でファイル全体を byte[] に入れていた。S3 SDK が求める Content-Length を知るためだったが、その値は
-     * MultipartFile#getSize() が既に知っている(Tomcat が受信しながら一時ファイルに書いておく)。ストリームをそのまま渡せばプロフィール画像がヒープを経由しない。catalog-service の ImageService と同じ修正。
+     * S3 SDK が求める Content-Length は {@link MultipartFile#getSize()} がすでに知っている(Tomcat が受信しながら一時ファイルに
+     * 書いておく) — byte[] で読まずストリームをそのまま渡し、プロフィール画像がヒープを通らない。catalog-service の ImageService と同じ。
      */
     private String putObjectToS3Storage(AmazonS3 client, String filepath, MultipartFile file) throws IOException {
         String bucket = properties.getBucket();
@@ -50,13 +48,7 @@ public class ImageService {
             // ⚠️ 공개 ACL 을 달지 않는다. 공개 읽기는 **버킷 정책**이 맡는다
             //    (arn:aws:s3:::<버킷>/images/* 에 s3:GetObject 허용).
             //
-            //    예전에는 여기서 .withCannedAcl(PublicRead) 를 달았고, 그래서 업로드에
-            //    s3:PutObject 말고 **s3:PutObjectAcl** 까지 필요했다. catalog-service 의
-            //    일괄 임포트가 정확히 그 권한이 없어 403 으로 죽었다:
-            //
-            //        User: arn:aws:iam::…:user/webdev is not authorized to perform:
-            //        s3:PutObjectAcl … (403 AccessDenied)
-            //
+            //    ACL 을 달면 업로드에 s3:PutObject 말고 **s3:PutObjectAcl** 까지 필요하다(없으면 403).
             //    게다가 AWS 신규 버킷 기본값(Object Ownership = Bucket owner enforced)에서는
             //    ACL 자체가 동작하지 않는다. catalog-service 의 ImageService.putRequest 주석 참조 —
             //    두 서비스가 같은 버킷을 쓰므로 규칙이 갈리면 한쪽만 조용히 깨진다.

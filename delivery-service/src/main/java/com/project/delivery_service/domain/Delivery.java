@@ -155,7 +155,7 @@ public class Delivery {
         this.recipientName = fit("recipientName", recipientName, 80);
         this.recipientPhone = fit("recipientPhone", recipientPhone, 20);
         // ⚠️ 폼은 우편번호를 30자까지 받는데 이 컬럼은 12자다 — country 와 **같은 종류**의
-        //    사고가 여기 하나 더 남아 있었다. 길이를 맞추는 쪽을 택한다: 잘린 우편번호는
+        //    사고가 날 수 있다. 길이를 맞추는 쪽을 택한다: 잘린 우편번호는
         //    관리자 화면에 보이고 발송 전에 고칠 수 있지만, 배송이 안 생기면 아무도 모른다.
         // [JA] ⚠️ フォームは郵便番号を 30 文字まで受け付けるがこのカラムは 12 文字だ — country と**同じ種類**の
         //      事故がここにもう一つ残っていた。長さを合わせる方を選ぶ: 切られた郵便番号は
@@ -165,12 +165,9 @@ public class Delivery {
         this.addressLine2 = fit("addressLine2", addressLine2, 200);
         this.city = fit("city", city, 80);
         this.state = fit("state", state, 80);
-        // 🐛 예전에는 `country.toUpperCase()` 였다. 주소 폼은 나라를 **이름**으로 저장하는데
-        //    (SingularSelect 가 option.name 을 값으로 쓴다) 이 컬럼은 varchar(2) 라,
-        //    "Korea, Republic of" 가 들어오는 순간 배송 생성이 통째로 죽었다:
-        //      ERROR: value too long for type character varying(2)
-        //    그 예외는 배송 하나가 아니라 **결제 이벤트**를 DLT 로 보냈고, 화면에는
-        //    "배송 준비 중" 만 남아 원인이 보이지 않았다(docs/25 §11.5).
+        // 주소 폼은 나라를 **이름**으로 저장하는데(SingularSelect 가 option.name 을 값으로 쓴다) 이 컬럼은
+        //    varchar(2) 라, 그대로 넣으면 "Korea, Republic of" 에서 배송 생성이 통째로 죽는다
+        //    (value too long for type character varying(2)) — 그 예외는 **결제 이벤트**를 DLT 로 보낸다(docs/25 §11.5).
         //
         //    이름이든 코드든 여기서 코드로 바꾼다. 알아보지 못하면 발송국으로 본다 —
         //    통관 단계가 어긋나는 것이 배송이 아예 안 생기는 것보다 낫다.
@@ -183,10 +180,9 @@ public class Delivery {
         //      通関段階がずれる方が配送がまったくできないよりましだ。
         this.country = CountryCodes.toAlpha2OrDefault(country, "KR");
         this.deliveryMemo = fit("deliveryMemo", deliveryMemo, 200);
-        // UTC 로 통일한다 — Asia/Seoul 하드코딩이 아웃박스 파티션 키를 어긋나게 했던 것과
-        // 같은 실수를 반복하지 않는다(B-21). 표시 시점의 변환은 프론트엔드가 한다.
-        // [JA] UTC に統一する — Asia/Seoul のハードコードがアウトボックスのパーティションキーをずらしたのと
-        //      同じ過ちを繰り返さない(B-21)。表示時点の変換はフロントエンドが行う。
+        // UTC 로 통일한다 — 시간대를 하드코딩하면 아웃박스 파티션 키가 어긋난다(B-21).
+        // 표시 시점의 변환은 프론트엔드가 한다.
+        // [JA] UTC に統一する — タイムゾーンをハードコードするとアウトボックスのパーティションキーがずれる(B-21)。表示時の変換はフロントエンドが行う。
         this.createdAt = LocalDateTime.now(ZoneOffset.UTC);
         this.updatedAt = this.createdAt;
     }
@@ -331,6 +327,7 @@ public class Delivery {
 
     /** 발송 전 취소. 모든 상자가 발송 전이어야 한다. */
     // [JA] 発送前の取消。すべての箱が発送前でなければならない。
+    /**
     /**
      * 다시 맞춘 결과. {@code dispatchedExcess} 는 이미 송장이 붙은 상자에 있어 줄이지 못한 수(품목 id → 수) — 사람이 실물을 본다.
      * [JA] 合わせ直しの結果。dispatchedExcess は送り状のある箱にあって減らせなかった数。

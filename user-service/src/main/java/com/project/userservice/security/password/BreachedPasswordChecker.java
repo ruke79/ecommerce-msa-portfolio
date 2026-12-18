@@ -95,7 +95,7 @@ public class BreachedPasswordChecker {
 
     public Verdict check(String rawPassword) {
         if (rawPassword == null || rawPassword.isEmpty()) {
-            return Verdict.OK;   // 비어 있는지는 각 경로의 입력 검사가 본다 ／ [JA] 空かどうかは各経路の入力チェックが見る
+            return Verdict.OK;   // 비어 있는지는 각 경로의 입력 검사가 본다 [JA] 空かどうかは各経路の入力チェックが見る
         }
         if (common.contains(rawPassword.toLowerCase(Locale.ROOT))) {
             return Verdict.COMMON;
@@ -141,7 +141,7 @@ public class BreachedPasswordChecker {
             byte[] d = MessageDigest.getInstance("SHA-1").digest(raw.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().withUpperCase().formatHex(d);
         } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);   // SHA-1 은 모든 JVM 에 있다 ／ [JA] SHA-1 はすべての JVM にある
+            throw new IllegalStateException(e);   // SHA-1 은 모든 JVM 에 있다 [JA] SHA-1 はすべての JVM にある
         }
     }
 

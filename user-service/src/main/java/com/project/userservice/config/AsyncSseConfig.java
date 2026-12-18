@@ -11,17 +11,13 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * SSE(실시간 알림) <b>전송</b>용 스레드 풀.
  *
- * <p>예전에는 {@code NotificationService} 가 필드에서 {@code Executors.newSingleThreadExecutor()}
- * 를 직접 만들었다. 문제가 셋이었다.
+ * <p>{@code Executors.newSingleThreadExecutor()} 를 직접 만들지 않고 스프링 빈으로 둔다.
  *
  * <ol>
- *   <li><b>스레드 하나가 접속한 모든 브라우저를 담당했다.</b> {@code SseEmitter.send()} 는 그
- *       클라이언트의 소켓에 쓰는 블로킹 I/O 라, 느린 클라이언트 하나(모바일 네트워크, 탭이
- *       백그라운드로 간 브라우저)가 나머지 전부의 알림을 그 뒤에 줄 세웠다.</li>
- *   <li><b>큐에 상한이 없었다.</b> {@code newSingleThreadExecutor} 의 큐는 무제한이라 앞이
- *       막히면 Redis 구독 스레드가 밀어 넣는 알림이 힙에 쌓이기만 한다.</li>
- *   <li><b>종료도 이름도 없었다.</b> 스프링이 모르는 스레드라 내려갈 때 정리되지 않고, 스레드
- *       덤프에서 {@code pool-3-thread-1} 로만 보였다.</li>
+ *   <li><b>스레드가 여럿이다.</b> {@code SseEmitter.send()} 는 그 클라이언트의 소켓에 쓰는 블로킹 I/O 라,
+ *       스레드 하나면 느린 클라이언트 하나(모바일 네트워크, 백그라운드 탭)가 나머지 전부의 알림을 줄 세운다.</li>
+ *   <li><b>큐에 상한이 있다.</b> 무제한 큐면 앞이 막힐 때 Redis 구독 스레드가 밀어 넣는 알림이 힙에 쌓이기만 한다.</li>
+ *   <li><b>종료와 이름이 있다.</b> 스프링이 내려갈 때 정리하고, 스레드 덤프에서 이름으로 보인다.</li>
  * </ol>
  *
  * <p>풀이 작은 이유: 여기서 하는 일은 이미 열려 있는 소켓에 짧은 문자열을 쓰는 것뿐이다.

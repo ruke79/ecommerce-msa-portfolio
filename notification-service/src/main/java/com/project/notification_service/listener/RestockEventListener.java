@@ -49,7 +49,7 @@ public class RestockEventListener {
                     OutboxTraceContext.recordHeaders(kafkaHeaders, i), "receive product-stock")) {
                 JsonNode event = objectMapper.readTree(messages.get(i));
                 if (!"RESTOCKED".equals(text(event, "type"))) {
-                    continue;   // 품절은 운영자 경보가 맡는다 ／ [JA] 品切れは運用者の警報が受け持つ
+                    continue;   // 품절은 운영자 경보가 맡는다 [JA] 品切れは運用者の警報が受け持つ
                 }
                 Long productId = number(event, "productId");
                 String size = text(event, "size");

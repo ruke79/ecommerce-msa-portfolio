@@ -22,7 +22,7 @@ package com.project.common.kafka.avro;
  */
 public final class AvroWire {
 
-    /** Avro 명세의 단일 객체 인코딩 마커. ／ [JA] Avro 仕様の単一オブジェクトエンコーディングのマーカー。 */
+    /** Avro 명세의 단일 객체 인코딩 마커. [JA] Avro 仕様の単一オブジェクトエンコーディングのマーカー。 */
     public static final byte MARKER_0 = (byte) 0xC3;
     public static final byte MARKER_1 = (byte) 0x01;
 

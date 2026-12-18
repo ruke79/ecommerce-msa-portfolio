@@ -34,7 +34,7 @@ public class RegistryWriteGuardConfig {
      * common 의 {@link InternalCallerFilter}(서비스 간 <b>내부 API</b> 판정)는 Eureka 에서 끈다 — Eureka 에는 내부 API 가 없고, 이 서버의
      * 판정은 {@link RegistryWriteGuard} 가 한다. 같은 이름의 빈이 있으면 common 의 자동 구성이 물러난다.
      *
-     * <p>🐛 켜 둔 채 클라이언트 인증서를 받기 시작하면(client-auth=want), 허용 주체(INTERNAL_AUTH_ALLOWED_SUBJECTS) 밖의 CN — config-server —
+     * <p>켜 둔 채 클라이언트 인증서를 받기 시작하면(client-auth=want), 허용 주체(INTERNAL_AUTH_ALLOWED_SUBJECTS) 밖의 CN — config-server —
      * 이 하트비트를 보낼 때마다(30초) {@code [mTLS rule] 허용 주체가 아니다} 경고가 남는다(그 경고는 중복을 거르지 않는다).
      *
      * <p>[JA] common の InternalCallerFilter は Eureka では無効にする — 内部 API がなく、判定は RegistryWriteGuard が行う。有効のままだと

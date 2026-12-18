@@ -13,13 +13,10 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 
-import com.project.chat_service.common.config.interceptor.StompHandler;
-
 @Configuration
 @RequiredArgsConstructor
-@EnableWebSocketMessageBroker //websocker 활상화하고 메세지 브로커 사용가능 ／ [JA] WebSocket を有効化しメッセージブローカーを使用可能にする
+@EnableWebSocketMessageBroker //websocker 활상화하고 메세지 브로커 사용가능 [JA] WebSocket を有効化しメッセージブローカーを使用可能にする
 public class WebSocketConfiguration implements WebSocketMessageBrokerConfigurer {
-    //private final StompHandler stompHandler;
 
     /** 연결 · 끊김을 알아야 토큰 만료 · 로그인 해제에 닫을 수 있다(docs/68 §9). */
     // [JA] 接続・切断を知ってこそトークン期限切れ・ログアウト時に閉じられる(docs/68 §9)。
@@ -41,7 +38,7 @@ public class WebSocketConfiguration implements WebSocketMessageBrokerConfigurer 
      */
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/chat") //stomp endpoint 지정 ／ [JA] STOMP エンドポイント指定
+        registry.addEndpoint("/chat") //stomp endpoint 지정 [JA] STOMP エンドポイント指定
                 .setAllowedOrigins(frontendUrl)
                 .withSockJS();
 
@@ -57,8 +54,8 @@ public class WebSocketConfiguration implements WebSocketMessageBrokerConfigurer 
      */
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        registry.enableSimpleBroker("/sub"); // /subscribe/{chatNo}로 주제 구독 가능 ／ [JA] /subscribe/{chatNo} でトピック購読が可能
-        registry.setApplicationDestinationPrefixes("/pub");// /publish/message로 메시지 전송 컨트롤러 라우팅 가능 ／ [JA] /publish/message でメッセージ送信コントローラへのルーティングが可能
+        registry.enableSimpleBroker("/sub"); // /subscribe/{chatNo}로 주제 구독 가능 [JA] /subscribe/{chatNo} でトピック購読が可能
+        registry.setApplicationDestinationPrefixes("/pub");// /publish/message로 메시지 전송 컨트롤러 라우팅 가능 [JA] /publish/message でメッセージ送信コントローラへのルーティングが可能
 
     }
 
@@ -88,9 +85,9 @@ public class WebSocketConfiguration implements WebSocketMessageBrokerConfigurer 
     static final int MESSAGE_SIZE_LIMIT = 64 * 1024;
 
     /**
-     * 🐛 예전: 메시지 상한이 160 × 64KB = 10MB 였다("64KB 이상을 못 보내는 문제 해결"). 채팅은 글자만 보내므로 그 크기가 필요한 곳이
-     * 없고, 10MB 짜리 메시지가 몽고에 저장되고 방 전체에 방송될 수 있었다. 넘으면 그 연결을 닫는다(Spring 기본 동작).
-     * [JA] 以前はメッセージ上限が 10MB だった。チャットは文字だけなので不要で、巨大なメッセージが保存・放送されえた。
+     * 메시지 상한은 {@link #MESSAGE_SIZE_LIMIT} — 채팅은 글자만 보내므로 큰 상한이 필요한 곳이 없고, 크면 거대한 메시지가 몽고에
+     * 저장되고 방 전체에 방송될 수 있다. 넘으면 그 연결을 닫는다(Spring 기본 동작).
+     * [JA] メッセージ上限は 64KB。チャットは文字だけなので大きな上限は不要で、巨大なメッセージの保存・放送を防ぐ。
      * param WebSocketTransportRegistration
      */
     @Override

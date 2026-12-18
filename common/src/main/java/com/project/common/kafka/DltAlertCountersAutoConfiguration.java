@@ -20,11 +20,11 @@ import io.micrometer.core.instrument.MeterRegistry;
  * DLT 계수기({@value DltRetryPolicy#DLT_METRIC}{topic})를 기동이 끝날 때 리스너 토픽마다 0 으로 만든다(B-101).
  *
  * <p>계수기가 첫 DLT 때 생기면 첫 값이 이미 1 이라 경보 KafkaDeadLetterPublished 의 {@code increase()} 가 그 건을 0 으로 본다 — 파드마다
- * 토픽마다 첫 격리가 조용했다(2026-10-22 실습에서 OrderOutboxRowFailed 로 같은 결함이 드러났다). 리스너 컨테이너는 기동이 끝나야
+ * 토픽마다 첫 격리가 조용해진다. 리스너 컨테이너는 기동이 끝나야
  * 모두 등록되므로 {@link ApplicationReadyEvent} 에서. 토픽 패턴으로 듣는 컨테이너는 토픽 이름을 미리 모른다 — 건너뛴다.
  *
  * <p>[JA] DLT カウンターを起動完了時にリスナーのトピックごとに 0 で作る。初回の DLT で生まれると increase() が初回を 0 と見て
- *      KafkaDeadLetterPublished が鳴らなかった。
+ *      KafkaDeadLetterPublished が鳴らない。
  */
 @AutoConfiguration
 @ConditionalOnClass(name = { "org.springframework.kafka.config.KafkaListenerEndpointRegistry",

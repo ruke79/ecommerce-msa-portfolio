@@ -16,14 +16,12 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 주문 상태를 바꾸는 <b>유일한</b> 자리(docs/76) — 상태를 쓰고, 같은 트랜잭션에 "바뀌었다" 를 아웃박스에 남긴다.
  *
- * <p>예전에는 열 군데가 저마다 {@code order.setOrderStatus(...)} 를 불렀다. 상태는 DB 에만 남고 <b>언제 · 무엇이
- * 바꿨는지</b>는 로그 한 줄뿐이었다 — 주문 진행 화면은 order 의 DB 를 다시 읽는 수밖에 없었다(CQRS 가 아니다).
- * 이제 상태 변경은 {@code order-status} 이벤트가 되어 saga-projection 이 읽기 모델(OrderTimeline)로 접는다.
+ * <p>상태 변경은 {@code order-status} 이벤트가 되어 saga-projection 이 읽기 모델(OrderTimeline)로 접는다.
  *
  * <p>규칙:
  * <ul>
  *   <li>아웃박스 행은 상태를 쓴 트랜잭션 안에서 함께 들어간다 — 둘 중 하나만 커밋되는 일이 없다(트랜잭셔널 아웃박스).
- *       호출자는 반드시 트랜잭션 안에 있어야 한다(기존 호출부는 모두 {@code @Transactional} 메서드다).</li>
+ *       호출자는 반드시 트랜잭션 안에 있어야 한다(지금 호출부는 모두 {@code @Transactional} 메서드다).</li>
  *   <li>같은 상태로 다시 "바꾸는" 것은 이벤트가 아니다 — 아웃박스에 남기지 않는다(재전달 · 멱등 경로).</li>
  *   <li>이벤트에는 상태 · 출처 · 시각만. 토큰 · 이메일 · 주소는 없다.</li>
  *   <li>가드 B-78: {@code setOrderStatus(} · {@code .markPaid(} 는 이 클래스 밖에서 부르지 않는다.</li>
@@ -34,8 +32,7 @@ import lombok.extern.slf4j.Slf4j;
  * Spring 에서는 {@code @Autowired} 세터가 필수라 빈이 없으면 기동이 실패한다 — 운영에서 조용히 빠지는 일은 없다.
  *
  * <p>[JA] 注文状態を変える<b>唯一の</b>場所(docs/76) — 状態を書き、同じトランザクションで「変わった」をアウトボックスに残す。
- * 以前は十箇所がそれぞれ {@code setOrderStatus} を呼び、状態は DB にだけ残って<b>いつ・何が変えたか</b>はログ一行だけだった。
- * 今は状態変更が {@code order-status} イベントとなり、saga-projection が読み取りモデル(OrderTimeline)に畳み込む。
+ * 状態変更は {@code order-status} イベントとなり、saga-projection が読み取りモデル(OrderTimeline)に畳み込む。
  * 同じ状態への「変更」はイベントではない(再配信・冪等経路)。ガード B-78: {@code setOrderStatus(}・{@code .markPaid(} は
  * このクラスの外では呼ばない。
  */
@@ -80,6 +77,7 @@ public class OrderStatusChanger {
      * 상태를 바꾼다. 같은 상태면 아무것도 하지 않는다(이벤트도 없다).
      *
      * <p>[JA] 状態を変える。同じ状態なら何もしない(イベントもない)。
+     *
      *
      * @param source 무엇이 바꿨나 — payment-saga · delivery · customer · admin · bank-transfer · auto-confirm · expiry …
      *        [JA] 何が変えたか — payment-saga · delivery · customer · admin · bank-transfer · auto-confirm · expiry …

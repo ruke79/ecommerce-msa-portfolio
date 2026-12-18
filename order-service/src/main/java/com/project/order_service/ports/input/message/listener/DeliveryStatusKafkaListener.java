@@ -17,8 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * {@code delivery-status} 토픽 → 주문 상태.
  *
- * <p>delivery-service 의 {@code DeliveryStatusPublisher} 는 처음부터 "order-service 가
- * DISPATCHED/DELIVERED 를 반영한다" 고 적어 두고 발행하고 있었는데, <b>듣는 쪽이 없었다</b>
+ * <p>delivery-service 의 {@code DeliveryStatusPublisher} 가 발행한 DISPATCHED/DELIVERED 를 주문에 반영한다
  * (docs/25 §9 의 6단계). notification-service 가 같은 토픽을 알림용으로 듣고, 여기서는
  * 주문 상태용으로 듣는다 — 그룹이 다르니 서로 방해하지 않는다.
  *

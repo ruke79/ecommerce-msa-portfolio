@@ -5,7 +5,6 @@ import java.util.List;
 import com.fasterxml.jackson.annotation.JsonBackReference;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
-import io.hypersistence.utils.hibernate.id.Tsid;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -43,21 +42,21 @@ public class ProductSubcategory {
     @Column(name = "version")
     private Long version;     
 
-    @Id //@Tsid
+    @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "proc_subcategory_id")
     private Long id;
 
-    // 🐛 두 연관 모두 JPA 기본값(EAGER)이었다. 상품을 하나 읽어도 연결 행마다 상품 · 하위 카테고리를 함께 끌어왔고, JPQL 로 연결 행을
-    //    읽는 곳(하위 카테고리 → 상품 목록)에서는 행마다 추가 SELECT 가 나갔다. 연결 행은 대개 상품 쪽 컬렉션으로 읽히므로 상품은 이미
+    // 두 연관 모두 LAZY — JPA 기본값(EAGER)이면 상품을 하나 읽어도 연결 행마다 상품 · 하위 카테고리를 함께 끌어오고, JPQL 로 연결 행을
+    //    읽는 곳(하위 카테고리 → 상품 목록)에서는 행마다 추가 SELECT 가 나간다. 연결 행은 대개 상품 쪽 컬렉션으로 읽히므로 상품은 이미
     //    영속성 컨텍스트에 있고, 하위 카테고리는 Subcategory 의 @BatchSize 로 한 번에 채운다(ProductQueryCountTest).
-    // [JA] 両方 JPA の既定(EAGER)だった。LAZY にし、下位カテゴリは Subcategory の @BatchSize でまとめて読む。
-    @JsonBackReference // Product로의 순환 참조를 끊습니다. ／ [JA] Product への循環参照を断つ。
+    // [JA] 両方 LAZY — 既定(EAGER)だと連結行ごとに商品 · 下位カテゴリを引く。下位カテゴリは Subcategory の @BatchSize でまとめて読む。
+    @JsonBackReference // Product로의 순환 참조를 끊습니다. [JA] Product への循環参照を断つ。
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name="product_id")
     private Product product;
 
-    @JsonBackReference // Subcategory로의 순환 참조를 끊습니다. ／ [JA] Subcategory への循環参照を断つ。
+    @JsonBackReference // Subcategory로의 순환 참조를 끊습니다. [JA] Subcategory への循環参照を断つ。
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name="subcategory_id")
     private Subcategory subcategory;

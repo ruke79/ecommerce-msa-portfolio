@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class TotpSecretCipherTest {
 
     private static final String JWT = "user-test-secret-user-test-secret-0123456";
-    private static final String KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";   // 32바이트 테스트 키 ／ [JA] 32 バイトのテスト鍵
+    private static final String KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";   // 32바이트 테스트 키 [JA] 32 バイトのテスト鍵
     private static final String SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 
     private final TotpSecretCipher derivedOnly = new TotpSecretCipher("", JWT);

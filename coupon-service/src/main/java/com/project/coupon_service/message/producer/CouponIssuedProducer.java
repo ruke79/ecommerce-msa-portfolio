@@ -17,10 +17,9 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 쿠폰이 발급됐다는 사실을 알린다.
  *
- * <p>🐛 <b>지금까지 이 이벤트가 없었다.</b> {@code NotificationType.COUPON_ISSUED} 는
- * 메일 제목({@code MailTemplates})·SMS 문구({@code SmsTemplates})·메일 종류 매핑
- * ({@code MailKind})·수신 설정 정책이 전부 갖춰져 있었는데, <b>그 알림을 만들어 내는 쪽이
- * 없었다.</b> 가입하면 쿠폰이 발급되지만 사용자는 결제 화면에 가서야 그 사실을 알았다.
+ * <p>{@code NotificationType.COUPON_ISSUED} 알림(메일 제목 {@code MailTemplates} · SMS 문구 {@code SmsTemplates} ·
+ * 메일 종류 매핑 {@code MailKind} · 수신 설정 정책)을 만들어 내는 쪽이 이것이다 — 사용자가 결제 화면에 가기 전에
+ * 쿠폰을 받은 것을 안다.
  *
  * <p>배송 알림({@code delivery-status})과 같은 형태로 맞춘다 — 알림 서비스가 이미
  * 그 모양을 읽을 줄 안다:
@@ -90,9 +89,9 @@ public class CouponIssuedProducer {
             event.put("eventId", "coupon:" + coupon.getCouponId());
 
             Long couponId = coupon.getCouponId();
-            // 🐛 예전: send 의 결과를 보지 않았다 — send 는 바로 Future 를 돌려주므로 브로커 거절 · 시간 초과는 아래 catch 에 걸리지
-            //    않고 아무 흔적도 남지 않았다(알림만 조용히 사라졌다). 비동기 결과로 남긴다.
-            // [JA] 以前は send の結果を見ていなかった — ブローカーの拒否・タイムアウトは catch に掛からず痕跡が残らなかった。
+            // send 의 결과를 본다 — send 는 바로 Future 를 돌려주므로 브로커 거절 · 시간 초과는 아래 catch 에 걸리지
+            //    않는다(알림만 조용히 사라진다). 비동기 결과로 남긴다.
+            // [JA] send の結果を見る — ブローカーの拒否・タイムアウトは catch に掛からないので、非同期の結果で残す。
             kafkaTemplate.send(topic, String.valueOf(coupon.getUserId()), objectMapper.writeValueAsString(event))
                     .whenComplete((result, ex) -> {
                         if (ex != null) {

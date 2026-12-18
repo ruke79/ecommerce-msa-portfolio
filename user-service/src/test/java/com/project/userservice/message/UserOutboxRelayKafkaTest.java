@@ -136,7 +136,7 @@ class UserOutboxRelayKafkaTest {
     void pausedBrokerCostsOneDeadline() {
         List<OutboxEvent> batch = signupsAndUpdates(50, 7_000_001_000L);
         when(repository.claimPending(any(Integer.class))).thenReturn(batch);
-        scheduler.setPublishTimeoutMs(1_000);   // 메타데이터는 앞 시험이 받아 두었다 — 보내기는 막히지 않고 ack 만 오지 않는다 ／ [JA] メタデータは前の試験が取得済み — 送信は塞がらず ack だけが来ない
+        scheduler.setPublishTimeoutMs(1_000);   // 메타데이터는 앞 시험이 받아 두었다 — 보내기는 막히지 않고 ack 만 오지 않는다 [JA] メタデータは前の試験が取得済み — 送信は塞がらず ack だけが来ない
         String id = KAFKA.getContainerId();
         KAFKA.getDockerClient().pauseContainerCmd(id).exec();
         try {

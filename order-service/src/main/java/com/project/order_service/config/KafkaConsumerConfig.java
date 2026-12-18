@@ -30,12 +30,8 @@ import java.util.Map;
 public class KafkaConsumerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} の一か所で作る。
-     * 以前はこのクラスごとに同じ 6 行を複製し、値が空でもそのまま入れていたので、SSL を有効にした瞬間に空のパスで落ちる組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -61,10 +57,10 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "payment-response")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
-                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다 — 여기에는
+                // 값 역직렬화기 설정을 넣지 않는다. [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
-                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
+                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터(earliest) — 그 사이의 메시지를 건너뛰지 않는다.
                 // 다시 읽어도 안전하다 — 이미 PAID · 취소된 주문은 사가가 대기 상태를 찾지 못해 건너뛴다. 잃으면 "결제됐는데 결제 전" 이 남는다. [JA] 最初から — すでに確定済みなら Saga が飛ばす。失えば「決済済みなのに未決済」が残る(docs/89 §2-1)。
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
@@ -93,12 +89,9 @@ public class KafkaConsumerConfig {
         factory.setCommonErrorHandler(kafkaErrorHandler);
         factory.getContainerProperties().setObservationEnabled(true);
         // 🔴 레코드 어댑터(setBatchToRecordAdapter)를 두지 않는다 — DefaultBatchToRecordAdapter 는 리스너의 예외를 잡아 recoverer 에
-        //    넘기기만 하고 다시 던지지 않는다. 예전 recoverer 는 레코드를 필드에 담기만 해서, 결제 응답 처리의 실패가 위의 재시도
-        //    (DltRetryPolicy 약 3분) · payment.DLT · 경보에 한 번도 닿지 않고 사라졌다 — 돈은 냈는데 주문은 결제 전(가드 B-88).
-        // [JA] レコードアダプター(setBatchToRecordAdapter)を置かない — DefaultBatchToRecordAdapter はリスナーの例外を捕まえて recoverer に
-        //      渡すだけで再び投げない。以前の recoverer はレコードをフィールドに入れるだけだったので、決済応答処理の失敗が上の再試行
-        //      (DltRetryPolicy 約 3 分) · payment.DLT · 警報に一度も届かず消えていた — お金は払ったのに注文は決済前(ガード B-88)。
-        // [JA] レコードアダプターを置かない — 決済応答の失敗が再試行 · DLT · 警報に届かず消えていた。
+        //    넘기기만 하고 다시 던지지 않아, 결제 응답 처리의 실패가 위의 재시도(DltRetryPolicy 약 3분) · payment.DLT · 경보에
+        //    닿지 않고 사라진다 — 돈은 냈는데 주문은 결제 전(가드 B-88).
+        // [JA] レコードアダプターを置かない — 置くと決済応答の失敗が再試行 · DLT · 警報に届かず消える。
 
         return factory;
 
@@ -124,7 +117,7 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
                 .put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
-                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
+                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터(earliest) — 그 사이의 메시지를 건너뛰지 않는다.
                 // 다시 읽어도 안전하다 — 배송 상태는 앞으로만 간다(isForward). 잃으면 주문이 DISPATCHED 에 머물러 자동 구매 확정이 안 된다. [JA] 最初から — 配送状態は前にしか進まない(docs/89 §2-1)。
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)

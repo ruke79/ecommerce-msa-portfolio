@@ -28,11 +28,8 @@ import java.util.Map;
 public class KafkaProducerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。以前はクラスごとに同じ六行を複製し、値が空でもそのまま入れていたため、SSL を有効にした瞬間に空パスで落ちる組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -55,10 +52,9 @@ public class KafkaProducerConfig {
                 // [JA] トランザクションなし、冪等のみ — coupon-use はレコード一つだ(docs/38 §1.17)
                 .put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true)
                 .put(ProducerConfig.ACKS_CONFIG, "all")
-                // (예전에 여기 있던 컨슈머 키 셋 — isolation.level · auto.offset.reset=latest · enable.auto.commit — 은 프로듀서가 쓰지 않아
-                //  기동마다 "supplied but are not used" 경고만 남겼다. 지웠다.)
-                // [JA] (以前ここにあったコンシューマー用キー — isolation.level · auto.offset.reset=latest · enable.auto.commit — はプロデューサーが使わず、
-                //      起動のたびに "supplied but are not used" 警告を残すだけだった。削除した。)
+                // 컨슈머 키(isolation.level · auto.offset.reset · enable.auto.commit)는 넣지 않는다 — 프로듀서가 쓰지 않아
+                //  기동마다 "supplied but are not used" 경고만 남긴다.
+                // [JA] コンシューマ用キー(isolation.level · auto.offset.reset · enable.auto.commit)は入れない — プロデューサは使わず、起動ごとに "supplied but are not used" 警告が出るだけ。
                 .putAll(securityProps())
                 .build();
 
@@ -79,12 +75,12 @@ public class KafkaProducerConfig {
     }
 
     /**
-     * 🐛 <b>이 빈이 없어서 coupon-service 가 기동에 실패했다.</b>
+     * 문자열(JSON) 이벤트용 템플릿 — <b>이 빈이 없으면 coupon-service 가 기동에 실패한다.</b>
      *
      * <p>{@code CouponIssuedProducer} 는 JSON 문자열을 발행하므로
-     * {@code KafkaTemplate<String, String>} 을 주입받는데, 이 설정에는 위의
-     * {@code KafkaTemplate<String, CouponUseRequest>}(Avro) 하나뿐이었다. 스프링은 제네릭까지
-     * 보고 후보를 거르므로 <b>맞는 빈이 하나도 없다</b>고 판단했다:
+     * {@code KafkaTemplate<String, String>} 을 주입받는다. 위의
+     * {@code KafkaTemplate<String, CouponUseRequest>}(Avro) 는 스프링이 제네릭까지
+     * 보고 후보에서 거르므로 <b>맞는 빈이 될 수 없다</b>:
      *
      * <pre>
      * Parameter 0 of constructor in …CouponIssuedProducer required a bean of type
@@ -93,8 +89,8 @@ public class KafkaProducerConfig {
      *
      * <p>부트의 자동 설정이 대신 만들어 주지도 않는다 — {@code KafkaAutoConfiguration} 은
      * 사용자가 정의한 {@code KafkaTemplate} 이 하나라도 있으면 통째로 물러난다
-     * ({@code @ConditionalOnMissingBean}). 즉 <b>Avro 템플릿을 정의한 순간 문자열 템플릿이
-     * 사라졌다.</b>
+     * ({@code @ConditionalOnMissingBean}). 즉 <b>Avro 템플릿을 정의하면 문자열 템플릿도
+     * 직접 정의해야 한다.</b>
      *
      * <p>이름을 {@code couponEventKafkaTemplate} 으로 둔 이유는 catalog-service 의
      * {@code contentEventKafkaTemplate} 과 같다 — 주입받는 쪽이 어느 것을 쓰는지 이름으로

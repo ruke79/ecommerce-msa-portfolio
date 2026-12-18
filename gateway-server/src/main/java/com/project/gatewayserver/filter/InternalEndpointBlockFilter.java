@@ -73,7 +73,7 @@ public class InternalEndpointBlockFilter implements GlobalFilter, Ordered {
         try {
             path = URLDecoder.decode(rawPath.replace("+", "%2B"), StandardCharsets.UTF_8);
         } catch (IllegalArgumentException malformed) {
-            return true;   // 디코딩도 안 되는 경로는 정상 요청이 아니다 ／ [JA] デコードもできないパスは正常なリクエストではない
+            return true;   // 디코딩도 안 되는 경로는 정상 요청이 아니다 [JA] デコードもできないパスは正常なリクエストではない
         }
         String[] segments = path.toLowerCase(Locale.ROOT).replaceAll("/{2,}", "/").split("/");
         // "", "<서비스>", "<다음 조각>", …
@@ -81,7 +81,7 @@ public class InternalEndpointBlockFilter implements GlobalFilter, Ordered {
         if (segments.length < 3 || !segments[1].endsWith("-service")) {
             return false;
         }
-        String next = segments[2].replaceAll(";.*$", "");   // 매트릭스 변수(;jsessionid=…)로 돌아가지 못하게 ／ [JA] マトリクス変数(;jsessionid=…)で回り込めないように
+        String next = segments[2].replaceAll(";.*$", "");   // 매트릭스 변수(;jsessionid=…)로 돌아가지 못하게 [JA] マトリクス変数(;jsessionid=…)で回り込めないように
         return BLOCKED_SEGMENTS.contains(next);
     }
 

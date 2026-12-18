@@ -108,8 +108,8 @@ public class AutocompleteTerms {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             for (Term t : terms) {
-                // 읽기가 바뀌어도 세대를 다시 만든다(읽기가 없는 줄은 예전과 같은 지문 — 배포만으로 세대가 바뀌지 않게)
-                // [JA] 読みが変わっても世代を作り直す(読みのない行は以前と同じ指紋 — デプロイだけで世代が変わらないように)
+                // 읽기가 바뀌어도 세대를 다시 만든다(읽기가 없는 줄은 읽기 열 없이 지문을 만든다 — 배포만으로 세대가 바뀌지 않게)
+                // [JA] 読みが変わっても世代を作り直す(読みがない行は読み列なしで指紋を作る — デプロイだけで世代が変わらないように)
                 String line = t.reading() == null ? t.term() + '\t' + t.weight() + '\n' : t.term() + '\t' + t.weight() + '\t' + t.reading() + '\n';
                 md.update(line.getBytes(StandardCharsets.UTF_8));
             }

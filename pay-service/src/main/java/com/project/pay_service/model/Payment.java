@@ -37,8 +37,8 @@ import lombok.experimental.SuperBuilder;
 @Table(name="payment", schema = "pay", uniqueConstraints = {
                 @UniqueConstraint(name="UniqueOrderIdAndTrackingId", columnNames = {"orderId", "trackingId"})                
      },indexes = {
-        // 결제는 추적 id 로 찾는다(findByTrackingId) — 예전 idx_payment(orderId, …)는 그 조회에 쓰이지 않았다(V7).
-        // [JA] 決済は追跡 id で探す(findByTrackingId) — 以前の idx_payment(orderId, …)はその照会に使われなかった(V7)。
+        // 결제는 추적 id 로 찾는다(findByTrackingId) — 그 조회의 인덱스(V7).
+        // [JA] 決済は追跡 id で探す(findByTrackingId) — その照会のインデックス(V7)。
         @Index(columnList = "trackingId", name = "idx_payment_tracking"),
         @Index(columnList = "paymentProvider, providerPaymentId", name = "idx_payment_provider_ref") })
 public class Payment extends BaseEntity{
@@ -50,12 +50,8 @@ public class Payment extends BaseEntity{
     /**
      * 결제를 확인해 준 곳 — PAYPAL · STRIPE · PORTONE · BANK_TRANSFER (V5).
      *
-     * <p>예전에는 PayPal 참조만 {@code paypal_order_id} 에 적었다 — Stripe·포트원·무통장 결제는 "어느 결제인가" 가 이
-     * 서비스에 남지 않았다. 그 컬럼은 V5 가 옮기고 V6 가 한 번 더 옮긴 뒤 지웠다(docs/49 §3).
-     *
-     * <p>[JA] 決済を確認した提供元 — PAYPAL · STRIPE · PORTONE · BANK_TRANSFER (V5)。
-     * 以前は PayPal の参照だけを {@code paypal_order_id} に記録していた — Stripe・PortOne・銀行振込の決済は「どの決済か」が
-     * このサービスに残らなかった。そのカラムは V5 が移し、V6 がもう一度移したあと削除した(docs/49 §3)。
+     * <p>모든 제공자의 결제 참조를 {@link #providerPaymentId} 와 함께 적어 "어느 결제인가" 를 이 서비스에 남긴다(docs/49 §3).
+     * [JA] 決済を確認した所 — PAYPAL · STRIPE · PORTONE · BANK_TRANSFER (V5)。全提供者の決済参照を {@link #providerPaymentId} と共に記録し「どの決済か」をこのサービスに残す(docs/49 §3)。
      */
     @Enumerated(EnumType.STRING)
     @Column(length = 20)
@@ -80,10 +76,10 @@ public class Payment extends BaseEntity{
     /**
      * 환불(취소) 시각 — {@link #markCanceled()} 가 적는다.
      *
-     * <p>🐛 예전: {@code @LastModifiedDate} 였는데 이 서비스는 JPA 감사(auditing)를 켜지 않아 <b>한 번도 채워지지 않았다</b>(언제나 NULL).
-     * 켰다면 더 나빴다 — 결제를 만드는 순간 "취소 시각" 이 찍히고, {@code @CreatedDate} 는 요청에서 옮겨 온 결제 시각을 덮어썼다.
+     * <p>감사 어노테이션({@code @LastModifiedDate})을 쓰지 않는다 — 이 서비스는 JPA 감사를 켜지 않고, 켜면 결제를 만드는 순간
+     * "취소 시각" 이 찍힌다.
      */
-    // [JA] 返金(取消)時刻 — markCanceled() が書く。以前は @LastModifiedDate だったが監査が無効で常に NULL だった。
+    // [JA] 返金(取消)時刻 — markCanceled() が書く。監査アノテーションは使わない(作成時に取消時刻が入ってしまう)。
     private LocalDateTime cancelCreatedAT;
 
     @Enumerated(EnumType.STRING)    
@@ -102,6 +98,7 @@ public class Payment extends BaseEntity{
      * <p>[JA] 返金の反映 — {@code COMPLETED → CANCELED} の一方向だけである。
      * setter を開かない理由: 状態遷移がどの方向にも可能になると、再配信の順序が逆転したとき
      * (CANCELED のあとに古い COMPLETED が届く)決済が生き返る。このメソッドは既に CANCELED なら何もしない。
+     *
      * @return 상태가 바뀌었는가
      *     [JA] 状態が変わったか
      */

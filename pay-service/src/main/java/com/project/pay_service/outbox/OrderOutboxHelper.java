@@ -17,7 +17,6 @@ import com.project.common.outbox.OutboxStatus;
 import com.project.pay_service.exception.PaymentDomainException;
 import com.project.pay_service.outbox.model.OrderOutboxEvent;
 import com.project.pay_service.outbox.repository.jpa.OrderOutboxRepository;
-import com.project.pay_service.ports.output.message.publisher.PaymentResponseKafkaPublisher;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,7 +32,6 @@ public class OrderOutboxHelper {
     // 커밋되면 폴링을 기다리지 않고 바로 릴레이한다 — 결제 사가의 두 번째 대기(최대 10초)를 없앤다(docs/56).
     // [JA] コミットされたらポーリングを待たずにすぐリレーする — 決済サガの二つ目の待ち(最大 10 秒)をなくす(docs/56)。
     private final com.project.common.outbox.OutboxRelayTrigger relayTrigger;
-    //private final PaymentResponseKafkaPublisher paymentResponseMessagePublisher;
 
     @Transactional
     public void save(OrderOutboxEvent outboxEvent) {
@@ -86,10 +84,9 @@ public class OrderOutboxHelper {
 
         String payload = this.createPayload(response);
 
-        // aggregate_id = 주문 id. 예전에는 paymentId 였는데 두 가지가 어긋나 있었다.
-        //  1. PaymentRequestMessageListener 의 멱등성 검사가 orderId 로 findByAggregateId 를 하므로
-        //     paymentId 가 들어 있으면 **한 번도 맞지 않았다** — 재전달을 걸러낸 적이 없다.
-        //  2. Debezium 릴레이의 키가 이 컬럼이라, 스케줄러 릴레이(orderId 키)와 다른 파티션에 앉았다.
+        // aggregate_id = 주문 id — 두 곳이 이 값에 기댄다.
+        //  1. PaymentRequestMessageListener 의 멱등성 검사가 orderId 로 findByAggregateId 를 한다(재전달을 거른다).
+        //  2. Debezium 릴레이의 키가 이 컬럼이라, 스케줄러 릴레이(orderId 키)와 같은 파티션에 앉는다.
         // payment 토픽의 소비자(order 사가·coupon·delivery·notification)는 전부 주문 단위로 움직인다.
         // [JA] aggregate_id = 注文 id。以前は paymentId だったが、二つの点で食い違っていた。
         //      1. PaymentRequestMessageListener の冪等性チェックが orderId で findByAggregateId するので、
@@ -120,10 +117,9 @@ public class OrderOutboxHelper {
         }
     }
 
-    // 트랜잭션은 이 입구에서 — PaymentService 가 프록시의 메서드 참조로 부른다. 예전에는 여기에 없고 안쪽 this.save() 에만 있어
-    // 자기 호출이라 적용되지 않았다(저장소 save 의 자체 트랜잭션으로만 돌았다, B-108).
-    // [JA] トランザクションはこの入口で — PaymentService がプロキシのメソッド参照で呼ぶ。以前はここになく内側の this.save() だけにあり、
-    //      自己呼び出しなので適用されなかった(リポジトリ save 自身のトランザクションだけで動いていた、B-108)。
+    // 트랜잭션은 이 입구에서 — PaymentService 가 프록시의 메서드 참조로 부른다. 안쪽 this.save() 는 자기 호출이라
+    // 거기에 붙인 @Transactional 은 적용되지 않는다(B-108).
+    // [JA] トランザクションはこの入口で — PaymentService がプロキシのメソッド参照で呼ぶ。内側の this.save() は自己呼び出しなので、そこに付けた @Transactional は効かない(B-108)。
     @Transactional
     public void updateOutboxStatus(OrderOutboxEvent outboxEvent, OutboxStatus outboxStatus) {
         outboxEvent.setOutboxStatus(outboxStatus);

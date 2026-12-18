@@ -159,7 +159,7 @@ class OAuth2SuccessHandlerTest {
         handler.onAuthenticationSuccess(new MockHttpServletRequest(), response, auth("kim@example.com"));
 
         assertNotNull(response.getCookie("PENDING_2FA"));
-        assertNull(response.getCookie("REFRESH"));   // 코드 확인 전에는 세션이 없다 ／ [JA] コード確認前にはセッションがない
+        assertNull(response.getCookie("REFRESH"));   // 코드 확인 전에는 세션이 없다 [JA] コード確認前にはセッションがない
         assertEquals("https://shop.example.com/signin?oauth2fa=1", response.getRedirectedUrl());
         verify(refreshTokenService, never()).createRefreshToken(anyLong());
         // 🔴 대기 쿠키의 값이 액세스 토큰(같은 키의 보통 JWT)이면 게이트웨이에 Bearer 로 보내 2FA 를 건너뛴다.

@@ -20,22 +20,20 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>왜 필요한가: 게이트웨이의 catalog-service-write 라우트는 "로그인했는가"까지만 본다.
  * 로그인한 **일반 사용자**도 통과한다. 상품 등록·카테고리 생성·배치 잡 기동은 관리자
- * 전용이어야 하므로 역할 검사가 한 겹 더 필요하다. 실제로 이 서비스의 유일한
- * {@code @PreAuthorize} 는 주석 처리된 채 배포됐고, 사이트가 공개된 뒤 쓰기 API 전체가
- * 무인증으로 열려 있었다.
+ * 전용이어야 하므로 역할 검사가 한 겹 더 필요하다 — 이 서비스에는 {@code @PreAuthorize} 가 없고, 이것이 유일한
+ * 역할 검사다.
  *
  * <p>규칙 하나 더: {@code /api/content/admin/**} 은 반대로 <b>읽기까지</b> 관리자 전용이다.
  * 그 아래에 비공개 배너와 초안 공지 목록이 있어서, 쓰기만 막으면 GET 으로 미공개
  * 기획전의 존재와 시작 시각이 새어 나간다.
  *
  * <p>{@code PUT /api/product/rating} 은 <b>내부 전용</b>이다(docs/57 §3). 별점은 사람이 직접 매기는 값이 아니라
- * user-service 가 리뷰의 평균으로 계산해 보내는 값이다. 🐛 예전에는 "로그인만" 요구했다 — 그래서
+ * user-service 가 리뷰의 평균으로 계산해 보내는 값이다. "로그인만" 요구하면
  * <ul>
- *   <li>로그인한 아무나 아무 상품의 별점을 임의 값으로 덮어쓸 수 있었고,</li>
- *   <li>정작 신원 헤더 없이 오는 user-service 의 내부 호출은 아래 401 에 막혀, <b>리뷰 저장까지 롤백됐다</b>
- *       (별점 반영이 리뷰와 같은 트랜잭션이었다).</li>
+ *   <li>로그인한 아무나 아무 상품의 별점을 임의 값으로 덮어쓸 수 있고,</li>
+ *   <li>정작 신원 헤더 없이 오는 user-service 의 내부 호출은 아래 401 에 막힌다.</li>
  * </ul>
- * 이제 내부 호출(신원 헤더 없음)과 관리자만 통과한다({@code InternalCallGuard.allowed}). 게이트웨이의 쓰기 라우트는
+ * 그래서 내부 호출(신원 헤더 없음)과 관리자만 통과한다({@code InternalCallGuard.allowed}). 게이트웨이의 쓰기 라우트는
  * 언제나 JWT 필터를 거치므로 밖에서 온 쓰기 요청에는 신원 헤더가 반드시 있다.
  *
  * <p>[JA] 書き込みリクエストのロール(ROLE_ADMIN)検査。
@@ -171,12 +169,12 @@ public class AdminWriteInterceptor implements HandlerInterceptor {
     /**
      * 판정할 경로 — Spring MVC 가 핸들러를 고를 때 보는 것과 같게(퍼센트 디코딩, 세그먼트의 {@code ;…} 제거, {@code //} 정리).
      *
-     * <p>🐛 예전에는 {@code getRequestURI()}(디코딩 전 원문)를 앞부분만 비교했다. 그런데 핸들러 매칭은 디코딩하고 {@code ;…} 를 뗀다 —
-     * {@code /api/content/%61dmin/notices} · {@code /api/content;x=1/admin/banners} 는 접두사가 맞지 않아 "공개 읽기" 로
-     * 통과했고, 컨트롤러에는 그대로 닿아 로그인한 일반 사용자가 초안 공지 · 비공개 배너 · 예정 기획전 · 재고 목록을 읽었다.
+     * <p>{@code getRequestURI()}(디코딩 전 원문)를 앞부분만 비교하면 안 된다 — 핸들러 매칭은 디코딩하고 {@code ;…} 를 떼므로
+     * {@code /api/content/%61dmin/notices} · {@code /api/content;x=1/admin/banners} 가 접두사가 맞지 않아 "공개 읽기" 로
+     * 통과하고, 컨트롤러에는 그대로 닿아 일반 사용자가 관리자 전용 목록을 읽게 된다.
      *
-     * <p>[JA] 判定するパス — Spring MVC がハンドラーを選ぶときと同じく、デコード · {@code ;…} 除去 · {@code //} 整理。以前は生の
-     * URI を前方一致で比べ、エンコードや {@code ;} で管理者専用の読み取りを迂回できた。
+     * <p>[JA] 判定するパス — Spring MVC がハンドラーを選ぶときと同じく、デコード · {@code ;…} 除去 · {@code //} 整理。生の
+     * URI を前方一致で比べると、エンコードや {@code ;} で管理者専用の読み取りを迂回できる。
      */
     static String judgedPath(HttpServletRequest request) {
         String path = PATHS.getPathWithinApplication(request);

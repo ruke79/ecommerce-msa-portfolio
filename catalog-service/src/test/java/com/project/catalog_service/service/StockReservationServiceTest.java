@@ -192,7 +192,7 @@ class StockReservationServiceTest {
         stock(1, 5, "M", 3);
         heldByOthers(1, 5, "M", 0);
         StockReservation old = StockReservation.hold(10L, 1L, 5L, "M", 2, now.plusSeconds(60), now.minusSeconds(600));
-        old.release(now.minusSeconds(1));   // 이미 만료돼 풀렸던 것도 다시 잡는다 ／ [JA] すでに期限切れで解放されたものも再び確保する
+        old.release(now.minusSeconds(1));   // 이미 만료돼 풀렸던 것도 다시 잡는다 [JA] すでに期限切れで解放されたものも再び確保する
         when(reservations.findByOrderId(10L)).thenReturn(List.of(old));
 
         StockReservationResult r = service.reserve(request(10, 48 * 3600, line(1, 5, "M", 2)));

@@ -1,6 +1,6 @@
 frontend:
   # SockJS · WebSocket 이 허용하는 출처(WebSocketConfiguration.setAllowedOrigins) — 브라우저가 여는 주소와 같아야 한다.
-  # 🐛 2026-11-20 실습: 이 값만 localhost:3000 으로 고정돼 shop.lab 에서 SockJS 가 모두 403(채팅 입력이 회색) — order · user 처럼
+  # 고정값이면 다른 주소로 연 화면에서 SockJS 가 모두 403(채팅 입력이 회색) — order · user 처럼
   #    APP_PUBLIC_URL 을 따른다. [JA] SockJS の許可オリジン — ブラウザが開くアドレスと同じでなければならない(APP_PUBLIC_URL に従う)。
   url: ${FRONTEND_URL:${APP_PUBLIC_URL:https://localhost:3000}}
 
@@ -13,14 +13,9 @@ server:
       key-store-password: ${LOCAL_KEY_STORE_PASSWORD}
       key-password: ${LOCAL_KEY_PASSWORD}
 
-# Kafka 접속 설정은 common/application-common.yml 이 소유한다.
+# Kafka 접속 설정은 common/application-common.yml 이 소유한다 — 여기에 스토어 경로를 적지 않는다.
 #
-# 여기에는 개발자 PC 의 절대 경로가 그대로 박혀 있었다:
-#     trust-store-location: file:E:/github/amazon-clone-msa/.../local_truststore.jks
-# 그 경로는 다른 어떤 머신에도 존재하지 않으므로, 이 블록은 protocol: "SSL" 을 켜 놓은 채
-# 존재하지도 않는 스토어를 가리키고 있었다. 로컬 브로커가 PLAINTEXT 라 조용히 넘어갔을 뿐이다.
-#
-# 이제 KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
+# KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
 # 파일은 ops/07-issue-certificates.sh 가 만들고, certs.env 를 source 하면 값이 채워진다(docs/18).
 # [JA] Kafka 接続設定は common/application-common.yml が所有する。
 #      ここには開発者 PC の絶対パスがそのまま埋め込まれていた(trust-store-location: file:E:/...)。
@@ -39,8 +34,7 @@ eureka:
 
 
 feign:
-  # 서비스 간 Feign 호출 대상. 기존에는 어디에도 정의돼 있지 않아
-  # @FeignClient(url="${feign.*-url}") 해석 실패로 기동 자체가 불가능했다.
+  # 서비스 간 Feign 호출 대상 — 없으면 @FeignClient(url="${feign.*-url}") 해석 실패로 기동하지 못한다.
   # 환경변수(FEIGN_*_URL, k8s ConfigMap)로 오버라이드 가능.
   # [JA] サービス間 Feign 呼び出しの宛先。以前はどこにも定義されておらず、
   #      @FeignClient(url="${feign.*-url}") の解決に失敗して起動自体ができなかった。
@@ -48,10 +42,8 @@ feign:
   user-url: ${FEIGN_USER_URL:https://localhost:8080}
   # 타임아웃은 여기 두지 않는다 — common/application-common.yml 의
   # spring.cloud.openfeign.client.config.default 가 전 서비스의 유일한 정의다(docs/37 §2.1).
-  # 예전에 여기 있던 feign.client.config.* 는 OpenFeign 4.x 가 읽지 않는 키였다.
   # [JA] タイムアウトはここに置かない — common/application-common.yml の
-  #      spring.cloud.openfeign.client.config.default が全サービス唯一の定義である(docs/37 §2.1)。
-  #      以前ここにあった feign.client.config.* は OpenFeign 4.x が読まないキーだった。
+  #      spring.cloud.openfeign.client.config.default が全サービス唯一の定義だ(docs/37 §2.1)。
 
 spring:
     application:
@@ -82,16 +74,12 @@ spring:
         # 풀 고갈을 조용히 기다리지 않고 빠르게 실패시킨다(기본 30초는 요청 스레드를 묶어 둔다).
         # [JA] プール枯渇を黙って待たずに素早く失敗させる(デフォルトの 30 秒はリクエストスレッドを縛る)。
         connection-timeout: 5000
-        # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(2026-10-23 프로파일: catalog CPU 의 3.9%,
+        # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(CPU 비용,
         # docs/83 §5 · B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
         leak-detection-threshold: ${DB_LEAK_DETECTION_MS:0}
         max-lifetime: 1200000
-      # pay-service 와 같은 물리 DB(paydb)를 가리키고 있었다 — 서비스별 DB 원칙 위반.
-      # k8s/46-chat-service.yaml 은 이미 chatdb 로 덮어쓰고 있어 로컬만 어긋나 있었다.
-      # B-12(잘못된 dialect)로 chat 테이블이 애초에 생성된 적이 없어 이전은 무해하다.
-      # [JA] pay-service と同じ物理 DB(paydb)を指していた — サービスごとの DB 原則違反。
-      #      k8s/46-chat-service.yaml はすでに chatdb で上書きしており、ローカルだけがずれていた。
-      #      B-12(誤った dialect)で chat テーブルがそもそも作られたことがないので、移行は無害である。
+      # 서비스별 DB — chat 은 chatdb(k8s/46-chat-service.yaml 과 같다).
+      # [JA] サービスごとの DB — chat は chatdb(k8s/46-chat-service.yaml と同じ)。
       url: jdbc:postgresql://localhost:5435/chatdb?sslmode=require
       username: product
       password: ${LOCAL_DB_PASSWORD}
@@ -111,12 +99,9 @@ spring:
                  format_sql: false
                  #use_sql_comments: true
                  #type: trace
-                 # 데이터소스는 PostgreSQL 인데 dialect 만 MySQL 이었다. Hibernate 가 MySQL DDL 을
-                 # 만들어 보내 'syntax error at or near "engine"' / "auto_increment" 로 모든 테이블
-                 # 생성이 실패했고, 결과적으로 chat 스키마 테이블이 하나도 만들어지지 않았다(docs/14 B-12).
-                 # [JA] データソースは PostgreSQL なのに dialect だけ MySQL だった。Hibernate が MySQL の DDL を
-                 #      作って送り、'syntax error at or near "engine"' / "auto_increment" ですべてのテーブル
-                 #      作成が失敗し、結果として chat スキーマのテーブルが一つも作られなかった(docs/14 B-12)。
+                 # 데이터소스와 같은 PostgreSQL — 다른 dialect 면 그 DB 의 DDL 을 만들어 보내 테이블 생성이 모두
+                 # 실패한다(docs/14 B-12).
+                 # [JA] データソースと同じ PostgreSQL — 別の dialect だとその DB の DDL を作って送りテーブル作成がすべて失敗する(docs/14 B-12)。
                  dialect : org.hibernate.dialect.PostgreSQLDialect
 
     data:
@@ -127,18 +112,16 @@ spring:
         password: ${LOCAL_DB_PASSWORD}        
         cacert: ${LOCAL_CACERT_PATH}
         keystore: ${LOCAL_KEY_STORE_PATH}
-        # 오타(LOCAL_KEY_STOE_PASSWORD)로 인해 MongoSslConfig 의 @Value 가 해석되지 못해
-        # 'Could not resolve placeholder' 로 기동 자체가 불가능했다(docs/14 B-10).
-        # [JA] タイポ(LOCAL_KEY_STOE_PASSWORD)のせいで MongoSslConfig の @Value が解決できず
-        #      'Could not resolve placeholder' で起動自体が不可能だった(docs/14 B-10)。
+        # MongoSslConfig 의 @Value 가 읽는다 — 이름이 틀리면 'Could not resolve placeholder' 로 기동하지 못한다(docs/14 B-10).
+        # [JA] MongoSslConfig の @Value が読む — 名前が違うと 'Could not resolve placeholder' で起動できない(docs/14 B-10)。
         keystorePassword : ${LOCAL_KEY_STORE_PASSWORD}
         auto-index-creation: true
       redis:       
           ssl:
             enabled : false
             cacert : ${LOCAL_CACERT_PATH}
-            # 코드(RedisCacheConfig)가 요구하는 키(기존엔 cert/key 라는 다른 이름만 존재).
-            # [JA] コード(RedisCacheConfig)が要求するキー(以前は cert/key という別の名前だけが存在した)。
+            # 코드(RedisCacheConfig)가 요구하는 키.
+            # [JA] コード(RedisCacheConfig)が要求するキー。
             keystore : ${LOCAL_KEY_STORE_PATH:}
             truststore : ${LOCAL_TRUST_STORE_PATH:}
             cert : ${LOCAL_CRT_PATH}

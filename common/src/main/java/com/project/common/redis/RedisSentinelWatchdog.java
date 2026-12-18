@@ -19,16 +19,16 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 /**
  * Sentinel 이 주를 바꾸면 연결을 새로 맺는다(docs/119 §4).
  *
- * <p>🐛 2026-12-13 컨테이너 시험(RedisSentinelFailoverTest): 주를 멈추자(프로세스 · TCP 는 산 채 — {@code DEBUG SLEEP} · 응답 없는 노드)
- * Sentinel 은 몇 초 만에 복제를 승격했는데 앱은 <b>90초 내내</b> 옛 주에 붙어 시간 초과만 냈다. Lettuce 는 연결이 끊길 때만 Sentinel 에
- * 주를 다시 묻고, 멈춘 주는 연결을 끊지 않는다. pub/sub 연결은 명령도 보내지 않아 시간 초과조차 없다.
+ * <p>Lettuce 는 연결이 끊길 때만 Sentinel 에 주를 다시 묻는다. 주가 멈추면(프로세스 · TCP 는 산 채 — {@code DEBUG SLEEP} · 응답 없는 노드)
+ * Sentinel 이 몇 초 만에 복제를 승격해도 연결은 끊기지 않아 앱은 옛 주에 붙어 시간 초과만 낸다. pub/sub 연결은 명령도 보내지 않아
+ * 시간 초과조차 없다({@code RedisSentinelFailoverTest}).
  *
  * <p>그래서 이것이 {@code interval} 마다 Sentinel 에 주를 묻고, 바뀌면 ① 데이터 연결을 버리고({@link LettuceConnectionFactory#resetConnection()} —
  * 다음 명령이 Sentinel 에 다시 묻는다) ② 구독 컨테이너를 다시 시작한다(새 주에서 다시 구독). 명령마다 PING 하는
  * {@code validateConnection} 은 왕복이 둘이 되고 pub/sub 은 못 고친다.
  *
- * <p>[JA] Sentinel が主を替えたら接続を張り直す。主を止めると(プロセス · TCP は生きたまま)Sentinel は数秒で昇格したのに、アプリは 90 秒ずっと
- * 古い主でタイムアウトし続けた — Lettuce は接続が切れたときだけ主を問い直す。ここが一定間隔で Sentinel に主を聞き、替われば
+ * <p>[JA] Sentinel が主を替えたら接続を張り直す。主が止まると(プロセス · TCP は生きたまま)Sentinel が数秒で昇格しても、アプリは
+ * 古い主でタイムアウトし続ける — Lettuce は接続が切れたときだけ主を問い直す。ここが一定間隔で Sentinel に主を聞き、替われば
  * データ接続を捨て購読コンテナを再起動する。
  */
 public class RedisSentinelWatchdog implements SmartLifecycle {

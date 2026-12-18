@@ -39,7 +39,7 @@ import java.util.function.LongSupplier;
  *       기다릴 수 있는 만큼({@code maxWait})만 기다리고, 그보다 길면 부르지 않고 '다시 시도할 일' 로 돌려준다.</li>
  *   <li><b>실패를 둘로</b> — 429 · 5xx · 시간 초과 · 17TRACK 내부 오류 · 택배사 쪽 오류 · 쿼터는 다시 시도, 키 · 형식 · 택배사 코드 오류는 영구.</li>
  *   <li><b>한 요청에 여러 송장</b>({@link #trackAll}) — 17TRACK 은 한 요청에 송장 최대 40개를 받는다. 초당 상한이 요청 단위라 묶어야 처리량이
- *       오른다 — 🐛 2026-12-07 실습 D: 송장 하나씩 물어 폴러 천장이 분당 약 72건(초당 1.5 × 파드 둘 · 한 바퀴 60초 쉼)이었다(docs/108 §8-3-3).
+ *       오른다 — 송장 하나씩 물으면 폴러 천장이 초당 요청 상한에 묶인다(docs/108 §8-3-3).
  *       응답은 송장 번호로 맞춘다(순서를 믿지 않는다) — 요청에 없는 번호는 버리고, 응답에 없는 번호는 다시 시도할 일.</li>
  *   <li>키는 머리 {@code 17token} 에만 — 로그에 남기지 않는다.</li>
  * </ul>
@@ -128,8 +128,8 @@ public class SeventeenTrackClient {
         this.nanoClock = nanoClock;
         this.sleeper = sleeper;
         this.nextSlot = nanoClock.getAsLong();
-        // HTTP/1.1 고정 — 실습 모의 서버는 평문 http 라 기본(HTTP/2)이면 요청마다 h2c 올림을 시도한다(시험에서 401 응답이 'EOF' 로 끊겼다).
-        // 초당 3 요청에는 keep-alive 하나면 된다. [JA] HTTP/1.1 固定 — 平文のモックで h2c アップグレードが応答を切った。
+        // HTTP/1.1 고정 — 실습 모의 서버는 평문 http 라 기본(HTTP/2)이면 요청마다 h2c 올림을 시도한다(그러면 401 응답이 'EOF' 로 끊긴다).
+        // 초당 3 요청에는 keep-alive 하나면 된다. [JA] HTTP/1.1 固定 — 平文のモックでは h2c アップグレードが応答を切る。
         this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(connectTimeout).build();
     }
 
@@ -254,7 +254,7 @@ public class SeventeenTrackClient {
     }
 
     /**
-     * 응답에 그 번호가 없다. accepted · rejected 가 모두 비었으면 요청 형식 오류(data.errors)라 예전처럼 판정하고, 다른 번호는 왔는데 이것만
+     * 응답에 그 번호가 없다. accepted · rejected 가 모두 비었으면 요청 형식 오류(data.errors)로 판정하고, 다른 번호는 왔는데 이것만
      * 없으면 다시 시도할 일이다.
      * [JA] 応答にその番号がない。accepted · rejected がどちらも空ならリクエスト形式エラー(data.errors)なので従来どおり判定し、他の番号は来たのにこれだけないなら再試行対象だ。
      */

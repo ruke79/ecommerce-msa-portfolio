@@ -62,7 +62,7 @@ class PhoneNumbersTest {
 
         @ParameterizedTest
         @ValueSource(strings = {
-                "010-1234-56789",    // 자릿수 초과 ／ [JA] 桁数超過
+                "010-1234-56789",    // 자릿수 초과 [JA] 桁数超過
                 "abc",
                 "",
         })

@@ -94,7 +94,7 @@ class BankTransferTest {
         assertThat(o.getOrderStatus()).isEqualTo(OrderStatus.UNPAID);
         assertThat(o.getDepositorName()).isEqualTo("홍길동");
         assertThat(o.getDepositDeadline()).isAfter(LocalDateTime.now().plusHours(47));
-        verify(outboxHelper, never()).savePaymentOutbox(any(), any());   // 돈이 안 왔다 — 하류에 알릴 것이 없다 ／ [JA] お金が来ていない — 下流に知らせるものがない
+        verify(outboxHelper, never()).savePaymentOutbox(any(), any());   // 돈이 안 왔다 — 하류에 알릴 것이 없다 [JA] お金が来ていない — 下流に知らせるものがない
     }
 
     @Test

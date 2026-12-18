@@ -11,9 +11,8 @@ import lombok.NoArgsConstructor;
 import lombok.AccessLevel;
 
 @Data
-// 복사는 toBuilder() 로 — 예전 손으로 쓴 복사 생성자는 필드를 더할 때마다 함께 고쳐야 했고, V17 의 skuCode 를 빠뜨려
-// 장바구니 응답에서 늘 비어 있었다. Lombok 이 모든 필드를 옮긴다.
-// [JA] コピーは toBuilder() で — 以前の手書きのコピーコンストラクタは V17 の skuCode を漏らし、カートの応答で常に空だった。
+// 복사는 toBuilder() 로 — Lombok 이 모든 필드를 옮기므로 필드를 더해도 복사에서 빠지지 않는다.
+// [JA] コピーは toBuilder() で — Lombok が全フィールドを移すので、フィールドを足してもコピーから漏れない。
 @Builder(toBuilder = true)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
@@ -32,7 +31,7 @@ public class ProductInfoDto {
 
     private String slug;
 
-    /** 스타일(색상 변형) 코드 — {@code product_sku.sku}. 재고 단위가 아니다. ／ [JA] スタイル(色バリエーション)コード — {@code product_sku.sku}。在庫単位ではない。 */
+    /** 스타일(색상 변형) 코드 — {@code product_sku.sku}. 재고 단위가 아니다. [JA] スタイル(色バリエーション)コード — {@code product_sku.sku}。在庫単位ではない。 */
     private String sku;
 
     /**
@@ -63,7 +62,7 @@ public class ProductInfoDto {
 
     private int quantity;   
 
-    /** 실물 중 다른 주문이 결제 전 예약으로 잡아 둔 수(docs/59 §5). {@code quantity} 는 이미 뺀 값이다. 0 이면 싣지 않는다. ／ [JA] 実物のうち他の注文が決済前予約で押さえている数(docs/59 §5)。{@code quantity} はすでに差し引いた値である。0 なら載せない。 */
+    /** 실물 중 다른 주문이 결제 전 예약으로 잡아 둔 수(docs/59 §5). {@code quantity} 는 이미 뺀 값이다. 0 이면 싣지 않는다. [JA] 実物のうち他の注文が決済前予約で押さえている数(docs/59 §5)。{@code quantity} はすでに差し引いた値である。0 なら載せない。 */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
     private int onHold;
 

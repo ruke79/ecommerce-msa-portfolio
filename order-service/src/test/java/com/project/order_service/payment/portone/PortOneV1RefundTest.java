@@ -86,8 +86,8 @@ class PortOneV1RefundTest {
 
         server.verify();
         assertThat(r.accepted()).isTrue();
-        assertThat(r.amount()).isEqualByComparingTo("2000");          // 누적 5000 이 아니다 ／ [JA] 累積 5000 ではない
-        assertThat(r.refundId()).isEqualTo("imp_1:t2");                // 부분 환불마다 다른 참조 ／ [JA] 部分返金ごとに異なる参照
+        assertThat(r.amount()).isEqualByComparingTo("2000");          // 누적 5000 이 아니다 [JA] 累積 5000 ではない
+        assertThat(r.refundId()).isEqualTo("imp_1:t2");                // 부분 환불마다 다른 참조 [JA] 部分返金ごとに異なる参照
         assertThat(r.currency()).isEqualTo("KRW");
     }
 
@@ -129,7 +129,7 @@ class PortOneV1RefundTest {
         RefundResult r = gateway.refund("imp_1", new BigDecimal("10000"), "KRW", "");
 
         assertThat(r.accepted()).isTrue();
-        assertThat(r.amount()).isEqualByComparingTo("10000");         // 이력이 없으면 누적(첫 환불) ／ [JA] 履歴がなければ累積(最初の返金)
+        assertThat(r.amount()).isEqualByComparingTo("10000");         // 이력이 없으면 누적(첫 환불) [JA] 履歴がなければ累積(最初の返金)
         assertThat(r.refundId()).isEqualTo("imp_1");
     }
 }

@@ -23,7 +23,7 @@ public final class GatewayText {
         try {
             ranges = exchange.getRequest().getHeaders().getAcceptLanguage();
         } catch (IllegalArgumentException e) {
-            return false;   // 형식이 틀린 헤더 — 기본(한국어) ／ [JA] 形式が誤ったヘッダー — デフォルト(韓国語)
+            return false;   // 형식이 틀린 헤더 — 기본(한국어) [JA] 形式が誤ったヘッダー — デフォルト(韓国語)
         }
         return !ranges.isEmpty() && ranges.get(0).getRange().toLowerCase(Locale.ROOT).startsWith("ja");
     }

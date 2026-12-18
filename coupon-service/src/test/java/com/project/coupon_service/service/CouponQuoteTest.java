@@ -105,7 +105,7 @@ class CouponQuoteTest {
 
         CouponApplyRequest request = new CouponApplyRequest();
         request.setCouponName("WELCOME10");
-        request.setTotalPrice(new BigDecimal("1000000"));   // 공격자가 적어 넣은 값 ／ [JA] 攻撃者が書き込んだ値
+        request.setTotalPrice(new BigDecimal("1000000"));   // 공격자가 적어 넣은 값 [JA] 攻撃者が書き込んだ値
 
         CouponResponse response = service.applyCoupon(request, 7L);
 
@@ -247,7 +247,7 @@ class CouponQuoteTest {
     @Test
     @DisplayName("🔴 주문이 실어 보낸 장바구니로 계산한다 — 그 사이 바뀐 장바구니를 다시 읽지 않는다")
     void quoteUsesTheOrdersCart() {
-        cartWorth("10000");   // 다른 탭에서 줄을 뺀 뒤의 장바구니 ／ [JA] 別タブで行を外した後のカート
+        cartWorth("10000");   // 다른 탭에서 줄을 뺀 뒤의 장바구니 [JA] 別タブで行を外した後のカート
         CartDto ordered = CartDto.builder()
                 .cartTotal(new BigDecimal("100000"))
                 .products(List.of(CartProductDto.builder().id("1").productId("10").name("t").qty(1)

@@ -24,8 +24,7 @@ import lombok.extern.slf4j.Slf4j;
  * <p>TOTP 는 서버와 인증 앱이 <b>같은 비밀</b>로 30초마다 6자리를 계산해 맞춰 보는 방식이다. 서버는 검증할 때마다 비밀 원문이 필요하다 —
  * 해시로는 코드를 계산할 수 없다. 그래서 되돌릴 수 있는 암호화(AES-256-GCM)를 쓴다.
  *
- * <p>🐛 예전: 평문 컬럼이었고, 관리자 사용자 목록 API 가 {@code User} 엔티티를 그대로 내보내 <b>모든 사용자의 비밀</b>이 응답에 실렸다.
- * 비밀을 가진 사람은 그 계정의 6자리를 언제든 만들 수 있다 — 2단계 인증이 비밀번호 하나로 줄어든다.
+ * <p>평문으로 두지 않는다 — 비밀을 가진 사람은 그 계정의 6자리를 언제든 만들 수 있다 — 2단계 인증이 비밀번호 하나로 줄어든다.
  *
  * <h3>키</h3>
  *
@@ -36,7 +35,7 @@ import lombok.extern.slf4j.Slf4j;
  *       전용 키를 넣고 한 번 배포한 <b>뒤에</b> JWT 비밀을 교체하면 아무도 잠기지 않는다.</li>
  * </ul>
  *
- * <p>접두사가 없는 값은 이 변경 이전의 <b>평문</b>이다 — 그대로 읽고(로그인이 끊기지 않게), 백필이 암호화한다.
+ * <p>접두사가 없는 값은 <b>평문</b>이다 — 그대로 읽고(로그인이 끊기지 않게), 백필이 암호화한다.
  */
 // [JA] 2FA(TOTP)の秘密を DB に暗号化して置く。TOTP は検証のたびに秘密の原文が要るのでハッシュでは不可、AES-256-GCM で暗号化する。
 //      鍵は TOTP_ENCRYPTION_KEY(推奨, enc:k1:)、なければ JWT 秘密から派生(enc:j1:)。接頭辞のない値は旧平文で、そのまま読みバックフィルが暗号化する。
@@ -51,7 +50,7 @@ public class TotpSecretCipher {
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
 
-    private final SecretKey dedicated;   // 없으면 null ／ [JA] なければ null
+    private final SecretKey dedicated;   // 없으면 null [JA] なければ null
     private final SecretKey derived;
     private final SecureRandom random = new SecureRandom();
 

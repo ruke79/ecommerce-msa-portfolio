@@ -135,7 +135,7 @@ class ShippingAddressMappingTest {
     @DisplayName("applyFrom 은 주소 값만 덮고 기본 배송지 여부는 그대로 둔다")
     void applyFromLeavesTheDefaultFlagAlone() {
         ShippingAddress address = ShippingAddress.builder().active(false).build();
-        AddressDto dto = filledDto();   // active=true 가 실려 있다 ／ [JA] active=true が載っている
+        AddressDto dto = filledDto();   // active=true 가 실려 있다 [JA] active=true が載っている
 
         address.applyFrom(dto);
 

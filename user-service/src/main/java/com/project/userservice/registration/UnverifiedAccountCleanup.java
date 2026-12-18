@@ -164,11 +164,11 @@ public class UnverifiedAccountCleanup {
             deletedUserId = tx.execute(status -> {
                 VerificationToken token = tokenRepository.findById(tokenId).orElse(null);
                 if (token == null) {
-                    return null;   // 다른 레플리카가 먼저 처리했다 ／ [JA] 別のレプリカが先に処理した
+                    return null;   // 다른 레플리카가 먼저 처리했다 [JA] 別のレプリカが先に処理した
                 }
                 User user = token.getUser();
                 if (user == null || user.isEnabled()) {
-                    return null;   // 조회와 삭제 사이에 인증을 마쳤다 — 건드리면 안 된다 ／ [JA] 照会と削除の間に認証を終えた — 触ってはならない
+                    return null;   // 조회와 삭제 사이에 인증을 마쳤다 — 건드리면 안 된다 [JA] 照会と削除の間に認証を終えた — 触ってはならない
                 }
                 Long userId = user.getUserId();
                 tokenRepository.delete(token);

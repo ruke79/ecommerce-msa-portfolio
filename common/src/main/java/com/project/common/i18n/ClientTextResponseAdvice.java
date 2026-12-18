@@ -58,7 +58,7 @@ public class ClientTextResponseAdvice implements ResponseBodyAdvice<Object> {
         try {
             return localizeBody(body);
         } catch (RuntimeException e) {
-            return body;   // 번역 때문에 응답이 실패하면 안 된다 — 원문 그대로 ／ [JA] 翻訳のせいでレスポンスが失敗してはならない — 原文のまま
+            return body;   // 번역 때문에 응답이 실패하면 안 된다 — 원문 그대로 [JA] 翻訳のせいでレスポンスが失敗してはならない — 原文のまま
         }
     }
 
@@ -71,7 +71,7 @@ public class ClientTextResponseAdvice implements ResponseBodyAdvice<Object> {
             if (!touches) {
                 return body;
             }
-            Map<Object, Object> copy = new LinkedHashMap<>(map);   // Map.of 는 바꿀 수 없다 ／ [JA] Map.of は変更できない
+            Map<Object, Object> copy = new LinkedHashMap<>(map);   // Map.of 는 바꿀 수 없다 [JA] Map.of は変更できない
             copy.replaceAll((k, v) -> MESSAGE_FIELDS.contains(String.valueOf(k)) && v instanceof String s ? ClientText.localize(s)
                     : "errors".equals(k) ? localizeList(v) : v);
             return copy;

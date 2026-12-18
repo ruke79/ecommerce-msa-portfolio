@@ -14,7 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 입력 레코드를 못 읽었을 때 — <b>실패의 종류에 따라</b> 멈추거나 건너뛴다 (docs/55 §8).
  *
- * <h3>🐛 예전: 레코드 하나에 프로젝션 전체가 멈췄다</h3>
+ * <h3>기본값이면 레코드 하나에 프로젝션 전체가 멈춘다</h3>
  *
  * <p>처리기를 두지 않으면 Kafka Streams 의 기본값(LogAndFail)이다. 깨진 레코드 하나를 만나면 처리 스레드가 죽고
  * ({@code SHUTDOWN_CLIENT}) 재시작해도 같은 오프셋에서 또 죽는다 — 그 뒤의 모든 주문이 사가 조회에서 멈춘다.
@@ -65,7 +65,7 @@ public class SagaDeserializationExceptionHandler implements DeserializationExcep
 
     /**
      * 경보가 {@code increase()} 로 보는 계수기를 토폴로지를 만들 때 입력 토픽마다 0 으로 만든다(B-101) — 처음 늘 때 생기면 첫 값이 이미 1 이라 increase() 가
-     * 첫 사고를 0 으로 본다(2026-10-22 실습: FAILED 3건에도 OrderOutboxRowFailed 가 울리지 않았다).
+     * 첫 사고를 0 으로 본다(첫 실패에 경보가 울리지 않는다).
      * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る — 初回の増加で生まれると最初の値が 1 で、increase() が初回を 0 と見る。
      */
     public static void registerAlertCounters(java.util.Collection<String> topics) {

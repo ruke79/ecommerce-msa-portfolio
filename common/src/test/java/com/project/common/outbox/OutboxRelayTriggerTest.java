@@ -109,7 +109,7 @@ class OutboxRelayTriggerTest {
         trigger.afterCommit();
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
         for (int i = 0; i < 50; i++) {
-            trigger.afterCommit();       // 첫 릴레이가 도는 동안 커밋 50건 ／ [JA] 最初のリレーが動いている間にコミット 50 件
+            trigger.afterCommit();       // 첫 릴레이가 도는 동안 커밋 50건 [JA] 最初のリレーが動いている間にコミット 50 件
         }
         release.countDown();
         awaitIdle();
@@ -158,7 +158,7 @@ class OutboxRelayTriggerTest {
         executor.shutdown();
 
         trigger.afterCommit();
-        trigger.afterCommit();   // 상태가 IDLE 로 돌아와 있어야 두 번째도 예외 없이 지나간다 ／ [JA] 状態が IDLE に戻っていて初めて、2 回目も例外なく通過する
+        trigger.afterCommit();   // 상태가 IDLE 로 돌아와 있어야 두 번째도 예외 없이 지나간다 [JA] 状態が IDLE に戻っていて初めて、2 回目も例外なく通過する
 
         assertThat(runs).hasValue(0);
     }

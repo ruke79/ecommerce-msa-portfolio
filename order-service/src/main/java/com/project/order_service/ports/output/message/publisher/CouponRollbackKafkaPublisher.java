@@ -33,7 +33,7 @@ public class CouponRollbackKafkaPublisher {
             //      キー = ユーザー id — 同じユーザーのクーポン使用/ロールバックは同じパーティションへ(docs/38 §1.15)。
             CompletableFuture<SendResult<String, CouponRollbackRequest>> future =
                     com.project.common.kafka.TransactionalSends.run(kafkaTemplate,
-                            ops -> ops.send(topic, String.valueOf(message.getUserId()), message));   // 환불·취소는 트랜잭션 밖에서 부른다 ／ [JA] 返金・取消はトランザクションの外で呼ぶ
+                            ops -> ops.send(topic, String.valueOf(message.getUserId()), message));   // 환불·취소는 트랜잭션 밖에서 부른다 [JA] 返金・取消はトランザクションの外で呼ぶ
             
             // 성공/실패 콜백을 등록
             // [JA] 成功/失敗のコールバックを登録

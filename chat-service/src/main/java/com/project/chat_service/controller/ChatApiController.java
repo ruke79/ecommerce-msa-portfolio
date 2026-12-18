@@ -52,11 +52,8 @@ public class ChatApiController {
         // userId 도 함께 넘긴다. 이 사용자의 chat_member 행이 아직 없으면(가입 이벤트가
         // 도착하지 않았거나 chat-service 배포 전에 가입한 사용자) 서비스가 즉석에서
         // 만드는데, 그때 member_id 로 user-service 의 userId 가 필요하다.
-        // 예전에는 회원 행이 없으면 NPE 로 500 이 났다.
-        // [JA] userId も一緒に渡す。このユーザーの chat_member 行がまだなければ(加入イベントが
-        //      届いていない、または chat-service デプロイ前に加入したユーザー)、サービスが即席で
-        //      作るが、そのとき member_id として user-service の userId が必要になる。
-        //      以前は会員行がなければ NPE で 500 になっていた。
+        // [JA] userId も一緒に渡す。このユーザーの chat_member 行がまだなければ(加入イベントが届いていない、または chat-service 配備前に加入したユーザー)
+        //      サービスがその場で作るが、そのとき member_id として user-service の userId が要る。
         ChatRoomDto dto = chatService.createChatRoom(chatroomReqest.getRoomName(), getMemberId(request));
 
         return dto;

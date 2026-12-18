@@ -58,11 +58,11 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class LoginRiskGuard {
 
-    static final String IP_KEY = "risk:ip:";          // + hmac(ip)    → 실패한 계정 hmac 집합(10분) ／ [JA] + hmac(ip) → 失敗したアカウント hmac の集合(10 分)
-    static final String ACCOUNT_KEY = "risk:acct:";   // + hmac(email) → 실패한 IP hmac 집합(1시간) ／ [JA] + hmac(email) → 失敗した IP hmac の集合(1 時間)
-    static final String GLOBAL_KEY = "risk:global:";  // + 분 번호      → 실패 수 ／ [JA] + 分番号 → 失敗数
-    static final String CHALLENGE_KEY = "risk:chal:"; // + sha256(대기 값) → uid · 코드 해시 · 시도 수 ／ [JA] + sha256(待機値) → uid・コードのハッシュ・試行数
-    static final String USER_FAIL_KEY = "risk:chalfail:"; // + userId → 1시간 동안 틀린 코드 수(대기 값과 무관) ／ [JA] + userId → 1 時間に間違えたコードの数(待機値と無関係)
+    static final String IP_KEY = "risk:ip:";          // + hmac(ip)    → 실패한 계정 hmac 집합(10분) [JA] + hmac(ip) → 失敗したアカウント hmac の集合(10 分)
+    static final String ACCOUNT_KEY = "risk:acct:";   // + hmac(email) → 실패한 IP hmac 집합(1시간) [JA] + hmac(email) → 失敗した IP hmac の集合(1 時間)
+    static final String GLOBAL_KEY = "risk:global:";  // + 분 번호      → 실패 수 [JA] + 分番号 → 失敗数
+    static final String CHALLENGE_KEY = "risk:chal:"; // + sha256(대기 값) → uid · 코드 해시 · 시도 수 [JA] + sha256(待機値) → uid・コードのハッシュ・試行数
+    static final String USER_FAIL_KEY = "risk:chalfail:"; // + userId → 1시간 동안 틀린 코드 수(대기 값과 무관) [JA] + userId → 1 時間に間違えたコードの数(待機値と無関係)
     static final String CHALLENGE_METRIC = "auth.risk.challenge";
 
     /** 확인 대기 쿠키 — 비밀번호 단계만 통과했다는 표시. HttpOnly(JwtUtils.createCookie). */
@@ -127,12 +127,12 @@ public class LoginRiskGuard {
     /**
      * 세 기록(IP 집합 · 계정 집합 · 분 카운터)을 더하고 저마다의 창을 다시 건다 — 한 덩어리다.
      *
-     * <p>🐛 예전에는 {@code SADD} 와 {@code EXPIRE} 가 따로였다 — 그 사이에 끊기면(파드 종료 · 커넥션 끊김) 만료 없는 집합이
-     * 남는다. 그 IP · 계정의 신호는 <b>영영 켜진 채</b>가 되어, 아무 일 없는 사용자에게 계속 확인 코드를 요구한다(Redis 메모리도
-     * 돌려받지 못한다). 셋 다 창을 매번 다시 거는 것은 예전과 같다 — 공격이 이어지는 동안 신호가 유지된다.
+     * <p>{@code SADD} 와 {@code EXPIRE} 를 따로 부르면 그 사이에 끊길 때(파드 종료 · 커넥션 끊김) 만료 없는 집합이 남아, 그 IP ·
+     * 계정의 신호가 <b>영영 켜진 채</b>가 된다(아무 일 없는 사용자에게 계속 확인 코드를 요구한다). 셋 다 창을 매번 다시 건다 —
+     * 공격이 이어지는 동안 신호가 유지된다.
      * KEYS[1]=IP 집합 KEYS[2]=계정 집합 KEYS[3]=분 카운터 · ARGV[1]=계정 hmac ARGV[2]=IP hmac ARGV[3..5]=각 창(ms)
      */
-    // [JA] 3 つの記録を一度に。以前は SADD と EXPIRE が別で、間で切れると期限なしの集合が残り信号が永久に点いたままになった。
+    // [JA] 3 つの記録を一度に。SADD と EXPIRE を別にすると、間で切れたとき期限なしの集合が残り信号が永久に点いたままになる。
     private static final DefaultRedisScript<Long> RECORD = new DefaultRedisScript<>("""
             redis.call('SADD', KEYS[1], ARGV[1])
             redis.call('PEXPIRE', KEYS[1], ARGV[3])
@@ -197,6 +197,7 @@ public class LoginRiskGuard {
      *
      * <p>[JA] 確認を始める — コードを作ってハッシュだけを保存し、原文のコードは呼び出し側がメールでだけ送る。
      *
+     *
      * @return 대기 쿠키 값 · 6자리 코드. 코드는 로그 · 응답에 싣지 않는다.
      *     [JA] 待機 Cookie の値・6 桁のコード。コードはログ・応答に載せない。
      */
@@ -224,8 +225,7 @@ public class LoginRiskGuard {
      * 대기 값이 있으면 이번 시도를 세고 {tries, 사용자 칸, uid, 코드 해시} 를 돌려준다. 없으면(이미 태웠거나 지웠다) {} —
      * <b>되살리지 않는다.</b> 어느 쪽이든 한도를 넘으면 대기 값을 지우고 {}.
      *
-     * <p>uid · 코드 해시도 여기서 함께 읽는다 — 예전에는 사용자 칸의 이름을 만들려고 스크립트 <b>앞에서</b> 해시를 한 번 더 읽었다.
-     * 그 사이에 키가 지워져도 스크립트가 {} 를 돌려주어 안전하게 끝났지만, 왕복이 둘이고 "읽은 값" 과 "센 대상" 이 갈라져 있었다.
+     * <p>uid · 코드 해시도 여기서 함께 읽는다 — 스크립트 앞에서 따로 읽으면 왕복이 둘이고 "읽은 값" 과 "센 대상" 이 갈라진다.
      * 코드 칸이 없는(깨진) 해시면 돌려줄 것이 셋뿐이라 호출자가 만료로 본다 — 막는 쪽이다.
      *
      * <p>사용자 칸의 이름은 스크립트 안에서 접두사 + uid 로 만든다(단일 Redis — 클러스터로 가면 두 키가 같은 슬롯이어야 한다).
@@ -264,13 +264,13 @@ public class LoginRiskGuard {
             return new Expired();
         }
         String key = CHALLENGE_KEY + sha256(pending);
-        // 🔒 시도를 **비교하기 전에** 센다(Lua 한 번). 🐛 예전에는 횟수를 읽고 → 비교하고 → 틀리면 더했다 — 동시에 보낸 요청이
-        //    모두 같은 "0번" 을 읽어, 6자리를 한 번에 수백 개 대입할 수 있었다. 이제 한도를 넘은 시도는 비교조차 하지 않는다.
+        // 🔒 시도를 **비교하기 전에** 센다(Lua 한 번) — 읽고 → 비교하고 → 틀리면 더하면 동시에 보낸 요청이 모두 같은 "0번" 을
+        //    읽어 6자리를 한 번에 수백 개 대입할 수 있다. 한도를 넘은 시도는 비교조차 하지 않는다.
         //    맞으면 아래에서 대기 값을 태우므로 세어 둔 수는 의미가 없어진다(사용자 칸은 창이 지나면 사라진다).
-        // [JA] 試行を比較する前に数える。以前は読む → 比較 → 間違えたら加算で、同時のリクエストがすべて 0 回を読んでいた。
-        // 🐛 그 다음: 다섯 번째 실패가 키를 지운 뒤에 도착한 요청의 HINCRBY 가 tries 만 든 새 해시를 만들어(만료도 없이) 1 부터 다시 셌다 —
-        //    비교가 한도를 넘었고 그 키는 영원히 남았다. 이제 "있으면 센다 · 한도를 넘으면 지운다" 를 Lua 한 번으로 한다.
-        // [JA] 5 回目の失敗がキーを消した後に届いたリクエストの HINCRBY が tries だけの新しいハッシュを作っていた。Lua 一回で数える。
+        // [JA] 試行を比較する前に数える — 読む → 比較 → 間違えたら加算だと、同時のリクエストがすべて 0 回を読む。
+        // "있으면 센다 · 한도를 넘으면 지운다" 를 Lua 한 번으로 한다 — 키가 지워진 뒤 도착한 요청의 HINCRBY 가 tries 만 든 새 해시를
+        //    (만료도 없이) 만들어 1 부터 다시 세지 않게.
+        // [JA] 「あれば数える · 上限を超えたら消す」を Lua 一回で — キー削除後に届いた HINCRBY が期限なしの新しいハッシュを作らないように。
         List<Object> counted = redis.execute(RESERVE, List.of(key),
                 String.valueOf(MAX_ATTEMPTS), String.valueOf(MAX_USER_FAILURES),
                 String.valueOf(USER_FAIL_WINDOW.toSeconds()), USER_FAIL_KEY);

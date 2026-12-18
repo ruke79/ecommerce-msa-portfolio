@@ -75,7 +75,7 @@ class DltReplayScriptTest {
         cmd.addAll(List.of(args));
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(repoRoot().toFile()).redirectErrorStream(true);
         pb.environment().put("KAFKA_EXEC", "docker exec -i " + KAFKA.getContainerId());
-        pb.environment().put("BOOTSTRAP", "localhost:9093");   // 컨테이너 안에서 본 브로커(BROKER 리스너) ／ [JA] コンテナ内から見たブローカー(BROKER リスナー)
+        pb.environment().put("BOOTSTRAP", "localhost:9093");   // 컨테이너 안에서 본 브로커(BROKER 리스너) [JA] コンテナ内から見たブローカー(BROKER リスナー)
         pb.environment().putAll(env);
         Process p = pb.start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

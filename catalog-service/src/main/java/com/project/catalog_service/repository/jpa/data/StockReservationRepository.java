@@ -27,18 +27,13 @@ public interface StockReservationRepository extends JpaRepository<StockReservati
      * 뺄 주문이 없으면 {@link #NO_ORDER} 를 넘긴다 — {@code :p is null} 조건은 PostgreSQL 이 null 파라미터의 타입을
      * 추론하지 못해 깨질 수 있어 쓰지 않는다.
      *
-     * <p>🐛 처음에는 JPQL 에 상태를 <b>파라미터</b>로 넘겼다({@code r.status = :held}). PostgreSQL 의 일반 플랜(같은 문장을
-     * 여러 번 실행하면 쓰는 것)은 바인딩 값으로 부분 인덱스({@code WHERE status = 'HELD'})의 조건을 증명하지 못해 <b>표 전체를
-     * 훑는다</b> — PG16 {@code force_generic_plan} 에서 확인. 이 조회는 SKU 잠금을 쥔 채 돌고(예약·결제 차감), 표는 확정·해제된
-     * 행이 쌓이기만 한다. 네이티브로 {@code 'HELD'} 를 리터럴로 쓴다(중첩 enum 의 JPQL 리터럴은 해석이 불안해 피했던 것).
-     *
-     * <p>[JA] このオプションで他の注文が確保した数 — 有効な(HELD・期限前)ものだけ。excludeOrderId の予約は除いて数える —
-     * 自分の注文の予約は自分の取り分だ(決済確定の減算で自分の予約を「他人のもの」と数えると、自分が確保した数を使えない)。
-     * 除外する注文がなければ NO_ORDER を渡す — :p is null の条件は、PostgreSQL が null パラメータの型を推論できず壊れることがあるので使わない。
-     * 🐛 最初は JPQL で状態をパラメータとして渡していた(r.status = :held)。PostgreSQL の汎用プラン(同じ文を何度も実行すると使われるもの)は、
-     * バインド値では部分インデックス(WHERE status = 'HELD')の条件を証明できず表全体を走査する — PG16 の force_generic_plan で確認。
-     * この照会は SKU ロックを保持したまま動き(予約・決済減算)、表は確定・解放された行がたまる一方だ。
-     * ネイティブで 'HELD' をリテラルとして書く(ネストした enum の JPQL リテラルは解釈が不安定なので避けていた)。
+     * <p>상태는 <b>리터럴</b>로 쓴다(네이티브 {@code 'HELD'}) — 파라미터({@code r.status = :held})면 PostgreSQL 의 일반 플랜(같은 문장을
+     * 여러 번 실행하면 쓰는 것)이 바인딩 값으로 부분 인덱스({@code WHERE status = 'HELD'})의 조건을 증명하지 못해 <b>표 전체를
+     * 훑는다</b>({@code force_generic_plan}). 이 조회는 SKU 잠금을 쥔 채 돌고(예약·결제 차감), 표는 확정·해제된
+     * 행이 쌓이기만 한다. 네이티브인 까닭: 중첩 enum 의 JPQL 리터럴은 해석이 불안하다.
+     * <p>[JA] このオプションに他の注文が押さえた数 — 生きている(HELD・期限前)ものだけ。excludeOrderId の予約は除く(自分の注文の予約は自分の分)。除く注文がなければ NO_ORDER を渡す —
+     * :p is null は PostgreSQL が null パラメータの型を推論できず壊れうるので使わない。状態はリテラル('HELD')で書く — パラメータだと汎用プランが部分インデックスの条件を証明できず
+     * 表全体を走査する(force_generic_plan)。この照会は SKU ロックを握って走り、表は確定・解除行が溜まる一方。ネイティブの理由: ネストした enum の JPQL リテラルは解釈が不安定。
      */
     @Query(value = """
            select coalesce(sum(r.qty), 0) from product.stock_reservation r

@@ -12,10 +12,10 @@ import java.util.regex.Pattern;
  *
  * <h3>왜 필요한가</h3>
  *
- * <p>🐛 예전: 키가 {@code JWT_SECRET_KEY} 하나였다. 키를 바꾸는 순간 그 전에 발급된 모든 액세스 · 리프레시 토큰의 서명이 맞지 않아
- * <b>전원이 한꺼번에 로그아웃</b>됐다. 그래서 키가 샌 것이 의심돼도 "바꾸면 장애" 라 미루게 된다 — 교체할 수 없는 키는 결국 영원히 쓰는 키다.
+ * <p>키가 하나뿐이면 키를 바꾸는 순간 그 전에 발급된 모든 액세스 · 리프레시 토큰의 서명이 맞지 않아 <b>전원이 한꺼번에 로그아웃</b>된다.
+ * 그러면 키가 샌 것이 의심돼도 "바꾸면 장애" 라 미루게 된다 — 교체할 수 없는 키는 결국 영원히 쓰는 키다.
  *
- * <p>지금: 토큰 머리(header)에 {@code kid} 를 적고, 검증하는 쪽은 그 이름으로 키를 찾는다. 교체는 세 단계다(ops/46):
+ * <p>그래서 토큰 머리(header)에 {@code kid} 를 적고, 검증하는 쪽은 그 이름으로 키를 찾는다. 교체는 세 단계다(ops/46):
  * <ol>
  *   <li><b>추가</b> — 새 키를 링에 넣고 배포한다. 아직 서명은 옛 키로 한다. 모든 검증자(게이트웨이 · user · chat)가 새 키를 알게 된다.</li>
  *   <li><b>전환</b> — 서명 키를 새 키로 바꾼다. 옛 토큰은 옛 키로 계속 검증된다 — 아무도 로그아웃되지 않는다.</li>
@@ -31,14 +31,14 @@ import java.util.regex.Pattern;
  *
  * <p>라이브러리와 무관하게 바이트만 다룬다 — user-service · 게이트웨이는 jjwt, chat-service 는 auth0 java-jwt 를 쓴다.
  */
-// [JA] JWT 署名鍵リング — 鍵に名前(kid)を付けて複数を同時に知り、そのうち一つだけで署名する。以前は鍵が一つで、変えた瞬間に全員がログアウトした。
-//      今は追加 → 切り替え → 引退の 3 段階で、誰もログアウトさせずに交換できる。kid のない旧トークンは JWT_SECRET_KEY(legacy)で検証する。
+// [JA] JWT 署名鍵リング — 鍵に名前(kid)を付けて複数を同時に知り、そのうち一つだけで署名する。鍵が一つだと、変えた瞬間に全員がログアウトする。
+//      追加 → 切り替え → 引退の 3 段階で、誰もログアウトさせずに交換できる。kid のない旧トークンは JWT_SECRET_KEY(legacy)で検証する。
 public final class JwtKeyRing {
 
-    /** {@code JWT_SECRET_KEY} 의 이름 — kid 가 없는 옛 토큰도 이 키로 본다. ／ [JA] {@code JWT_SECRET_KEY} の名前 — kid のない古いトークンもこのキーで検証する。 */
+    /** {@code JWT_SECRET_KEY} 의 이름 — kid 가 없는 옛 토큰도 이 키로 본다. [JA] {@code JWT_SECRET_KEY} の名前 — kid のない古いトークンもこのキーで検証する。 */
     public static final String LEGACY_KID = "legacy";
 
-    /** HS256 은 256비트 이상 — 코드는 문자열을 디코딩하지 않고 UTF-8 바이트 그대로 쓴다(k8s/20-secret.example.yaml). ／ [JA] HS256 は 256 ビット以上 — コードは文字列をデコードせず UTF-8 バイトのまま使う(k8s/20-secret.example.yaml)。 */
+    /** HS256 은 256비트 이상 — 코드는 문자열을 디코딩하지 않고 UTF-8 바이트 그대로 쓴다(k8s/20-secret.example.yaml). [JA] HS256 は 256 ビット以上 — コードは文字列をデコードせず UTF-8 バイトのまま使う(k8s/20-secret.example.yaml)。 */
     static final int MIN_KEY_BYTES = 32;
 
     private static final Pattern KID = Pattern.compile("[A-Za-z0-9._-]{1,32}");
@@ -110,12 +110,12 @@ public final class JwtKeyRing {
         return b;
     }
 
-    /** 서명에 쓸 이름 — 토큰 머리의 kid 에 적는다. ／ [JA] 署名に使う名前 — トークンヘッダーの kid に記す。 */
+    /** 서명에 쓸 이름 — 토큰 머리의 kid 에 적는다. [JA] 署名に使う名前 — トークンヘッダーの kid に記す。 */
     public String activeKid() {
         return activeKid;
     }
 
-    /** 서명 키. ／ [JA] 署名キー。 */
+    /** 서명 키. [JA] 署名キー。 */
     public byte[] activeKey() {
         return keys.get(activeKid);
     }
@@ -135,7 +135,7 @@ public final class JwtKeyRing {
         return Optional.ofNullable(keys.get(name));
     }
 
-    /** 운영 확인용 — 이름만(값은 절대 내보내지 않는다). ／ [JA] 運用確認用 — 名前だけ(値は決して出さない)。 */
+    /** 운영 확인용 — 이름만(값은 절대 내보내지 않는다). [JA] 運用確認用 — 名前だけ(値は決して出さない)。 */
     public java.util.Set<String> kids() {
         return keys.keySet();
     }

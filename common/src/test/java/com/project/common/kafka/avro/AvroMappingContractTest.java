@@ -88,7 +88,7 @@ class AvroMappingContractTest {
         Long userId;
         String couponName;
         Long orderId;
-        String providerRef;   // 스키마(CouponRollbackRequest)에 없다 ／ [JA] スキーマ(CouponRollbackRequest)にない
+        String providerRef;   // 스키마(CouponRollbackRequest)에 없다 [JA] スキーマ(CouponRollbackRequest)にない
     }
 
     @Test

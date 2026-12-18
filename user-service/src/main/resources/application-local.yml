@@ -43,12 +43,7 @@ oauth2:
 
 # Kafka 접속 설정은 common/application-common.yml 이 소유한다.
 #
-# 여기에는 개발자 PC 의 절대 경로가 그대로 박혀 있었다:
-#     trust-store-location: file:E:/github/amazon-clone-msa/.../local_truststore.jks
-# 그 경로는 다른 어떤 머신에도 존재하지 않으므로, 이 블록은 protocol: "SSL" 을 켜 놓은 채
-# 존재하지도 않는 스토어를 가리키고 있었다. 로컬 브로커가 PLAINTEXT 라 조용히 넘어갔을 뿐이다.
-#
-# 이제 KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
+# 개발자 PC 의 절대 경로를 여기 적지 않는다 — KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
 # 파일은 ops/07-issue-certificates.sh 가 만들고, certs.env 를 source 하면 값이 채워진다(docs/18).
 # [JA] Kafka 接続設定は common/application-common.yml が所有する。
 #      ここには開発者 PC の絶対パスがそのまま埋め込まれていた(上の trust-store-location)。そのパスは他のどのマシンにも存在しないので、このブロックは protocol: "SSL" を有効にしたまま
@@ -85,9 +80,10 @@ feign:
   notification-url: ${FEIGN_NOTIFICATION_URL:https://localhost:8188}
   # 타임아웃은 여기 두지 않는다 — common/application-common.yml 의
   # spring.cloud.openfeign.client.config.default 가 전 서비스의 유일한 정의다(docs/37 §2.1).
-  # 예전에 여기 있던 feign.client.config.* 는 OpenFeign 4.x 가 읽지 않는 키였다.
-  # [JA] タイムアウトはここに置かない — common/application-common.yml の spring.cloud.openfeign.client.config.default が全サービス唯一の定義である(docs/37 §2.1)。
-  #      以前ここにあった feign.client.config.* は OpenFeign 4.x が読まないキーだった。
+  # feign.client.config.* 는 OpenFeign 4.x 가 읽지 않는 키다.
+  # [JA] タイムアウトはここに置かない — common/application-common.yml の
+  #      spring.cloud.openfeign.client.config.default が全サービスの唯一の定義(docs/37 §2.1)。
+  #      feign.client.config.* は OpenFeign 4.x が読まないキー。
 
  
 eureka:
@@ -106,7 +102,6 @@ spring:
 
     config:
       import: "classpath:application-common.yml, optional:classpath:kafka-secrets.properties"    
-      #import: optional:configserver:https://localhost:8888
 
     datasource:
       # 커넥션 풀 산정 (docs/19).
@@ -125,8 +120,8 @@ spring:
         # 풀 고갈을 조용히 기다리지 않고 빠르게 실패시킨다(기본 30초는 요청 스레드를 묶어 둔다).
         # [JA] プール枯渇を黙って待たず早く失敗させる(既定の 30 秒はリクエストスレッドを縛る)。
         connection-timeout: 5000
-        # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(2026-10-23 프로파일: catalog CPU 의 3.9%,
-        # docs/83 §5 · B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
+        # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(docs/83 §5 ·
+        # B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
         leak-detection-threshold: ${DB_LEAK_DETECTION_MS:0}
         max-lifetime: 1200000
       url: jdbc:postgresql://localhost:5435/userdb?sslmode=require
@@ -146,8 +141,6 @@ spring:
         properties:
              hibernate:
                  format_sql: true
-                 #use_sql_comments: true
-                 #type: trace
                  dialect: org.hibernate.dialect.PostgreSQLDialect
 
                  
@@ -157,9 +150,10 @@ spring:
           ssl:
             enabled : false
             cacert : ${LOCAL_CACERT_PATH}
-            # 코드(RedisCacheConfig)가 요구하는 키. 기존에는 cert/key 라는 다른 이름만 있어
-            # "Could not resolve placeholder spring.data.redis.ssl.keystore" 로 기동 불가였다.
-            # [JA] コード(RedisCacheConfig)が要求するキー。以前は cert/key という別名しかなく "Could not resolve placeholder spring.data.redis.ssl.keystore" で起動不可だった。
+            # 코드(RedisCacheConfig)가 요구하는 키 — 없으면 "Could not resolve placeholder
+            # spring.data.redis.ssl.keystore" 로 기동하지 못한다.
+            # [JA] コード(RedisCacheConfig)が要求するキー — ないと "Could not resolve placeholder
+            #      spring.data.redis.ssl.keystore" で起動できない。
             keystore : ${LOCAL_KEY_STORE_PATH:}
             truststore : ${LOCAL_TRUST_STORE_PATH:}
             cert : ${LOCAL_CRT_PATH}
@@ -183,12 +177,10 @@ spring:
        jwtSigningKeys: ${JWT_SIGNING_KEYS:}
        jwtActiveKid: ${JWT_ACTIVE_KID:}
        jwtAcceptLegacy: ${JWT_ACCEPT_LEGACY:true}
-       # 액세스 토큰 15분. 예전에는 2시간이었다.
+       # 액세스 토큰 15분.
        #
-       # 이 시스템의 JWT 는 **폐기할 수 없다.** 게이트웨이는 서명만 검증하고(introspection 없음),
-       # RedisSessionManager 는 이름과 달리 인메모리 HashMap 이며 그것을 읽는
-       # isRequestAuthorized 는 호출되는 곳이 없다. 즉 로그아웃해도, 계정이 탈취돼도, 이미
-       # 발급된 액세스 토큰은 만료까지 유효하다. 그런 토큰의 유일한 방어는 **짧은 수명**이다
+       # 게이트웨이는 서명만 검증하므로(introspection 없음) 이미 발급된 액세스 토큰은 로그아웃해도
+       # 만료까지 유효하다. 그런 토큰의 방어는 **짧은 수명**이다
        # (www-security 데모 ch9 "자체 인코딩 토큰은 로컬 검증만으로는 폐기 반영 불가 →
        # 수명을 짧게 + refresh 로 보완").
        #
@@ -205,24 +197,14 @@ spring:
        # [JA] ログインの絶対寿命(最初のログインから、更新しても延びない) — 30 日(docs/68 §12)
        jwtRefreshAbsoluteMs: ${JWT_REFRESH_ABSOLUTE_MS:2592000000}
 
-    # spring.mail.* 설정을 뺐다. user-service 는 더 이상 SMTP 를 직접 호출하지 않고
+    # spring.mail.* 는 두지 않는다. user-service 는 SMTP 를 직접 호출하지 않고
     # outgoing-mail 토픽에 요청만 넣는다 — 발송은 notification-service 가 한다(docs/29).
-    # SMTP 접속 정보는 그쪽 application-local.yml 과 k8s/47 로 옮겼다.
-    #
-    # 남겨 두면 안 되는 이유가 하나 더 있다: 위 블록은 ${MAIL_HOST} 를 기본값 없이 참조했다.
-    # 그 환경변수가 없는 환경에서 누가 이 값을 읽는 코드를 다시 넣으면 기동이 실패한다.
-    # [JA] spring.mail.* 設定を外した。user-service はもう SMTP を直接呼ばず outgoing-mail トピックに要求を入れるだけ — 送信は notification-service が行う(docs/29)。
-    #      SMTP 接続情報はそちらの application-local.yml と k8s/47 に移した。
-    #      残してはいけない理由がもう一つある: 上のブロックは ${MAIL_HOST} を既定値なしで参照していた。その環境変数がない環境で誰かがこの値を読むコードを再び入れると起動が失敗する。
+    # SMTP 접속 정보는 그쪽 application-local.yml 과 k8s/47 에 있다.
+    # [JA] spring.mail.* は置かない。user-service は SMTP を直接呼ばず outgoing-mail トピックに要求を入れるだけ —
+    #      送信は notification-service が行う(docs/29)。SMTP 接続情報はそちらの application-local.yml と k8s/47 にある。
 
     security:    
       require-ssl: true
-    #    oauth2:
-    #      client:
-    #        registration:
-    #             google:
-    #                client-id: 
-    #                client-secret: 
     
 
 logging:
@@ -274,11 +256,11 @@ app:
   # ── 아웃박스 릴레이 (UserOutboxScheduler) ──────────────────────────────
   #
   # user-created 이벤트는 인증 확정과 **같은 트랜잭션**으로 users.outbox_event 에
-  # 적히고, 이 폴러가 읽어서 카프카로 보낸다(docs/48 ②). 예전에는 트랜잭션 밖에서
-  # kafkaTemplate.send 한 줄이었고, 실패해도 아무 데도 남지 않았다(docs/47).
-  # [JA] ── アウトボックスリレー(UserOutboxScheduler) ──
-  #      user-created イベントは認証確定と**同じトランザクション**で users.outbox_event に書かれ、このポーラーが読んで Kafka へ送る(docs/48 ②)。
-  #      以前はトランザクション外の kafkaTemplate.send 一行で、失敗してもどこにも残らなかった(docs/47)。
+  # 적히고, 이 폴러가 읽어서 카프카로 보낸다(docs/48 ②). 트랜잭션 밖에서 바로 보내면
+  # 실패해도 아무 데도 남지 않는다(docs/47).
+  # [JA] ── アウトボックスリレー (UserOutboxScheduler) ──
+  #      user-created イベントは認証確定と**同じトランザクション**で users.outbox_event に書かれ、このポーラーが読んで
+  #      Kafka へ送る(docs/48 ②)。トランザクションの外で直接送ると、失敗してもどこにも残らない(docs/47)。
   outbox:
     # 한 번에 선점(FOR UPDATE SKIP LOCKED)할 행 수. user-service 는 replicas: 2 이므로
     # 제한이 없으면 한 레플리카가 전부 잠가 다른 쪽이 논다.
@@ -299,9 +281,10 @@ app:
   # 만드는 쪽에 있어야 SPF/DKIM 정렬과 함께 관리된다.
   # [JA] 送信者アドレスは notification-service が持つ(notification.mail.from) — メールを実際に作る側にあってこそ SPF/DKIM の整合と一緒に管理される。
   verification:
-    # 확인 토큰 유효 기간(ISO-8601). 예전 코드는 3분이었다 — 메일 배달 지연만으로도
-    # 만료되어 상당수 가입자가 링크를 눌러도 실패했다.
-    # [JA] 確認トークンの有効期間(ISO-8601)。以前のコードは 3 分だった — メール配達の遅延だけで期限切れになり、多くの登録者がリンクを押しても失敗した。
+    # 확인 토큰 유효 기간(ISO-8601). 짧게 잡으면 메일 배달 지연만으로도 만료되어
+    # 가입자가 링크를 눌러도 실패한다.
+    # [JA] 確認トークンの有効期間(ISO-8601)。短くするとメール配達の遅れだけで期限切れになり、
+    #      登録者がリンクを押しても失敗する。
     token-ttl: ${APP_VERIFICATION_TTL:PT24H}
 
     # ── 미인증 계정·만료 토큰 정리 (UnverifiedAccountCleanup) ────────────

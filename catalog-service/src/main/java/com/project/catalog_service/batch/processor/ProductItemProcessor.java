@@ -23,7 +23,6 @@ public class ProductItemProcessor implements ItemProcessor<ProductCsvDto, Produc
             .orElseThrow(() -> new IllegalArgumentException("Invalid category_id: " + item.getCategory_id()));
         
         return Product.builder()
-            //.productId(item.getProduct_id())
             .name(item.getName())
             .description(item.getDescription())
             .brand(item.getBrand())
@@ -32,7 +31,7 @@ public class ProductItemProcessor implements ItemProcessor<ProductCsvDto, Produc
             .refundPolicy(item.getRefund_policy())
             .rating(item.getRating())
             .shipping(new BigDecimal(item.getShipping()))
-            .version(0L) // 초기 버전 설정 ／ [JA] 初期バージョン設定
+            .version(0L) // 초기 버전 설정 [JA] 初期バージョン設定
             .build();
     }
 }

@@ -14,14 +14,11 @@ import com.project.chat_service.dto.MessageDto;
 /**
  * 채팅 메시지를 {@code chat} 토픽으로 보낸다 — 저장 · 방송은 소비자(MessageConsumer)가 한다.
  *
- * <p>🐛 예전: {@code send} 의 결과를 보지 않았다. 브로커 장애 · 너무 큰 레코드({@code max.request.size}) 같은 비동기 실패는 아무
- * 흔적 없이 사라졌다 — 보낸 사람 화면에는 아무 신호가 없고 메시지는 저장도 방송도 되지 않았다. 이제 실패를
- * {@value #FAILED_METRIC} 로 세고(경보 {@code ChatMessagePublishFailed}) 방 · 메시지 번호를 남긴다(본문은 남기지 않는다).
+ * <p>{@code send} 의 결과를 본다 — 브로커 장애 · 너무 큰 레코드({@code max.request.size}) 같은 비동기 실패는 그대로 두면 흔적 없이
+ * 사라진다(메시지는 저장도 방송도 되지 않는다). 실패를 {@value #FAILED_METRIC} 로 세고(경보 {@code ChatMessagePublishFailed})
+ * 방 · 메시지 번호를 남긴다(본문은 남기지 않는다).
  *
- * <p>[JA] チャットメッセージを {@code chat} トピックへ送る — 保存 · 放送はコンシューマー(MessageConsumer)が行う。
- * 🐛 以前: {@code send} の結果を見ていなかった。ブローカー障害 · 大きすぎるレコード({@code max.request.size})のような非同期の失敗は
- * 何の跡もなく消えた — 送った人の画面には何の合図もなく、メッセージは保存も放送もされなかった。今は失敗を
- * {@value #FAILED_METRIC} で数え(警報 {@code ChatMessagePublishFailed})、ルーム · メッセージ番号を残す(本文は残さない)。
+ * <p>[JA] send の結果を見る — 非同期の失敗を数え(警報)、ルーム・メッセージ番号を残す(本文は残さない)。
  */
 @Slf4j
 @Component
@@ -31,7 +28,7 @@ public class MessageProducer {
 
     /**
      * 경보가 {@code increase()} 로 보는 계수기를 기동 때 0 으로 만든다(B-101) — 처음 늘 때 생기면 첫 값이 이미 1 이라 increase() 가
-     * 첫 사고를 0 으로 본다(2026-10-22 실습: FAILED 3건에도 OrderOutboxRowFailed 가 울리지 않았다).
+     * 첫 사고를 0 으로 본다.
      * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る — 初回の増加で生まれると最初の値が 1 で、increase() が初回を 0 と見る。
      */
     @jakarta.annotation.PostConstruct

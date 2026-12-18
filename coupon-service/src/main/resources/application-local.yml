@@ -7,14 +7,9 @@ server:
       key-store-password: ${LOCAL_KEY_STORE_PASSWORD}
       key-password: ${LOCAL_KEY_PASSWORD}
 
-# Kafka 접속 설정은 common/application-common.yml 이 소유한다.
+# Kafka 접속 설정은 common/application-common.yml 이 소유한다 — 여기에 스토어 경로를 적지 않는다.
 #
-# 여기에는 개발자 PC 의 절대 경로가 그대로 박혀 있었다:
-#     trust-store-location: file:E:/github/amazon-clone-msa/.../local_truststore.jks
-# 그 경로는 다른 어떤 머신에도 존재하지 않으므로, 이 블록은 protocol: "SSL" 을 켜 놓은 채
-# 존재하지도 않는 스토어를 가리키고 있었다. 로컬 브로커가 PLAINTEXT 라 조용히 넘어갔을 뿐이다.
-#
-# 이제 KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
+# KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
 # 파일은 ops/07-issue-certificates.sh 가 만들고, certs.env 를 source 하면 값이 채워진다(docs/18).
 # [JA] Kafka 接続設定は common/application-common.yml が所有する。
 #      ここには開発者 PC の絶対パスがそのまま埋め込まれていた。そのパスは他のどのマシンにも存在しないので、このブロックは
@@ -32,8 +27,7 @@ eureka:
   
 
 feign:
-  # 서비스 간 Feign 호출 대상. 기존에는 어디에도 정의돼 있지 않아
-  # @FeignClient(url="${feign.*-url}") 해석 실패로 기동 자체가 불가능했다.
+  # 서비스 간 Feign 호출 대상. 없으면 @FeignClient(url="${feign.*-url}") 해석 실패로 기동하지 못한다.
   # 환경변수(FEIGN_*_URL, k8s ConfigMap)로 오버라이드 가능.
   # [JA] サービス間 Feign 呼び出しの宛先。以前はどこにも定義されておらず
   #      @FeignClient(url="${feign.*-url}") の解決失敗で起動自体ができなかった。
@@ -49,10 +43,7 @@ feign:
   catalog-url: ${FEIGN_CATALOG_URL:https://localhost:8081}
   # 타임아웃은 여기 두지 않는다 — common/application-common.yml 의
   # spring.cloud.openfeign.client.config.default 가 전 서비스의 유일한 정의다(docs/37 §2.1).
-  # 예전에 여기 있던 feign.client.config.* 는 OpenFeign 4.x 가 읽지 않는 키였다.
-  # [JA] タイムアウトはここに置かない — common/application-common.yml の
-  #      spring.cloud.openfeign.client.config.default が全サービス唯一の定義だ(docs/37 §2.1)。
-  #      以前ここにあった feign.client.config.* は OpenFeign 4.x が読まないキーだった。
+  # [JA] タイムアウトはここに置かない — common/application-common.yml の spring.cloud.openfeign.client.config.default が全サービス唯一の定義(docs/37 §2.1)。
 
 coupon:
   topics:
@@ -60,12 +51,9 @@ coupon:
     # [JA] クーポン発行イベント。notification-service が購読して COUPON_ISSUED 通知を作る。
     issued: ${COUPON_ISSUED_TOPIC:coupon-issued}
   welcome:
-    # 가입 축하 쿠폰. 예전에는 이름·할인율·유효기간이 UserMessageListener 자바 코드에
-    # 리터럴로 박혀 있었다("30% discount coupon", 30, 31일). 판촉 정책은 코드가 아니라
-    # 설정이므로 여기로 옮겼다. 할인율을 바꾸려고 서비스를 다시 빌드하지 않는다.
-    # [JA] 会員登録お祝いクーポン。以前は名前・割引率・有効期間が UserMessageListener の Java コードに
-    #      リテラルで埋め込まれていた("30% discount coupon", 30, 31 日)。販促ポリシーはコードではなく
-    #      設定なのでここに移した。割引率を変えるためにサービスを再ビルドしない。
+    # 가입 축하 쿠폰(WelcomeCouponProperties). 판촉 정책은 코드가 아니라 설정이다 —
+    # 할인율을 바꾸려고 서비스를 다시 빌드하지 않는다.
+    # [JA] 歓迎クーポン(WelcomeCouponProperties)。販促方針はコードではなく設定 — 割引率を変えるためにサービスを再ビルドしない。
     enabled: ${COUPON_WELCOME_ENABLED:true}
     name: ${COUPON_WELCOME_NAME:웰컴 10% 할인 쿠폰}
     discount: ${COUPON_WELCOME_DISCOUNT:10}
@@ -100,7 +88,7 @@ spring:
         # 풀 고갈을 조용히 기다리지 않고 빠르게 실패시킨다(기본 30초는 요청 스레드를 묶어 둔다).
         # [JA] プール枯渇を黙って待たず素早く失敗させる(デフォルトの 30 秒はリクエストスレッドを縛る)。
         connection-timeout: 5000
-        # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(2026-10-23 프로파일: catalog CPU 의 3.9%,
+        # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(CPU 비용이 크다,
         # docs/83 §5 · B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
         leak-detection-threshold: ${DB_LEAK_DETECTION_MS:0}
         max-lifetime: 1200000
@@ -115,6 +103,7 @@ spring:
   jpa:
     # 🔒 요청 내내 DB 커넥션을 쥐지 않는다 — 견적 · 적용 · 기획전 받기는 cart · catalog · user-service 를 트랜잭션 밖에서 부른다(B-87, CP2).
     #    [JA] 🔒 リクエスト中ずっと DB 接続を持たない — 見積もり · 適用 · 企画展の受け取りは cart · catalog · user-service をトランザクションの外で呼ぶ(B-87、CP2)。
+    #    [JA] リクエスト中ずっと DB 接続を持たない。
     open-in-view: false
     show-sql: true
     hibernate:

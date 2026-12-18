@@ -92,7 +92,7 @@ class CartServiceBatchLookupTest {
 
         List<ProductInfoDto> result = cartService.updateCart(requestOf(
                 ProductInfoDto.builder().id("1").style(0).size("M").qty(2).build(),
-                ProductInfoDto.builder().id("1").style(0).size("M").qty(1).build(),   // 같은 상품, 다른 줄 ／ [JA] 同じ商品、別の行
+                ProductInfoDto.builder().id("1").style(0).size("M").qty(1).build(),   // 같은 상품, 다른 줄 [JA] 同じ商品、別の行
                 ProductInfoDto.builder().id("2").style(0).size("L").qty(1).build()));
 
         // 왕복 횟수 — 이 테스트의 존재 이유.
@@ -152,7 +152,7 @@ class CartServiceBatchLookupTest {
         Cart cart = new Cart(7L);
         cart.setCartProducts(List.of(
                 CartProduct.builder().productId(1L).style(0).size("M").qty(2)._uid("u1").build(),
-                CartProduct.builder().productId(1L).style(0).size("L").qty(1)._uid("u2").build(),   // 같은 상품, 다른 사이즈 ／ [JA] 同じ商品、別のサイズ
+                CartProduct.builder().productId(1L).style(0).size("L").qty(1)._uid("u2").build(),   // 같은 상품, 다른 사이즈 [JA] 同じ商品、別のサイズ
                 CartProduct.builder().productId(2L).style(0).size("S").qty(1)._uid("u3").build()));
         when(cartRepository.findByUserId(7L)).thenReturn(Optional.of(cart));
 
@@ -196,12 +196,12 @@ class CartServiceBatchLookupTest {
         org.springframework.data.redis.core.ValueOperations<String, Object> ops =
                 mock(org.springframework.data.redis.core.ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(ops);
-        when(ops.get("carts::7")).thenReturn(null);                        // 캐시 미스 — 키는 사용자 id ／ [JA] キャッシュミス — キーはユーザー id
+        when(ops.get("carts::7")).thenReturn(null);                        // 캐시 미스 — 키는 사용자 id [JA] キャッシュミス — キーはユーザー id
 
         Cart cart = new Cart(7L);
         cart.setCartProducts(List.of(
                 CartProduct.builder().cartproductId(11L).productId(1L).colorId(1L).price(BigDecimal.TEN).qty(1).build(),
-                CartProduct.builder().cartproductId(12L).productId(1L).colorId(1L).price(BigDecimal.TEN).qty(1).build(),  // 같은 색 ／ [JA] 同じ色
+                CartProduct.builder().cartproductId(12L).productId(1L).colorId(1L).price(BigDecimal.TEN).qty(1).build(),  // 같은 색 [JA] 同じ色
                 CartProduct.builder().cartproductId(13L).productId(2L).colorId(2L).price(BigDecimal.TEN).qty(1).build()));
         when(cartRepository.findByUserId(7L)).thenReturn(Optional.of(cart));
 

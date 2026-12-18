@@ -164,11 +164,11 @@ class TransactionalProxyGuardTest {
                         }
                         AnnotationExpr calleeTx = tx(callee).orElse(null);
                         if (calleeTx == null) {
-                            continue;   // 받는 쪽에 메서드 단위 설정이 없으면 부르는 쪽의 것을 그대로 쓴다 ／ [JA] 受け取る側にメソッド単位の設定がなければ、呼び出し側のものをそのまま使う
+                            continue;   // 받는 쪽에 메서드 단위 설정이 없으면 부르는 쪽의 것을 그대로 쓴다 [JA] 受け取る側にメソッド単位の設定がなければ、呼び出し側のものをそのまま使う
                         }
                         String calleeProp = propagation(calleeTx);
                         if (calleeProp.equals(callerProp) || (!callerHasTx && NO_TX_PROPAGATION.contains(calleeProp))) {
-                            continue;   // 프록시를 지나도 같다 — 둘 다 트랜잭션 없음, 또는 같은 전파 ／ [JA] プロキシを通っても同じだ — どちらもトランザクションなし、または同じ伝播
+                            continue;   // 프록시를 지나도 같다 — 둘 다 트랜잭션 없음, 또는 같은 전파 [JA] プロキシを通っても同じだ — どちらもトランザクションなし、または同じ伝播
                         }
                         boolean wantsOwn = OWN_PROPAGATION.contains(calleeProp) && !calleeProp.equals(callerProp);
                         if (!callerHasTx || wantsOwn) {

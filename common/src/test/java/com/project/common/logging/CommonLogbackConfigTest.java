@@ -209,7 +209,7 @@ class CommonLogbackConfigTest {
         logSample();
         flush();
 
-        assertThat(consoleText()).contains("h****@example.com");   // 콘솔은 그대로 ／ [JA] コンソールはそのまま
+        assertThat(consoleText()).contains("h****@example.com");   // 콘솔은 그대로 [JA] コンソールはそのまま
         String written = Files.exists(jsonFile()) ? Files.readString(jsonFile(), StandardCharsets.UTF_8) : "";
         assertThat(written).isEmpty();
     }

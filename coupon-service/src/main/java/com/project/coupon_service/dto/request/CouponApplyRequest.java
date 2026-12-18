@@ -19,8 +19,8 @@ public class CouponApplyRequest {
 
     private String couponName;
 
-    // 신원 필드(userEmail)는 없다 — 누구의 쿠폰인가는 게이트웨이가 검증한 User-Id 가 정한다. 예전에는 본문의 이메일을
-    // 믿어 남의 쿠폰이 적용됐다(BOLA). 옛 클라이언트가 보내도 무시한다(ignoreUnknown).
-    // [JA] 身元フィールド(userEmail)はない — 誰のクーポンかはゲートウェイが検証した User-Id が決める。以前は本文のメールを
-    //      信じて他人のクーポンが適用された(BOLA)。古いクライアントが送っても無視する(ignoreUnknown)。
+    // 신원 필드(userEmail)는 없다 — 누구의 쿠폰인가는 게이트웨이가 검증한 User-Id 가 정한다. 본문의 이메일을
+    // 믿으면 남의 쿠폰이 적용된다(BOLA). 옛 클라이언트가 보내도 무시한다(ignoreUnknown).
+    // [JA] 身元フィールド(userEmail)はない — 誰のクーポンかはゲートウェイが検証した User-Id が決める。本文のメールを信じると
+    //      他人のクーポンが適用される(BOLA)。古いクライアントが送っても無視する(ignoreUnknown)。
 }

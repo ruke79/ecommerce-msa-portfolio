@@ -9,21 +9,15 @@ import org.springframework.stereotype.Repository;
 import com.project.catalog_service.model.Subcategory;
 import com.project.catalog_service.model.Category;
 
-import jakarta.persistence.LockModeType;
-import org.springframework.data.jpa.repository.Lock;
+
 
 @Repository
 public interface  SubcategoryRepository extends JpaRepository<Subcategory, Long>  {
 
     List<Subcategory> findByCategory(Category category);
 
-    // --- 낙관적 잠금 적용 ---
-    //@Lock(LockModeType.OPTIMISTIC)
-    // [JA] --- 楽観ロックの適用 ---
     List<Subcategory> findByCategory_CategoryNameAndSubcategoryNameIn(String categoryName, List<String> subcategoryName);
 
-    // 기존 메서드들은 유지
-    // [JA] 既存のメソッドはそのまま維持
     List<Subcategory> findBySubcategoryIdIn(List<Long> subcategoryName);    
     Subcategory findBySubcategoryNameAndCategory_CategoryId(String name, Long parent);
 
@@ -42,6 +36,6 @@ public interface  SubcategoryRepository extends JpaRepository<Subcategory, Long>
      // [JA] JPQL を使って Subcategory と Category を一緒に照会する。
      //      Subcategory を照会するとき、関連する Category エンティティを即時ロードするようクエリを修正する
     @Override
-    @Query("SELECT s FROM Subcategory s JOIN FETCH s.category") // s.category는 Subcategory 엔티티의 필드명입니다. ／ [JA] s.category は Subcategory エンティティのフィールド名である。
+    @Query("SELECT s FROM Subcategory s JOIN FETCH s.category") // s.category는 Subcategory 엔티티의 필드명입니다. [JA] s.category は Subcategory エンティティのフィールド名である。
     List<Subcategory> findAll();
 }

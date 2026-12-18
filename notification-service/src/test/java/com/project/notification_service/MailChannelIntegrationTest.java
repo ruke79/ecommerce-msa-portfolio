@@ -167,7 +167,7 @@ class MailChannelIntegrationTest {
         String message = serialized(registrationConfirm("evt-3"));
 
         listener.onOutgoingMail(List.of(message), null);
-        listener.onOutgoingMail(List.of(message), null);   // 재전달 ／ [JA] 再配信
+        listener.onOutgoingMail(List.of(message), null);   // 재전달 [JA] 再配信
 
         assertThat(mailMessageRepository.count()).isEqualTo(1);
 

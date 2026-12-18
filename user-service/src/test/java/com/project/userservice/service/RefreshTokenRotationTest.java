@@ -332,7 +332,7 @@ class RefreshTokenRotationTest {
     @DisplayName("색인은 끝난 로그인을 로그인 때 치운다 — 매일 로그인해도 끝없이 자라지 않는다")
     void indexIsPrunedOnLogin() {
         String first = login();
-        service.revoke(first);           // 로그아웃 — 그 묶음은 끝났다 ／ [JA] ログアウト — その束は終わった
+        service.revoke(first);           // 로그아웃 — 그 묶음은 끝났다 [JA] ログアウト — その束は終わった
         String second = login();
 
         assertThat(template.opsForSet().members("rt:user:7"))

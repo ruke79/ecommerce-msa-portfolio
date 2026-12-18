@@ -30,8 +30,8 @@ import com.google.common.collect.ImmutableMap;
 /**
  * Kafka 컨슈머 공통 에러 처리(DLQ) 설정 — docs/03 R-2, docs/09 참고.
  *
- * 기존에는 에러 핸들러가 전혀 없어 poison message 1건이 파티션 전체를 무한 재시도로
- * 블로킹했다(docs/03 F-2). 이 설정은:
+ * 에러 핸들러가 없으면 poison message 1건이 파티션 전체를 무한 재시도로
+ * 블로킹한다(docs/03 F-2). 이 설정은:
  *  1) 처리 실패 레코드를 지수 백오프로 3회 재시도 후 <topic>.DLT 로 격리하고,
  *  2) 역직렬화 실패(복구 불가)는 재시도 없이 즉시 DLT 로 보낸다.
  *
@@ -50,12 +50,8 @@ import com.google.common.collect.ImmutableMap;
 public class KafkaDltConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka のセキュリティプロパティ(SSL/SASL)は KafkaSecuritySettings 一か所で作る。
-     * 以前はクラスごとに同じ六行を複製し、値が空でもそのまま入れていたので、SSL を有効にした瞬間に空のパスで死ぬ組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * <p>[JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -116,16 +112,16 @@ public class KafkaDltConfig {
         backOff.setInitialInterval(1_000L);
         backOff.setMultiplier(2.0);
 
-        // DLT 로 가는 순간을 센다 — 🐛 예전에는 격리가 조용했다. 결제 확정 차감(product-update)이 DLT 로 가면 재고가 줄지 않은 채
-        // 예약이 만료되어 같은 수량이 다시 팔리는데(돈은 받았고 물건은 없다), 그것을 알릴 지표도 경보도 없었다.
-        // [JA] DLT へ送った瞬間を数える。以前は隔離が静かで、決済確定の在庫減算が DLT に行っても誰も気づかなかった。
+        // DLT 로 가는 순간을 센다 — 격리를 조용히 두지 않는다. 결제 확정 차감(product-update)이 DLT 로 가면 재고가 줄지 않은 채
+        // 예약이 만료되어 같은 수량이 다시 팔린다(돈은 받았고 물건은 없다) — 그것을 지표 · 경보로 알린다.
+        // [JA] DLT へ送った瞬間を数える。決済確定の在庫減算が DLT に行くと同じ数量が再び売れるので、指標 · 警報で知らせる。
         org.springframework.kafka.listener.ConsumerRecordRecoverer counted = counting(recoverer, meters);
 
         DefaultErrorHandler handler = new DefaultErrorHandler(counted, backOff);
         // 일시적인 실패는 오래 다시 한다 — 교착(40P01) · 직렬화 실패 · 잠금 대기 · 커넥션 풀 고갈 · DB 페일오버는 몇 초 뒤면 풀린다.
-        // 🐛 예전에는 모든 실패가 1·2·4초 세 번 뒤 DLT 였다 — 결제 확정 차감이 그렇게 7초 만에 사라졌다. 영구적인 실패(버그 · 잘못된
-        // 메시지)는 그대로 짧게 끝낸다 — 파티션을 오래 막지 않게.
-        // [JA] 一時的な失敗(デッドロック · ロック待ち · 接続枯渇 · フェイルオーバー)は長く再試行する。以前はすべて 7 秒で DLT だった。
+        // 짧은 재시도(1·2·4초)만이면 결제 확정 차감이 7초 만에 DLT 로 사라진다. 영구적인 실패(버그 · 잘못된
+        // 메시지)는 짧게 끝낸다 — 파티션을 오래 막지 않게.
+        // [JA] 一時的な失敗(デッドロック · ロック待ち · 接続枯渇 · フェイルオーバー)は長く再試行する。短い再試行だけだと 7 秒で DLT に消える。
         handler.setBackOffFunction((record, ex) -> isTransient(ex) ? transientBackOff() : null);
         // 재시도해도 절대 성공할 수 없는 예외는 즉시 DLT 로 (poison 즉시 격리)
         // [JA] リトライしても絶対に成功しない例外は即座に DLT へ(poison を即時隔離)

@@ -18,7 +18,7 @@ import java.io.IOException;
 // [JA] JwtTokenFilter を common モジュールに追加し他サービスがそれを使うのは、Spring Security を使う user-service のフィルターと衝突するものではなく、
 //      むしろマイクロサービスアーキテクチャで認証ロジックを分散処理する標準的な方式である
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE) // 필터 체인에서 가장 먼저 실행되도록 설정 ／ [JA] フィルターチェーンで最初に実行されるように設定
+@Order(Ordered.HIGHEST_PRECEDENCE) // 필터 체인에서 가장 먼저 실행되도록 설정 [JA] フィルターチェーンで最初に実行されるように設定
 public class JwtTokenFilter extends OncePerRequestFilter {
 
     @Override

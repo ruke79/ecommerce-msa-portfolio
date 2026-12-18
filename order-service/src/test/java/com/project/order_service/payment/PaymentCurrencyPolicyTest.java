@@ -142,7 +142,7 @@ class PaymentCurrencyPolicyTest {
     void deviationGuardFallsBackToFixed() {
         PaymentCurrencyPolicy p = policy();
         p.getFx().setMaxDeviationPercent(new BigDecimal("30"));
-        p.setLiveRates(live(Map.of("KRW", "13500")));   // 고정 1350 의 10배 ／ [JA] 固定 1350 の 10 倍
+        p.setLiveRates(live(Map.of("KRW", "13500")));   // 고정 1350 의 10배 [JA] 固定 1350 の 10 倍
 
         assertThat(p.quote(59, PaymentProvider.PORTONE).rate()).isEqualByComparingTo("1350");
     }

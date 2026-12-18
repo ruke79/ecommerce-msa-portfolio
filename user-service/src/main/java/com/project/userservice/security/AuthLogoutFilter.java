@@ -107,11 +107,11 @@ public class AuthLogoutFilter extends GenericFilterBean {
             String email = jwtUtils.getIdFromJwtToken(refreshToken);
             String sessionId = jwtUtils.getSessionIdFromJwtToken(refreshToken);
             
-            // 🔴 로그아웃 = 그 로그인의 <b>묶음 전체</b>를 끊는다(docs/68). 예전에는 지금 낸 토큰의 키 하나만 지워서, 갱신 전의 옛
-            //    토큰(각자 다른 키)이 로그아웃 뒤에도 살아 있었다 — "탈취가 의심되면 로그아웃" 이 통하지 않았다.
+            // 🔴 로그아웃 = 그 로그인의 <b>묶음 전체</b>를 끊는다(docs/68). 지금 낸 토큰의 키 하나만 지우면 갱신 전의 옛
+            //    토큰(각자 다른 키)이 로그아웃 뒤에도 살아 "탈취가 의심되면 로그아웃" 이 통하지 않는다.
             //    이미 회전된 옛 토큰으로 로그아웃해도 뜻은 같다("이 로그인을 끝내라") — 묶음을 끊고 전처럼 거절 응답을 준다.
-            //    [JA] ログアウト = そのログインのファミリー全体を切る。以前は提示したトークンのキー一つだけを消し、更新前の古いトークンが
-            //         ログアウト後も生きていた。
+            //    [JA] ログアウト = そのログインのファミリー全体を切る。提示したトークンのキー一つだけを消すと、更新前の古いトークンが
+            //         ログアウト後も生きる。
             boolean stored = refreshTokenService.findByUserId(sessionId, email).isPresent();
             refreshTokenService.revoke(refreshToken);
             if (!stored) {
@@ -121,10 +121,10 @@ public class AuthLogoutFilter extends GenericFilterBean {
                 throw new BadCredentialsException("Refresh token not found");
             }
 
-            // 🗑️ 예전에는 여기서 액세스 토큰 <b>원문</b>을 Redis 키로 적었다("블랙리스트"). 그 키를 읽는 곳이 없었다 — 게이트웨이는
-            //    서명만 본다. 막는 효과 없이 유효한 토큰만 저장소에 쌓았다(docs/68 §10). 긴 연결은 §9 의 해제 표시가 막는다.
-            // [JA] 🗑️ 以前はここでアクセストークンの原文を Redis キーとして書いていた(「ブラックリスト」)。そのキーを読む場所がなかった — ゲートウェイは
-            //         署名だけを見る。防ぐ効果なしに有効なトークンだけをストアに溜めていた(docs/68 §10)。長い接続は §9 の解除の印が止める。
+            // 액세스 토큰은 블랙리스트에 적지 않는다 — 게이트웨이는 서명만 보므로 막는 효과 없이 유효한 토큰만 저장소에 쌓인다
+            //    (docs/68 §10). 긴 연결은 §9 의 해제 표시가 막는다.
+            // [JA] アクセストークンはブラックリストに書かない — ゲートウェイは署名だけを見るので、止める効果なしに有効なトークンだけが
+            //      ストアに溜まる(docs/68 §10)。長い接続は §9 の解除表示が止める。
 
             if ("false".equals(request.getHeader("MultiLogin"))) {
                 jwtUtils.removeSession(email);
@@ -147,7 +147,7 @@ public class AuthLogoutFilter extends GenericFilterBean {
             log.warn("Refresh token expired: {}", e.getMessage());
             throw new BadCredentialsException("Refresh token expired", e);
         } catch (AuthenticationException e) {
-            throw e; // Spring Security가 처리하도록 예외를 다시 던짐 ／ [JA] Spring Security が処理するよう例外を投げ直す
+            throw e; // Spring Security가 처리하도록 예외를 다시 던짐 [JA] Spring Security が処理するよう例外を投げ直す
         } catch (Exception e) {
             log.error("Error during logout process", e);
             throw new ServletException("Internal server error during logout", e);

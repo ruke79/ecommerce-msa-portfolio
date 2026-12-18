@@ -36,10 +36,8 @@ public class MessageMapper {
             return null;
         }
 
-        // ChatMessage.get 의 시그니처는 (type, nickname, email, roomId, ...) 인데
-        // 예전에는 (type, roomId, email, nickname, ...) 순서로 넘겨 **roomId 와 nickname 이
-        // 뒤바뀐 채 저장**됐다(docs/16 B-24). 그대로 저장되면 메시지의 roomId 가 사용자 닉네임이
-        // 되어 findByRoomId 로 영영 조회되지 않는다. 인자 순서를 시그니처에 맞춘다.
+        // 인자 순서를 ChatMessage.get 의 시그니처에 맞춘다 — roomId 와 nickname 이 뒤바뀌면 메시지의 roomId 가
+        // 사용자 닉네임이 되어 findByRoomId 로 영영 조회되지 않는다(docs/16 B-24).
         // 발신자는 id 로만 저장한다 — 이메일은 몽고에 남기지 않는다(docs/48 §6-⑥).
         // [JA] ChatMessage.get のシグネチャは (type, nickname, email, roomId, ...) なのに
         //      以前は (type, roomId, email, nickname, ...) の順で渡しており、**roomId と nickname が
@@ -94,11 +92,10 @@ public class MessageMapper {
             .imageUrl(chat.getImageUrl())
             .readCount(chat.getReadCount())
             // MongoDB 는 스키마리스라 createdAt 이 비어 있거나 숫자가 아닌 문서가 섞일 수 있다.
-            // 무방비 Long.parseLong 이라 **그런 문서 하나가 방 전체의 대화 이력 조회를 500 으로**
-            // 만들었다(docs/16 B-24, 실제 재현). 파싱 실패는 그 메시지 하나만 0 으로 떨어뜨린다.
-            // [JA] MongoDB はスキーマレスなので createdAt が空だったり数値でないドキュメントが混ざり得る。
-            //      無防備な Long.parseLong だったため**そのようなドキュメント一つがルーム全体の会話履歴照会を 500 に**
-            //      していた(docs/16 B-24、実際に再現)。パース失敗はそのメッセージ一つだけを 0 に落とす。
+            // 그냥 Long.parseLong 하면 **그런 문서 하나가 방 전체의 대화 이력 조회를 500 으로** 만든다(docs/16 B-24).
+            // 파싱 실패는 그 메시지 하나만 0 으로 떨어뜨린다.
+            // [JA] MongoDB はスキーマレスなので createdAt が空や数値でない文書が混ざりうる。そのまま Long.parseLong すると
+            //      <b>そんな文書一つが部屋全体の会話履歴照会を 500 に</b>する(docs/16 B-24)。パース失敗はそのメッセージ一つだけを 0 にする。
             .createdAt(parseCreatedAt(chat.getCreatedAt()))
             .build();
     }

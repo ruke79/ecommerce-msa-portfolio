@@ -209,7 +209,7 @@ class ReviewServiceTest {
 
         assertThat(mine.getRating()).isEqualTo(5F);
         assertThat(mine.getReview()).isEqualTo("내 리뷰");
-        assertThat(result).hasSize(2);   // 늘어나지 않는다 ／ [JA] 増えない
+        assertThat(result).hasSize(2);   // 늘어나지 않는다 [JA] 増えない
     }
 
     @Test
@@ -322,7 +322,7 @@ class ReviewServiceTest {
         givenExistingReviews();
         ReviewRequest noSize = request(5F);
         noSize.setSize(null);
-        noSize.setFit(null);   // 사이즈가 없으면 착용감도 묻지 않는다 ／ [JA] サイズがなければ着用感も尋ねない
+        noSize.setFit(null);   // 사이즈가 없으면 착용감도 묻지 않는다 [JA] サイズがなければ着用感も尋ねない
 
         service.addReview("me", PRODUCT_ID, noSize, null);
 

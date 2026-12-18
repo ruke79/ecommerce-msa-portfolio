@@ -112,7 +112,7 @@ class CartSkuCodeTest {
     @DisplayName("담으면 그 사이즈 줄의 SKU 를 catalog 에서 적는다 — 본문의 skuCode 는 무시")
     void putRecordsTheSizeSkuFromCatalog() {
         ProductInfoDto body = ProductInfoDto.builder().id("1").style(1).size("280").qty(1)
-                .skuCode("FORGED-999")   // 고객이 보낸 값 ／ [JA] 顧客が送った値
+                .skuCode("FORGED-999")   // 고객이 보낸 값 [JA] 顧客が送った値
                 .color(ProductColorDto.builder().id("6").build()).build();
 
         service.putItem(7L, body);
@@ -126,7 +126,7 @@ class CartSkuCodeTest {
     void reputRefreshesTheSku() {
         service.putItem(7L, ProductInfoDto.builder().id("1").style(0).size("270").qty(1)
                 .color(ProductColorDto.builder().id("5").build()).build());
-        stored[0].getCartProducts().get(0).setSkuCode(null);   // 코드가 생기기 전에 담긴 줄처럼 ／ [JA] コードができる前に入れた行のように
+        stored[0].getCartProducts().get(0).setSkuCode(null);   // 코드가 생기기 전에 담긴 줄처럼 [JA] コードができる前に入れた行のように
 
         service.putItem(7L, ProductInfoDto.builder().id("1").style(0).size("270").qty(3)
                 .color(ProductColorDto.builder().id("5").build()).build());

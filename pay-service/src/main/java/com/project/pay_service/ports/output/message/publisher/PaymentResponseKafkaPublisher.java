@@ -65,10 +65,8 @@ public class PaymentResponseKafkaPublisher {
                 // 키 = 주문 id — 같은 주문의 이벤트는 같은 파티션으로(docs/38 §1.15).
                 // [JA] キー = 注文 id — 同じ注文のイベントは同じパーティションへ(docs/38 §1.15)。
                 .setHeader(KafkaHeaders.KEY, String.valueOf(payload.getOrderId()))
-                // 🔒 Authorization 헤더는 싣지 않는다 — 예전 값은 스케줄러 스레드의 TokenContext 라 사실상 "Bearer null"
-                //    이었고 받는 쪽은 "있는가" 만 봤다(docs/54 §1.7).
-                // [JA] 🔒 Authorization ヘッダーは載せない — 以前の値はスケジューラスレッドの TokenContext なので事実上 "Bearer null" で、
-                //      受け手は「あるか」だけを見ていた(docs/54 §1.7)。
+                // 🔒 Authorization 헤더는 싣지 않는다 — 스케줄러 스레드에는 사용자 토큰이 없고, 받는 쪽도 토큰을 보지 않는다(docs/54 §1.7).
+                // [JA] Authorization ヘッダは載せない — スケジューラのスレッドにはユーザートークンがなく、受け手もトークンを見ない(docs/54 §1.7)。
                 .build();
 
         try {

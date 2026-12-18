@@ -168,7 +168,7 @@ public class StripeWebhookVerifier {
             try {
                 given = HexFormat.of().parseHex(candidate);
             } catch (IllegalArgumentException e) {
-                continue;   // 16진수가 아닌 값은 그냥 후보에서 뺀다 ／ [JA] 16 進数でない値は単に候補から外す
+                continue;   // 16진수가 아닌 값은 그냥 후보에서 뺀다 [JA] 16 進数でない値は単に候補から外す
             }
             // ⚠️ equals 가 아니라 MessageDigest.isEqual — **상수 시간 비교**다.
             //    바이트마다 조기 반환하면 응답 시간 차이로 서명을 한 글자씩 맞혀 갈 수 있다.

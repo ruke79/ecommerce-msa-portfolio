@@ -35,18 +35,11 @@ public class OrderPricing {
     /**
      * 주문 금액을 <b>서버가</b> 정한다 (docs/40 #10).
      *
-     * <h3>🔴 무엇이 문제였나</h3>
+     * <p>요청 본문의 {@code total} · {@code totalBeforeDiscount} 는 브라우저가 계산한 값이다. 결제 검증은 <b>결제액과 DB 의
+     * 주문 총액이 같은지</b>만 보므로, 총액을 브라우저가 정하면 DevTools 로 {@code total: 1} 을 보내고 1달러를 결제해도
+     * <b>검증이 통과한다.</b>
      *
-     * <p>예전에는 요청 본문의 {@code total} 과 {@code totalBeforeDiscount} 를 그대로
-     * 저장했다. 그 값은 브라우저가 계산한 것이다
-     * ({@code Summary.jsx}: {@code total: totalAfterDiscount || cart.cartTotal}).
-     *
-     * <p>PayPal 검증이 있으니 괜찮다고 볼 수 없다. 그 검증은 <b>결제액과 DB 의 주문
-     * 총액이 같은지</b>만 본다({@code persisitPaypalPayment}). 총액 자체가 브라우저에서
-     * 왔으므로, DevTools 로 {@code total: 1} 을 보내고 1달러를 결제하면 <b>검증은 정상
-     * 통과한다.</b> 자물쇠는 튼튼한데 열쇠를 손님이 깎고 있었다.
-     *
-     * <h3>이제 무엇을 믿는가</h3>
+     * <h3>무엇을 믿는가</h3>
      *
      * <ul>
      *   <li><b>장바구니 총액</b> — cart-service 가 카탈로그 가격으로 직접 계산해 저장한
@@ -67,9 +60,7 @@ public class OrderPricing {
      *
      * <h3>금액은 소수 둘째 자리까지다</h3>
      *
-     * <p>🐛 예전에는 {@code Order.total} 이 {@code int} 라 소수점이 잘렸다. $59.98 이 59 로
-     * 저장되고, 프론트가 PayPal 에 보내는 금액도 같은 59 라 검증은 통과하지만 <b>실제로는
-     * 98센트를 덜 받았다.</b> V7 에서 네 금액 컬럼을 {@code numeric(19,2)} 로 옮겼고, 여기서는
+     * <p>네 금액 컬럼은 {@code numeric(19,2)} 다(V7 — 정수면 $59.98 이 59 로 잘려 검증은 통과하고 98센트를 덜 받는다). 여기서는
      * 상점 통화의 자릿수(USD 2)로 <b>반올림</b>한다({@link RoundingMode#HALF_UP}).
      *
      * <p>버림이 아니라 반올림인 이유: 카탈로그 가격은 이미 둘째 자리까지라 반올림이 실제로
@@ -79,18 +70,11 @@ public class OrderPricing {
      *
      * <p>[JA] 注文金額は<b>サーバーが</b>決める (docs/40 #10)。
      *
-     * <h3>🔴 何が問題だったか</h3>
+     * <p>リクエスト本文の {@code total} · {@code totalBeforeDiscount} はブラウザが計算した値である。決済の検証は<b>決済額と
+     * DB の注文総額が一致するか</b>しか見ないので、総額をブラウザが決めると DevTools で {@code total: 1} を送って 1 ドルを
+     * 決済しても<b>検証が通る。</b>
      *
-     * <p>以前はリクエスト本文の {@code total} と {@code totalBeforeDiscount} をそのまま
-     * 保存していた。その値はブラウザが計算したものである
-     * ({@code Summary.jsx}: {@code total: totalAfterDiscount || cart.cartTotal})。
-     *
-     * <p>PayPal の検証があるから大丈夫、とは言えない。その検証は<b>決済額と DB の注文
-     * 総額が一致するか</b>しか見ない({@code persisitPaypalPayment})。総額そのものがブラウザから
-     * 来ているので、DevTools で {@code total: 1} を送って 1 ドルを決済すれば<b>検証は正常に
-     * 通ってしまう。</b>錠前は頑丈なのに、その鍵を客が自分で削っていたのである。
-     *
-     * <h3>今は何を信じるのか</h3>
+     * <h3>何を信じるのか</h3>
      *
      * <ul>
      *   <li><b>カート総額</b> — cart-service がカタログ価格で自ら計算して保存した
@@ -111,9 +95,7 @@ public class OrderPricing {
      *
      * <h3>金額は小数第 2 位までである</h3>
      *
-     * <p>🐛 以前は {@code Order.total} が {@code int} だったため小数点以下が切り捨てられていた。
-     * $59.98 が 59 で保存され、フロントが PayPal に送る金額も同じ 59 なので検証は通るが、<b>実際には
-     * 98 セント少なく受け取っていた。</b>V7 で 4 つの金額カラムを {@code numeric(19,2)} に移し、ここでは
+     * <p>4 つの金額カラムは {@code numeric(19,2)} である(V7 — 整数だと $59.98 が 59 に切られ、検証は通って 98 セント少なく受け取る)。ここでは
      * 店舗通貨の桁数(USD 2)で<b>四捨五入</b>する({@link RoundingMode#HALF_UP})。
      *
      * <p>切り捨てではなく四捨五入である理由: カタログ価格はすでに第 2 位までなので、丸めが実際に
@@ -173,12 +155,7 @@ public class OrderPricing {
     /**
      * 이 주문의 배송비.
      *
-     * <p>🔴 <b>예전에는 알 수가 없었다.</b> cart-service 가 {@code price×qty + shipping} 으로
-     * 총액에 합산해 버리고 항목에는 남기지 않아서, 주문이 아는 것은 "배송비가 포함된
-     * 총액" 하나뿐이었다. {@code Order.shippingPrice} 컬럼은 <b>한 번도 채워진 적이
-     * 없다</b>(항상 0) — 채울 값을 구할 방법이 없었기 때문이다.
-     *
-     * <p>이제 {@code CartProductDto.shipping} 이 줄마다 실려 온다. 수량과 무관한 줄 단위
+     * <p>{@code CartProductDto.shipping} 이 줄마다 실려 온다. 수량과 무관한 줄 단위
      * 금액이라 그대로 더한다({@code computeCartTotal} 이 더하는 방식과 같아야 한다 —
      * 다르면 상품 금액 + 배송비 ≠ 총액이 되어 화면의 세 줄이 맞지 않는다).
      *
@@ -188,12 +165,7 @@ public class OrderPricing {
      *
      * <p>[JA] この注文の送料。
      *
-     * <p>🔴 <b>以前は知る手段がなかった。</b>cart-service が {@code price×qty + shipping} として
-     * 総額に合算してしまい、項目には残さなかったため、注文が知っているのは「送料込みの
-     * 総額」ひとつだけだった。{@code Order.shippingPrice} カラムは<b>一度も埋まったことが
-     * ない</b>(常に 0) — 埋める値を得る方法がなかったからである。
-     *
-     * <p>今は {@code CartProductDto.shipping} が行ごとに載ってくる。数量に依存しない行単位の
+     * <p>{@code CartProductDto.shipping} が行ごとに載ってくる。数量に依存しない行単位の
      * 金額なのでそのまま足す({@code computeCartTotal} が足す方法と同じでなければならない —
      * 異なると商品金額 + 送料 ≠ 総額となり、画面の 3 行が合わなくなる)。
      *

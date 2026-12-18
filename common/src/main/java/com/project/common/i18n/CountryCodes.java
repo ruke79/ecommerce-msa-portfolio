@@ -8,20 +8,19 @@ import java.util.Map;
 /**
  * 나라 표기를 <b>ISO 3166-1 alpha-2</b> 로 바꾼다.
  *
- * <h3>🐛 결제가 통째로 DLT 로 갔다 — 두 글자 컬럼에 "Korea, Republic of" 를 넣어서</h3>
+ * <h3>왜 — 두 글자 컬럼에 "Korea, Republic of" 를 넣으면 결제가 통째로 DLT 로 간다</h3>
  *
  * <p>주소 입력 폼은 나라를 <b>이름</b>으로 저장한다({@code SingularSelect} 가
  * {@code option.name} 을 값으로 쓴다). 배송 테이블의 {@code country} 는 반대로
- * <b>ISO 코드</b>라 {@code varchar(2)} 다. 결제가 끝나고 배송을 만들려는 순간 이렇게 죽었다:
+ * <b>ISO 코드</b>라 {@code varchar(2)} 다. 바꾸지 않으면 결제가 끝나고 배송을 만들려는 순간 이렇게 죽는다:
  *
  * <pre>
  *   ERROR: value too long for type character varying(2)
  * </pre>
  *
- * <p>그리고 그 예외는 배송 하나가 아니라 <b>결제 이벤트 전체</b>를 재시도 끝에 DLT 로 보냈다.
- * 화면에는 "배송 준비 중" 만 떠 있어서, 나라 이름 한 칸 때문에 배송이 영영 안 생긴다는 것을
- * 아무도 알 수 없었다. 같은 이름을 쓰는 두 값이 사실은 다른 것이었다 — 하나는 <b>사람이 읽는
- * 표기</b>, 하나는 <b>코드</b>.
+ * <p>그리고 그 예외는 배송 하나가 아니라 <b>결제 이벤트 전체</b>를 재시도 끝에 DLT 로 보낸다.
+ * 화면에는 "배송 준비 중" 만 떠 있어 원인이 보이지 않는다. 같은 이름을 쓰는 두 값이 사실은 다른 것이다 —
+ * 하나는 <b>사람이 읽는 표기</b>, 하나는 <b>코드</b>.
  *
  * <h3>어떻게 푸는가</h3>
  *
@@ -58,9 +57,8 @@ public final class CountryCodes {
      */
     private static final String[][] ALIASES = {
         {"Korea, Republic of", "KR"},
-        // 🐛 JDK 21 의 CLDR 은 TR 의 영문 이름을 "Türkiye" 로 바꿨다 — 주소 폼은 "Turkey" 를 보낸다. JDK 17 에서는
-        //    JDK 자신이 풀어 주어 별칭이 필요 없었고, 21 로 올리자 배송 생성이 발송국으로 떨어질 뻔했다(docs/75).
-        //    [JA] JDK 21 の CLDR は TR の英語名を "Türkiye" に変えた — 住所フォームは "Turkey" を送る(docs/75)。
+        // JDK 21 의 CLDR 은 TR 의 영문 이름이 "Türkiye" 다 — 주소 폼은 "Turkey" 를 보내므로 별칭이 필요하다(docs/75).
+        //    [JA] JDK 21 の CLDR では TR の英語名は "Türkiye" — 住所フォームは "Turkey" を送るので別名が要る(docs/75)。
         {"Turkey", "TR"},
         {"Korea, Democratic People's Republic of", "KP"},
         {"Viet Nam", "VN"},
@@ -133,7 +131,7 @@ public final class CountryCodes {
         {"Serbia and Montenegro", "CS"},
     };
 
-    /** 정규화한 표기 → alpha-2. 불변이며 클래스 로딩 때 한 번만 만든다. ／ [JA] 正規化した表記 → alpha-2。不変でクラスロード時に一度だけ作る。 */
+    /** 정규화한 표기 → alpha-2. 불변이며 클래스 로딩 때 한 번만 만든다. [JA] 正規化した表記 → alpha-2。不変でクラスロード時に一度だけ作る。 */
     private static final Map<String, String> INDEX = buildIndex();
 
     private CountryCodes() {
@@ -142,7 +140,7 @@ public final class CountryCodes {
     private static Map<String, String> buildIndex() {
         Map<String, String> index = new HashMap<>();
         for (String code : Locale.getISOCountries()) {
-            Locale locale = Locale.of("", code);   // Java 19+ (docs/75 — 이제 21) [JA] Java 19+(docs/75 — 今は 21)
+            Locale locale = Locale.of("", code);   // Java 19+ (docs/75)
             put(index, code, code);
             try {
                 put(index, locale.getISO3Country(), code);
@@ -201,12 +199,9 @@ public final class CountryCodes {
      * 대소문자·공백·문장부호·악센트를 지운 비교용 열쇠. "Cote D'Ivoire" 와 "Côte d'Ivoire" 가 같아진다.
      *
      * <p>{@code &} 는 지우기 전에 {@code and} 로 바꾼다. JDK 는 "Antigua &amp; Barbuda" 라 쓰고 폼의
-     * 목록은 "Antigua and Barbuda" 라 쓰는데, 그냥 지우면 두 글자가 달라져 안 맞는다 —
-     * 실측에서 이 한 가지로 18개 중 12개가 걸렸다.
-     *
-     * <p>[JA] 大文字小文字 · 空白 · 句読点 · アクセントを消した比較用のキー。"Cote D'Ivoire" と "Côte d'Ivoire" が同じになる。
-     * {@code &} は消す前に {@code and} に変える。JDK は "Antigua &amp; Barbuda" と書きフォームのリストは "Antigua and Barbuda" と書くが、単に消すと
-     * 二文字違って合わない — 実測でこの一点だけで 18 個中 12 個が引っかかった。
+     * 목록은 "Antigua and Barbuda" 라 쓰는데, 그냥 지우면 두 글자가 달라져 안 맞는다.
+     * [JA] 大文字小文字・空白・句読点・アクセントを消した比較用のキー。"Cote D'Ivoire" と "Côte d'Ivoire" が同じになる。
+     *      {@code &} は消す前に {@code and} に変える。JDK は "Antigua &amp; Barbuda" と書きフォームの一覧は "Antigua and Barbuda" と書くので、そのまま消すと二文字違って一致しない。
      */
     private static String normalize(String label) {
         if (label == null) {

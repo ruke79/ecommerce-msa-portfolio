@@ -43,9 +43,8 @@ public class AddressService {
         //      他の経路(セキュリティ通知・機器認識)が userId だけを残すのと基準を揃える。配送先の保存は頻繁なので INFO 一行がそのまま積もる。
         log.debug("배송지 저장: userId={}", user.getUserId());
 
-        // 매핑은 ShippingAddress.from 하나뿐이다 — 예전에는 빌더로 채운 직후 deepCopy 가
-        // 같은 필드를 다시 덮었다(ShippingAddress.from 주석 참조).
-        // [JA] マッピングは ShippingAddress.from 一つだけ — 以前はビルダーで埋めた直後に deepCopy が同じフィールドを上書きしていた(ShippingAddress.from のコメント参照)。
+        // 매핑은 ShippingAddress.from 하나뿐이다(ShippingAddress.from 주석 참조).
+        // [JA] マッピングは ShippingAddress.from 一つだけ(ShippingAddress.from のコメント参照)。
         ShippingAddress address = ShippingAddress.from(request.getAddress());
 
         // 새 주소를 기본으로 저장하면 지금 기본을 먼저 끈다 — 아니면 '사용자당 기본 하나' 인덱스에 걸린다(아래 deactivateCurrentDefault).
@@ -65,17 +64,11 @@ public class AddressService {
         //      user を読み直すコードが今作った住所を見られるようにするためのもの。
         user.getShippingAddresses().add(address);
 
-        // 🧹 여기 있던 `userRepository.save(user); // prevent java.stackoverflow` 를 지웠다.
-        //    주석의 설명은 사실이 아니다. user 는 바로 위에서 findByUsername 으로 읽은
-        //    **영속 상태 엔티티**이고 이 클래스는 @Transactional 이라, 변경은 커밋 시점에
-        //    더티 체킹으로 반영된다. save 는 아무 일도 하지 않으면서 SELECT/UPDATE 를
-        //    한 번 더 유발할 뿐이다. 스택오버플로와는 아무 관계가 없다 — 그건 양방향
-        //    연관을 toString/직렬화할 때 나는 증상이고, 그 방어는 @JsonBackReference 가
-        //    이미 하고 있다.
-        // [JA] 🧹 ここにあった `userRepository.save(user); // prevent java.stackoverflow` を消した。コメントの説明は事実ではない。
-        //      user は直前に findByUsername で読んだ**永続状態のエンティティ**で、このクラスは @Transactional なので、変更はコミット時にダーティチェックで反映される。
-        //      save は何もせず SELECT/UPDATE を一回余計に起こすだけ。スタックオーバーフローとは無関係 — それは双方向関連を toString/シリアライズするときの症状で、
-        //      その防御は @JsonBackReference が既にしている。
+        // save 를 부르지 않는다 — user 는 위에서 읽은 **영속 상태 엔티티**이고 이 클래스는
+        //    @Transactional 이라 변경은 커밋 시점에 더티 체킹으로 반영된다. 양방향 연관의
+        //    toString/직렬화 순환은 @JsonBackReference 가 막는다.
+        // [JA] save を呼ばない — user は上で読んだ<b>永続状態のエンティティ</b>で、このクラスは @Transactional なので
+        //      変更はコミット時にダーティチェックで反映される。双方向関連の toString/シリアライズの循環は @JsonBackReference が防ぐ。
 
         AddressDto result = new AddressDto();
         AddressDto.deepCopyShippingAddressDto(result, address);
@@ -86,27 +79,16 @@ public class AddressService {
     /**
      * 기본 배송지를 고른다.
      *
-     * <p>🔴 <b>예전에는 두 가지가 잘못돼 있었다.</b>
-     *
-     * <ol>
-     *   <li>현재 기본 배송지를 {@code findByActive(true)} 로 찾았다 — {@code user_id} 조건이
-     *       없는 <b>전 테이블 조회</b>다. 사용자가 둘 이상 기본 배송지를 가지면 Optional
-     *       쿼리가 두 행을 만나 {@code IncorrectResultSizeDataAccessException} → 400 이 되고,
-     *       그 전이라도 전체에 active 가 하나뿐일 때 그것이 남의 것이면 <b>남의 기본
-     *       배송지를 꺼 버렸다.</b></li>
-     *   <li>사용자의 배송지를 전부 불러 자바에서 반복하며 id 를 대조했다. 배송지가 N 개면
-     *       N 개를 다 읽는다. 쿼리 하나로 충분하다.</li>
-     * </ol>
+     * <p>🔴 현재 기본 배송지도, 고를 배송지도 <b>이 사용자의 것 중에서</b> 쿼리 하나로 찾는다 — {@code user_id} 조건이
+     * 없으면 남의 기본 배송지를 꺼 버릴 수 있다(ShippingAddressRepository 주석).
      *
      * <p>[JA] 既定の配送先を選ぶ。
-     * <p>🔴 以前は二つの誤りがあった: (1) 現在の既定を findByActive(true) で探していた — user_id 条件のない<b>全テーブル検索</b>。
-     * 既定が二つ以上あると Optional クエリが二行に当たり IncorrectResultSizeDataAccessException → 400 になり、その前でも全体で active が一つだけで
-     * それが他人のものなら<b>他人の既定配送先を外していた</b>。(2) ユーザーの配送先を全部読みジャバで回して id を照合していた。N 件なら N 件全部読む。クエリ一つで足りる。
+     * 🔴 現在の既定の配送先も選ぶ配送先も<b>このユーザーのものの中から</b>クエリ一つで探す — {@code user_id} 条件がないと
+     * 他人の既定の配送先を外してしまい得る(ShippingAddressRepository のコメント)。
      */
     public AddressDto selectShipAddress(String username, String addressId) {
-        // 🐛 예전: 없는 사용자 · 잘못된 id · 남의(없는) 주소 모두 null → 200 빈 본문이었다 — 화면은 "기본 배송지로 정했습니다" 로 읽었다.
-        //    이제 잘못된 id 는 400, 없거나 남의 것은 404(어느 쪽인지 말하지 않는다).
-        // [JA] 以前はどの失敗も null → 200 の空本文だった。今は不正な id は 400、ない · 他人のものは 404。
+        // 잘못된 id 는 400, 없거나 남의 것은 404(어느 쪽인지 말하지 않는다) — 200 빈 본문이면 화면이 성공으로 읽는다.
+        // [JA] 不正な id は 400、ない · 他人のものは 404 — 200 の空本文だと画面が成功と読む。
         User user = userRepository.findByUsername(username).orElse(null);
         if (user == null) {
             log.warn("selectShipAddress: 사용자를 찾을 수 없다");
@@ -144,8 +126,7 @@ public class AddressService {
     /**
      * 주소 id 파싱.
      *
-     * <p>예전에는 {@code Long.parseLong(addressId)} 를 그대로 불렀다. 숫자가 아닌 값이 오면
-     * {@code NumberFormatException} 이 그대로 올라가 500 이 된다 — 잘못된 요청은 400 이다.
+     * <p>숫자가 아닌 값이면 {@code NumberFormatException} 이 그대로 올라가 500 이 되지 않게 여기서 잡는다 — 잘못된 요청은 400 이다.
      * (컨트롤러가 RuntimeException 을 400 으로 바꾸기는 하지만, 메시지가
      * "For input string: ..." 이라 무엇이 문제인지 알 수 없다.)
      *
@@ -167,13 +148,12 @@ public class AddressService {
     /**
      * 지금 기본 배송지를 끄고 <b>바로 DB 에 반영</b>한다.
      *
-     * <p>🐛 예전: 두 엔티티를 바꾼 뒤 커밋 때 함께 flush 했다. Hibernate 는 읽은 순서대로 UPDATE 를 내보내서, 새 기본
-     * (먼저 읽음, active=true)이 옛 기본(active=false)보다 먼저 갔다 — 그 순간 같은 사용자의 기본이 둘이라
-     * V7 의 부분 유니크 인덱스 {@code uq_shipping_address_active_per_user} 가 즉시 거절했다. <b>기본 배송지 변경이 늘 실패했다</b>
-     * (실제 PostgreSQL 로 재현 — UserServiceApplicationTests).
+     * <p>두 엔티티를 바꾼 뒤 커밋 때 함께 flush 하면 Hibernate 가 읽은 순서대로 UPDATE 를 내보내, 새 기본(active=true)이
+     * 옛 기본보다 먼저 갈 수 있다 — 그 순간 같은 사용자의 기본이 둘이라 V7 의 부분 유니크 인덱스
+     * {@code uq_shipping_address_active_per_user} 가 즉시 거절한다(실제 PostgreSQL 로 확인 — UserServiceApplicationTests).
      */
-    // [JA] 今の既定の配送先をオフにし、すぐ DB に反映する。以前は二つの更新を読み込み順に flush し、新しい既定が先に出て
-    //      部分ユニークインデックスに即座に拒否されていた — 既定の配送先の変更が常に失敗していた。
+    // [JA] 今の既定の配送先をオフにし、すぐ DB に反映する。二つの更新をまとめて flush すると新しい既定が先に出て
+    //      部分ユニークインデックスに即座に拒否されることがある。
     private void deactivateCurrentDefault(Long userId, Long keepId) {
         shippingAddressRepository.findByUser_UserIdAndActiveTrue(userId)
                 .filter(current -> !Objects.equals(current.getShippingAddressId(), keepId))
@@ -188,12 +168,9 @@ public class AddressService {
         // 🔒 username 은 로그에 남기지 않는다 — 사용자를 특정하는 값이다.
         //    필요한 것은 "누구의 주소를 몇 건 읽었나" 이고, 그건 userId 로 충분하다.
         // 없는 사용자는 빈 목록이다(이메일 · username 을 남기면 "그 계정이 있는지" 가 로그로 샌다).
-        // 🐛 예전에는 try/catch(RuntimeException) 로 감싸 **DB 장애까지** 빈 목록으로 삼켰다 — 결제 화면이 "배송지가 없습니다" 를
-        //    보여 손님이 주소를 다시 넣게 했다. 이제 없는 사용자만 빈 목록이고, 다른 오류는 그대로 올라간다(5xx).
-        // [JA] 🔒 username はログに残さない — 利用者を特定する値だ。必要なのは「誰の住所を何件読んだか」で、それは userId で足りる。
-        //      存在しないユーザーは空リストだ(メール · username を残すと「そのアカウントがあるか」がログから漏れる)。
-        //      🐛 以前は try/catch(RuntimeException) で包んで**DB 障害まで**空リストとして飲み込んでいた — 決済画面が「配送先がありません」を
-        //      見せて客に住所を入れ直させた。今は存在しないユーザーだけ空リストで、他のエラーはそのまま上がる(5xx)。
+        // 없는 사용자만 빈 목록이고, 다른 오류(DB 장애 등)는 그대로 올라간다(5xx) — 삼키면 결제 화면이 "배송지가 없습니다" 를
+        //    보여 손님이 주소를 다시 넣게 된다.
+        // [JA] 存在しないユーザーだけ空リスト。DB 障害などは飲み込まずに上げる。
         User user = userRepository.findByUsername(username).orElse(null);
         if (user == null) {
             log.warn("배송지 조회: 사용자를 찾지 못해 빈 목록을 돌려준다");
@@ -267,27 +244,9 @@ public class AddressService {
     /**
      * 배송지를 지운다.
      *
-     * <p>🔴 <b>예전에는 소유권 검사가 없었다(IDOR).</b>
-     *
-     * <pre>
-     *   Optional&lt;User&gt; user = userRepository.findByUsername(username);
-     *   if (!user.isPresent()) return;
-     *
-     *   Optional&lt;ShippingAddress&gt; deleteAddress =
-     *           shippingAddressRepository.findById(Long.parseLong(addressId));
-     *   if (deleteAddress.isPresent()) {
-     *       user.get().getShippingAddresses().remove(deleteAddress.get());  // 남의 것이면 무동작
-     *       shippingAddressRepository.delete(deleteAddress.get());          // ← 그래도 지운다
-     *   }
-     * </pre>
-     *
-     * 사용자를 조회는 하지만 <b>그 주소가 이 사용자 것인지 대조하지 않았다.</b> 컬렉션에서
-     * 빼는 {@code remove} 는 남의 것이면 조용히 지나가고, 그 다음 줄의 {@code delete} 가
-     * 그냥 실행된다. 로그인한 아무나 주소 id 하나만 알면 남의 배송지를 지울 수 있었다.
-     *
-     * <p>TSID 라 id 추측이 어렵다는 것은 완화 요인이지 대책이 아니다. 같은 파일의
-     * {@code selectShipAddress} 는 (방식은 비효율적이었지만) 소유권을 확인하고 있었다 —
-     * 삭제만 빠져 있었다.
+     * <p>🔴 <b>소유권을 쿼리에서 확인한다(IDOR).</b> 주소는 "이 사용자의 것 중에서" 찾는다
+     * ({@code findByShippingAddressIdAndUser_UserId}) — {@code findById} 로 찾으면 로그인한 아무나 주소 id 하나만 알면
+     * 남의 배송지를 지울 수 있다. TSID 라 id 추측이 어렵다는 것은 완화 요인이지 대책이 아니다.
      *
      * <p>주소를 지워도 <b>과거 주문의 배송지는 바뀌지 않는다.</b> 주문은 주문 시점의 주소를
      * {@code OrderAddress} 로 복사해 갖는다(order-service OrderDataService).

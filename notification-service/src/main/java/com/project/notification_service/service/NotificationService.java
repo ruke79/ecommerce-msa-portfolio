@@ -58,6 +58,7 @@ public class NotificationService {
      * <p>[JA] 通知を作る。同じ {@code sourceEventId} では一度だけ作られる。
      *
      *
+     *
      * @return 새로 만들어졌으면 그 알림, 이미 있으면 비어 있음
      *         [JA] 新しく作られたらその通知、すでにあれば空
      */
@@ -144,15 +145,14 @@ public class NotificationService {
 
         MailKind kind = MailKind.forNotification(type).orElse(null);
         if (kind == null) {
-            return;   // shouldSendEmail 이 이미 걸렀지만, 두 판정이 어긋나도 안전하게. ／ [JA] shouldSendEmail がすでに絞ったが、二つの判定がずれても安全に。
+            return;   // shouldSendEmail 이 이미 걸렀지만, 두 판정이 어긋나도 안전하게. [JA] shouldSendEmail がすでに絞ったが、二つの判定がずれても安全に。
         }
 
-        // 🐛 2026-10-24 운영: 지역(region)은 전화번호를 인증해야 채워진다 — 인증하지 않은 사용자는 locale 이 null 이고,
-        //    예전에는 Locale.forLanguageTag(null) 이 NPE 를 던졌다. 이 줄이 아래 try 밖이라 알림 생성 자체가 실패해 주문 · 결제 ·
-        //    배송 · 쿠폰 안내가 모두 DLT 로 갔다(10-16 부터 order.DLT · payment.DLT 의 notification 그룹 8쌍). 지역을 모르면
-        //    제목은 그대로(한국어) — 메일 언어는 디스패처의 기본값. 메일 준비 전부를 try 안에 둔다(알림은 메일과 상관없이 만든다).
-        // [JA] 地域は電話番号の認証で入る — 未認証なら locale が null で Locale.forLanguageTag(null) が NPE、try の外だったので
-        //      通知の作成ごと失敗して注文 · 決済などの案内がすべて DLT に行った。地域が分からなければ件名はそのまま。
+        // 지역(region)은 전화번호를 인증해야 채워진다 — 인증하지 않은 사용자는 locale 이 null 이다(Locale.forLanguageTag(null) 은
+        //    NPE). 지역을 모르면 제목은 그대로(한국어) — 메일 언어는 디스패처의 기본값. 메일 준비 전부를 try 안에 둔다 — 밖에서
+        //    실패하면 알림 생성 자체가 실패해 주문 · 결제 · 배송 · 쿠폰 안내가 모두 DLT 로 간다(알림은 메일과 상관없이 만든다).
+        // [JA] 地域は電話番号の認証で入る — 未認証なら locale が null。地域が分からなければ件名はそのまま。メール準備は全部 try の中 —
+        //      外で失敗すると通知の作成ごと失敗して注文 · 決済などの案内がすべて DLT に行く。
         String locale = localeOf(preference.getRegion());
         try {
             Map<String, String> params = new HashMap<>();
@@ -186,7 +186,7 @@ public class NotificationService {
                     locale);
         } catch (RuntimeException e) {
             log.warn("알림 메일을 큐에 넣지 못했습니다(알림 자체는 생성됨): recipientId={} type={} {}",
-                    recipientId, type, e.getClass().getSimpleName());   // 메시지에는 받는 주소가 섞일 수 있다(N-H2) ／ [JA] メッセージには宛先アドレスが混じりうる(N-H2)
+                    recipientId, type, e.getClass().getSimpleName());   // 메시지에는 받는 주소가 섞일 수 있다(N-H2) [JA] メッセージには宛先アドレスが混じりうる(N-H2)
         }
     }
 
@@ -304,17 +304,16 @@ public class NotificationService {
     /**
      * 알림 설정을 바꾼다 — 한 트랜잭션에서 읽고 고치고 저장한다. 들어온 키만 바꾼다.
      *
-     * <p>🐛 예전: 컨트롤러가 {@link #preferenceOf(Long, String)} 로 받은 엔티티에 세터를 불렀다. 그 트랜잭션은 반환할 때 이미 커밋돼,
-     * 세터는 트랜잭션 밖이었다 — open-in-view 는 트랜잭션 밖의 변경을 flush 하지 않으므로 응답은 200 과 새 값인데 DB 는 그대로였다
-     * ("알림을 껐는데 계속 온다 · 새로 고치면 되돌아간다", 2단계 인증 켜기도). 테스트가 없었다(PreferenceUpdateTest).
+     * <p>컨트롤러가 이미 커밋된 엔티티에 세터를 부르면 트랜잭션 밖이라 open-in-view 가 flush 하지 않는다 — 응답은 200 과 새 값인데
+     * DB 는 그대로다("알림을 껐는데 계속 온다"). 그래서 여기서 한 트랜잭션으로 한다(PreferenceUpdateTest).
      *
-     * <p>🐛 {@code twoFactorEnabled} 는 받지 않는다(docs/24 §10). 예전에는 여기서 켜면 저장은 됐지만 <b>로그인은 그 값을 읽지 않았다</b> —
-     * 로그인 2단계는 user-service 의 것이라, 켠 사용자는 보호받는다고 믿었지만 비밀번호만으로 들어올 수 있었다. 이제 SMS 2단계 인증은
-     * user-service 의 {@code /api/auth/sms-2fa/*} 가 켜고 끈다(코드 확인 · 최근 로그인 · 번호 결속). 그 키가 오면 아무것도 바꾸지 않고
+     * <p>{@code twoFactorEnabled} 는 받지 않는다(docs/24 §10) — 로그인 2단계는 user-service 의 것이라 여기서 켠 값은 로그인이
+     * 읽지 않는다(켠 사용자는 보호받는다고 믿지만 비밀번호만으로 들어올 수 있다). SMS 2단계 인증은 user-service 의
+     * {@code /api/auth/sms-2fa/*} 가 켜고 끈다(코드 확인 · 최근 로그인 · 번호 결속). 그 키가 오면 아무것도 바꾸지 않고
      * 거절한다 — 일부만 저장한 채 성공처럼 보이지 않게.
      */
-    // [JA] 通知設定を変える — 一つのトランザクションで読み・直し・保存する。twoFactorEnabled は受けない — 以前はここで有効にしても
-    //      ログインがその値を読まず、守られていると信じた利用者がパスワードだけで入られた。SMS 二段階認証は user-service が持つ。
+    // [JA] 通知設定を変える — 一つのトランザクションで読み・直し・保存する。twoFactorEnabled は受けない — ここで有効にしても
+    //      ログインはその値を読まない(SMS 二段階認証は user-service が持つ)。
     @Transactional
     public PreferenceUpdate updatePreferences(Long userId, String email, java.util.Map<String, Boolean> changes) {
         if (changes.containsKey("twoFactorEnabled")) {

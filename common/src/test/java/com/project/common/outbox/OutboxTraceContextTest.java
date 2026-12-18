@@ -190,7 +190,7 @@ class OutboxTraceContextTest {
         String nextRow = outbox.continueFrom(OutboxTraceContext.headersAt(batchHeaders, 0), "receive payment-request",
                 () -> {
                     insideTrace[0] = tracer.currentSpan().context().traceId();
-                    return outbox.capture();   // 결제 응답 아웃박스 행을 쓰는 순간 ／ [JA] 決済応答のアウトボックス行を書く瞬間
+                    return outbox.capture();   // 결제 응답 아웃박스 행을 쓰는 순간 [JA] 決済応答のアウトボックス行を書く瞬間
                 });
 
         assertThat(insideTrace[0]).as("리스너 안의 추적").isEqualTo(traceId[0]);

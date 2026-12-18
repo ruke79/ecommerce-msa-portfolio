@@ -21,11 +21,10 @@ public class ProductQAItemProcessor implements ItemProcessor<ProductQACsvDto, Pr
             .orElseThrow(() -> new IllegalArgumentException("Invalid product_id: " + item.getProduct_id()));
         
         return ProductQA.builder()
-            //.qaId(item.getQa_id())
             .question(item.getQuestion())
             .answer(item.getAnswer())
             .product(product)
-            .version(0L) // 초기 버전 설정 ／ [JA] 初期バージョン設定
+            .version(0L) // 초기 버전 설정 [JA] 初期バージョン設定
             .build();
     }
 }

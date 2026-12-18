@@ -191,8 +191,8 @@ class StockAvailabilityQueryTest {
         Instant now = Instant.now();
         reserve(910001, options.get(0), 2, "HELD", now.plus(30, ChronoUnit.MINUTES));
         reserve(910002, options.get(0), 1, "HELD", now.plus(10, ChronoUnit.MINUTES));
-        reserve(910003, options.get(0), 5, "HELD", now.minus(1, ChronoUnit.MINUTES));       // 만료 ／ [JA] 期限切れ
-        reserve(910004, options.get(1), 4, "COMMITTED", now.plus(30, ChronoUnit.MINUTES));  // 확정 ／ [JA] 確定
+        reserve(910003, options.get(0), 5, "HELD", now.minus(1, ChronoUnit.MINUTES));       // 만료 [JA] 期限切れ
+        reserve(910004, options.get(1), 4, "COMMITTED", now.plus(30, ChronoUnit.MINUTES));  // 확정 [JA] 確定
         List<Long> ids = new ArrayList<>();
         for (Object[] o : options) {
             ids.add(((Number) o[0]).longValue());

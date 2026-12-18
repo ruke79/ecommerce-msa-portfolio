@@ -7,14 +7,9 @@ server:
       key-store-password: ${LOCAL_KEY_STORE_PASSWORD}
       key-password: ${LOCAL_KEY_PASSWORD}
 
-# Kafka 접속 설정은 common/application-common.yml 이 소유한다.
+# Kafka 접속 설정은 common/application-common.yml 이 소유한다 — 여기에 스토어 경로를 적지 않는다.
 #
-# 여기에는 개발자 PC 의 절대 경로가 그대로 박혀 있었다:
-#     trust-store-location: file:E:/github/amazon-clone-msa/.../local_truststore.jks
-# 그 경로는 다른 어떤 머신에도 존재하지 않으므로, 이 블록은 protocol: "SSL" 을 켜 놓은 채
-# 존재하지도 않는 스토어를 가리키고 있었다. 로컬 브로커가 PLAINTEXT 라 조용히 넘어갔을 뿐이다.
-#
-# 이제 KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
+# KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
 # 파일은 ops/07-issue-certificates.sh 가 만들고, certs.env 를 source 하면 값이 채워진다(docs/18).
 # [JA] Kafka 接続設定は common/application-common.yml が所有する。ここには開発者 PC
 #      の絶対パスがそのまま埋め込まれていた(trust-store-location:
@@ -34,8 +29,7 @@ eureka:
   
 
 feign:
-  # 서비스 간 Feign 호출 대상. 기존에는 어디에도 정의돼 있지 않아
-  # @FeignClient(url="${feign.*-url}") 해석 실패로 기동 자체가 불가능했다.
+  # 서비스 간 Feign 호출 대상 — @FeignClient(url="${feign.*-url}") 가 읽는다(없으면 기동하지 못한다).
   # 환경변수(FEIGN_*_URL, k8s ConfigMap)로 오버라이드 가능.
   # [JA] サービス間 Feign 呼び出しの宛先。以前はどこにも定義されておらず、@FeignClient(url="${feign.*-url}")
   #      の解決失敗で起動自体ができなかった。環境変数(FEIGN_*_URL、k8s ConfigMap)で上書き可能。
@@ -47,10 +41,7 @@ feign:
   coupon-url: ${FEIGN_COUPON_URL:https://localhost:8183}
   # 타임아웃은 여기 두지 않는다 — common/application-common.yml 의
   # spring.cloud.openfeign.client.config.default 가 전 서비스의 유일한 정의다(docs/37 §2.1).
-  # 예전에 여기 있던 feign.client.config.* 는 OpenFeign 4.x 가 읽지 않는 키였다.
-  # [JA] タイムアウトはここに置かない — common/application-common.yml の
-  #      spring.cloud.openfeign.client.config.default が全サービス唯一の定義である(docs/37
-  #      §2.1)。以前ここにあった feign.client.config.* は OpenFeign 4.x が読まないキーだった。
+  # [JA] タイムアウトはここに置かない — common/application-common.yml の spring.cloud.openfeign.client.config.default が全サービス唯一の定義(docs/37 §2.1)。
 
 spring:
   application:
@@ -80,7 +71,7 @@ spring:
         # 풀 고갈을 조용히 기다리지 않고 빠르게 실패시킨다(기본 30초는 요청 스레드를 묶어 둔다).
         # [JA] プール枯渇を黙って待たず素早く失敗させる(既定の 30 秒はリクエストスレッドを縛り付ける)。
         connection-timeout: 5000
-        # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(2026-10-23 프로파일: catalog CPU 의 3.9%,
+        # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(CPU 비용이 크다,
         # docs/83 §5 · B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
         leak-detection-threshold: ${DB_LEAK_DETECTION_MS:0}
         max-lifetime: 1200000
@@ -92,20 +83,15 @@ spring:
         sslfactory: org.postgresql.ssl.DefaultJavaSSLFactory
         sslrootcert: ${LOCAL_KEY_STORE_PATH}
         sslpassword: ${LOCAL_KEY_PASSWORD}
-  # Redis: order-service 의 RedisCacheConfig/RedissonConfig 가 요구하는 프로퍼티인데
-  # 기존에는 어디에도 정의돼 있지 않아 'Could not resolve placeholder spring.data.redis.host'
-  # 로 기동 자체가 불가능했다. 환경변수로 오버라이드 가능.
-  # [JA] Redis: order-service の RedisCacheConfig/RedissonConfig が要求するプロパティだが、
-  #      以前はどこにも定義されておらず 'Could not resolve placeholder spring.data.redis.host'
-  #      で起動自体ができなかった。環境変数で上書き可能。
+  # Redis: order-service 의 RedisCacheConfig/RedissonConfig 가 요구하는 프로퍼티(없으면 기동하지 못한다).
+  # 환경변수로 오버라이드 가능.
+  # [JA] Redis: order-service の RedisCacheConfig/RedissonConfig が要求するプロパティ(なければ起動できない)。環境変数で上書き可能。
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      # 다른 서비스는 전부 LOCAL_DB_PASSWORD 로 Redis 에 인증하는데 여기만 기본값이 빈 값이었다.
-      # requirepass Redis 앞에서 order-service 만 WRONGPASS 로 기동 실패 — 스테이징 리허설에서 실측.
-      # [JA] 他のサービスはすべて LOCAL_DB_PASSWORD で Redis に認証するのに、ここだけ既定値が空だった。requirepass
-      #      付き Redis の前で order-service だけが WRONGPASS で起動失敗 — ステージングのリハーサルで実測。
+      # 다른 서비스와 같이 LOCAL_DB_PASSWORD 로 Redis 에 인증한다 — 빈 값이면 requirepass Redis 앞에서 WRONGPASS 로 기동 실패.
+      # [JA] 他サービスと同じく LOCAL_DB_PASSWORD で Redis に認証する — 空だと requirepass の Redis の前で WRONGPASS により起動失敗。
       password: ${REDIS_PASSWORD:${LOCAL_DB_PASSWORD:}}
       ssl:
         enabled: ${REDIS_SSL_ENABLED:false}
@@ -115,7 +101,7 @@ spring:
         storePassword: ${LOCAL_KEY_PASSWORD:}
   jpa:
     # 🔒 요청 내내 EntityManager(와 그 DB 커넥션)를 쥐지 않는다. 켜져 있으면(스프링 기본값) 트랜잭션 밖으로 뺀 원격 호출도
-    #    요청이 끝날 때까지 커넥션을 쥔 채 기다린다 — 풀이 5개라 느린 catalog 하나가 다른 요청까지 막았다(가드 B-87).
+    #    요청이 끝날 때까지 커넥션을 쥔 채 기다린다 — 풀이 5개라 느린 catalog 하나가 다른 요청까지 막는다(가드 B-87).
     #    트랜잭션 밖에서 쓰는 엔티티는 조회가 연관을 함께 읽는다(@EntityGraph).
     #    [JA] リクエスト中ずっと EntityManager と接続を持たない。既定のままだとトランザクション外の遠隔呼び出しも接続を持ったまま待つ。
     open-in-view: false
@@ -129,8 +115,8 @@ spring:
 
 # PayPal 결제 검증 (docs/35).
 #
-# ⚠️ 예전에는 브라우저가 보낸 "결제했다"를 서버가 그대로 믿었다. 이제 서버가 PayPal 에
-#    직접 조회해 상태·금액·통화를 대조한다. 그래서 여기서 **처음으로 시크릿이 필요해진다.**
+# ⚠️ 브라우저가 보낸 "결제했다"를 믿지 않는다 — 서버가 PayPal 에 직접 조회해 상태·금액·통화를
+#    대조한다. 그래서 **시크릿이 필요하다.**
 #
 # mode 기본값이 http 인 것이 중요하다 — 자격증명이 없으면 **기동이 실패한다.** 그게 의도다.
 # 검증 없이 돌리려면 PAYPAL_VERIFICATION_MODE=disabled 를 명시해야 하고, 그때는 기동 로그에
@@ -139,11 +125,9 @@ spring:
 # 결제 후 브라우저가 돌아올 곳. Stripe Checkout 은 서버가 성공·취소 URL 을 정해
 # 세션에 넣으므로 order-service 가 프론트 주소를 알아야 한다.
 #
-# 🐛 예전에는 FRONTEND_URL 만 봤는데 그 변수를 **어떤 매니페스트도 설정하지 않았다.**
-#    클러스터에서는 조용히 https://localhost:3000 이 되어 Stripe 결제 뒤 브라우저가
-#    사용자 자기 PC 의 3000 포트로 돌아갔다 — 결제는 됐는데 주문은 "확인 중" 에 멈춘다
-#    (웹훅이 결국 반영하지만 사용자는 그 사이 아무것도 못 본다).
-#    이미 모든 서비스가 아는 APP_PUBLIC_URL(configmap · 사이트 주소)을 기본으로 쓴다.
+# 모든 서비스가 아는 APP_PUBLIC_URL(configmap · 사이트 주소)을 기본으로 쓴다 — 매니페스트는 FRONTEND_URL 을
+#    설정하지 않으므로, 그것만 보면 클러스터에서 https://localhost:3000 이 되어 Stripe 결제 뒤 브라우저가
+#    사용자 자기 PC 로 돌아간다.
 #    FRONTEND_URL 은 프론트가 다른 호스트에 있을 때만 따로 준다.
 # [JA] PayPal 決済検証(docs/35)。⚠️ 以前はブラウザが送った「決済した」をサーバーがそのまま信じていた。今はサーバーが PayPal
 #      に直接照会して状態・金額・通貨を照合する。そのためここで**初めてシークレットが必要になる。** mode の既定が http
@@ -336,9 +320,8 @@ paypal:
   webhook-id: ${PAYPAL_WEBHOOK_ID:}
 
   # 호스트를 직접 지정해야 할 때만(사내 프록시 등). 비우면 env 에서 유도한다.
-  # env 와 어긋나면 기동을 막는다 — 조용히 어긋나 있는 것이 애초의 문제였다.
-  # [JA] ホストを直接指定する必要があるときだけ(社内プロキシなど)。空なら env から導く。env と食い違えば起動を止める —
-  #      黙って食い違っていたことがそもそもの問題だった。
+  # env 와 어긋나면 기동을 막는다 — 조용히 어긋나 있지 않게.
+  # [JA] ホストを直接指定すべきときだけ(社内プロキシなど)。空なら env から導く。env とずれたら起動を止める — 黙ってずれたままにしない。
   api-base-url: ${PAYPAL_API_BASE_URL:}
   client-id: ${PAYPAL_CLIENT_ID:}
   client-secret: ${PAYPAL_CLIENT_SECRET:}

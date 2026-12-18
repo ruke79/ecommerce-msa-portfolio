@@ -117,7 +117,7 @@ public class SmsTwoFactor {
             case "NO_PHONE" -> Sent.of(SendStatus.NO_PHONE);
             case "PHONE_CHANGED" -> Sent.of(SendStatus.PHONE_CHANGED);
             case "TOO_MANY" -> new Sent(SendStatus.TOO_MANY, null, 0, response.retryAfterSeconds());
-            default -> Sent.of(SendStatus.UNAVAILABLE);   // FAILED(공급자 오류) · 모르는 값 ／ [JA] FAILED(プロバイダーエラー)・未知の値
+            default -> Sent.of(SendStatus.UNAVAILABLE);   // FAILED(공급자 오류) · 모르는 값 [JA] FAILED(プロバイダーエラー)・未知の値
         };
     }
 

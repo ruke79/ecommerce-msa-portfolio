@@ -16,7 +16,7 @@ import com.project.catalog_service.service.ProductImportService.StorageNotWritab
  * CSV 임포트 기동의 HTTP 매핑.
  *
  * <p>두 곳에서 같은 동작이 필요하다 — 새 관리자 경로({@code /api/content/admin/product-import})
- * 와 예전 경로({@code /api/products/load}). 상태 코드가 갈리는 지점이 인가만큼이나 중요해서
+ * 와 옛 경로({@code /api/products/load}). 상태 코드가 갈리는 지점이 인가만큼이나 중요해서
  * (409 를 200 으로 돌려주면 화면이 "두 번째 실행도 받아들여졌다"고 믿는다) 한 곳에 모은다.
  *
  * <p>[JA] CSV インポート起動の HTTP マッピング。

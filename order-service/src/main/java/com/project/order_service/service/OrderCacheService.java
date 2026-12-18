@@ -44,18 +44,14 @@ import lombok.extern.slf4j.Slf4j;
 
 
 /**
- * 주문 읽기 · 쓰기의 얇은 겹 — 이름은 예전 그대로다. <b>Redis 캐시는 2026-11-30 에 걷어 냈다</b>(docs/91 §4-1-1).
+ * 주문 읽기 · 쓰기의 얇은 겹 — Redis 캐시를 두지 않는다(docs/91 §4-1-1). 조회는 인덱스(주문 id · 고객 id)로 DB 에서 바로 한다.
  *
- * <p>🐛 주문 쓰기(생성 · 입금 안내 · 취소 · 결제 · 배송 · 구매 확정)마다 캐시 다섯 개를 {@code allEntries} 로 비웠다. 지울 키는 몇 개인데
- * 비우기는 공유 Redis 의 키 <b>전체</b>를 훑는다 — 기본 작성기의 KEYS 는 그동안 Redis 를 막았고(실습 KEYS 223만 번 · 부하 중 한 번
- * 11 ~ 14ms, 키가 쌓일수록 회차마다 주문 경로가 느려졌다), SCAN 으로 바꾸니 쓰기 한 번이 왕복 약 500번이라 주문 p99 가 9초로 더
- * 나빠졌다. 그런데 비우기가 누구의 쓰기든 모든 손님의 캐시를 지워 적중할 틈이 거의 없었다(목록 캐시 넷은 하루 동안 읽힘 0).
- * 상세 캐시가 옛 상태를 보여 준 사고도 있었다(결제됐는데 NOT_PROCESSED — docs/25 §11.12). 조회는 인덱스(주문 id · 고객 id)로 DB 에서 바로 한다.
+ * <p>주문 쓰기마다 {@code allEntries} 로 비우는 캐시는 공유 Redis 의 키 전체를 훑고(KEYS 는 Redis 를 막고, SCAN 은 쓰기 한 번에
+ * 왕복 수백 번), 누구의 쓰기든 모든 손님의 캐시를 지워 거의 적중하지 않는다. 상세 캐시는 옛 상태를 보여 줄 수 있다(docs/25 §11.12).
  * 캐시를 다시 넣으려면 그 손님의 키만 지울 수 있는 모양(예: 손님마다 세대 번호)으로 — {@code allEntries} 는 order-service 가드가 막는다.
  *
- * <p>[JA] Redis キャッシュは 2026-11-30 に外した。注文の書き込みごとにキャッシュ五つを allEntries で消し、共有 Redis の全キーを走査していた
- * (KEYS は Redis を止め、SCAN では書き込み一回で往復約 500 回)。誰の書き込みでも全員のキャッシュを消すのでほとんど当たらなかった。
- * 照会はインデックスで DB から直接。戻すならその客のキーだけを消せる形で。
+ * <p>[JA] Redis キャッシュを置かない。照会はインデックスで DB から直接。allEntries で消すキャッシュは共有 Redis の全キーを走査し、
+ * 誰の書き込みでも全員のキャッシュを消すのでほとんど当たらない。戻すならその客のキーだけを消せる形で。
  */
 @Slf4j
 @Service
@@ -64,8 +60,8 @@ public class OrderCacheService {
 
     private final OrderDataService orderDataService;
     /**
-     * 조회 화면의 색상 — <b>트랜잭션 밖에서만</b> 부른다(아래 조회들은 @Transactional 이 없다). 🐛 예전에는 OrderDataService 가 읽기
-     * 트랜잭션 안에서 불러, catalog 가 느리면 그동안 DB 커넥션(풀 5개)을 쥐고 기다렸다. [JA] 色は必ずトランザクションの外で呼ぶ。
+     * 조회 화면의 색상 — <b>트랜잭션 밖에서만</b> 부른다(아래 조회들은 @Transactional 이 없다). 트랜잭션 안에서
+     * 부르면 catalog 가 느린 동안 DB 커넥션(풀 5개)을 쥐고 기다린다. [JA] 色は必ずトランザクションの外で呼ぶ。
      */
     private final CatalogServiceClient catalogServiceClient;
 
@@ -119,7 +115,8 @@ public class OrderCacheService {
        return toView(orderDataService.loadOrder(orderId, requesterId, filter));
     }
 
-    /** 색상은 목록 전체에 한 번 — 예전에는 주문마다 catalog 를 불렀다(트랜잭션 안에서 N 번). [JA] 色は一覧全体で一度 — 以前は注文ごとに catalog を呼んでいた(トランザクション内で N 回)。 */
+    /** 색상은 목록 전체에 한 번 부른다 — 주문마다 부르지 않는다. */
+    // [JA] 色は一覧全体で一度だけ呼ぶ — 注文ごとに呼ばない。
     public List<OrderDto> getOrders(Long customerId, String filter) {
         List<Order> orders = orderDataService.loadOrders(customerId, filter);
         if (orders == null) {
@@ -153,6 +150,7 @@ public class OrderCacheService {
         // --- 점진적 로딩(커서 기반 페이징) 메서드 추가 ---
         // [JA] --- 段階的ロード(カーソルベースのページング)メソッド追加 ---
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで照会する (段階的ロード)。
      * @param customerId 조회할 고객의 ID
@@ -172,11 +170,13 @@ public class OrderCacheService {
     // 결제 완료 처리 메서드
     // [JA] 決済完了処理のメソッド
     /**
+    /**
      * 확인된 결제를 반영한다 — 제공자와 무관하게. 규칙은 OrderDataService 가 갖는다.
      * [JA] 確認済みの決済を反映する — 決済代行会社に関係なく。ルールは OrderDataService が持つ。
      *
+     *
      */
-    // 🔴 트랜잭션을 열지 않는다 — 열면 그 커넥션을 쥔 채 아래가 결제사를 부른다(OrderDataService.recordPayment 주석, 2026-12-07).
+    // 🔴 트랜잭션을 열지 않는다 — 열면 그 커넥션을 쥔 채 아래가 결제사를 부른다(OrderDataService.recordPayment 주석).
     // [JA] トランザクションを開かない — 開くとその接続を持ったまま決済会社を呼ぶ。
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void recordPayment(String trackingId, PaymentProvider provider, String providerPaymentId,

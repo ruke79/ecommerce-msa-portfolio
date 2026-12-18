@@ -146,7 +146,7 @@ class FeignTimeoutBindingTest {
 
         SlowApi api = Feign.builder()
                 .options(options)
-                .retryer(Retryer.NEVER_RETRY)      // 재시도가 끼면 시간 측정이 흐려진다 ／ [JA] リトライが挟まると時間計測がぼやける
+                .retryer(Retryer.NEVER_RETRY)      // 재시도가 끼면 시간 측정이 흐려진다 [JA] リトライが挟まると時間計測がぼやける
                 .target(SlowApi.class, "http://127.0.0.1:" + port);
 
         long started = System.nanoTime();

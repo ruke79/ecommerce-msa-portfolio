@@ -86,16 +86,11 @@ public class OrderService {
      *
      * <h3>🔴 원격 호출은 트랜잭션 <b>밖</b>에서 (docs/37 #5)</h3>
      *
-     * <p>예전에는 {@code OrderDataService.createOrder} 가 트랜잭션을 연 직후
-     * cart-service 를 불렀다. DB 커넥션을 쥔 채 다른 서비스를 기다리는 모양이라
-     * <b>주문 생성 지연이 cart-service 지연에 정비례</b>했고, cart-service 가 멈추면
-     * order-service 의 DB 풀이 먼저 말랐다.
+     * <p>DB 커넥션을 쥔 채 cart-service · 쿠폰 견적(docs/40 #10)을 기다리면 <b>주문 생성 지연이 그 서비스 지연에
+     * 정비례</b>하고, 그 서비스가 멈추면 order-service 의 DB 풀이 먼저 마른다(Feign 상한이 연결 3초·읽기 5초라 커넥션
+     * 하나를 16초까지 붙든다).
      *
-     * <p>docs/40 #10(금액을 서버가 정한다)을 고치면서 쿠폰 견적 호출이 하나 더 붙어
-     * <b>그 창이 두 배가 됐다.</b> Feign 기본값이 연결 3초·읽기 5초이므로 최악의 경우
-     * 커넥션 하나를 16초까지 붙들 수 있었다.
-     *
-     * <p>그래서 두 호출을 여기로 올렸다. 이 메서드는 {@code NOT_SUPPORTED} 라 트랜잭션이
+     * <p>그래서 두 호출을 여기서 한다. 이 메서드는 {@code NOT_SUPPORTED} 라 트랜잭션이
      * 열리지 않는다 — 클래스에 붙은 {@code @Transactional} 을 이 메서드에서만 끄는 것이다.
      * DB 작업은 {@code cahcedOrderService.createOrder} 가 <b>짧게</b> 연다.
      *
@@ -136,7 +131,7 @@ public class OrderService {
 
     /**
      * @param createKey 멱등 키(Idempotency-Key 헤더, V26) — 같은 고객 · 같은 키로 이미 만든 주문이 있으면 새로 만들지 않고 그것을
-     *                  돌려준다. 🐛 예전에는 없어서 게이트웨이 시간 초과 뒤 다시 보내면 주문이 둘 생겼고 둘 다 재고를 잡았다.
+     *                  돌려준다. 없으면 게이트웨이 시간 초과 뒤 다시 보낼 때 주문이 둘 생기고 둘 다 재고를 잡는다.
      *                  [JA] 冪等キー — 同じ顧客 · 同じキーで作った注文があれば新しく作らずそれを返す。
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -155,15 +150,8 @@ public class OrderService {
         CartDto latestCart = objectMapper.convertValue(
                 cartServiceClient.getCart(customerId).getBody(), CartDto.class);
 
-        // 🐛 예전에는 여기서 null 을 돌려줬다. 컨트롤러는 그 null 에 대고
-        //    newOrder.getOrderId() 를 불렀으므로 NPE 가 나고, 그것이
-        //    catch (RuntimeException) 에 걸려 **본문이 JVM 의 NPE 문구인 400** 이 됐다
-        //    ("Cannot invoke ... because \"newOrder\" is null"). 사용자는 원인을 알 수
-        //    없고 로그에도 아무것도 남지 않았다. 실패는 이유를 달고 던진다.
-        // [JA] 🐛 以前はここで null を返していた。コントローラーはその null に対して newOrder.getOrderId() を呼んだため
-        //      NPE になり、それが catch (RuntimeException) に捕まって**本文が JVM の NPE 文言の 400**
-        //      になった("Cannot invoke ... because \"newOrder\" is null")。ユーザーは原因が分からず、
-        //      ログにも何も残らなかった。失敗は理由を付けて投げる。
+        // 실패는 이유를 달고 던진다 — null 을 돌려주면 컨트롤러가 NPE 로 알 수 없는 400 을 내고 로그도 남지 않는다.
+        // [JA] 失敗は理由付きで投げる — null を返すとコントローラが NPE で原因不明の 400 を出し、ログも残らない。
         if (latestCart == null || latestCart.getProducts() == null || latestCart.getProducts().isEmpty()) {
             log.warn("주문 생성 실패: 장바구니가 비어 있다");
             throw new OrderDomainException("장바구니가 비어 있습니다. 상품을 담은 뒤 다시 시도해 주세요.");
@@ -176,13 +164,9 @@ public class OrderService {
         OrderPricing.Amounts amounts =
                 orderPricing.priceOrder(latestCart, request.getCouponApplied(), customerId);
 
-        // ③ 주문자는 게이트웨이가 검증한 토큰의 uid(User-Id 헤더)다. 예전에는 이메일로 고객 사본을 찾고, 없으면
-        //    user-service 에 물어 사본을 메꿨다(백필) — 이미 아는 답을 얻으려고 복제·이벤트·동기 호출을 두고 있었다.
-        //    docs/48 §6-①. 이메일은 장바구니·쿠폰 서비스가 그것을 키로 받으므로 위 두 호출에만 쓴다.
-        // [JA] ③ 注文者はゲートウェイが検証したトークンの uid(User-Id ヘッダー)である。以前はメールで顧客コピーを探し、なければ
-        //      user-service に問い合わせてコピーを埋めていた(バックフィル)—
-        //      既に分かっている答えを得るために複製・イベント・同期呼び出しを抱えていた。docs/48 §6-①。
-        //      メールはカート・クーポンサービスがそれをキーに受け取るので、上の二つの呼び出しにだけ使う。
+        // ③ 주문자는 게이트웨이가 검증한 토큰의 uid(User-Id 헤더)다 — 고객 사본 · 이메일로 찾지 않는다
+        //    (docs/48 §6-①). 이메일은 장바구니·쿠폰 서비스가 그것을 키로 받으므로 위 두 호출에만 쓴다.
+        // [JA] ③ 注文者はゲートウェイが検証したトークンの uid(User-Id ヘッダ) — 顧客コピー · メールで探さない(docs/48 §6-①)。メールはカート・クーポンサービスがキーとして受けるので上の二つの呼び出しだけに使う。
 
         // ④ 여기서부터 DB. 원격 호출이 끝난 뒤라 트랜잭션이 짧다.
         // [JA] ④ ここから DB。リモート呼び出しが終わった後なのでトランザクションが短い。
@@ -218,14 +202,14 @@ public class OrderService {
             throw new OrderDomainException(shortageMessage(created, hold.shortages()));
         }
         if (hold.isRejected()) {
-            // 요청이 잘못됐다 — 재고 검사를 건너 결제로 보내지 않는다(예전에는 "닿지 못함" 과 같이 예약 없이 진행했다).
-            // [JA] リクエストが不正 — 在庫チェックを飛ばして決済に送らない(以前は「届かない」と同様に予約なしで進めていた)。
+            // 요청이 잘못됐다 — 재고 검사를 건너 결제로 보내지 않는다("닿지 못함" 과 달리 예약 없이 진행하지 않는다).
+            // [JA] 要求が誤っている — 在庫検査を飛ばして決済へ送らない(「届かない」と違い予約なしで進めない)。
             cahcedOrderService.discardUnplaced(created.getOrderId());
             throw new OrderDomainException(UNORDERABLE_MESSAGE);
         }
         if (hold.kind() == com.project.order_service.stock.OrderStockHold.Kind.UNAVAILABLE) {
             // 닿지 못했다(기한 초과 포함) — 예약 없이 간다(docs/59). 다만 기한 초과는 catalog 가 뒤늦게 잡았을 수 있다: 새 주문이라
-            // 앞선 예약이 없으므로 한 번 풀어 둔다(여러 번 불러도 같다) — 🐛 예전에는 그 유령 예약이 TTL(30분) 동안 남의 구매를 막았다.
+            // 앞선 예약이 없으므로 한 번 풀어 둔다(여러 번 불러도 같다) — 남겨 두면 그 유령 예약이 TTL(30분) 동안 남의 구매를 막는다.
             // [JA] 到達できなかった — 予約なしで進める。ただし期限切れは catalog が遅れて押さえた可能性があるので、一度解放しておく。
             stockHold.release(created.getOrderId());
         }
@@ -245,17 +229,10 @@ public class OrderService {
     /**
      * 장바구니의 줄 수량은 1 ~ {@link #MAX_LINE_QTY} — 금액을 정하기 전에 본다.
      *
-     * <p>🐛 예전에는 보지 않았다 — 장바구니의 {@code qty=-5} 줄이 그대로 주문 줄이 되어 주문 금액이 다른 줄의 값을 깎았고(가격 ×
-     * 음수), 재고 예약의 거절도 "닿지 못함" 으로 읽혀 그대로 결제까지 갔다. 장바구니도 이제 막지만(checkedQty) 옛 장바구니 ·
-     * 캐시 사본이 남아 있다.
+     * <p>보지 않으면 장바구니의 {@code qty=-5} 줄이 그대로 주문 줄이 되어 주문 금액이 다른 줄의 값을 깎는다(가격 × 음수).
+     * 장바구니도 막지만(checkedQty) 옛 장바구니 · 캐시 사본이 남아 있을 수 있다.
      *
-     * <p>[JA] カートの行数量は 1 〜 {@link #MAX_LINE_QTY} — 金額を決める前に見る。
-     *
-     * <p>[JA] 以前は見ていなかった — カートの {@code qty=-5} の行がそのまま注文行になり、注文金額が他の行の値を削り(価格 ×
-     * 負数)、在庫予約の拒否も「届かない」と読まれてそのまま決済まで進んだ。カートも今は防ぐが(checkedQty)古いカート ·
-     * キャッシュのコピーが残っている。
-     *
-     * <p>[JA] カートの行数量は 1〜1000 — 金額を決める前に見る。以前は負の数量がそのまま注文行になり金額を減らした。
+     * <p>[JA] カートの行数量は 1〜1000 — 金額を決める前に見る。見なければ負の数量がそのまま注文行になり金額を減らす。
      */
     static void requireOrderableQuantities(CartDto cart) {
         for (com.project.common.dto.CartProductDto p : cart.getProducts()) {
@@ -285,7 +262,7 @@ public class OrderService {
      * 결제창을 열기 <b>직전에</b> 재고 예약을 새로 잡는다 (docs/59 §8).
      *
      * <p>주문을 만들 때 30분을 잡는다. 그 뒤 결제 화면에 오래 머물면 예약이 풀리고, 그새 다른 사람이 사 가면 결제 뒤 부족분
-     * 환불로 떨어진다 — 카드면 자동 환불이지만 <b>포트원 가상계좌는 계좌가 PG 결제창 안에서 발급돼</b> 우리가 막을 틈이 없었다
+     * 환불로 떨어진다 — 카드면 자동 환불이지만 <b>포트원 가상계좌는 계좌가 PG 결제창 안에서 발급돼</b> 우리가 막을 틈이 없다
      * (입금되면 "수동 환불 필요"). 그래서 결제창을 여는 순간 다시 잡는다: 모자라면 결제창을 열지 않고 이유를 말한다.
      *
      * <p>결제 전(NOT_PROCESSED) 주문만. 그 밖의 상태·예약 기능이 없거나 catalog 에 닿지 못하면 아무것도 막지 않는다(fail-open,
@@ -305,6 +282,7 @@ public class OrderService {
      *
      * <p>クーポンがあればこの注文に確保する({@link OrderCouponClaim})—
      * 同じクーポンで別の注文が決済中なら投げる(fail-closed)。
+     *
      *
      *
      *
@@ -404,7 +382,7 @@ public class OrderService {
         log.debug("Fetching order details for order ID: {}, filter: {}", orderId, filter);
         return cahcedOrderService.getOrder(orderId, requesterId, filter);
     }
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 ／ [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
     public List<OrderDto> getOrders(Long customerId, String filter) {
        
         return cahcedOrderService.getOrders(customerId, filter);
@@ -426,14 +404,14 @@ public class OrderService {
      *
      * <p><b>キャッシュしない。</b> カーソルとフィルターごとにキーが分かれてヒット率が低く、注文一覧はたった今の注文が見えるべき画面である。
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 ／ [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
     public Page<OrderDto> getOrdersPage(Long customerId, String filter, Long cursor, int size) {
         return cahcedOrderService.getOrdersPage(customerId, filter, cursor, size);
     }
 
      // 페이지별로 주문 목록을 조회하는 새로운 메서드    
      // [JA] ページごとに注文一覧を取得する新しいメソッド
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 ／ [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
     public Page<OrderDto> getOrdersByCustomerIdWithPagination(Long customerId, int page, int size) {
         
         return cahcedOrderService.getOrdersByCustomerIdWithPagination(customerId, page, size);
@@ -441,6 +419,7 @@ public class OrderService {
 
     // --- 점진적 로딩(커서 기반 페이징) 메서드 추가 ---
     // [JA] --- 段階的ロード(カーソルベースのページング)メソッド追加 ---
+    /**
     /**
     /**
     /**
@@ -458,7 +437,7 @@ public class OrderService {
      * @return OrderDto 목록과 다음 커서 ID
      *        [JA] OrderDto の一覧と次のカーソル ID
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 ／ [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)   // 색상(catalog)을 부른다 — 트랜잭션은 OrderDataService.load* 안에서만 [JA] 色(catalog)を呼ぶ — トランザクションは OrderDataService.load* の中だけ
     public Page<OrderDto> getOrdersByCustomerIdWithCursor(Long customerId, Long cursorId, int size) {
         
         return cahcedOrderService.getOrdersByCustomerIdWithCursor(customerId, cursorId, size);
@@ -468,6 +447,7 @@ public class OrderService {
    
     // 결제 완료 처리 메서드    
     // [JA] 決済完了処理メソッド
+    /**
     /**
     /**
     /**
@@ -502,11 +482,9 @@ public class OrderService {
         Order after = cahcedOrderService.getOrderByTrackingId(request.getTrackingId());
         if (after != null && after.getOrderStatus() == com.project.common.constants.OrderStatus.CANCELED) {
             stockHold.releaseAfterCommit(after.getOrderId());
-            // 결제 시작 때 이 주문에 잡은 쿠폰을 푼다(coupon V7 — coupon-rollback 이 이 주문의 표시만 지운다). 예전에는 보상이 없어도
-            // 됐다(쿠폰은 결제 확정 때만 쓰였다). 이제는 없으면 PayPal 창을 닫고 다시 주문할 때 30분 동안 같은 쿠폰이 막힌다.
-            // [JA] 決済開始時にこの注文に確保したクーポンを解く(coupon V7 — coupon-rollback がこの注文の印だけを消す)。
-            //      以前は補償がなくてもよかった(クーポンは決済確定時にしか使われなかった)。今はないと、PayPal ウィンドウを閉じて再注文するとき 30
-            //      分間同じクーポンが塞がる。
+            // 결제 시작 때 이 주문에 잡은 쿠폰을 푼다(coupon V7 — coupon-rollback 이 이 주문의 표시만 지운다). 풀지 않으면
+            // PayPal 창을 닫고 다시 주문할 때 30분 동안 같은 쿠폰이 막힌다.
+            // [JA] 決済開始時にこの注文で押さえたクーポンを解く(coupon V7 — coupon-rollback がこの注文の印だけ消す)。解かないと PayPal 画面を閉じて再注文するとき 30 分間同じクーポンが塞がる。
             orderSaga.compensateCancel(after);
         }
     }
@@ -532,7 +510,7 @@ public class OrderService {
      * 관리자 주문 목록. 권한은 컨트롤러가 이미 확인했다.
      *
      * <p>목록은 트랜잭션 안에서 만들고({@code OrderDataService}), 표시용 고객 이메일은 <b>그 밖에서</b> user-service 에
-     * 한 번 물어 붙인다 — 예전에는 고객 사본(orders.customer)에서 읽었다(docs/48 §6-①). 트랜잭션 밖이어야 하는 이유는
+     * 한 번 물어 붙인다 — 고객 사본을 두지 않는다(docs/48 §6-①). 트랜잭션 밖이어야 하는 이유는
      * createOrder 와 같다(원격 호출 동안 DB 커넥션을 쥐지 않는다, docs/37 #5).
      *
      * <p>[JA] 管理者の注文一覧。権限はコントローラーが既に確認した。
@@ -604,16 +582,10 @@ public class OrderService {
     /**
      * 주문 묶음에 나오는 색상을 catalog 에서 <b>한 번에</b> 가져온다.
      *
-     * <p>예전에는 {@link #convertToOrderDto} 가 주문 상품마다 {@code getColorInfo} 를 불렀다 —
-     * 주문 목록 한 페이지(주문 10건 × 상품 3개)가 Feign 왕복 30번. 페이지 단위로 색상 id 를
-     * 모아 한 번에 받고, 변환은 그 맵을 받는다(docs/38 §1.13). 못 찾은 색상은 맵에 없고,
-     * 그 상품의 color 는 예전처럼 null 이다.
-     *
-     * <p>[JA] 注文の束に出てくる色を catalog から<b>一度に</b>取得する。
-     *
-     * <p>以前は {@link #convertToOrderDto} が注文商品ごとに {@code getColorInfo} を呼んでいた —
-     * 注文一覧 1 ページ(注文 10 件 × 商品 3 個)で Feign 往復 30 回。ページ単位で色 id を集めて一度に受け取り、
-     * 変換はそのマップを受ける(docs/38 §1.13)。見つからない色はマップになく、その商品の color は以前どおり null である。
+     * <p>주문 상품마다 부르면 주문 목록 한 페이지(주문 10건 × 상품 3개)가 Feign 왕복 30번이다. 페이지 단위로 색상 id 를
+     * 모아 한 번에 받고, 변환({@link #convertToOrderDto})은 그 맵을 받는다(docs/38 §1.13). 못 찾은 색상은 맵에 없고,
+     * 그 상품의 color 는 null 이다.
+     * [JA] 注文群に出る色を catalog から<b>一度に</b>取る。商品ごとに呼ぶと一覧 1 ページ(注文 10 × 商品 3)で Feign 往復 30 回。ページ単位で色 id を集めて一度に受け、変換はそのマップを受ける(docs/38 §1.13)。見つからない色は null。
      */
     static public Map<String, ProductColorDto> fetchColors(Collection<Order> orders, CatalogServiceClient catalogServiceClient) {
         Set<Long> ids = new LinkedHashSet<>();
@@ -627,10 +599,9 @@ public class OrderService {
         if (ids.isEmpty()) {
             return Map.of();
         }
-        // 색상은 꾸밈이다 — catalog 가 흔들리면(재배포·일시 장애) 색상 없이 주문을 보여 준다. 예전에는 이 예외가 주문 조회를
-        // 통째로 400 으로 만들었고, 컨트롤러가 로그 없이 삼켜 흔적도 없었다.
-        // [JA] 色は装飾である — catalog が揺らいだら(再デプロイ・一時障害)色なしで注文を見せる。以前はこの例外が注文照会を丸ごと 400 にし、
-        //      コントローラーがログなしで握りつぶして痕跡もなかった。
+        // 색상은 꾸밈이다 — catalog 가 흔들리면(재배포·일시 장애) 색상 없이 주문을 보여 준다 — 이 예외로 주문 조회
+        // 전체를 실패시키지 않는다.
+        // [JA] 色は飾り — catalog が揺れても(再デプロイ・一時障害)色なしで注文を見せる — この例外で注文照会全体を失敗させない。
         List<ProductColorDto> found;
         try {
             found = catalogServiceClient.getColorsInfo(new ArrayList<>(ids)).getBody();
@@ -666,8 +637,6 @@ public class OrderService {
                             .id(Long.toString(product.getOrderProductId()))
                             .image(product.getImage())
                             .name(product.getName())
-                            // 🐛 size 는 DTO 에 있었지만 채운 적이 없다 — 주문 내역에 사이즈가 비어 보였다.
-                            // [JA] 🐛 size は DTO にあったが埋めたことがない — 注文履歴でサイズが空に見えていた。
                             .size(product.getSize())
                             .skuCode(product.getSkuCode())
                             .price(product.getPrice())
@@ -693,11 +662,6 @@ public class OrderService {
                 .products(dtos)
                 .shippingAddress(address)
                 .totalBeforeDiscount(data.getTotalBeforeDiscount())
-                // 🐛 shippingPrice 는 DTO 에 필드가 있는데 **옮기는 줄이 없었다.** 화면은
-                //    언제나 0 을 받았다 — 엔티티 쪽도 채워진 적이 없어(항상 0) 눈에 띄지
-                //    않았다. 두 구멍이 서로를 가려 주고 있었다.
-                // [JA] 🐛 shippingPrice は DTO にフィールドがあるのに**移す行がなかった。** 画面は常に 0 を受け取っていた —
-                //      エンティティ側も埋められたことがなく(常に 0)目立たなかった。二つの穴が互いを隠していた。
                 .shippingPrice(data.getShippingPrice())
                 .total(data.getTotal())
                 // 청구 통화·금액 — 결제 화면이 제공자에게 넘길 값이다(total 은 상점 통화).

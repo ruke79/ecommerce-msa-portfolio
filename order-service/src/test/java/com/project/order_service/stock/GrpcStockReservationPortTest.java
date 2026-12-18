@@ -186,7 +186,7 @@ class GrpcStockReservationPortTest {
 
         assertThatThrownBy(() -> port.release(77L)).isInstanceOfSatisfying(StatusRuntimeException.class,
                 e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAVAILABLE));
-        hold(port).release(77L);   // 던지지 않는다 ／ [JA] 投げない
+        hold(port).release(77L);   // 던지지 않는다 [JA] 投げない
     }
 
     @Test
@@ -203,6 +203,6 @@ class GrpcStockReservationPortTest {
         assertThat(config.stockReservationPort(feign, " GRPC ", channels, 3000).transport()).isEqualTo("grpc");
         assertThatThrownBy(() -> config.stockReservationPort(feign, "grcp", channels, 3000))
                 .isInstanceOf(IllegalStateException.class);
-        org.mockito.Mockito.verify(channels, org.mockito.Mockito.times(1)).getObject();   // http 면 채널을 만들지 않는다 ／ [JA] http ならチャネルを作らない
+        org.mockito.Mockito.verify(channels, org.mockito.Mockito.times(1)).getObject();   // http 면 채널을 만들지 않는다 [JA] http ならチャネルを作らない
     }
 }

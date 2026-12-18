@@ -21,15 +21,14 @@ import org.springframework.data.redis.core.script.RedisScript;
  *
  * <p>Redis 명령 타임아웃은 500ms 이고(B-84 — 기본 60초면 Redis 가 잠깐 끊겨도 모든 요청이 멈춘다), 넘으면 RedisRateLimiter 는
  * 요청을 <b>통과</b>시킨다(fail-open). 그런데 막 뜬 게이트웨이의 첫 명령들은 Redis 연결 · AUTH · 스크립트 적재(EVALSHA 가
- * NOSCRIPT → EVAL)를 함께 치르고, 그 동안 들어온 요청은 줄을 선다. 2026-10-24 운영 배포에서 스모크 3번(동시 70발)이
- * 429 를 하나도 받지 못해 배포가 자동 복귀했다 — 전 서비스가 한꺼번에 뜬 단일 노드에서 첫 명령들이 상한을 넘어 모두 통과했다.
- * 같은 일은 배포 · 재시작 직후의 실제 손님에게도 생긴다(그 몇 초 동안 제한이 없다).
+ * NOSCRIPT → EVAL)를 함께 치르고, 그 동안 들어온 요청은 줄을 선다 — 첫 명령들이 상한을 넘으면 모두 통과해, 배포 · 재시작 직후 몇 초
+ * 동안 제한이 없다(배포 스모크의 429 확인도 실패해 자동 복귀한다).
  *
  * <h3>어떻게</h3>
  *
  * <p>{@link ApplicationRunner} 는 준비 상태(readiness)가 ACCEPTING_TRAFFIC 이 되기 <b>전</b>에 돈다. 여기서 유입 제한과 같은 스크립트를
  * 손님 키와 겹치지 않는 키로 한 번 실행한다 — 연결이 열리고 스크립트가 Redis 에 올라간 뒤에야 프로브가 통과한다.
- * Redis 에 닿지 못하면 경고만 남기고 뜬다(예전과 같은 fail-open — 게이트웨이가 Redis 때문에 뜨지 못하는 것이 더 나쁘다).
+ * Redis 에 닿지 못하면 경고만 남기고 뜬다(fail-open — 게이트웨이가 Redis 때문에 뜨지 못하는 것이 더 나쁘다).
  *
  * <p>[JA] 流入制限(RequestRateLimiter)の Redis 経路を起動時に一度温める — 最初の客のリクエストが接続 · 認証 · スクリプト読み込みを背負わないように。
  *
@@ -49,6 +48,10 @@ import org.springframework.data.redis.core.script.RedisScript;
  *
  * <p>[JA] 流入制限の Redis 経路を起動時に一度温める。タイムアウト 500ms を超えると制限は通過(fail-open)になり、起動直後の最初の
  * コマンド(接続 · AUTH · スクリプト読み込み)が上限を超えて、2026-10-24 の本番スモークで 429 が一つも出ず自動復帰した。
+ * ApplicationRunner は readiness より前に動く。Redis に届かなければ警告だけで起動する。
+ *
+ * <p>[JA] 流入制限の Redis 経路を起動時に一度温める。タイムアウト 500ms を超えると制限は通過(fail-open)になり、起動直後の最初の
+ * コマンド(接続 · AUTH · スクリプト読み込み)が上限を超えると、配備直後の数秒間は制限がない(スモークの 429 確認も失敗する)。
  * ApplicationRunner は readiness より前に動く。Redis に届かなければ警告だけで起動する。
  */
 @Configuration(proxyBeanMethods = false)

@@ -68,7 +68,7 @@ public class StockShortagePublisher {
                 } else {
                     log.warn("재고 부족 기록 발행 실패 — 다음 주기에 다시 보낸다. orderId={}: {}", s.getOrderId(), e.toString());
                 }
-                return;   // 브로커 문제면 나머지도 실패한다 — 다음 주기에 ／ [JA] ブローカーの問題なら残りも失敗する — 次の周期に
+                return;   // 브로커 문제면 나머지도 실패한다 — 다음 주기에 [JA] ブローカーの問題なら残りも失敗する — 次の周期に
             }
         }
     }

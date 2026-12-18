@@ -117,7 +117,7 @@ class InternalEndpointGuardTest {
         } else if (a.startsWith("\"")) {
             part = a.substring(0, a.indexOf('"', 1) + 1);
         } else {
-            return List.of("");   // produces = ... 만 있다 ／ [JA] produces = ... だけがある
+            return List.of("");   // produces = ... 만 있다 [JA] produces = ... だけがある
         }
         List<String> out = new ArrayList<>();
         Matcher m = LITERAL.matcher(part);
@@ -153,7 +153,7 @@ class InternalEndpointGuardTest {
             List<String> args = new ArrayList<>();
             while (mm.find()) {
                 if (mm.start() < classAt) {
-                    continue;   // 클래스의 @RequestMapping ／ [JA] クラスの @RequestMapping
+                    continue;   // 클래스의 @RequestMapping [JA] クラスの @RequestMapping
                 }
                 spans.add(new int[] {mm.start(), mm.end()});
                 args.add(mm.group(3));

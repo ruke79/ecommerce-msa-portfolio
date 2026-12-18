@@ -38,12 +38,8 @@ import java.util.Map;
 public class KafkaProducerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} の一か所で作る。
-     * 以前はこのクラスごとに同じ 6 行を複製し、値が空でもそのまま入れていたので、SSL を有効にした瞬間に空のパスで落ちる組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -62,8 +58,8 @@ public class KafkaProducerConfig {
                 .put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
                 .put(ProducerConfig.PARTITIONER_CLASS_CONFIG, AggregateKeyPartitioner.class)
                 .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class)                
-                // 트랜잭션 없음, 멱등만 — 아웃박스 릴레이는 레코드 하나를 보내고 ack 뒤에 COMPLETED 를 찍는다. 트랜잭션은 DB 커밋 뒤에 커밋되므로 오히려 유실 창을 만들었다(docs/38 §1.17)
-                // [JA] トランザクションなし、冪等だけ — アウトボックスリレーはレコード 1 つを送り ack の後に COMPLETED を記録する。トランザクションは DB コミットの後にコミットされるので、かえって消失の窓を作っていた(docs/38 §1.17)
+                // 트랜잭션 없음, 멱등만 — 아웃박스 릴레이는 레코드 하나를 보내고 ack 뒤에 COMPLETED 를 찍는다. 트랜잭션은 DB 커밋 뒤에 커밋되므로 오히려 유실 창을 만든다(docs/38 §1.17)
+                // [JA] トランザクションなし、冪等のみ — アウトボックスリレーはレコードを一つ送り ack の後に COMPLETED を付ける。トランザクションは DB コミット後にコミットされるのでかえって欠落の窓を作る(docs/38 §1.17)。
                 .put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true)
                 .put(ProducerConfig.ACKS_CONFIG, "all")
                 .putAll(securityProps())
@@ -225,11 +221,7 @@ public class KafkaProducerConfig {
     /**
      * JSON 문자열을 보내는 비트랜잭션 프로듀서 설정 — 구매 확정 · 환불(아래 둘)이 함께 쓴다.
      *
-     * <p>예전 이름은 {@code tokenUpdateConfigurations} — 토큰 갱신 릴레이({@code token-update → token-u})가 처음 썼다. 그 릴레이는
-     * 쓰는 곳도(아웃박스 행을 쓰는 호출 0건) 듣는 곳도 없었고, 토큰 원문을 Kafka 에 싣는 모양이라 지웠다.
-     *
-     * <p>[JA] JSON 文字列を送る非トランザクションのプロデューサー設定 — 購入確定・返金が共に使う。旧名は {@code tokenUpdateConfigurations}
-     * — トークン更新リレーは書く側も聞く側もなく、トークン原文を Kafka に載せる形だったので削除した。
+     * <p>[JA] JSON 文字列を送る非トランザクションのプロデューサー設定 — 購入確定・返金が共に使う。
      */
     @Bean
     public Map<String, Object> stringRelayConfigurations() {

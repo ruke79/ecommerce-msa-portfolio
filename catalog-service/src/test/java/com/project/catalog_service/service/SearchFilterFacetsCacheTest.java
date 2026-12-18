@@ -177,7 +177,7 @@ class SearchFilterFacetsCacheTest {
         verify(q, times(1)).sizes(7L);
 
         now.addAndGet(Duration.ofMinutes(2).toMillis());
-        facets.attach(empty(), new Params("7"));   // 11분 — 다시 계산을 맡긴다(이 실행기는 바로 돈다) ／ [JA] 11 分 — 再計算を任せる(このエグゼキュータは即時に走る)
+        facets.attach(empty(), new Params("7"));   // 11분 — 다시 계산을 맡긴다(이 실행기는 바로 돈다) [JA] 11 分 — 再計算を任せる(このエグゼキュータは即時に走る)
         verify(q, times(2)).sizes(7L);
         assertThat(facets.attach(empty(), new Params("7")).getSizes()).containsExactly("M", "XL");
     }
@@ -233,7 +233,7 @@ class SearchFilterFacetsCacheTest {
         assertThat(facets.attach(empty(), new Params("7")).getSizes()).containsExactly("M");
         assertThat(facets.attach(empty(), new Params("7")).getSizes()).as("실패 뒤에도 옛 값").containsExactly("M");
 
-        caches.getCache("colors_cache").put("7", new ArrayList<>(List.of("Old")));   // 2026-10-20 전의 모양 ／ [JA] 2026-10-20 以前の形
+        caches.getCache("colors_cache").put("7", new ArrayList<>(List.of("Old")));   // 2026-10-20 전의 모양 [JA] 2026-10-20 以前の形
         assertThat(facets.attach(empty(), new Params("7")).getColors()).containsExactly("Red");
     }
 

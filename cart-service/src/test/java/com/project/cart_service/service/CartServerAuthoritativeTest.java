@@ -156,7 +156,7 @@ class CartServerAuthoritativeTest {
             assertThat(line.getQty()).isEqualTo(2);
             assertThat(line.isSelected()).isTrue();
         });
-        assertThat(stored[0].getCartTotal()).isEqualByComparingTo("50.00");   // 20×2 + 배송 10 ／ [JA] 20×2 + 送料 10
+        assertThat(stored[0].getCartTotal()).isEqualByComparingTo("50.00");   // 20×2 + 배송 10 [JA] 20×2 + 送料 10
         assertThat(now).singleElement().satisfies(p -> assertThat(p.getQty()).isEqualTo(2));
     }
 
@@ -217,7 +217,7 @@ class CartServerAuthoritativeTest {
     void removeLastLineDeletesCart() {
         service.putItem(7L, item("1", "M", 1));
 
-        service.removeItem(7L, 1L, 99L, "M");                   // 색상이 다르면 다른 줄 ／ [JA] 色が違えば別の行
+        service.removeItem(7L, 1L, 99L, "M");                   // 색상이 다르면 다른 줄 [JA] 色が違えば別の行
         assertThat(stored[0]).isNotNull();
 
         List<ProductInfoDto> now = service.removeItem(7L, 1L, 5L, "M");
@@ -240,11 +240,11 @@ class CartServerAuthoritativeTest {
         assertThat(stored[0].getCartProducts()).hasSize(2);
         assertThat(stored[0].getCartProducts()).filteredOn(CartProduct::isSelected)
                 .extracting(CartProduct::getProductId).containsExactly(1L);
-        assertThat(stored[0].getCartTotal()).isEqualByComparingTo("30.00");   // 20 + 배송 10 ／ [JA] 20 + 送料 10
+        assertThat(stored[0].getCartTotal()).isEqualByComparingTo("30.00");   // 20 + 배송 10 [JA] 20 + 送料 10
 
         long id = 100;
         for (CartProduct line : stored[0].getCartProducts()) {
-            line.setCartproductId(id++);                        // JPA 가 채우는 값 ／ [JA] JPA が埋める値
+            line.setCartproductId(id++);                        // JPA 가 채우는 값 [JA] JPA が埋める値
         }
         when(catalog.getColorsInfo(anyList())).thenReturn(ResponseEntity.ok(List.of()));
         @SuppressWarnings("unchecked")
@@ -300,7 +300,7 @@ class CartServerAuthoritativeTest {
     void legacyLineWithoutProductIdIsDropped() {
         service.putItem(7L, item("1", "M", 1));
         CartProduct legacy = CartProduct.builder().colorId(8L).size("M").qty(1)
-                .price(new BigDecimal("99")).shipping(BigDecimal.ZERO).build();   // productId 없음 ／ [JA] productId なし
+                .price(new BigDecimal("99")).shipping(BigDecimal.ZERO).build();   // productId 없음 [JA] productId なし
         stored[0].getCartProducts().add(legacy);
 
         // 읽기 — 숨긴다(예전에는 Long.toString(null) 에서 NPE)
@@ -312,7 +312,7 @@ class CartServerAuthoritativeTest {
         List<ProductInfoDto> now = service.putItem(7L, item("2", "", 1));
         assertThat(now).extracting(ProductInfoDto::getId).containsExactly("1", "2");
         assertThat(stored[0].getCartProducts()).extracting(CartProduct::getProductId).containsExactly(1L, 2L);
-        assertThat(stored[0].getCartTotal()).isEqualByComparingTo("60.00");   // 20+10 + 30+0 — 옛 줄의 99 는 없다 ／ [JA] 20+10 + 30+0 — 旧行の 99 はない
+        assertThat(stored[0].getCartTotal()).isEqualByComparingTo("60.00");   // 20+10 + 30+0 — 옛 줄의 99 는 없다 [JA] 20+10 + 30+0 — 旧行の 99 はない
     }
 
     @Test
@@ -356,7 +356,7 @@ class CartServerAuthoritativeTest {
     void rollbackKeepsQuantities() {
         service.putItem(7L, item("1", "M", 3));
         service.putItem(7L, item("2", "", 2));
-        stored[0].setTotalAfterDiscount(new BigDecimal("1.00"));   // 쿠폰 적용액 ／ [JA] クーポン適用額
+        stored[0].setTotalAfterDiscount(new BigDecimal("1.00"));   // 쿠폰 적용액 [JA] クーポン適用額
 
         service.cartRollback(new com.project.common.message.dto.request.CartRollbackRequest(7L, 1));
 

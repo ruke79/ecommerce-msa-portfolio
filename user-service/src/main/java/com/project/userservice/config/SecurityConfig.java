@@ -4,47 +4,24 @@ import jakarta.servlet.DispatcherType;
 
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.actuate.health.HealthEndpoint;
-import org.springframework.security.config.Customizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Lazy;
-import org.springframework.context.annotation.Primary;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.ProviderManager;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
-import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.session.SessionRegistry;
-import org.springframework.security.core.session.SessionRegistryImpl;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
-import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
-import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
-import com.project.common.message.dto.request.UserCreatedRequest;
-import com.project.userservice.constants.AppRole;
 import com.project.userservice.handler.OAuth2FailureHandler;
 import com.project.userservice.handler.OAuth2SuccessHandler;
 import com.project.userservice.message.producer.UserCreatedProducer;
-import com.project.userservice.model.Role;
-import com.project.userservice.model.User;
-import com.project.userservice.model.redis.RefreshToken;
-import com.project.userservice.repository.jpa.RoleRepository;
-import com.project.userservice.repository.jpa.UserRepository;
 import com.project.userservice.security.AuthLoginFilter;
 import com.project.userservice.security.AuthLogoutFilter;
 import com.project.userservice.security.CustomAuthenticationProvider;
@@ -59,20 +36,13 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import com.project.userservice.security.oauth2.repository.CustomClientRegistrationRepository;
 import com.project.userservice.security.oauth2.repository.RedisOAuth2AuthorizationRequestRepository;
 import com.project.userservice.security.service.CustomOAuth2UserService;
-import com.project.userservice.security.service.UserDetailsServiceImpl;
 import com.project.userservice.service.NotificationService;
 import com.project.userservice.service.RefreshTokenService;
-import com.project.userservice.service.UserService;
 
 import lombok.RequiredArgsConstructor;
 
-import static org.springframework.security.config.Customizer.withDefaults;
 
-import java.time.LocalDate;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.CommandLineRunner;
 import org.springframework.web.cors.CorsUtils;
 
 @Configuration
@@ -97,8 +67,8 @@ public class SecurityConfig {
 
         private final com.project.userservice.message.producer.SecurityAlertProducer securityAlertProducer;
 
-        /** 다중 로그인 판정의 근거(Redis). 예전에는 정적 싱글턴 + 인메모리 맵이었다. */
-        // [JA] 多重ログイン判定の根拠(Redis)。以前は静的シングルトン + インメモリマップだった。
+        /** 다중 로그인 판정의 근거(Redis — 레플리카가 같은 기억을 본다). */
+        // [JA] 多重ログイン判定の根拠(Redis — レプリカが同じ記憶を見る)。
         private final com.project.userservice.security.RedisSessionManager redisSessionManager;
 
         private final com.project.userservice.security.PendingTwoFactor pendingTwoFactor;
@@ -132,7 +102,7 @@ public class SecurityConfig {
          * {@code ClientAuthenticationMethod.NONE} 일 때만 PKCE 를 붙인다. 우리 등록은 셋 다
          * 클라이언트 시크릿을 쓰는 기밀 클라이언트라(CommonOAuth2Provider 가 구글·깃허브는
          * CLIENT_SECRET_BASIC, 페이스북은 CLIENT_SECRET_POST 로 지정한다) 그 분기에
-         * 걸리지 않았고, 따라서 <b>PKCE 가 전혀 적용되지 않고 있었다.</b>
+         * 걸리지 않는다 — 그래서 여기서 <b>PKCE 를 직접 켠다.</b>
          *
          * <p>기밀 클라이언트라 PKCE 없이도 시크릿과 {@code state} 로 방어가 되지만,
          * OAuth 2.1 과 현행 Security BCP 는 기밀 클라이언트에도 PKCE 를 권고한다 —
@@ -152,7 +122,7 @@ public class SecurityConfig {
          * {@code ClientAuthenticationMethod.NONE} のときにだけ PKCE を付ける。こちらの登録は三つとも
          * クライアントシークレットを使うコンフィデンシャルクライアントなので(CommonOAuth2Provider が Google・GitHub は
          * CLIENT_SECRET_BASIC、Facebook は CLIENT_SECRET_POST と指定している)その分岐に
-         * 該当せず、結果として<b>PKCE がまったく適用されていなかった。</b>
+         * 該当しない — だからここで<b>PKCE を自分で有効にする。</b>
          *
          * <p>コンフィデンシャルクライアントなので PKCE が無くてもシークレットと {@code state} で防御はできるが、
          * OAuth 2.1 と現行の Security BCP はコンフィデンシャルクライアントにも PKCE を推奨している —
@@ -204,16 +174,8 @@ public class SecurityConfig {
 
         @Bean
         SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
-                // http.csrf(csrf ->
-                // csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                // .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
-                // .ignoringRequestMatchers("/api/user/**")
-                // .ignoringRequestMatchers("/api/auth/public/**").ignoringRequestMatchers("/api/admin/**")
-                // // .ignoringRequestMatchers("/api/order/**")
-                // .ignoringRequestMatchers("/api/product/**")
-                // );
-                // CORS 는 게이트웨이가 처리한다(같은 출처 · 로컬은 게이트웨이 globalcors) — 여기서는 끈다. 쓰이지 않던 CorsConfig(전체 주석)와
-                // 주입 필드는 지웠다. ／ [JA] CORS はゲートウェイが処理する — ここでは切る。
+                // CORS 는 게이트웨이가 처리한다(같은 출처 · 로컬은 게이트웨이 globalcors) — 여기서는 끈다.
+                // [JA] CORS はゲートウェイが処理する — ここでは切る。
                 http.cors(cors -> cors.disable());
 
                 http.formLogin(login -> login.disable());
@@ -229,13 +191,12 @@ public class SecurityConfig {
                 http.authorizeHttpRequests((requests) -> permitContainerDispatches(requests)
                                 .requestMatchers(CorsUtils::isPreFlightRequest).permitAll()
                                 // 컨테이너 프로브(liveness/readiness)와 Prometheus 스크레이프는 인증 없이 접근해야 한다.
-                                // anyRequest().authenticated() 만 있던 시절엔 /actuator/health/readiness 가 401 을 돌려줘
-                                // k8s 가 파드를 영원히 NotReady 로 두고 Prometheus 도 user-service 만 못 긁었다(docs/14 B-11).
+                                // 막으면 /actuator/health/readiness 가 401 이라 k8s 가 파드를 NotReady 로 두고 Prometheus 도
+                                // 긁지 못한다(docs/14 B-11).
                                 // 게이트웨이는 /user-service/api/**, /sse 만 라우팅하므로 이 경로는 외부로 열리지 않는다.
                                 // [JA] コンテナプローブ(liveness/readiness)と Prometheus のスクレイプは認証なしでアクセスできなければならない。
-                                //      anyRequest().authenticated() だけだった頃は /actuator/health/readiness が 401 を返し、
-                                //      k8s がポッドを永遠に NotReady のままにし、Prometheus も user-service だけ収集できなかった
-                                //      (docs/14 B-11)。ゲートウェイは /user-service/api/**, /sse のみをルーティングするので、
+                                //      塞ぐと /actuator/health/readiness が 401 になり、k8s がポッドを NotReady のままにし、
+                                //      Prometheus も収集できない(docs/14 B-11)。ゲートウェイは /user-service/api/**, /sse のみをルーティングするので、
                                 //      このパスは外部に公開されない。
                                 .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                                 .requestMatchers(EndpointRequest.to("prometheus", "info")).permitAll()
@@ -253,10 +214,9 @@ public class SecurityConfig {
                                 .requestMatchers("/api/auth/logout").hasAnyRole("USER", "ADMIN", "SUPPORT")
                                 .requestMatchers("/api/auth/public/**").permitAll()
                                 // 가입 확인 메일 링크 — 게이트웨이의 RewritePath 가 /user-service 를 떼므로 실제로는 /registrationConfirm 으로 온다.
-                                // 🐛 예전에는 /user-service/registrationConfirm 만 열려 있어 게이트웨이를 지난 링크가 401 이었다(RegistrationController).
+                                // 두 경로를 모두 연다(RegistrationController).
                                 // [JA] 確認メールのリンク — ゲートウェイが /user-service を外すので実際には /registrationConfirm で来る。
                                 .requestMatchers("/registrationConfirm", "/user-service/registrationConfirm").permitAll()
-                                //.requestMatchers("/api/sse").hasAnyRole("USER", "ADMIN")
                                 // 상담원(ROLE_SUPPORT, docs/58)도 로그인한 사람이다 — 프로필·로그아웃·알림을 쓴다. 빠뜨리면
                                 // 상담원 계정은 로그아웃조차 403 이다.
                                 // [JA] 相談員(ROLE_SUPPORT, docs/58)もログインしたユーザーである — プロフィール・ログアウト・通知を使う。
@@ -303,13 +263,10 @@ public class SecurityConfig {
 
                 http.exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler));
 
-                // JWT 필터는 로그인 필터 자리(UsernamePasswordAuthenticationFilter) 앞. 🐛 예전에는 AuthLoginFilter.class 를 기준으로 줘
-                //    상속에 기대고 있었다 — 그 클래스가 UsernamePasswordAuthenticationFilter 상속을 끊으면 기동이 IllegalArgumentException 으로
-                //    죽는다. 표준 자리를 직접 가리킨다(아래 addFilterAt 과 같은 자리 · 같은 순서).
-                // [JA] JWT フィルターはログインフィルターの位置(UsernamePasswordAuthenticationFilter)の前。以前は AuthLoginFilter.class を基準に与え
-                //      継承に頼っていた — そのクラスが UsernamePasswordAuthenticationFilter の継承をやめると起動が IllegalArgumentException で
-                //      死ぬ。標準の位置を直接指す(下の addFilterAt と同じ位置 · 同じ順序)。
-                // [JA] JWT フィルターはログインフィルターの位置の前。以前は AuthLoginFilter.class 基準で継承に頼っていた。
+                // JWT 필터는 로그인 필터 자리(UsernamePasswordAuthenticationFilter) 앞. 표준 자리를 직접
+                //    가리킨다(아래 addFilterAt 과 같은 자리 · 같은 순서) — AuthLoginFilter.class 를 기준으로 주면 그 클래스의 상속에 기대게
+                //    되어, 상속을 끊는 순간 기동이 IllegalArgumentException 으로 죽는다.
+                // [JA] JWT フィルターはログインフィルターの位置の前。標準の位置を直接指す(AuthLoginFilter の継承に頼らない)。
                 http.addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);
 
                 http.addFilterBefore(new AuthLogoutFilter(jwtUtils, refreshTokenService), LogoutFilter.class);
@@ -328,24 +285,24 @@ public class SecurityConfig {
 
                 // STATELESS 를 선언했으면 세션을 만드는 곳이 없어야 한다.
                 //
-                // 요청 캐시가 마지막 하나였다. 인증이 필요한 경로에 미인증으로 들어오면
+                // 요청 캐시를 끈다. 켜 두면 인증이 필요한 경로에 미인증으로 들어올 때
                 // ExceptionTranslationFilter 가 엔트리포인트를 부르기 **전에**
                 // HttpSessionRequestCache 로 원 요청을 세션에 저장한다 — 즉 401 을 낼 때마다
-                // 서블릿 세션이 생겼다. 레플리카가 2개라 그 세션은 다음 요청에서 없을 수도
+                // 서블릿 세션이 생긴다. 레플리카가 2개라 그 세션은 다음 요청에서 없을 수도
                 // 있고, 무엇보다 아무도 그것을 읽지 않는다: 로그인 성공 경로는 JWT 를 발급하고
                 // OAuth2SuccessHandler 는 저장된 요청이 아니라 고정된 프론트엔드 주소로 보낸다.
                 //
-                // 읽히지 않는 상태를 만드는 것은 비용만 있고 이득이 없다. 껐다.
+                // 읽히지 않는 상태를 만드는 것은 비용만 있고 이득이 없다.
                 // [JA] STATELESS を宣言したなら、セッションを作る箇所があってはならない。
                 //
-                //      最後の一つがリクエストキャッシュだった。認証が必要なパスに未認証で入ってくると、
+                //      リクエストキャッシュを無効にする。有効だと認証が必要なパスに未認証で入ってくるとき、
                 //      ExceptionTranslationFilter はエントリポイントを呼ぶ**前に**
                 //      HttpSessionRequestCache で元のリクエストをセッションに保存する — つまり 401 を返すたびに
-                //      サーブレットセッションが作られていた。レプリカが 2 つあるのでそのセッションは次のリクエストでは
+                //      サーブレットセッションが作られる。レプリカが 2 つあるのでそのセッションは次のリクエストでは
                 //      存在しないかもしれず、何より誰もそれを読まない: ログイン成功経路は JWT を発行し、
                 //      OAuth2SuccessHandler は保存されたリクエストではなく固定のフロントエンド URL に送る。
                 //
-                //      読まれない状態を作るのはコストだけで利益が無い。無効にした。
+                //      読まれない状態を作るのはコストだけで利益が無い。
                 http.requestCache(cache -> cache.disable());
 
                 return http.build();
@@ -359,121 +316,16 @@ public class SecurityConfig {
                 return authenticationManagerBuilder.build();
         }
 
-
-        // @Bean
-        // public CommandLineRunner initData(RoleRepository roleRepository,
-        //                 UserRepository userRepository,
-        //                 PasswordEncoder passwordEncoder) {
-        //         return args -> {
-        //                 Role userRole = roleRepository.findByRoleName(AppRole.ROLE_USER)
-        //                                 .orElseGet(() -> roleRepository.save(new Role(AppRole.ROLE_USER)));
-
-        //                 Role adminRole = roleRepository.findByRoleName(AppRole.ROLE_ADMIN)
-        //                                 .orElseGet(() -> roleRepository.save(new Role(AppRole.ROLE_ADMIN)));
-
-        //                 if (!userRepository.existsByUsername("user1")) {
-        //                         User user1 = new User("user1", "user1@example.com",
-        //                                         passwordEncoder.encode("1234"));
-        //                         user1.setName("name1");
-        //                         user1.setAccountNonLocked(false);
-        //                         user1.setAccountNonExpired(true);
-        //                         user1.setCredentialsNonExpired(true);
-        //                         user1.setEnabled(true);
-        //                         user1.setCredentialsExpiryDate(LocalDate.now().plusYears(1));
-        //                         user1.setAccountExpiryDate(LocalDate.now().plusYears(1));
-        //                         user1.setTwoFactorEnabled(false);
-        //                         user1.setSignUpMethod("email");
-        //                         user1.setRole(userRole);
-        //                         user1 = userRepository.save(user1);
-
-        //                         UserCreatedRequest dto = UserCreatedRequest.builder()
-        //                                         .userId(user1.getUserId())
-        //                                         .email(user1.getEmail())
-        //                                         .image(user1.getImage())
-        //                                         .nickname(user1.getName())
-        //                                         .username(user1.getUsername())
-        //                                         .build();
-
-        //                         // userCreatedProducer.publish(dto);
-        //                 } else {
-        //                         User user1 = userRepository.findByUsername("user1").get();
-        //                         UserCreatedRequest dto = UserCreatedRequest.builder()
-        //                                         .userId(user1.getUserId())
-        //                                         .email(user1.getEmail())
-        //                                         .image(user1.getImage())
-        //                                         .nickname(user1.getName())
-        //                                         .username(user1.getUsername())
-        //                                         .build();
-
-        //                      //   userCreatedProducer.publish(dto);
-        //                 }
-
-        //                 if (!userRepository.existsByUsername("user2")) {
-        //                         User user1 = new User("user2", "user2@example.com",
-        //                                         passwordEncoder.encode("1234"));
-        //                         user1.setAccountNonLocked(false);
-        //                         user1.setAccountNonExpired(true);
-        //                         user1.setCredentialsNonExpired(true);
-        //                         user1.setEnabled(true);
-        //                         user1.setCredentialsExpiryDate(LocalDate.now().plusYears(1));
-        //                         user1.setAccountExpiryDate(LocalDate.now().plusYears(1));
-        //                         user1.setTwoFactorEnabled(false);
-        //                         user1.setSignUpMethod("email");
-        //                         user1.setRole(userRole);
-        //                         user1.setName("name2");
-        //                         user1 = userRepository.save(user1);
-
-        //                         UserCreatedRequest dto = UserCreatedRequest.builder()
-        //                                         .userId(user1.getUserId())
-        //                                         .email(user1.getEmail())
-        //                                         .image(user1.getImage())
-        //                                         .nickname(user1.getName())
-        //                                         .username(user1.getUsername())
-        //                                         .build();
-
-        //                         // userCreatedProducer.publish(dto);
-
-        //                 } else {
-        //                         User user1 = userRepository.findByUsername("user2").get();
-        //                         UserCreatedRequest dto = UserCreatedRequest.builder()
-        //                                         .userId(user1.getUserId())
-        //                                         .email(user1.getEmail())
-        //                                         .image(user1.getImage())
-        //                                         .nickname(user1.getName())
-        //                                         .username(user1.getUsername())
-        //                                         .build();
-
-        //                      //  userCreatedProducer.publish(dto);
-        //                 }
-
-        //                 if (!userRepository.existsByUsername("admin")) {
-        //                 User admin = new User("admin", "admin@example.com",
-        //                 passwordEncoder.encode("adminPass"));
-        //                 admin.setAccountNonLocked(true);
-        //                 admin.setAccountNonExpired(true);
-        //                 admin.setCredentialsNonExpired(true);
-        //                 admin.setEnabled(true);
-        //                 admin.setCredentialsExpiryDate(LocalDate.now().plusYears(1));
-        //                 admin.setAccountExpiryDate(LocalDate.now().plusYears(1));
-        //                 admin.setTwoFactorEnabled(false);
-        //                 admin.setSignUpMethod("email");
-        //                 admin.setRole(adminRole);
-        //                 userRepository.save(admin);
-        //                 }
-        //         };
-        // }
-
         /**
          * 컨테이너가 다시 부르는 디스패치(ASYNC · ERROR)는 인가를 다시 하지 않는다 — 원래 요청(REQUEST)이 이미 통과했다.
          *
-         * <p>🐛 2026-12-04 운영: 알림 SSE(`/api/sse`)가 토큰 만료(약 15분)에 닫힐 때마다 500 이 하나씩 났다. 스트림이 끝나면 톰캣이
-         * ASYNC 디스패치로 필터를 다시 지나는데, {@link JwtAuthFilter}(OncePerRequestFilter)는 그 디스패치를 건너뛰고 STATELESS 라
-         * 저장된 인증도 없다 → 익명 → `/api/sse` 의 hasAnyRole 이 AuthorizationDeniedException → 응답이 이미 나가 403 도 못 쓰고
-         * ERROR 디스패치(/error)마저 거절 → 지표 `status=500 uri=/error`. 손님이 적은 밤에는 이것만으로 user-service 5xx 비율이
-         * 5% 를 넘어 High5xxRate 가 울렸고, 매일 시험이 '울리는 경보' 로 건너뛰었다.
+         * <p>알림 SSE(`/api/sse`)가 토큰 만료(약 15분)에 닫히면 톰캣이 ASYNC 디스패치로 필터를 다시 지나는데,
+         * {@link JwtAuthFilter}(OncePerRequestFilter)는 그 디스패치를 건너뛰고 STATELESS 라 저장된 인증도 없다 — 다시 인가하면
+         * 익명으로 거절되고, 응답이 이미 나가 ERROR 디스패치(/error)마저 거절되어 지표에 `status=500 uri=/error` 로 잡힌다
+         * (High5xxRate 를 울린다).
          *
-         * <p>[JA] コンテナが再び呼ぶディスパッチ(ASYNC · ERROR)は再認可しない — 元の要求(REQUEST)が既に通っている。SSE が閉じるたびの
-         * ASYNC ディスパッチが匿名扱いで拒否され、500 として数えられていた(2026-12-04 本番、夜間に High5xxRate)。
+         * <p>[JA] コンテナが再び呼ぶディスパッチ(ASYNC · ERROR)は再認可しない — 元の要求(REQUEST)が既に通っている。再認可すると SSE が
+         * 閉じるたびの ASYNC ディスパッチが匿名扱いで拒否され、500 として数えられる(High5xxRate が鳴る)。
          */
         static AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry permitContainerDispatches(
                         AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry requests) {

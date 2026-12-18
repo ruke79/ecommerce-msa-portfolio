@@ -6,9 +6,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
-import jakarta.persistence.LockModeType;
 
 import java.util.Date;
 import java.util.List;
@@ -16,16 +14,8 @@ import java.util.stream.Stream;
 
 public interface VerificationTokenRepository extends JpaRepository<VerificationToken, Long> {
 
-    // --- 비관적 잠금 적용 ---
-    // 토큰의 유효성을 검증하고 사용 상태를 변경할 때, 락을 걸어 이중 사용을 막습니다.
-    //@Lock(LockModeType.PESSIMISTIC_WRITE)
-    // [JA] --- 悲観ロックの適用 ---
-    //      トークンの有効性を検証して使用状態を変えるとき、ロックをかけて二重使用を防ぐ。
     VerificationToken findByToken(String token);
     
-    // --- 낙관적 잠금 적용 ---
-    //@Lock(LockModeType.OPTIMISTIC)
-    // [JA] --- 楽観ロックの適用 ---
     VerificationToken findByUser(User user);
 
     Stream<VerificationToken> findAllByExpiryDateLessThan(Date now);

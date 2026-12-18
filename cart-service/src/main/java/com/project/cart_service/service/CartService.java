@@ -49,7 +49,7 @@ public class CartService {
     private final CartProductRepository cartProductRepository;
     private final CatalogServiceClient catalogServiceClient;
     private final ObjectMapper objectMapper;
-    private final RedisTemplate<String, Object> redisTemplate; // RedisTemplate 주입 ／ [JA] RedisTemplate の注入
+    private final RedisTemplate<String, Object> redisTemplate; // RedisTemplate 주입 [JA] RedisTemplate の注入
     
 
     /**
@@ -219,7 +219,7 @@ public class CartService {
                             .filter(s -> s.getColor() != null && Long.toString(line.getColorId()).equals(s.getColor().getId()))
                             .findFirst().orElse(null);
             if (sku == null || sku.getSizes() == null) {
-                continue;   // 상품 · 스타일이 없어졌다 — 가격을 지어내지 않는다(주문 쪽 재고 예약이 막는다) ／ [JA] 商品 · スタイルがなくなった — 価格をでっち上げない(注文側の在庫予約が止める)
+                continue;   // 상품 · 스타일이 없어졌다 — 가격을 지어내지 않는다(주문 쪽 재고 예약이 막는다) [JA] 商品 · スタイルがなくなった — 価格をでっち上げない(注文側の在庫予約が止める)
             }
             BigDecimal list = sku.getSizes().stream()
                     .filter(z -> java.util.Objects.equals(normalize(z.getSize()), normalize(line.getSize())))
@@ -329,7 +329,7 @@ public class CartService {
      * @return 업데이트된 상품 정보 DTO 리스트
      * <p>[JA] カートの商品情報を更新する。
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // DB 를 쓰지 않고 catalog 만 부른다 ／ [JA] DB を使わず catalog だけを呼ぶ
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // DB 를 쓰지 않고 catalog 만 부른다 [JA] DB を使わず catalog だけを呼ぶ
     public List<ProductInfoDto> updateCart(ProductInfoRequest request) {
         log.debug("Updating cart with new product information.");
         if (request.getProducts() == null) {
@@ -350,7 +350,7 @@ public class CartService {
      * @return 상품 정보 DTO 리스트
      * <p>[JA] ユーザー ID を使ってカート情報を読み込む。
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 를 부른다 — 장바구니는 줄과 함께 짧게 읽는다 ／ [JA] catalog を呼ぶ — カートは行と一緒に短く読む
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 를 부른다 — 장바구니는 줄과 함께 짧게 읽는다 [JA] catalog を呼ぶ — カートは行と一緒に短く読む
     public List<ProductInfoDto> loadCart(Long userId) {
         return loadCart(userId, Map.of());
     }
@@ -416,7 +416,7 @@ public class CartService {
     // [JA] この行の catalog バッチキー(商品:スタイル:サイズインデックス)。catalog が商品・スタイル・サイズを知らなければ null。
     private static String infoKey(CartProduct p, Map<String, ProductDto> products) {
         if (p.getProductId() == null) {
-            return null;   // 옛 스키마의 줄 — 물을 id 가 없다(dropLinesWithoutProduct) ／ [JA] 旧スキーマの行 — 問い合わせる id がない(dropLinesWithoutProduct)
+            return null;   // 옛 스키마의 줄 — 물을 id 가 없다(dropLinesWithoutProduct) [JA] 旧スキーマの行 — 問い合わせる id がない(dropLinesWithoutProduct)
         }
         ProductDto product = products.get(Long.toString(p.getProductId()));
         int style = product == null ? -1 : styleIndexOf(p, product);
@@ -495,7 +495,7 @@ public class CartService {
      *
      * @return 장바구니, 고른 줄이 없으면 null
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 는 앞에서, 저장은 짧은 트랜잭션으로(B-87) ／ [JA] catalog は前で、保存は短いトランザクションで(B-87)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 는 앞에서, 저장은 짧은 트랜잭션으로(B-87) [JA] catalog は前で、保存は短いトランザクションで(B-87)
     public Cart saveCart(CartRequest request, Long userId) {
         log.debug("Saving cart selection for user ID: {}", userId);
         if (request.getProducts() == null || request.getProducts().isEmpty()) {
@@ -541,7 +541,7 @@ public class CartService {
      * @throws IllegalArgumentException 수량이 1 보다 작거나, 상품·색상·사이즈를 catalog 가 모른다
      * <p>[JA] 追加する — 同じ行(商品・色・サイズ)があれば数量をこの値に変える(画面の「カートに入れる」がそう動く)。新しく入れた行は選択済みである。
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 는 앞뒤로, 저장만 짧은 트랜잭션(B-87) ／ [JA] catalog は前後で、保存だけ短いトランザクション(B-87)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 는 앞뒤로, 저장만 짧은 트랜잭션(B-87) [JA] catalog は前後で、保存だけ短いトランザクション(B-87)
     public List<ProductInfoDto> putItem(Long userId, ProductInfoDto item) {
         if (item == null || item.getId() == null || item.getQty() < 1) {
             throw new IllegalArgumentException("담을 상품과 수량(1 이상)이 필요합니다.");
@@ -562,7 +562,7 @@ public class CartService {
 
     /** 수량을 바꾼다 — 0 이하면 뺀다. 없는 줄이면 그대로(여러 번 불러도 같다). */
     // [JA] 数量を変える — 0 以下なら外す。ない行ならそのまま(何度呼んでも同じ)。
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // 바꾸기는 짧은 트랜잭션, 응답(catalog)은 그 뒤(B-87) ／ [JA] 変更は短いトランザクション、応答(catalog)はその後(B-87)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // 바꾸기는 짧은 트랜잭션, 응답(catalog)은 그 뒤(B-87) [JA] 変更は短いトランザクション、応答(catalog)はその後(B-87)
     public List<ProductInfoDto> setItemQty(Long userId, Long productId, Long colorId, String size, int qty) {
         if (qty > MAX_LINE_QTY) {
             throw new IllegalArgumentException(QTY_MESSAGE);
@@ -639,7 +639,7 @@ public class CartService {
      */
     private static void dropLinesWithoutProduct(Cart cart) {
         int before = cart.getCartProducts().size();
-        cart.getCartProducts().removeIf(line -> line.getProductId() == null);   // orphanRemoval 이 행을 지운다 ／ [JA] orphanRemoval が行を消す
+        cart.getCartProducts().removeIf(line -> line.getProductId() == null);   // orphanRemoval 이 행을 지운다 [JA] orphanRemoval が行を消す
         if (cart.getCartProducts().size() != before) {
             log.warn("상품 id 없는 장바구니 줄 {}개를 지웠다 userId={}", before - cart.getCartProducts().size(), cart.getUserId());
         }
@@ -808,7 +808,7 @@ public class CartService {
                 remaining -= take;
                 removed += take;
                 if (line.getQty() - take <= 0) {
-                    it.remove();                 // orphanRemoval 이 행을 지운다 ／ [JA] orphanRemoval が行を消す
+                    it.remove();                 // orphanRemoval 이 행을 지운다 [JA] orphanRemoval が行を消す
                 } else {
                     line.setQty(line.getQty() - take);
                 }
@@ -1116,7 +1116,7 @@ public class CartService {
     private ProductInfoDto mapToProductInfoDto(CartProduct p, Map<String, ProductDto> products,
                                                Map<String, ProductInfoDto> cartInfos) {
         ProductDto product = requireProduct(products, Long.toString(p.getProductId()));
-        int styleIndex = styleIndexOf(p, product);   // 저장된 위치가 아니라 색상으로 찾은 지금 위치(loadCart 의 infoKey 와 같다) ／ [JA] 保存された位置ではなく色で探した今の位置(loadCart の infoKey と同じ)
+        int styleIndex = styleIndexOf(p, product);   // 저장된 위치가 아니라 색상으로 찾은 지금 위치(loadCart 의 infoKey 와 같다) [JA] 保存された位置ではなく色で探した今の位置(loadCart の infoKey と同じ)
 
         // 배치 응답에서 이 항목의 (상품, 스타일, 사이즈) 정보. 없으면 품절·삭제·잘못된 인덱스다 —
         // 단건 API 가 null 을 돌려주던 경우와 같다.

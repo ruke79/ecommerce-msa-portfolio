@@ -19,8 +19,7 @@ import io.micrometer.core.instrument.MeterRegistry;
  *
  * <h3>왜</h3>
  *
- * <p>2026-10-18 부하 측정(docs/83 §5): browse 에서 catalog 가 쓴 시간의 <b>65%</b> 가 {@code /api/content/home} 이었다 —
- * 요청당 27ms(요청 ~125/초), 상세 3ms · 검색 5ms 의 9배, 요청 ~500/초에서 105ms. 홈 한 번이 섹션 조회 1번 + 섹션마다 카테고리
+ * <p>browse 에서 catalog 가 쓰는 시간의 대부분이 {@code /api/content/home} 이다(docs/83 §5). 홈 한 번이 섹션 조회 1번 + 섹션마다 카테고리
  * id 조회 1 ~ 2번(DB) + 섹션마다 상품 목록(Redis 에서 받아 역직렬화)이고, 그 동안 읽기 트랜잭션이 DB 커넥션을 쥔다. 그런데 이
  * 구성은 손님마다 같고 관리자가 바꿀 때만 바뀐다.
  *
@@ -38,28 +37,8 @@ import io.micrometer.core.instrument.MeterRegistry;
  * <p>담긴 값은 여러 요청이 함께 읽는다 — 고치지 않는다. 재고 반영은 {@code StockAvailability.Snapshot} 이 복사본을 만든다.
  * 지표 {@code catalog_home_cache_total{result="hit|miss|off"}}.
  *
- * <p>[JA] トップ画面の構成(セクション · セクションの商品一覧)を Pod のメモリに短く置く — 在庫表示はここに入らない(ContentController が応答ごとに)。
- *
- * <p>なぜ: 2026-10-18 負荷計測(docs/83 §5)で、browse において catalog が使った時間の <b>65%</b> が {@code /api/content/home} だった —
- * リクエストあたり 27ms(リクエスト ~125/秒)、詳細 3ms · 検索 5ms の 9 倍、リクエスト ~500/秒で 105ms。ホーム一回がセクション照会 1 回 +
- * セクションごとのカテゴリ id 照会 1 〜 2 回(DB) + セクションごとの商品一覧(Redis から受けて逆シリアル化)で、その間読み取りトランザクションが
- * DB コネクションを握る。しかしこの構成は客ごとに同じで、管理者が変えるときだけ変わる。
- *
- * <p>どうやって:
- * <ul>
- * <li>値一つ(ホームは引数がない)を {@code content.home.cache-ttl}(既定 30 秒)の間使う。{@code 0} なら無効(毎回作る)。
- * <li>トランザクションの外 — ヒットなら DB コネクションを取らない({@link HomeSectionService} はクラス全体が読み取りトランザクション)。
- * <li>期限切れになると一つのスレッドだけが作り直し、残りはその結果を待つ — 期限切れの瞬間の同時リクエストがすべて DB へ行かないように。
- * <li>作る途中で失敗したら入れない — 次のリクエストが作り直す。
- * <li>管理者がセクションを変えると、そのリクエストを受けた Pod はすぐ空にする。他の Pod · 商品情報(名前 · 価格 · 画像)の変更は長くても TTL
- *     後に見える — 注文金額は注文時にサーバーが catalog の現在値で決めるので、カードの価格が 30 秒遅れても請求金額は間違わない。
- * </ul>
- *
- * <p>入った値は複数のリクエストが一緒に読む — 変更しない。在庫反映は {@code StockAvailability.Snapshot} がコピーを作る。
- * 指標 {@code catalog_home_cache_total{result="hit|miss|off"}}。
- *
- * <p>[JA] トップ画面の構成(セクション · 商品一覧)を Pod のメモリに短く置く。負荷計測で catalog の時間の 65% がホームだった
- * (リクエストあたり 27ms、他の 9 倍)。在庫表示は含めない(応答ごとに読む)。TTL 既定 30 秒、0 で無効。トランザクションの外 —
+ * <p>[JA] トップ画面の構成(セクション · 商品一覧)を Pod のメモリに短く置く。browse で catalog の時間の大半はホーム
+ * (docs/83 §5)。在庫表示は含めない(応答ごとに読む)。TTL 既定 30 秒、0 で無効。トランザクションの外 —
  * ヒットなら DB コネクションを取らない。期限切れは一つのスレッドだけが作り直す。失敗は入れない。
  */
 @Component
@@ -120,12 +99,12 @@ public class HomeViewCache {
         rebuild.lock();
         try {
             e = entry;
-            if (fresh(e)) {   // 기다리는 동안 다른 스레드가 만들었다 ／ [JA] 待っている間に他のスレッドが作った
+            if (fresh(e)) {   // 기다리는 동안 다른 스레드가 만들었다 [JA] 待っている間に他のスレッドが作った
                 hit.increment();
                 return e.view();
             }
             miss.increment();
-            HomeView view = sections.home();   // 실패하면 예외가 그대로 나간다 — 담지 않는다 ／ [JA] 失敗したら例外がそのまま出る — キャッシュに入れない
+            HomeView view = sections.home();   // 실패하면 예외가 그대로 나간다 — 담지 않는다 [JA] 失敗したら例外がそのまま出る — キャッシュに入れない
             entry = new Entry(view, clock.instant().plus(ttl));
             return view;
         } finally {

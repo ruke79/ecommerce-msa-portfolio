@@ -19,10 +19,9 @@ import lombok.extern.slf4j.Slf4j;
  * JobInstance</b> 를 만든다. 즉 스프링 배치의 재시작이 동작하지 않고 언제나 1단계부터 다시
  * 돈다. 실패한 임포트를 다시 누르면 이미 들어간 것 위에 또 넣는다.
  *
- * <p>실제로 그렇게 됐다. 이미지 업로드(S3 권한)에서 죽은 뒤 다시 눌렀더니 카테고리 5→10,
- * 하위 카테고리 15→30 이 되고 상품은 {@code uq_product_slug} 에 걸려 멈췄다. 유니크 제약이
- * 없었다면 상품 500개짜리 카탈로그가 조용히 만들어졌을 것이다. 운영자는 psql 로 직접
- * TRUNCATE 해야 했다 — 그 일을 없애는 것이 이 클래스다.
+ * <p>중간에 죽은 임포트를 다시 누르면 카테고리 · 하위 카테고리가 두 벌이 되고 상품은
+ * {@code uq_product_slug} 에 걸려 멈춘다. psql 로 직접 TRUNCATE 하지 않아도 되게 하는 것이
+ * 이 클래스다.
  *
  * <h2>왜 DELETE 가 아니라 TRUNCATE ... RESTART IDENTITY 인가</h2>
  *
@@ -103,8 +102,8 @@ public class CatalogResetService {
      * 元に戻せない操作なので warn で残す。呼び出し元は管理者認証を経て reset=true を明示的に渡した場合だけだ。
      */
     @Transactional
-    // 카탈로그를 비우면 캐시도 — 🐛 예전에는 남아 있어 다시 가져온 뒤에도 홈 · 상세가 지운 옛 카탈로그를 보였다(products 는 영구였다).
-    // [JA] カタログを空にしたらキャッシュも — 🐛 以前は残っていて、再取り込みの後もホーム・詳細が消した古いカタログを見せていた(products は永続だった)。
+    // 카탈로그를 비우면 캐시도 비운다 — 남으면 다시 가져온 뒤에도 홈 · 상세가 지운 옛 카탈로그를 보인다.
+    // [JA] カタログを空にしたらキャッシュも空にする — 残ると再取り込み後もトップ・詳細が消した旧カタログを見せる。
     @org.springframework.cache.annotation.CacheEvict(value = {"products", "product", "search_cache", "colors_cache",
             "sizes_cache", "details_cache", "brands_cache", "products_by_category"}, allEntries = true)
     public void reset() {

@@ -18,8 +18,8 @@ package com.project.common.constants.event;
  * 적중률이 떨어진다.
  *
  * <p><b>3. 무엇보다, 화면마다 가격이 달라진다.</b> 목록에서 30% 를 보고 들어왔는데 상세나
- * 장바구니에서 정가가 되는 것 — 방금 고친 버그가 정확히 그 모양이었다. 신원을 아는 화면과
- * 모르는 화면이 섞이면 그 버그가 구조적으로 되살아난다.
+ * 장바구니에서 정가가 되는 것. 신원을 아는 화면과 모르는 화면이 섞이면 그런 어긋남이
+ * 구조적으로 생긴다.
  *
  * <p>그래서 세그먼트 할인은 <b>쿠폰</b>으로 준다. 쿠폰은 결제 시점에 적용되고 그때는 신원이
  * 확실하며, 진열가는 누가 보든 같다. 실제 커머스가 "신규 가입자 추가 20%" 를 쿠폰으로
@@ -58,7 +58,7 @@ package com.project.common.constants.event;
  */
 public enum AudienceSegment {
 
-    /** 전체. 로그인한 사용자라면 누구나. ／ [JA] 全体。ログインした利用者なら誰でも。 */
+    /** 전체. 로그인한 사용자라면 누구나. [JA] 全体。ログインした利用者なら誰でも。 */
     ALL,
 
     /**
@@ -127,13 +127,13 @@ public enum AudienceSegment {
      */
     TIER_SILVER,
 
-    /** 골드 이상. {@link #TIER_SILVER} 의 주석 참고 — "이상"이다. ／ [JA] ゴールド以上。{@link #TIER_SILVER} のコメント参照 — 「以上」である。 */
+    /** 골드 이상. {@link #TIER_SILVER} 의 주석 참고 — "이상"이다. [JA] ゴールド以上。{@link #TIER_SILVER} のコメント参照 — 「以上」である。 */
     TIER_GOLD,
 
-    /** VIP. 최상위라 "이상"과 "정확히"가 같다. ／ [JA] VIP。最上位なので「以上」と「ちょうど」が同じ。 */
+    /** VIP. 최상위라 "이상"과 "정확히"가 같다. [JA] VIP。最上位なので「以上」と「ちょうど」が同じ。 */
     TIER_VIP;
 
-    /** 문자열을 안전하게 읽는다. 모르는 값이나 null 은 {@link #ALL}. ／ [JA] 文字列を安全に読む。不明な値や null は {@link #ALL}。 */
+    /** 문자열을 안전하게 읽는다. 모르는 값이나 null 은 {@link #ALL}. [JA] 文字列を安全に読む。不明な値や null は {@link #ALL}。 */
     public static AudienceSegment from(String raw) {
         if (raw == null || raw.isBlank()) {
             return ALL;
@@ -170,7 +170,7 @@ public enum AudienceSegment {
         }
     }
 
-    /** 이 사용자가 가진 세그먼트 목록으로 대상 여부를 판정한다. ／ [JA] この利用者が持つセグメント一覧で対象かどうかを判定する。 */
+    /** 이 사용자가 가진 세그먼트 목록으로 대상 여부를 판정한다. [JA] この利用者が持つセグメント一覧で対象かどうかを判定する。 */
     public boolean matches(java.util.Collection<String> userSegments) {
         if (this == ALL) {
             return true;

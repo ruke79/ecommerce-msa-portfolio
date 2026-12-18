@@ -94,11 +94,11 @@ class CustomerTierConcurrencyTest {
         assertThat(podA.tryAcquire("customer-tier", Duration.ofHours(2))).isTrue();
         assertThat(podB.tryAcquire("customer-tier", Duration.ofHours(2))).isFalse();
 
-        podB.release("customer-tier");   // 남의 임대는 풀지 못한다 ／ [JA] 他人のリースは解放できない
+        podB.release("customer-tier");   // 남의 임대는 풀지 못한다 [JA] 他人のリースは解放できない
         assertThat(podB.tryAcquire("customer-tier", Duration.ofHours(2))).isFalse();
 
         podA.release("customer-tier");
-        assertThat(podB.tryAcquire("customer-tier", Duration.ofSeconds(0))).isTrue();   // 길이 0 = 곧바로 만료 ／ [JA] 長さ 0 = 即座に期限切れ
+        assertThat(podB.tryAcquire("customer-tier", Duration.ofSeconds(0))).isTrue();   // 길이 0 = 곧바로 만료 [JA] 長さ 0 = 即座に期限切れ
         assertThat(podA.tryAcquire("customer-tier", Duration.ofHours(2))).isTrue();
     }
 

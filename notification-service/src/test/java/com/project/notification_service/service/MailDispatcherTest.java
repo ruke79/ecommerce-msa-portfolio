@@ -265,7 +265,7 @@ class MailDispatcherTest {
     void 상한_도달() {
         MailMessage m = message(MailKind.REGISTRATION_CONFIRM, "{\"confirmationUrl\":\"https://x.example/c\"}");
         m.recordAttempt(MailStatus.RETRYABLE, "1");
-        m.recordAttempt(MailStatus.RETRYABLE, "2");   // 다음 시도가 3회째 = 상한 ／ [JA] 次の試行が 3 回目 = 上限
+        m.recordAttempt(MailStatus.RETRYABLE, "2");   // 다음 시도가 3회째 = 상한 [JA] 次の試行が 3 回目 = 上限
         claimReturns(m);
         sender.next = MailResult.retryable("smtp 421");
 

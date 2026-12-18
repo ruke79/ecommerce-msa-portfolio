@@ -49,9 +49,6 @@ public class RedisSslConfig implements org.springframework.context.EnvironmentAw
     @Value("${spring.data.redis.ssl.keystore}")
     private String keystoreFileLocation;
 
-    // @Value("${spring.data.redis.ssl.truststore}")
-    //private String truststoreFileLocation;
-
     @Value("${spring.data.redis.ssl.storePassword}")
     private String storePassword;
 
@@ -71,7 +68,6 @@ public class RedisSslConfig implements org.springframework.context.EnvironmentAw
     if (useSsl){
       SslOptions sslOptions = SslOptions.builder()
           .trustManager(resourceLoader.getResource("file:" + cacertFileLocation).getFile())
-          //.truststore(resourceLoader.getResource("file:" + truststoreFileLocation).getFile(), storePassword)
           .keystore(resourceLoader.getResource("file:" + keystoreFileLocation).getFile(), storePassword.toCharArray())          
           .build();
 
@@ -83,7 +79,7 @@ public class RedisSslConfig implements org.springframework.context.EnvironmentAw
 
       lettuceClientConfigurationBuilder
           .clientOptions(clientOptions)
-          .useSsl(); //.disablePeerVerification();
+          .useSsl();
     }
 
     LettuceClientConfiguration lettuceClientConfiguration = lettuceClientConfigurationBuilder.build();
@@ -96,7 +92,6 @@ public class RedisSslConfig implements org.springframework.context.EnvironmentAw
    public RedisTemplate<String, Object> redisTemplate(@Qualifier("redisObjectMapper") ObjectMapper objectMapper) throws IOException {
        RedisTemplate<String, Object> redisTemplate = new RedisTemplate<>();
        redisTemplate.setKeySerializer(new StringRedisSerializer());
-       //redisTemplate.setValueSerializer(new StringRedisSerializer());
        redisTemplate.setValueSerializer(new GenericJackson2JsonRedisSerializer(objectMapper));
        redisTemplate.setConnectionFactory(redisConnectionFactory());
        return redisTemplate;

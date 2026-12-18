@@ -23,7 +23,7 @@ import io.micrometer.core.instrument.Timer;
 
 /**
  * 상품 검색 한 쪽을 ES 에서(docs/112 §5) — 결과는 상품 번호(순서대로)와 '더 있는가'. 카드는 부르는 쪽이 그 번호로 PostgreSQL 에서 읽는다
- * (기본 키 한 쪽 — 쪽 크기 + 1 개. 예전 데모의 0.7 ~ 2.8초는 후보 1,000개 IN 하이드레이션과 메뉴 계산이었다 — 둘 다 없다).
+ * (기본 키 한 쪽 — 쪽 크기 + 1 개. 후보 1,000개 IN 하이드레이션 · 메뉴 계산은 하지 않는다).
  *
  * <p><b>시간 상한</b>: 연결 {@code connect-timeout-ms}(300) · 응답 {@code read-timeout-ms}(1,000) · ES 안 {@code timeout}(800ms). 넘거나
  * 실패하면 예외 — 부르는 쪽이 그 요청을 PostgreSQL 로 한다. <b>서킷 브레이커</b>(이름 {@value #BREAKER}, 지표 {@code upstream_circuit_state})가

@@ -33,11 +33,8 @@ import java.util.Map;
 public class KafkaConsumerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。以前はクラスごとに同じ六行を複製し、値が空でもそのまま入れていたため、SSL を有効にした瞬間に空パスで落ちる組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -59,20 +56,16 @@ public class KafkaConsumerConfig {
         factory.setConsumerFactory(userCreatedConsumerFactory());
         factory.getContainerProperties().setConsumerRebalanceListener(new LoggingRebalanceListener());
         factory.setBatchListener(false);
-        // ⚠️ 이 팩토리에만 에러 핸들러가 빠져 있었다. 이름이 kafkaListenerContainerFactory 라
-        //    **containerFactory 를 지정하지 않은 리스너의 기본값**인데, UserCreatedConsumer 가
-        //    정확히 그렇다. 그래서 user-created.DLT 는 만들어져 있어도 쓰이지 않았고,
-        //    poison message 하나가 그 파티션을 무한 재시도로 막는다 — DLQ 를 넣은 이유였던
-        //    바로 그 장애다(docs/03 F-2). 같은 파일의 다른 두 팩토리는 이미 붙이고 있었다.
-        // [JA] ⚠️ このファクトリーだけエラーハンドラーが抜けていた。名前が kafkaListenerContainerFactory なので
-        //      **containerFactory を指定しないリスナーのデフォルト**であり、UserCreatedConsumer がまさにそれだ。
-        //      そのため user-created.DLT は作られていても使われず、poison message 一つがそのパーティションを無限リトライで塞ぐ —
-        //      DLQ を入れた理由そのものの障害だ(docs/03 F-2)。同じファイルの他の二つのファクトリーは既に付けていた。
+        // ⚠️ 이 팩토리에도 에러 핸들러를 붙인다. 이름이 kafkaListenerContainerFactory 라
+        //    **containerFactory 를 지정하지 않은 리스너의 기본값**이고, UserCreatedConsumer 가
+        //    정확히 그렇다. 빠지면 user-created.DLT 가 쓰이지 않고 poison message 하나가 그 파티션을
+        //    무한 재시도로 막는다(docs/03 F-2).
+        // [JA] このファクトリにもエラーハンドラを付ける。名前が kafkaListenerContainerFactory なので containerFactory 未指定リスナーの既定値で、
+        //      UserCreatedConsumer がまさにそう。抜けると user-created.DLT が使われず、poison message 一つがパーティションを無限リトライで塞ぐ(docs/03 F-2)。
         factory.setCommonErrorHandler(kafkaErrorHandler);
-        // 이 팩토리만 레코드 단위라 스프링의 컨슈머 추적이 그대로 걸린다 — 켜기만 하면 된다. 빠져 있어서
-        // 가입 쿠폰 발급이 가입 요청의 추적에서 떨어져 보였다(docs/51 §4h).
-        // [JA] このファクトリーだけレコード単位なので Spring のコンシューマートレースがそのまま掛かる — 有効にするだけでよい。
-        //      抜けていたため、登録クーポンの発行が登録リクエストのトレースから外れて見えた(docs/51 §4h)。
+        // 이 팩토리만 레코드 단위라 스프링의 컨슈머 추적이 그대로 걸린다 — 켜기만 하면 된다. 끄면
+        // 가입 쿠폰 발급이 가입 요청의 추적에서 떨어진다(docs/51 §4h).
+        // [JA] このファクトリだけレコード単位なので Spring のコンシューマトレースがそのまま効く — 有効にするだけ。切ると歓迎クーポン発行が登録要求のトレースから外れる(docs/51 §4h)。
         factory.getContainerProperties().setObservationEnabled(true);
         return factory;
     }
@@ -87,10 +80,10 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "user-2")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
-                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다 — 여기에는
+                // 값 역직렬화기 설정을 넣지 않는다. [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
-                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
+                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터(earliest) — 그 사이의 메시지를 건너뛰지 않는다.
                 // 다시 읽어도 안전하다 — 가입 쿠폰은 같은 이름 · 사용자면 다시 만들지 않는다(CP4). [JA] 最初から — 同じ名前 · 利用者なら作り直さない(docs/89 §2-1)。
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
@@ -125,10 +118,10 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "coupon")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
-                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다 — 여기에는
+                // 값 역직렬화기 설정을 넣지 않는다. [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
-                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
+                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터(earliest) — 그 사이의 메시지를 건너뛰지 않는다.
                 // 다시 읽어도 안전하다 — 쿠폰 보상은 그 주문이 쓴 쿠폰만 되돌린다(used_order_id), 없으면 "되돌릴 것 없음". [JA] 最初から — その注文が使ったクーポンだけ戻す(docs/89 §2-1)。
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
@@ -163,10 +156,10 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "coupon-used")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
-                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다 — 여기에는
+                // 값 역직렬화기 설정을 넣지 않는다. [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
-                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터 — 🐛 예전 latest 는 그 사이의 메시지를 건너뛰었다.
+                // 오프셋이 없으면(그룹이 처음 뜸 · 무활동으로 만료 · 새 Kafka 클러스터) 처음부터(earliest) — 그 사이의 메시지를 건너뛰지 않는다.
                 // 다시 읽어도 안전하다 — 결제 응답의 쿠폰 사용 처리는 eventId 처리 원장이 거른다. [JA] 最初から — 処理台帳が重複を除く(docs/89 §2-1)。
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
                 .put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)

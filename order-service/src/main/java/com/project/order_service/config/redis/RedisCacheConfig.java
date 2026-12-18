@@ -40,9 +40,6 @@ public class RedisCacheConfig implements org.springframework.context.Environment
     @Value("${spring.data.redis.ssl.keystore}")
     private String keystoreFileLocation;
 
-    // @Value("${spring.data.redis.ssl.truststore}")
-    // private String truststoreFileLocation;
-
     @Value("${spring.data.redis.ssl.storePassword}")
     private String storePassword;
 
@@ -66,12 +63,10 @@ public class RedisCacheConfig implements org.springframework.context.Environment
         if (useSsl) {
             // ⚠️ 인증서 경로가 비어 있으면 SslOptions 를 아예 만들지 않는다 — JVM 기본 신뢰 저장소
             //    (공개 CA)로 검증한다. 관리형 Redis(Upstash 등)가 바로 이 경우다: 공개 CA 인증서에
-            //    비밀번호 인증이고 클라이언트 인증서는 존재하지 않는다. 예전 코드는 빈 경로도
-            //    무조건 열어서, TLS 를 켜는 순간 FileNotFoundException 으로 기동이 죽었다(docs/32 §4).
-            // [JA] ⚠️ 証明書のパスが空なら SslOptions を一切作らない — JVM 既定のトラストストア
-            //         (公開 CA)で検証する。マネージド Redis(Upstash など)がまさにこの場合だ: 公開 CA の証明書で
-            //         パスワード認証であり、クライアント証明書は存在しない。以前のコードは空のパスも
-            //         無条件に開き、TLS を有効にした瞬間 FileNotFoundException で起動が落ちた(docs/32 §4)。
+            //    비밀번호 인증이고 클라이언트 인증서는 존재하지 않는다. 빈 경로를 열면 TLS 를 켜는 순간
+            //    FileNotFoundException 으로 기동이 죽는다(docs/32 §4).
+            // [JA] 証明書パスが空なら SslOptions を作らない — JVM 既定のトラストストア(公開 CA)で検証する。マネージド Redis(Upstash など)がこれ: 公開 CA 証明書 + パスワード認証で
+            //      クライアント証明書はない。空のパスを開くと TLS を有効にした瞬間 FileNotFoundException で起動が死ぬ(docs/32 §4)。
             ClientOptions.Builder clientOptions = ClientOptions.builder()
                     .protocolVersion(ProtocolVersion.RESP3);
 
@@ -105,29 +100,23 @@ public class RedisCacheConfig implements org.springframework.context.Environment
         redisTemplate.setConnectionFactory(redisConnectionFactory());
 
         redisTemplate.setKeySerializer(new StringRedisSerializer());
-        // redisTemplate.setValueSerializer(new
-        // Jackson2JsonRedisSerializer<>(Object.class));
         redisTemplate.setValueSerializer(cacheValueSerializer());
         redisTemplate.setHashKeySerializer(new StringRedisSerializer());
-        // redisTemplate.setHashValueSerializer(new
-        // Jackson2JsonRedisSerializer<>(Object.class));
         redisTemplate.setHashValueSerializer(cacheValueSerializer());
 
         return redisTemplate;
     }
 
-    // 🗑 캐시 관리자(@EnableCaching · RedisCacheManager · 캐시 넷 orderList · ordersPage · orders · ordersCursor)는 뺐다(2026-12-13,
-    //    docs/120 C0) — @Cacheable 등은 2026-11-30 에 걷어 냈고(OrderCacheClearScanTest.noSpringCacheAnnotations) 설정만 남아 있었다.
-    //    아래 직렬화기는 redisTemplate 이 쓰므로 남긴다.
-    // [JA] 使われていないキャッシュマネージャーを外した — アノテーションは 2026-11-30 に除去済みで、設定だけ残っていた。
+    // 캐시 관리자(@EnableCaching · RedisCacheManager)를 두지 않는다(docs/120 C0) — 캐시 어노테이션을 쓰지 않는다
+    //    (OrderCacheClearScanTest.noSpringCacheAnnotations). 아래 직렬화기는 redisTemplate 이 쓴다.
+    // [JA] キャッシュマネージャーを置かない — キャッシュアノテーションは使わない。下のシリアライザは redisTemplate が使う。
 
     /**
      * 캐시 값 직렬화기 — 기본 {@link GenericJackson2JsonRedisSerializer}(타입 정보 {@code @class} 그대로)에 <b>날짜·시각</b>을 더한다.
      *
-     * <p>🐛 기본 직렬화기는 {@code LocalDateTime} 을 쓰지 못한다("Java 8 date/time type not supported by default"). 주문 DTO 에는
-     * 결제·배송·구매확정 시각, 입금 기한, 재고 예약 만료가 있는데, 값이 <b>있는</b> 주문을 캐시에 넣는 순간 예외가 나 주문 조회가
-     * 400("요청을 처리하지 못했습니다")이 됐다. 재고 예약이 제대로 잡히기 시작하자(docs/59 §10) 새 주문마다 {@code stockHoldUntil}
-     * 이 채워져 모든 새 주문의 상세가 열리지 않았다.
+     * <p>기본 직렬화기는 {@code LocalDateTime} 을 쓰지 못한다("Java 8 date/time type not supported by default"). 주문 DTO 에는
+     * 결제·배송·구매확정 시각, 입금 기한, 재고 예약 만료({@code stockHoldUntil}, docs/59 §10)가 있어, 날짜 모듈이 없으면 값이 <b>있는</b>
+     * 주문을 캐시에 넣는 순간 예외가 나 주문 조회가 400 이 된다.
      *
      * <p>모르는 필드는 무시한다 — DTO 에서 필드를 지운 배포 직후, 캐시에 남은 옛 값이 역직렬화 실패로 같은 400 을 내지 않게.
      *

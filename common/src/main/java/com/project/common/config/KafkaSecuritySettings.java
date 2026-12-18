@@ -8,7 +8,7 @@ import org.springframework.core.env.Environment;
 /**
  * Kafka 클라이언트의 <b>보안 프로퍼티</b>를 한 곳에서 만든다.
  *
- * <p>왜 만들었나. 24개의 Kafka 설정 클래스가 아래 여섯 줄을 그대로 복제하고 있었다:
+ * <p>Kafka 설정 클래스마다 아래 줄을 되풀이하지 않도록 여기서 한 번에 만든다:
  *
  * <pre>
  *   .put(SslConfigs.SSL_KEYSTORE_LOCATION_CONFIG,   checkPath(keyStoreLocation))
@@ -18,10 +18,9 @@ import org.springframework.core.env.Environment;
  *   ...
  * </pre>
  *
- * 복제 자체보다 나쁜 것은 <b>값이 비어 있어도 무조건 넣는다</b>는 점이었다. 로컬 기본값은
- * {@code KAFKA_SSL_KEY_STORE_LOCATION:} — 즉 빈 문자열이다. PLAINTEXT 브로커에서는
- * Kafka 클라이언트가 SSL 설정을 아예 읽지 않으므로 아무 일도 일어나지 않았고, 그래서
- * 이 조합이 안전한 것처럼 보였다. 그런데 프로토콜을 SSL/SASL_SSL 로 바꾸는 순간
+ * 값이 비어 있으면 넣지 않는다. 로컬 기본값은 {@code KAFKA_SSL_KEY_STORE_LOCATION:} — 즉 빈
+ * 문자열이다. PLAINTEXT 브로커에서는 Kafka 클라이언트가 SSL 설정을 아예 읽지 않아 드러나지
+ * 않지만, 프로토콜을 SSL/SASL_SSL 로 바꾸는 순간
  * {@code ssl.truststore.location=""} 가 실제로 해석되어
  * {@code NoSuchFileException: } (빈 경로) 로 클라이언트 생성이 실패한다.
  *

@@ -33,7 +33,7 @@ public class RefreshTokenRepository {
     // 분산 락 획득 메서드
     // [JA] 分散ロックの取得メソッド
     private boolean acquireLock(String key, String lockValue) {
-        Boolean success = redisTemplate.opsForValue().setIfAbsent(LOCK_PREFIX + key, lockValue, 30, TimeUnit.SECONDS); // 30초 TTL ／ [JA] 30 秒 TTL
+        Boolean success = redisTemplate.opsForValue().setIfAbsent(LOCK_PREFIX + key, lockValue, 30, TimeUnit.SECONDS); // 30초 TTL [JA] 30 秒 TTL
         return Boolean.TRUE.equals(success);
     }
 
@@ -54,18 +54,12 @@ public class RefreshTokenRepository {
         
         if (acquireLock(lockKey, lockValue)) {
             try {
-                // 🐛 예전에는 set 뒤에 expire(키, "지금 시각 + 기간", ms) 였다 — 기간 자리에 **시각**(epoch ms)을 넣어 TTL 이
-                //    약 56년이었다. 로그아웃하지 않은 세션의 키는 사실상 지워지지 않고 쌓였다. 값과 TTL 을 한 명령으로
-                //    넣는다 — set 과 expire 사이에 죽어 TTL 없는 키가 남는 틈도 없앤다(docs/57 §2).
+                // 값과 TTL(기간 — 시각이 아니다)을 한 명령으로 넣는다 — set 과 expire 사이에 죽어 TTL 없는 키가 남는 틈이
+                //    없다(docs/57 §2).
                 //
-                // 🔒 토큰 원문이 아니라 SHA-256 해시를 둔다(docs/68 §10). 예전에는 JWT 원문이 값이었다 — Redis 덤프가 새면 그 값을
-                //    쿠키에 넣어 그대로 로그인할 수 있었다. 해시로는 토큰을 만들 수 없다. 비교는 받은 토큰을 해시해서 한다(rotate).
-                //    [JA] 🐛 以前は set の後に expire(キー, "現在時刻 + 期間", ms) だった — 期間の所に**時刻**(epoch ms)を入れ、TTL が約 56 年
-                //         だった。ログアウトしていないセッションのキーは事実上消えずに溜まった。値と TTL を一つのコマンドで入れる — set と
-                //         expire の間で死んで TTL のないキーが残る隙もなくす(docs/57 §2)。
-                //         🔒 トークン原文ではなく SHA-256 ハッシュを置く(docs/68 §10)。以前は JWT 原文が値だった — Redis ダンプが漏れれば
-                //         その値を Cookie に入れてそのままログインできた。ハッシュからはトークンを作れない。比較は受け取ったトークンを
-                //         ハッシュして行う(rotate)。
+                // 🔒 토큰 원문이 아니라 SHA-256 해시를 둔다(docs/68 §10) — 원문이면 Redis 덤프가 샐 때 그 값을
+                //    쿠키에 넣어 그대로 로그인할 수 있다. 해시로는 토큰을 만들 수 없다. 비교는 받은 토큰을 해시해서 한다(rotate).
+                //    [JA] トークン原文ではなく SHA-256 ハッシュを置く — 原文だと Redis ダンプが漏れればそのまま使える。
                 redisTemplate.opsForValue().set(refreshToken.getSessionId(), digest(refreshToken.getToken()),
                         java.time.Duration.ofMillis(jwtRefreshExpirationMs));
             } finally {
@@ -81,20 +75,14 @@ public class RefreshTokenRepository {
     /**
      * 저장 형식 — 토큰의 SHA-256(hex). 토큰은 서명된 JWT 라 엔트로피가 충분하다(비밀번호가 아니므로 솔트 · 느린 해시가 필요 없다).
      *
-     * <p>🗑️ 예전의 {@code registerBlacklist} 는 로그아웃할 때 <b>액세스 토큰 원문을 키로</b> 적었다 — 그런데 그 키를 읽는 곳이 어디에도
-     * 없었다(게이트웨이는 서명만 본다). 막는 효과 없이 유효한 토큰만 Redis 에 쌓았다. 지웠다.
-     *
-     * <p>[JA] 保存形式 — トークンの SHA-256(hex)。トークンは署名付き JWT なのでエントロピーが十分である(パスワードではないので
-     * ソルト・低速ハッシュは要らない)。
-     * 🗑️ 以前の {@code registerBlacklist} はログアウト時にアクセストークンの原文をキーとして書いていた — ところがそのキーを
-     * 読む場所がどこにもなかった(ゲートウェイは署名だけを見る)。防ぐ効果なしに有効なトークンだけを Redis に溜めていた。削除した。
+     * <p>[JA] 保存形式 — トークンの SHA-256(hex)。トークンは署名付き JWT でエントロピーが十分(パスワードではないのでソルト · 遅いハッシュは不要)。
      */
     public static String digest(String token) {
         try {
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                     .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);   // SHA-256 은 모든 JVM 에 있다 ／ [JA] SHA-256 はすべての JVM にある
+            throw new IllegalStateException(e);   // SHA-256 은 모든 JVM 에 있다 [JA] SHA-256 はすべての JVM にある
         }
     }
 
@@ -129,7 +117,7 @@ public class RefreshTokenRepository {
     // ── 회전 · 재사용 감지 (docs/68) ────────────────────────────────────
     //
     // 키 — "<세션 id>" → 토큰의 SHA-256(§10), 곁에 셋을 더한다(모두 TTL 이 있다):
-    //   rt:grace:<옛 세션 id>   회전 직후 잠깐 — "PENDING" 이었다가 새 토큰의 <b>암호문</b>(GraceTokenCipher). 동시에 갱신한 다른 탭이 같은 새 토큰을 받는다.
+    //   rt:grace:<옛 세션 id>   회전 직후 잠깐 — "PENDING" 다음에 새 토큰의 <b>암호문</b>(GraceTokenCipher). 동시에 갱신한 다른 탭이 같은 새 토큰을 받는다.
     //   rt:fam:<묶음 id>        그 묶음의 지금 살아 있는 세션 id(하나). 묶음을 끊을 때 지울 키를 찾는다.
     //   rt:revoked:<묶음 id>    끊긴 묶음 — 이 묶음의 어떤 토큰도 받지 않는다(토큰 수명만큼).
     // [JA] 既存の「<セッション id> → トークン値」はそのまま、横に 3 つ足す(すべて TTL あり): 猶予(同時更新の別タブへ同じ新トークン)、
@@ -209,6 +197,7 @@ public class RefreshTokenRepository {
     // [JA] ユーザー → ファミリーの索引(「すべての端末からログアウト」、docs/68 §8)。
     //      セッションキーは sessionId だけで保存され、「このユーザーのすべてのログイン」を逆に探せなかった。ログイン・更新のたびに
     //      ファミリー id をユーザーの集合に入れる。TTL はトークン寿命 — 最後のログイン・更新から寿命が過ぎれば、その中のトークンもすべて満了している。
+    // [JA] ユーザー → ファミリーの索引。ログイン・更新のたびにファミリー id を集合に入れる。TTL はトークン寿命。
 
     /** 이 사용자의 묶음으로 적는다(이미 있으면 그대로) — 수명을 다시 센다. */
     // [JA] このユーザーのファミリーとして書く(すでにあればそのまま) — 寿命を数え直す。

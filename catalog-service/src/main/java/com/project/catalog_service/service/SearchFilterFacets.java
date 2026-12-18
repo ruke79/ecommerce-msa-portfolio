@@ -34,50 +34,30 @@ import lombok.extern.slf4j.Slf4j;
  * 검색 첫 쪽의 필터 메뉴(브랜드 · 색상 · 사이즈 · 상세) — 카테고리마다 중복 없는 값. <b>요청은 계산하지 않는다</b>: 캐시를 읽고, 없거나
  * 오래됐으면 전용 실행기에 계산을 맡긴 뒤 짧게만 기다린다({@code catalog.facets.wait}, 기본 1.5초). 그 안에 못 끝나면 메뉴 없이 결과만 나간다.
  *
- * <p>🐛 2026-10-20 실습(상품 1,000만, docs/83 §2.8): 메뉴 질의가 요청 안에서 돌았다(사이즈 DISTINCT 76초 — 큰 카테고리의 SKU × 사이즈
- * 전부를 조인한다). 캐시(8 ~ 10분)가 만료될 때마다 다시 돌며 커넥션을 몇 분씩 쥐었고, 파드마다 5개뿐인 풀이 차서 home · banners 까지
- * 5초 대기 끝에 5xx 였다(넓힘 측정 실패 10.33%, 두 번째 붕괴가 첫 채움 9분 뒤). 메뉴는 검색 결과 캐시({@code search_cache}, 60분)에도
- * 함께 들어 있어 오래 그대로였다 — 이제 결과 캐시에는 넣지 않고 매 요청 이 빈이 붙인다({@link #attach}).
+ * <p>메뉴 질의는 큰 카테고리의 SKU × 사이즈 전부를 조인해 1분이 넘을 수 있다 — 요청 안에서 돌면 커넥션을 몇 분씩 쥐어 풀이 차고
+ * home · banners 까지 5xx 가 된다(docs/83 §2.8). 메뉴는 검색 결과 캐시({@code search_cache})에는 넣지 않고 매 요청 이 빈이
+ * 붙인다({@link #attach}) — 결과 캐시에 넣으면 그 수명 동안 그대로 남는다.
  *
  * <ul>
- *   <li>값과 계산 시각을 함께 둔다({@link FacetEntry}, 캐시 48시간). {@code catalog.facets.refresh-after}(기본 24시간 — 2026-12-06 전 6시간)가 지나면 옛 값을
- *       내주면서 뒤에서 다시 계산한다 — 만료 순간 요청이 질의를 기다리지 않는다. 🐛 2026-11-21 운영(상품 200만): 기본 10분이었는데
- *       카테고리 하나의 메뉴 질의 넷이 약 100초(사이즈 59 · 색상 28 · 브랜드 16초)라 방문된 카테고리마다 10분에 100초씩 DB 를 썼다.
- *       메뉴는 상품 쓰기에서만 바뀌고 그때 캐시를 지운다 — 이 주기는 안전망이다. 미리 채우기는 {@link FacetWarmer}.</li>
+ *   <li>값과 계산 시각을 함께 둔다({@link FacetEntry}, 캐시 48시간). {@code catalog.facets.refresh-after}(기본 24시간)가 지나면 옛 값을
+ *       내주면서 뒤에서 다시 계산한다 — 만료 순간 요청이 질의를 기다리지 않는다. 카테고리 하나의 메뉴 질의 넷이 수십 초 ~ 수 분이라
+ *       주기가 짧으면 방문된 카테고리마다 DB 를 오래 쓴다. 메뉴는 상품 쓰기에서만 바뀌고 그때 캐시를 지운다 — 이 주기는 안전망이다.
+ *       미리 채우기는 {@link FacetWarmer}.</li>
  *   <li>계산은 키마다 하나(파드 안), 실행기 스레드는 {@code catalog.facets.threads}(기본 1)개 — 메뉴 질의가 파드의 커넥션을 한 개 넘게
  *       쓰지 않는다. 질의 자체의 시간 상한은 {@link FacetQueries}(기본 600초).</li>
  *   <li>그리고 <b>클러스터에서 한 파드만</b>({@link FacetRefreshClaim}) — 맡지 못한 파드는 옛 값을 그대로(없으면 메뉴 없이) 내주고, 새 값은 맡은
- *       파드가 쓴다. 🐛 2026-10-21 실습: 오래된 순간을 모든 파드가 같이 보아 같은 DISTINCT 를 파드 셋이 동시에 돌렸다 — DB 가 느려져
- *       home 까지 6초, 게이트웨이 503 1,472건(docs/83 §2.8). Redis 에 닿지 못하면 예전처럼 이 파드에서 계산한다.</li>
+ *       파드가 쓴다. 오래된 순간을 모든 파드가 같이 보므로, 맡기가 없으면 같은 DISTINCT 를 파드마다 동시에 돌려 DB 가 느려진다
+ *       (docs/83 §2.8). Redis 에 닿지 못하면 이 파드에서 계산한다.</li>
  *   <li>상품 쓰기의 {@code @CacheEvict}(ProductService)가 지우면 다음 요청이 다시 계산을 맡긴다.</li>
  *   <li>Redis 앞에 <b>파드 메모리 캐시</b>({@code catalog.facets.local-ttl}, 기본 60초 · {@code 0} 이면 끔) — 오래되지 않은 값만 담는다.
- *       🐛 2026-11-27 실습(docs/95 §7-3): 검색 첫 쪽 요청 하나가 Redis 에 GET 다섯 번을 <b>차례로</b> 보냈고 그중 넷이 이 메뉴였다 —
- *       catalog 를 왕복 10ms 노드에 두자 메뉴만 40ms, 계단 200 에서 커넥션 · 격벽이 먼저 찼다. 메뉴는 6시간마다 다시 계산하는 값이라 60초
+ *       검색 첫 쪽 요청 하나가 Redis 에 GET 을 여러 번 <b>차례로</b> 보내고 그중 넷이 이 메뉴다 — Redis 왕복이 먼 노드에서는 메뉴만으로
+ *       수십 ms 가 된다(docs/95 §7-3). 메뉴는 하루마다 다시 계산하는 값이라 60초
  *       늦어도 된다: 상품 쓰기의 지우기는 그 요청을 받지 않은 파드에는 길어야 이 시간 뒤에 보인다(첫 화면 {@link HomeViewCache} 30초와 같은 계약).
  *       키는 카테고리 이름 검색이 늘릴 수 있어 {@value #LOCAL_MAX_KEYS} 개를 넘으면 통째로 비운다.</li>
  * </ul>
  *
- * <p>[JA] 検索 1 ページ目のフィルターメニュー(ブランド · 色 · サイズ · 詳細)— カテゴリごとの重複のない値。<b>リクエストは計算しない</b>:
- * キャッシュを読み、ないか古ければ専用実行器に計算を任せて短く待つだけ({@code catalog.facets.wait}、既定 1.5 秒)。その間に終わらなければ
- * メニューなしで結果だけ返す。
- * 🐛 2026-10-20 実習(商品 1,000 万、docs/83 §2.8): メニュー照会がリクエスト内で走った(サイズ DISTINCT 76 秒 — 大きなカテゴリの SKU ×
- * サイズ全部を結合する)。キャッシュ(8 〜 10 分)が切れるたびに再実行して接続を数分ずつ握り、Pod ごとに 5 個しかないプールが埋まって
- * home · banners まで 5 秒待ちの末 5xx だった(拡大計測の失敗 10.33%、二度目の崩壊は最初の充填の 9 分後)。メニューは検索結果キャッシュ
- * ({@code search_cache}、60 分)にも一緒に入っていて長くそのままだった — 今は結果キャッシュには入れず、毎リクエストこの Bean が付ける
- * ({@link #attach})。
- * <ul>
- *   <li>[JA] 値と計算時刻を一緒に置く({@link FacetEntry}、キャッシュ 24 時間)。{@code catalog.facets.refresh-after}(既定 10 分)を過ぎると
- *       古い値を返しながら裏で再計算する — 満了の瞬間にリクエストが照会を待たない。</li>
- *   <li>[JA] 計算はキーごとに一つ(Pod 内)、実行器スレッドは {@code catalog.facets.threads}(既定 1)個 — メニュー照会が Pod の接続を
- *       一つより多く使わない。照会自体の時間上限は {@link FacetQueries}(既定 600 秒)。</li>
- *   <li>[JA] そして<b>クラスターで一つの Pod だけ</b>({@link FacetRefreshClaim})— 引き受けられなかった Pod は古い値をそのまま(なければ
- *       メニューなしで)返し、新しい値は引き受けた Pod が書く。🐛 2026-10-21 実習: 古くなった瞬間を全 Pod が同時に見て、同じ DISTINCT を
- *       Pod 三つが同時に走らせた — DB が遅くなり home まで 6 秒、ゲートウェイ 503 が 1,472 件(docs/83 §2.8)。Redis に届かなければ以前どおり
- *       この Pod で計算する。</li>
- *   <li>[JA] 商品書き込みの {@code @CacheEvict}(ProductService)が消すと、次のリクエストが再び計算を任せる。</li>
- * </ul>
- * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。1,000 万商品で
- * メニュー照会(76 秒)がリクエスト内で走り、キャッシュ満了のたびに接続を数分握ってプールが詰まり、home まで 5xx だった。
+ * <p>[JA] 検索 1 ページ目のフィルターメニュー。リクエストは計算しない — キャッシュを読み、なければ専用実行器に任せて短く待つだけ。メニュー照会が
+ * リクエスト内で走ると接続を数分握ってプールが詰まり、home まで 5xx になる。
  */
 @Slf4j
 @Service
@@ -87,24 +67,22 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     private final CacheManager cacheManager;
     private final Executor executor;
     /**
-     * 다시 계산 주기 기본값 — 24시간(2026-12-06 전 6시간). 메뉴는 상품 쓰기에서만 바뀌고 관리자 등록 · 변형 추가는 캐시를 지운다 — 이 주기는
-     * 그 밖의 변화(상태 바뀜 등)를 거두는 안전망이다. 🐛 2026-12-06 운영 HPA 3회차(docs/107 §7-1): 6시간이면 키마다 계산 시각이 흩어져 매시
-     * 회차마다 약 1/6 을 다시 계산했다 — catalog 파드마다 매시간 5 ~ 7분, DB 가 디스크를 분당 1.5 ~ 1.7GB 읽고(%util 85 ~ 90%) 새 파드가
-     * 뜰 때마다 그 몫이 바로 돌았다. 손님 5xx 는 0 이었지만 PG 기준선 · ES 비교 측정을 흔든다. Redis 수명
+     * 다시 계산 주기 기본값 — 24시간. 메뉴는 상품 쓰기에서만 바뀌고 관리자 등록 · 변형 추가는 캐시를 지운다 — 이 주기는
+     * 그 밖의 변화(상태 바뀜 등)를 거두는 안전망이다. 짧으면(예: 6시간) 키마다 계산 시각이 흩어져 매시 회차마다 그 몫을 다시 계산해
+     * catalog 파드마다 매시간 몇 분씩 DB 가 디스크를 읽는다(docs/107 §7-1) — 측정을 흔든다. Redis 수명
      * ({@code RedisCacheConfig.FACETS_TTL}, 흩어짐 뒤 최소)은 이보다 길어야 옛 값이 남는다(RedisCacheResilienceTest).
-     * [JA] 再計算周期の既定 — 24 時間(以前 6 時間)。6 時間では毎時の回ごとに約 1/6 を再計算し、Pod ごとに毎時 5 〜 7 分 DB がディスクを
-     *      読み続けた。Redis の寿命(散らした後の最小)はこれより長くなければならない。
+     * [JA] 再計算周期の既定 — 24 時間。短いと毎時の回ごとにその分を再計算し、Pod ごとに毎時数分 DB がディスクを
+     *      読み続ける。Redis の寿命(散らした後の最小)はこれより長くなければならない。
      */
     public static final String DEFAULT_REFRESH_AFTER = "24h";
 
     /**
      * 미리 채우기({@link FacetWarmer})는 손님 쪽 문턱({@code refresh-after})보다 이만큼 <b>먼저</b> 다시 계산한다 — 기본 2시간(warmer 간격 1시간의 두 배라
-     * 낡기 전에 적어도 한 번은 돈다). 🐛 2026-12-08 운영 14:01: 문턱이 같아서 warmer 는 '이미 낡은 것' 만 다시 계산했고, 전역 메뉴({@code all})는
-     * 아예 목록에 없어 낡은 채 4시간을 기다리다 첫 손님이 불러냈다 — 무거운 집계 넷(22 · 1.8 · 14 · 28초, 이전 직후의 차가운 DB)이 67초 동안 이어
-     * 돌며 그 창의 필터 검색 11건이 5초 상한, 9건이 격벽 503(docs/91 §7-4). 이제 warmer 가 늘 먼저 계산해 손님 요청이 재계산을 부르지 않는다.
+     * 낡기 전에 적어도 한 번은 돈다). 문턱이 같으면 warmer 는 '이미 낡은 것' 만 다시 계산하고, 그 사이 첫 손님이 무거운 집계를 불러내
+     * 그 창의 필터 검색이 5초 상한 · 격벽 503 에 걸린다(docs/91 §7-4). warmer 가 늘 먼저 계산해 손님 요청이 재계산을 부르지 않는다.
      * 문턱은 {@code refresh-after} 의 절반 아래로 내려가지 않는다(시험의 짧은 주기).
-     * [JA] 事前計算は客側のしきい値より 2 時間早く再計算する。以前は同じしきい値で、全体メニュー(all)は一覧になく、古いまま最初の客が
-     *      呼び出した(12-08 — 重い集計 4 つが 67 秒続き、その間のフィルター検索 11 件が 5 秒上限 · 9 件が隔壁 503)。
+     * [JA] 事前計算は客側のしきい値より 2 時間早く再計算する。同じしきい値だと最初の客が重い集計を呼び出し、
+     *      その間のフィルター検索が 5 秒上限 · 隔壁 503 に掛かる。
      */
     public static final String DEFAULT_WARM_AHEAD = "2h";
 
@@ -226,7 +204,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
         Long parsed = SearchService.parseCategoryId(rawCategory);
         if (parsed == null && !rawCategory.isEmpty()) {
             // 이름으로 받은 카테고리 — 번호로 바꿔 번호 경로와 같은 키 · 같은 질의로. 모르는 이름이면 검색도 0건이니 메뉴를 묻지 않는다.
-            // 🐛 2026-12-05 까지는 이름이 ILIKE 의 패턴 · 캐시 키 그대로였다(category=% 가 전체 DISTINCT, 글자마다 새 키 — 대기열을 밀어냈다).
+            // 이름을 ILIKE 의 패턴 · 캐시 키로 그대로 쓰지 않는다(category=% 가 전체 DISTINCT, 글자마다 새 키 — 대기열을 밀어낸다).
             // [JA] 名前で受けたカテゴリ — 番号に変えて番号の経路と同じキー · 照会に。知らない名前なら検索も 0 件なのでメニューを照会しない。
             parsed = categoryIdByName(rawCategory);
             if (parsed == null) {
@@ -241,8 +219,8 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
                 ? lookup("brands_cache", "id:" + categoryId, () -> queries.brands(categoryId))
                 : lookup("brands_cache", "all", queries::allBrands);
         // 하위 카테고리를 골랐으면 메뉴 넷(브랜드 · 색상 · 사이즈 · 상세) 모두 그 하위의 것 — 카테고리 전체의 것을 보이면 그 하위에 없는
-        // 값(신발의 M · 남성 의류에 없는 브랜드)을 고를 수 있고, 그 조합은 0건인데 목록이 끝까지 훑었다(2026-12-02 운영 · 실습 점검 503).
-        // [JA] サブカテゴリを選んだら色 · サイズはそのサブカテゴリのもの — 全体のものだと無い値を選べ、0 件なのに最後まで走査していた。
+        // 값(신발의 M · 남성 의류에 없는 브랜드)을 고를 수 있고, 그 조합은 0건인데 목록이 끝까지 훑어 503 이 된다.
+        // [JA] サブカテゴリを選んだら色 · サイズはそのサブカテゴリのもの — 全体のものだと無い値を選べ、0 件なのに最後まで走査してしまう。
         CompletableFuture<List<Object>> colors = subcategoryId != null ? subColors(subcategoryId)
                 : lookup("colors_cache", all, () -> queries.colors(categoryId));
         CompletableFuture<List<Object>> sizes = subcategoryId != null ? subSizes(subcategoryId)
@@ -300,9 +278,9 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     }
 
     /**
-     * 전역 메뉴 넷(카테고리를 고르지 않은 검색 — 키 {@code all}, 브랜드는 {@code allBrands})을 미리 채운다. 🐛 2026-12-08: warmer 목록에 없어 늘 손님이
-     * 계산했다 — 가장 무거운 집계(옛 노드 · 차가운 DB 에서 22 ~ 29초)라 손님 시간에 돌면 검색이 막힌다. 키 · 질의는 {@link #attach} 의 것과 같다.
-     * [JA] 全体メニュー四つ(カテゴリ未選択の検索 — キー all)を前もって満たす。以前は一覧になく常に客が計算した(最も重い集計)。
+     * 전역 메뉴 넷(카테고리를 고르지 않은 검색 — 키 {@code all}, 브랜드는 {@code allBrands})을 미리 채운다 — 가장 무거운 집계(수십 초)라
+     * 손님 시간에 돌면 검색이 막힌다. 키 · 질의는 {@link #attach} 의 것과 같다.
+     * [JA] 全体メニュー四つ(カテゴリ未選択の検索 — キー all)を前もって満たす。最も重い集計なので客の時間に走ると検索が詰まる。
      */
     public CompletableFuture<Void> warmGlobal() {
         return CompletableFuture.allOf(
@@ -328,11 +306,11 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
 
     /**
      * 미리 채우기의 한 칸 — 새것이면 그 값, <b>없거나 오래됐으면 계산이 끝날 때까지</b>의 future(요청의 {@link #lookup} 은 옛 값을 바로 준다).
-     * 🐛 2026-12-05 운영(배포 5분 뒤): 미리 채우기가 lookup 을 써서 오래된 메뉴는 옛 값을 바로 받고 다시 계산은 뒤로 맡기기만 했다 — 카테고리 20 ·
-     *    하위 104 × 넷을 한꺼번에 실행기에 쏟아 대기열(64)이 차 나머지는 버려졌고(경고 24줄), 요약은 '0초', 받아들여진 계산은 그 뒤 스레드
-     *    하나로 이어져 그 사이 검색(평소 92ms)이 5초 503 둘. 이제 하나씩 끝을 기다린다 — 대기열은 카테고리 하나의 넷까지, 요약 시간이 실제 시간.
-     * [JA] 事前計算の一枠 — 新しければその値、なければ・古ければ計算が終わるまで待つ future。以前は古い値をすぐ受け取り再計算を裏に積むだけで、
-     *      キューが溢れ要約は 0 秒、その後の再計算の間に検索が 5 秒 503 になった。
+     *    미리 채우기가 lookup 을 쓰면 다시 계산을 뒤로 맡기기만 해서, 모든 카테고리 × 넷을 한꺼번에 실행기에 쏟아 대기열(64)이 차
+     *    나머지가 버려지고, 받아들여진 계산이 그 뒤 이어지는 동안 검색이 5초 503 에 걸린다. 그래서 하나씩 끝을 기다린다 — 대기열은
+     *    카테고리 하나의 넷까지, 요약 시간이 실제 시간.
+     * [JA] 事前計算の一枠 — 新しければその値、なければ・古ければ計算が終わるまで待つ future。lookup だと再計算を裏に積むだけで
+     *      キューが溢れ、その後の再計算の間に検索が 5 秒 503 になる。だから一つずつ終わりを待つ。
      */
     CompletableFuture<List<Object>> warmEntry(String cacheName, String key, Supplier<? extends List<?>> loader) {
         Cache cache = cacheManager.getCache(cacheName);
@@ -501,8 +479,8 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
             FacetEntry hit = cache.get(key, FacetEntry.class);
             return hit != null && hit.getValues() != null ? hit : null;
         } catch (RuntimeException e) {
-            // 옛 모양(목록 그대로 — 2026-10-20 전)이거나 Redis 오류 — 없는 것으로 보고 다시 만든다
-            // [JA] 古い形(リストそのまま — 2026-10-20 より前)か Redis エラー — ないものとみなして作り直す
+            // 옛 모양(계산 시각 없이 목록 그대로)이거나 Redis 오류 — 없는 것으로 보고 다시 만든다
+            // [JA] 旧形式(計算時刻なしのリストそのまま)か Redis エラー — ないものとみなして作り直す
             log.debug("필터 메뉴 캐시 읽기 실패 — 다시 계산 cache={} ({})", cacheName, e.getClass().getSimpleName());
             return null;
         }
@@ -524,8 +502,8 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
     // [JA] 引き受けを確認できずこのポッドで計算するときの印 — 解放するものはない。
     private static final String LOCAL_TOKEN = new String("unclaimed");
 
-    /** {@code thresholdMillis} — 이보다 새것이면 맡은 뒤에도 다시 계산하지 않는다(손님 = refresh-after, 미리 채우기 = 그보다 이르게).
-     * [JA] これより新しければ引き受けた後も再計算しない(客 = refresh-after、事前計算 = それより早く)。 */
+    /** {@code thresholdMillis} — 이보다 새것이면 맡은 뒤에도 다시 계산하지 않는다(손님 = refresh-after, 미리 채우기 = 그보다 이르게). */
+    // [JA] thresholdMillis — これより新しければ引き受けた後も再計算しない(客 = refresh-after、事前充填 = それより早く)。
     private CompletableFuture<List<Object>> refresh(Cache cache, String cacheName, String key, Supplier<? extends List<?>> loader,
             long thresholdMillis) {
         String flightKey = cacheName + "::" + key;
@@ -541,11 +519,11 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
                     try {
                         token = claim.tryClaim(flightKey);
                     } catch (RuntimeException e) {
-                        token = LOCAL_TOKEN;   // 맡기를 확인하지 못했다(Redis) — 메뉴가 없는 것보다 낫다, 예전처럼 이 파드에서 ／ [JA] 引き受けを確認できなかった(Redis) — メニューがないよりましなので、以前どおりこのポッドで
+                        token = LOCAL_TOKEN;   // 맡기를 확인하지 못했다(Redis) — 메뉴가 없는 것보다 낫다, 이 파드에서 [JA] 引き受けを確認できなかった(Redis) — メニューがないよりまし、このポッドで
                         log.debug("필터 메뉴 계산 맡기 실패 — 이 파드에서 계산 cache={} ({})", cacheName, e.getClass().getSimpleName());
                     }
                     if (token == null) {
-                        mine.completeExceptionally(new ClaimedElsewhere());   // 옛 값은 캐시에 그대로 · 새 값은 맡은 파드가 쓴다 ／ [JA] 古い値はキャッシュにそのまま・新しい値は引き受けたポッドが書く
+                        mine.completeExceptionally(new ClaimedElsewhere());   // 옛 값은 캐시에 그대로 · 새 값은 맡은 파드가 쓴다 [JA] 古い値はキャッシュにそのまま・新しい値は引き受けたポッドが書く
                         return;
                     }
                     // 맡기 직전에 다른 파드가 새로 써 두었으면 다시 하지 않는다
@@ -559,8 +537,8 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
                     ArrayList<Object> values = new ArrayList<>(loader.get());
                     long took = clock.millis() - t0;
                     if (took >= SLOW_COMPUTE_LOG_MILLIS) {
-                        // 무거운 메뉴 질의가 언제 · 얼마나 DB 를 쥐었는지 — 검색 지연과 시각을 맞춰 본다(2026-12-05 운영 503 의 조사에 없던 줄)
-                        // [JA] 重いメニュークエリがいつ · どれだけ DB を握ったか — 検索遅延と時刻を突き合わせて見る(2026-12-05 本番 503 の調査になかった行)
+                        // 무거운 메뉴 질의가 언제 · 얼마나 DB 를 쥐었는지 — 검색 지연과 시각을 맞춰 본다
+                        // [JA] 重いメニュー照会がいつ・どれだけ DB を握ったか — 検索遅延と時刻を合わせて見る
                         log.info("필터 메뉴 계산 {}ms cache={} key={}", took, cacheName, key);
                     }
                     FacetEntry computed = new FacetEntry(values, clock.millis());
@@ -598,7 +576,7 @@ public class SearchFilterFacets implements KnownSubcategoryValues {
             long left = Math.max(0, deadlineNanos - System.nanoTime());
             return future.get(left, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
-            return List.of();   // 계산은 계속된다 — 다음 요청이 캐시에서 받는다 ／ [JA] 計算は続く — 次のリクエストがキャッシュから受け取る
+            return List.of();   // 계산은 계속된다 — 다음 요청이 캐시에서 받는다 [JA] 計算は続く — 次のリクエストがキャッシュから受け取る
         } catch (ExecutionException e) {
             return List.of();
         } catch (InterruptedException e) {

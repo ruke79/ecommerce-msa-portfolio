@@ -51,11 +51,10 @@ public class KafkaDltConfig {
 
     /**
      * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
+     * 빈 값은 넣지 않는다 — 넣으면 SSL 을 켜는 순간 빈 경로로 죽는다.
      *
      * <p>[JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。
-     * 以前はクラスごとに同じ六行を複製し、値が空でもそのまま入れていたので SSL を有効にした瞬間に空のパスで落ちる組み合わせだった。
+     * 空の値は入れない — 入れると SSL を有効にした瞬間に空のパスで落ちる。
      */
     @Autowired
     private Environment environment;

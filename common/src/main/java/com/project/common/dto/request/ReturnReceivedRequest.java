@@ -29,7 +29,7 @@ public class ReturnReceivedRequest {
      */
     private Boolean restock;
 
-    /** 부분 반품 — 품목과 수량. 비어 있으면 아직 돌아오지 않은 전부다. ／ [JA] 部分返品 — 品目と数量。空ならまだ戻っていない全部である。 */
+    /** 부분 반품 — 품목과 수량. 비어 있으면 아직 돌아오지 않은 전부다. [JA] 部分返品 — 品目と数量。空ならまだ戻っていない全部である。 */
     private java.util.List<OrderItemQtyRequest> items;
 
     public boolean restockOrDefault() {

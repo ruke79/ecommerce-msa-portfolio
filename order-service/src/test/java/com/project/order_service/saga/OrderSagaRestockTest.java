@@ -115,7 +115,7 @@ class OrderSagaRestockTest {
 
         verify(outbox, never()).saveEventOutbox(any(), any(), any());
         verify(orderRepository, never()).markStockRestored(anyLong(), any());
-        verify(couponPublisher).publish(any(CouponRollbackRequest.class));   // 쿠폰은 돌려준다 ／ [JA] クーポンは返す
+        verify(couponPublisher).publish(any(CouponRollbackRequest.class));   // 쿠폰은 돌려준다 [JA] クーポンは返す
     }
 
     /** 부분 반품: 돌아온 만큼만, 이미 되돌린 수와 폐기는 빼고. */
@@ -183,7 +183,7 @@ class OrderSagaRestockTest {
         saga.compensateRefund(partial);
 
         verify(couponPublisher, never()).publish(any(CouponRollbackRequest.class));
-        verify(outbox).saveEventOutbox(eq(com.project.order_service.outbox.PaymentOutboxHelper.PRODUCT_UPDATE_EVENT), any(), any());   // 재고는 카운터대로 돌려준다 ／ [JA] 在庫はカウンターどおりに戻す
+        verify(outbox).saveEventOutbox(eq(com.project.order_service.outbox.PaymentOutboxHelper.PRODUCT_UPDATE_EVENT), any(), any());   // 재고는 카운터대로 돌려준다 [JA] 在庫はカウンターどおりに戻す
     }
 
     /** 아웃박스 행을 먼저 쓴다 — 그것이 실패했는데 DB 가 "돌려줬다" 가 되면 안 된다(같은 트랜잭션이라 둘 다 없다). */
@@ -193,7 +193,7 @@ class OrderSagaRestockTest {
     void publishFailureLeavesNoMark() {
         doThrow(new RuntimeException("db down")).when(outbox).saveEventOutbox(any(), any(), any());
 
-        saga.restock(refunded(false));   // 예외는 삼킨다 — 환불은 이미 반영됐다 ／ [JA] 例外は握りつぶす — 返金は既に反映された
+        saga.restock(refunded(false));   // 예외는 삼킨다 — 환불은 이미 반영됐다 [JA] 例外は握りつぶす — 返金は既に反映された
 
         verify(orderRepository, never()).markStockRestored(anyLong(), any());
         verify(orderProductRepository, never()).addRestocked(anyLong(), org.mockito.ArgumentMatchers.anyInt());
@@ -225,7 +225,7 @@ class OrderSagaRestockTest {
 
         when(orderProductRepository.addRestocked(eq(102L), org.mockito.ArgumentMatchers.anyInt())).thenReturn(0);
         org.mockito.Mockito.clearInvocations(orderRepository);
-        saga.restock(refunded(false));   // 예외는 삼킨다 ／ [JA] 例外は握りつぶす
+        saga.restock(refunded(false));   // 예외는 삼킨다 [JA] 例外は握りつぶす
         verify(tm).rollback(status);
         verify(orderRepository, never()).markStockRestored(anyLong(), any());
     }

@@ -20,8 +20,8 @@ public interface ChatMessageRepository extends MongoRepository<ChatMessage, Stri
     Optional<List<ChatMessage>> findByRoomId(String roomId);
 
     /**
-     * 🐛 id 는 숫자를 담은 <b>문자열</b>이다(SequenceGeneratorService). 그냥 정렬 · 비교하면 사전순이라 {@code "9" > "10"} —
-     * 자릿수가 바뀌는 순간 "최신 20개" 가 옛 메시지를 고르고, "더 보기" 가 메시지를 건너뛰거나 두 번 보였다(docs/58 §7).
+     * id 는 숫자를 담은 <b>문자열</b>이다(SequenceGeneratorService). 그냥 정렬 · 비교하면 사전순이라 {@code "9" > "10"} —
+     * 자릿수가 바뀌는 순간 "최신 20개" 가 옛 메시지를 고르고, "더 보기" 가 메시지를 건너뛰거나 두 번 보인다(docs/58 §7).
      * 그래서 이 두 조회는 숫자 순서로 비교하는 collation({@code numericOrdering})으로 정렬 · 비교한다.
      *
      * <p>[JA] 🐛 id は数値を入れた<b>文字列</b>である(SequenceGeneratorService)。そのままソート・比較すると辞書順なので {@code "9" > "10"} —

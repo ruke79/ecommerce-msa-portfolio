@@ -118,7 +118,7 @@ class OutboxPartitionMaintainerPostgresTest {
         // [JA] ジョブが止まっていた間に 2027-02 の行が DEFAULT に溜まった
         insert("late-1", "2027-02-03 09:00:00");
         insert("late-2", "2027-02-27 23:59:59");
-        insert("older", "2026-05-01 00:00:00");   // 이관분 — 범위 밖이라 DEFAULT 에 남는다 ／ [JA] 移行分 — 範囲外なので DEFAULT に残る
+        insert("older", "2026-05-01 00:00:00");   // 이관분 — 범위 밖이라 DEFAULT 에 남는다 [JA] 移行分 — 範囲外なので DEFAULT に残る
 
         OutboxPartitionMaintainer.Status s = at("2027-02-10T00:00:00Z", 1).ensure("orders.payment_outbox_event");
 

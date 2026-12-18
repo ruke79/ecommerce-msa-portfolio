@@ -4,8 +4,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
-import org.springframework.data.jpa.repository.Lock;
-import jakarta.persistence.LockModeType;
 
 import com.project.userservice.model.PasswordResetToken;
 import com.project.userservice.model.User;
@@ -15,24 +13,17 @@ import java.util.Optional;
 @Repository
 public interface PasswordResetTokenRepository extends JpaRepository<PasswordResetToken, Long> {
     
-    // --- 비관적 잠금 적용 ---
-    //@Lock(LockModeType.PESSIMISTIC_WRITE)
-    // [JA] --- 悲観ロックの適用 ---
     Optional<PasswordResetToken> findByToken(String token);
 
-    // --- 낙관적 잠금 적용 ---
-    //@Lock(LockModeType.OPTIMISTIC)
-    // [JA] --- 楽観ロックの適用 ---
     Optional<PasswordResetToken> findByUser(User user);
 
     /**
      * 만료된 재설정 토큰을 지운다.
      *
-     * <p>🐛 예전 인자는 {@code java.util.Date} 였는데 필드는 {@code Instant} 라, Hibernate 6 가 바인딩에서 거절했다
-     * ("Date did not match parameter type Instant") — 정리가 <b>매번</b> 실패했고, 같은 트랜잭션의 확인 토큰 정리까지
-     * 되돌려졌다(경고 로그 한 줄뿐). 쓰이지 않던 같은 모양의 파생 메서드 둘도 지웠다.
+     * <p>인자는 필드와 같은 {@code Instant} 여야 한다 — {@code java.util.Date} 를 넘기면 Hibernate 6 가 바인딩에서 거절해
+     * 정리가 매번 실패하고, 같은 트랜잭션의 확인 토큰 정리까지 되돌려진다.
      */
-    // [JA] 期限切れの再設定トークンを消す。以前の引数は Date で、フィールドは Instant のため毎回失敗していた。
+    // [JA] 期限切れの再設定トークンを消す。引数はフィールドと同じ Instant — Date だと Hibernate 6 がバインドで拒み毎回失敗する。
     @Modifying
     @Query("delete from PasswordResetToken t where t.expiryDate <= ?1")
     void deleteAllExpiredSince(java.time.Instant now);

@@ -20,7 +20,7 @@ import reactor.core.publisher.Mono;
 /**
  * 손님 쪽 리스너가 클라이언트 인증서를 받지 않으면, 요청의 TLS 정보({@link SslInfo})를 <b>인증서를 묻지 않는 값</b>으로 바꿔 끼운다.
  *
- * <p>🐛 2026-10-23 CPU 프로파일(capacity-steps 300 단계, docs/83 §5 · ops/58): 게이트웨이 CPU 의 2.6% 가 요청마다 만들어 버리는 예외 하나였다.
+ * <p>바꾸지 않으면 요청마다 예외 하나를 만들어 버린다(docs/83 §5 · ops/58 의 CPU 프로파일에 보인다).
  * 라우트 필터가 요청을 고칠 때({@code exchange.getRequest().mutate()}) Spring 의 {@code DefaultServerHttpRequestBuilder} 가 원래 요청의
  * {@code getSslInfo()} 를 복사하고, 그 첫 호출이 {@code DefaultSslInfo} 를 만들며 {@code SSLSession.getPeerCertificates()} 를 부른다.
  * 손님(브라우저 · 터널 · Traefik)은 인증서가 없으니 JDK 는 매번 {@code SSLPeerUnverifiedException} 을 스택 추적과 함께 만들고,
@@ -31,13 +31,13 @@ import reactor.core.publisher.Mono;
  * WANT · NEED 로 바꾸면 이 필터는 아무것도 하지 않는다 — 인증서가 진짜로 있을 수 있다. http 요청도 그대로(원래도 null, 싸다).
  *
  * <p>[JA] 客側のリスナーがクライアント証明書を受けない設定なら、TLS 情報を「証明書を問わない」値に差し替える。リクエストを mutate する
- * たびに Spring が getPeerCertificates() を呼び、JDK が毎回 SSLPeerUnverifiedException をスタックトレース付きで作って捨てていた
- * (ゲートウェイ CPU の 2.6%)。client-auth が WANT · NEED なら何もしない。
+ * たびに Spring が getPeerCertificates() を呼び、JDK が毎回 SSLPeerUnverifiedException をスタックトレース付きで作って捨てるため。
+ * client-auth が WANT · NEED なら何もしない。
  */
 @Component
 public class NoPeerCertificateSslInfoFilter implements WebFilter, Ordered {
 
-    /** 보안 연결 · 클라이언트 인증서 없음. ／ [JA] 安全な接続 · クライアント証明書なし。 */
+    /** 보안 연결 · 클라이언트 인증서 없음. [JA] 安全な接続 · クライアント証明書なし。 */
     static final SslInfo NO_PEER_CERTIFICATES = new SslInfo() {
         @Override
         @Nullable
@@ -80,7 +80,7 @@ public class NoPeerCertificateSslInfoFilter implements WebFilter, Ordered {
 
     @Override
     public int getOrder() {
-        // 어느 WebFilter · 라우트 필터가 요청을 고치기(mutate)보다 먼저 ／ [JA] どのフィルターが mutate するより先に
+        // 어느 WebFilter · 라우트 필터가 요청을 고치기(mutate)보다 먼저 [JA] どのフィルターが mutate するより先に
         return Ordered.HIGHEST_PRECEDENCE;
     }
 }

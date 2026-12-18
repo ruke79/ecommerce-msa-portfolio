@@ -79,9 +79,9 @@ public class BankTransferService {
     private int deadlineHours = 48;
 
     /**
-     * 한 고객이 동시에 둘 수 있는 입금 대기(UNPAID) 주문 수. 입금 안내마다 재고를 입금 기한(+1시간)까지 잡으므로 — 🐛 예전에는 상한이
-     * 없어 돈을 내지 않고 안내만 반복해 인기 상품을 49시간씩 묶어 둘 수 있었다.
-     * [JA] 一人の顧客が同時に持てる入金待ち注文の数。以前は上限がなく、払わずに案内だけを繰り返して在庫を 49 時間ずつ押さえられた。
+     * 한 고객이 동시에 둘 수 있는 입금 대기(UNPAID) 주문 수. 입금 안내마다 재고를 입금 기한(+1시간)까지 잡으므로 — 상한이 없으면
+     * 돈을 내지 않고 안내만 반복해 인기 상품을 49시간씩 묶어 둘 수 있다.
+     * [JA] 一人の顧客が同時に持てる入金待ち注文の数。上限がないと、払わずに案内だけを繰り返して在庫を 49 時間ずつ押さえられる。
      */
     private int maxPendingPerCustomer = 3;
 
@@ -266,7 +266,7 @@ public class BankTransferService {
         if (canceled.getOrderStatus() == OrderStatus.CANCELED) {
             orderSaga.compensateCancel(canceled);
             if (stockHold != null) {
-                stockHold.release(canceled.getOrderId());   // 잡아 둔 재고를 푼다(docs/59) ／ [JA] 確保していた在庫を解放する(docs/59)
+                stockHold.release(canceled.getOrderId());   // 잡아 둔 재고를 푼다(docs/59) [JA] 確保していた在庫を解放する(docs/59)
             }
         }
         return canceled;
@@ -289,7 +289,7 @@ public class BankTransferService {
         for (Order order : canceled) {
             orderSaga.compensateCancel(order);
             if (stockHold != null) {
-                stockHold.release(order.getOrderId());   // 입금 기한이 지났다 — 재고를 푼다(docs/59) ／ [JA] 入金期限が過ぎた — 在庫を解放する(docs/59)
+                stockHold.release(order.getOrderId());   // 입금 기한이 지났다 — 재고를 푼다(docs/59) [JA] 入金期限が過ぎた — 在庫を解放する(docs/59)
             }
         }
         if (!canceled.isEmpty()) {

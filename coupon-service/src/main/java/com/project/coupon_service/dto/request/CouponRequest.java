@@ -29,11 +29,9 @@ public class CouponRequest {
     /**
      * 적용 범위 — {@code "ALL"} · {@code "CATEGORY"} · {@code "PRODUCT"}.
      *
-     * <p>비어 있으면 ALL 로 읽는다. 기존 호출부(가입 쿠폰 발급 등)가 이 필드를 모른 채
-     * 5-인자 생성자를 쓰고 있어서, 기본값이 예전 동작과 같아야 한다.
-     *
-     * <p>[JA] 適用範囲 — {@code "ALL"} · {@code "CATEGORY"} · {@code "PRODUCT"}。
-     * <p>空なら ALL として読む。既存の呼び出し側(登録クーポン発行など)がこのフィールドを知らずに 5 引数コンストラクターを使っているので、デフォルト値が以前の動作と同じである必要がある。
+     * <p>비어 있으면 ALL 로 읽는다. 5-인자 생성자를 쓰는 호출부(가입 쿠폰 발급 등)는 이 필드를 모르므로
+     * 기본값이 제약 없음이어야 한다.
+     * [JA] 適用範囲 — {@code "ALL"} · {@code "CATEGORY"} · {@code "PRODUCT"}。空なら ALL と読む。5 引数コンストラクタの呼び出し側(歓迎クーポン発行など)はこのフィールドを知らないので、既定値は制約なしでなければならない。
      */
     private String scope;
 
@@ -41,8 +39,8 @@ public class CouponRequest {
     // [JA] 対象カテゴリー id または商品 id の一覧。scope が ALL なら無視する。
     private List<String> targets;
 
-    /** 예전 5-인자 생성자. 제약 없는 쿠폰을 만든다. */
-    // [JA] 以前の 5 引数コンストラクター。制約のないクーポンを作る。
+    /** 5-인자 생성자. 제약 없는 쿠폰을 만든다. */
+    // [JA] 5 引数コンストラクタ。制約のないクーポンを作る。
     public CouponRequest(String name, LocalDateTime startDate, LocalDateTime endDate,
             int discount, String userId) {
         this(name, startDate, endDate, discount, userId, CouponScope.ALL.name(), List.of());

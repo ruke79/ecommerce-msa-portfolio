@@ -7,13 +7,9 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
@@ -22,9 +18,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.project.common.response.MessageResponse;
 import com.project.userservice.constants.TokenType;
-import com.project.userservice.dto.UserProfileDto;
 import com.project.userservice.model.User;
 import com.project.userservice.model.redis.RefreshToken;
 import com.project.userservice.security.jwt.JwtUtils;
@@ -36,7 +30,6 @@ import com.project.userservice.service.DeviceRecognitionService;
 import com.project.userservice.service.DeviceRecognitionService.Recognition;
 import com.project.userservice.service.NotificationService;
 import com.project.userservice.service.RefreshTokenService;
-import com.project.userservice.service.UserService;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
@@ -116,18 +109,11 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
     /**
      * 요청 본문을 읽어 인증을 시도한다.
      *
-     * <p>🐛 <b>예전에는 여기가 모든 실패를 삼켰다.</b> {@code catch (Exception e)} 가
-     * {@link AuthenticationException} 까지 잡아 <b>본문 없는 400</b> 을 내보내고 null 을
-     * 반환했다. 그런데 {@code AbstractAuthenticationProcessingFilter} 는 null 을 받으면
+     * <p><b>실패를 삼키지 않는다.</b> {@code AbstractAuthenticationProcessingFilter} 는 null 을 받으면
      * "아직 인증이 끝나지 않았다(다단계 인증 중)"로 보고 <b>그 자리에서 반환한다</b> —
-     * {@link #unsuccessfulAuthentication} 이 아예 불리지 않는다.
+     * {@link #unsuccessfulAuthentication} 이 불리지 않아 잠금 · 메일 인증 안내 같은 실패 사유가 사용자에게 닿지 않는다.
      *
-     * <p>그래서 잠금 안내("약 12분 후 다시 시도해 주세요")도, 메일 인증 안내도, 실패 사유
-     * 자체도 사용자에게 닿을 길이 없었다. 화면에는 언제나 "Login Failed." 한 줄만 떴고
-     * 진짜 이유는 서버 로그에만 남았다. 실패 처리 코드는 멀쩡히 있었지만 <b>죽은 코드</b>
-     * 였다.
-     *
-     * <p>이제 인증 실패는 그대로 위로 던진다 — 스프링이 {@code unsuccessfulAuthentication}
+     * <p>인증 실패는 그대로 위로 던진다 — 스프링이 {@code unsuccessfulAuthentication}
      * 으로 넘겨 주고, 거기서 사유에 맞는 문구를 본문에 싣는다. 여기서 잡는 것은 <b>본문을
      * 읽지 못한 경우</b>뿐이고, 그것도 null 을 반환하지 않고 예외로 바꿔 같은 경로를 타게
      * 한다.
@@ -189,12 +175,11 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
      *
      * <p>{@link AuthenticationException} 을 상속하는 이유: 그래야 스프링이
      * {@link #unsuccessfulAuthentication} 으로 넘겨 주고, 응답 본문을 만드는 자리가
-     * <b>한 곳</b>으로 유지된다. 여기서 직접 응답을 쓰면 형식이 갈라지고, 실제로 예전에
-     * 그렇게 해서 본문 없는 400 이 나갔다.
+     * <b>한 곳</b>으로 유지된다. 여기서 직접 응답을 쓰면 형식이 갈라진다(본문 없는 400 등).
      *
-     * <p>[JA] リクエスト自体が誤っている場合 — 400 で答えるべき失敗。
-     * {@link AuthenticationException} を継承する理由: そうすれば Spring が {@link #unsuccessfulAuthentication} に渡し、応答本文を
-     * 作る場所が一か所に保たれる。ここで直接応答を書くと形式が分かれ、実際に以前そうして本文のない 400 が出ていた。
+     * <p>[JA] リクエスト自体が不正な場合 — 400 で答えるべき失敗。
+     * {@link AuthenticationException} を継承する理由: そうすれば Spring が {@link #unsuccessfulAuthentication} に渡し、
+     * 応答本文を作る場所が<b>一か所</b>に保たれる。ここで直接応答を書くと形式が分かれる(本文なしの 400 など)。
      */
     static class BadRequestAuthenticationException extends AuthenticationException {
         BadRequestAuthenticationException(String message) {
@@ -222,9 +207,8 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
 
         // ── 2단계 인증 ──────────────────────────────────────────────────────────
         //
-        // 🔴 예전에는 2FA 계정에도 아래에서 액세스 토큰(헤더)과 REFRESH 쿠키를 **먼저** 내줬다. 코드 입력을
-        //    기다린 것은 프론트뿐이라, 비밀번호만 알면 응답 헤더의 토큰으로 그대로 들어올 수 있었다.
-        //    이제 여기서 끝낸다 — 토큰도 세션도 없이 대기 토큰(httpOnly 쿠키)만 준다. 코드 확인
+        // 🔴 2FA 계정은 여기서 끝낸다 — 토큰도 세션도 없이 대기 토큰(httpOnly 쿠키)만 준다. 아래의 액세스 토큰 ·
+        //    REFRESH 쿠키를 먼저 주면 비밀번호만으로 들어올 수 있다(코드 입력을 기다리는 것은 프론트뿐이다). 코드 확인
         //    (/api/auth/public/verify-2fa)이 통과해야 REFRESH 가 나온다. 소셜 경로와 같은 끝이다.
         //    기기 기록(새 기기 알림)은 한다 — 비밀번호가 새 기기에서 맞았다는 것 자체가 알릴 일이다.
         //    다중 로그인 차단(이전 세션 끊기)은 하지 않는다 — 비밀번호만으로 남의 세션을 끊게 된다.
@@ -278,16 +262,13 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
         //    getSession(email) 은 그때부터 새 세션을 가리킨다. 그 뒤에 읽으면 방금 로그인한
         //    본인을 끊게 된다.
         //
-        // ⚠️ 그리고 그 id 를 sendNotification 에 **명시적으로 넘긴다.** 예전에는 인자가
-        //    (email, message) 뿐이었고 배달 대상은 NotificationService 의 공유 필드에서
-        //    읽었다 — 마지막으로 SSE 에 구독한 사람이 누구냐에 따라 **다른 사용자가**
-        //    로그아웃됐다(그 클래스 주석 참조).
+        // ⚠️ 그리고 그 id 를 sendNotification 에 **명시적으로 넘긴다** — 배달 대상을 공유 필드에서 읽으면
+        //    마지막으로 SSE 에 구독한 사람에 따라 **다른 사용자가** 로그아웃된다(그 클래스 주석 참조).
         // [JA] ── 多重ログインの遮断 ──
-        //      ⚠️ 切るセッション id を**ここで押さえておく。**下の generateToken が新しいセッションを登録すると、
-        //         getSession(email) はそれ以降新しいセッションを指す。その後に読むと、今ログインした本人を切ってしまう。
-        //      ⚠️ そしてその id を sendNotification に**明示的に渡す。**以前は引数が (email, message) だけで、配達先は
-        //         NotificationService の共有フィールドから読んでいた — 最後に SSE に購読したのが誰かによって**別のユーザーが**
-        //         ログアウトされた(そのクラスのコメント参照)。
+        //      ⚠️ 切るセッション id を**ここで押さえておく。**下の generateToken が新しいセッションを登録すると
+        //      getSession(email) はそれ以降新しいセッションを指す。その後に読むと今ログインした本人を切ってしまう。
+        //      ⚠️ そしてその id を sendNotification に**明示的に渡す** — 配達先を共有フィールドから読むと、
+        //      最後に SSE を購読した人次第で**別のユーザーが**ログアウトされる(そのクラスのコメント参照)。
         String previousSessionId = sessionManager.getSession(userDetails.getEmail());
         if (previousSessionId != null) {
 
@@ -295,8 +276,8 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
             // [JA] セッション id は INFO で残さない — アカウントごとに 1 行ずつ溜まる識別子である。
             log.debug("이전 세션 종료 요청: userId={}", userDetails.getId());
 
-            // 알림 행 · Redis 메시지에는 userId 만 — 🐛 예전에는 이메일을 실어 users.notification 에 남았고 탈퇴해도 지워지지 않았다(§6).
-            // [JA] 通知行・Redis メッセージには userId だけ — 🐛 以前はメールアドレスを載せて users.notification に残り、退会しても消えなかった(§6)。
+            // 알림 행 · Redis 메시지에는 userId 만 — 이메일을 실으면 users.notification 에 남는다(§6).
+            // [JA] 通知行 · Redis メッセージには userId だけ — メールを載せると users.notification に残る(§6)。
             notificationService.sendNotification(String.valueOf(userDetails.getId()), previousSessionId, "Logout");
 
             message = "User attempted to log in multiply, logging out from previous logged in state";
@@ -341,8 +322,6 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
 
             response.addCookie(
                     jwtUtils.createCookie(TokenType.REFRESH.getType(), refreshToken.getToken(), jwtUtils.refreshTokenLifetime()));
-            // refreshTokenService.deleteByUserId(userDetails.getId());
-            // response.setHeader(HttpHeaders.SET_COOKIE,
             response.getWriter().write(data);
             response.setStatus(HttpStatus.OK.value());
             
@@ -359,10 +338,8 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
     /**
      * 로그인한 기기를 기록하고, 처음 보는 기기면 알린다.
      *
-     * <p>🐛 {@code SECURITY_ALERT} 는 메일 제목·SMS 문구·<b>"사용자가 꺼도 보낸다"는 수신
-     * 설정 예외</b>까지 전부 갖춰져 있었는데 만드는 쪽만 없었다. 그러려면 "이 로그인이
-     * 처음 보는 기기인가" 에 답할 수 있어야 하고, 그 판단이
-     * {@link DeviceRecognitionService} 다.
+     * <p>{@code SECURITY_ALERT}(사용자가 수신을 꺼도 보낸다)를 만드는 곳이다. "이 로그인이 처음 보는 기기인가" 의
+     * 판단은 {@link DeviceRecognitionService} 다.
      *
      * <p><b>어떤 실패도 로그인을 막지 않는다.</b> 기기 기록은 로그인에 <b>부수적</b>이다.
      * 여기서 예외가 올라가면 비밀번호를 맞게 넣은 사용자가 로그인하지 못한다 — 보안
@@ -387,7 +364,7 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
         com.project.userservice.security.risk.LoginRiskGuard.IssuedChallenge issued;
         try {
             if (deviceRecognitionService.isKnown(userDetails.getId(), DeviceIdentity.tokenFrom(request))) {
-                return false;   // 아는 기기 — 목록으로 들어온 공격자는 이 쿠키를 갖고 있지 않다 ／ [JA] 既知の端末 — リストで入ってきた攻撃者はこの Cookie を持っていない
+                return false;   // 아는 기기 — 목록으로 들어온 공격자는 이 쿠키를 갖고 있지 않다 [JA] 既知の端末 — リストで入ってきた攻撃者はこの Cookie を持っていない
             }
             signals = loginRiskGuard.signals(userDetails.getEmail(), DeviceIdentity.trustedClientIp(request));
             if (!com.project.userservice.security.risk.LoginRiskGuard.needsChallenge(false, signals)) {
@@ -476,8 +453,7 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
     /**
      * 실패 사유를 <b>사용자가 무엇을 해야 하는지</b>로 바꾼다.
      *
-     * <p>🐛 이 메서드는 그동안 <b>한 번도 불리지 않았다</b>({@link #attemptAuthentication}
-     * 주석). 사용자는 어떤 이유로 실패하든 "Login Failed." 만 봤다.
+     * <p>{@link #attemptAuthentication} 이 실패를 삼키지 않아야 여기로 온다(그 주석).
      *
      * <p>사유별로 나누는 기준은 <b>다음 행동이 다른가</b>이다:
      *
@@ -565,6 +541,7 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
      * <p>[JA] ログインの成功にもコードを付ける。
      * サーバーはユーザーの表示言語を知らない — 言語はブラウザが選び localStorage にある(docs/45)。だから文言はフロントの
      * 辞書が選び、サーバーは何が起きたかだけを知らせる。失敗経路がすでに使っている方式と同じである。
+     *
      *
      * @see com.project.userservice.security.response.LoginResponse
      */

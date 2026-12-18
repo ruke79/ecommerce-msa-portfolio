@@ -45,13 +45,11 @@ public class UserLifecycleProducer {
     private long publishTimeoutMs = 10_000;
 
     /**
-     * 🐛 {@code @Autowired} 가 없었다. 생성자가 둘(이것과 테스트용)이면 스프링은 어느 것을 쓸지 모르고 기본 생성자를 찾다
-     * <b>"No default constructor found"</b> 로 기동에 실패한다 — 단위 테스트는 생성자를 직접 불러 잡지 못했다(2026-09-26 배포에서
-     * user-service 가 기동하지 못한 원인). 가드 B-65 가 다시 막는다.
+     * {@code @Autowired} 가 있어야 한다. 생성자가 둘(이것과 테스트용)이면 스프링은 어느 것을 쓸지 모르고 기본 생성자를 찾다
+     * <b>"No default constructor found"</b> 로 기동에 실패한다 — 단위 테스트는 생성자를 직접 불러 잡지 못한다. 가드 B-65 가 막는다.
      *
-     * <p>[JA] 🐛 {@code @Autowired} がなかった。コンストラクタが二つ(これとテスト用)あると Spring はどちらを使うか分からず、
-     * デフォルトコンストラクタを探して "No default constructor found" で起動に失敗する — 単体テストはコンストラクタを
-     * 直接呼ぶので捕まえられなかった(2026-09-26 のデプロイで user-service が起動できなかった原因)。ガード B-65 が再発を防ぐ。
+     * <p>[JA] {@code @Autowired} が必要。コンストラクタが二つ(これとテスト用)だと Spring はどれを使うか分からず、既定コンストラクタを探して
+     * <b>"No default constructor found"</b> で起動に失敗する — 単体テストはコンストラクタを直接呼ぶので捕まえられない。ガード B-65 が防ぐ。
      */
     @org.springframework.beans.factory.annotation.Autowired
     public UserLifecycleProducer(@Qualifier("producerConfig") Map<String, Object> baseProducerConfig,

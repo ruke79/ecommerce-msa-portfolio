@@ -47,7 +47,6 @@ public class OutboxEvent implements Persistable<String> {
     @Column(name = "event_type", nullable = false)
     private String eventType;
 
-    //@Column(name = "payload", nullable = false, columnDefinition = "json")
     @Column(name = "payload", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String payload;
@@ -58,18 +57,9 @@ public class OutboxEvent implements Persistable<String> {
     /**
      * 아직 보냈는가.
      *
-     * <p>🐛 이 컬럼은 <b>없었다</b>(V1 주석: "user-service 의 OutboxEvent 엔티티에는
-     * outbox_status 컬럼이 없다"). CDC 릴레이만 상정했기 때문인데, 정작 user-created 용
-     * 커넥터는 만들어진 적이 없고 발행은 {@code kafkaTemplate.send} 한 줄이었다 — 즉
-     * 아웃박스 테이블은 <b>있는데 아무도 쓰지 않았다.</b>
+     * <p>애플리케이션 폴러가 이 값을 보고 고른다({@code UserOutboxScheduler}).
      *
-     * <p>이제 애플리케이션 폴러가 이 값을 보고 고른다({@code UserOutboxScheduler}).
-     *
-     * <p>[JA] もう送ったか。
-     * 🐛 このカラムは<b>なかった</b>(V1 のコメント: 「user-service の OutboxEvent エンティティには outbox_status カラムがない」)。
-     * CDC リレーだけを想定していたからだが、肝心の user-created 用コネクタは作られたことがなく、発行は {@code kafkaTemplate.send} 一行だった —
-     * つまりアウトボックステーブルは<b>あるのに誰も使っていなかった。</b>
-     * 今はアプリケーションのポーラーがこの値を見て選ぶ({@code UserOutboxScheduler})。
+     * <p>[JA] もう送ったか。アプリのポーラーがこの値を見て選ぶ({@code UserOutboxScheduler})。
      */
     @Enumerated(EnumType.STRING)
     @Column(name = "outbox_status", nullable = false, length = 20)
@@ -77,10 +67,10 @@ public class OutboxEvent implements Persistable<String> {
 
     /**
      * 행을 쓴 순간의 추적 문맥(전파 헤더). 릴레이가 이것으로 스팬을 되살린 채 보내 요청 → 사가가
-     * 하나의 추적으로 이어진다(docs/51 §4e, OutboxTraceContext). 없으면 예전처럼 보낸다.
+     * 하나의 추적으로 이어진다(docs/51 §4e, OutboxTraceContext). 없으면 추적 문맥 없이 보낸다.
      *
-     * <p>[JA] 行を書いた瞬間の追跡コンテキスト(伝播ヘッダー)。リレーがこれでスパンを復元したまま送り、リクエスト → サガが
-     * 一つのトレースにつながる(docs/51 §4e、OutboxTraceContext)。なければ以前どおり送る。
+     * <p>[JA] 行を書いた瞬間のトレース文脈(伝播ヘッダー)。リレーがこれでスパンを復元したまま送り、リクエスト → サガが
+     * 一つのトレースにつながる(docs/51 §4e, OutboxTraceContext)。なければトレース文脈なしで送る。
      */
     @Column(name = "trace_context", length = 512)
     private String traceContext;
@@ -138,10 +128,9 @@ public class OutboxEvent implements Persistable<String> {
      * 발행에 실패했다.
      *
      * <p>지우지 않고 남긴다 — <b>무엇이 안 나갔는지 알 수 있어야</b> 손으로든 배치로든
-     * 복구할 수 있다. 조용히 사라지는 것이 이 전체 사태의 원인이었다.
+     * 복구할 수 있다.
      *
-     * <p>[JA] 発行に失敗した。
-     * 消さずに残す — <b>何が送られなかったか分かってこそ</b>手作業でもバッチでも復旧できる。黙って消えることがこの事態全体の原因だった。
+     * <p>[JA] 発行に失敗した。消さずに残す — <b>何が出なかったか分かってこそ</b>手でもバッチでも復旧できる。
      */
     public void markFailed() {
         this.outboxStatus = OutboxStatus.FAILED;

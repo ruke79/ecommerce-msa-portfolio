@@ -78,7 +78,7 @@ class CouponOrderBindingTest {
 
         assertThat(service.couponRollback(rollback(200L))).isNull();
         assertThat(coupon.getCouponStatus()).isEqualTo(CouponStatus.USED);
-        verify(coupons, org.mockito.Mockito.times(1)).save(any());   // useForOrder 의 저장뿐 ／ [JA] useForOrder の保存だけ
+        verify(coupons, org.mockito.Mockito.times(1)).save(any());   // useForOrder 의 저장뿐 [JA] useForOrder の保存だけ
     }
 
     @Test

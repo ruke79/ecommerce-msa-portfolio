@@ -60,16 +60,16 @@ public final class EventDtos {
             @Size(max = 200) String slug,
             @Size(max = 2000) String description,
             @Size(max = 1000) String bannerImageUrl,
-            // 🔒 @SafeLink — 배너와 같은 규칙(SafeLinks). 입구에서 거절하고, 서비스의 check 는 그대로 둔다.
-            // [JA] 🔒 @SafeLink — バナーと同じ規則(SafeLinks)。入口で拒否し、サービスの check はそのまま残す。
+            // @SafeLink — 배너와 같은 규칙(SafeLinks). 입구에서 거절하고, 서비스의 check 는 그대로 둔다.
+            // [JA] @SafeLink — バナーと同じ規則(SafeLinks)。入口で拒否し、サービスの check はそのまま残す。
             @SafeLink @Size(max = 1000) String linkUrl,
             LocalDateTime startsAt,
             LocalDateTime endsAt,
             /** true 면 DRAFT → SCHEDULED. false 면 초안으로 되돌린다. */
             // [JA] true なら DRAFT → SCHEDULED。false なら下書きに戻す。
             Boolean publish,
-            // 🔒 @Valid — 🐛 예전에는 없어서 안쪽 레코드의 @Min(0) @Max(100) 이 실행되지 않았다. 할인율 150 이 저장되면 Discount 가
-            //    100 에서 잘라 0원 판매가 됐다(배지는 "-150%"). [JA] @Valid がなく内側の 0〜100 検証が走らなかった(150% → 0 円販売)。
+            // @Valid — 없으면 안쪽 레코드의 @Min(0) @Max(100) 이 실행되지 않는다. 할인율 150 이 저장되면 Discount 가
+            //    100 에서 잘라 0원 판매가 된다. [JA] @Valid がないと内側の 0〜100 検証が走らない(150% → 0 円販売)。
             List<@jakarta.validation.Valid EventProductRequest> products,
             List<@jakarta.validation.Valid EventCategoryRequest> categories,
             /**

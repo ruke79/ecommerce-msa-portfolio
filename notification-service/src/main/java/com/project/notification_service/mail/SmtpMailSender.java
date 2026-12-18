@@ -78,10 +78,9 @@ public class SmtpMailSender implements MailSender {
         } catch (jakarta.mail.MessagingException | UnsupportedEncodingException e) {
             // 메시지를 구성하지 못했다. 같은 입력으로 다시 해도 같은 결과다.
             // ⚠️ 접두사 [MAIL: 를 붙인다. 발송 결과를 훑는 표준 grep 이 이것이다 —
-            //    빠진 줄은 "아무 시도도 없었다" 로 보인다(아래 인증 실패에서 실제로 겪었다).
-            // [JA] メッセージを組み立てられなかった。同じ入力でやり直しても同じ結果である。
-            //      ⚠️ 接頭辞 [MAIL: を付ける。送信結果を眺める標準の grep がこれである —
-            //         抜けた行は「何の試行もなかった」ように見える(下の認証失敗で実際に経験した)。
+            //    빠진 줄은 "아무 시도도 없었다" 로 보인다.
+            // [JA] メッセージを組み立てられなかった。同じ入力でやり直しても同じ結果だ。⚠️ 接頭辞 [MAIL: を付ける。送信結果を洗う標準の grep がこれだ —
+            //      抜けた行は "何の試行もなかった" に見える。
             log.error("[MAIL:permanent] to={} 메일 구성 실패: {}",
                     EmailAddresses.mask(to), describe(e));
             return MailResult.permanent("compose_failed: " + describe(e));
@@ -96,15 +95,10 @@ public class SmtpMailSender implements MailSender {
 
         } catch (MailAuthenticationException e) {
             // 인증 정보가 틀렸다. 재시도하면 계정이 잠길 수 있다 — 사람이 봐야 한다.
-            // 🐛 이 줄에 [MAIL: 접두사가 없어서, 운영 진단 때 `grep "\[MAIL:"` 이
-            //    아무것도 잡지 못했다. 발송 시도가 통째로 없는 것처럼 보여 엉뚱한 곳
-            //    (스케줄러·백오프)을 한참 뒤졌다. 결과를 남기는 줄은 전부 같은 접두사를
-            //    달아야 한 번의 grep 으로 끝난다.
-            // [JA] 認証情報が誤っている。リトライするとアカウントがロックされうる — 人が見る必要がある。
-            //      🐛 この行に [MAIL: 接頭辞がなかったので、運用診断時に `grep "\[MAIL:"` が
-            //         何も捕まえなかった。送信試行が丸ごとないように見え、見当違いの所
-            //         (スケジューラー・バックオフ)を長々と探した。結果を残す行はすべて同じ接頭辞を
-            //         付けてこそ一度の grep で済む。
+            // 이 줄에도 [MAIL: 접두사를 단다 — 없으면 진단 때 `grep "\[MAIL:"` 이 잡지 못해 발송 시도가
+            //    통째로 없는 것처럼 보인다. 결과를 남기는 줄은 전부 같은 접두사를 달아야 한 번의 grep 으로 끝난다.
+            // [JA] 認証情報が違う。再試行するとアカウントがロックされうる — 人が見る必要がある。この行にも [MAIL: 接頭辞を付ける — ないと診断時に `grep "\[MAIL:"` が拾えず
+            //      送信試行が丸ごとないように見える。結果を残す行は全部同じ接頭辞を付けてこそ一回の grep で済む。
             log.error("[MAIL:permanent] to={} SMTP 인증 실패 — 설정을 확인해야 합니다: {}",
                     EmailAddresses.mask(to), describe(e));
             return MailResult.permanent("auth_failed");
@@ -228,12 +222,12 @@ public class SmtpMailSender implements MailSender {
     /**
      * 로그 · {@code mail_message.detail} 에 남길 예외 설명 — 예외 종류와 SMTP 응답 코드만.
      *
-     * <p>🐛 예전에는 예외 메시지를 그대로 남겼다. SMTP 서버 응답 · 주소 예외의 메시지에는 받는 주소 원문이 들어가므로
-     * ({@code 550 5.1.1 <alice@…> User unknown}), 마스킹한 {@code to=} 옆에 원문 주소가 찍혔고 같은 문구가 detail 열에 저장돼
-     * 영구 실패 로그(MailDispatcher)로 한 번 더 나갔다.
+     * <p>예외 메시지는 그대로 남기지 않는다. SMTP 서버 응답 · 주소 예외의 메시지에는 받는 주소 원문이 들어가므로
+     * ({@code 550 5.1.1 <alice@…> User unknown}), 마스킹한 {@code to=} 옆에 원문 주소가 찍히고 같은 문구가 detail 열에 저장돼
+     * 영구 실패 로그(MailDispatcher)로 한 번 더 나간다.
      *
-     * <p>[JA] ログ・detail に残す例外の説明 — 例外の種類と SMTP 応答コードだけ。以前は例外メッセージをそのまま残し、
-     * SMTP 応答に含まれる宛先の生アドレスがマスクした to= の隣に出ていた。
+     * <p>[JA] ログ・detail に残す例外の説明 — 例外の種類と SMTP 応答コードだけ。例外メッセージをそのまま残すと、
+     * SMTP 応答に含まれる宛先の生アドレスがマスクした to= の隣に出る。
      */
     static String describe(Throwable t) {
         if (t == null) {

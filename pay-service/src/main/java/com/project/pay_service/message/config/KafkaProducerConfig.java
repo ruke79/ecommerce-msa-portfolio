@@ -32,13 +32,8 @@ import java.util.Map;
 public class KafkaProducerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings}
-     * 一か所で作る。以前はこのクラスごとに同じ 6 行を複製し、値が空でもそのまま入れていたので、SSL
-     * を有効にした瞬間に空パスで死ぬ組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -49,9 +44,8 @@ public class KafkaProducerConfig {
     @Value("${kafka.url}")
     private String kafkaServerUrl;
 
-    /** 발행 기다림의 상한(릴레이의 행 잠금 보유 시간) — 메타데이터를 기다리는 send() 자체도 이만큼만 막힌다(PY6, 기본 60초였다). */
-    // [JA] 発行待ちの上限(リレーの行ロック保持時間)— メタデータを待つ send() 自体もこの時間だけブロックされる(PY6、既定は 60 秒だった)
-    //      。
+    /** 발행 기다림의 상한(릴레이의 행 잠금 보유 시간) — 메타데이터를 기다리는 send() 자체도 이만큼만 막힌다(PY6 — 기본값은 60초). */
+    // [JA] 発行待ちの上限(リレーの行ロック保持時間) — メタデータを待つ send() 自体もこの時間だけ塞がる(PY6 — 既定は 60 秒)。
     @Value("${pay-service.outbox-publish-timeout-ms:5000}")
     private long publishTimeoutMs = 5000;
     
@@ -79,9 +73,8 @@ public class KafkaProducerConfig {
                 // [JA] トランザクションなし、冪等のみ — アウトボックスリレーは ack の後に COMPLETED を付ける(docs/38 §1.17)
                 .put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true)
                 .put(ProducerConfig.ACKS_CONFIG, "all")
-                // 🐛 기본 max.block.ms(60초) — 브로커 메타데이터를 기다리는 동안 send() 가 60초 막혀, "5초 = 잠금 보유 상한" 이 지켜지지 않았다.
-                // [JA] 🐛 既定の max.block.ms(60 秒)— ブローカーのメタデータを待つ間 send() が 60 秒ブロックされ、「5 秒 =
-                //      ロック保持上限」が守られていなかった。
+                // 기본 max.block.ms(60초)면 브로커 메타데이터를 기다리는 동안 send() 가 60초 막혀 "5초 = 잠금 보유 상한" 이 깨진다.
+                // [JA] 既定の max.block.ms(60 秒)だとブローカーのメタデータを待つ間 send() が 60 秒塞がり「5 秒 = ロック保持上限」が崩れる。
                 .put(ProducerConfig.MAX_BLOCK_MS_CONFIG, publishTimeoutMs)
                 .putAll(securityProps())
                 .build();

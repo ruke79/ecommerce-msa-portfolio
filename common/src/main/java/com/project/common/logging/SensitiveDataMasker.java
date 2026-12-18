@@ -10,9 +10,8 @@ import java.util.regex.Pattern;
  *
  * <h3>왜 출력 단계인가</h3>
  *
- * <p>예전에는 부르는 쪽이 기억해서 가렸다({@code EmailAddresses.mask}, {@code PhoneNumbers.mask},
- * {@code DeviceIdentity.maskIp}). 알림 서비스는 잘 지켰지만 cart·order·user 서비스에는 이메일을
- * 그대로 찍는 로그가 스무 곳 가까이 있었다. <b>"기억해서 부르는" 방식은 반드시 한 곳에서 샌다.</b>
+ * <p>부르는 쪽이 기억해서 가리는 방식({@code EmailAddresses.mask}, {@code PhoneNumbers.mask},
+ * {@code DeviceIdentity.maskIp})만으로는 부족하다. <b>"기억해서 부르는" 방식은 반드시 한 곳에서 샌다.</b>
  * 그래서 logback 이 줄을 쓰기 직전에 강제로 거른다 — 콘솔은 {@link MaskingPatternConverter}
  * ({@code %mask(...)}), JSON 은 {@link SensitiveValueMasker} 가 이 클래스를 부른다.
  * 부르는 쪽의 마스킹은 그대로 둔다(겹쳐도 해가 없다).
@@ -53,9 +52,8 @@ import java.util.regex.Pattern;
  *
  * <h3>なぜ出力段階なのか</h3>
  *
- * <p>以前は呼び出し側が覚えていて隠していた({@code EmailAddresses.mask}, {@code PhoneNumbers.mask},
- * {@code DeviceIdentity.maskIp})。通知サービスはきちんと守っていたが、cart・order・user サービスにはメールアドレスを
- * そのまま出力するログが二十箇所近くあった。<b>「覚えていて呼ぶ」方式は必ずどこか一箇所で漏れる。</b>
+ * <p>呼び出し側が覚えていて隠す方式({@code EmailAddresses.mask}, {@code PhoneNumbers.mask},
+ * {@code DeviceIdentity.maskIp})だけでは足りない。<b>「覚えていて呼ぶ」方式は必ずどこか一箇所で漏れる。</b>
  * そこで logback が行を書き込む直前に強制的にフィルタリングする — コンソールは {@link MaskingPatternConverter}
  * ({@code %mask(...)})、JSON は {@link SensitiveValueMasker} がこのクラスを呼ぶ。
  * 呼び出し側のマスキングはそのまま残す(重なっても害はない)。
@@ -101,13 +99,13 @@ public final class SensitiveDataMasker {
     /**
      * 이보다 긴 문자열은 잘라서 검사한다. 정규식 비용이 길이에 비례해서다.
      *
-     * <p>facebook 쪽은 16KB 였다. 콘솔은 스택트레이스도 이 필터를 지나는데, 스프링의 깊은
-     * 스택은 16KB 를 쉽게 넘어 <b>정작 원인(Caused by)이 잘려 나간다.</b> 64KB 로 올렸다.
+     * <p>64KB — 콘솔은 스택트레이스도 이 필터를 지나는데, 스프링의 깊은 스택은 16KB 를 쉽게 넘어
+     * 그보다 작으면 <b>정작 원인(Caused by)이 잘려 나간다.</b>
      *
      * <p>[JA] これより長い文字列は切り詰めて検査する。正規表現のコストが長さに比例するためである。
      *
-     * <p>facebook 側は 16KB だった。コンソールはスタックトレースもこのフィルターを通るが、Spring の深い
-     * スタックは 16KB を簡単に超え、<b>肝心の原因(Caused by)が切り落とされる。</b> 64KB に引き上げた。
+     * <p>64KB — コンソールはスタックトレースもこのフィルターを通るが、Spring の深いスタックは 16KB を簡単に超え、
+     * それより小さいと<b>肝心の原因(Caused by)が切り落とされる。</b>
      */
     static final int MAX_SCAN_LENGTH = 65_536;
 
@@ -199,7 +197,7 @@ public final class SensitiveDataMasker {
             return false;
         }
         if (input.length() > MAX_SCAN_LENGTH) {
-            return true;   // mask() 가 자른다 — 그 결과를 써야 한다 ／ [JA] mask() が切り詰める — その結果を使う必要がある
+            return true;   // mask() 가 자른다 — 그 결과를 써야 한다 [JA] mask() が切り詰める — その結果を使う必要がある
         }
         for (MaskRule rule : RULES) {
             if (rule.pattern().matcher(input).find()) {

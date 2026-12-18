@@ -19,10 +19,10 @@ public class ChatRoomRepository {
     private HashOperations<String, String, String> hashOpsEnterInfo;
 
 
-    // 방 자체는 Redis 에 두지 않는다 — 진실은 DB 하나다(ChatService.fildAllRooms). 예전의 방 해시(CHAT_ROOM)는
-    // 쓰기만 하고 읽는 곳이 없어 없앴다. 남은 키는 `DEL CHAT_ROOM` 으로 지워도 된다(docs/62 §18).
-    // [JA] ルーム自体は Redis に置かない — 真実は DB 一つである(ChatService.fildAllRooms)。以前のルームハッシュ(CHAT_ROOM)は
-    //      書くだけで読む箇所がなかったので削除した。残ったキーは `DEL CHAT_ROOM` で消してよい(docs/62 §18)。
+    // 방 자체는 Redis 에 두지 않는다 — 진실은 DB 하나다(ChatService.fildAllRooms). 남은 옛 키 CHAT_ROOM 은 읽는 곳이 없어
+    // `DEL CHAT_ROOM` 으로 지워도 된다(docs/62 §18).
+    // [JA] 部屋そのものは Redis に置かない — 真実は DB 一つ(ChatService.fildAllRooms)。残った古いキー CHAT_ROOM は読む所がないので
+    //      `DEL CHAT_ROOM` で消してよい(docs/62 §18)。
 
     // 유저가 입장한 채팅방ID와 유저 세션ID 맵핑 정보 저장
     // [JA] ユーザーが入室したチャットルーム ID とユーザーセッション ID のマッピング情報を保存

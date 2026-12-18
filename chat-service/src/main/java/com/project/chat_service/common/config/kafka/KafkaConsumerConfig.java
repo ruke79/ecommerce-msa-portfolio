@@ -30,11 +30,9 @@ import java.util.Map;
 public class KafkaConsumerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。以前はクラスごとに同じ 6 行を複製しており、値が空でもそのまま入れるので、SSL を有効にした瞬間に空のパスで死ぬ組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 빈 값은 넣지 않아
+     * SSL 을 켜도 빈 경로로 죽지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れないので SSL を有効にしても空のパスで落ちない。
      */
     @Autowired
     private Environment environment;
@@ -64,14 +62,14 @@ public class KafkaConsumerConfig {
     @Bean
     public ConsumerFactory<String, MessageDto> consumerFactory() {
         // 리스너(MessageConsumer)가 받는 타입은 MessageDto 다. 값 역직렬화기는 아래 생성자에 인스턴스로 넘긴다 — 맵의
-        // VALUE_DESERIALIZER 는 그 인스턴스에 밀려 쓰이지 않으므로 두지 않는다(예전에는 쓰이지 않는 JsonDeserializer 가 있어
-        // JSON 으로 읽는다고 읽혔다). [JA] 値のデシリアライザはコンストラクタに渡す — マップの値は使われないので置かない。
+        // VALUE_DESERIALIZER 는 그 인스턴스에 밀려 쓰이지 않으므로 두지 않는다.
+        // [JA] 値のデシリアライザはコンストラクタに渡す — マップの値は使われないので置かない。
         Map<String, Object> consumerConfigurations = ImmutableMap.<String, Object>builder()
                 .put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "chat")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 오프셋이 없으면 처음부터 — 🐛 예전 latest 는 그룹이 처음 뜨거나 오프셋이 만료된 사이의 메시지를 저장하지 않고 건너뛰었다.
+                // 오프셋이 없으면 처음부터 — latest 면 그룹이 처음 뜨거나 오프셋이 만료된 사이의 메시지를 저장하지 않고 건너뛴다.
                 // 다시 읽은 옛 메시지는 저장만 하고 뿌리지 않는다(MessageConsumer.liveWindow, docs/89 §2-1).
                 // [JA] オフセットがなければ最初から。読み直した古いメッセージは保存だけで配信しない。
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
@@ -84,10 +82,9 @@ public class KafkaConsumerConfig {
                         // [JA] Avro または JSON を MessageDto に — リスナー(MessageConsumer)が受け取る型である(docs/38 §1.16)。
                         new AvroDtoDeserializer<>(new ChatMessageAvroMapping())));
     }
-    // 🐛 예전: 여기에 쓰는 곳 없는 알림 팩토리(kafkaNotificationContainerFactory)가 있었다. 그룹 id 가 "notification" —
-    //    notification-service 의 그룹과 같아, 누가 이 팩토리로 리스너를 붙이면 두 서비스가 파티션을 나눠 가져 서로의 메시지를 조용히
-    //    잃었다. 지웠다(2026-10-16).
-    // [JA] 以前は使われない通知ファクトリがあり、グループ id が notification-service と同じだった。削除した。
+    // 다른 서비스의 그룹 id(예: "notification")를 쓰는 팩토리를 두지 않는다 — 리스너를 붙이면 두 서비스가 파티션을 나눠 가져
+    //    서로의 메시지를 조용히 잃는다(B-92).
+    // [JA] 他サービスのグループ id を使うファクトリは置かない — パーティションを分け合い互いのメッセージを失う(B-92)。
 
     @Bean
     ConcurrentKafkaListenerContainerFactory<String, UserCreatedRequest> userCreatedContainerFactory() {
@@ -109,25 +106,21 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "user-3")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 🐛 예전: latest — 바로 아래 탈퇴 그룹(earliest)과 반대였다. 그룹 오프셋이 만료되거나(7일 무활동) 새 클러스터에서
-                //    처음 뜨면 그 사이의 가입 이벤트를 건너뛰어, 그 회원은 접속 순간 임시 닉네임으로만 생기고 원본 값으로 채워지지
-                //    않았다(user-updated 는 이후 변경만 준다). 다시 읽어도 안전하다 — 있는 행은 applyProfile(시각 0)이 거른다.
-                // [JA] 以前は latest。オフセット失効や新クラスタでの初回起動時にその間の加入イベントを飛ばし、仮ニックネームのまま
-                //    残った。再読込は安全 — 既存行は applyProfile(時刻 0)が弾く。
+                // earliest — latest 면 그룹 오프셋이 만료되거나(7일 무활동) 새 클러스터에서 처음 뜰 때 그 사이의 가입 이벤트를
+                //    건너뛰어, 그 회원은 임시 닉네임으로만 남는다(user-updated 는 이후 변경만 준다). 다시 읽어도 안전하다 — 있는 행은
+                //    applyProfile(시각 0)이 거른다.
+                // [JA] earliest — latest だとオフセット失効や新クラスタでの初回起動時にその間の加入イベントを飛ばし、仮ニックネームのまま
+                //    残る。再読込は安全 — 既存行は applyProfile(時刻 0)が弾く。
                 .put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
                 .putAll(securityProps())
                 .build();
 
         return new DefaultKafkaConsumerFactory<>(consumerConfigurations, new StringDeserializer(),
                 new org.springframework.kafka.support.serializer.ErrorHandlingDeserializer<>(
-                        // 🐛 user-service 는 user-created 를 Avro 로 쓴다(459126e). 여기만 JsonDeserializer 로 남아 있어
-                        //    **모든 가입 이벤트가 역직렬화에서 실패해 DLT 로 갔다** — 채팅 회원은 접속 순간 즉석으로만
-                        //    생겼고(ChatService.createMissingMember), 닉네임·사진은 한 번도 원본 값이 아니었다.
-                        //    Avro 또는 JSON 을 같은 DTO 로 읽는다 — coupon 과 같다(docs/38 §1.16, docs/48 §6-⑤).
-                        // [JA] 🐛 user-service は user-created を Avro で書く(459126e)。ここだけ JsonDeserializer のまま残っていて
-                        //      **すべての加入イベントがデシリアライズで失敗し DLT に行っていた** — チャット会員は接続の瞬間に即席でのみ
-                        //      作られ(ChatService.createMissingMember)、ニックネーム・写真は一度も元の値ではなかった。
-                        //      Avro または JSON を同じ DTO で読む — coupon と同じ(docs/38 §1.16, docs/48 §6-⑤)。
+                        // user-service 는 user-created 를 Avro 로 쓴다 — JsonDeserializer 로는 모든 가입 이벤트가 역직렬화에서
+                        //    실패해 DLT 로 간다. Avro 또는 JSON 을 같은 DTO 로 읽는다 — coupon 과 같다(docs/38 §1.16, docs/48 §6-⑤).
+                        // [JA] user-service は user-created を Avro で書く — JsonDeserializer ではすべての加入イベントが逆シリアル化で失敗して DLT に行く。
+                        //      Avro でも JSON でも同じ DTO で読む — coupon と同じ(docs/38 §1.16, docs/48 §6-⑤)。
                         new AvroDtoDeserializer<>(new com.project.common.kafka.avro.UserCreatedRequestAvroMapping())));
     }
 

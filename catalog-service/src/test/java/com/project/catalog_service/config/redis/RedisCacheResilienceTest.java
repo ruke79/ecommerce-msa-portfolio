@@ -57,7 +57,7 @@ class RedisCacheResilienceTest {
     void ttlsAreSpread() {
         RedisCacheManager manager = new RedisCacheConfig(null).redisCacheManager(mock(RedisConnectionFactory.class));
         manager.afterPropertiesSet();
-        manager.getCache("products_by_category");   // 설정 맵에 없는 캐시 — 기본값(10분)으로 실행 중에 생긴다 ／ [JA] 設定マップにないキャッシュ — 既定値(10 分)で実行中に生まれる
+        manager.getCache("products_by_category");   // 설정 맵에 없는 캐시 — 기본값(10분)으로 실행 중에 생긴다 [JA] 設定マップにないキャッシュ — 既定値(10 分)で実行中に生まれる
         Map<String, Duration> nominal = Map.of(
                 "products", RedisCacheConfig.PRODUCTS_TTL,
                 "search_cache", Duration.ofMinutes(60),

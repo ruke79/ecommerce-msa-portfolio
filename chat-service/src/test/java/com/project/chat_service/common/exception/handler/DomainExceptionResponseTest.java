@@ -53,7 +53,7 @@ class DomainExceptionResponseTest {
     }
 
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new Throwing())
-            .setControllerAdvice(new CustomRestExceptionHandler(), new ExceptionResponseHandler())   // common 이 먼저 ／ [JA] common が先
+            .setControllerAdvice(new CustomRestExceptionHandler(), new ExceptionResponseHandler())   // common 이 먼저 [JA] common が先
             .build();
 
     @Test

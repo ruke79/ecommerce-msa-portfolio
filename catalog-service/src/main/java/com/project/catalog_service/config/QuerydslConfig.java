@@ -4,7 +4,7 @@ import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
-import org.springframework.beans.factory.annotation.Qualifier;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
@@ -17,8 +17,6 @@ public class QuerydslConfig {
     // [JA] 1. catalogPersistenceUnit のための EntityManager の注入
     //      DataSourceConfig に定義された "catalogPersistenceUnit" と接続される。
     @PersistenceContext(unitName = "dataPersistenceUnit")
-    //@PersistenceContext
-    //@Qualifier("entityManagerFactory")
     private EntityManager entityManagerFactory;
 
     /**
@@ -29,7 +27,6 @@ public class QuerydslConfig {
      *
      * <p>[JA] catalogEntityManager を使う JPAQueryFactory Bean を登録する。
      *      この Bean はメインデータベースに対するクエリを生成するときに使われる。
-     *      @return JPAQueryFactory Bean
      */
     @Bean
     public JPAQueryFactory catalogJpaQueryFactory() {

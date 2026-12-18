@@ -40,7 +40,7 @@ class MeshTrialScriptTest {
         return Files.isExecutable(Path.of("/bin/bash")) || Files.isExecutable(Path.of("/usr/bin/bash"));
     }
 
-    /** 가짜 kubectl — 부른 것을 적고 모양에 맞게 답한다. ／ [JA] 偽 kubectl — 呼び出しを記録し、形に合わせて答える。 */
+    /** 가짜 kubectl — 부른 것을 적고 모양에 맞게 답한다. [JA] 偽 kubectl — 呼び出しを記録し、形に合わせて答える。 */
     private static final String FAKE_KUBECTL = """
             #!/usr/bin/env bash
             a="$*"
@@ -141,7 +141,7 @@ class MeshTrialScriptTest {
 
         Run good = run("install", Map.of());
         assertThat(good.code()).as(good.out()).isZero();
-        // CRD → 본체 → 점검 → 표시 ／ [JA] CRD → 本体 → 点検 → 印
+        // CRD → 본체 → 점검 → 표시 [JA] CRD → 本体 → 点検 → 印
         int crds = good.calls().indexOf("linkerd install --crds");
         int body = good.calls().indexOf("linkerd install");
         int check = good.calls().indexOf("linkerd check");

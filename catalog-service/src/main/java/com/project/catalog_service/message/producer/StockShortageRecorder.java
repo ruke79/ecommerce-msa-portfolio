@@ -40,7 +40,7 @@ public class StockShortageRecorder {
 
     /**
      * 경보가 {@code increase()} 로 보는 계수기를 기동 때 0 으로 만든다(B-101) — 처음 늘 때 생기면 첫 값이 이미 1 이라 increase() 가
-     * 첫 사고를 0 으로 본다(2026-10-22 실습: FAILED 3건에도 OrderOutboxRowFailed 가 울리지 않았다).
+     * 첫 사고를 0 으로 본다.
      * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る — 初回の増加で生まれると最初の値が 1 で、increase() が初回を 0 と見る。
      */
     @jakarta.annotation.PostConstruct
@@ -80,8 +80,8 @@ public class StockShortageRecorder {
         try {
             repository.save(new StockShortage(eventId, orderId, objectMapper.writeValueAsString(event)));
         } catch (JsonProcessingException e) {
-            // 재고 차감까지 되돌린다 — 부족을 적지 못한 채 커밋하면 아무도 모르는 예전 상태로 돌아간다.
-            // [JA] 在庫減算まで巻き戻す — 不足を記録できないままコミットすると、誰も知らない以前の状態に戻ってしまう。
+            // 재고 차감까지 되돌린다 — 부족을 적지 못한 채 커밋하면 결제된 주문이 재고 없이 진행되고 아무도 모른다.
+            // [JA] 在庫減算まで巻き戻す — 不足を書けないままコミットすると決済済み注文が在庫なしで進み、誰も気づかない。
             throw new IllegalStateException("재고 부족 기록을 만들지 못했다: orderId=" + orderId, e);
         }
         log.warn("재고 부족: 결제된 주문의 일부를 보낼 수 없다 — order 가 부족분을 자동 환불한다. orderId={} 줄 {}개, {}개",

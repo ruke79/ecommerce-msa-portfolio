@@ -95,7 +95,7 @@ class SopsSecretGuardTest {
     void committedCiphertextIsEncrypted() throws IOException {
         Path enc = repoRoot().resolve("k8s/20-secret.enc.yaml");
         if (!Files.exists(enc)) {
-            return;   // 아직 만들지 않았다(ops/62 encrypt) — 규칙 · gitignore 만 본다 ／ [JA] まだ作っていない(ops/62 encrypt) — ルール · gitignore だけを見る
+            return;   // 아직 만들지 않았다(ops/62 encrypt) — 규칙 · gitignore 만 본다 [JA] まだ作っていない(ops/62 encrypt) — ルール · gitignore だけを見る
         }
         String text = Files.readString(enc, StandardCharsets.UTF_8);
         assertThat(text).contains("\nsops:").contains("age");
@@ -123,7 +123,7 @@ class SopsSecretGuardTest {
                 assertThat(hitsEnc).as(".gitignore 의 '" + p + "' 가 암호문을 막는다 — 암호문은 커밋해야 한다").isFalse();
             }
         }
-        if (Files.exists(repoRoot().resolve("ops/tools/portfolio-sync.py"))) {   // 원본에만 있는 도구 ／ [JA] 原本にしかないツール
+        if (Files.exists(repoRoot().resolve("ops/tools/portfolio-sync.py"))) {   // 원본에만 있는 도구 [JA] 原本にしかないツール
             String sync = read("ops/tools/portfolio-sync.py");
             assertThat(sync).contains("'k8s/20-secret.enc.yaml'").contains("'.sops.yaml'");
         }

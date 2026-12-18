@@ -61,8 +61,8 @@ spring:
 
   config:
       # config-server 는 common 모듈에 의존하지 않아 application-common.yml 이 클래스패스에
-      # 없다. 필수 import 로 둔 탓에 ConfigDataResourceNotFoundException 으로 기동이
-      # 불가능했다(docs/14 B-18). 이 서비스에 필요한 설정(management/logging)은 아래에 이미
+      # 없다. 필수 import 면 ConfigDataResourceNotFoundException 으로 기동하지 못한다
+      # (docs/14 B-18). 이 서비스에 필요한 설정(management/logging)은 아래에 이미
       # 있으므로 optional 로 두어, 나중에 common 을 의존하게 되면 자동으로 적용되게 한다.
       # [JA] config-server は common モジュールに依存しないので、application-common.yml がクラスパスにない。
       #      必須の import にしていたせいで ConfigDataResourceNotFoundException で起動できなかった(docs/14 B-18)。
@@ -74,10 +74,10 @@ eureka:
     # Eureka 에 등록 · 하트비트를 보낼 때 내는 클라이언트 인증서 = 이 서비스의 신원(tls-id-config-server, CN=config-server).
     # Eureka 는 등록부를 바꾸는 요청을 그 CN 이 앱 이름과 같을 때만 받는다(eureka-server RegistryWriteGuard, docs/57 §16 "Eureka 쓰기").
     #
-    # 🐛 다른 서비스는 이 블록을 common 의 application-common.yml 에서 받는데, config-server 는 common 에 의존하지 않아 그 파일이
-    #    클래스패스에 없다(위 import 는 optional). 그래서 매니페스트가 EUREKA_CLIENT_TLS_ENABLED=true 를 줘도 키스토어 경로가 비어
-    #    spring-cloud-commons 의 SSLContextFactory 가 경고만 남기고 **키 없는** SSL 로 붙었다 — 인증서 없는 등록 · 하트비트라 observe
-    #    에서 30초마다 [eureka write] 가 남아 enforce 전환 조건(24시간 0건)이 채워지지 않았고, enforce 면 등록부에서 빠졌다.
+    # 다른 서비스는 이 블록을 common 의 application-common.yml 에서 받는데, config-server 는 common 에 의존하지 않아 그 파일이
+    #    클래스패스에 없다(위 import 는 optional) — 그래서 여기에 둔다. 없으면 EUREKA_CLIENT_TLS_ENABLED=true 여도 키스토어 경로가 비어
+    #    spring-cloud-commons 의 SSLContextFactory 가 경고만 남기고 **키 없는** SSL 로 붙는다 — 인증서 없는 등록 · 하트비트라 observe
+    #    에서 30초마다 [eureka write] 가 남고, enforce 면 등록부에서 빠진다.
     #    값은 application-common.yml 과 같아야 한다(가드 B-86 이 대조한다). 로컬 개발은 꺼진 채다(기본 false).
     # [JA] Eureka に登録 · ハートビートを送るときに出すクライアント証明書 = このサービスの身元(tls-id-config-server、CN=config-server)。
     #      Eureka は登録簿を変える要求を、その CN がアプリ名と同じときだけ受け付ける(eureka-server RegistryWriteGuard、docs/57 §16「Eureka 書き込み」)。
@@ -88,15 +88,15 @@ eureka:
     #      値は application-common.yml と同じでなければならない(ガード B-86 が照合する)。ローカル開発ではオフのまま(既定 false)。
     # [JA] 他サービスはこのブロックを common の application-common.yml から受け取るが、config-server は common に依存せずその
     #      ファイルがない。そのため鍵ストアが空で、証明書なしで登録していた。値は application-common.yml と同じにする(B-86)。
+    # [JA] 他サービスはこのブロックを common の application-common.yml から受け取るが、config-server は common に依存せずその
+    #      ファイルがないのでここに置く。なければ鍵ストアが空で、証明書なしで登録する。値は application-common.yml と同じにする(B-86)。
     # Eureka 주소 — 운영은 ConfigMap 의 EUREKA_CLIENT_SERVICEURL_DEFAULTZONE 이 덮어쓴다. **이 키가 있어야 덮어쓴다.**
-    # 🐛 2026-11-21 까지 없었다. EurekaClientConfigBean.serviceUrl 은 처음부터 {"defaultZone": "http://localhost:8761/eureka/"} 를
-    #    갖고 있고, env 변수 이름에는 대소문자가 없어 yml 에 이 키가 없으면 env 값은 소문자 키 "defaultzone" 으로 따로 들어간다 —
-    #    조회는 get("defaultZone") 이라 기본값(평문 localhost)으로 붙어 `Connection refused`. config-server 는 한 번도 Eureka 에
-    #    등록되지 않았고 하트비트 실패가 5분마다 ~10줄 ERROR 였다(docs/99 §4). 다른 서비스는 common 의 application-common.yml 에
-    #    이 키가 있어 괜찮았다 — config-server 는 common 에 의존하지 않는다. 값은 그 파일과 같게(시험 EurekaServiceUrlBindingTest).
-    # [JA] Eureka のアドレス — 本番は ConfigMap の env が上書きする。このキーがあって初めて上書きされる。以前はなく、env の値は
-    #      小文字キー "defaultzone" に入り、get("defaultZone") は既定値(平文 localhost)のままで、config-server は一度も Eureka に
-    #      登録されなかった。
+    #    EurekaClientConfigBean.serviceUrl 은 처음부터 {"defaultZone": "http://localhost:8761/eureka/"} 를 갖고 있고, env 변수
+    #    이름에는 대소문자가 없어 yml 에 이 키가 없으면 env 값은 소문자 키 "defaultzone" 으로 따로 들어간다 — 조회는 get("defaultZone")
+    #    이라 기본값(평문 localhost)으로 붙어 `Connection refused` 로 등록되지 않는다(docs/99 §4). 다른 서비스는 common 의
+    #    application-common.yml 에 이 키가 있다 — config-server 는 common 에 의존하지 않는다. 값은 그 파일과 같게(시험 EurekaServiceUrlBindingTest).
+    # [JA] Eureka のアドレス — 本番は ConfigMap の env が上書きする。このキーがあって初めて上書きされる。なければ env の値は
+    #      小文字キー "defaultzone" に入り、get("defaultZone") は既定値(平文 localhost)のままで、Eureka に登録されない。
     service-url:
       defaultZone: http://localhost:8761/eureka
     tls:
@@ -113,13 +113,13 @@ management:
   endpoints:
     web:
       exposure:
-        # 🔒 예전에는 "*" 였다. config-server 는 **모든 서비스의 설정을 쥐고 있는**
-        # 서비스라 노출 범위가 가장 좁아야 하는데, 정반대로 전부 열려 있었다.
+        # 🔒 "*" 로 열지 않는다. config-server 는 **모든 서비스의 설정을 쥐고 있는**
+        # 서비스라 노출 범위가 가장 좁아야 한다. 열면 드러나는 것:
         #   · /actuator/env         → DB 비밀번호·JWT 시크릿을 포함한 전체 환경변수
         #   · /actuator/configprops → 바인딩된 설정값 전체
         #   · /actuator/heapdump    → 힙 덤프(메모리 안의 평문 자격증명까지)
         #   · /actuator/shutdown    → (기본 비활성이지만 "*" 로 열어 두는 습관 자체가 위험)
-        # 인증도 걸려 있지 않아 네트워크에 닿는 누구나 읽을 수 있었다.
+        # actuator 에는 인증이 없어 네트워크에 닿는 누구나 읽을 수 있다.
         #
         # 운영에 필요한 것만 남긴다. env/configprops/heapdump 가 필요하면 그때만
         # 일시적으로 열고, 반드시 인증 뒤에 둔다.
@@ -139,9 +139,9 @@ management:
 logging:
   level:
     root: ${LOGGING_LEVEL_ROOT:INFO}
-    # ⚠️ 예전에는 DEBUG 로 고정돼 있었다. 이 패키지의 DEBUG 로그는 **어떤 애플리케이션의
-    #    어떤 프로퍼티를 내보냈는지**를 남긴다. 지금은 내보낼 것이 없어 무해하지만,
-    #    설정 저장소를 연결하는 순간 로그가 설정 내용의 사본이 된다. 기본을 INFO 로 두고
+    # ⚠️ DEBUG 로 고정하지 않는다. 이 패키지의 DEBUG 로그는 **어떤 애플리케이션의
+    #    어떤 프로퍼티를 내보냈는지**를 남겨, 설정 저장소를 연결하면 로그가 설정 내용의
+    #    사본이 된다. 기본을 INFO 로 두고
     #    필요할 때만 CONFIG_SERVER_LOG_LEVEL=DEBUG 로 올린다.
     # [JA] ⚠️ 以前は DEBUG に固定されていた。このパッケージの DEBUG ログは**どのアプリケーションのどのプロパティを返したか**を残す。
     #         今は返すものがなく無害だが、設定リポジトリを接続した瞬間ログが設定内容のコピーになる。デフォルトを INFO にし、
@@ -152,8 +152,8 @@ logging:
     path: ./logs
     name: ${logging.file.path}/config_server.log
   pattern:
-    # 다른 서비스(common logback-spring.xml 의 TEXT_PATTERN)와 같은 칸 — [traceId,spanId,userId]. 예전에는 userId 칸이 없어 같은 정규식으로
-    # 읽히지 않았다. ⚠️ common 을 쓰지 않아 마스킹 변환자는 없다 — 이 서비스는 사용자 데이터를 다루지 않고, 설정 내용을 남기는 DEBUG 는
+    # 다른 서비스(common logback-spring.xml 의 TEXT_PATTERN)와 같은 칸 — [traceId,spanId,userId] — 같은 정규식으로
+    # 읽힌다. ⚠️ common 을 쓰지 않아 마스킹 변환자는 없다 — 이 서비스는 사용자 데이터를 다루지 않고, 설정 내용을 남기는 DEBUG 는
     # 기본으로 끈다(위 org.springframework.cloud.config.server).
     # [JA] 他のサービス(common logback-spring.xml の TEXT_PATTERN)と同じ欄 — [traceId,spanId,userId]。以前は userId の欄がなく、同じ正規表現で読めなかった。
     #      ⚠️ common を使わないのでマスキング変換子はない — このサービスはユーザーデータを扱わず、設定内容を残す DEBUG はデフォルトで無効にする(上の org.springframework.cloud.config.server)。

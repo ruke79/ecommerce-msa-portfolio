@@ -8,20 +8,19 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * 업로드한 이미지의 형식을 <b>파일 내용</b>으로 정한다 — S3 에 저장할 Content-Type 은 이것이다.
  *
- * <p>🔒 예전에는 클라이언트가 보낸 {@code Content-Type} 을 그대로 S3 메타데이터에 넣었고, 형식 검사는 파일 이름의 확장자뿐이었다
- * (리뷰 이미지는 그것도 없었다). {@code x.png} 이름에 {@code Content-Type: text/html} 로 HTML 을 올리면 공개 경로에 HTML 로 제공되는
- * 객체가 생겼다 — 우리 도메인에서 도는 스크립트다. 이제 앞부분 바이트(시그니처)가 png · jpeg · gif · webp 중 하나여야 하고,
- * Content-Type 은 그 형식의 것으로 서버가 정한다.
+ * <p>🔒 클라이언트가 보낸 {@code Content-Type} · 파일 이름의 확장자는 믿지 않는다 — {@code x.png} 이름에 {@code Content-Type: text/html}
+ * 로 HTML 을 올리면 공개 경로에 HTML 로 제공되는 객체가 생긴다(우리 도메인에서 도는 스크립트). 앞부분 바이트(시그니처)가
+ * png · jpeg · gif · webp 중 하나여야 하고, Content-Type 은 그 형식의 것으로 서버가 정한다.
  *
- * <p>[JA] アップロードした画像の形式を<b>ファイルの内容</b>で決める — S3 に保存する Content-Type はこれである。以前はクライアントが送った
- * {@code Content-Type} をそのまま入れ、形式の検査は拡張子だけだった(レビュー画像はそれもなかった)。今は先頭バイトで判定する。
+ * <p>[JA] アップロードした画像の形式を<b>ファイルの内容</b>で決める — S3 に保存する Content-Type はこれである。クライアントが送った
+ * {@code Content-Type} · 拡張子は信じず、先頭バイトで判定する。
  */
 public final class ImageUploads {
 
     private ImageUploads() {
     }
 
-    /** 이미지가 아니면 {@link IllegalArgumentException}(문구는 손님에게 보인다). ／ [JA] 画像でなければ例外。 */
+    /** 이미지가 아니면 {@link IllegalArgumentException}(문구는 손님에게 보인다). [JA] 画像でなければ例外。 */
     public static String contentTypeOf(MultipartFile file) throws IOException {
         byte[] head = new byte[12];
         int n;
@@ -35,7 +34,7 @@ public final class ImageUploads {
         return type;
     }
 
-    /** 앞부분 바이트로 이미지 형식 — 모르면 null. ／ [JA] 先頭バイトで画像形式 — 不明なら null。 */
+    /** 앞부분 바이트로 이미지 형식 — 모르면 null. [JA] 先頭バイトで画像形式 — 不明なら null。 */
     static String sniff(byte[] b, int n) {
         if (n >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G'
                 && b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A) {

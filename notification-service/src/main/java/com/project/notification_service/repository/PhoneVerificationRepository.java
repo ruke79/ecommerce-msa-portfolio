@@ -18,13 +18,9 @@ public interface PhoneVerificationRepository extends JpaRepository<PhoneVerifica
      * <p>최신 것만 보는 이유: 사용자가 "재전송"을 누르면 코드가 여러 개 살아 있게 되는데,
      * 옛 코드도 통과시키면 유효한 코드의 개수가 늘어나 무차별 대입이 그만큼 쉬워진다.
      *
-     * <p>🐛 예전에는 잠금 없이 읽고 {@code attempts+1} 을 썼다. 동시 요청 N개가 모두 같은 attempts 를 읽어 5회 제한이 사실상
-     * 사라졌다. 잠그면 같은 코드의 검증은 한 줄로 서고, 뒤의 요청은 앞이 올린 횟수를 본다.
-     * <p>[JA] 検証用 — この番号に発行された<b>最新の</b>生きているコードを<b>ロックして</b>読む({@code FOR UPDATE})。
-     * 最新のものだけを見る理由: ユーザーが「再送」を押すとコードが複数生きている状態になるが、古いコードも通すと有効なコードの数が増え、
-     * 総当たりがその分容易になる。
-     * 🐛 以前はロックなしで読み {@code attempts+1} を書いていた。同時リクエスト N 個がすべて同じ attempts を読み、5 回制限が事実上消えていた。
-     * ロックすれば同じコードの検証は一列に並び、後のリクエストは前が上げた回数を見る。
+     * <p>잠금 없이 읽고 {@code attempts+1} 을 쓰면 동시 요청 N개가 모두 같은 attempts 를 읽어 5회 제한이 사실상 사라진다.
+     * 잠그면 같은 코드의 검증은 한 줄로 서고, 뒤의 요청은 앞이 올린 횟수를 본다.
+     * [JA] 検証用 — 最新の有効なコードをロックして読む。ロックなしだと同時リクエストで 5 回制限が消える。
      */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from PhoneVerification v where v.phoneE164 = :phone and v.consumed = false"

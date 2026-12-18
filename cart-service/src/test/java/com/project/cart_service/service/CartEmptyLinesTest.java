@@ -88,12 +88,12 @@ class CartEmptyLinesTest {
         service = new CartService(cartRepository, mock(CartProductRepository.class),
                 mock(CatalogServiceClient.class), new ObjectMapper(), redisTemplate);
 
-        cart = new Cart() { };   // 생성자가 protected 다 — 익명 하위 클래스로 만든다 ／ [JA] コンストラクタが protected — 匿名サブクラスで作る
+        cart = new Cart() { };   // 생성자가 protected 다 — 익명 하위 클래스로 만든다 [JA] コンストラクタが protected — 匿名サブクラスで作る
         cart.setUserId(7L);
         cart.setCartProducts(new ArrayList<>(List.of(
-                line(10L, "M", 5L, 2, "20.00"),     // 주문한 것 ／ [JA] 注文したもの
-                line(11L, "L", 6L, 1, "30.00"),     // 주문한 것 ／ [JA] 注文したもの
-                line(12L, "S", 7L, 3, "10.00"))));  // 결제 뒤에 새로 담은 것 — 남아야 한다 ／ [JA] 決済後に新しく入れたもの — 残るべき
+                line(10L, "M", 5L, 2, "20.00"),     // 주문한 것 [JA] 注文したもの
+                line(11L, "L", 6L, 1, "30.00"),     // 주문한 것 [JA] 注文したもの
+                line(12L, "S", 7L, 3, "10.00"))));  // 결제 뒤에 새로 담은 것 — 남아야 한다 [JA] 決済後に新しく入れたもの — 残るべき
         when(cartRepository.findByUserId(7L)).thenReturn(Optional.of(cart));
         when(cartRepository.save(any(Cart.class))).thenAnswer(i -> i.getArgument(0));
     }

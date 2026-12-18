@@ -9,10 +9,8 @@ import com.project.notification_service.sms.PhoneNumbers.Region;
 /**
  * 메일 문구. 한국어·일본어. {@link com.project.notification_service.sms.SmsTemplates} 의 메일판이다.
  *
- * <p><b>왜 문구를 여기 모으나.</b> 예전에는 확인 메일 HTML 이 user-service 의
- * {@code RegistrationListener} 안에, 비밀번호 재설정 문구가 {@code EmailService} 안에 각각
- * 박혀 있었다. 브랜딩을 바꾸려면 두 파일을 고쳐야 했고, 실제로 두 메일의 모양이 서로 달랐다
- * (한쪽은 HTML, 한쪽은 평문 한 줄). 서비스가 늘면 그만큼 더 흩어진다.
+ * <p><b>왜 문구를 여기 모으나.</b> 메일 문구가 보내는 서비스마다 흩어져 있으면 브랜딩을 바꿀 때 여러 파일을
+ * 고쳐야 하고 메일마다 모양이 달라진다(한쪽은 HTML, 한쪽은 평문 한 줄). 서비스가 늘면 그만큼 더 흩어진다.
  *
  * <p><b>SMS 와 달리 길이 제한이 사실상 없다.</b> {@code SmsMessage} 가 70자·90바이트를 세는 것은
  * 그게 곧 요금이기 때문인데, 메일은 그렇지 않다. 대신 메일에는 다른 제약이 있다 —
@@ -86,6 +84,7 @@ public final class MailTemplates {
      *
      * <p>[JA] 種類別の文言を作る。
      *
+     *
      * @param params 없는 키는 빈 문자열로 채운다 — 문구가 조금 어색해질지언정
      *               {@code NullPointerException} 으로 발송 전체가 멈추면 안 된다(SmsTemplates 와 같은 규칙)
      *   [JA] ないキーは空文字列で埋める — 文言が少しぎこちなくなっても {@code NullPointerException} で送信全体が止まってはならない(SmsTemplates と同じ規則)
@@ -139,7 +138,7 @@ public final class MailTemplates {
             }
             case SECURITY_ALERT -> {
                 // 보안 알림은 사건이 여럿이다(새 기기 · 로그인 해제, docs/68) — 제목은 종류가 아니라 알림 제목을 따른다.
-                // 예전에는 종류로 고정("새로운 기기에서 로그인되었습니다")이라 다른 사건도 새 기기 메일로 나갈 뻔했다.
+                // 종류로 고정하면 다른 사건도 "새로운 기기에서 로그인되었습니다" 메일로 나간다.
                 // 끝 문장은 수신 설정 안내가 아니다 — 보안 알림은 설정으로 끌 수 없다(NotificationPreference).
                 // [JA] セキュリティ通知は出来事が複数ある(新しい端末 · ログイン解除、docs/68) — 件名は種類ではなく通知タイトルに従う。
                 //      以前は種類で固定(「新しい端末でログインされました」)だったので、別の出来事も新端末のメールとして出るところだった。

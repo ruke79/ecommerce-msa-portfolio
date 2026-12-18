@@ -28,7 +28,7 @@ import com.project.order_service.repository.jpa.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j // Lombok을 사용하여 로그 객체 자동 주입 ／ [JA] Lombok でロガーを自動生成する
+@Slf4j // Lombok을 사용하여 로그 객체 자동 주입 [JA] Lombok でロガーを自動生成する
 @Component
 @RequiredArgsConstructor
 public class OrderSaga {
@@ -58,7 +58,7 @@ public class OrderSaga {
     private final OrderProductRepository orderProductRepository;
     /**
      * 결제 확정 차감 · 반품 복원 · 장바구니 비우기는 상태 변경과 같은 트랜잭션의 아웃박스 행으로 쓴다 — 릴레이가 보낸다.
-     * 🐛 예전에는 Kafka 로 바로 보냈다(결과는 로그뿐) — PAID 커밋 뒤 발행이 빠지면 재고가 차감되지 않았다.
+     * Kafka 로 바로 보내면 PAID 커밋 뒤 발행이 빠질 때 재고가 차감되지 않는다.
      * [JA] 決済確定の減算 · 返品の復元 · カートを空にするは状態変更と同じトランザクションのアウトボックス行として書く。
      */
     private final com.project.order_service.outbox.PaymentOutboxHelper outbox;
@@ -119,7 +119,7 @@ public class OrderSaga {
             return orderProductsOptional.get();
         }
         log.warn("OrderSaga: No order products found for order ID {}", orderId);
-        return new ArrayList<>(); // null 대신 빈 리스트 반환하여 NullPointerException 방지 ／ [JA] null ではなく空リストを返して NullPointerException を防ぐ
+        return new ArrayList<>(); // null 대신 빈 리스트 반환하여 NullPointerException 방지 [JA] null ではなく空リストを返して NullPointerException を防ぐ
     }
 
     @Transactional
@@ -144,9 +144,8 @@ public class OrderSaga {
             publishProductStateUpdate(order.getOrderId());
             log.info("OrderSaga: Published product state update for order {}.", order.getOrderId());
 
-            // 3. 장바구니 비우기 메시지 발행 — 주문한 품목만(주문 캐시를 비우던 커밋의 cart-service 주석)
-            // [JA] 3. カートを空にするメッセージを発行 — 注文した品目のみ
-            //      (注文キャッシュを消していたコミットの cart-service のコメント参照)
+            // 3. 장바구니 비우기 메시지 발행 — 주문한 품목만(publishCartEmptyState)
+            // [JA] 3. カートを空にするメッセージを発行 — 注文した品目のみ(publishCartEmptyState)
             publishCartEmptyState(order);
             log.info("OrderSaga: Published cart empty state for customer {}.", order.getCustomerId());
 
@@ -203,17 +202,15 @@ public class OrderSaga {
     /**
      * 장바구니에서 <b>이 주문의 품목만</b> 뺀다.
      *
-     * <p>🐛 예전에는 "이 사용자의 장바구니를 비워라" 였다. 이 이벤트는 결제 응답 뒤에 비동기로
-     * 도착하므로, 그 사이 손님이 새로 담은 물건까지 함께 사라졌다 — 확정이 늦어질수록 더
-     * 자주. 주문에 든 줄(상품·사이즈·색상·수량)을 실어 보내고 cart-service 가 그것만 뺀다.
-     * 품목이 비어 오면(옛 발행자) cart-service 는 예전처럼 전부 비운다.
+     * <p>이 이벤트는 결제 응답 뒤에 비동기로 도착하므로, 장바구니를 통째로 비우면 그 사이 손님이 새로 담은
+     * 물건까지 함께 사라진다. 주문에 든 줄(상품·사이즈·색상·수량)을 실어 보내고 cart-service 가 그것만 뺀다.
+     * 품목이 비어 오면(옛 발행자) cart-service 는 전부 비운다.
      *
      * <p>[JA] カートから<b>この注文の品目だけ</b>を取り除く。
      *
-     * <p>🐛 以前は「このユーザーのカートを空にせよ」だった。このイベントは決済応答の後に非同期で
-     * 届くため、その間に客が新たに入れた商品まで一緒に消えていた — 確定が遅れるほど頻繁に。
-     * 注文に含まれる行(商品・サイズ・色・数量)を載せて送り、cart-service はそれだけを取り除く。
-     * 品目が空で届いた場合(旧い発行元)、cart-service は従来どおり全部空にする。
+     * <p>このイベントは決済応答の後に非同期で届くため、カートを丸ごと空にするとその間に客が新たに入れた商品まで
+     * 一緒に消える。注文に含まれる行(商品・サイズ・色・数量)を載せて送り、cart-service はそれだけを取り除く。
+     * 品目が空で届いた場合(旧い発行元)、cart-service は全部空にする。
      */
     // 트랜잭션은 process · rollback(@Transactional) · restock(템플릿)의 것 — private 은 프록시를 지나지 않는다(B-108).
     // [JA] トランザクションは process · rollback(@Transactional) · restock(テンプレート)のもの — private はプロキシを通らない(B-108)。
@@ -258,8 +255,8 @@ public class OrderSaga {
         return order;
     }
 
-    /** 쿠폰 보상 — 주문 id 를 싣는다: coupon 은 이 주문이 쓴 쿠폰일 때만 되돌린다(예전에는 아무 주문이 쓴 쿠폰이나 되돌렸다). */
-    // [JA] クーポンの補償 — 注文 id を載せる: coupon はこの注文が使ったクーポンの時だけ戻す(以前はどの注文が使ったクーポンでも戻していた)。
+    /** 쿠폰 보상 — 주문 id 를 싣는다: coupon 은 이 주문이 쓴 쿠폰일 때만 되돌린다(다른 주문이 쓴 쿠폰을 되살리지 않는다). */
+    // [JA] クーポン補償 — 注文 id を載せる: coupon はこの注文が使ったクーポンのときだけ戻す(他の注文が使ったクーポンを蘇らせない)。
     private void publishCouponStateRollback(Order order) {
         Long customerId = order.getCustomerId();
         String couponName = order.getCouponApplied();
@@ -364,7 +361,7 @@ public class OrderSaga {
      * 다르다.
      *
      * <p><b>아웃박스 행과 표시가 한 트랜잭션이다.</b> 둘 다 남거나 둘 다 없다 — 릴레이가 행을 보낼 때까지 다시 시도하고, catalog 가
-     * eventId 로 재전달을 버린다. 🐛 예전에는 Kafka 로 보내고(결과를 기다리지 않고) 표시해, 발행이 빠져도 "돌려놨다" 로 남았다.
+     * eventId 로 재전달을 버린다. 발행이 빠졌는데 "돌려놨다" 로 남는 일이 없다.
      *
      * <p>실패는 로그로 끝난다 — 환불·입고는 이미 반영됐고, 재고 복원이 실패했다고
      * 그것을 되돌릴 수는 없다. 다른 보상과 같은 등급(최선 노력)이다.
@@ -382,7 +379,7 @@ public class OrderSaga {
      * 異なる。
      *
      * <p><b>アウトボックス行と記録が一つのトランザクションである。</b>両方残るか両方ない — リレーが送れるまで再試行し、catalog が
-     * eventId で再配信を捨てる。以前は送って(結果を待たず)記録し、発行が抜けても「戻した」と残った。
+     * eventId で再配信を捨てる。発行が抜けたのに「戻した」と残ることはない。
      *
      * <p>失敗はログで終わる — 返金・入庫はすでに反映されており、在庫復元が失敗したからといって
      * それを取り消すことはできない。他の補償と同じ等級(ベストエフォート)である。
@@ -429,8 +426,8 @@ public class OrderSaga {
         }
         request.setRestock(true);
         request.setEventId("restock-" + order.getOrderId() + "-u" + (restockedSoFar + pendingUnits));
-        // 아웃박스 행과 복원 표시가 한 트랜잭션이다 — 예전에는 보내고(결과를 기다리지 않고) 표시해, 발행이 빠져도 "돌려놨다" 로 남았다.
-        // [JA] アウトボックス行と復元の記録が一つのトランザクション — 以前は送って(結果を待たず)記録し、発行が抜けても「戻した」と残った。
+        // 아웃박스 행과 복원 표시가 한 트랜잭션이다 — 발행이 빠졌는데 "돌려놨다" 로 남지 않는다.
+        // [JA] アウトボックス行と復元の記録が一つのトランザクション — 発行が抜けたのに「戻した」と残らない。
         outbox.saveEventOutbox(com.project.order_service.outbox.PaymentOutboxHelper.PRODUCT_UPDATE_EVENT,
                 request.getEventId(), request);
 

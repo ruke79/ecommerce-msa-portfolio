@@ -36,7 +36,7 @@ public class CartRollbackKafkaPublisher {
                     .setHeader(KafkaHeaders.KEY, String.valueOf(message.getUserId()))
                     .build();
 
-            CompletableFuture<SendResult<String, CartRollbackRequest>> future = com.project.common.kafka.TransactionalSends.run(kafkaTemplate, ops -> ops.send(kafkaMessage));   // 트랜잭션 밖에서도 보낸다 ／ [JA] トランザクションの外でも送る
+            CompletableFuture<SendResult<String, CartRollbackRequest>> future = com.project.common.kafka.TransactionalSends.run(kafkaTemplate, ops -> ops.send(kafkaMessage));   // 트랜잭션 밖에서도 보낸다 [JA] トランザクションの外でも送る
 
             future.whenComplete((result, ex) -> {
                 if (ex == null) {

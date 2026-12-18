@@ -94,11 +94,11 @@ public class BroadcastAdminController {
     /**
      * 관리자 안내의 멱등 키 — 같은 내용을 같은 분 안에 두 번 보내면 같은 키(두 번째는 409).
      *
-     * <p>🐛 예전: {@code "admin:" + now} — 주석은 "밀리초 단위로 섞어 연타를 막는다" 였지만 {@code LocalDateTime.now()} 는 나노초까지라
-     * 연타가 매번 다른 키가 되어 같은 안내가 두 줄 생겼다. 시각만 자르면 같은 분의 서로 다른 안내가 합쳐지므로 내용을 함께 넣는다.
+     * <p>{@code LocalDateTime.now()} 는 나노초까지라 그대로 키에 넣으면 연타가 매번 다른 키가 되어 같은 안내가 두 줄 생긴다.
+     * 시각만 분으로 자르면 같은 분의 서로 다른 안내가 합쳐지므로 내용을 함께 넣는다.
      * 같은 내용을 일부러 다시 보내려면 1분 뒤에(드물고, 그 편이 실수보다 낫다).
      */
-    // [JA] 管理者案内の冪等キー — 同じ内容を同じ分に二度送ると同じキー。以前は now() のナノ秒で連打が毎回別キーになっていた。
+    // [JA] 管理者案内の冪等キー — 同じ内容を同じ分に二度送ると同じキー(now() のナノ秒のままだと連打が毎回別キーになる)。
     static String adminEventId(String title, String content, String url, LocalDateTime now) {
         try {
             java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
@@ -109,7 +109,7 @@ public class BroadcastAdminController {
             String digest = java.util.HexFormat.of().formatHex(sha.digest()).substring(0, 16);
             return "admin:" + digest + ":" + now.truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
         } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);   // SHA-256 은 모든 JVM 에 있다 ／ [JA] SHA-256 はすべての JVM にある
+            throw new IllegalStateException(e);   // SHA-256 은 모든 JVM 에 있다 [JA] SHA-256 はすべての JVM にある
         }
     }
 

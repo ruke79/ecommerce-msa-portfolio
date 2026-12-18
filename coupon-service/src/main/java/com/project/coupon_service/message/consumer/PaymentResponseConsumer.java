@@ -23,12 +23,12 @@ public class PaymentResponseConsumer {
     /**
      * 결제 결과 → 쿠폰 사용 처리(docs/62).
      *
-     * <p>🐛 예전: {@code Authorization} 헤더가 있을 때만 처리했다. pay-service 는 그 헤더를 일부러 싣지 않게 바뀌었으므로
-     * (스케줄러 스레드의 "Bearer null" 이었다 — docs/54 §1.7) <b>쿠폰이 한 번도 '사용됨' 으로 바뀌지 않았다</b> — 같은 쿠폰으로
-     * 주문마다 계속 할인받을 수 있었다. 신원은 메시지의 customerId 이고(결제를 확정한 서버가 채운다), 토큰은 쓰지 않는다.
+     * <p>{@code Authorization} 헤더를 요구하지 않는다 — pay-service 는 그 헤더를 싣지 않는다(docs/54 §1.7). 요구하면 쿠폰이
+     * '사용됨' 으로 바뀌지 않아 같은 쿠폰으로 주문마다 할인받는다. 신원은 메시지의 customerId 이고(결제를 확정한 서버가 채운다),
+     * 토큰은 쓰지 않는다.
      */
-    // [JA] 決済結果 → クーポン使用処理。以前は Authorization ヘッダーがあるときだけ処理していたが、pay-service はそのヘッダーを
-    //      意図的に載せなくなったため、クーポンが一度も「使用済み」にならず、同じクーポンで何度でも割引を受けられた。
+    // [JA] 決済結果 → クーポン使用処理。Authorization ヘッダーを求めない — pay-service はそのヘッダーを載せない。求めると
+    //      クーポンが「使用済み」にならず、同じクーポンで何度でも割引を受けられてしまう。
     @KafkaListener(id="coupon-used", topics = "payment", containerFactory = "paymentResponseContainerFactory")
     public void receive(List<PaymentResponse> messages,
             // 레코드마다 보낸 쪽의 추적을 이어받는다(docs/51 §4h). 배치 리스너에는 컨슈머 추적이 걸리지 않는다.

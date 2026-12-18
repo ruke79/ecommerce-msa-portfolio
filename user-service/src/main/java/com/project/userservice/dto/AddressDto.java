@@ -20,14 +20,11 @@ public class AddressDto {
     private String lastname;
 
     /**
-     * 🐛 검증이 <b>엔티티</b>에만 있었다(ShippingAddress 의 @NotBlank/@Size). 그래서 잘못된
-     * 입력이 컨트롤러를 그대로 통과해 Hibernate 의 flush 시점까지 갔고, 터질 때는
-     * ConstraintViolationException 의 덤프가 사용자에게 그대로 전달됐다.
-     * 검증은 경계에서 한다.
+     * 검증은 경계에서 한다 — 엔티티(ShippingAddress 의 @NotBlank/@Size)에만 두면 잘못된 입력이
+     * Hibernate 의 flush 시점까지 가서 ConstraintViolationException 의 덤프가 사용자에게 간다.
      *
-     * <p>[JA] 🐛 検証が<b>エンティティ</b>にしかなかった(ShippingAddress の @NotBlank/@Size)。だから不正な入力が
-     * コントローラーをそのまま通って Hibernate の flush 時点まで行き、失敗するときは
-     * ConstraintViolationException のダンプがユーザーにそのまま伝わった。検証は境界で行う。
+     * <p>[JA] 検証は境界で行う — エンティティ(ShippingAddress の @NotBlank/@Size)にだけ置くと不正な入力が
+     * Hibernate の flush 時点まで進み、ConstraintViolationException のダンプがユーザーに届く。
      */
     @NotBlank(message = "주소는 공백이 없어야 합니다.")
     @Size(min = 2, message = "주소1은 적어도 2자 이상이어야 합니다.")

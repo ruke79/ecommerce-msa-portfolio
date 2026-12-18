@@ -44,7 +44,7 @@ class HpaTrialScriptTest {
         return Files.isExecutable(Path.of("/bin/bash")) || Files.isExecutable(Path.of("/usr/bin/bash"));
     }
 
-    /** 렌더한 local 오버레이의 모양(kubectl kustomize 출력 꼴). ／ [JA] レンダーした local overlay の形。 */
+    /** 렌더한 local 오버레이의 모양(kubectl kustomize 출력 꼴). [JA] レンダーした local overlay の形。 */
     private static final String RENDERED = """
             apiVersion: v1
             kind: Service
@@ -83,7 +83,7 @@ class HpaTrialScriptTest {
               template: {}
             """;
 
-    /** 가짜 kubectl — 부른 것을 적고, 모양에 맞게 답한다. ／ [JA] 偽 kubectl — 呼び出しを記録し、形に合わせて答える。 */
+    /** 가짜 kubectl — 부른 것을 적고, 모양에 맞게 답한다. [JA] 偽 kubectl — 呼び出しを記録し、形に合わせて答える。 */
     private static final String FAKE_KUBECTL = """
             #!/usr/bin/env bash
             a="$*"

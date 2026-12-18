@@ -114,7 +114,7 @@ class OrderStockShortageServiceTest {
     void aResolvedDuplicateIsIgnored() {
         service.apply(1L, EVENT, List.of(new Line(10L, 5L, "M", 2)));
         order.setShortageResolvedAt(java.time.LocalDateTime.now());
-        tee.setRefundedQty(2);   // 첫 환불이 반영된 상태 ／ [JA] 最初の返金が反映された状態
+        tee.setRefundedQty(2);   // 첫 환불이 반영된 상태 [JA] 最初の返金が反映された状態
 
         Outcome again = service.apply(1L, EVENT, List.of(new Line(10L, 5L, "M", 2)));
 

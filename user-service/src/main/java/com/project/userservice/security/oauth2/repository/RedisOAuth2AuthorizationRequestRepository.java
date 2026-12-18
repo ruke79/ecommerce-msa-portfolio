@@ -38,8 +38,7 @@ import lombok.extern.slf4j.Slf4j;
  *       세션에 아무것도 없어서 {@code authorization_request_not_found} 로 로그인이 깨진다.
  *       확률은 대략 반이다.
  *   <li><b>세션 정책이 STATELESS 다.</b> 이 서비스는 JWT 로 상태를 들고 다니는 설계라
- *       세션을 쓰지 않기로 해 놓고, 소셜 로그인 경로에서만 서블릿 세션이 생기고 있었다 —
- *       설계와 실제가 어긋난 상태였다.
+ *       소셜 로그인 경로에서도 서블릿 세션을 만들지 않는다.
  * </ul>
  *
  * <p>Redis 는 이미 이 서비스가 리프레시 토큰에 쓰고 있다(RefreshTokenRepository).

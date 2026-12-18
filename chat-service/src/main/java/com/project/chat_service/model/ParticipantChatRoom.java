@@ -16,8 +16,8 @@ import lombok.AccessLevel;
 import lombok.Setter;
 
 @Entity
-// 회원은 한 방에 한 번 참여한다(V9) — 예전에는 제약이 없어 동시 구독이 같은 참여를 두 번 남겼다.
-// [JA] 会員は一つのルームに一回参加する(V9) — 以前は制約がなく、同時購読が同じ参加を二重に残していた。
+// 회원은 한 방에 한 번 참여한다(V9) — 유일 제약이 동시 구독의 중복 참여를 막는다.
+// [JA] 会員は一つの部屋に一度だけ参加する(V9) — 一意制約が同時購読による重複参加を防ぐ。
 @jakarta.persistence.Table(name = "participant_chat_room", indexes = {
         @jakarta.persistence.Index(name = "uq_participant_room_member", columnList = "room_id, member_id", unique = true) })
 @Setter

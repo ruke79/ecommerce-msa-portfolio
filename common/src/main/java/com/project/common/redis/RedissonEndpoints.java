@@ -15,17 +15,16 @@ import org.springframework.data.redis.connection.RedisNode;
 /**
  * 공용 Redis 의 Redisson 설정 — 단일 노드 또는 Sentinel({@link RedisEndpoints} 와 같은 키, docs/119 §4).
  *
- * <p>🐛 2026-12-17 실습 리허설: Sentinel 값을 넣고 재시작했는데 cart · chat 은 옛 redis(그때 복제 = 읽기 전용)에 그대로 붙었다 —
- * 두 서비스는 {@code RedissonClient} 를 {@code useSingleServer(spring.data.redis.host)} 로 손으로 만들고, Spring Data Redis 도 그
- * 클라이언트를 거친다(starter 의 {@code RedissonConnectionFactory}). order 는 starter 가 만든 클라이언트가 Sentinel 을 읽었지만
- * 기본값대로 <b>복제에서 읽고</b> 복제에도 연결 풀을 열었다. 그래서 Redisson 클라이언트는 여기서만 만든다(가드 B-123).
+ * <p>Redisson 클라이언트는 여기서만 만든다(가드 B-123). 손으로 {@code useSingleServer(spring.data.redis.host)} 로 만들면 Sentinel 값을
+ * 넣어도 옛 주에 그대로 붙고, Spring Data Redis 도 그 클라이언트를 거친다(starter 의 {@code RedissonConnectionFactory}). starter 기본값은
+ * <b>복제에서 읽고</b> 복제에도 연결 풀을 연다.
  *
  * <p>Sentinel 이면 읽기 · 구독 모두 주에서만({@link ReadMode#MASTER} · {@link SubscriptionMode#MASTER}) — 복제는 비동기라 방금 쓴 것을
  * 못 읽을 수 있고, 잠금 해제 알림(pub/sub)을 놓치면 잠금 대기가 시간 끝까지 간다. 복제에는 연결도 열지 않는다.
  *
- * <p>[JA] 共用 Redis の Redisson 設定 — 単一か Sentinel(RedisEndpoints と同じキー)。2026-12-17 の実習リハーサルで、Sentinel の値を入れて
- * 再起動しても cart · chat は古い redis(その時は読み取り専用の複製)に付いたままだった — RedissonClient を useSingleServer で手作りし、
- * Spring Data Redis もそのクライアントを通るため。order は starter のクライアントが既定どおり複製から読んでいた。
+ * <p>[JA] 共用 Redis の Redisson 設定 — 単一か Sentinel(RedisEndpoints と同じキー)。Redisson クライアントはここだけで作る(B-123) —
+ * useSingleServer で手作りすると Sentinel の値を入れても古い主に付いたままで、Spring Data Redis もそのクライアントを通る。
+ * starter の既定は複製から読む。
  * Sentinel なら読み取り · 購読とも主だけ(複製は非同期 · ロック解除通知を逃すと待ちがタイムアウトまで続く)。
  */
 public final class RedissonEndpoints {

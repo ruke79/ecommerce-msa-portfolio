@@ -90,14 +90,11 @@ public class NotificationEventListener {
                 String status = textOf(event, "paymentStatus");
                 String upper = status == null ? "" : status.toUpperCase();
 
-                // 🐛 예전에는 "FAIL 이 아니면 전부 결제 완료" 였다. 환불(CANCELED)도 "결제 완료" 로
-                //    분류됐고, 중복 키까지 같은 주문의 결제 완료와 겹쳐 아무것도 만들어지지 않았다.
-                //    (그 전에 pay-service 가 환불 요청을 중복으로 오인해 응답 자체를 안 보냈다 —
-                //    PaymentService.publishIfOutboxEventProcessedForPayment 주석.)
-                // [JA] 🐛 以前は「FAIL でなければ全部決済完了」だった。返金(CANCELED)も「決済完了」に
-                //         分類され、重複キーまで同じ注文の決済完了とぶつかって何も作られなかった。
-                //         (その前は pay-service が返金要求を重複と誤認して応答自体を送らなかった —
-                //         PaymentService.publishIfOutboxEventProcessedForPayment のコメント。)
+                // 상태마다 종류를 가른다 — "FAIL 이 아니면 전부 결제 완료" 로 두면 환불(CANCELED)도 "결제 완료" 가 되고,
+                //    중복 키까지 같은 주문의 결제 완료와 겹쳐 아무것도 만들어지지 않는다
+                //    (pay-service 쪽은 PaymentService.publishIfOutboxEventProcessedForPayment 주석).
+                // [JA] 状態ごとに種類を分ける — "FAIL でなければ全部決済完了" にすると返金(CANCELED)も "決済完了" になり、
+                //      重複キーまで同じ注文の決済完了と重なって何も作られない(pay-service 側は PaymentService.publishIfOutboxEventProcessedForPayment のコメント)。
                 NotificationType type;
                 String title;
                 String body;
@@ -289,15 +286,10 @@ public class NotificationEventListener {
     /**
      * 배송 상태 변경.
      *
-     * <p>🐛 <b>이 리스너가 없었다.</b> delivery-service 의 {@code DeliveryStatusPublisher}
-     * 는 {@code delivery-status} 토픽으로 상태 변경을 <b>발행하고 있었는데, 그 토픽을 듣는
-     * 코드가 코드베이스 전체에 없었다.</b> 이벤트가 카프카로 나갔다가 그대로 사라졌다.
-     *
-     * <p>{@link NotificationType#SHIPPING_UPDATED} 는 메일 제목({@code MailTemplates}),
-     * SMS 문구({@code SmsTemplates}), 수신 설정 정책({@code NotificationPreference}),
-     * 테스트까지 전부 갖춰져 있었다 — <b>만드는 쪽만 없었다.</b> 발행자도 이 리스너를
-     * 염두에 두고 만들어졌다: {@code worthNotifying} 플래그와 안정적인 {@code eventId} 를
-     * 이미 실어 보낸다.
+     * <p>delivery-service 의 {@code DeliveryStatusPublisher} 가 {@code delivery-status} 토픽으로 발행하는 상태 변경을
+     * 듣는 곳은 여기 하나다. {@link NotificationType#SHIPPING_UPDATED} 의 메일 제목({@code MailTemplates}),
+     * SMS 문구({@code SmsTemplates}), 수신 설정 정책({@code NotificationPreference})을 쓴다. 발행자는
+     * {@code worthNotifying} 플래그와 안정적인 {@code eventId} 를 실어 보낸다.
      *
      * <p><b>모든 전이를 알리지 않는다.</b> 한 건의 배송은 접수 → 집화 → 간선 → 배달출발 →
      * 배달완료로 5~6번 바뀐다. 전부 알리면 문자 요금이고 소음이다. 발행자가 계산해 보낸
@@ -369,10 +361,8 @@ public class NotificationEventListener {
     /**
      * 쿠폰 발급.
      *
-     * <p>🐛 <b>이 리스너도 없었다.</b> {@link NotificationType#COUPON_ISSUED} 는 메일 제목
-     * ({@code MailTemplates})·SMS 문구({@code SmsTemplates})·메일 종류 매핑({@code MailKind})·
-     * 수신 설정 정책이 전부 갖춰져 있었는데 <b>만드는 쪽이 없었다.</b> 가입하면 쿠폰이
-     * 발급되지만 사용자는 결제 화면에 가서야 그 사실을 알았다.
+     * <p>{@link NotificationType#COUPON_ISSUED} 를 만든다 — 메일 제목({@code MailTemplates})·SMS 문구({@code SmsTemplates})·
+     * 메일 종류 매핑({@code MailKind})·수신 설정 정책을 쓴다. 가입하면 쿠폰이 발급되고, 사용자는 결제 화면에 가기 전에 안다.
      *
      * <p>SMS 로는 보내지 않는다({@code smsWorthy=false}) — 판촉이라 놓쳐도 손해가 나지
      * 않고, 건당 과금을 태울 이유가 없다. 앱과 메일로 충분하다.
@@ -430,11 +420,9 @@ public class NotificationEventListener {
      * <p>둘 다 {@code SECURITY_ALERT} 다(수신 설정을 무시하고 앱 · 메일 · SMS). 이벤트의 {@code alert} 가
      * {@code refresh-reuse} 이면 "보안을 위해 로그인이 해제되었습니다"(docs/68 §7), 없으면 새 기기 로그인이다.
      *
-     * <p>🐛 <b>이 알림도 만드는 쪽이 없었다.</b> {@link NotificationType#SECURITY_ALERT} 는
-     * 메일 제목({@code MailTemplates})·SMS 문구({@code SmsTemplates})·메일 종류 매핑
-     * ({@code MailKind})은 물론이고, 수신 설정에 <b>"보안 알림은 사용자가 꺼도 보낸다"</b>는
-     * 예외까지 들어가 있었다({@code NotificationPreference.shouldSendSms}). 전부 갖춰 놓고
-     * 발행하는 쪽만 없어서, 계정이 털려도 사용자는 알 방법이 없었다.
+     * <p>{@link NotificationType#SECURITY_ALERT} 를 만든다 — 메일 제목({@code MailTemplates})·SMS 문구({@code SmsTemplates})·
+     * 메일 종류 매핑({@code MailKind}), 수신 설정의 <b>"보안 알림은 사용자가 꺼도 보낸다"</b> 예외
+     * ({@code NotificationPreference.shouldSendSms})를 쓴다. 계정이 털리는 중이면 사용자가 알아야 한다.
      *
      * <p><b>이것만은 SMS 로 나간다.</b> 다른 판촉성 알림과 정반대다 — 계정이 털리는 중이라는
      * 신호는 앱을 열어야 보이는 곳에만 두면 늦는다. 공격자가 먼저 알림 설정을 꺼 버리는 것도
@@ -484,8 +472,8 @@ public class NotificationEventListener {
                     notificationService.rememberEmail(userId, email);
                 }
 
-                // 같은 토픽 · 같은 종류(SECURITY_ALERT — 수신 설정을 무시한다)에 사건만 다르다. alert 가 없으면 새 기기(예전 이벤트).
-                // [JA] 同じトピック・同じ種類で出来事だけが違う。alert がなければ新しい端末(以前のイベント)。
+                // 같은 토픽 · 같은 종류(SECURITY_ALERT — 수신 설정을 무시한다)에 사건만 다르다. alert 가 없으면 새 기기.
+                // [JA] 同じトピック・同じ種類で出来事だけが違う。alert がなければ新しい端末。
                 String alert = textOf(event, "alert");
                 String title;
                 String body;
@@ -600,9 +588,8 @@ public class NotificationEventListener {
     /**
      * 부분 환불 (docs/49 §10).
      *
-     * <p>🐛 <b>부분 환불에는 알림이 없었다.</b> "환불 완료" 는 결제 응답(CANCELED, {@link #onPayment})에서
-     * 나오는데, order-service 는 전액이 다 돌아갔을 때만 결제를 취소한다. 품목 일부를 환불하면 돈은
-     * 돌아가는데 아무 알림이 없었다.
+     * <p>"환불 완료" 는 결제 응답(CANCELED, {@link #onPayment})에서 나오는데, order-service 는 전액이 다 돌아갔을 때만
+     * 결제를 취소한다. 품목 일부를 환불할 때는 여기서 알린다.
      *
      * <p>order-service 가 환불 <b>한 건마다</b> {@code order-refunded} 를 보낸다. 전액({@code complete:true})은
      * 결제 응답 쪽이 이미 알리므로 건너뛴다 — 둘 다 만들면 같은 환불에 알림이 두 개다. 종류는 같은

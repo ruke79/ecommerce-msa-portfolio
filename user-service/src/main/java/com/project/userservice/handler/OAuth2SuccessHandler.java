@@ -30,25 +30,14 @@ import lombok.extern.slf4j.Slf4j;
  * 유효하면 access 토큰을 헤더로 받아 세션을 복구한다(TokenRefresher.js). 리다이렉트로
  * 돌아온 페이지도 "처음 뜬 페이지"라 같은 경로가 그대로 동작한다.
  *
- * <p>예전 버전은 세 가지가 어긋나 있었다:
- * <ul>
- *   <li>{@code findByEmail(customUserDetails.getUsername())} — getUsername() 은
- *       "google 12345" 를 돌려주므로 이메일 조회가 <b>항상 실패</b>했다. 모든 소셜
- *       로그인이 user_not_found 로 끝났다
- *   <li>"OAUTH2" 라는 이름의 쿠키에 액세스 토큰을 담았다 — 게이트웨이도 프론트도
- *       그 쿠키를 읽지 않는다. 심은 사람만 아는 쿠키였다
- *   <li>만료가 60*60*60 = <b>216,000초(2.5일)</b> — 60분을 의도한 오타로 보인다
- * </ul>
+ * <p>사용자는 {@code getUsername()}("google 12345" 꼴)이 아니라 프로바이더가 준 이메일({@code getEmail()})로 찾는다.
  *
- * <p>[JA] ソーシャルログインの仕上げ — セッションを仕込んでフロントエンドに戻す。
- * 核心の決定: <b>通常ログインと同じ REFRESH Cookie 一つだけを仕込む。</b>アクセストークンは作らない。
- * このアプリのセッション復旧経路が既にそうなっているからだ — SPA は最初に起動するとき(STATUS.PENDING)
- * {@code GET /api/token/refresh} を呼び、REFRESH Cookie が有効なら access トークンをヘッダーで受け取ってセッションを
- * 復旧する(TokenRefresher.js)。リダイレクトで戻ったページも「最初に起動したページ」なので同じ経路がそのまま動く。
- * 以前の版は三つの点が食い違っていた: {@code findByEmail(customUserDetails.getUsername())} — getUsername() は
- * "google 12345" を返すのでメール照会が<b>常に失敗</b>し、すべてのソーシャルログインが user_not_found で終わった。
- * "OAUTH2" という名前の Cookie にアクセストークンを入れていた — ゲートウェイもフロントもその Cookie を読まない。仕込んだ人だけが知る Cookie だった。
- * 期限が 60*60*60 = <b>216,000 秒(2.5 日)</b> — 60 分を意図したタイプミスと見られる。
+ * <p>[JA] ソーシャルログインの仕上げ — セッションを植えてフロントエンドへ戻す。
+ * 要点: <b>通常ログインと同じ REFRESH クッキー一つだけを植える。</b>アクセストークンは作らない。この
+ * アプリのセッション復旧経路がすでにそうなっているから — SPA は初回表示時(STATUS.PENDING)に {@code GET /api/token/refresh} を
+ * 呼び、REFRESH クッキーが有効ならアクセストークンをヘッダーで受けてセッションを復旧する(TokenRefresher.js)。リダイレクトで
+ * 戻ったページも「初回表示のページ」なので同じ経路がそのまま動く。
+ * ユーザーは {@code getUsername()}("google 12345" 形式)ではなくプロバイダーが渡したメール({@code getEmail()})で探す。
  */
 @Slf4j
 @Component
@@ -89,9 +78,9 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
             return;
         }
 
-        // 🔒 관리자가 잠그거나 만료한 계정은 소셜로도 들어오지 못한다 — 🐛 예전에는 보지 않아 소셜 버튼이 잠금 우회로였다.
+        // 🔒 관리자가 잠그거나 만료한 계정은 소셜로도 들어오지 못한다 — 소셜 버튼이 잠금 우회로가 되지 않게.
         //    본인 인증(소셜 제공자)은 이미 끝났으므로 이유를 알려도 가입 여부가 새지 않는다.
-        // [JA] 管理者がロック · 期限切れにしたアカウントはソーシャルでも入れない — 以前は見ておらず抜け道だった。
+        // [JA] 管理者がロック · 期限切れにしたアカウントはソーシャルでも入れない — 抜け道にしない。
         if (!user.canSignIn()) {
             log.info("소셜 로그인 거부 — 이용이 제한된 계정. userId={}", user.getUserId());
             response.sendRedirect(frontendUrl + "/signin?error=account_restricted");
@@ -99,11 +88,11 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
         }
 
         // 기기를 기록하고 처음 보는 기기면 알린다 — 비밀번호 로그인(AuthLoginFilter)과 같은 자리(본인 확인 뒤 · 2FA 앞).
-        // 🐛 예전에는 소셜 로그인이 기기를 보지 않아, 소셜 계정을 가져간 사람은 "새로운 기기에서 로그인" 알림 없이 들어왔다(docs/44 §4 ·
-        //    docs/57 §22). [JA] 端末を記録し、初めての端末なら知らせる — 以前はソーシャルログインが端末を見ず、新しい端末の通知がなかった。
+        // 소셜 계정을 가져간 사람도 "새로운 기기에서 로그인" 알림을 피하지 못한다(docs/44 §4 · docs/57 §22).
+        //    [JA] 端末を記録し、初めての端末なら知らせる — ソーシャルログインでも新しい端末の通知を出す。
         recordDevice(request, response, user);
 
-        if (user.requiresTwoFactor()) {   // TOTP 든 SMS 든(docs/24 §10) ／ [JA] TOTP でも SMS でも(docs/24 §10)
+        if (user.requiresTwoFactor()) {   // TOTP 든 SMS 든(docs/24 §10) [JA] TOTP でも SMS でも(docs/24 §10)
             // 2FA 계정은 여기서 세션을 주지 않는다 — 주면 소셜 버튼이 2FA 우회로가 된다.
             // 대신 5분짜리 보류 토큰을 httpOnly 쿠키로 심고 2FA 입력 화면으로 보낸다.
             // 코드 확인(/api/auth/public/oauth2/verify-2fa)이 통과해야 REFRESH 가 발급된다.
@@ -112,15 +101,15 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
             // 리퍼러·프록시 로그에 남는다. httpOnly 라 JS 도 못 읽는다 — 프론트는
             // 쿠키의 존재조차 모른 채 코드만 보내면 된다.
             //
-            // 🔴 예전에는 이 값이 액세스 토큰과 같은 키로 서명한 보통 JWT(uid 포함)였다 — 게이트웨이에 Bearer 로
-            //    보내면 통과해 2FA 가 무의미했다. 이제 별도 키로 서명한다(PendingTwoFactor 주석).
-            // [JA] 2FA アカウントはここでセッションを与えない — 与えるとソーシャルボタンが 2FA の迂回路になる。
-            //      代わりに 5 分間の保留トークンを httpOnly Cookie で仕込み 2FA 入力画面に送る。
-            //      コード確認(/api/auth/public/oauth2/verify-2fa)を通過してはじめて REFRESH が発行される。
-            //      トークンを URL ではなく Cookie で運ぶ理由: URL のトークンはブラウザ履歴・リファラ・プロキシログに残る。
-            //      httpOnly なので JS も読めない — フロントは Cookie の存在すら知らずにコードだけ送ればよい。
-            //      🔴 以前はこの値がアクセストークンと同じキーで署名した普通の JWT(uid 含む)だった — ゲートウェイに Bearer で
-            //      送ると通ってしまい 2FA が無意味だった。今は別のキーで署名する(PendingTwoFactor のコメント)。
+            // 🔴 이 값은 액세스 토큰과 다른 키로 서명한다(PendingTwoFactor 주석) — 같은 키의 보통 JWT 면 게이트웨이에 Bearer 로
+            //    보내 통과해 2FA 가 무의미해진다.
+            // [JA] 2FA アカウントにはここでセッションを渡さない — 渡すとソーシャルボタンが 2FA の抜け道になる。
+            //      代わりに 5 分の保留トークンを httpOnly クッキーで植え、2FA 入力画面へ送る。
+            //      コード確認(/api/auth/public/oauth2/verify-2fa)が通って初めて REFRESH が発行される。
+            //      トークンを URL ではなくクッキーで運ぶ理由: URL のトークンはブラウザ履歴 · リファラ · プロキシログに残る。
+            //      httpOnly なので JS も読めない — フロントはクッキーの存在すら知らずにコードだけ送ればよい。
+            //      🔴 この値はアクセストークンと別の鍵で署名する(PendingTwoFactor のコメント) — 同じ鍵の普通の JWT だとゲートウェイに
+            //      Bearer で送って通過でき、2FA が無意味になる。
             String pending = pendingTwoFactor.issue(user.getUserId());
             response.addCookie(jwtUtils.createCookie(PENDING_2FA_COOKIE, pending,
                     java.time.Duration.ofMillis(PENDING_2FA_TTL_MS)));

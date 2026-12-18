@@ -74,7 +74,7 @@ class ChatServiceSendMessageTest {
     private static final long GHOST = 99L;
     private static final long KNOWN = 7L;
 
-    /** 컨트롤러가 세션의 uid 로 senderId 를 채운 뒤의 모양이다(StompController.authenticate). ／ [JA] コントローラーがセッションの uid で senderId を埋めた後の形である(StompController.authenticate)。 */
+    /** 컨트롤러가 세션의 uid 로 senderId 를 채운 뒤의 모양이다(StompController.authenticate). [JA] コントローラーがセッションの uid で senderId を埋めた後の形である(StompController.authenticate)。 */
     private static MessageDto outgoing(long senderId) {
         return MessageDto.builder()
                 .type(MessageType.TEXT_TALK)
@@ -91,7 +91,7 @@ class ChatServiceSendMessageTest {
         return captor.getValue();
     }
 
-    /** 🔴 id 와 시각은 메시지의 속성이지 회원의 속성이 아니다 — 회원 행이 없어도 붙는다. ／ [JA] 🔴 id と時刻はメッセージの属性であり会員の属性ではない — 会員行がなくても付く。 */
+    /** 🔴 id 와 시각은 메시지의 속성이지 회원의 속성이 아니다 — 회원 행이 없어도 붙는다. [JA] 🔴 id と時刻はメッセージの属性であり会員の属性ではない — 会員行がなくても付く。 */
     @Test
     @DisplayName("🔴 회원 행이 없어도 id 와 createdAt 이 붙어서 나간다")
     void idAndTimestampDoNotDependOnMemberRow() {
@@ -136,7 +136,7 @@ class ChatServiceSendMessageTest {
         assertThat(out.getSenderId()).isEqualTo(KNOWN);
     }
 
-    /** 🔒 화면으로 나가는 JSON — senderId 는 문자열(19자리 TSID 가 JS Number 에서 뭉개진다), email 은 없다. ／ [JA] 🔒 画面へ出る JSON — senderId は文字列(19 桁の TSID が JS Number で潰れる)、email はない。 */
+    /** 🔒 화면으로 나가는 JSON — senderId 는 문자열(19자리 TSID 가 JS Number 에서 뭉개진다), email 은 없다. [JA] 🔒 画面へ出る JSON — senderId は文字列(19 桁の TSID が JS Number で潰れる)、email はない。 */
     @Test
     @DisplayName("🔒 브로드캐스트 JSON: senderId 는 문자열, email 필드는 아예 없다")
     void broadcastJsonHasStringSenderAndNoEmail() throws Exception {
@@ -165,7 +165,7 @@ class ChatServiceSendMessageTest {
         return h;
     }
 
-    /** 🔒 예전에는 "tester@example.com entered." 가 방의 상대방 화면에 찍혔다. ／ [JA] 🔒 以前は "tester@example.com entered." が部屋の相手の画面に表示されていた。 */
+    /** 🔒 예전에는 "tester@example.com entered." 가 방의 상대방 화면에 찍혔다. [JA] 🔒 以前は "tester@example.com entered." が部屋の相手の画面に表示されていた。 */
     @Test
     @DisplayName("🔒 입장·퇴장 안내에 이메일이 없다 — 회원 행의 닉네임을 쓴다")
     void enterAndLeaveDoNotShowEmail() {

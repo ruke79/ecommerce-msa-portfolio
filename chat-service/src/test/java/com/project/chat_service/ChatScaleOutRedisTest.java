@@ -176,7 +176,7 @@ class ChatScaleOutRedisTest {
         assertThat(b.watching(7L, "support-5")).as("구독 해지").isFalse();
 
         a.subscribed("s1", "sub-1", 7L, "support-5");
-        a.subscribed("s2", "sub-9", 7L, "support-5");   // 같은 사람의 탭 둘 ／ [JA] 同じ人のタブ二つ
+        a.subscribed("s2", "sub-9", 7L, "support-5");   // 같은 사람의 탭 둘 [JA] 同じ人のタブ二つ
         a.disconnected("s1");
         assertThat(b.watching(7L, "support-5")).as("탭 하나는 아직 보고 있다").isTrue();
         a.disconnected("s2");
@@ -186,12 +186,12 @@ class ChatScaleOutRedisTest {
         c.subscribed("s3", "sub-1", 9L, "support-7");
         assertThat(b.watching(9L, "support-7")).isTrue();
         String cKey = (String) ReflectionTestUtils.invokeMethod(c, "podKey");
-        redis.delete(cKey);   // 파드가 죽어 해시가 TTL 로 사라졌다 ／ [JA] Pod が死んでハッシュが TTL で消えた
+        redis.delete(cKey);   // 파드가 죽어 해시가 TTL 로 사라졌다 [JA] Pod が死んでハッシュが TTL で消えた
         assertThat(b.watching(9L, "support-7")).as("죽은 파드의 기록은 남지 않는다").isFalse();
         assertThat(redis.opsForSet().isMember("chat:support-presence:pods", cKey)).as("목록에서도 지운다").isFalse();
 
         a.subscribed("s4", "sub-1", 11L, "support-8");
-        ReflectionTestUtils.invokeMethod(a, "stop");   // 파드가 내려간다 ／ [JA] Pod が停止する
+        ReflectionTestUtils.invokeMethod(a, "stop");   // 파드가 내려간다 [JA] Pod が停止する
         assertThat(b.watching(11L, "support-8")).as("내려간 파드").isFalse();
     }
 

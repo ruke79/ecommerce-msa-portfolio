@@ -158,7 +158,7 @@ public class SupportPresence {
                     return true;
                 }
                 if (!Boolean.TRUE.equals(redis.hasKey(pod))) {
-                    redis.opsForSet().remove(PODS_KEY, pod);   // 죽은 파드 — 해시는 TTL 로 사라졌다 ／ [JA] 死んだ Pod — ハッシュは TTL で消えた
+                    redis.opsForSet().remove(PODS_KEY, pod);   // 죽은 파드 — 해시는 TTL 로 사라졌다 [JA] 死んだ Pod — ハッシュは TTL で消えた
                 }
             }
         } catch (RuntimeException e) {

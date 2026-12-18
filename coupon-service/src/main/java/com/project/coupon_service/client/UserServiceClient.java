@@ -23,12 +23,10 @@ public interface UserServiceClient {
    /**
     * 이메일 → 사용자. 관리자가 이메일로 쿠폰을 발급할 때만 쓴다 — 요청자의 신원은 언제나 {@code User-Id} 다.
     *
-    * <p>🔒 예전에는 {@code @RequestParam("Authorization")} 으로 <b>액세스 토큰을 쿼리 파라미터</b>에 실었다 — URL 은 액세스
-    * 로그·프록시·예외 메시지에 남는다(order 의 같은 버그, docs/47 §5-4). 받는 쪽은 읽지도 않았고, 헤더는
-    * {@code FeignConfig} 의 인터셉터가 이미 넘긴다.
-    *
-    * <p>[JA] メール → ユーザー。管理者がメールでクーポンを発行するときだけ使う — 要求者の身元は常に {@code User-Id}。
-    * <p>🔒 以前は {@code @RequestParam("Authorization")} で<b>アクセストークンをクエリパラメータ</b>に載せていた — URL はアクセスログ・プロキシ・例外メッセージに残る(order の同じバグ, docs/47 §5-4)。受け側は読みもせず、ヘッダーは {@code FeignConfig} のインターセプターが既に渡している。
+    * <p>🔒 <b>액세스 토큰을 쿼리 파라미터</b>에 싣지 않는다 — URL 은 액세스 로그·프록시·예외 메시지에 남는다
+    * (docs/47 §5-4). 받는 쪽은 읽지 않고, 헤더는 {@code FeignConfig} 의 인터셉터가 넘긴다.
+    * [JA] メール → ユーザー。管理者がメールでクーポンを発行するときだけ使う — 要求者の身元は常に {@code User-Id}。
+    * [JA] アクセストークンをクエリパラメータに載せない — URL はアクセスログ・プロキシ・例外メッセージに残る(docs/47 §5-4)。ヘッダは {@code FeignConfig} のインターセプタが渡す。
     */
    @GetMapping("api/auth/user/id")
    public ResponseEntity<?> findUserByEmail(@RequestParam("email") String email);

@@ -80,7 +80,7 @@ public class Order extends BaseEntity {
     private LocalDateTime paymentAttemptUntil;
             
     @Builder.Default
-    @JsonManagedReference // OrderProduct로의 순환 참조를 관리합니다. ／ [JA] OrderProduct への循環参照を管理する。
+    @JsonManagedReference // OrderProduct로의 순환 참조를 관리합니다. [JA] OrderProduct への循環参照を管理する。
     @OneToMany(mappedBy="order", fetch = FetchType.LAZY,
     cascade = CascadeType.PERSIST,targetEntity = OrderProduct.class)
     private List<OrderProduct> orderedProducts = new ArrayList();
@@ -98,21 +98,15 @@ public class Order extends BaseEntity {
     /**
      * 상점 통화의 주문 금액(V7 부터 {@code numeric(19,2)}).
      *
-     * <p>🐛 예전에는 {@code int} 였다. $59.98 이 59 로 저장되고 <b>실제로 98센트를 덜
-     * 받았다</b> — 프론트가 제공자에 보내는 금액도 같은 59 라 검증은 통과했다. 청구액
-     * ({@link #chargedAmount})도 그 잘린 값에서 환산됐으므로 같은 오차를 물려받았다.
+     * <p>정수로 두면 $59.98 이 59 로 저장되어 센트를 덜 받고, 청구액({@link #chargedAmount})도 그 잘린 값에서
+     * 환산된다 — 금액은 소수 둘째 자리까지 둔다.
      *
      * <p>네 금액은 한 식으로 묶여 있다: {@code total = totalBeforeDiscount − 할인},
-     * {@code shippingPrice ⊂ total}. 그래서 넷을 함께 옮겼다.
+     * {@code shippingPrice ⊂ total}. 그래서 넷은 같은 타입이다.
      *
-     * <p>기본값 0 은 {@code int} 시절과 같다 — 빌더가 채우지 않은 금액이 {@code null} 로
-     * NOT NULL 컬럼에 가지 않게 한다.
-     *
-     * <p>[JA] 店舗通貨の注文金額(V7 から {@code numeric(19,2)})。
-     * 🐛 以前は {@code int} だった。$59.98 が 59 で保存され <b>実際に 98 セント少なく受け取った</b> — フロントが提供者に送る金額も
-     * 同じ 59 なので検証は通った。請求額({@link #chargedAmount})もその切り捨てた値から換算されたので同じ誤差を引き継いだ。
-     * 4 つの金額は 1 つの式で結ばれている: {@code total = totalBeforeDiscount − 割引}、{@code shippingPrice ⊂ total}。だから 4 つを一緒に移した。
-     * 既定値 0 は {@code int} 時代と同じだ — ビルダーが埋めなかった金額が {@code null} で NOT NULL カラムに行かないようにする。
+     * <p>기본값 0 — 빌더가 채우지 않은 금액이 {@code null} 로 NOT NULL 컬럼에 가지 않게 한다.
+     * [JA] 店舗通貨の注文金額(V7 から {@code numeric(19,2)})。整数だと $59.98 が 59 で保存されセントを取り損ね、請求額もその切り捨て値から換算される — 金額は小数第二位まで持つ。
+     * [JA] 四つの金額は一つの式で結ばれている(total = totalBeforeDiscount − 割引, shippingPrice ⊂ total)ので同じ型。既定値 0 — ビルダーが埋めない金額が null で NOT NULL カラムに行かないように。
      */
     @Builder.Default
     @Column(precision = 19, scale = 2, nullable = false)
@@ -128,8 +122,8 @@ public class Order extends BaseEntity {
 
     private String couponApplied;
 
-    // 세금 금액(taxPrice)은 없앴다 — 아무도 채우지 않아 늘 0 이었고, 화면은 그것을 "세금 무료" 로 보였다. 가격은 세금 포함이다(V25 · 열은 V29 에서 지웠다).
-    // [JA] 税額(taxPrice)はなくした — 誰も埋めず常に 0 で、画面はそれを「税金無料」と見せていた。価格は税込みだ(V25 · 列は V29 で消した)。
+    // 세금 금액 필드는 두지 않는다 — 가격은 세금 포함이다(V25 · V29).
+    // [JA] 税額フィールドは置かない — 価格は税込(V25 · V29)。
 
 
     @Enumerated(EnumType.STRING)
@@ -138,10 +132,10 @@ public class Order extends BaseEntity {
     /**
      * 결제가 확인된 시각 — {@link #markPaid(LocalDateTime)} 가 처음 한 번만 적는다.
      *
-     * <p>🐛 예전: 무통장입금 수동 확인에서만 채워졌다. 카드 · PayPal · Stripe · 포트원은 사가가 상태만 PAID 로 바꿔
-     * 비어 있었고, 관리자 환불 화면은 주문 생성 시각으로 대신 보여 줬다.
+     * <p>결제수단과 상관없이(무통장입금 수동 확인 · 카드 · PayPal · Stripe · 포트원의 사가) 이 메서드로 적는다 — 상태만 PAID 로
+     * 바꾸면 이 시각이 비어 관리자 환불 화면이 엉뚱한 시각을 보인다.
      */
-    // [JA] 決済が確認された時刻 — markPaid() が最初の一回だけ書く。以前は銀行振込の手動確認でしか埋まらなかった。
+    // [JA] 決済が確認された時刻 — markPaid() が最初の一回だけ書く。決済手段にかかわらずこのメソッドで書く。
     private LocalDateTime paidCreatedAt;
 
     /** 결제 확인 — 상태를 PAID 로, 결제 시각은 처음 한 번만(재전달로 다시 와도 처음 시각을 지킨다). */
@@ -236,15 +230,9 @@ public class Order extends BaseEntity {
      * (V4) 같은 결제를 두 번째 주문에 붙이려 하면 DB 가 거부한다. 애플리케이션에서
      * 확인하면 동시 요청 둘이 함께 통과할 수 있다.
      *
-     * <p>예전의 PayPal 전용 컬럼 {@code paypal_order_id}(V3)는 더 매핑하지 않는다 — V17 이 남은 값을 이 컬럼으로
-     * 옮겼고, 컬럼은 이 릴리스가 안정된 뒤 지운다(docs/49 §3). 롤링 중 옛 파드가 그 컬럼을 읽기 때문에 같은
-     * 릴리스에서 지우지 않는다.
-     *
-     * <p>[JA] 提供者が確認した決済の参照 — PayPal なら PayPal の注文 ID。決済が検証された後にだけ埋まる。
-     * {@code (payment_provider, provider_payment_id)} に部分ユニークインデックスがかかっており(V4)、同じ決済を 2 つ目の注文に付けようとすると
-     * DB が拒否する。アプリケーションで確認すると同時の 2 リクエストが一緒に通り得る。
-     * 以前の PayPal 専用カラム {@code paypal_order_id}(V3)はもうマッピングしない — V17 が残った値をこのカラムに移し、カラムはこのリリースが
-     * 安定した後に消す(docs/49 §3)。ローリング中に古い Pod がそのカラムを読むので同じリリースでは消さない。
+     * <p>PayPal 참조도 이 컬럼에 둔다(V17 · V18, docs/49 §3).
+     * [JA] 提供者が確認した決済参照 — PayPal なら PayPal 注文 ID。決済が検証された後にだけ埋まる。
+     * [JA] {@code (payment_provider, provider_payment_id)} に部分ユニークインデックス(V4) — 同じ決済を二つ目の注文に付けると DB が拒む。アプリで確認すると同時要求二つが共に通り得る。PayPal 参照もこのカラム(V17 · V18, docs/49 §3)。
      */
     private String providerPaymentId;
 

@@ -14,9 +14,9 @@ import jakarta.servlet.http.HttpServletResponse;
  * 요청의 사용자 id 를 로그 문맥(MDC {@code userId})에 넣는다.
  *
  * <p>traceId·spanId 는 Micrometer Tracing 이 이미 MDC 에 넣는다 — 요청 하나를 서비스를 넘어
- * 따라갈 수 있다. 빠져 있던 것은 <b>"누구의 요청인가"</b> 였다. "이 사용자가 결제가 안 된다고 한다"
- * 는 문의가 오면 지금까지는 이메일로 로그를 grep 하는 수밖에 없었고, 그 이메일은 2단계부터
- * 가려진다. 이제 {@code userId} 로 찾는다(JSON 로그는 필드, 텍스트 로그는 대괄호 안 세 번째 값).
+ * 따라갈 수 있다. 이 필터는 <b>"누구의 요청인가"</b> 를 더한다. "이 사용자가 결제가 안 된다고 한다"
+ * 는 문의가 오면 {@code userId} 로 찾는다(JSON 로그는 필드, 텍스트 로그는 대괄호 안 세 번째 값) —
+ * 이메일은 로그에서 가려진다.
  *
  * <p><b>값은 게이트웨이가 넣은 {@code User-Id} 헤더다.</b> 게이트웨이는 클라이언트가 보낸 신원 헤더를
  * 지우고 검증한 토큰에서 다시 넣는다({@code JwtAuthorizationGatewayFilterFactory}). 게이트웨이를

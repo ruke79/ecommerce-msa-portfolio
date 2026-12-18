@@ -38,16 +38,16 @@ import java.util.List;
  */
 public enum CustomerTier {
 
-    /** 일반. 기준 금액에 못 미치거나 최근 구매가 없는 모든 사용자의 기본값. ／ [JA] 一般。基準額に満たないか最近の購入がないすべての利用者のデフォルト。 */
+    /** 일반. 기준 금액에 못 미치거나 최근 구매가 없는 모든 사용자의 기본값. [JA] 一般。基準額に満たないか最近の購入がないすべての利用者のデフォルト。 */
     BASIC("일반"),
 
-    /** 실버. ／ [JA] シルバー。 */
+    /** 실버. [JA] シルバー。 */
     SILVER("실버"),
 
-    /** 골드. ／ [JA] ゴールド。 */
+    /** 골드. [JA] ゴールド。 */
     GOLD("골드"),
 
-    /** VIP. 최상위. ／ [JA] VIP。最上位。 */
+    /** VIP. 최상위. [JA] VIP。最上位。 */
     VIP("VIP");
 
     private final String displayName;
@@ -56,12 +56,12 @@ public enum CustomerTier {
         this.displayName = displayName;
     }
 
-    /** 화면에 보일 한국어 이름. ／ [JA] 画面に表示する韓国語名。 */
+    /** 화면에 보일 한국어 이름. [JA] 画面に表示する韓国語名。 */
     public String displayName() {
         return displayName;
     }
 
-    /** 문자열을 안전하게 읽는다. 모르는 값이나 null 은 {@link #BASIC}. ／ [JA] 文字列を安全に読む。不明な値や null は {@link #BASIC}。 */
+    /** 문자열을 안전하게 읽는다. 모르는 값이나 null 은 {@link #BASIC}. [JA] 文字列を安全に読む。不明な値や null は {@link #BASIC}。 */
     public static CustomerTier from(String raw) {
         if (raw == null || raw.isBlank()) {
             return BASIC;
@@ -79,7 +79,7 @@ public enum CustomerTier {
         }
     }
 
-    /** 이 등급이 {@code floor} 이상인가. ／ [JA] この等級が {@code floor} 以上か。 */
+    /** 이 등급이 {@code floor} 이상인가. [JA] この等級が {@code floor} 以上か。 */
     public boolean atLeast(CustomerTier floor) {
         return floor != null && ordinal() >= floor.ordinal();
     }
@@ -114,7 +114,7 @@ public enum CustomerTier {
         return List.copyOf(out);
     }
 
-    /** 이 등급 하나에 대응하는 세그먼트("이 등급 이상"). {@link #BASIC} 은 {@code null}. ／ [JA] この等級一つに対応するセグメント(「この等級以上」)。{@link #BASIC} は {@code null}。 */
+    /** 이 등급 하나에 대응하는 세그먼트("이 등급 이상"). {@link #BASIC} 은 {@code null}. [JA] この等級一つに対応するセグメント(「この等級以上」)。{@link #BASIC} は {@code null}。 */
     AudienceSegment segment() {
         return switch (this) {
             case SILVER -> AudienceSegment.TIER_SILVER;

@@ -131,13 +131,13 @@ class CartCheckoutRepriceTest {
     @org.junit.jupiter.api.Test
     @org.junit.jupiter.api.DisplayName("🔴 할인이 끝났으면 체크아웃의 가격 · 합계는 지금 값 — 담을 때의 할인가가 아니다")
     void checkoutUsesCurrentPrice() {
-        catalogPrice("100", 30);   // 담을 때: 30% 할인 → 70 ／ [JA] 追加時: 30% 割引 → 70
+        catalogPrice("100", 30);   // 담을 때: 30% 할인 → 70 [JA] 追加時: 30% 割引 → 70
         service.putItem(7L, item("270", 2, 5L));
         assertThat(stored[0].getCartTotal()).isEqualByComparingTo("140");
         persisted();
         org.springframework.transaction.support.TransactionSynchronizationUtils.triggerAfterCommit();
 
-        catalogPrice("100", 0);   // 할인 끝 ／ [JA] 割引終了
+        catalogPrice("100", 0);   // 할인 끝 [JA] 割引終了
         service.getCartForCheckout(7L);
 
         assertThat(stored[0].getCartProducts()).singleElement().satisfies(l -> assertThat(l.getPrice()).isEqualByComparingTo("100"));

@@ -203,7 +203,7 @@ class SearchFacetsTimeoutIntegrationTest {
         try {
             List<java.util.concurrent.Future<MvcResult>> results = new java.util.ArrayList<>();
             for (int i = 1; i <= 8; i++) {
-                String low = String.valueOf(i);   // 검색마다 다른 캐시 키 — 단일 계산으로 묶이지 않게 ／ [JA] 検索ごとに異なるキャッシュキー — 単一計算にまとめられないように
+                String low = String.valueOf(i);   // 검색마다 다른 캐시 키 — 단일 계산으로 묶이지 않게 [JA] 検索ごとに異なるキャッシュキー — 単一計算にまとめられないように
                 results.add(pool.submit(() -> mvc().perform(get("/api/search").param("category", String.valueOf(CATEGORY))
                         .param("page", "1").param("pageSize", "10").param("includeFilters", "false").param("lowPrice", low))
                         .andReturn()));

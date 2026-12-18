@@ -45,7 +45,7 @@ public final class GrpcTls {
                 .build();
     }
 
-    /** 클라이언트 — 자기 신원 인증서를 내고, 서버 인증서를 내부 CA 와 호스트 이름(dnsNames)으로 확인한다. ／ [JA] クライアント — 自分の身元証明書を出し、サーバー証明書を内部 CA とホスト名(dnsNames)で確認する。 */
+    /** 클라이언트 — 자기 신원 인증서를 내고, 서버 인증서를 내부 CA 와 호스트 이름(dnsNames)으로 확인한다. [JA] クライアント — 自分の身元証明書を出し、サーバー証明書を内部 CA とホスト名(dnsNames)で確認する。 */
     public static SslContext client(String keyStorePath, String keyStorePassword, String caPemPath) throws Exception {
         return GrpcSslContexts.forClient()
                 .keyManager(keyManagers(keyStorePath, keyStorePassword))
@@ -53,7 +53,7 @@ public final class GrpcTls {
                 .build();
     }
 
-    /** 설정이 TLS 를 켜라고 하는가 — 키스토어와 CA 가 둘 다 읽을 수 있어야 한다. ／ [JA] 設定が TLS を有効にせよと言っているか — キーストアと CA の両方が読める必要がある。 */
+    /** 설정이 TLS 를 켜라고 하는가 — 키스토어와 CA 가 둘 다 읽을 수 있어야 한다. [JA] 設定が TLS を有効にせよと言っているか — キーストアと CA の両方が読める必要がある。 */
     public static boolean configured(String keyStorePath, String caPemPath) {
         return readable(keyStorePath) && readable(caPemPath);
     }

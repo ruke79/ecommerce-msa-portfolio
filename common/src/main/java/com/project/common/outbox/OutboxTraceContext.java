@@ -14,12 +14,12 @@ import io.micrometer.tracing.propagation.Propagator;
 /**
  * 아웃박스를 건너도 추적이 이어지게 한다 (docs/51 §4e).
  *
- * <h3>끊기던 자리</h3>
+ * <h3>끊기는 자리</h3>
  *
  * <p>아웃박스는 "행을 쓰는 순간" 과 "보내는 순간" 이 다른 스레드다. 행은 요청(또는 리스너) 안에서
  * 쓰이지만, 보내는 것은 몇 초 뒤 스케줄러다. 추적 문맥은 스레드에 붙어 있으므로 스케줄러에는 없다 —
- * 그래서 Kafka 헤더에 실리는 추적은 <b>스케줄러가 새로 시작한 것</b>이었다. Zipkin 에서 "주문 결제"
- * 요청은 DB 에 행을 쓰고 끝났고, 결제 요청·결제 응답·주문 확정은 따로 떨어진 추적이었다.
+ * 그대로 두면 Kafka 헤더에 실리는 추적은 <b>스케줄러가 새로 시작한 것</b>이 된다. Zipkin 에서 "주문 결제"
+ * 요청은 DB 에 행을 쓰고 끝나고, 결제 요청·결제 응답·주문 확정은 따로 떨어진 추적이 된다.
  *
  * <h3>잇는 방법</h3>
  *
@@ -40,12 +40,12 @@ import io.micrometer.tracing.propagation.Propagator;
  *
  * <p>[JA] アウトボックスをまたいでもトレースが途切れないようにする (docs/51 §4e)。
  *
- * <h3>途切れていた箇所</h3>
+ * <h3>途切れる箇所</h3>
  *
  * <p>アウトボックスでは「行を書く瞬間」と「送る瞬間」が別スレッドである。行はリクエスト(またはリスナー)の中で
  * 書かれるが、送るのは数秒後のスケジューラである。トレースコンテキストはスレッドに紐づくのでスケジューラには存在しない —
- * そのため Kafka ヘッダーに載るトレースは<b>スケジューラが新たに開始したもの</b>だった。Zipkin 上で「注文決済」
- * リクエストは DB に行を書いて終わり、決済リクエスト・決済レスポンス・注文確定はそれぞれ別のトレースだった。
+ * そのままでは Kafka ヘッダーに載るトレースは<b>スケジューラが新たに開始したもの</b>になる。Zipkin 上で「注文決済」
+ * リクエストは DB に行を書いて終わり、決済リクエスト・決済レスポンス・注文確定はそれぞれ別のトレースになる。
  *
  * <h3>つなぐ方法</h3>
  *
@@ -149,26 +149,26 @@ public class OutboxTraceContext {
     /**
      * 받은 메시지의 추적 헤더를 이어받아 {@code action} 을 실행한다 — <b>배치 리스너</b>용.
      *
-     * <h3>🐛 배치 리스너에는 컨슈머 추적이 없다</h3>
+     * <h3>배치 리스너에는 컨슈머 추적이 없다</h3>
      *
      * <p>Spring Kafka 의 컨슈머 추적({@code ContainerProperties.setObservationEnabled(true)})은 레코드
-     * 단위 리스너에만 걸린다. 이 저장소의 컨테이너 팩토리는 <b>전부 배치</b>라, 켜 둔 설정이 어디서도
-     * 동작하지 않았다. 그래서 pay-service 가 결제 요청을 받아 결제 응답 행을 쓸 때 현재 추적이 없었고
-     * ({@link #capture()} 가 null), 결제 응답 릴레이는 새 추적으로 시작했다 — "결제 요청까지는 이어지고
-     * 그 뒤가 끊긴다" 였다.
+     * 단위 리스너에만 걸린다. 이 저장소의 컨테이너 팩토리는 <b>전부 배치</b>라 그 설정은 어디서도
+     * 동작하지 않는다. 그대로면 pay-service 가 결제 요청을 받아 결제 응답 행을 쓸 때 현재 추적이 없어
+     * ({@link #capture()} 가 null) 결제 응답 릴레이가 새 추적으로 시작한다 — "결제 요청까지는 이어지고
+     * 그 뒤가 끊긴다".
      *
      * <p>배치 안의 레코드마다 헤더에서 문맥을 꺼내 이 메서드로 감싼다. 헤더 값은 스프링의 기본 헤더
      * 변환기가 {@code byte[]} 로 넘기므로 문자열로 바꿔 읽는다.
      *
      * <p>[JA] 受信したメッセージのトレースヘッダーを引き継いで {@code action} を実行する — <b>バッチリスナー</b>用。
      *
-     * <h3>🐛 バッチリスナーにはコンシューマートレースがない</h3>
+     * <h3>バッチリスナーにはコンシューマートレースがない</h3>
      *
      * <p>Spring Kafka のコンシューマートレース({@code ContainerProperties.setObservationEnabled(true)})はレコード
-     * 単位のリスナーにしか効かない。このリポジトリのコンテナファクトリは<b>すべてバッチ</b>なので、有効にした設定がどこでも
-     * 機能していなかった。そのため pay-service が決済リクエストを受けて決済レスポンス行を書くときに現在のトレースがなく
-     * ({@link #capture()} が null)、決済レスポンスのリレーは新しいトレースとして始まった — 「決済リクエストまではつながり、
-     * その先が途切れる」状態だった。
+     * 単位のリスナーにしか効かない。このリポジトリのコンテナファクトリは<b>すべてバッチ</b>なので、その設定はどこでも
+     * 機能しない。そのままでは pay-service が決済リクエストを受けて決済レスポンス行を書くときに現在のトレースがなく
+     * ({@link #capture()} が null)、決済レスポンスのリレーは新しいトレースとして始まる — 「決済リクエストまではつながり、
+     * その先が途切れる」。
      *
      * <p>バッチ内のレコードごとにヘッダーからコンテキストを取り出し、このメソッドで包む。ヘッダー値は Spring のデフォルトの
      * ヘッダーコンバーターが {@code byte[]} で渡すので、文字列に変換して読む。
@@ -190,7 +190,7 @@ public class OutboxTraceContext {
      * for (int i = 0; i &lt; messages.size(); i++) {
      *     try (OutboxTraceContext.TraceScope trace = outboxTraceContext.openFrom(
      *             OutboxTraceContext.recordHeaders(kafkaHeaders, i), "receive cart-empty")) {
-     *         ... 예전 본문(continue·체크 예외 그대로) ...
+     *         ... 원래 루프 본문(continue·체크 예외 그대로) ...
      *     } catch (Exception e) {
      *         throw new BatchListenerFailedException("…", e, i);
      *     }
@@ -207,7 +207,7 @@ public class OutboxTraceContext {
      * for (int i = 0; i &lt; messages.size(); i++) {
      *     try (OutboxTraceContext.TraceScope trace = outboxTraceContext.openFrom(
      *             OutboxTraceContext.recordHeaders(kafkaHeaders, i), "receive cart-empty")) {
-     *         ... 従来の本体(continue・チェック例外はそのまま) ...
+     *         ... 元のループ本体(continue・チェック例外はそのまま) ...
      *     } catch (Exception e) {
      *         throw new BatchListenerFailedException("…", e, i);
      *     }
@@ -232,7 +232,7 @@ public class OutboxTraceContext {
         try {
             span = p.extract(carrier, Map::get).name(name).start();
         } catch (RuntimeException e) {
-            return TraceScope.NOOP;   // 깨진 문맥 때문에 처리를 막지 않는다 ／ [JA] 壊れたコンテキストのせいで処理を止めない
+            return TraceScope.NOOP;   // 깨진 문맥 때문에 처리를 막지 않는다 [JA] 壊れたコンテキストのせいで処理を止めない
         }
         Tracer.SpanInScope inScope = t.withSpan(span);
         return () -> {
@@ -271,12 +271,12 @@ public class OutboxTraceContext {
     /**
      * 리스너가 받은 메시지 헤더({@code @Headers})에서 i 번째 레코드의 헤더를 꺼낸다.
      *
-     * <h3>🐛 배치 헤더가 오지 않았다</h3>
+     * <h3>배치 헤더가 오지 않는 경우</h3>
      *
      * <p>{@code List<...>} 를 받는 리스너라도 컨테이너 팩토리에 {@code setBatchToRecordAdapter(...)} 가 있으면
      * 스프링은 배치를 <b>레코드 하나씩</b> 넘긴다 — 그때 헤더는 그 레코드의 것이고
-     * {@code BATCH_CONVERTED_HEADERS} 는 없다. 배치 헤더만 찾던 첫 구현은 운영에서 늘 null 을 받아
-     * 아무것도 잇지 못했다(pay-service·order-service 가 이 모양이다). 두 모양을 다 받는다:
+     * {@code BATCH_CONVERTED_HEADERS} 는 없다 — 배치 헤더만 찾으면 늘 null 을 받아 아무것도 잇지 못한다.
+     * 두 모양을 다 받는다:
      *
      * <ul>
      *   <li>배치 변환 헤더가 있으면 그 목록의 i 번째</li>
@@ -285,12 +285,12 @@ public class OutboxTraceContext {
      *
      * <p>[JA] リスナーが受け取ったメッセージヘッダー({@code @Headers})から i 番目のレコードのヘッダーを取り出す。
      *
-     * <h3>🐛 バッチヘッダーが来なかった</h3>
+     * <h3>バッチヘッダーが来ない場合</h3>
      *
      * <p>{@code List<...>} を受け取るリスナーであっても、コンテナファクトリに {@code setBatchToRecordAdapter(...)} があれば
      * Spring はバッチを<b>レコード一件ずつ</b>渡す — そのときヘッダーはそのレコードのものであり、
-     * {@code BATCH_CONVERTED_HEADERS} は存在しない。バッチヘッダーだけを探していた最初の実装は本番で常に null を受け取り、
-     * 何もつなげなかった(pay-service・order-service がこの形である)。両方の形を受け付ける:
+     * {@code BATCH_CONVERTED_HEADERS} は存在しない — バッチヘッダーだけを探すと常に null を受け取り、何もつなげない。
+     * 両方の形を受け付ける:
      *
      * <ul>
      *   <li>バッチ変換ヘッダーがあれば、そのリストの i 番目</li>
@@ -326,7 +326,7 @@ public class OutboxTraceContext {
         try {
             span = p.extract(carrier, Map::get).name(name).start();
         } catch (RuntimeException e) {
-            return action.get();   // 깨진 문맥 때문에 처리를 막지 않는다 ／ [JA] 壊れたコンテキストのせいで処理を止めない
+            return action.get();   // 깨진 문맥 때문에 처리를 막지 않는다 [JA] 壊れたコンテキストのせいで処理を止めない
         }
         try (Tracer.SpanInScope ignored = t.withSpan(span)) {
             return action.get();

@@ -82,10 +82,8 @@ public class ReviewController {
 
                 return new ResponseEntity<>(result, HttpStatus.OK);
             } catch(RuntimeException e) {
-                // 조회 실패다 — 예전에는 "Review registration failed"(등록 실패)라고 답했다.
-                // 🐛 원인을 남기지 않아 운영에서 400 만 보였다(Review 엔티티의 생성자 누락, B-69). 리뷰 본문은 싣지 않는다.
-                // [JA] 照会失敗である — 以前は "Review registration failed"(登録失敗)と答えていた。
-                //      🐛 原因を残さず運用で 400 しか見えなかった(Review エンティティのコンストラクタ漏れ、B-69)。レビュー本文は載せない。
+                // 조회 실패다(등록 실패가 아니다). 원인은 로그에 남긴다(B-69) — 리뷰 본문은 싣지 않는다.
+                // [JA] 照会の失敗(登録の失敗ではない)。原因はログに残す(B-69) — レビュー本文は載せない。
                 log.warn("리뷰 목록 조회 실패 productId={}", productId, e);
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(new MessageResponse(StatusMessages.REVIEW_LOAD_FAILED));
@@ -178,8 +176,8 @@ public class ReviewController {
 
             }
             else {
-                // 🐛 로그인하지 않은 요청을 404 "User not found"(영어, 본문도 JSON 이 아닌 문자열)로 답했다.
-                // [JA] 🐛 ログインしていないリクエストに 404 "User not found"(英語、本文も JSON ではなく文字列)で答えていた。
+                // 로그인하지 않은 요청은 401 + JSON 문구.
+                // [JA] ログインしていないリクエストは 401 + JSON の文言。
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(new MessageResponse(StatusMessages.LOGIN_REQUIRED));
             }
@@ -203,8 +201,8 @@ public class ReviewController {
                     return new ResponseEntity<>(response, HttpStatus.OK);
 
                 } catch (java.util.NoSuchElementException e) {
-                    // 지울 내 리뷰가 없다 — 예전에는 200 이라 화면이 "삭제되었습니다" 를 띄웠다.
-                    // [JA] 消す自分のレビューがない — 以前は 200 で画面が「削除されました」を出していた。
+                    // 지울 내 리뷰가 없다 — 200 이면 화면이 "삭제되었습니다" 를 띄운다.
+                    // [JA] 消す自分のレビューがない — 200 だと画面が「削除しました」を出してしまう。
                     return ResponseEntity.status(HttpStatus.NOT_FOUND)
                             .body(new MessageResponse(ClientMessage.of(e, StatusMessages.REVIEW_DELETE_FAILED)));
                 } catch(RuntimeException e) {

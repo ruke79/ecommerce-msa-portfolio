@@ -33,8 +33,8 @@ public class SeventeenTrackCarrierAdapter implements CarrierAdapter {
      * 진짜 17TRACK 은 비어 있다 — 상태별 기본 주기(접수 6시간 · 이동 3시간 · 배달 출발 30분)가 택배사 리듬이다.
      * 실습 모의 서버는 한 단계가 60초라 상한을 건다({@code ops/53 carriermock on} 이 {@code DELIVERY_17TRACK_POLL_INTERVAL_CAP_SECONDS}).
      *
-     * <p>🐛 2026-12-07 18:18 UTC 실습 D: 밀림이 0 이 되자 첫 조회가 바로 '접수' 를 받아 다음 조회가 6시간 뒤 —
-     * '택배 완료 → 주문 DELIVERED' 0건(docs/108 §8-3-4). 시뮬레이터 어댑터와 같은 장치다.
+     * <p>상한이 없으면 모의 서버에서 첫 조회가 바로 '접수' 를 받아 다음 조회가 6시간 뒤라 '택배 완료 → 주문 DELIVERED' 를
+     * 볼 수 없다(docs/108 §8-3-4). 시뮬레이터 어댑터와 같은 장치다.
      *
      * <p>[JA] 本物の 17TRACK は空 — 状態別の既定周期が宅配会社のリズム。実習モックは一段 60 秒なので上限を掛ける。
      */

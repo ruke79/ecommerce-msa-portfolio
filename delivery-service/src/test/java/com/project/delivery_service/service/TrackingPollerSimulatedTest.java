@@ -110,7 +110,7 @@ class TrackingPollerSimulatedTest {
 
         assertThat(shipment.getNextPollAt()).as("끝나면 더 조회하지 않는다").isNull();
         for (DeliveryStatus s : expected) {
-            if (s != DeliveryStatus.INFO_RECEIVED) {   // 접수는 송장 등록 때 이미 발행됐다 ／ [JA] 受付は送り状登録時にすでに発行された
+            if (s != DeliveryStatus.INFO_RECEIVED) {   // 접수는 송장 등록 때 이미 발행됐다 [JA] 受付は送り状登録時にすでに発行された
                 verify(publisher).publish(any(), eq(s));
             }
         }

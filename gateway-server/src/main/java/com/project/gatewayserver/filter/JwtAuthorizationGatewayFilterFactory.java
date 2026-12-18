@@ -30,20 +30,19 @@ import reactor.core.publisher.Mono;
  * 라우트 필터 {@code JwtAuthorization} — 액세스 토큰을 검증하고, 검증된 클레임에서만 신원 헤더(User-Id · User-Email · User-Role)를 싣는다.
  *
  * <p>토큰은 {@code Authorization: Bearer …} 에서, 없으면 {@code ACCESS} 쿠키에서. 서명 · 만료 · 종류를 <b>한 번의 파싱</b>으로 본다 —
- * 예전에는 같은 토큰을 요청마다 여섯 번(만료 · 상태 · 종류 · subject · role · uid) HMAC 검증했다.
+ * 클레임마다 따로 파싱하면 같은 토큰을 요청마다 여러 번 HMAC 검증한다.
  *
  * <p>라우트 목록에서 {@code RemoveRequestHeader=Cookie} 보다 앞에 둔다(RateLimiterPlacementTest) — 쿠키를 지운 뒤 찾지 않는다.
  *
  * <p>[JA] ルートフィルター JwtAuthorization — アクセストークンを検証し、検証済みクレームからだけ身元ヘッダーを載せる。署名・期限・種別を
- * 一回のパースで見る(以前は同じトークンをリクエストごとに六回検証していた)。
+ * 一回のパースで見る(クレームごとにパースすると同じトークンを何度も検証する)。
  */
 @Slf4j
 @Component
 public class JwtAuthorizationGatewayFilterFactory
         extends AbstractGatewayFilterFactory<JwtAuthorizationGatewayFilterFactory.Config> {
 
-    /** 설정 항목 없음 — 예전의 exceptPaths 는 어느 라우트도 쓰지 않았고, 경로 재작성 앞뒤에 따라 뜻이 달라져 지웠다. */
-    // [JA] 設定項目なし — 以前の exceptPaths はどのルートも使っておらず、パス書き換えの前後で意味が変わるので削除した。
+    /** 설정 항목 없음 — 제외 경로는 두지 않는다(경로 재작성 앞뒤에 따라 뜻이 달라진다). 공개 경로는 이 필터가 없는 라우트로 나눈다. [JA] 設定項目なし — 除外パスは置かない(パス書き換えの前後で意味が変わる)。公開パスはこのフィルタのないルートに分ける。 */
     public static class Config {
     }
 
@@ -65,7 +64,7 @@ public class JwtAuthorizationGatewayFilterFactory
     private boolean jwtAcceptLegacy = true;
 
     /**
-     * 로그인 해제 시각 확인(docs/68 §7 · docs/57 §22) — 끄면 예전처럼 서명 · 만료만 본다. [JA] ログイン解除時刻の確認 — 切ると以前どおり。
+     * 로그인 해제 시각 확인(docs/68 §7 · docs/57 §22) — 끄면 서명 · 만료만 본다. [JA] ログイン解除時刻の確認 — 切ると署名 · 期限だけを見る。
      */
     @Value("${gateway.session-cutoff.enabled:true}")
     private boolean sessionCutoffEnabled = true;
@@ -79,10 +78,10 @@ public class JwtAuthorizationGatewayFilterFactory
 
     /**
      * 해제 확인의 결과를 센다 — {@value #CUTOFF_METRIC}{@code {result}}: {@code revoked}(해제 뒤의 토큰을 401) · {@code error} ·
-     * {@code timeout} · {@code no_redis}(확인하지 못해 통과). 🐛 예전에는 통과도 거절도 debug 로그뿐이라, 2026-11-21 운영에서
-     * "비밀번호를 재설정했는데 다른 브라우저가 그대로" 일 때 게이트웨이가 401 을 줬는지조차 알 수 없었다.
+     * {@code timeout} · {@code no_redis}(확인하지 못해 통과). "비밀번호를 재설정했는데 다른 브라우저가 그대로" 일 때 게이트웨이가
+     * 401 을 줬는지를 이 계수로 본다(로그는 debug 뿐).
      */
-    // [JA] 解除確認の結果を数える。以前は通過も拒否も debug ログだけで、2026-11-21 本番で別ブラウザが残ったとき 401 を返したかすら分からなかった。
+    // [JA] 解除確認の結果を数える。別ブラウザが残ったときゲートウェイが 401 を返したかをこの計数で見る(ログは debug だけ)。
     static final String CUTOFF_METRIC = "gateway.session.cutoff";
     /** 데모 계정이 막힌 동작으로 403 을 받은 수. [JA] デモアカウントが止められた操作で 403 を受けた数。 */
     static final String DEMO_BLOCKED_METRIC = "gateway.demo.blocked";
@@ -159,16 +158,16 @@ public class JwtAuthorizationGatewayFilterFactory
                 // [JA] 期限切れは正常な流れである — 画面が 401 を受けるとリフレッシュで新しいトークンを受け取る
                 return unauthorized(exchange, "expired", relogin(exchange));
             } catch (JwtException | IllegalArgumentException e) {
-                // 🐛 예전: 서명이 안 맞는 토큰 · 모르는 kid 는 예외가 그대로 올라가 500 이었다. 401 이어야 화면이 리프레시로 새 토큰을
-                //    받는다 — 키를 은퇴시킨 직후(docs/68 §17) 옛 키의 토큰을 든 사용자가 500 을 보게 된다. 종류만 남긴다(토큰은 남기지 않는다).
-                // [JA] 以前は署名不一致 · 未知の kid の例外がそのまま上がり 500 だった。401 なら画面がリフレッシュで新しいトークンを受け取る。
+                // 서명이 안 맞는 토큰 · 모르는 kid 도 401 — 그래야 화면이 리프레시로 새 토큰을 받는다(키를 은퇴시킨 직후 옛 키의
+                //    토큰을 든 사용자, docs/68 §17). 예외가 올라가면 500 이 된다. 종류만 남긴다(토큰은 남기지 않는다).
+                // [JA] 署名不一致 · 未知の kid も 401(例外が上がると 500)。401 なら画面がリフレッシュで新しいトークンを受け取る。
                 return unauthorized(exchange, e.getClass().getSimpleName(), relogin(exchange));
             }
 
-            // 🔒 액세스 토큰만 신원으로 받는다. 예전에는 서명·만료만 봐서 14일짜리 리프레시 토큰(같은 키로 서명)이 Bearer 로
-            //    통했고, 로그아웃 뒤에도 그랬다(user-service JwtUtils.TOKEN_TYPE_CLAIM). 종류 클레임이 없는 옛 액세스 토큰도
-            //    여기서 한 번 401 — 화면은 401 이면 리프레시로 새 토큰을 받는다.
-            // [JA] 🔒 アクセストークンだけを身元として受け付ける。リフレッシュトークン(同じ鍵で署名)が Bearer として通っていた。
+            // 🔒 액세스 토큰만 신원으로 받는다. 서명·만료만 보면 14일짜리 리프레시 토큰(같은 키로 서명)이 Bearer 로 통한다 —
+            //    로그아웃 뒤에도(user-service JwtUtils.TOKEN_TYPE_CLAIM). 종류 클레임이 없는 액세스 토큰도 401 —
+            //    화면은 401 이면 리프레시로 새 토큰을 받는다.
+            // [JA] 🔒 アクセストークンだけを身元として受け付ける。種別を見ないとリフレッシュトークン(同じ鍵で署名)が Bearer として通る。
             if (!ACCESS.equals(claims.get(TOKEN_TYPE_CLAIM, String.class))) {
                 return unauthorized(exchange, "not an access token", relogin(exchange));
             }
@@ -230,13 +229,13 @@ public class JwtAuthorizationGatewayFilterFactory
      * 로그인 해제 뒤의 액세스 토큰을 거절한다 — {@code auth:cutoff:<uid>}(user-service 가 "모든 기기에서 로그아웃" · 비밀번호 변경 ·
      * 재설정 · 관리자 잠금 · 탈퇴 · 리프레시 재사용 감지 때 쓴다) 보다 이른 {@code iat} 는 401.
      *
-     * <p>🐛 예전에는 게이트웨이가 서명 · 만료만 봐서, 훔친 액세스 토큰은 그 사건들 뒤에도 수명(최대 15분)까지 주문 · 결제 · 개인정보 API 에
-     * 통했다(docs/68 §7 — "15분이면 충분" 이라 두었던 것). 긴 연결(채팅 · 알림)은 이미 같은 값으로 즉시 끊었다(docs/68 §9).
+     * <p>서명 · 만료만 보면 훔친 액세스 토큰이 그 사건들 뒤에도 수명(최대 15분)까지 주문 · 결제 · 개인정보 API 에 통한다(docs/68 §7).
+     * 긴 연결(채팅 · 알림)도 같은 값으로 즉시 끊는다(docs/68 §9).
      * 비용: 인증 요청마다 Redis GET 하나(키가 없으면 빈 값 — 대부분). Redis 가 느리거나 죽으면 막지 않는다 — 전체 장애로 키우지 않고,
      * 만료가 여전히 15분 상한을 건다. 이 기기의 새 토큰(재발급 · 갱신)은 iat ≥ 해제 시각이라 통한다.
      *
-     * <p>[JA] ログイン解除後のアクセストークンを拒否する — auth:cutoff より早い iat は 401。以前は署名 · 期限だけで、盗まれたトークンが
-     * 最大 15 分通った。Redis が遅い · 落ちているときは通す(全体障害にしない、期限が 15 分の上限)。
+     * <p>[JA] ログイン解除後のアクセストークンを拒否する — auth:cutoff より早い iat は 401。署名 · 期限だけでは盗まれたトークンが
+     * 最大 15 分通る。Redis が遅い · 落ちているときは通す(全体障害にしない、期限が 15 分の上限)。
      */
     Mono<Boolean> sessionStillValid(Long uid, Claims claims) {
         if (!sessionCutoffEnabled) {
@@ -248,7 +247,7 @@ public class JwtAuthorizationGatewayFilterFactory
         }
         java.util.Date issuedAt = claims.getIssuedAt();
         if (issuedAt == null) {
-            return Mono.just(true);   // iat 없는 토큰은 만들지 않는다(JwtUtils) — 모르는 모양 때문에 모두를 막지 않는다 ／ [JA] iat のないトークンは作らない(JwtUtils) — 知らない形のせいで全員を塞がない
+            return Mono.just(true);   // iat 없는 토큰은 만들지 않는다(JwtUtils) — 모르는 모양 때문에 모두를 막지 않는다 [JA] iat のないトークンは作らない(JwtUtils) — 知らない形のせいで全員を塞がない
         }
         long iat = issuedAt.getTime() / 1000;
         return redis.opsForValue().get(com.project.common.security.SessionRevocation.cutoffKey(uid))
@@ -314,8 +313,7 @@ public class JwtAuthorizationGatewayFilterFactory
     }
 
     /**
-     * 401 과 요청 언어의 문구. 로그는 한 줄 · DEBUG — 만료 · 미로그인은 정상 흐름이라 ERROR 로 두면 경보 잡음이 된다(예전에는 문구 그대로
-     * ERROR 두 번). 토큰 · 신원은 남기지 않는다.
+     * 401 과 요청 언어의 문구. 로그는 한 줄 · DEBUG — 만료 · 미로그인은 정상 흐름이라 ERROR 로 두면 경보 잡음이 된다. 토큰 · 신원은 남기지 않는다.
      */
     /** RewritePath 전의 요청 주소 — 없으면(라우트 밖 시험) 지금 주소. [JA] RewritePath 前の要求アドレス。 */
     static java.net.URI originalUri(ServerWebExchange exchange) {

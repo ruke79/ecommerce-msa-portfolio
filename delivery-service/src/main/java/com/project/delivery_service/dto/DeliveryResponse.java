@@ -23,8 +23,7 @@ import com.project.delivery_service.domain.Shipment;
 public record DeliveryResponse(
         Long deliveryId,
         /**
-         * 🐛 <b>문자열이다.</b> 예전에는 {@code Long} 이었고, 그래서 관리자 화면의 송장 등록이
-         * 언제나 "주문 또는 택배사를 찾을 수 없습니다" 였다.
+         * <b>문자열이다.</b> {@code Long} 이면 관리자 화면의 송장 등록이 언제나 "주문 또는 택배사를 찾을 수 없습니다" 가 된다.
          *
          * <p>주문 번호는 TSID 라 18자리다({@code 889196209423729897}). 자바에서는 {@code long}
          * 이라 멀쩡하지만, JSON 숫자로 내려보내면 브라우저의 {@code JSON.parse} 가
@@ -90,7 +89,7 @@ public record DeliveryResponse(
                 delivery.overallStatus().stage().name(),
                 delivery.overallEstimatedAt(),
                 delivery.canChangeAddress(),
-                delivery.canChangeAddress(),   // 취소 가능 조건도 '발송 전'으로 같다 ／ [JA] キャンセル可能条件も「発送前」で同じ
+                delivery.canChangeAddress(),   // 취소 가능 조건도 '발송 전'으로 같다 [JA] キャンセル可能条件も「発送前」で同じ
                 delivery.getReorderedFromOrderId() == null ? null
                         : String.valueOf(delivery.getReorderedFromOrderId()),
                 new AddressView(delivery.getRecipientName(), delivery.getRecipientPhone(),

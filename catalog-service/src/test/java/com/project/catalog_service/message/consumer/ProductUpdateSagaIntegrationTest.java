@@ -173,15 +173,15 @@ class ProductUpdateSagaIntegrationTest {
 
         // productId, skuId, sizeId, 초기 재고 — 테스트별 전용 상품
         // [JA] productId、skuId、sizeId、初期在庫 — テスト別の専用商品
-        insertProduct(100L, 1000L, 5000L, 10L, 50);   // 단건 차감 ／ [JA] 単件の差し引き
-        insertProduct(101L, 1001L, 5001L, 11L, 80);   // 재전달 멱등성 ／ [JA] 再配信の冪等性
-        insertProduct(102L, 1002L, 5002L, 12L, 50);   // 다중 항목 (1) ／ [JA] 複数項目(1)
-        insertProduct(103L, 1003L, 5003L, 13L, 80);   // 다중 항목 (2) ／ [JA] 複数項目(2)
-        insertProduct(104L, 1004L, 5004L, 14L, 50);   // poison message 이후 처리 ／ [JA] poison message 以降の処理
-        insertProduct(105L, 1005L, 5005L, 15L, 50);   // 서로 다른 eventId ／ [JA] 異なる eventId
-        insertProduct(106L, 1006L, 5006L, 16L, 50);   // 미존재 상품 주문 (불변이어야 함) ／ [JA] 存在しない商品の注文(不変でなければならない)
-        insertProduct(107L, 1007L, 5007L, 17L, 50);   // 연속 주문 누적 ／ [JA] 連続注文の累積
-        insertProduct(108L, 1008L, 5008L, 18L, 50);   // 키 없는 망가진 메시지 → DLT 이후 처리 ／ [JA] キーのない壊れたメッセージ → DLT 以降の処理
+        insertProduct(100L, 1000L, 5000L, 10L, 50);   // 단건 차감 [JA] 単件の差し引き
+        insertProduct(101L, 1001L, 5001L, 11L, 80);   // 재전달 멱등성 [JA] 再配信の冪等性
+        insertProduct(102L, 1002L, 5002L, 12L, 50);   // 다중 항목 (1) [JA] 複数項目(1)
+        insertProduct(103L, 1003L, 5003L, 13L, 80);   // 다중 항목 (2) [JA] 複数項目(2)
+        insertProduct(104L, 1004L, 5004L, 14L, 50);   // poison message 이후 처리 [JA] poison message 以降の処理
+        insertProduct(105L, 1005L, 5005L, 15L, 50);   // 서로 다른 eventId [JA] 異なる eventId
+        insertProduct(106L, 1006L, 5006L, 16L, 50);   // 미존재 상품 주문 (불변이어야 함) [JA] 存在しない商品の注文(不変でなければならない)
+        insertProduct(107L, 1007L, 5007L, 17L, 50);   // 연속 주문 누적 [JA] 連続注文の累積
+        insertProduct(108L, 1008L, 5008L, 18L, 50);   // 키 없는 망가진 메시지 → DLT 이후 처리 [JA] キーのない壊れたメッセージ → DLT 以降の処理
         seeded = true;
     }
 
@@ -331,7 +331,7 @@ class ProductUpdateSagaIntegrationTest {
                 ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         try (var producer = new KafkaProducer<String, String>(config)) {
             var broken = new ProducerRecord<String, String>(TOPIC, "{깨진 JSON — 역직렬화가 반드시 실패한다");
-            broken.headers().add(TYPE_HEADER, REQUEST_TYPE.getBytes());   // 키 없음 ／ [JA] キーなし
+            broken.headers().add(TYPE_HEADER, REQUEST_TYPE.getBytes());   // 키 없음 [JA] キーなし
             producer.send(broken);
             producer.flush();
         }

@@ -19,11 +19,11 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 환불 한 건을 {@code order-refunded} 토픽으로 알린다 (docs/49 §10).
  *
- * <h3>🐛 부분 환불에는 알림이 없었다</h3>
+ * <h3>부분 환불에도 알림이 가게 한다</h3>
  *
  * <p>"환불 완료" 알림은 pay-service 의 결제 응답(CANCELED)에서 나온다. 그런데 order-service 는 <b>전액이
  * 다 돌아갔을 때만</b> pay-service 에 CANCELED 를 보낸다(부분 환불은 결제가 아직 살아 있다). 그래서 품목
- * 일부를 환불하면 돈은 돌아가는데 앱·메일 어디에도 알림이 없었다.
+ * 일부를 환불하면 결제 응답이 나가지 않으므로, 이 이벤트가 없으면 앱·메일 어디에도 알림이 없다.
  *
  * <p>환불 <b>한 건마다</b> 발행한다 — 전액이면 {@code complete=true}. 알림을 만들지는 받는 쪽이 정한다
  * (전액은 결제 응답 쪽이 이미 알리므로 notification-service 는 건너뛴다).

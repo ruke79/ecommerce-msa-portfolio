@@ -22,13 +22,13 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 기동 때 검색을 데운 뒤에 손님을 받는다(2026-12-05 운영 매일 시험 · docs/111 §3).
+ * 기동 때 검색을 데운 뒤에 손님을 받는다(docs/111 §3).
  *
  * <h3>왜</h3>
  *
  * <p>catalog 를 재시작한 직후 DB 를 쓰는 검색(카테고리 목록 · 가격 필터 · 필터 키 · 이름 검색)의 첫 요청은 JIT · 커넥션 풀 · PostgreSQL
- * 버퍼(가격 EXISTS 의 사이즈 표 · 키 GIN · 이름 trigram)가 모두 차갑다 — 운영에서 첫 회 1 ~ 2.5초, 매일 시험(초당 20)의 데우기 1분에
- * 5xx 88건(가격 필터 43 · 이름 검색 44 · 최대 6.5초)이었다. 측정 9분은 오류 0% · p99 68ms 였으니 '차가운 몇십 초' 만의 문제다.
+ * 버퍼(가격 EXISTS 의 사이즈 표 · 키 GIN · 이름 trigram)가 모두 차갑다 — 첫 요청이 몇 초씩 걸려 5xx 가 난다. 데워진 뒤에는
+ * 문제가 없으니 '차가운 몇십 초' 만의 문제다.
  *
  * <h3>어떻게</h3>
  *
@@ -118,8 +118,8 @@ public class SearchWarmup implements ApplicationRunner {
                 search.searchUncached(p);
             } catch (RuntimeException e) {
                 // 시간 초과 · 격벽 · 짧은 검색어 — 데우는 중이라 실패도 데운 것이다(질의가 DB 에서 돌았다).
-                // 무엇이 실패했는지 한 줄씩 — 2026-12-05 운영 첫 배포에서 '실패 2' 만 남아 SQL 취소 시각으로 거꾸로 맞춰야 했다.
-                // [JA] 何が失敗したか一行ずつ — 件数だけでは取消時刻から逆算するしかなかった。
+                // 무엇이 실패했는지 한 줄씩 — 건수만 남기면 SQL 취소 시각으로 거꾸로 맞춰야 한다.
+                // [JA] 何が失敗したか一行ずつ — 件数だけでは取消時刻から逆算するしかない。
                 failed++;
                 log.info("검색 데우기 실패: {} · {}ms · {}", describe(p), (nanoClock.getAsLong() - q0) / 1_000_000L,
                         e.getClass().getSimpleName());

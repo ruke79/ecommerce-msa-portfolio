@@ -21,11 +21,10 @@ public class SubcategoryItemProcessor implements ItemProcessor<SubcategoryCsvDto
             .orElseThrow(() -> new IllegalArgumentException("Invalid category_id: " + item.getCategory_id()));
         
         return Subcategory.builder()
-            //.subcategoryId(item.getSubcategory_id())
             .subcategoryName(item.getSubcategory_name())
             .slug(item.getSlug())
             .category(category)
-            .version(0L) // 초기 버전 설정 ／ [JA] 初期バージョン設定
+            .version(0L) // 초기 버전 설정 [JA] 初期バージョン設定
             .build();
     }
 }

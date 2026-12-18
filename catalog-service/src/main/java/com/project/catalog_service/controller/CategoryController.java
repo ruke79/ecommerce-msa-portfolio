@@ -30,7 +30,6 @@ import com.project.catalog_service.service.CategoryService;
 
 
 
-//import jakarta.mail.Multipart;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.java.Log;
 import lombok.extern.slf4j.Slf4j;
@@ -44,7 +43,6 @@ import java.util.Optional;
 @Slf4j
 @RestController
 @RequestMapping("/api/category")
-// @PreAuthorize("hasRole('ROLE_ADMIN')")
 @RequiredArgsConstructor
 public class CategoryController {
 
@@ -64,18 +62,11 @@ public class CategoryController {
 
             if (!exist) {
 
-                // Category category = new Category();
-                // category.setCategoryName(categoryRequest.getName());
-                // category.setSlug(categoryRequest.getSlug());
-
-                // categoryRepository.save(category);
-
                 CategoryDto dto = categoryService.createCategory(request.getName(), request.getSlug());
 
                 CategoryResponse response = new CategoryResponse(
                         dto.getId(),
                         dto.getName()
-                // category.getSlug()
                 );
 
                 return new ResponseEntity<>(response, HttpStatus.OK);
@@ -132,34 +123,18 @@ public class CategoryController {
     /**
      * 전체 하위 카테고리 목록.
      *
-     * <p><b>⚠️ 결과가 비었다고 400 을 돌려주지 말 것.</b> 예전에는 이랬다:
+     * <p><b>⚠️ 결과가 비었다고 400 을 돌려주지 말 것</b> — 비어 있으면 {@code 200 []}.
      *
-     * <pre>
-     *   if (!subcategories.isEmpty()) { ... 200 ... }
-     *   else return new ResponseEntity&lt;&gt;(SUBCATEGORY_NOT_FOUND, HttpStatus.BAD_REQUEST);
-     * </pre>
-     *
-     * <p>목록 조회에서 <b>0건은 오류가 아니다.</b> 요청은 완벽히 정상이었고 답이 빈 목록일
+     * <p>목록 조회에서 <b>0건은 오류가 아니다.</b> 요청은 정상이고 답이 빈 목록일
      * 뿐이다. 400 은 "당신의 요청이 잘못됐다" 는 뜻이라 클라이언트가 고칠 것이 없다.
      *
-     * <p>그리고 이건 <b>갓 설치한 시스템을 잠가 버린다.</b> 관리자가 하위 카테고리를 만들려면
-     * /admin/category 에 들어가야 하는데, 그 화면이 열리면서 이 API 를 부르고 400 을 받아
-     * "Faild to load subcategories" 로 끝난다 — 하나도 없기 때문에 하나도 만들 수 없는
-     * 닭과 달걀이 된다. 실제로 빈 DB 에서 그 상태가 됐다.
+     * <p>그리고 400 은 <b>갓 설치한 시스템을 잠가 버린다.</b> 관리자가 하위 카테고리를 만들려면
+     * /admin/category 에 들어가야 하는데, 그 화면이 열리면서 이 API 를 부르고 400 을 받으면
+     * 목록을 읽지 못하고 끝난다 — 하나도 없기 때문에 하나도 만들 수 없는 닭과 달걀이 된다.
      *
-     * <p>바로 옆 {@code /categories} 는 빈 검사가 없어 {@code 200 []} 를 준다. 그 비대칭이
-     * "카테고리 토스트는 안 뜨는데 하위 카테고리 토스트만 뜬다" 로 나타났다.
-     *
-     * <p>[JA] 下位カテゴリの全一覧。
-     *      <b>⚠️ 結果が空だからといって 400 を返さないこと。</b> 以前は空なら SUBCATEGORY_NOT_FOUND を BAD_REQUEST で返していた。
-     *      一覧照会で <b>0 件はエラーではない。</b> リクエストは完全に正常で、答えが空の一覧だった
-     *      だけである。400 は「あなたのリクエストが間違っている」という意味なので、クライアントには直すものがない。
-     *      そしてこれは <b>インストール直後のシステムをロックしてしまう。</b> 管理者が下位カテゴリを作るには
-     *      /admin/category に入る必要があるが、その画面が開くときにこの API を呼んで 400 を受け取り
-     *      "Faild to load subcategories" で終わる — 1 つもないから 1 つも作れない
-     *      鶏と卵になる。実際に空の DB でその状態になった。
-     *      すぐ隣の {@code /categories} は空チェックがなく {@code 200 []} を返す。その非対称が
-     *      「カテゴリのトーストは出ないのに下位カテゴリのトーストだけ出る」として現れた。
+     * <p>바로 옆 {@code /categories} 와 같게 빈 목록은 {@code 200 []} 이다.
+     * [JA] 全サブカテゴリ一覧。⚠️ 結果が空でも 400 を返さない — 空なら 200 []。一覧照会で 0 件はエラーではなく、400 はクライアントが直すものがない。
+     * [JA] しかも 400 は新規インストールを閉じ込める — 管理画面がこの API で 400 を受けると一覧を読めず、一つもないので一つも作れない鶏と卵になる。隣の /categories と同じく空は 200 []。
      */
     @GetMapping("/product/allsubcategories")
     ResponseEntity<?> loadAllSubcategories() {
@@ -203,11 +178,8 @@ public class CategoryController {
                             item.getSubcategoryName(), item.getCategory().getCategoryName())));
 
             // 위 메서드와 같은 이유로 0건도 200 이다. 하위 카테고리가 아직 없는 카테고리는
-            // 정상이며, 그걸 400 으로 돌려주면 상품 등록 폼이 열리다 만다
-            // (admin/Index.jsx 의 getSubs 는 catch 조차 없어 콘솔에 처리되지 않은 거절이 남았다).
-            // [JA] 上のメソッドと同じ理由で 0 件も 200 である。下位カテゴリがまだないカテゴリは
-            //      正常であり、それを 400 で返すと商品登録フォームが開きかけで止まる
-            //      (admin/Index.jsx の getSubs は catch すらなく、コンソールに未処理の拒否が残った)。
+            // 정상이며, 그걸 400 으로 돌려주면 상품 등록 폼이 열리다 만다.
+            // [JA] 上のメソッドと同じ理由で 0 件も 200。サブカテゴリがまだないカテゴリは正常で、400 を返すと商品登録フォームが開きかけて止まる。
             return new ResponseEntity<>(subCategoryList, HttpStatus.OK);
         } catch (RuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)

@@ -28,7 +28,7 @@ import org.slf4j.LoggerFactory;
  * <h3>왜</h3>
  *
  * <p>아웃박스 테이블(cart · order · pay · user)은 {@code created_at} 월 단위 RANGE 파티션이다. V1 마이그레이션이
- * 2026-07 ~ 2027-01 을 만들어 두었고, <b>그 뒤를 만드는 장치가 없었다.</b> 2027-02 부터는 모든 행이 DEFAULT 파티션에
+ * 2026-07 ~ 2027-01 을 만들어 두었고, <b>그 뒤는 이 잡이 만든다.</b> 없으면 2027-02 부터는 모든 행이 DEFAULT 파티션에
  * 쌓인다. 에러는 나지 않는다 — 그래서 아무도 모른다. 그러다 누군가 2027-02 파티션을 손으로 만들면
  * {@code updated partition constraint for default partition would be violated} 로 실패한다(DEFAULT 에 그 달의 행이 이미 있다).
  *
@@ -46,8 +46,7 @@ import org.slf4j.LoggerFactory;
  * </ul>
  *
  * <p><b>오래된 달은 지운다 — 보존 기간({@code retentionMonths}, 기본 3)보다 오래되고 끝나지 않은 행이 없을 때만</b>({@link #prune},
- * docs/09 §4.6). 예전(2026-11-14 까지)에는 지우지 않았다 — 보존 정책을 정하기 전이라 사람이 하기로 했고, 아무도 하지 않아 V1 의
- * 2026-07 부터 모든 달이 남았다. 끝나지 않은 행(STARTED · FAILED · 상태 없음)이 하나라도 있으면 그 달은 남기고 경고한다 — 아직
+ * docs/09 §4.6). 끝나지 않은 행(STARTED · FAILED · 상태 없음)이 하나라도 있으면 그 달은 남기고 경고한다 — 아직
  * 발행되지 않은 메시지다. {@code retentionMonths} 0 이면 지우지 않는다.
  *
  * <p>[JA] アウトボックスの月次パーティションを<b>数か月先の分まで前もって</b>作っておく (docs/09 §4.6 · docs/62 §3)。
@@ -55,7 +54,7 @@ import org.slf4j.LoggerFactory;
  * <h3>なぜ</h3>
  *
  * <p>アウトボックステーブル(cart · order · pay · user)は {@code created_at} の月単位 RANGE パーティションである。V1 マイグレーションが
- * 2026-07 ~ 2027-01 を作っておいたが、<b>その先を作る仕組みがなかった。</b> 2027-02 以降はすべての行が DEFAULT パーティションに
+ * 2026-07 ~ 2027-01 を作っておき、<b>その先はこのジョブが作る。</b> なければ 2027-02 以降はすべての行が DEFAULT パーティションに
  * 溜まる。エラーにはならない — だから誰も気づかない。そのうち誰かが 2027-02 パーティションを手で作ると
  * {@code updated partition constraint for default partition would be violated} で失敗する(DEFAULT にその月の行が既にある)。
  *
@@ -73,7 +72,7 @@ import org.slf4j.LoggerFactory;
  * </ul>
  *
  * <p><b>古い月は消す — 保持期間({@code retentionMonths}、既定 3)より古く、終わっていない行がないときだけ</b>({@link #prune})。
- * 以前は消さなかった(人がする予定だったが誰もせず、V1 の 2026-07 から全部残った)。終わっていない行(STARTED · FAILED · 状態なし)が
+ * 終わっていない行(STARTED · FAILED · 状態なし)が
  * 一つでもあればその月は残して警告する — まだ発行されていないメッセージである。{@code retentionMonths} 0 なら消さない。
  */
 public class OutboxPartitionMaintainer {
@@ -184,10 +183,7 @@ public class OutboxPartitionMaintainer {
                 if (s != null) {
                     record(table, s);
                     // 만들 것이 없어도 한 줄 남긴다 — 잡이 도는지는 로그만으로 알 수 있어야 한다(6시간에 테이블당 한 줄).
-                    // 예전에는 생성했을 때만 남겨서, V1 이 이미 만들어 둔 달만 남은 동안(2026-10 까지) 잡이 도는지 알 길이 없었다.
                     // [JA] 作るものがなくても一行残す — ジョブが回っているかはログだけで分かるべきである(6 時間ごとにテーブルあたり一行)。
-                    //      以前は作成したときだけ残していたので、V1 が作っておいた月しか残っていない間(2026-10 まで)は
-                    //      ジョブが回っているか知るすべがなかった。
                     log.info("아웃박스 파티션 점검. table={}, 미리 만든 달={}, 생성={}, DEFAULT 행={}",
                             table, s.monthsCovered(), s.created(), s.defaultRows());
                     if (s.defaultRows() > 0) {
@@ -247,6 +243,10 @@ public class OutboxPartitionMaintainer {
      *       — 3 秒上限)。二段階の間で止まること(DETACH されたまま残るテーブル)がない。</li>
      *   <li>[JA] 古い月の行は新たに生まれず(created_at)、状態は COMPLETED へしか進まない — 確認してから消すまでの間に終わっていない行は生じない。</li>
      * </ul>
+     *
+     *
+     * <p>[JA] 保持期間より古い月のパーティションを消す — 終わっていない行がないときだけ。このジョブが作る形のものだけが対象。
+     *      パーティションごとに一トランザクションで確認 → DETACH → DROP(CONCURRENTLY は DEFAULT があると使えない)。
      *
      * @return PostgreSQL 이 아니거나 파티션 테이블이 아니면 null
      */
@@ -349,7 +349,7 @@ public class OutboxPartitionMaintainer {
                 while (rs.next()) {
                     java.util.regex.Matcher m = BOUND.matcher(rs.getString(2) == null ? "" : rs.getString(2));
                     if (!m.find()) {
-                        continue;   // DEFAULT · 다른 모양 ／ [JA] DEFAULT · 別の形
+                        continue;   // DEFAULT · 다른 모양 [JA] DEFAULT · 別の形
                     }
                     YearMonth from = YearMonth.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
                     YearMonth to = YearMonth.of(Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)));
@@ -408,19 +408,18 @@ public class OutboxPartitionMaintainer {
                     String part = partitionName(name, m);
                     if (!attached(c, schema, name, part)) {
                         if (relationExists(c, schema, part)) {
-                            // 이름만 같은 다른 것(DETACH 된 채 남은 테이블 · 같은 이름의 인덱스 등)이 있다. 예전에는 이것을
-                            // "그 달이 있다" 로 보고 건너뛰어, 그 달 행이 모두 조용히 DEFAULT 로 가는데 지표는 꽉 찼다고
-                            // 보고했다. 그 테이블에 무엇이 들었는지 모르니 붙이지도 지우지도 않고 멈춘다 — 사람이 정한다.
+                            // 이름만 같은 다른 것(DETACH 된 채 남은 테이블 · 같은 이름의 인덱스 등)이 있다. 이것을 "그 달이
+                            // 있다" 로 보면 그 달 행이 모두 조용히 DEFAULT 로 가는데 지표는 꽉 찼다고 보고한다.
+                            // 그 테이블에 무엇이 들었는지 모르니 붙이지도 지우지도 않고 멈춘다 — 사람이 정한다.
                             // 이 점검이 실패로 남으므로 last_success 경보(24시간)와 줄어드는 months_ahead 가 알린다.
-                            // [JA] 名前だけ同じ別のもの(DETACH されたまま残ったテーブル・同名のインデックスなど)がある。以前はこれを
-                            //      「その月がある」と見なして飛ばし、その月の行がすべて黙って DEFAULT に入るのに指標は満たされていると
-                            //      報告していた。中身が分からないので付けも消しもせずに止まる — 人が決める。
+                            // [JA] 名前だけ同じ別のもの(DETACH されたまま残ったテーブル・同名のインデックスなど)がある。これを
+                            //      「その月がある」と見なすと、その月の行がすべて黙って DEFAULT に入るのに指標は満たされていると
+                            //      報告する。中身が分からないので付けも消しもせずに止まる — 人が決める。
                             //
-                            // 🐛 예전에는 여기서 바로 던져 트랜잭션 전체가 롤백됐다 — 이 달 하나 때문에 <b>뒤의 달도</b> 만들지 못해,
-                            //    사람이 고칠 때까지 남은 달까지 차례로 DEFAULT 로 갔다. 이제 이 달만 건너뛰고 나머지를 만든 뒤
-                            //    커밋하고, 그다음에 실패로 알린다(성공으로 기록하지 않는다 — 경보는 그대로).
-                            // [JA] 以前はここで即座に投げてトランザクション全体がロールバックされ、後ろの月も作れなかった。
-                            //      今はこの月だけ飛ばして残りを作り、コミットしてから失敗として知らせる。
+                            // 여기서 바로 던지지 않는다 — 트랜잭션 전체가 롤백되면 이 달 하나 때문에 <b>뒤의 달도</b> 만들지 못한다.
+                            //    이 달만 건너뛰고 나머지를 만든 뒤 커밋하고, 그다음에 실패로 알린다(성공으로 기록하지 않는다 — 경보는 그대로).
+                            // [JA] ここで即座に投げない — 全体がロールバックされると後ろの月も作れない。
+                            //      この月だけ飛ばして残りを作り、コミットしてから失敗として知らせる。
                             conflicts.add(schema + "." + part);
                             continue;
                         }
@@ -461,7 +460,7 @@ public class OutboxPartitionMaintainer {
      *
      * <p>점검할 때의 값을 그대로 내지 않고 마지막 성공의 {@code coveredThrough} 와 <b>지금</b>으로 매번 계산한다. 점검 결과를
      * 그대로 내면 성공할 때마다 늘 {@code monthsAhead}(3)라 "줄어든다" 를 볼 수 없고, 실패가 이어지는 동안에는 마지막 값에
-     * 멈춰 있다 — 경보가 잡아야 할 바로 그 상황(잡이 조용히 멈춤)에서 아무것도 알려 주지 못했다. 이제 잡이 멈추면 달이 바뀔
+     * 멈춰 있다 — 경보가 잡아야 할 바로 그 상황(잡이 조용히 멈춤)에서 아무것도 알려 주지 못한다. 이렇게 계산하면 잡이 멈출 때 달이 바뀔
      * 때마다 1 씩 줄어든다. 한 번도 점검하지 못했으면 NaN — 그 경우는 {@code last_success} 경보가 잡는다.
      *
      * <p>[JA] 今を基準に今月より後に残る将来パーティションの数。点検時の値をそのまま出さず、最後の成功の {@code coveredThrough} と
@@ -554,8 +553,8 @@ public class OutboxPartitionMaintainer {
      * (エラー 55P03)、{@link #runOnce} が受けて次の周期にやり直す。advisory lock を取った<b>後</b>に掛ける。
      */
     /**
-     * 🐛 문장 시간 상한도 둔다 — ATTACH 는 DEFAULT 파티션을 훑는 동안 그 파티션을 잠근다(그 사이 DEFAULT 로 가는 삽입이 기다린다).
-     * DEFAULT 에 행이 많이 쌓였으면 그 시간이 길어졌다 — lock_timeout 은 잠금을 <b>얻는</b> 시간만 묶는다. 넘으면 이번 주기는 실패하고
+     * 문장 시간 상한도 둔다 — ATTACH 는 DEFAULT 파티션을 훑는 동안 그 파티션을 잠근다(그 사이 DEFAULT 로 가는 삽입이 기다린다).
+     * DEFAULT 에 행이 많이 쌓이면 그 시간이 길어진다 — lock_timeout 은 잠금을 <b>얻는</b> 시간만 묶는다. 넘으면 이번 주기는 실패하고
      * 다음 주기에 다시 한다(경보가 알린다).
      */
     // [JA] 文の時間上限も置く — ATTACH は DEFAULT を走査する間ロックする。lock_timeout はロックを得る時間しか縛らない。

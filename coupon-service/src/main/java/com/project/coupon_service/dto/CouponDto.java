@@ -60,10 +60,8 @@ public class CouponDto {
         return CouponDto.builder()
                 .id(Long.toString(coupon.getCouponId()))
                 .name(coupon.getName())
-                // 예전에는 `coupon.getStartDate().toString()` 이었다. 날짜는 널 허용
-                // 컬럼이라 하나라도 비어 있으면 목록 조회 전체가 NPE 로 죽었다.
-                // [JA] 以前は `coupon.getStartDate().toString()` だった。日付は NULL 許容
-                //      カラムなので一つでも空なら一覧取得全体が NPE で落ちた。
+                // 날짜는 널 허용 컬럼이다 — 비어 있으면 null 로 둔다(그대로 toString() 하면 목록 조회 전체가 NPE).
+                // [JA] 日付は NULL 許容カラム — 空なら null のままにする(そのまま toString() すると一覧取得全体が NPE)。
                 .startDate(coupon.getStartDate() == null ? null : coupon.getStartDate().toString())
                 .endDate(coupon.getEndDate() == null ? null : coupon.getEndDate().toString())
                 .discount(coupon.getDiscount())

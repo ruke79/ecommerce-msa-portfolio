@@ -283,7 +283,7 @@ class OrderRefundTest {
     void refundAfterReturnAlreadyReceived() {
         order.setOrderStatus(OrderStatus.DELIVERED);
         order.setReturnReceivedAt(java.time.LocalDateTime.now().minusDays(1));
-        order.getOrderedProducts().forEach(p -> p.setReturnedQty(p.getQty()));   // 입고가 세어 둔 것 ／ [JA] 入庫が数えておいたもの
+        order.getOrderedProducts().forEach(p -> p.setReturnedQty(p.getQty()));   // 입고가 세어 둔 것 [JA] 入庫が数えておいたもの
         providerSays(true, "5998", "USD");
 
         Order refunded = service.refundOrder(TRACKING_ID, 7L, true, null);
@@ -353,8 +353,8 @@ class OrderRefundTest {
     @Test
     @DisplayName("🔴 재고 부족분 환불은 돌아온 수로 세지 않는다 — 없는 재고를 복원하지 않게")
     void shortUnitsAreNotReturned() {
-        OrderProduct line = order.getOrderedProducts().get(0);   // 2개 중 ／ [JA] 2 個のうち
-        line.setShortQty(1);                                     // 1개는 배정되지 못했다 ／ [JA] 1 個は割り当てられなかった
+        OrderProduct line = order.getOrderedProducts().get(0);   // 2개 중 [JA] 2 個のうち
+        line.setShortQty(1);                                     // 1개는 배정되지 못했다 [JA] 1 個は割り当てられなかった
         providerSays(true, "1999.00", "USD");
 
         service.refundOrder(TRACKING_ID, null, true, "재고 부족", items(101L, 1));

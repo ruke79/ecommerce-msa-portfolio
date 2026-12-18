@@ -38,11 +38,9 @@ import org.springframework.kafka.listener.DefaultErrorHandler;
 public class KafkaConsumerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。以前はクラスごとに同じ六行を複製し、値が空でもそのまま入れていたため、SSL を有効にした瞬間に空パスで落ちる組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 빈 값은 넣지 않아
+     * SSL 을 켜도 빈 경로로 죽지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れないので SSL を有効にしても空のパスで落ちない。
      */
     @Autowired
     private Environment environment;
@@ -73,14 +71,11 @@ public class KafkaConsumerConfig {
         config.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         config.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
-        // 오프셋이 없을 때(그룹이 처음 뜨거나 7일 무활동으로 만료) 처음부터 읽는다. 🐛 예전: latest — 그 사이의 결제 완료가 전부
-        // 사라져 결제됐는데 배송이 없는 주문이 남았다(아무도 모른다). 다시 읽어도 안전하다 — order_id UNIQUE + 선조회로 멱등이고,
+        // 오프셋이 없을 때(그룹이 처음 뜨거나 7일 무활동으로 만료) 처음부터 읽는다 — latest 면 그 사이의 결제 완료가 전부
+        // 사라져 결제됐는데 배송이 없는 주문이 남는다(아무도 모른다). 다시 읽어도 안전하다 — order_id UNIQUE + 선조회로 멱등이고,
         // 그 사이 취소 · 환불된 주문엔 만들지 않는다(PaymentCompletedListener). 그룹이 이미 있는 운영에서는 저장된 오프셋이 우선이라
         // 배포 즉시 바뀌는 것은 없다(DeliveryKafkaOffsetResetTest).
-        // [JA] オフセットがないとき(グループが初めて起動する、または 7 日の無活動で失効)は最初から読む。🐛 以前: latest — その間の決済完了がすべて
-        //      消え、決済されたのに配送のない注文が残った(誰も気づかない)。読み直しても安全 — order_id UNIQUE + 事前照会で冪等で、
-        //      その間に取消 · 返金された注文には作らない(PaymentCompletedListener)。グループが既にある本番では保存済みのオフセットが優先なので
-        //      デプロイ直後に変わるものはない(DeliveryKafkaOffsetResetTest)。
+        // [JA] オフセットがないときは最初から読む — latest だとその間の決済完了が消え配送のない注文が残る。再読込は冪等で安全。
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         config.putAll(securityProps());

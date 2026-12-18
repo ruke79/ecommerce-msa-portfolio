@@ -417,11 +417,11 @@ public class BatchConfig {
             @Override
             protected void doWrite(jakarta.persistence.EntityManager entityManager, Chunk<? extends T> items) {
                 for (T item : items) {
-                    entityManager.persist(item); // merge() 대신 persist() 사용 ／ [JA] merge() の代わりに persist() を使用
+                    entityManager.persist(item); // merge() 대신 persist() 사용 [JA] merge() の代わりに persist() を使用
                 }
             }
         };
-        //JpaItemWriter<T> writer = new JpaItemWriter<>();
+
         writer.setEntityManagerFactory(entityManagerFactory);        
         return writer;
     }

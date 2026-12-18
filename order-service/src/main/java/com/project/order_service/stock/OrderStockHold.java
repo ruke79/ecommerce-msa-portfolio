@@ -67,9 +67,9 @@ public class OrderStockHold {
         /**
          * catalog 가 요청 자체를 거절했다(줄의 수량이 1 미만 · 줄이 없음 등 — gRPC INVALID_ARGUMENT · HTTP 400). 예약 없이 가지 않는다.
          *
-         * <p>🐛 예전에는 이것도 "닿지 못함" 으로 읽어 예약 없이 진행했다 — 잘못된 주문이 재고 검사를 건너 결제까지 갔다.
+         * <p>"닿지 못함" 과 구별한다 — 같게 읽으면 잘못된 주문이 재고 검사를 건너 결제까지 간다.
          */
-        // [JA] catalog が要求そのものを拒否した(数量 1 未満など)。以前は「到達できない」と同じに読み、予約なしで進めていた。
+        // [JA] catalog が要求そのものを拒否した(数量 1 未満など)。「到達できない」と区別し、予約なしで進めない。
         REJECTED,
         /** catalog 에 닿지 못했다 — 예약 없이 간다. */
         // [JA] catalog に到達できなかった — 予約なしで進める。
@@ -203,10 +203,10 @@ public class OrderStockHold {
 
     /**
      * 경보가 {@code increase()} 로 보는 계수기를 기동 때 0 으로 만든다(B-101) — 첫 사고에 생기면 Prometheus 가 처음 보는 값이 이미 1 이라
-     * {@code increase()} 가 0 이다. 🐛 2026-11-21 전에는 이름을 {@code "order_stock_hold_total"} 로 적어 B-101 가드가 이 계수기를
-     * '앱 밖 지표' 로 보고 건너뛰었다 — Micrometer 관례({@code order.stock.hold})로 적어야 가드가 찾는다(내보내는 이름은 같다).
-     * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る(B-101)。以前は名前を order_stock_hold_total と書き、B-101 のガードが
-     *      「アプリ外の指標」として飛ばしていた — Micrometer の慣例(order.stock.hold)で書く(出力される名前は同じ)。
+     * {@code increase()} 가 0 이다. 이름은 Micrometer 관례({@code order.stock.hold})로 적는다 — {@code "order_stock_hold_total"} 로
+     * 적으면 B-101 가드가 '앱 밖 지표' 로 보고 건너뛴다(내보내는 이름은 같다).
+     * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る(B-101)。名前は Micrometer の慣例(order.stock.hold)で書く —
+     *      order_stock_hold_total と書くと B-101 のガードが「アプリ外の指標」として飛ばす(出力される名前は同じ)。
      */
     @jakarta.annotation.PostConstruct
     void registerAlertCounters() {

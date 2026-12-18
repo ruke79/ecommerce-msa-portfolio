@@ -108,7 +108,7 @@ public class PortOneV2WebhookVerifier {
         for (String part : signatureHeader.trim().split("\\s+")) {
             int comma = part.indexOf(',');
             if (comma < 0 || !"v1".equals(part.substring(0, comma))) {
-                continue;   // 다른 버전의 서명은 후보에서 뺀다 ／ [JA] 別バージョンの署名は候補から外す
+                continue;   // 다른 버전의 서명은 후보에서 뺀다 [JA] 別バージョンの署名は候補から外す
             }
             try {
                 candidates.add(Base64.getDecoder().decode(part.substring(comma + 1)));

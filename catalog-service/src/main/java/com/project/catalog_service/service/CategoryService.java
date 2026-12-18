@@ -34,8 +34,8 @@ public class CategoryService {
     }
 
     public boolean findCategory(String categoryName) {
-        // 🐛 예전: null != Optional — Optional 은 null 이 아니라 언제나 참이었다. 카테고리 만들기(POST /api/category/category)가
-        //    매번 400 "이미 있는 카테고리" 로 막혔다. [JA] Optional を null と比べており常に真で、カテゴリ作成が毎回 400 だった。
+        // Optional 은 isPresent() 로 본다 — null 과 비교하면 언제나 참이라 카테고리 만들기가 늘 "이미 있는 카테고리" 가 된다.
+        // [JA] Optional は isPresent() で見る — null と比べると常に真でカテゴリ作成が毎回拒まれる。
         return categoryRepository.findByCategoryName(categoryName).isPresent();
     }
 

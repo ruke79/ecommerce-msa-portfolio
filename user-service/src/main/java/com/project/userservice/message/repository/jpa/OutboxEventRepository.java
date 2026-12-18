@@ -16,8 +16,7 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, String
      * <h3>왜 {@code FOR UPDATE SKIP LOCKED} 인가</h3>
      *
      * <p>user-service 는 {@code replicas: 2} 로 뜬다. 잠금 없이 조회하면 두 레플리카가
-     * <b>같은 행을 읽고 같은 이벤트를 두 번 발행한다.</b> order-service 의 결제 아웃박스가
-     * 정확히 그 버그를 갖고 있었고(docs/21), 여기서 되풀이하지 않는다.
+     * <b>같은 행을 읽고 같은 이벤트를 두 번 발행한다</b>(docs/21).
      *
      * <p>{@code SKIP LOCKED} 는 "남이 잡은 행은 건너뛰어라" 라는 뜻이다. 그냥
      * {@code FOR UPDATE} 면 두 번째 레플리카가 <b>기다린다</b> — 중복은 막지만 한쪽이

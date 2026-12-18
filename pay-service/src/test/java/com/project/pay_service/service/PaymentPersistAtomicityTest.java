@@ -52,7 +52,7 @@ import com.project.pay_service.repository.jpa.PaymentRepository;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({ PaymentService.class, OrderOutboxHelper.class, JacksonAutoConfiguration.class })
-@Transactional(propagation = Propagation.NOT_SUPPORTED)   // 테스트 트랜잭션이 서비스의 경계를 가리지 않게 ／ [JA] テストのトランザクションがサービスの境界を隠さないように
+@Transactional(propagation = Propagation.NOT_SUPPORTED)   // 테스트 트랜잭션이 서비스의 경계를 가리지 않게 [JA] テストのトランザクションがサービスの境界を隠さないように
 @DisplayName("pay-service — 결제와 아웃박스는 한 트랜잭션")
 class PaymentPersistAtomicityTest {
 

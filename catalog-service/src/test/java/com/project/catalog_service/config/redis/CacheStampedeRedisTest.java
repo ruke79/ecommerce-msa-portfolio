@@ -73,7 +73,7 @@ class CacheStampedeRedisTest {
         AtomicInteger loads = new AtomicInteger();
         Callable<String> loader = () -> {
             loads.incrementAndGet();
-            Thread.sleep(200);   // 100만 상품에서 캐시 밖 검색 한 번(수십 ~ 수백 ms) ／ [JA] 100 万商品でキャッシュ外の検索一回(数十〜数百 ms)
+            Thread.sleep(200);   // 100만 상품에서 캐시 밖 검색 한 번(수십 ~ 수백 ms) [JA] 100 万商品でキャッシュ外の検索一回(数十〜数百 ms)
             return "result";
         };
         CountDownLatch start = new CountDownLatch(1);

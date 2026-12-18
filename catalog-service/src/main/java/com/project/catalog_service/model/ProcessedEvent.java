@@ -50,25 +50,20 @@ public class ProcessedEvent implements Persistable<String> {
     //
     // eventId 는 Kafka 가 준 값을 **그대로 배정**하는 자연 키다. 그래서 save() 시점에 id 가
     // 이미 null 이 아니고, SimpleJpaRepository 는 그것만 보고 persist() 가 아니라 merge() 를
-    // 고른다. 결과가 둘이다.
+    // 고른다. 그러면 결과가 둘이다.
     //
-    //  1. merge 는 붙일 대상을 찾으려 SELECT 를 먼저 던진다 — 이벤트를 처리할 때마다 반드시
-    //     빈손으로 끝나는 SELECT 가 한 번씩 더 나갔다. 바로 앞 줄에서 existsById 로 이미
-    //     같은 행을 확인한 뒤라 완전히 같은 조회가 두 번 나간 셈이다.
+    //  1. merge 는 붙일 대상을 찾으려 SELECT 를 먼저 던진다 — 바로 앞 줄에서 existsById 로
+    //     이미 같은 행을 확인한 뒤라 같은 조회가 두 번 나간다.
     //
     //  2. 더 중요한 쪽. 리스너 주석은 "동시 중복은 PK 충돌로 전체 롤백된다"고 적고 있는데,
     //     merge 는 다른 트랜잭션이 이미 커밋한 같은 eventId 를 SELECT 로 찾아내면 충돌
     //     대신 **UPDATE** 를 낸다. 예외가 없으니 롤백도 없고, 재고 차감은 두 번 반영된다.
-    //     existsById 를 동시에 통과한 두 소비자를 막아 주는 마지막 방어선이 그 경로에서만
-    //     조용히 빠져 있었다. persist() 로 가야 PK 충돌이 실제로 나고 주석대로 동작한다.
-    // [JA] ── なぜ Persistable を実装するのか ──
-    //      eventId は Kafka が与えた値をそのまま割り当てる自然キーだ。そのため save() の時点で id がすでに null ではなく、
-    //      SimpleJpaRepository はそれだけを見て persist() ではなく merge() を選ぶ。結果は二つ。
-    //      1. merge は付け先を探すために先に SELECT を投げる — イベントを処理するたびに、必ず空振りに終わる SELECT が一回余計に出ていた。
-    //      直前の行で existsById によりすでに同じ行を確認した後なので、まったく同じ照会が二回出ていたことになる。
-    //      2. より重要な方。リスナーのコメントは「同時重複は PK 衝突で全体ロールバックされる」と書いているが、merge は別トランザクションが
-    //      すでにコミットした同じ eventId を SELECT で見つけると、衝突の代わりに UPDATE を出す。例外がないのでロールバックもなく、在庫減算は二度反映される。
-    //      existsById を同時に通過した二つの消費者を止める最後の防衛線が、その経路でだけ黙って抜けていた。persist() に行ってこそ PK 衝突が実際に起き、コメントどおりに動く。
+    //     persist() 로 가야 PK 충돌이 실제로 나고, existsById 를 동시에 통과한 두 소비자를
+    //     막는 마지막 방어선이 된다.
+    // [JA] なぜ Persistable を実装するか: eventId は Kafka の値をそのまま割り当てる自然キーなので save() 時に id が null でなく、
+    //     SimpleJpaRepository は persist() でなく merge() を選ぶ。結果は二つ: 1. merge は先に SELECT を投げる — 直前の existsById と同じ照会が二度出る。
+    //     2. より重要 — merge は他トランザクションがコミット済みの同じ eventId を見つけると衝突でなく UPDATE を出す。例外がないのでロールバックもなく、在庫減算が二度反映される。
+    //     persist() なら PK 衝突が実際に起き、existsById を同時に通過した二消費者を止める最後の防衛線になる。
     @Transient
     private boolean persisted;
 

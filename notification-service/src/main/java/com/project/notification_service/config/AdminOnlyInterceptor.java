@@ -17,8 +17,7 @@ import lombok.extern.slf4j.Slf4j;
  * 외부 요청의 이 헤더를 먼저 지운 뒤 자기 값으로 채우므로(IdentityHeaderScrubFilter)
  * 게이트웨이를 거친 요청에서는 위조할 수 없다. 여기서는 그 역할로 인가만 판정한다.
  *
- * <p><b>왜 컨트롤러 안에서 검사하지 않는가.</b> catalog-service 에서 정확히 그 형태의
- * 구멍을 겪었다 — 검사 코드를 메서드마다 넣는 방식은, 새 엔드포인트를 추가하면서 한 줄을
+ * <p><b>왜 컨트롤러 안에서 검사하지 않는가.</b> 검사 코드를 메서드마다 넣는 방식은, 새 엔드포인트를 추가하면서 한 줄을
  * 잊는 순간 그 엔드포인트만 조용히 무방비가 된다. <b>경로 규칙이 곧 인가 규칙</b>이면
  * 잊을 수 없다: 관리자용이면 이 접두사 아래에 두고, 아니면 두지 않는다.
  *
@@ -89,13 +88,12 @@ public class AdminOnlyInterceptor implements HandlerInterceptor {
     /**
      * 판정할 경로 — Spring MVC 가 핸들러를 고를 때 보는 것과 같게(퍼센트 디코딩, 세그먼트의 {@code ;…} 제거, {@code //} 정리).
      *
-     * <p>🐛 예전에는 {@code getRequestURI()}(디코딩 전 원문)를 앞부분만 비교했다. 핸들러 매칭은 디코딩하고 {@code ;…} 를 떼므로
-     * {@code /api/notifications;x=1/admin/broadcasts} · {@code /api/notifications/%61dmin/broadcasts} 는 접두사가 맞지 않아
-     * 통과했고 BroadcastAdminController 에 그대로 닿았다 — 로그인한 일반 사용자가 전체 공지를 만들고 · 지우고 · 예약분을 읽었다.
-     * catalog AdminWriteInterceptor 와 같은 결함이다(C1).
+     * <p>{@code getRequestURI()}(디코딩 전 원문)의 앞부분만 비교하면 안 된다 — 핸들러 매칭은 디코딩하고 {@code ;…} 를 떼므로
+     * {@code /api/notifications;x=1/admin/broadcasts} · {@code /api/notifications/%61dmin/broadcasts} 가 접두사 검사를 비켜
+     * BroadcastAdminController 에 닿는다(일반 사용자가 전체 공지를 만들고 · 지운다). catalog AdminWriteInterceptor 와 같다(C1).
      *
-     * <p>[JA] 判定するパス — Spring MVC がハンドラーを選ぶときと同じく、デコード · {@code ;…} 除去 · {@code //} 整理。以前は生の
-     * URI を前方一致で比べ、エンコードや {@code ;} で管理者専用の全体告知 API を一般ユーザーが使えた。
+     * <p>[JA] 判定するパス — Spring MVC がハンドラーを選ぶときと同じく、デコード · {@code ;…} 除去 · {@code //} 整理。生の
+     * URI の前方一致だと、エンコードや {@code ;} で管理者専用の全体告知 API を一般ユーザーが使えてしまう。
      */
     static String judgedPath(HttpServletRequest request) {
         String path = PATHS.getPathWithinApplication(request);

@@ -121,7 +121,7 @@ class FrankfurterFxRateSourceTest {
         s.rate("USD", "JPY");
         s.rate("USD", "KRW");
 
-        server.verify();   // 한 번만 ／ [JA] 一回だけ
+        server.verify();   // 한 번만 [JA] 一回だけ
     }
 
     @Test

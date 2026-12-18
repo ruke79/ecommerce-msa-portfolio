@@ -20,37 +20,29 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 메일 발송 요청을 {@code outgoing-mail} 토픽에 넣는다. 실제 발송은 notification-service 가 한다.
  *
- * <p><b>왜 여기서 SMTP 를 부르지 않게 바꿨나.</b> 예전에는 {@code RegistrationListener} 가
- * {@code JavaMailSender} 를 직접 호출했다. 그래서
+ * <p><b>왜 여기서 SMTP 를 부르지 않나.</b> 직접 부르면
  *
  * <ul>
- *   <li>메일 서버가 느리면 {@code mailExecutor} 스레드가 그만큼 붙잡혔다(응답은 이미 나간
- *       뒤였지만, 풀이 차면 뒤 요청의 메일이 밀린다)</li>
- *   <li>세 번 재시도해도 실패하면 <b>그 메일은 영영 사라졌다.</b> 남는 것은 ERROR 로그 한 줄뿐이고,
- *       사용자는 계정을 활성화할 방법이 없었다</li>
- *   <li>메일 문안·SMTP 설정·재시도 정책이 user-service 안에 있어, 다른 서비스가 메일을 보내려면
- *       그 코드를 복사해야 했다</li>
+ *   <li>메일 서버가 느린 만큼 스레드가 붙잡히고, 풀이 차면 뒤 요청의 메일이 밀린다</li>
+ *   <li>재시도해도 실패하면 <b>그 메일은 사라지고</b> ERROR 로그 한 줄만 남는다</li>
+ *   <li>메일 문안·SMTP 설정·재시도 정책이 서비스마다 복제된다</li>
  * </ul>
  *
- * <p>이제 여기서는 Kafka 에 한 줄 넣고 끝난다. 내구성·재시도·DLQ 는 notification-service 의
+ * <p>여기서는 Kafka 에 한 줄 넣고 끝난다. 내구성·재시도·DLQ 는 notification-service 의
  * {@code mail_message} 아웃박스가 맡는다(docs/29).
  *
- * <p><b>남은 창.</b> 이 발행 자체가 실패하면(브로커에 닿지 못하면) 메일은 여전히 사라진다.
- * 예전보다 창이 훨씬 좁을 뿐이다 — 같은 클러스터 안의 브로커에 쓰는 것과 외부 SMTP 공급자에
- * 왕복하는 것은 실패 확률이 다르다. 이 창을 완전히 닫으려면 user-service 의 아웃박스를 살려
- * 사용자 저장과 같은 트랜잭션에 메일 요청을 적어야 한다({@code OutboxScheduler} 가 구현체 없이
- * 껍데기만 남아 있다 — docs/29 §5).
+ * <p><b>남은 창.</b> 이 발행 자체가 실패하면(브로커에 닿지 못하면) 메일은 사라진다 — 같은 클러스터 안의
+ * 브로커에 쓰는 것은 외부 SMTP 공급자에 왕복하는 것보다 실패 확률이 낮을 뿐이다. 가입 확인 · 비밀번호 재설정 메일은
+ * 그래서 아웃박스 행으로 둔다({@code RegistrationMailRelay}, docs/29 §5).
  *
- * <p>[JA] メール送信リクエストを {@code outgoing-mail} トピックに入れる。実際の送信は notification-service が行う。
- * <b>なぜここで SMTP を呼ばないように変えたか。</b>以前は {@code RegistrationListener} が {@code JavaMailSender} を直接呼んでいた。そのため
- * メールサーバーが遅いと {@code mailExecutor} スレッドがその分つかまった(応答は既に出たあとだったが、プールが埋まると後のリクエストのメールが遅れる)。
- * 三回再試行しても失敗すると<b>そのメールは永久に消えた。</b>残るのは ERROR ログ一行だけで、ユーザーはアカウントを有効化する手段がなかった。
- * メール文面・SMTP 設定・再試行ポリシーが user-service の中にあり、他のサービスがメールを送るにはそのコードをコピーしなければならなかった。
- * 今はここで Kafka に一行入れて終わる。耐久性・再試行・DLQ は notification-service の {@code mail_message} アウトボックスが担う(docs/29)。
- * <b>残る隙間。</b>この発行自体が失敗すると(ブローカーに届かないと)メールはやはり消える。以前より隙間がずっと狭いだけだ —
- * 同じクラスタ内のブローカーに書くのと外部 SMTP プロバイダに往復するのとでは失敗確率が違う。この隙間を完全に閉じるには
- * user-service のアウトボックスを生かしユーザー保存と同じトランザクションにメールリクエストを書く必要がある
- * ({@code OutboxScheduler} が実装なしの抜け殻だけ残っている — docs/29 §5)。
+ * <p>[JA] メール送信要求を {@code outgoing-mail} トピックに入れる。実際の送信は notification-service が行う。
+ * <b>なぜここで SMTP を呼ばないか。</b>直接呼ぶと — メールサーバーが遅い分スレッドが捕まり、プールが埋まると後続の
+ * メールが滞る / 再試行しても失敗すれば<b>そのメールは消え</b> ERROR ログ一行だけが残る / 文面 · SMTP 設定 · 再試行方針が
+ * サービスごとに複製される。ここでは Kafka に一行入れて終わる。耐久性 · 再試行 · DLQ は notification-service の
+ * {@code mail_message} アウトボックスが担う(docs/29)。
+ * <b>残る窓。</b>この発行自体が失敗すると(ブローカーに届かないと)メールは消える — 同じクラスタ内のブローカーへの書き込みは
+ * 外部 SMTP 事業者への往復より失敗確率が低いだけ。登録確認 · パスワード再設定メールはそのためアウトボックス行にする
+ * ({@code RegistrationMailRelay}, docs/29 §5)。
  */
 @Slf4j
 @Component
@@ -116,6 +108,7 @@ public class OutgoingMailProducer {
      * <p>[JA] メールリクエストを発行する。
      * <b>例外を外に投げない。</b>このメソッドは登録完了のあとに呼ばれるが、ここで例外が上がると既に成功した登録が
      * 失敗したように見える。メールが送られなかったことと登録されなかったことはまったく別の問題だ — 前者は再送で復旧でき、後者はできない。
+     *
      * @return 발행에 성공했는지
      *     [JA] 発行に成功したか
      */
@@ -126,7 +119,7 @@ public class OutgoingMailProducer {
             // [JA] パーティションキーを受信アドレスにする。同じ人に行くメールが一つのパーティションに集まり
             //      順序が保たれる — 「再設定リンクを二回要求したのに古いほうが後から届く」を防ぐ。
             kafkaTemplate.send(TOPIC, request.getToEmail(), request).get();
-            log.info("메일 요청 발행: {}", request);   // toString 이 링크를 가린다 ／ [JA] toString がリンクを隠す
+            log.info("메일 요청 발행: {}", request);   // toString 이 링크를 가린다 [JA] toString がリンクを隠す
             return true;
 
         } catch (InterruptedException e) {

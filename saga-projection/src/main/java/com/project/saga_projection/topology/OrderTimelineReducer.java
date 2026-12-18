@@ -86,7 +86,7 @@ public final class OrderTimelineReducer {
                 entries.add(incoming);
             }
         }
-        entries.sort(BY_OCCURRED_AT);   // List.sort 는 안정 정렬 — 같은 시각이면 도착 순서 ／ [JA] List.sort は安定ソート — 同時刻なら到着順
+        entries.sort(BY_OCCURRED_AT);   // List.sort 는 안정 정렬 — 같은 시각이면 도착 순서 [JA] List.sort は安定ソート — 同時刻なら到着順
         while (entries.size() > MAX_ENTRIES) {
             entries.remove(0);
         }

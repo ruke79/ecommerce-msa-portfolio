@@ -40,9 +40,9 @@ public class ProductUpdateMessageListener {
 
         // 멱등성 (docs/11 §4 G8): Kafka at-least-once 재전달/사가 재실행으로 같은 주문의
         // 재고 차감이 두 번 들어와도 한 번만 반영한다. eventId 가 null 이면(구버전 생산자)
-        // 기존 동작 그대로 처리한다(하위호환).
-        // [JA] 冪等性(docs/11 §4 G8): Kafka の at-least-once 再配信やサーガ再実行で同じ注文の
-        //      在庫減算が二度来ても一度だけ反映する。eventId が null なら(旧バージョンの生産者)既存の動作のまま処理する(後方互換)。
+        // 중복 확인 없이 처리한다(하위호환).
+        // [JA] 冪等性(docs/11 §4 G8): Kafka の at-least-once 再配信・サーガ再実行で同じ注文の在庫減算が二度来ても一度だけ反映する。
+        //     eventId が null なら(旧バージョンの生産者)重複確認なしで処理する(後方互換)。
         String eventId = request.getEventId();
         if (eventId != null && processedEventRepository.existsById(eventId)) {
             log.info("Duplicate product-update event '{}' — already processed, skipping", eventId);
@@ -63,10 +63,9 @@ public class ProductUpdateMessageListener {
             stockReservations.commit(orderId);
         }
 
-        // 🔴 예전에는 여기서 로그 한 줄("Product could not be updated")로 끝났다 — 결제된 주문이 재고 없이
-        //    진행되고 아무도 몰랐다. 모자란 수를 같은 트랜잭션으로 아웃박스에 적는다 → order 가 자동 환불(docs/53).
-        // [JA] 🔴 以前はここでログ一行("Product could not be updated")で終わっていた — 決済済みの注文が在庫なしで
-        //      進み、誰も気づかなかった。不足数を同じトランザクションでアウトボックスに記録する → order が自動返金する(docs/53)。
+        // 모자란 수를 같은 트랜잭션으로 아웃박스에 적는다 → order 가 자동 환불(docs/53). 로그만 남기면 결제된 주문이
+        // 재고 없이 진행되고 아무도 모른다.
+        // [JA] 足りない数を同じトランザクションでアウトボックスに書く → order が自動返金(docs/53)。ログだけだと決済済み注文が在庫なしで進み、誰も気づかない。
         if (!request.isRestock() && result.hasShortage()) {
             stockShortageRecorder.record(eventId, result.shortages());
         }

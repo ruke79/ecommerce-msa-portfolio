@@ -11,14 +11,12 @@ import lombok.RequiredArgsConstructor;
 /**
  * PayPal 어댑터.
  *
- * <p>{@link PaypalOrderVerifier} 를 <b>감싸기만</b> 한다 — 잘 돌던 PayPal 검증 경로를
- * 포트를 만들면서 건드리지 않기 위해서다(docs/49 §2). 검증 모드(http/disabled)를 고르는
+ * <p>{@link PaypalOrderVerifier} 를 <b>감싸기만</b> 한다 — PayPal 검증 경로는 그 한 곳에 둔다(docs/49 §2). 검증 모드(http/disabled)를 고르는
  * 것도 그대로 {@code PaypalConfig} 가 한다.
  *
  * <p>[JA] PayPal アダプタ。
  *
- * <p>{@link PaypalOrderVerifier} を<b>ラップするだけ</b>である — 問題なく動いていた PayPal の検証経路を、
- * ポートを作る際に触らないためだ(docs/49 §2)。検証モード(http/disabled)の選択も
+ * <p>{@link PaypalOrderVerifier} を<b>ラップするだけ</b>である — PayPal の検証経路はその一か所に置く(docs/49 §2)。検証モード(http/disabled)の選択も
  * そのまま {@code PaypalConfig} が行う。
  */
 @Component

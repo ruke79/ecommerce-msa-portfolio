@@ -20,28 +20,16 @@ import com.project.common.message.dto.request.UserCreatedRequest;
  * 발급한다.</b> 이 한 줄이 실패하면 그 사용자는 채팅에 못 들어가고 쿠폰을 못 받는다. (order-service 는 더 듣지
  * 않는다 — 주문자 id 는 토큰의 uid 다, docs/48 §6-①.)
  *
- * <h3>🐛 예전에는 실패해도 아무 데도 남지 않았다</h3>
- *
- * <pre>{@code
- * @Transactional
- * public void publish(UserCreatedRequest req) {
- *     kafkaTemplate.send("user-created", String.valueOf(req.getUserId()), req);
- * }
- * }</pre>
- *
- * <p>둘이 잘못돼 있었다.
+ * <h3>트랜잭션 안에서 바로 보내지 않는다</h3>
  *
  * <ul>
  *   <li><b>dual-write.</b> {@code @Transactional} 이 붙어 있어도 <b>카프카 발행은 그
- *       트랜잭션에 참여하지 않는다.</b> 계정은 커밋되고 이벤트는 안 갈 수 있다.</li>
- *   <li><b>결과를 보지 않는다.</b> {@code send} 는 비동기라 future 를 돌려주고 즉시
- *       끝난다 — 직렬화 실패, 브로커 거절, 타임아웃 중 무엇이 나도 로그 한 줄 없다.</li>
+ *       트랜잭션에 참여하지 않는다.</b> 계정은 커밋되고 이벤트는 안 갈 수 있다(docs/47).</li>
+ *   <li><b>결과를 봐야 한다.</b> {@code send} 는 비동기라 future 를 돌려주고 즉시
+ *       끝난다 — 보지 않으면 직렬화 실패, 브로커 거절, 타임아웃 중 무엇이 나도 로그 한 줄 없다.</li>
  * </ul>
  *
- * <p>실제로 그 결과를 봤다: {@code user-created} 토픽이 통째로 비어 있는데(offset 0,
- * lag 0) 계정은 멀쩡했고, 그 사용자는 주문 버튼을 누르면 400 을 받았다(docs/47).
- *
- * <h3>이제 이 클래스는 "보내기"만 한다</h3>
+ * <h3>이 클래스는 "보내기"만 한다</h3>
  *
  * <p>무엇을 보낼지는 <b>아웃박스가 정한다</b>({@code UserOutboxScheduler}). 여기는 그
  * 한 건을 보내고 <b>성공했는지 확실히 말해 주는</b> 일만 맡는다 — 그래서 동기다.
@@ -89,6 +77,7 @@ public class UserCreatedProducer {
      *
      * <p>[JA] 1 件を送り、終わるまで待つ。
      *
+     *
      * @throws RuntimeException 발행에 실패하면. 호출자가 그 행을 FAILED 로 남긴다.
      *     [JA] 発行に失敗した場合。呼び出し側がその行を FAILED として残す。
      */
@@ -109,11 +98,14 @@ public class UserCreatedProducer {
 
     /**
      * 보내기만 하고 결과(ack)는 돌려준다 — 아웃박스 폴러가 묶음을 <b>모두 보낸 뒤 함께</b> 기다린다
-     * ({@code UserOutboxScheduler}, docs/79 §4). 한 건씩 기다리면 폴러의 트랜잭션이 묶음 × 왕복(브로커가 죽으면 묶음 × 상한)이었다.
+     * ({@code UserOutboxScheduler}, docs/79 §4). 한 건씩 기다리면 폴러의 트랜잭션이 묶음 × 왕복(브로커가 죽으면 묶음 × 상한)이 된다.
      *
      * <p>[JA] 送るだけで結果(ack)を返す — アウトボックスのポーラーがバッチを<b>すべて送ってからまとめて</b>待つ
      * ({@code UserOutboxScheduler}, docs/79 §4)。一件ずつ待つと、ポーラーのトランザクションがバッチ × 往復(ブローカーが死ぬとバッチ × 上限)だった。
      * 送信自体がすぐ失敗したとき(ブローカーのメタデータを受け取れない · 直列化)は RuntimeException — 呼び出し側がその行を FAILED にする。
+     *
+     *
+     * <p>[JA] 送るだけで結果(ack)を返す — アウトボックスのポーラーがバッチを<b>すべて送ってからまとめて</b>待つ。
      *
      * @throws RuntimeException 보내기 자체가 바로 실패하면(브로커 메타데이터를 받지 못함 · 직렬화) — 호출자가 그 행을 FAILED 로
      */

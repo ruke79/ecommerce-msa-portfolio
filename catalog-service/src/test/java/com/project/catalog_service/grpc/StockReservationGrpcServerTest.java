@@ -131,7 +131,7 @@ class StockReservationGrpcServerTest {
     private static ReserveRequest request() {
         return ReserveRequest.newBuilder().setOrderId(812L).setTtlSeconds(1800)
                 .addLines(Line.newBuilder().setProductId(10L).setColorId(5L).setSize("270").setQty(2))
-                .addLines(Line.newBuilder().setProductId(11L).setColorId(6L).setSize("").setQty(1))   // 사이즈 없는 상품 ／ [JA] サイズのない商品
+                .addLines(Line.newBuilder().setProductId(11L).setColorId(6L).setSize("").setQty(1))   // 사이즈 없는 상품 [JA] サイズのない商品
                 .build();
     }
 
@@ -284,7 +284,7 @@ class StockReservationGrpcServerTest {
         int port = startServer(registry(), "", ca);
 
         assertThat(port).isEqualTo(-1);
-        assertThat(lifecycle.isRunning()).isTrue();   // 컨텍스트 기동을 막지 않는다 ／ [JA] コンテキストの起動を妨げない
+        assertThat(lifecycle.isRunning()).isTrue();   // 컨텍스트 기동을 막지 않는다 [JA] コンテキストの起動を妨げない
         assertThat(new File(ca)).exists();
     }
 }

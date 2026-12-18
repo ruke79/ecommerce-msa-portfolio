@@ -56,14 +56,13 @@ public class CouponService {
 
 
     
-    // cart · catalog 를 부른다 — 트랜잭션 밖에서(CP2: 예전에는 쓰기 트랜잭션 안에서 불러 그동안 DB 커넥션을 쥐었다).
-    // [JA] cart · catalog を呼ぶ — トランザクションの外で(CP2: 以前は書き込みトランザクション内で呼び、その間 DB コネクションを握っていた)。
+    // cart · catalog 를 부른다 — 트랜잭션 밖에서(CP2: 쓰기 트랜잭션 안에서 부르면 그동안 DB 커넥션을 쥔다).
+    // [JA] cart · catalog を呼ぶ — トランザクションの外で(CP2: 書き込みトランザクション内で呼ぶとその間 DB 接続を握る)。
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     /**
      * @param userId       게이트웨이가 검증한 사용자({@code User-Id} 헤더 = 토큰의 uid). 본문에는 신원 필드가 없다 —
-     *                     예전에는 본문의 {@code userEmail} 을 믿어 남의 쿠폰이 적용됐다(컨트롤러 주석 참조).
-     *
-     * <p>[JA] @param userId ゲートウェイが検証したユーザー({@code User-Id} ヘッダー = トークンの uid)。本文には身元フィールドがない — 以前は本文の {@code userEmail} を信じて他人のクーポンが適用された(コントローラーのコメント参照)。
+     *                     본문의 신원을 믿으면 남의 쿠폰이 적용된다(컨트롤러 주석 참조).
+     * [JA] @param userId ゲートウェイが検証したユーザー({@code User-Id} ヘッダ = トークンの uid)。本文に身元フィールドはない — 本文の身元を信じると他人のクーポンが適用される。
      */
     public CouponResponse applyCoupon(CouponApplyRequest request, Long userId) {
 
@@ -93,7 +92,7 @@ public class CouponService {
      * <p>[JA] いくら引かれるか — <b>副作用なしで</b>。{@link #applyCoupon} と計算は同じで、クーポン使用イベントを発行しないことだけが違う。order-service が注文総額をサーバーで再計算するときに呼ぶ(docs/40 #10)。
      * <p>🔴 <b>注文作成がクーポンを「使用」処理してはならない。</b>決済が失敗したりユーザーが決済画面から離脱したりすると、使ってもいないクーポンが消費される。使用処理は本来適用時点に起き、ここでは金額だけを答える。
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // cart · catalog 를 부른다(CP2) ／ [JA] cart · catalog を呼ぶ(CP2)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // cart · catalog 를 부른다(CP2) [JA] cart · catalog を呼ぶ(CP2)
     public CouponResponse quote(String couponName, Long userId) {
         if (userId == null) {
             return CouponResponse.builder().message("Failed to get coupons").build();
@@ -104,16 +103,13 @@ public class CouponService {
     /**
      * 주문이 읽은 그 장바구니로 견적을 낸다 — order-service 가 주문을 만들 때(내부 호출).
      *
-     * <p>🐛 예전에는 order 가 장바구니를 읽어 품목을 만들고, 여기서는 장바구니를 <b>다시</b> 읽어 할인 후 금액을 계산했다 — order 는 그
-     * 금액을 그대로 청구했다. 두 읽기 사이(수십 ms)에 다른 탭에서 비싼 줄을 빼면 $1010 어치 품목이 $9 결제로 만들어졌고, 결제 검증은
-     * 주문 총액과만 비교하므로 통과했다. 이제 계산의 근거가 주문의 품목과 같은 장바구니다. 실린 장바구니가 없으면(옛 order) 예전처럼 읽는다.
+     * <p>계산의 근거가 주문의 품목과 같은 장바구니다 — 여기서 장바구니를 <b>다시</b> 읽으면 두 읽기 사이에 다른 탭에서 줄을 뺄 때
+     * 품목과 청구 금액이 어긋난다(결제 검증은 주문 총액과만 비교하므로 걸러지지 않는다). 실린 장바구니가 없으면(옛 order)
+     * cart-service 에서 읽는다.
      *
-     * <p>[JA] 注文が読んだそのカートで見積もる — order-service が注文を作るとき(内部呼び出し)。
-     * 🐛 以前は order がカートを読んで品目を作り、ここではカートを<b>もう一度</b>読んで割引後の金額を計算していた — order はその
-     * 金額をそのまま請求した。二つの読み取りの間(数十 ms)に別のタブで高い行を外すと、$1010 分の品目が $9 の決済で作られ、決済検証は
-     * 注文の総額とだけ比べるので通った。今は計算の根拠が注文の品目と同じカートである。カートが載っていなければ(古い order)以前のように読む。
+     * <p>[JA] 注文が読んだそのカートで見積もる。ここでカートを読み直すと、二つの読み取りの間に行を外したとき品目と決済額がずれる。
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 를 부를 수 있다(CP2) ／ [JA] catalog を呼ぶことがある(CP2)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)   // catalog 를 부를 수 있다(CP2) [JA] catalog を呼ぶことがある(CP2)
     public CouponResponse quote(String couponName, Long userId, CartDto orderCart) {
         if (userId == null) {
             return CouponResponse.builder().message("Failed to get coupons").build();
@@ -126,10 +122,9 @@ public class CouponService {
      * 쿠폰 계산 본체.
      *
      * @param couponName   적용할 쿠폰 이름
-     * @param userId       <b>게이트웨이가 검증한</b> 신원(토큰의 uid). 본문에서 온 값을 넣으면 안 된다. 예전에는
-     *                     이메일을 받아 매번 user-service 에 id 를 다시 물었다(docs/48 §6-⑥).
-     *
-     * <p>[JA] クーポン計算の本体。@param couponName 適用するクーポン名。@param userId <b>ゲートウェイが検証した</b>身元(トークンの uid)。本文由来の値を入れてはならない。以前はメールを受け取り毎回 user-service に id を問い直していた(docs/48 §6-⑥)。
+     * @param userId       <b>게이트웨이가 검증한</b> 신원(토큰의 uid). 본문에서 온 값을 넣으면 안 된다. user-service 에
+     *                     id 를 다시 묻지 않는다(docs/48 §6-⑥).
+     * [JA] クーポン計算の本体。userId は<b>ゲートウェイが検証した</b>身元(トークンの uid)。本文由来の値を入れてはいけない。user-service に id を問い直さない(docs/48 §6-⑥)。
      */
     private Quoted computeQuote(String couponName, Long userId) {
         return computeQuote(couponName, userId, null);
@@ -145,20 +140,16 @@ public class CouponService {
             return Quoted.rejected(CouponResponse.builder().message("Failed to get coupons").build());
         }
 
-        // 🕐 기간 검증. 예전에는 이 검사가 **어디에도 없었다** — startDate/endDate 를
-        // 저장만 하고 적용 시점에 보지 않았다. 가입 쿠폰의 31일 유효기간은 장식이었고,
-        // 1년 전에 만료된 쿠폰도 그대로 할인됐다.
-        // [JA] 🕐 期間の検証。以前はこのチェックが**どこにもなかった** — startDate/endDate を
-        //      保存するだけで適用時に見ていなかった。登録クーポンの 31 日の有効期間は飾りで、
-        //      1 年前に期限切れのクーポンもそのまま割引された。
+        // 🕐 기간 검증 — 쿠폰을 찾는 쿼리는 기간을 보지 않으므로 적용 시점에 여기서 본다(만료된 쿠폰은 할인하지 않는다).
+        // [JA] 期間検証 — クーポンを探すクエリは期間を見ないので適用時点でここで見る(期限切れクーポンは割り引かない)。
         if (!coupon.isUsableAt(LocalDateTime.now())) {
             return Quoted.rejected(CouponResponse.builder()
                     .message("사용 기간이 지난 쿠폰입니다.")
                     .build());
         }
 
-        // 🔒 다른 주문이 이 쿠폰으로 결제 중이면 새 주문 · 장바구니 적용에 쓰지 못한다(V7). 예전에는 견적이 USED 만 봐서 같은 쿠폰으로
-        //    주문 둘을 만들고 둘 다 결제할 수 있었다 — 두 번째 결제 확정에서 경보만 울리고 할인은 두 번 나갔다.
+        // 🔒 다른 주문이 이 쿠폰으로 결제 중이면 새 주문 · 장바구니 적용에 쓰지 못한다(V7). USED 만 보면 같은 쿠폰으로
+        //    주문 둘을 만들고 둘 다 결제해 할인이 두 번 나간다.
         //    [JA] 他の注文がこのクーポンで決済中なら、新しい注文 · カート適用には使えない。
         if (coupon.inPaymentByAnotherOrder(null, LocalDateTime.now())) {
             return Quoted.rejected(CouponResponse.builder()
@@ -167,11 +158,8 @@ public class CouponService {
         }
 
         // 🔒 할인의 기준 금액은 **서버가 읽은 장바구니**다. 요청 본문의 금액은 쓰지 않는다
-        //    (docs/40 #10). 예전에는 제약 없는 쿠폰이 본문의 totalPrice 를 그대로 믿었고,
-        //    그 값은 브라우저가 정했다.
-        // [JA] 🔒 割引の基準金額は**サーバーが読んだカート**だ。リクエスト本文の金額は使わない
-        //      (docs/40 #10)。以前は制約なしクーポンが本文の totalPrice をそのまま信じており、
-        //      その値はブラウザーが決めていた。
+        //    (docs/40 #10) — 본문의 totalPrice 는 브라우저가 정한 값이다.
+        // [JA] 割引の基準金額は<b>サーバーが読んだカート</b>。要求本文の金額は使わない(docs/40 #10) — 本文の totalPrice はブラウザが決めた値。
         CartDto cart = givenCart != null ? givenCart : fetchCart(userId);
         if (cart == null) {
             // 장바구니를 못 읽으면 금액을 정할 수 없다. 본문 값으로 대신하지 않는다 —
@@ -246,13 +234,10 @@ public class CouponService {
      * <p>cart-service 가 카탈로그 가격으로 직접 계산해 저장한 값이다({@code computeCartTotal}).
      * 배송비가 포함돼 있고, 사용자가 장바구니 화면에서 보는 숫자와 같다.
      *
-     * <p>예전에는 제약 있는 쿠폰일 때 <b>줄 금액의 합</b>(배송비 제외)을 기준으로 삼아,
-     * 같은 장바구니인데 쿠폰 종류에 따라 기준 총액이 달랐다. 그래서 {@code totalAfterDiscount}
-     * 가 "장바구니 총액 − 할인액" 과 맞지 않는 경우가 생겼다.
-     *
-     * <p>[JA] 割引計算の基準となるカート総額。
-     * <p>cart-service がカタログ価格で直接計算して保存した値だ({@code computeCartTotal})。送料が含まれ、ユーザーがカート画面で見る数字と同じ。
-     * <p>以前は制約付きクーポンのとき<b>行金額の合計</b>(送料除く)を基準にしており、同じカートでもクーポンの種類によって基準総額が違った。そのため {@code totalAfterDiscount} が「カート総額 − 割引額」と合わない場合があった。
+     * <p>쿠폰 종류(제약 유무)와 상관없이 이 총액을 기준으로 삼는다 — 그래야 {@code totalAfterDiscount}
+     * 가 "장바구니 총액 − 할인액" 과 맞는다.
+     * [JA] 割引計算の基準となるカート総額。cart-service がカタログ価格で直接計算して保存した値({@code computeCartTotal}) — 送料込みで、ユーザーがカート画面で見る数字と同じ。
+     * [JA] クーポンの種類(制約の有無)に関係なくこの総額を基準にする — そうしてこそ {@code totalAfterDiscount} が「カート総額 − 割引額」と合う。
      */
     private BigDecimal cartTotal(CartDto cart) {
         return cart.getCartTotal() == null ? BigDecimal.ZERO : cart.getCartTotal();
@@ -274,8 +259,8 @@ public class CouponService {
      * 장바구니를 서버에서 읽는다 — <b>금액의 유일한 근거</b>다.
      *
      * <p>cart-service 는 카탈로그 가격으로 총액을 직접 계산해 저장하므로, 여기서 읽은
-     * {@code cartTotal} 은 브라우저가 손댈 수 없는 값이다. 요청 본문의 금액을 쓰던 경로를
-     * 전부 이쪽으로 옮겼다(docs/40 #10).
+     * {@code cartTotal} 은 브라우저가 손댈 수 없는 값이다. 금액은 모두 이쪽에서 읽고 요청 본문의 금액은
+     * 쓰지 않는다(docs/40 #10).
      *
      * <p>읽지 못하면 {@code null} 이고, 부르는 쪽은 <b>거절한다.</b> 예외를 밖으로 던지지는
      * 않는다 — 쿠폰 실패로 결제 화면이 통째로 날아가면 안 된다. 하지만 본문 금액으로
@@ -426,7 +411,7 @@ public class CouponService {
      * 결제를 시작한다 — 이 주문이 쿠폰을 {@code hold} 동안 잡는다(V7). 잠그고 읽는다: 같은 쿠폰으로 두 주문이 동시에 결제를 시작해도
      * 하나만 잡는다. 같은 주문이 다시 부르면(결제창을 다시 열기) 끝을 늘린다. 끝이 지난 다른 주문의 표시는 넘겨받는다.
      *
-     * <p>🐛 예전에는 이런 단계가 없어 같은 쿠폰으로 주문 둘을 결제할 수 있었다 — 결제 확정에서 경보(CouponDoubleUse)만 울렸다.
+     * <p>이 단계가 같은 쿠폰으로 주문 둘을 결제하는 것을 막는다 — 결제 확정의 경보(CouponDoubleUse)는 그 뒤의 마지막 감시다.
      *
      * <p>[JA] 決済開始 — この注文がクーポンを hold の間押さえる。ロックして読むので、同時に二つの注文が始めても一つだけが押さえる。
      */
@@ -443,9 +428,9 @@ public class CouponService {
             return orderId.equals(coupon.getUsedOrderId()) ? ClaimOutcome.CLAIMED : ClaimOutcome.USED;
         }
         LocalDateTime now = LocalDateTime.now();
-        // 🔒 결제하는 지금 사용 기간 안인가 — 🐛 예전에는 기간을 견적(주문 생성) 때만 봐서, 만료 직전에 주문하고 며칠 뒤 결제창을 열거나
-        //    입금 안내(기한 49시간)를 받으면 만료된 쿠폰 할인으로 결제됐다. 결제 확정(useForOrder)은 막지 않는다 — 돈은 이미 나갔다.
-        // [JA] 決済する今、利用期間内か — 以前は見積もり(注文作成)時だけ見ていて、期限切れのクーポン割引で決済できた。
+        // 🔒 결제하는 지금 사용 기간 안인가 — 견적(주문 생성) 때만 보면, 만료 직전에 주문하고 며칠 뒤 결제창을 열거나
+        //    입금 안내(기한 49시간)를 받을 때 만료된 쿠폰 할인으로 결제된다. 결제 확정(useForOrder)은 막지 않는다 — 돈은 이미 나갔다.
+        // [JA] 決済する今、利用期間内か — 見積もり(注文作成)時だけ見ると、期限切れのクーポン割引で決済できてしまう。
         if (!coupon.isUsableAt(now)) {
             log.info("쿠폰 결제 시작 거절 — 사용 기간 밖. orderId={} endDate={}", orderId, coupon.getEndDate());
             return ClaimOutcome.EXPIRED;
@@ -464,10 +449,10 @@ public class CouponService {
     /**
      * 결제 확정 — 쿠폰을 USED 로, 쓴 주문을 적는다. 잠그고 읽는다(동시 결제 둘 중 하나만 NOT_USED 를 본다).
      *
-     * <p>🐛 예전에는 NOT_USED 만 찾아 없으면 null — 같은 결제 응답의 재전달과 다른 주문의 이중 사용을 가르지 못했고, 어느 주문이
-     * 썼는지도 남지 않아 보상(couponRollback)이 아무 주문의 쿠폰이나 되돌렸다.
+     * <p>같은 결제 응답의 재전달과 다른 주문의 이중 사용을 가르고(결과 {@link UseOutcome}), 쓴 주문을 남겨 보상(couponRollback)이
+     * 그 주문의 쿠폰만 되돌리게 한다.
      *
-     * <p>[JA] 決済確定 — クーポンを USED にし、使った注文を記録する。以前は再配信と二重使用を区別できず、注文も残らなかった。
+     * <p>[JA] 決済確定 — クーポンを USED にし、使った注文を記録する。再配信と二重使用を区別し、補償はその注文のクーポンだけを戻す。
      */
     @Transactional
     public UseOutcome useForOrder(PaymentResponse response) {
@@ -518,29 +503,9 @@ public class CouponService {
         return false;
     }
 
+    /** 쿠폰 수정은 지원하지 않는다 — 컨트롤러가 501 을 돌려주고 이 메서드를 부르지 않는다(CP8, 시험 CouponAdminGuardTest). */
+    // [JA] クーポン修正はサポートしない — コントローラが 501 を返し、このメソッドは呼ばない(CP8, 試験 CouponAdminGuardTest)。
     public CouponDto update(CouponRequest request) {
-
-        // Long id = Long.parseLong(request.getCoupon().getId());
-        // Coupon coupon = couponRepository.findById(id)
-        //         .orElseThrow(() -> new RuntimeException("Coupon not found. "));
-
-        // if (null != coupon) {
-        //     coupon.setName(request.getCoupon().getName());
-        //     coupon.setStartDate(request.getCoupon().getStartDate());
-        //     coupon.setEndDate(request.getCoupon().getEndDate());
-        //     coupon.setDiscount(request.getCoupon().getDiscount());
-
-        //     couponRepository.save(coupon);
-
-        //     return CouponDto.builder()
-        //             .id(Long.toString(coupon.getCouponId()))
-        //             .name(coupon.getName())
-        //             .startDate(coupon.getStartDate())
-        //             .endDate(coupon.getEndDate())
-        //             .discount(coupon.getDiscount())
-        //             .build();
-        // }
-
         return null;
     }
 
@@ -585,18 +550,9 @@ public class CouponService {
     public Coupon create(CouponRequest request) {
 
 
-        // 🐛 <b>이메일로 발급하는 경로는 지금까지 동작한 적이 없다.</b> 중복 검사만 이메일을
-        //    숫자 id 로 바꿔 놓고, 정작 쿠폰을 만들 때는 아래에서 다시
-        //    `Long.parseLong(request.getUserId())` 를 불렀다 — 이메일을 숫자로 파싱하니
-        //    NumberFormatException 이다. 검사는 통과하고 저장에서 터지는 모양이라,
-        //    "이메일로 쿠폰을 발급한다"는 코드가 있는데 실제로는 500 만 났다.
-        //
-        //    해결한 id 를 끝까지 들고 간다. 쿠폰의 주인은 언제나 숫자 id 다.
-        // [JA] 🐛 <b>メールで発行する経路はこれまで一度も動いたことがない。</b>重複チェックだけメールを
-        //      数値 id に変えておきながら、肝心のクーポン作成では下で再び `Long.parseLong(request.getUserId())` を呼んでいた —
-        //      メールを数値としてパースするので NumberFormatException だ。チェックは通って保存で落ちる形で、
-        //      「メールでクーポンを発行する」コードがあるのに実際には 500 しか出なかった。
-        //      解決した id を最後まで持っていく。クーポンの持ち主は常に数値 id だ。
+        // 이메일로 발급하면 user-service 에서 숫자 id 를 찾고, 해결한 id 를 중복 검사 · 저장까지 끝까지 들고 간다
+        //    (이메일을 다시 Long.parseLong 하면 NumberFormatException). 쿠폰의 주인은 언제나 숫자 id 다.
+        // [JA] メールで発行するときは user-service で数値 id を探し、解決した id を重複検査 · 保存まで持ち回る(メールを Long.parseLong すると NumberFormatException)。クーポンの持ち主は常に数値 id。
         Long ownerId;
         if (EmailValidator.isValidEmail(request.getUserId())) {
             ObjectMapper mapper = new ObjectMapper();
@@ -613,9 +569,9 @@ public class CouponService {
             ownerId = Long.parseLong(request.getUserId());
         }
 
-        // 🔒 할인율 · 기간을 검사한다(CP8) — 예전에는 아무 값이나 받았다. 계산기가 0 ~ 100 으로 잘라 내지만 발급 알림에는 원래 값(예: 150%)이
-        //    그대로 실렸고, 시작일이 종료일보다 늦은 쿠폰은 아무도 쓸 수 없는 행으로 남았다.
-        // [JA] 割引率 · 期間を検査する。以前は何でも受け付け、通知には 150% のような値がそのまま載った。
+        // 🔒 할인율 · 기간을 검사한다(CP8) — 계산기가 0 ~ 100 으로 잘라 내도 발급 알림에는 원래 값(예: 150%)이
+        //    그대로 실리고, 시작일이 종료일보다 늦은 쿠폰은 아무도 쓸 수 없는 행으로 남는다.
+        // [JA] 割引率 · 期間を検査する。検査しないと通知に 150% のような値がそのまま載り、使えない行が残る。
         if (request.getDiscount() < 1 || request.getDiscount() > 100) {
             throw new IllegalArgumentException("할인율은 1 ~ 100 사이여야 합니다.");
         }
@@ -673,14 +629,9 @@ public class CouponService {
                 }
             }
 
-            // 🐛 지금까지 쿠폰이 발급돼도 아무도 알려 주지 않았다. NotificationType.COUPON_ISSUED
-            //    는 메일 제목·SMS 문구·수신 설정까지 다 있는데 만드는 쪽만 없었다.
-            //    발행 실패가 발급을 되돌리지는 않는다(CouponIssuedProducer 주석).
-            // 커밋된 뒤에 알린다 — 🐛 예전에는 커밋 전에 보내, 동시 수령으로 롤백된 쿠폰(DB 에 없는 쿠폰)의 발급 알림이 나갔다(CP5).
-            // [JA] 🐛 これまでクーポンが発行されても誰も知らせなかった。NotificationType.COUPON_ISSUED
-            //      はメール件名・SMS 文言・受信設定まで全部あるのに、作る側だけがなかった。
-            //      発行失敗は発行を取り消さない(CouponIssuedProducer のコメント)。
-            //      コミットされた後に知らせる — 🐛 以前はコミット前に送り、同時受け取りでロールバックされたクーポン(DB にないクーポン)の発行通知が出ていた(CP5)。
+            // 발급을 알린다(NotificationType.COUPON_ISSUED). 발행 실패가 발급을 되돌리지는 않는다(CouponIssuedProducer 주석).
+            // 커밋된 뒤에 알린다 — 커밋 전에 보내면 동시 수령으로 롤백된 쿠폰(DB 에 없는 쿠폰)의 발급 알림이 나간다(CP5).
+            // [JA] 発行を通知する(NotificationType.COUPON_ISSUED)。発行失敗が発行を取り消しはしない。コミット後に通知する — コミット前だと同時受領でロールバックされたクーポンの通知が出る(CP5)。
             publishIssuedAfterCommit(newCoupon);
 
             return newCoupon;
@@ -733,8 +684,8 @@ public class CouponService {
         }
 
         // 🔒 모르는 고객군은 '전체' 가 아니다(CP3) — AudienceSegment.from 은 모르는 값을 ALL 로 읽는다. 새 고객군을 아는 catalog 가
-        //    coupon 보다 먼저 올라가면(롤링 중) 그 기획전 쿠폰이 전원에게 발급됐다. 발급은 되돌리기 어렵다 — 여기서는 거절한다.
-        //    [JA] 知らない顧客層は「全員」ではない。新しい顧客層を知る catalog が先に上がると全員に発行されていた。
+        //    coupon 보다 먼저 올라가면(롤링 중) 그 기획전 쿠폰이 전원에게 발급된다. 발급은 되돌리기 어렵다 — 여기서는 거절한다.
+        //    [JA] 知らない顧客層は「全員」ではない。新しい顧客層を知る catalog が先に上がると全員に発行されてしまう。
         AudienceSegment audience = strictAudience(offer.audience());
         if (audience == null) {
             log.warn("기획전 쿠폰의 고객군을 모른다 — 발급하지 않는다. slug={} audience={}", slug, offer.audience());
@@ -757,8 +708,8 @@ public class CouponService {
         try {
             issued = inTransaction(() -> create(request));
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
-            // 두 번 누름 · 두 탭 — 둘 다 "없음" 을 보고 늦은 쪽이 uk_coupon_name_user_id 에 걸렸다(CP5). 🐛 예전에는 500 이었다.
-            // [JA] 二度押し · 二つのタブ — 両方が「なし」を見て遅い方が uk_coupon_name_user_id に掛かった(CP5)。🐛 以前は 500 だった。
+            // 두 번 누름 · 두 탭 — 둘 다 "없음" 을 보고 늦은 쪽이 uk_coupon_name_user_id 에 걸린다(CP5) — 500 이 아니라 "이미 받음".
+            // [JA] 二度押し · 二つのタブ — 両方が「なし」を見て遅い方が uk_coupon_name_user_id に掛かる(CP5) — 500 ではなく「受領済み」。
             log.info("기획전 쿠폰 동시 수령 — 앞선 요청이 발급했다. slug={}", slug);
             return ClaimResult.alreadyOwned();
         }
@@ -849,17 +800,15 @@ public class CouponService {
 
         Coupon coupon = getCouponByNameAndUserIdAndCouponStatus(couponName, userId, CouponStatus.NOT_USED);
 
-        //log.info("Coupon : {} {}", couponName, userId);        
-
         return coupon;
         
     }
 
     
     /**
-     * 이 사용자의 쓰지 않은 쿠폰. 사용자 id 로 바로 찾는다 — 예전에는 이메일로 user-service 에 id 를 물었다.
+     * 이 사용자의 쓰지 않은 쿠폰. 사용자 id 로 바로 찾는다 — user-service 에 묻지 않는다.
      *
-     * <p>읽기 전용 트랜잭션은 여기(컨트롤러가 부르는 입구)에 — 예전에는 안쪽 두 메서드에 붙어 자기 호출이라 적용되지 않았다(B-108).
+     * <p>읽기 전용 트랜잭션은 여기(컨트롤러가 부르는 입구)에 — 안쪽 두 메서드는 자기 호출이라 거기에 붙이면 적용되지 않는다(B-108).
      * 쿠폰 목록과 쿠폰마다의 대상 조회가 커넥션 하나로 돈다. 원격 호출은 없다.
      *
      * <p>[JA] このユーザーの未使用クーポン。ユーザー id で直接探す — 以前はメールで user-service に id を問い合わせていた。
@@ -899,15 +848,13 @@ public class CouponService {
 
         }
 
-        // 예전에는 null 을 돌려줬다. 화면은 `coupons?.length > 0` 로 받고 있어 동작은
-        // 같지만, "쿠폰이 없다"는 빈 목록이지 값이 없는 것이 아니다.
-        // [JA] 以前は null を返していた。画面は `coupons?.length > 0` で受けているので動作は
-        //      同じだが、「クーポンがない」は空リストであって値がないことではない。
+        // null 이 아니라 빈 목록 — "쿠폰이 없다"는 빈 목록이지 값이 없는 것이 아니다.
+        // [JA] null ではなく空リスト — 「クーポンがない」は空リストで、値がないことではない。
         return List.of();
     }
 
-    // 같은 클래스에서만 불린다(자기 호출) — 예전의 readOnly 는 적용된 적이 없다, 저장소 호출 하나(B-108).
-    // [JA] 同じクラスからだけ呼ばれる(自己呼び出し) — 以前の readOnly は適用されたことがない、リポジトリ呼び出し一つ(B-108)。
+    // 같은 클래스에서만 불린다(자기 호출) — @Transactional 을 붙여도 적용되지 않는다, 저장소 호출 하나(B-108).
+    // [JA] 同じクラスからだけ呼ばれる(自己呼び出し) — @Transactional を付けても効かない、リポジトリ呼び出し一つ(B-108)。
     Coupon getCouponByNameAndUserIdAndCouponStatus(String couponName, Long userId, CouponStatus couponStatus) {
 
         Coupon coupon = couponRepository.findByNameAndUserIdAndCouponStatus(couponName, userId, couponStatus).orElse(null);
@@ -927,16 +874,12 @@ public class CouponService {
     /**
      * 사가 보상 — 그 주문이 쓴 쿠폰만 되돌린다.
      *
-     * <p>🐛 예전에는 이름 · 사용자로 찾은 USED 쿠폰을 무조건 NOT_USED 로 돌렸다. 같은 쿠폰을 고른 주문 A(결제됨) · B(결제 실패)가
-     * 있으면 B 의 보상이 A 가 쓴 쿠폰을 되살렸다 — 같은 쿠폰으로 또 할인을 받을 수 있었다.
+     * <p>이름 · 사용자로 찾은 USED 쿠폰을 무조건 되돌리지 않는다 — 같은 쿠폰을 고른 주문 A(결제됨) · B(결제 실패)가 있으면
+     * B 의 보상이 A 가 쓴 쿠폰을 되살려 같은 쿠폰으로 또 할인을 받게 된다.
      *
-     * <p>메시지에 주문이 없거나(옛 프로듀서 v1) 쿠폰에 쓴 주문이 없으면(이 변경 전에 쓴 쿠폰) 누구의 것인지 모르므로 예전처럼 되돌린다.
+     * <p>메시지에 주문이 없거나(옛 프로듀서 v1) 쿠폰에 쓴 주문이 없으면(used_order_id 가 비어 있는 옛 쿠폰) 누구의 것인지 모르므로 되돌린다.
      *
-     * <p>[JA] サガの補償 — その注文が使ったクーポンだけを戻す。
-     * 🐛 以前は名前 · ユーザーで探した USED クーポンを無条件に NOT_USED に戻していた。同じクーポンを選んだ注文 A(決済済み) · B(決済失敗)が
-     * あると、B の補償が A の使ったクーポンを生き返らせた — 同じクーポンでまた割引を受けられた。
-     * メッセージに注文がない(古いプロデューサー v1)、またはクーポンに使った注文がない(この変更前に使ったクーポン)場合は、誰のものか
-     * 分からないので以前のように戻す。戻り値: 戻したクーポン、戻さなかったら null。
+     * <p>[JA] 補償 — その注文が使ったクーポンだけを戻す。別注文の補償が決済済みのクーポンを戻さないように。
      *
      * @return 되돌린 쿠폰, 되돌리지 않았으면 null
      */
@@ -948,10 +891,8 @@ public class CouponService {
         Coupon coupon = couponRepository.findForUpdate(request.getCouponName(), request.getUserId()).orElse(null);
         if (coupon != null && coupon.getCouponStatus() == CouponStatus.NOT_USED
                 && request.getOrderId() != null && request.getOrderId().equals(coupon.getPaymentOrderId())) {
-            // 결제를 시작했다가 실패 · 취소된 주문 — 결제 중 표시만 푼다(쓰이지 않았다). 예전에는 이 경우가 "되돌릴 것 없음" 이라
-            // 재시도 뒤 DLT 로 갔다.
-            // [JA] 決済を始めたが失敗 · 取消になった注文 — 決済中の印だけを解く(使われていない)。以前はこの場合が「戻すものなし」で
-            //      リトライ後 DLT へ行っていた。
+            // 결제를 시작했다가 실패 · 취소된 주문 — 결제 중 표시만 푼다(쓰이지 않았다).
+            // [JA] 決済を始めて失敗 · 取消された注文 — 決済中の印だけ外す(使われていない)。
             coupon.clearPayment();
             return couponRepository.save(coupon);
         }

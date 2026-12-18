@@ -22,8 +22,8 @@ import com.project.userservice.model.User;
 @AllArgsConstructor
 public class UserProfileDto {
     private String userId;
-    private String username; // 실명 ／ [JA] 実名
-    private String name; // 별명 ／ [JA] ニックネーム
+    private String username; // 실명 [JA] 実名
+    private String name; // 별명 [JA] ニックネーム
     private String email;    
     private boolean isAccountNonLocked;
     private boolean isAccountNonExpired;

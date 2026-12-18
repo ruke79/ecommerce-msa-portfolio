@@ -176,19 +176,19 @@ public class OutboxPartitionAutoConfiguration {
      *       못 돌아도 경보가 잡는다</li>
      * </ul>
      *
-     * <p>⚠️ {@code MeterBinder} 빈으로 등록한다 — Boot 가 레지스트리를 만든 뒤 순서와 상관없이 바인딩한다. 예전에는
-     * {@code @ConditionalOnBean(MeterRegistry.class)} 였는데, 이 자동 설정의 순서 지정은 DataSource 뒤 하나뿐이라 알파벳순으로
-     * {@code com.project…} 가 actuator 의 메트릭 자동 설정보다 먼저 평가됐다. 그 순간에는 레지스트리가 없어 이 설정 전체가 건너뛰어졌고,
-     * 운영에서 {@code outbox_partition_*} 시계열이 아예 없어 경보 셋이 울릴 수 없었다({@code OutboxPartitionMetricsTest}).
+     * <p>⚠️ {@code MeterBinder} 빈으로 등록한다 — Boot 가 레지스트리를 만든 뒤 순서와 상관없이 바인딩한다.
+     * {@code @ConditionalOnBean(MeterRegistry.class)} 는 쓰지 않는다 — 이 자동 설정의 순서 지정은 DataSource 뒤 하나뿐이라 알파벳순으로
+     * {@code com.project…} 가 actuator 의 메트릭 자동 설정보다 먼저 평가되고, 그 순간에는 레지스트리가 없어 이 설정 전체가 건너뛰어진다
+     * — {@code outbox_partition_*} 시계열이 없으면 경보 셋이 울릴 수 없다({@code OutboxPartitionMetricsTest}).
      *
      * <p>[JA] メトリクス — アラートが読む。{@code MeterBinder} Bean で登録する — Boot がレジストリを作った後に順序に関係なく
-     * バインドする。以前の {@code @ConditionalOnBean(MeterRegistry.class)} は、この自動設定がアクチュエータのメトリクス自動設定より
-     * 先に評価されるため常に外れ、本番に指標が一つも出ていなかった。
+     * バインドする。{@code @ConditionalOnBean(MeterRegistry.class)} は、この自動設定がアクチュエータのメトリクス自動設定より
+     * 先に評価されるため常に外れ、指標が一つも出なくなる。
      */
     // @Configuration 을 달지 않고 위의 @Import 로만 들어온다 — @Configuration 이면 com.project.common 을 스캔하는 앱(cart · order ·
-    // chat)에서 따로 스캔돼, 바깥 조건(DataSource · tables)과 상관없이 Maintainer 를 찾다 기동이 실패했다
-    // (OutboxPartitionComponentScanTest). ／ [JA] @Configuration を付けず @Import でのみ入る — 付けるとスキャンするアプリで
-    // 単独でスキャンされ、外側の条件と無関係に Maintainer を探して起動が失敗した。
+    // chat)에서 따로 스캔돼, 바깥 조건(DataSource · tables)과 상관없이 Maintainer 를 찾다 기동이 실패한다
+    // (OutboxPartitionComponentScanTest). [JA] @Configuration を付けず @Import でのみ入る — 付けるとスキャンするアプリで
+    // 単独でスキャンされ、外側の条件と無関係に Maintainer を探して起動が失敗する。
     @ConditionalOnClass(name = "io.micrometer.core.instrument.binder.MeterBinder")
     static class Metrics {
 

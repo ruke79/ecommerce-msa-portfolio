@@ -214,7 +214,7 @@ class LoginRiskGuardTest {
     @DisplayName("🔴 동시에 40번 틀린 코드를 보내도 비교까지 가는 것은 대기 값당 5번뿐 — 지운 대기 값이 되살아나지 않는다")
     void concurrentWrongCodesAreCapped() throws Exception {
         for (int round = 0; round < 10; round++) {
-            long uid = 4200L + round;   // 사용자 칸(MAX_USER_FAILURES)이 판 사이에 섞이지 않게 ／ [JA] ユーザー枠(MAX_USER_FAILURES)が周回の間で混ざらないように
+            long uid = 4200L + round;   // 사용자 칸(MAX_USER_FAILURES)이 판 사이에 섞이지 않게 [JA] ユーザー枠(MAX_USER_FAILURES)が周回の間で混ざらないように
             var issued = guard.issue(uid, List.of(Signal.IP_FANOUT));
             String pending = issued.issued().cookieValue();
             String wrong = issued.code().equals("000000") ? "111111" : "000000";

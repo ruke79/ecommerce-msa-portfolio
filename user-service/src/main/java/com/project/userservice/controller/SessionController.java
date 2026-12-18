@@ -27,7 +27,7 @@ import lombok.RequiredArgsConstructor;
  * 모든 기기에서 로그아웃(docs/68 §8).
  *
  * <p>"새로운 기기에서 로그인되었습니다" · "보안을 위해 로그인이 해제되었습니다" 알림을 받은 사용자가 <b>당장 할 수 있는 조치</b>다.
- * 예전에는 비밀번호 변경뿐이었다 — 로그아웃은 지금 기기 하나만 끊었고, "기억 지우기" 는 세션을 끊지 않는다.
+ * 로그아웃은 지금 기기 하나만 끊고, "기억 지우기" 는 세션을 끊지 않는다.
  *
  * <p>🔒 신원은 토큰에서만 — 사용자 id 를 받지 않는다(남의 로그인을 끊을 수 있게 된다).
  *
@@ -51,9 +51,8 @@ public class SessionController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(new MessageResponse(StatusMessages.USER_NOT_FOUND));
         }
-        // 🐛 예전: findByEmail(getUsername()) — getUsername() 은 이메일이 아니라 가입 아이디(소셜은 google_…)라 거의 모든
-        //    사용자에게 401 이었다. 새 기기 알림을 받고 눌러도 공격자의 세션이 남았다. 테스트가 getUsername 을 이메일로 목킹해 가렸다.
-        // [JA] 以前は findByEmail(getUsername()) — getUsername() はメールではなく登録 ID なので、ほぼ全員 401 だった。
+        // id 로 찾는다 — getUsername() 은 이메일이 아니라 가입 아이디(소셜은 google_…)라 findByEmail(getUsername()) 은 맞지 않는다.
+        // [JA] id で探す — getUsername() はメールではなく登録 ID なので findByEmail(getUsername()) では合わない。
         User user = userDetails instanceof UserDetailsImpl impl
                 ? userService.findById(impl.getId())
                 : userService.findByUsername(userDetails.getUsername());

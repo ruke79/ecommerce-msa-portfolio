@@ -20,7 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @DisplayName("리뷰 id — JSON 에서 문자열")
 class ReviewIdJsonTest {
 
-    private static final long TSID = 891579158660068589L;   // 2^53 을 넘는 실제 크기의 id ／ [JA] 2^53 を超える実サイズの id
+    private static final long TSID = 891579158660068589L;   // 2^53 을 넘는 실제 크기의 id [JA] 2^53 を超える実サイズの id
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test

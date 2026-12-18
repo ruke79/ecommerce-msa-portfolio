@@ -30,8 +30,8 @@ import com.google.common.collect.ImmutableMap;
 /**
  * Kafka 컨슈머 공통 에러 처리(DLQ) 설정 — docs/03 R-2, docs/09 참고.
  *
- * 기존에는 에러 핸들러가 전혀 없어 poison message 1건이 파티션 전체를 무한 재시도로
- * 블로킹했다(docs/03 F-2). 이 설정은:
+ * 에러 핸들러가 없으면 poison message 1건이 파티션 전체를 무한 재시도로
+ * 블로킹한다(docs/03 F-2). 이 설정은:
  *  1) 처리 실패 레코드를 지수 백오프로 3회 재시도 후 <topic>.DLT 로 격리하고,
  *  2) 역직렬화 실패(복구 불가)는 재시도 없이 즉시 DLT 로 보낸다.
  *
@@ -53,13 +53,8 @@ import com.google.common.collect.ImmutableMap;
 public class KafkaDltConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings}
-     * 一か所で作る。以前はこのクラスごとに同じ 6 行を複製し、値が空でもそのまま入れていたので、SSL
-     * を有効にした瞬間に空パスで死ぬ組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -117,9 +112,8 @@ public class KafkaDltConfig {
         backOff.setMultiplier(2.0);
 
         // DLT 로 가는 순간을 센다(경보 KafkaDeadLetterPublished) · 일시적인 실패(교착 · 잠금 대기 · 커넥션 · 페일오버)는 약 3분 다시 한다 —
-        // order · catalog 와 같은 공통 정책(DltRetryPolicy). 🐛 예전에는 모든 실패가 7초 뒤 order.DLT 였고 세지도 않았다 — 결제 요청이
-        // 격리돼도 경보가 울리지 않았다.
-        // [JA] DLT へ送った瞬間を数え、一時的な失敗は約 3 分再試行する(共通方針)。以前はすべて 7 秒で DLT、数えもしなかった。
+        // order · catalog 와 같은 공통 정책(DltRetryPolicy) — 결제 요청이 격리되면 경보가 울린다.
+        // [JA] DLT へ送った瞬間を数え、一時的な失敗は約 3 分再試行する(共通方針)— 決済リクエストが隔離されると警報が鳴る。
         DefaultErrorHandler handler = new DefaultErrorHandler(com.project.common.kafka.DltRetryPolicy.counting(recoverer, meters), backOff);
         handler.setBackOffFunction((record, ex) -> com.project.common.kafka.DltRetryPolicy.isTransient(ex)
                 ? com.project.common.kafka.DltRetryPolicy.transientBackOff() : null);

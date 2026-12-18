@@ -83,7 +83,7 @@ import lombok.extern.slf4j.Slf4j;
 public class PasskeyService {
 
     static final String REG_KEY = "passkey:reg:";    // + userId → base64url(challenge) + ":" + userHandle
-    static final String AUTH_KEY = "passkey:auth:";  // + sha256(대기 값) → base64url(challenge) ／ [JA] + sha256(待機値) → base64url(challenge)
+    static final String AUTH_KEY = "passkey:auth:";  // + sha256(대기 값) → base64url(challenge) [JA] + sha256(待機値) → base64url(challenge)
     /** 로그인 challenge 를 이 브라우저에 묶는 대기 쿠키(HttpOnly). 응답 본문에는 싣지 않는다. */
     // [JA] ログイン challenge をこのブラウザに結び付ける待機 Cookie(HttpOnly)。応答本文には載せない。
     public static final String COOKIE = "PENDING_PASSKEY";
@@ -156,7 +156,7 @@ public class PasskeyService {
                 "displayName", user.getName() == null || user.getName().isBlank() ? label : user.getName()));
         options.put("pubKeyCredParams", List.of(
                 Map.of("type", "public-key", "alg", -7),      // ES256
-                Map.of("type", "public-key", "alg", -257)));  // RS256(일부 Windows Hello) ／ [JA] RS256(一部の Windows Hello)
+                Map.of("type", "public-key", "alg", -257)));  // RS256(일부 Windows Hello) [JA] RS256(一部の Windows Hello)
         options.put("timeout", CHALLENGE_TTL.toMillis());
         options.put("attestation", "none");
         options.put("authenticatorSelection", Map.of(

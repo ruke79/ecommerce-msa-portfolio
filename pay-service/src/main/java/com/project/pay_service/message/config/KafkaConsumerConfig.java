@@ -30,13 +30,8 @@ import java.util.Map;
 public class KafkaConsumerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings}
-     * 一か所で作る。以前はこのクラスごとに同じ 6 行を複製し、値が空でもそのまま入れていたので、SSL
-     * を有効にした瞬間に空パスで死ぬ組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 비어 있는 값은 넣지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れない。
      */
     @Autowired
     private Environment environment;
@@ -64,8 +59,8 @@ public class KafkaConsumerConfig {
                 .put(ConsumerConfig.GROUP_ID_CONFIG, "payment-request")
                 .put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, RebalanceSettings.assignors(environment))
                 .put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class)
-                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다. 🐛 예전에는 여기
-                // JsonDeserializer 를 넣어 두었지만 생성자 인스턴스가 이겨 한 번도 쓰이지 않았다(2026-12-16 걷어냄). [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
+                // 값 역직렬화기는 아래 생성자의 인스턴스(AvroDtoDeserializer — JSON 도 신뢰 패키지 제한, B-115)만 쓰인다 — 여기에는
+                // 값 역직렬화기 설정을 넣지 않는다. [JA] 値のデシリアライザはコンストラクタのインスタンスだけが使われる。
                 .put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed")
                 // 그룹 오프셋이 없을 때(첫 배포 · 보존 기간 만료) 쌓인 결제 요청을 건너뛰지 않는다(PY7) — 다시 처리해도 중복 판정이 흡수한다.
                 // [JA] グループオフセットがないとき(初回デプロイ・保持期間切れ)溜まった決済リクエストを飛ばさない(PY7)— 再処理しても重複判定が吸収する。
@@ -91,11 +86,10 @@ public class KafkaConsumerConfig {
         factory.setCommonErrorHandler(kafkaErrorHandler);
         factory.getContainerProperties().setObservationEnabled(true);
         // 🔴 레코드 어댑터(setBatchToRecordAdapter)를 두지 않는다 — DefaultBatchToRecordAdapter 는 리스너의 예외를 잡아 recoverer 에
-        //    넘기기만 하고 다시 던지지 않는다. 예전 recoverer 는 레코드를 필드에 담기만 해서, 결제 요청 처리에 실패하면 재시도 · DLT ·
-        //    경보 없이 오프셋이 커밋됐다(손님은 돈을 냈는데 결제 응답이 영영 나가지 않았다). 배치 그대로 받아 실패 위치를
-        //    BatchListenerFailedException 으로 에러 핸들러에 넘긴다(가드 B-88).
-        // [JA] レコードアダプターを置かない — 例外を recoverer に渡すだけで再送出しない。以前は決済リクエストの失敗が
-        //      再試行 · DLT · 警報なしに消えていた。
+        //    넘기기만 하고 다시 던지지 않아, 결제 요청 처리에 실패해도 재시도 · DLT · 경보 없이 오프셋이 커밋된다. 배치 그대로 받아
+        //    실패 위치를 BatchListenerFailedException 으로 에러 핸들러에 넘긴다(가드 B-88).
+        // [JA] レコードアダプターを置かない — 例外を recoverer に渡すだけで再送出せず、決済リクエストの失敗が
+        //      再試行 · DLT · 警報なしに消える。バッチのまま受けて失敗位置をエラーハンドラに渡す。
 
         return factory;
 

@@ -3,7 +3,6 @@ package com.project.userservice.model;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import lombok.experimental.SuperBuilder;
 import lombok.AccessLevel;
 
 import java.nio.charset.StandardCharsets;
@@ -14,9 +13,9 @@ import java.util.HexFormat;
 
 import io.hypersistence.utils.hibernate.id.Tsid;
 
-// 🐛 예전 @Data — 원문을 해시하지 않고 넣는 public setToken() 이 열려 있었고, equals/hashCode 가 지연 로딩 user 까지
-//    건드렸다. 읽기만 열고, 바꾸는 길은 refresh() · markUsed() 둘뿐이다.
-// [JA] 以前は @Data — 原文をハッシュせずに入れる setToken() が公開され、equals/hashCode が遅延ロードの user まで触っていた。
+// @Data 를 쓰지 않는다 — 원문을 해시하지 않고 넣는 setter 와 지연 로딩 user 까지 건드리는 equals/hashCode 가 생긴다.
+//    읽기만 열고, 바꾸는 길은 refresh() · markUsed() 둘뿐이다.
+// [JA] @Data を使わない — 原文をハッシュせずに入れる setter と遅延ロードの user まで触る equals/hashCode ができてしまう。
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -31,16 +30,13 @@ public class PasswordResetToken {
     private Long version;
     
     @Id @Tsid
-    //@GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     /**
      * 원문이 아니라 <b>SHA-256 해시</b>가 들어간다.
      *
-     * <p>🔒 예전에는 원문을 그대로 저장했다. {@link VerificationToken} 은 같은 종류의 값을
-     * 해시로만 두고 그 이유를 주석에 적어 두었는데, <b>더 강한 토큰인 이쪽에는 적용되지
-     * 않았다.</b> 가입 확인 링크는 계정을 활성화할 뿐이지만 재설정 링크는 계정을 통째로
-     * 가져간다 — DB 덤프 한 번이 곧 계정 탈취 수단이었다.
+     * <p>🔒 {@link VerificationToken} 과 같은 이유다 — 재설정 링크는 계정을 통째로 가져가므로, 원문이면
+     * DB 덤프 한 번이 곧 계정 탈취 수단이 된다.
      *
      * <p>원문은 메일 링크로 나간 뒤 서버 어디에도 남지 않는다.
      *
@@ -97,8 +93,7 @@ public class PasswordResetToken {
     /**
      * 같은 행을 재사용해 새 링크를 발급한다 — 사용자당 토큰이 하나만 살아 있게 유지된다.
      *
-     * <p>🔒 예전에는 요청할 때마다 새 행을 넣고 이전 것을 그대로 뒀다. 열 번 누르면
-     * 24시간짜리 유효 링크가 열 개 살아 있었다. {@code used} 도 함께 되돌린다 — 되돌리지
+     * <p>🔒 요청마다 새 행을 넣으면 유효 링크가 요청 수만큼 살아 있다. {@code used} 도 함께 되돌린다 — 되돌리지
      * 않으면 이미 쓴 행을 재사용했을 때 새 링크가 곧바로 "이미 사용됨" 이 된다.
      *
      * <p>[JA] 同じ行を再利用して新しいリンクを発行する — ユーザーあたりトークンが一つだけ生きている状態を保つ。

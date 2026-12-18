@@ -88,7 +88,7 @@ class ServerCertificateGuardTest {
         return o == null ? List.of() : (List<T>) o;
     }
 
-    /** k8s/ 의 자바 Deployment(이미지가 ecommerce-msa 의 것 · frontend 밖) — 이름 → 문서. ／ [JA] Java Deployment — 名前 → 文書。 */
+    /** k8s/ 의 자바 Deployment(이미지가 ecommerce-msa 의 것 · frontend 밖) — 이름 → 문서. [JA] Java Deployment — 名前 → 文書。 */
     private static Map<String, Map<String, Object>> javaDeployments() throws IOException {
         Map<String, Map<String, Object>> out = new LinkedHashMap<>();
         try (Stream<Path> s = Files.list(repoRoot().resolve("k8s"))) {
@@ -124,7 +124,7 @@ class ServerCertificateGuardTest {
         return out;
     }
 
-    /** 지표 에이전트가 모든 파드에서 확인하는 TLS 이름. ／ [JA] メトリクスエージェントが全 Pod で確認する TLS 名。 */
+    /** 지표 에이전트가 모든 파드에서 확인하는 TLS 이름. [JA] メトリクスエージェントが全 Pod で確認する TLS 名。 */
     private static String metricsServerName() throws IOException {
         Matcher m = Pattern.compile("server_name: (\\S+)").matcher(read("k8s-overlays/external/metrics-agent.yaml"));
         assertThat(m.find()).as("metrics-agent 의 tls_config.server_name 을 못 찾았다").isTrue();

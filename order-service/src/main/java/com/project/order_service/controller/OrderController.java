@@ -84,47 +84,20 @@ public class OrderController {
     /**
      * 주문 생성.
      *
-     * <h3>🐛 실패가 보이지 않았다</h3>
-     *
-     * <p>예전에는 이랬다:
-     *
-     * <pre>{@code
-     * } catch (RuntimeException e) {
-     *     return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-     *             .body(new MessageResponse(ClientMessage.of(e)));
-     * }
-     * }</pre>
-     *
-     * <p>세 가지가 한꺼번에 잘못돼 있었다.
+     * <h3>실패를 나눠 답하고 남긴다</h3>
      *
      * <ul>
-     *   <li><b>로그가 없다.</b> 어떤 예외가 나도 조용히 400 으로 바뀐다. 실제로 사용자가
-     *       400 을 받았을 때 order-service 로그에는 <b>그 시각의 줄이 한 줄도 없었다</b> —
-     *       무엇이 실패했는지 알아낼 방법이 없다.</li>
-     *   <li><b>서비스가 null 을 돌려줬다.</b> 장바구니가 비었을 때·고객이 없을 때 모두
-     *       null 이라, 바로 아래 {@code newOrder.getOrderId()} 가 NPE 를 냈다. 그 NPE 가
-     *       이 catch 에 걸려 <b>본문이 JVM 의 NPE 문구인 400</b> 이 됐다
-     *       ({@code "Cannot invoke ... because \"newOrder\" is null"}). 사용자 화면에
-     *       그대로 떴다 — 내부 구현이 새는 것이기도 하다. 이제 각 갈래가 이유를 달고
-     *       {@link OrderDomainException} 을 던진다.</li>
-     *   <li><b>전부 400 이었다.</b> cart-service 가 죽어도, 파싱이 깨져도 "네 요청이
-     *       잘못됐다" 가 된다. 사용자는 고칠 것이 없는데 고치라는 말을 듣는다.</li>
+     *   <li><b>도메인 실패(사용자가 고칠 수 있음)</b> — 400 + 그 문구. 서비스는 null 을 돌려주지 않고 갈래마다 이유를 단
+     *       {@link OrderDomainException} 을 던진다(null 이면 NPE 문구가 사용자 화면에 샌다).</li>
+     *   <li><b>상류 실패 · 서킷 브레이커 열림</b> — 503(다시 하면 될 수 있다).</li>
+     *   <li><b>그 밖의 예외</b> — 500 + 일반 문구 + 스택트레이스 로그. cart-service 가 죽거나 파싱이 깨진 것을 "네 요청이
+     *       잘못됐다"(400)로 답하지 않는다.</li>
      * </ul>
      *
-     * <p>이제 <b>도메인 실패(사용자가 고칠 수 있음)</b>는 400 + 그 문구, <b>그 밖의 예외</b>는
-     * 500 + 일반 문구 + 스택트레이스 로그로 나눈다. 예외 메시지를 그대로 내보내지 않는
-     * 이유는 그것이 대개 내부 사정이기 때문이다.
-     *
-     * <p>[JA] 注文作成。
-     * 🐛 失敗が見えなかった: 以前は RuntimeException を catch して ClientMessage.of(e) を本文に 400 で返していた。3 つが同時に誤っていた。
-     * <b>ログがない。</b> どんな例外が出ても黙って 400 に変わる。実際にユーザーが 400 を受けたとき order-service のログには
-     * <b>その時刻の行が 1 行もなかった</b> — 何が失敗したかを知る方法がない。
-     * <b>サービスが null を返していた。</b> カートが空のとき・顧客がいないときどちらも null で、すぐ下の {@code newOrder.getOrderId()} が NPE を出した。
-     * その NPE がこの catch に掛かり <b>本文が JVM の NPE 文言の 400</b> になった({@code "Cannot invoke ... because \"newOrder\" is null"})。
-     * ユーザー画面にそのまま出た — 内部実装が漏れることでもある。今は各分岐が理由を付けて {@link OrderDomainException} を投げる。
-     * <b>すべて 400 だった。</b> cart-service が落ちても、パースが壊れても「あなたのリクエストが誤っている」になる。ユーザーは直すものがないのに直せと言われる。
-     * 今は <b>ドメインの失敗(ユーザーが直せる)</b> は 400 + その文言、<b>それ以外の例外</b> は 500 + 一般的な文言 + スタックトレースのログに分ける。
-     * 例外メッセージをそのまま出さない理由は、それがたいてい内部の事情だからだ。
+     * <p>예외 메시지를 그대로 내보내지 않는 이유는 그것이 대개 내부 사정이기 때문이다. 어느 갈래든 로그를 남긴다.
+     * [JA] 注文作成。失敗を分けて答え、記録する: ドメイン失敗(ユーザーが直せる)— 400 + その文言(サービスは null を返さず理由付きの {@link OrderDomainException} を投げる)。
+     * [JA] 上流失敗 · サーキットブレーカー開 — 503。その他の例外 — 500 + 一般文言 + スタックトレースのログ(cart-service の停止を 400 と答えない)。
+     * [JA] 例外メッセージをそのまま出さないのは、大抵内部事情だから。どの分岐でもログを残す。
      */
     @PostMapping("/create")
     // 500 · 503(아래 catch 가 돌려준다)의 손님 시리즈를 기동 때 0 으로 — SLO order-create 가 첫 오류부터 센다(docs/118 §2-5).
@@ -142,11 +115,9 @@ public class OrderController {
 
         // 🔒 주문자는 **게이트웨이가 검증한 토큰**에서만 온다.
         //
-        //    예전에는 `request.getEmail()` — 즉 **요청 본문**을 그대로 썼다. 그 값이
-        //    장바구니 조회·쿠폰 견적·주문자 조회에 모두 쓰이므로, 남의 이메일을 넣어
-        //    보내면 **그 사람의 장바구니로 주문이 만들어지고 배송지는 내 것**이 된다.
-        //    이 저장소의 다른 엔드포인트들이 쿼리 파라미터 email 을 버리고 헤더로 옮긴
-        //    것과 같은 이유다(아래 getOrder 주석 참조).
+        //    요청 본문의 신원을 쓰면, 그 값이 장바구니 조회·쿠폰 견적·주문자 조회에 모두
+        //    쓰이므로 남의 이메일을 넣어 보낼 때 **그 사람의 장바구니로 주문이 만들어지고
+        //    배송지는 내 것**이 된다(아래 getOrder 주석 참조).
         //    주문자 id 는 토큰의 uid(User-Id)다 — 이메일로 고객 사본을 찾지 않는다(docs/48 §6-①). 장바구니·쿠폰도
         //    같은 id 로 묻는다 — 이메일은 이 흐름 어디에도 필요 없다.
         // [JA] 🔒 注文者は **ゲートウェイが検証したトークン** からだけ来る。
@@ -182,17 +153,15 @@ public class OrderController {
 
         } catch (RuntimeException e) {
             // 상류(cart · catalog · coupon)가 아프거나 서킷 브레이커가 열렸다 — 우리 잘못이 아니고 다시 하면 될 수 있다: 503.
-            // 🐛 예전에는 cart 호출 실패도 아래 500 이었다(docs/101 §4). [JA] 上流の不調 · ブレーカー開は 503 — 以前は 500 だった。
+            // (docs/101 §4) [JA] 上流の不調 · ブレーカー開は 503 — 500 ではない。
             if (com.project.common.feign.UpstreamCircuitBreakers.isUpstreamFailure(e)
                     || e instanceof io.github.resilience4j.circuitbreaker.CallNotPermittedException) {
                 log.warn("주문 생성 실패 — 상류 서비스 응답 없음: {}", e.toString());
                 return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                         .body(new MessageResponse("주문을 생성하지 못했습니다. 잠시 후 다시 시도해 주세요."));
             }
-            // 여기까지 온 것은 우리 잘못이다. 스택트레이스를 남긴다 — 이게 없어서
-            // 지난번 400 의 원인을 로그에서 찾을 수 없었다.
-            // [JA] ここまで来たのはこちらの落ち度だ。スタックトレースを残す — これがなくて
-            //      前回の 400 の原因をログから見つけられなかった。
+            // 여기까지 온 것은 우리 잘못이다. 스택트레이스를 남긴다 — 원인을 로그에서 찾을 수 있게.
+            // [JA] ここまで来たのはこちらの落ち度。スタックトレースを残す — 原因をログで探せるように。
             log.error("주문 생성 실패(예상치 못한 오류)", e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(new MessageResponse("주문을 생성하지 못했습니다. 잠시 후 다시 시도해 주세요."));
@@ -203,24 +172,11 @@ public class OrderController {
     /**
      * 주문 상세.
      *
-     * <p>🔒 <b>예전에는 아무나 아무 주문을 볼 수 있었다.</b> 이 메서드는 {@code email} 을
-     * 쿼리 파라미터로 받았는데, 그 값은 <b>아무 데도 쓰이지 않았고</b>
-     * ({@code OrderDataService.getOrder} 는 인자로 받은 email 을 무시하고
-     * {@code orderRepository.findById(orderId)} 만 한다) 소유권 검사도 없었다. 즉
-     * {@code GET /api/order/1}, {@code /2}, {@code /3} ... 으로 주문 번호만 훑으면
-     * <b>모든 고객의 주문 내역·배송 주소·전화번호·결제 금액</b>을 읽을 수 있었다.
-     *
-     * <p>이제 신원은 <b>게이트웨이가 검증한 토큰</b>에서만 온다({@code User-Id} 헤더 — 토큰의 uid).
-     * 클라이언트가 보낸 값은 게이트웨이가 지우므로 사칭할 수 없다. 쿼리 파라미터 email 은
-     * 더 이상 신뢰하지 않는다 — 하위 호환을 위해 받기만 하고 무시한다.
-     *
-     * <p>[JA] 注文詳細。
-     * 🔒 <b>以前は誰でもどの注文でも見られた。</b> このメソッドは {@code email} をクエリパラメーターで受けていたが、その値は
-     * <b>どこにも使われておらず</b>({@code OrderDataService.getOrder} は引数の email を無視して {@code orderRepository.findById(orderId)} だけをする)
-     * 所有権のチェックもなかった。つまり {@code GET /api/order/1}, {@code /2}, {@code /3} ... と注文番号をなめるだけで
-     * <b>すべての顧客の注文履歴・配送先住所・電話番号・決済金額</b> を読めた。
-     * 今は身元は <b>ゲートウェイが検証したトークン</b> からだけ来る({@code User-Id} ヘッダー — トークンの uid)。クライアントが送った値は
-     * ゲートウェイが消すので成りすませない。クエリパラメーター email はもう信頼しない — 下位互換のため受けるだけで無視する。
+     * <p>🔒 신원은 <b>게이트웨이가 검증한 토큰</b>에서만 온다({@code User-Id} 헤더 — 토큰의 uid) — 클라이언트가 보낸 값은
+     * 게이트웨이가 지우므로 사칭할 수 없다. 소유권을 검사하지 않으면 {@code GET /api/order/1}, {@code /2}, {@code /3} ... 으로
+     * 주문 번호만 훑어 <b>모든 고객의 주문 내역·배송 주소·전화번호·결제 금액</b>을 읽을 수 있다. 쿼리 파라미터 email 은
+     * 신뢰하지 않는다.
+     * [JA] 注文詳細。身元は<b>ゲートウェイが検証したトークン</b>からだけ({@code User-Id} ヘッダ)— 偽れない。所有権を検査しないと注文番号を走査して全顧客の注文・住所・電話・金額を読める。クエリパラメータ email は信用しない。
      */
     @GetMapping("/{orderId}")
     ResponseEntity<?> getOrder(@PathVariable("orderId") String orderId,
@@ -248,8 +204,8 @@ public class OrderController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(new MessageResponse("잘못된 주문 번호입니다."));
         } catch (RuntimeException e) {
-            // 예전에는 로그 없이 400 이었다 — 화면에는 400 만, 서버에는 아무것도 남지 않아 원인을 찾을 수 없었다.
-            // [JA] 以前はログなしで 400 だった — 画面には 400 だけ、サーバーには何も残らず原因を探せなかった。
+            // 로그를 남긴다 — 화면에는 400 만 가므로 서버에 남기지 않으면 원인을 찾을 수 없다.
+            // [JA] ログを残す — 画面には 400 しか行かないので、サーバーに残さないと原因を探せない。
             log.warn("주문 조회 실패: orderId={} ({})", orderId, e.toString());
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(new MessageResponse(ClientMessage.of(e)));
@@ -260,11 +216,9 @@ public class OrderController {
     /**
      * 내 주문 목록.
      *
-     * <p>🔒 예전에는 {@code ?email=} 로 <b>남의 이메일을 넣으면 그 사람의 주문 목록</b>이
-     * 그대로 나왔다. 이메일만 알면 되므로 사실상 전체 주문 조회다.
-     *
-     * <p>[JA] 自分の注文一覧。
-     * 🔒 以前は {@code ?email=} に <b>他人のメールを入れるとその人の注文一覧</b> がそのまま出た。メールさえ知っていればよいので事実上の全注文照会だ。
+     * <p>🔒 신원은 {@code User-Id} 헤더에서만 — {@code ?email=} 을 받으면 <b>남의 이메일을 넣어 그 사람의 주문 목록</b>을
+     * 볼 수 있다. 이메일만 알면 되므로 사실상 전체 주문 조회다.
+     * [JA] 自分の注文一覧。身元は {@code User-Id} ヘッダからだけ — {@code ?email=} を受けると他人のメールでその人の注文一覧が見え、事実上の全注文照会になる。
      */
     @GetMapping("/orders")
     public ResponseEntity<?> getOrders(@RequestParam(value="filter", required = false) String filter,
@@ -282,7 +236,7 @@ public class OrderController {
     /**
      * 주문 목록 — 커서 페이징(점진적 로딩).
      *
-     * <p>🐛 위의 {@code /orders} 는 고객의 주문을 <b>전부</b> 돌려준다. 주문이 쌓이는 만큼
+     * <p>위의 {@code /orders} 는 고객의 주문을 <b>전부</b> 돌려준다. 주문이 쌓이는 만큼
      * 응답이 커지고, 게다가 주문마다 DB 조회 + user-service Feign + catalog 호출이 다시
      * 일어나며(N+1), 상태로 거를 때는 조건에 맞지 않는 주문이 <b>null 로 목록에 섞여
      * 나온다.</b> 자세한 것은 {@code OrderDataService.getOrdersPage} 주석에 있다.
@@ -290,8 +244,7 @@ public class OrderController {
      * <p>이쪽은 상태를 SQL 에서 거르고 커서로 끊어 준다. 화면은 스크롤할 때마다 다음
      * 묶음을 받는다.
      *
-     * <p>{@code /orders} 는 지우지 않았다 — 다른 호출부가 있는지 확인되지 않았고, 화면을
-     * 옮긴 뒤에 정리하는 편이 안전하다.
+     * <p>{@code /orders} 는 남겨 둔다 — 다른 호출부가 있는지 확인되지 않았다.
      *
      * <p>[JA] 注文一覧 — カーソルページング(段階的な読み込み)。
      * 🐛 上の {@code /orders} は顧客の注文を <b>すべて</b> 返す。注文が溜まるほど応答が大きくなり、しかも注文ごとに DB 照会 + user-service の
@@ -299,6 +252,7 @@ public class OrderController {
      * 詳しくは {@code OrderDataService.getOrdersPage} のコメントにある。
      * こちらは状態を SQL で絞りカーソルで区切って渡す。画面はスクロールするたびに次のまとまりを受け取る。
      * {@code /orders} は消していない — 他の呼び出し元があるか確認できておらず、画面を移した後に整理する方が安全だ。
+     *
      *
      *
      *
@@ -350,32 +304,13 @@ public class OrderController {
     /**
      * 결제 <b>취소</b> — PayPal 창을 승인 없이 닫은 경우.
      *
-     * <h3>🐛 취소가 결제와 같은 문으로 들어왔다</h3>
+     * <h3>취소는 결제와 다른 문으로 들어온다</h3>
      *
-     * <p>프론트의 {@code onApproveHandler} 와 {@code onCancelHandler} 가 <b>둘 다</b>
-     * {@code /payment/paypal} 을 불렀고, 구분은 본문의 {@code paymentStatus: "CANCELED"}
-     * 한 필드였다. 그런데 서버는 그 필드를 <b>일부러 읽지 않는다</b> — 브라우저가 결제
-     * 상태를 정하게 두는 것이 docs/35 결함의 출발점이었다.
-     *
-     * <p>그래서 취소도 결제로 취급돼 캡처 검증에 걸렸다. 승인조차 안 한 주문은 PayPal
-     * 에서 {@code CREATED} 이므로 결과는 언제나 400 이었다:
-     *
-     * <pre>
-     * {"message":"Payment transaction failed: PayPal 결제가 완료되지 않았습니다:
-     *   status=CREATED, paypalOrderId=..."}
-     * </pre>
-     *
-     * <p><b>두 수정이 부딪힌 자리다.</b> 둘 다 각자는 옳았고, 같은 엔드포인트에 있었기
-     * 때문에 한쪽을 고치자 다른 쪽이 조용히 깨졌다. 연산이 다르면 문도 달라야 한다.
-     *
-     * <p>[JA] 決済の <b>取消</b> — PayPal のウィンドウを承認せずに閉じた場合。
-     * 🐛 取消が決済と同じ入口から入ってきた: フロントの {@code onApproveHandler} と {@code onCancelHandler} が <b>どちらも</b>
-     * {@code /payment/paypal} を呼び、区別は本文の {@code paymentStatus: "CANCELED"} 1 フィールドだった。ところがサーバーはそのフィールドを
-     * <b>わざと読まない</b> — ブラウザに決済状態を決めさせることが docs/35 の欠陥の出発点だった。
-     * そのため取消も決済として扱われキャプチャ検証に引っかかった。承認すらしていない注文は PayPal で {@code CREATED} なので、
-     * 結果は常に 400 だった(status=CREATED のエラー)。
-     * <b>2 つの修正がぶつかった場所だ。</b> どちらもそれぞれは正しく、同じエンドポイントにあったため片方を直すともう片方が黙って壊れた。
-     * 演算が違えば入口も違うべきだ。
+     * <p>결제 엔드포인트({@code /payment/paypal})는 본문의 {@code paymentStatus} 를 <b>일부러 읽지 않는다</b> —
+     * 브라우저가 결제 상태를 정하게 두지 않는다(docs/35). 취소가 같은 문으로 들어오면 결제로 취급돼 캡처 검증에 걸리고,
+     * 승인조차 안 한 주문은 PayPal 에서 {@code CREATED} 이므로 언제나 400 이 된다. 연산이 다르면 문도 달라야 한다.
+     * [JA] 決済の<b>取消</b> — PayPal 画面を承認なしで閉じた場合。取消は決済と別の入口から入る: 決済エンドポイントは本文の paymentStatus を<b>わざと読まない</b>(docs/35)。
+     * [JA] 同じ入口だと決済扱いでキャプチャ検証に掛かり、承認すらない注文は PayPal で CREATED なので常に 400 になる。操作が違えば入口も違うべき。
      */
     @PostMapping("/payment/paypal/cancel")
     public ResponseEntity<?> cancelPaypalPayment(@RequestBody PaypalPaymentRequest request,
@@ -707,10 +642,9 @@ public class OrderController {
     public ResponseEntity<?> persistPaypalPayment(@RequestBody PaypalPaymentRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
 
-        // 🔒 요청자는 게이트웨이가 검증한 헤더에서만 온다. 예전에는 본문의 userId 을
-        //    그대로 썼다 — 남의 주문에 결제를 붙일 수 있었다.
-        // [JA] 🔒 リクエスト者はゲートウェイが検証したヘッダーからだけ来る。以前は本文の userId を
-        //         そのまま使っていた — 他人の注文に決済を付けられた。
+        // 🔒 요청자는 게이트웨이가 검증한 헤더에서만 온다. 본문의 userId 를 쓰면
+        //    남의 주문에 결제를 붙일 수 있다.
+        // [JA] 要求者はゲートウェイが検証したヘッダからだけ来る。本文の userId を使うと他人の注文に決済を付けられる。
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(new MessageResponse("로그인이 필요합니다."));
@@ -1049,9 +983,8 @@ public class OrderController {
     /**
      * 배송 서비스가 배송을 만들 때 읽는 주문의 단면 — 수취인·주소·품목.
      *
-     * <p>결제 완료 이벤트에는 주소가 없다. 예전 delivery-service 는 이벤트에서 주소를 찾다
-     * 못 찾고 예외를 던져 <b>모든 결제가 DLT 로 갔고 배송은 한 건도 생기지 않았다</b>
-     * (docs/25 §11). 이 엔드포인트가 그 빈 자리를 채운다.
+     * <p>결제 완료 이벤트에는 주소가 없다 — delivery-service 는 주소를 이 엔드포인트에서 읽는다
+     * (docs/25 §11).
      *
      * <p>🔒 구매 집계와 같은 규칙이다 — 게이트웨이 신원 헤더가 있으면 외부 요청이고 그때는
      * 관리자만. 주소와 연락처가 들어 있으니 개별 주문 조회보다 가벼운 데이터가 아니다.

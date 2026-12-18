@@ -338,7 +338,7 @@ class ProductServiceUnitTest {
         when(productSizeRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         doReturn(List.of()).when(service).refreshProductsCache(anyString());
 
-        service.updateProductSize_Qty("tee", 10L, "M", 1);   // 주문 1개 → 0 ／ [JA] 注文 1 個 → 0
+        service.updateProductSize_Qty("tee", 10L, "M", 1);   // 주문 1개 → 0 [JA] 注文 1 個 → 0
 
         verify(stockEvents).onQuantityChanged(
                 new com.project.catalog_service.message.producer.StockEventProducer.Variant(10L, "tee", "티셔츠", 3L, "black", "M"),

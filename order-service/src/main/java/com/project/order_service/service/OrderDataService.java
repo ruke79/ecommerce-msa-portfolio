@@ -76,10 +76,9 @@ public class OrderDataService {
     private final PaymentGateways paymentGateways;
 
     /**
-     * 결제수단별 청구 통화와 환율. 예전에는 {@code paypal.currency} 하나가 "모든 결제가
-     * 대조될 통화" 였다 — 포트원(KRW)이 USD 상점에 붙을 수 없던 이유다.
-     * <p>[JA] 決済手段別の請求通貨とレート。以前は {@code paypal.currency} 一つが「すべての決済が
-     * 照合される通貨」だった — PortOne(KRW)が USD の店舗に付けられなかった理由である。
+     * 결제수단별 청구 통화와 환율 — 결제마다 대조할 통화는 수단이 정한다(포트원은 KRW,
+     * 상점 통화는 USD).
+     * [JA] 決済手段ごとの請求通貨と為替 — 決済ごとに照合する通貨は手段が決める(ポートワンは KRW, 店舗通貨は USD)。
      */
     private final PaymentCurrencyPolicy currencyPolicy;
 
@@ -102,12 +101,8 @@ public class OrderDataService {
     /**
      * 주문 상세를 읽는다 — <b>요청자 소유의 주문만</b>.
      *
-     * <p>🔒 예전에는 {@code email} 인자를 받아 놓고 <b>쓰지 않았다.</b> 그래서
-     * {@code findById(orderId)} 가 주문 번호만으로 아무 주문이나 돌려줬고, 컨트롤러에도
-     * 소유권 검사가 없어 주문 번호를 1부터 훑는 것만으로 전 고객의 주문·주소·연락처를
-     * 읽을 수 있었다(IDOR).
-     *
-     * <p>이제 주문의 {@code customerId} 와 요청자의 customerId 를 대조한다. 어긋나면
+     * <p>🔒 주문 번호만으로 읽게 두면 번호를 1부터 훑어 전 고객의 주문·주소·연락처를 읽을 수 있다(IDOR).
+     * 그래서 주문의 {@code customerId} 와 요청자의 customerId 를 대조한다. 어긋나면
      * {@code null} — 컨트롤러는 이것을 404 로 바꾼다. 403 이 아니라 404 인 이유는, 403 은
      * "그 주문은 존재한다"는 사실을 알려줘 번호를 훑는 것 자체를 막지 못하기 때문이다.
      * <p>[JA] 注文詳細を読む — <b>要求者が所有する注文だけ</b>。
@@ -148,8 +143,8 @@ public class OrderDataService {
     }
 
     /**
-     * 고객의 주문 전부 — 예전 {@code getOrders} 의 모양 그대로: 상태가 맞지 않는 주문은 null 로 자리를 지킨다(옛 화면이 그렇게 읽는다).
-     * <p>[JA] 顧客の注文すべて — 以前の {@code getOrders} の形そのまま: 状態が合わない注文は null で場所を保つ(古い画面がそう読む)。
+     * 고객의 주문 전부 — 상태가 맞지 않는 주문은 null 로 자리를 지킨다(옛 화면이 그렇게 읽는다).
+     * [JA] 顧客の注文すべて — 状態が合わない注文は null で席を保つ(古い画面がそう読む)。
      */
     @Transactional(readOnly = true)
     public List<Order> loadOrders(Long customerId, String filter) {
@@ -168,22 +163,8 @@ public class OrderDataService {
     /**
      * 주문 목록 — 상태로 거른 커서 페이징.
      *
-     * <p>🐛 <b>기존 {@link #getOrders} 가 하던 일이 세 가지 면에서 나빴다.</b>
-     *
-     * <ol>
-     *   <li><b>무제한이다.</b> 고객의 주문을 전부 가져온다. 주문이 쌓이는 만큼 응답이 커진다.</li>
-     *   <li><b>N+1 이다.</b> 전부 가져온 뒤 주문마다 {@code getOrder(orderId, email, filter)}
-     *       를 다시 부른다. 주문 하나마다 DB 조회 + <b>user-service Feign 호출</b>
-     *       (이메일 → 고객 id) + catalog 호출이 일어난다. 주문 50건이면
-     *       서비스 간 왕복이 100번을 넘는다.</li>
-     *   <li><b>거른 결과에 null 이 섞인다.</b> 상태가 맞지 않으면 {@code getOrder} 가
-     *       {@code null} 을 돌려주는데 그것을 그대로 {@code collect} 한다. "Paid" 를 골라도
-     *       행 수는 그대로이고 대부분이 빈 줄이다 — 화면이 {@code order?.id} 로 물음표를
-     *       붙여 가며 그리던 이유다.</li>
-     * </ol>
-     *
-     * <p>세 가지를 한 번에 없앤다: 상태는 SQL 에서 거르고, 신원 조회는 <b>한 번만</b> 하고,
-     * 색상은 페이지 단위로 <b>한 번에</b> 받는다.
+     * <p>상태는 SQL 에서 거르고, 신원 조회는 <b>한 번만</b> 하고, 색상은 페이지 단위로 <b>한 번에</b> 받는다 — 전부 가져와
+     * 주문마다 다시 읽으면 응답이 무제한으로 커지고(N+1 — 주문마다 DB 조회 + 서비스 호출), 거른 결과에 null 줄이 섞인다.
      *
      * <p>[JA] 注文一覧 — 状態で絞ったカーソルページング。
      * 🐛 <b>既存の {@link #getOrders} がしていたことは三つの面で悪かった。</b>
@@ -197,6 +178,7 @@ public class OrderDataService {
      * 付けながら描いていた理由である。
      * 三つを一度になくす: 状態は SQL で絞り、身元照会は<b>一度だけ</b>行い、
      * 色はページ単位で<b>一度に</b>受け取る。
+     *
      *
      *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 null 또는 0.
@@ -268,43 +250,6 @@ public class OrderDataService {
     }
 
     /**
-     * 주문을 저장한다 — <b>DB 작업만</b>.
-     *
-     * <h3>🔴 원격 호출이 여기 있으면 안 된다 (docs/37 #5)</h3>
-     *
-     * <p>예전에는 이 메서드가 트랜잭션을 연 직후 {@code cartServiceClient.getCart} 를
-     * 불렀다. DB 커넥션을 쥔 채로 다른 서비스를 기다리는 모양이라 <b>주문 생성 지연이
-     * cart-service 지연에 정비례</b>했고, cart-service 가 멈추면 order-service 의 DB 풀이
-     * 먼저 말랐다.
-     *
-     * <p>docs/40 #10 을 고치면서 쿠폰 견적 호출이 하나 더 붙어 <b>그 창이 두 배가 됐다</b>.
-     * Feign 기본 타임아웃이 연결 3초·읽기 5초이므로 최악의 경우 커넥션 하나를 16초까지
-     * 붙들 수 있었다.
-     *
-     * <p>그래서 원격 호출을 전부 <b>트랜잭션 밖</b>({@code OrderService.createOrder})으로
-     * 옮기고, 이 메서드는 이미 받아 온 값만 쓴다. 인자가 늘어난 것은 그 대가다 —
-     * "이 메서드는 원격 호출을 하지 않는다" 가 시그니처에 드러나는 편이 낫다.
-     *
-     * <p>[JA] 注文を保存する — <b>DB 作業だけ</b>。
-     * <b>🔴 リモート呼び出しがここにあってはならない (docs/37 #5)</b>:
-     * 以前はこのメソッドがトランザクションを開いた直後に {@code cartServiceClient.getCart} を
-     * 呼んでいた。DB コネクションを握ったまま他のサービスを待つ形なので<b>注文作成の遅延が
-     * cart-service の遅延に正比例</b>し、cart-service が止まると order-service の DB プールが
-     * 先に枯れた。
-     * docs/40 #10 を直す時にクーポン見積もりの呼び出しがもう一つ付き、<b>その窓が二倍になった</b>。
-     * Feign のデフォルトタイムアウトが接続 3 秒・読み取り 5 秒なので、最悪の場合コネクション一つを 16 秒まで
-     * 掴み続けることがあった。
-     * そこでリモート呼び出しをすべて<b>トランザクションの外</b>({@code OrderService.createOrder})へ
-     * 移し、このメソッドは既に受け取った値だけを使う。引数が増えたのはその代価である —
-     * 「このメソッドはリモート呼び出しをしない」がシグネチャに表れるほうがよい。
-     *
-     *
-     * @param latestCart 서버가 읽은 장바구니. 주문 품목과 금액의 근거다
-     *                   [JA] サーバが読んだカート。注文品目と金額の根拠である
-     * @param amounts    서버가 정한 금액(docs/40 #10)
-     *                   [JA] サーバが決めた金額(docs/40 #10)
-     */
-    /**
      * 장바구니 줄 하나 → 주문 품목. 이름 · 가격 · 사이즈 · SKU 는 <b>주문 시점의 값을 복사</b>한다 — 뒤에 상품이 바뀌어도 이 주문에서
      * 나간 것은 바뀌지 않는다. SKU(catalog V17)는 식별자가 아니라 기록이다: 재고 이동은 (상품, 색상, 사이즈 이름)으로 한다.
      * <p>[JA] カートの一行 → 注文品目。名前 · 価格 · サイズ · SKU は<b>注文時点の値をコピー</b>する — 後で商品が変わってもこの注文で
@@ -319,14 +264,10 @@ public class OrderDataService {
                 .qty(p.getQty())
                 .size(p.getSize())
                 .skuCode(p.getSkuCode())
-                // 🐛 예전에는 p.getId() 였다 — 그것은 **장바구니 줄 id**(TSID)다. 상품 id 가 아니다. 그래서 주문 품목의
-                //    product_id 는 어느 상품도 가리키지 않았고, 그 값으로 하는 일이 전부 헛돌았다: 재고 예약 "품절",
-                //    결제 뒤 차감 "상품 없음 → 전량 부족 → 자동 환불", 장바구니 비우기 불일치, 리뷰 "구매하지 않음".
-                //    OrderService.createOrder 가 비어 있는 값을 미리 채운다(옛 캐시).
-                // [JA] 🐛 以前は p.getId() だった — それは**カート行の id**(TSID)である。商品 id ではない。そのため注文品目の
-                //      product_id はどの商品も指しておらず、その値で行うことがすべて空回りした: 在庫予約「品切れ」、
-                //      決済後の差し引き「商品なし → 全量不足 → 自動返金」、カートを空にする不一致、レビュー「購入していない」。
-                //      OrderService.createOrder が空の値をあらかじめ埋める(古いキャッシュ)。
+                // p.getId() 는 **장바구니 줄 id**(TSID)다 — 상품 id 가 아니다. 틀린 id 면 재고 예약 · 결제 뒤 차감 · 장바구니
+                //    비우기 · 리뷰가 모두 헛돈다. OrderService.createOrder 가 비어 있는 값을 미리 채운다(옛 캐시).
+                // [JA] p.getId() は<b>カート行 id</b>(TSID) — 商品 id ではない。誤った id だと在庫予約 · 決済後の減算 · カートを空にする · レビューがすべて空回りする。
+                //      OrderService.createOrder が空の値を先に埋める(古いキャッシュ)。
                 .productId(requireProductId(p))
                 .order(order)
                 .build();
@@ -358,20 +299,27 @@ public class OrderDataService {
         return orderRepository.findByCustomerIdAndCreateKey(customerId, createKey).orElse(null);
     }
 
+    /**
+     * 주문을 저장한다 — <b>DB 작업만</b>.
+     *
+     * <h3>🔴 원격 호출이 여기 있으면 안 된다 (docs/37 #5)</h3>
+     *
+     * <p>DB 커넥션을 쥔 채로 다른 서비스(장바구니 · 쿠폰 견적)를 기다리면 주문 생성 지연이 그 서비스 지연에 정비례하고, 그 서비스가
+     * 멈추면 order-service 의 DB 풀이 먼저 마른다(Feign 상한이 연결 3초·읽기 5초라 커넥션 하나를 16초까지 붙든다). 그래서 원격 호출은
+     * 전부 <b>트랜잭션 밖</b>({@code OrderService.createOrder})에서 하고, 이 메서드는 이미 받아 온 값만 쓴다 — 인자가 많은 것은
+     * "이 메서드는 원격 호출을 하지 않는다" 가 시그니처에 드러나게 하려는 것이다.
+     *
+     * @param latestCart 서버가 읽은 장바구니. 주문 품목과 금액의 근거다
+     * @param amounts    서버가 정한 금액(docs/40 #10)
+     * [JA] 注文を保存する — <b>DB 作業だけ</b>。リモート呼び出しがここにあってはならない(docs/37 #5): DB 接続を握ったまま他サービスを待つと遅延が比例し、止まれば DB プールが先に枯れる。
+     * [JA] だからリモート呼び出しはすべてトランザクション外(OrderService.createOrder)で行い、このメソッドは受け取った値だけ使う — 引数が多いのはそれをシグネチャに表すため。latestCart はサーバーが読んだカート、amounts はサーバーが決めた金額(docs/40 #10)。
+     */
     @Transactional
     public Order createOrder(OrderRequest request, CartDto latestCart, OrderPricing.Amounts amounts,
             Long customerId, String createKey) {
 
-        // 🐛 예전에는 이 세 갈래가 전부 `return null` 이었다. 컨트롤러는 그 null 에 대고
-        //    newOrder.getOrderId() 를 불렀으므로 NPE → catch (RuntimeException) → **본문이
-        //    JVM 의 NPE 문구인 400**. 세 가지 다른 원인이 하나의 알 수 없는 400 으로
-        //    뭉개졌고, 원인별 로그도 남지 않았다(아래 warn 은 있었지만 NPE 가 그 뒤를
-        //    덮었다). 이유를 달고 던진다.
-        // [JA] 🐛 以前はこの三つの分岐がすべて `return null` だった。コントローラはその null に対して
-        //      newOrder.getOrderId() を呼んでいたので NPE → catch (RuntimeException) → **本文が
-        //      JVM の NPE 文言の 400**。三つの異なる原因が一つの訳の分からない 400 に
-        //      潰れ、原因別のログも残らなかった(下の warn はあったが NPE がその後を
-        //      覆った)。理由を付けて投げる。
+        // 세 갈래 모두 이유를 달고 던진다 — null 을 돌려주면 컨트롤러가 NPE 로 알 수 없는 400 을 내고 원인이 뭉개진다.
+        // [JA] 三つの分岐すべて理由付きで投げる — null を返すとコントローラが NPE で原因不明の 400 を出し、原因が潰れる。
         if (latestCart == null || latestCart.getProducts() == null || latestCart.getProducts().isEmpty()) {
             log.warn("주문 생성 실패: 장바구니가 비어 있다");
             throw new OrderDomainException("장바구니가 비어 있습니다. 상품을 담은 뒤 다시 시도해 주세요.");
@@ -412,10 +360,8 @@ public class OrderDataService {
                     .couponApplied(amounts.couponApplied())
                     .total(amounts.total())
                     .totalBeforeDiscount(amounts.totalBeforeDiscount())
-                    // 🐛 이 컬럼은 선언만 돼 있고 한 번도 채워진 적이 없었다(항상 0).
-                    //    장바구니가 배송비를 총액에 합산해 버려 채울 값이 없었다.
-                    // [JA] 🐛 このカラムは宣言だけされて一度も埋められたことがなかった(常に 0)。
-                    //      カートが送料を総額に合算してしまい、埋める値がなかった。
+                    // 배송비는 서버가 정한 금액(amounts)에서 채운다.
+                    // [JA] 送料はサーバーが決めた金額(amounts)から埋める。
                     .shippingPrice(amounts.shippingPrice())
                     .orderStatus(OrderStatus.NOT_PROCESSED)
                     .customerId(customerId)
@@ -424,16 +370,14 @@ public class OrderDataService {
 
             List<OrderProduct> ordered = new ArrayList<>();
 
-                for (CartProductDto p : latestCart.getProducts()) { // 최신 장바구니 데이터의 products 사용 ／ [JA] 最新のカートデータの products を使う
+                for (CartProductDto p : latestCart.getProducts()) { // 최신 장바구니 데이터의 products 사용 [JA] 最新のカートデータの products を使う
             ordered.add(toOrderProduct(p, order));
         }
 
             order.setOrderedProducts(ordered);
 
-            // 주소를 먼저 저장하고 주문이 가리킨다 — INSERT 두 번. 예전에는 주문 → 주소 → 주문 UPDATE 세 번이었다(주소도 주문을
-            // 가리키는 외래 키가 있어서, V25).
-            // [JA] 住所を先に保存し、注文が指す — INSERT 二回。以前は注文 → 住所 → 注文 UPDATE の三回だった(住所も注文を
-            //      指す外部キーがあったため、V25)。
+            // 주소를 먼저 저장하고 주문이 가리킨다 — INSERT 두 번(주소는 주문을 가리키지 않는다, V25).
+            // [JA] 住所を先に保存し注文がそれを指す — INSERT 二回(住所は注文を指さない, V25)。
             OrderAddress address = OrderAddress.builder()
                     .firstname(shipTo.getFirstname())
                     .lastname(shipTo.getLastname())
@@ -463,6 +407,7 @@ public class OrderDataService {
      *
      * <p>[JA] 在庫が足りず成立しなかった注文を消す(docs/59)。決済前・決済参照なしが条件なので、誤って呼んでも決済済みの注文は
      * 消えない(0 行)。注文と住所が互いを指すので順番に消す。
+     *
      *
      *
      * @return 지웠으면 true
@@ -526,55 +471,13 @@ public class OrderDataService {
 
    
     /**
-     * PayPal 결제를 주문에 반영한다.
-     *
-     * <p>⚠️ 예전에는 <b>요청 본문을 그대로 믿었다.</b> 금액도, 결제 상태도 브라우저가 정했고
-     * 서버는 아무것도 확인하지 않았다. 즉 아래 한 줄로 결제 없이 주문을 완료시킬 수 있었다:
-     *
-     * <pre>
-     *   curl -X POST .../api/order/payment/paypal -H 'Authorization: ...' \
-     *     -d '{"trackingId":"...","paypalOrderId":"아무거나","amounts":0.01,
-     *          "paymentStatus":"COMPLETED","orderStatus":"NOT_PROCESSED"}'
-     * </pre>
-     *
-     * 이제 네 가지를 서버가 정한다(docs/35):
-     * <ol>
-     *   <li>PayPal 에 직접 조회해 <b>정말 캡처됐는지</b> 확인한다</li>
-     *   <li>금액을 <b>DB 의 주문 총액</b>과 대조한다 — 요청 본문의 amounts 는 쓰지 않는다</li>
-     *   <li>통화를 대조한다 — 금액만 보면 59.98 USD 를 59.98 KRW 로 바꿔치기할 수 있다</li>
-     *   <li>그 PayPal 주문이 <b>이미 다른 주문에 쓰였는지</b> DB 유니크 제약으로 막는다</li>
-     * </ol>
-     * <p>[JA] PayPal 決済を注文に反映する。
-     * ⚠️ 以前は<b>リクエスト本文をそのまま信じていた。</b>金額も決済状態もブラウザが決め、
-     * サーバは何も確認しなかった。つまり上の curl 一行で決済なしに注文を完了させられた。
-     * いまは四つをサーバが決める(docs/35): PayPal に直接照会して<b>本当にキャプチャされたか</b>確認する。
-     * 金額を<b>DB の注文総額</b>と照合する — リクエスト本文の amounts は使わない。
-     * 通貨を照合する — 金額だけ見ると 59.98 USD を 59.98 KRW にすり替えられる。
-     * その PayPal 注文が<b>既に別の注文に使われたか</b>を DB のユニーク制約で防ぐ。
-     */
-    /**
      * 결제를 <b>취소</b>한다 — PayPal 창에서 사용자가 그냥 닫은 경우.
      *
-     * <h3>🐛 취소가 결제와 같은 엔드포인트로 갔다</h3>
+     * <h3>취소는 결제와 다른 엔드포인트다</h3>
      *
-     * <p>프론트의 {@code onApproveHandler} 와 {@code onCancelHandler} 가 <b>둘 다</b>
-     * {@code POST /api/order/payment/paypal} 을 불렀고, 구분은 본문의
-     * {@code paymentStatus: "CANCELED"} 한 필드뿐이었다.
-     *
-     * <p>그런데 서버는 그 필드를 <b>일부러 읽지 않는다</b> — 브라우저가 결제 상태를 정하게
-     * 두는 것이 docs/35 결함의 출발점이었기 때문이다. 그래서 취소 요청도 결제로 취급돼
-     * PayPal 캡처 검증을 통과해야 했고, 승인조차 하지 않은 주문은 당연히 {@code CREATED}
-     * 라서 이렇게 끝났다:
-     *
-     * <pre>
-     * 400 {"message":"Payment transaction failed: PayPal 결제가 완료되지 않았습니다:
-     *      status=CREATED, paypalOrderId=..."}
-     * </pre>
-     *
-     * <p><b>두 수정이 서로 부딪힌 자리다.</b> "본문의 결제 상태를 믿지 않는다" 는 옳고,
-     * "취소를 본문의 결제 상태로 알린다" 도 그 전까지는 동작했다. 둘을 같은 엔드포인트에
-     * 두었기 때문에 한쪽을 고치자 다른 쪽이 조용히 깨졌다. 취소는 <b>다른 연산</b>이므로
-     * 다른 문을 쓴다.
+     * <p>서버는 본문의 {@code paymentStatus} 를 <b>일부러 읽지 않는다</b> — 브라우저가 결제 상태를 정하게 두지 않는다(docs/35).
+     * 그래서 취소를 결제 엔드포인트에 본문 필드로 알리면 결제로 취급돼 PayPal 캡처 검증에 걸리고 400 이 된다. 취소는
+     * <b>다른 연산</b>이므로 다른 문을 쓴다.
      *
      * <h3>취소의 규칙은 결제와 다르다</h3>
      *
@@ -608,6 +511,7 @@ public class OrderDataService {
      * 別の手続きであって、この経路の仕事ではない。
      * 冪等である — 既に取消された注文にまた来ても静かに成功する。ユーザーが二回閉じる
      * ことはよくあり、その時エラーを出すと正常に取消された注文が失敗に見える。
+     *
      *
      *
      * @param requesterId 게이트웨이가 검증한 요청자(토큰의 uid → User-Id). 본문의 값이 아니다
@@ -657,12 +561,8 @@ public class OrderDataService {
      *
      * <h3>여기 있는 것이 docs/35 의 규칙 전부다</h3>
      *
-     * <p>예전에는 이 메서드가 {@code persisitPaypalPayment} 였고, PayPal REST 호출과
-     * 아래 규칙들이 <b>한 덩어리로 섞여</b> 있었다. 그 상태에서 결제수단을 추가하면
-     * 규칙이 통째로 복사되고, 복사본 하나에서 금액 대조를 빠뜨리면 <b>그 수단으로만</b>
-     * 결제 없이 주문이 완료된다.
-     *
-     * <p>제공자별 조회는 {@link PaymentGateway} 뒤로 갔다. 여기 남은 것은 모든 결제에
+     * <p>제공자별 조회는 {@link PaymentGateway} 뒤에 있다 — 규칙을 수단마다 복사하면 복사본 하나에서 금액 대조를 빠뜨렸을 때
+     * <b>그 수단으로만</b> 결제 없이 주문이 완료된다. 여기 있는 것은 모든 결제에
      * 공통인 것뿐이고, <b>새 제공자는 이 규칙을 자동으로 상속한다.</b>
      *
      * <ol>
@@ -673,38 +573,22 @@ public class OrderDataService {
      *   <li>그 결제가 <b>이미 다른 주문에 쓰였는가</b> — DB 유니크 제약으로 막는다</li>
      * </ol>
      *
-     * <p>[JA] 確認された決済を注文に反映する — <b>プロバイダに関係なく</b>。
-     * <b>ここにあるものが docs/35 のルールのすべてである</b>:
-     * 以前はこのメソッドが {@code persisitPaypalPayment} で、PayPal REST 呼び出しと
-     * 下のルールが<b>一塊に混ざって</b>いた。その状態で決済手段を追加すると
-     * ルールが丸ごとコピーされ、コピーの一つで金額照合を落とすと<b>その手段でだけ</b>
-     * 決済なしに注文が完了する。
-     * プロバイダ別の照会は {@link PaymentGateway} の後ろへ移った。ここに残ったのはすべての決済に
-     * 共通のものだけで、<b>新しいプロバイダはこのルールを自動的に継承する。</b>
-     * 注文が実在するか、<b>要求者のものか</b> / プロバイダに問い合わせて<b>本当に決済されたか</b> /
-     * 確認された金額が<b>DB の注文総額</b>と同じか — リクエスト本文の金額は読まない /
-     * 通貨が同じか — 金額だけ見ると 59.98 USD を 59.98 KRW にすり替えられる /
-     * その決済が<b>既に別の注文に使われたか</b> — DB のユニーク制約で防ぐ。
-     *
-     *
-     * @param requesterId 게이트웨이가 검증한 요청자(토큰의 uid). 웹훅이면 주문의 고객 id. <b>본문의 값이 아니다</b> — 예전에는
-     *                       {@code request.getUserEmail()} 을 그대로 썼다
-     *                    [JA] ゲートウェイが検証した要求者(トークンの uid)。Webhook なら注文の顧客 id。<b>本文の値ではない</b> — 以前は
-     *                         {@code request.getUserEmail()} をそのまま使っていた
+     * @param requesterId 게이트웨이가 검증한 요청자(토큰의 uid). 웹훅이면 주문의 고객 id. <b>본문의 값이 아니다</b>
+     * [JA] 確認された決済を注文に反映する — <b>提供者に関係なく</b>。docs/35 の規則はここにあるのがすべて — 提供者別の照会は {@link PaymentGateway} の後ろ。新しい提供者はこの規則を自動で継承する。
+     * [JA] ① 注文が実在し要求者のものか ② 提供者に問い本当に決済されたか ③ 確認額が DB の注文総額と同じか(本文の金額は読まない)④ 通貨が同じか ⑤ その決済が既に他の注文に使われたか(DB ユニーク制約)。requesterId はゲートウェイが検証した要求者(Webhook なら注文の顧客 id)。
      */
-    // 🔴 트랜잭션 밖이다 — 제공자 조회(verify, HTTP)를 DB 커넥션 · 주문 행 잠금 없이 한다. 🐛 예전에는 메서드 전체가 @Transactional
-    //    이라 주문 행을 잠근 채 결제사를 불렀다: 2026-12-07 실습 결제 부하(docs/109 §6 — 모의 PG 가 조회의 25% 를 1 ~ 7초)에서 풀 5 가
-    //    그 대기로 모두 묶여(대기 22 ~ 24) 결제와 무관한 주문 생성 44% · 주문 조회가 실패했다. 이제 ① 짧게 읽어 이미 반영 · 취소 ·
+    // 🔴 트랜잭션 밖이다 — 제공자 조회(verify, HTTP)를 DB 커넥션 · 주문 행 잠금 없이 한다. 잠근 채 결제사를 부르면 PG 가 느릴 때
+    //    풀(5)이 그 대기로 모두 묶여 결제와 무관한 주문 생성 · 조회까지 실패한다(docs/109 §6). ① 짧게 읽어 이미 반영 · 취소 ·
     //    남의 주문을 거르고(제공자를 부르지 않는다) ② 트랜잭션 밖에서 조회 ③ 짧은 트랜잭션에서 다시 읽고 잠근 뒤 같은 검사 + 대조 · 기록.
-    // [JA] トランザクション外 — 決済会社への照会(HTTP)を DB 接続 · 行ロックなしで行う。以前は行をロックしたまま照会し、PG 遅延でプール 5 が
-    //      埋まり注文作成の 44% が失敗した(2026-12-07 実習)。① 短く読んで除外 ② トランザクション外で照会 ③ 短いトランザクションで再検査 · 記録。
+    // [JA] トランザクション外 — 決済会社への照会(HTTP)を DB 接続 · 行ロックなしで行う。ロックしたまま照会すると PG 遅延でプール 5 が
+    //      埋まり、決済と無関係な注文作成 · 照会まで失敗する(docs/109 §6)。① 短く読んで除外 ② トランザクション外で照会 ③ 短いトランザクションで再検査 · 記録。
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void recordPayment(String trackingId, PaymentProvider provider,
             String providerPaymentId, Long requesterId) {
 
-        // 짧은 읽기 전용 트랜잭션 — 🐛 저장소의 파생 조회(findBy…)는 트랜잭션이 없어, 이 NOT_SUPPORTED 범위에서 그냥 부르면 EntityManager
-        //    가 범위 끝까지 묶이고 Hibernate 는 '트랜잭션 끝' 이 오지 않아 커넥션을 놓지 않는다 — 결제사를 기다리는 동안 쥐었다(2026-12-07
-        //    실습 두 번째 회차: orderdb 연결 15개가 모두 idle 로 5초씩, 마지막 질의는 이 조회). 트랜잭션 안에서 읽으면 커밋 때 놓는다.
+        // 짧은 읽기 전용 트랜잭션 — 저장소의 파생 조회(findBy…)는 트랜잭션이 없어, 이 NOT_SUPPORTED 범위에서 그냥 부르면 EntityManager
+        //    가 범위 끝까지 묶이고 Hibernate 는 '트랜잭션 끝' 이 오지 않아 커넥션을 놓지 않는다 — 결제사를 기다리는 동안 쥔다.
+        //    트랜잭션 안에서 읽으면 커밋 때 놓는다.
         // [JA] 短い読み取り専用トランザクション — 派生クエリをこの範囲で直接呼ぶと、Hibernate は接続を範囲の終わりまで離さない(照会中も保持)。
         Order seen = readInTransaction(() -> orderRepository.findByTrackingId(trackingId).orElse(null));
         if (paymentAlreadyHandled(seen, trackingId, provider, providerPaymentId, requesterId)) {
@@ -751,10 +635,8 @@ public class OrderDataService {
     private boolean paymentAlreadyHandled(Order order, String trackingId, PaymentProvider provider,
             String providerPaymentId, Long requesterId) {
         if (order == null) {
-            // 존재하지 않는 주문에 결제를 붙이려는 시도. 조용히 넘어가면 안 된다 —
-            // 예전에는 if(order != null) 안에서 아무 일도 하지 않고 200 을 돌려줬다.
-            // [JA] 存在しない注文に決済を付けようとする試み。黙って通してはならない —
-            //      以前は if(order != null) の中で何もせずに 200 を返していた。
+            // 존재하지 않는 주문에 결제를 붙이려는 시도. 조용히 넘어가면(200) 안 된다.
+            // [JA] 存在しない注文に決済を付けようとする試み。黙って通す(200)のはいけない。
             throw new PaymentVerificationException("주문을 찾을 수 없습니다: trackingId=" + trackingId);
         }
 
@@ -799,14 +681,11 @@ public class OrderDataService {
 
         // 이미 이 주문에 붙어 있으면 같은 결제의 재전송이다(새로고침·웹훅과 복귀 검증이
         // 겹치는 경우). 멱등하게 끝낸다 — 두 경로로 확인하는 설계라 반드시 겹친다.
-        //
-        // 예전에는 옛 컬럼(paypal_order_id)도 함께 봤다 — V4 이전 이미지가 반영한 결제는 그쪽에만 값이 있었고, 새
-        // 컬럼만 보면 결제 이벤트를 한 번 더 발행했다. V17 이 그 값을 새 컬럼으로 옮긴 뒤로는 새 컬럼만 보면 된다
-        // (docs/49 §3).
+        // 새 컬럼만 본다 — 옛 컬럼(paypal_order_id)의 값은 V17 이 옮겼다(docs/49 §3).
         // 🔒 같은 주문의 결제 기록을 줄 세운다 — 두 탭의 결제가 겹치면 늦은 쪽이 아래의 이중 결제 검사를 보게 된다(lockVersion 주석).
-        //    🐛 예전에는 늦은 쪽을 "다른 요청이 처리 중" 으로 거절했다 — 그 결제도 이미 돈이 나갔는데 경보 없이 끝났다(PayPal 은 화면이
-        //    다시 보내지 않으면 영영 안 보인다). 이제 잠근 채 다시 읽어 이중 결제 검사(경보 OrderDuplicatePayment)에 걸리게 한다.
-        // [JA] 同じ注文の決済記録を直列化する — 遅い方はロックしたまま読み直し、二重決済検査(警報)に掛かる。以前は警報なしで拒否していた。
+        //    늦은 쪽도 이미 돈이 나갔으므로 "처리 중" 으로 거절하지 않고(경보 없이 끝나면 영영 안 보인다), 잠근 채 다시 읽어 이중 결제
+        //    검사(경보 OrderDuplicatePayment)에 걸리게 한다.
+        // [JA] 同じ注文の決済記録を直列化する — 遅い方はロックしたまま読み直し、二重決済検査(警報)に掛かる。警報なしで拒否しない。
         lockFresh(order);
         if (paymentAlreadyHandled(order, trackingId, provider, providerPaymentId, requesterId)) {
             return;
@@ -820,17 +699,17 @@ public class OrderDataService {
                             + ", status=" + verified.rawStatus());
         }
 
-        // 🔒 그 결제가 이 주문의 것인가 — 제공자가 결제에 붙여 둔 주문 참조(trackingId)와 대조한다. 🐛 예전에는 금액 · 통화만 봐서, 같은
-        //    금액의 다른 주문(남의 것일 수도 있다)의 결제 참조로 이 주문을 결제 완료로 만들 수 있었다. 참조를 모르는 제공자(PayPal)는 건너뛴다.
-        // [JA] その決済がこの注文のものか — 提供者が付けた注文参照と照合する。以前は金額 · 通貨だけを見ていた。
+        // 🔒 그 결제가 이 주문의 것인가 — 제공자가 결제에 붙여 둔 주문 참조(trackingId)와 대조한다. 금액 · 통화만
+        //    보면 같은 금액의 다른 주문(남의 것일 수도 있다)의 결제 참조로 이 주문을 결제 완료로 만들 수 있다. 참조를 모르는 제공자(PayPal)는 건너뛴다.
+        // [JA] その決済がこの注文のものか — 提供者が付けた注文参照と照合する。金額 · 通貨だけでは他の注文の決済を付けられる。
         if (verified.orderReference() != null && !verified.orderReference().equals(order.getTrackingId())) {
             log.warn("다른 주문의 결제를 붙이려는 시도를 거절 — orderId={} provider={}", order.getOrderId(), provider);
             throw new PaymentVerificationException(FOREIGN_PAYMENT_MESSAGE);
         }
 
-        // 🔴 이미 다른 결제가 붙은 주문이다 — 두 탭 · 두 수단으로 두 번 낸 돈이다. 🐛 예전에는 아래에서 결제 참조를 이 결제로 덮어써
-        //    첫 결제의 참조가 사라졌다(환불도 두 번째 것만 된다). 덮지 않고 거절하며, 세어 경보한다 — 두 번째 결제는 돌려줘야 한다.
-        // [JA] すでに別の決済が付いた注文 — 二重に払われたお金である。以前は参照を上書きして最初の決済の参照が消えた。
+        // 🔴 이미 다른 결제가 붙은 주문이다 — 두 탭 · 두 수단으로 두 번 낸 돈이다. 결제 참조를 덮어쓰면
+        //    첫 결제의 참조가 사라진다(환불도 두 번째 것만 된다). 덮지 않고 거절하며, 세어 경보한다 — 두 번째 결제는 돌려줘야 한다.
+        // [JA] すでに別の決済が付いた注文 — 二重に払われたお金である。参照を上書きせず拒否し、数えて警報する。
         if (order.getProviderPaymentId() != null) {
             io.micrometer.core.instrument.Metrics.counter(DUPLICATE_PAYMENT_METRIC, "provider", String.valueOf(provider)).increment();
             log.error("이중 결제 — 이미 결제된 주문에 다른 결제가 확인됐다, 수동 환불 필요. orderId={} recorded={}:{} second={}:{}",
@@ -878,9 +757,8 @@ public class OrderDataService {
         }
 
         // ⚠️ 페이로드는 **서버가 확인한 값**으로 만든다. 요청 본문의 amounts·paymentStatus 는
-        //    쓰지 않는다 — 그게 이 결함의 출발점이었다.
-        // [JA] ⚠️ ペイロードは**サーバが確認した値**で作る。リクエスト本文の amounts・paymentStatus は
-        //      使わない — それがこの欠陥の出発点だった。
+        //    쓰지 않는다(docs/35).
+        // [JA] ペイロードは<b>サーバーが確認した値</b>で作る。要求本文の amounts・paymentStatus は使わない(docs/35)。
         PaymentRequest payload = PaymentRequest.builder()
                 .orderId(order.getOrderId())
                 .customerId(requesterId)
@@ -953,6 +831,7 @@ public class OrderDataService {
      * 返金だけが {@code REFUNDED} に変え、pay-service に CANCELED を知らせる。
      *
      *
+     *
      * @param admin 게이트웨이의 {@code User-Role} 로 판정한 값. 본문에서 오지 않는다
      *              [JA] ゲートウェイの {@code User-Role} で判定した値。本文からは来ない
      * @param items 환불할 품목·수량. 비어 있으면 아직 환불되지 않은 전부
@@ -966,7 +845,7 @@ public class OrderDataService {
 
     /**
      * 경보가 {@code increase()} 로 보는 계수기를 기동 때 0 으로 만든다(B-101) — 처음 늘 때 생기면 첫 값이 이미 1 이라 increase() 가
-     * 첫 사고를 0 으로 본다(2026-10-22 실습: FAILED 3건에도 OrderOutboxRowFailed 가 울리지 않았다).
+     * 첫 사고를 0 으로 본다(경보가 울리지 않는다).
      * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る — 初回の増加で生まれると最初の値が 1 で、increase() が初回を 0 と見る。
      */
     @jakarta.annotation.PostConstruct
@@ -990,8 +869,8 @@ public class OrderDataService {
     public static final String DEPOSIT_ON_PAID_MESSAGE =
             "이미 다른 결제가 붙은 주문입니다. 이 입금은 확인하지 말고 돌려드려야 합니다.";
 
-    /** 결제 기록 · 입금 확인 뒤 다시 읽기(lockFresh). 없으면(JPA 없는 테스트 컨텍스트 · 단위 테스트) 예전처럼 거절한다. */
-    // [JA] 決済記録 · 入金確認の後の再読み込み(lockFresh)。なければ(JPA のないテストコンテキスト · 単体テスト)以前のように拒絶する。
+    /** 결제 기록 · 입금 확인 뒤 다시 읽기(lockFresh). 없으면(JPA 없는 테스트 컨텍스트 · 단위 테스트) 다시 읽지 않고 거절한다. */
+    // [JA] 決済記録 · 入金確認後の再読み込み(lockFresh)。なければ(JPA のない試験コンテキスト · 単体試験)再読みせず拒否する。
     private jakarta.persistence.EntityManager entityManager;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -1020,8 +899,8 @@ public class OrderDataService {
     /**
      * 결제를 시작한다(결제창을 열기 직전) — 이 주문의 결제창을 {@code attempt} 하나로(V27).
      *
-     * <p>🐛 예전에는 결제창을 서버가 기록하지 않아 두 탭에서 같은 주문의 결제창을 열고 둘 다 결제할 수 있었다 — 두 번째 결제 기록에서
-     * 경보만 울리고 돈은 두 번 나갔다. 이제 {@code window} 동안 다른 키의 결제 시작을 거절한다. 같은 키(같은 탭 · 새로고침)는 다시 열고
+     * <p>결제창을 서버가 기록하지 않으면 두 탭에서 같은 주문의 결제창을 열고 둘 다 결제할 수 있다(돈이 두 번 나간다).
+     * 그래서 {@code window} 동안 다른 키의 결제 시작을 거절한다. 같은 키(같은 탭 · 새로고침)는 다시 열고
      * 끝을 늘린다. 끝이 지난 시도는 넘겨받는다. 키가 없으면(옛 화면) 시도는 적지 않는다.
      *
      * <p>이미 결제가 붙은 주문(결제 기록 뒤 사가가 PAID 로 바꾸기 전 포함)은 키와 상관없이 거절한다.
@@ -1031,6 +910,9 @@ public class OrderDataService {
      * 開き直して終わりを延ばす。終わりが過ぎた試行は引き継ぐ。キーがなければ(古い画面)試行は記録しない。
      * すでに決済が付いた注文(決済記録の後、サガが PAID に変える前を含む)はキーに関係なく拒否する。
      * 例外 PaymentVerificationException: すでに決済済み · 別の画面が決済中。
+     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
+     *
+     *
      * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
      *
      *
@@ -1233,10 +1115,9 @@ public class OrderDataService {
                     .orderId(order.getOrderId())
                     .customerId(order.getCustomerId())
                     .trackingId(trackingId)
-                    // 하류(pay)는 상점 통화로 산다 — 결제 요청과 같다. 🐛 예전에는 청구 통화(KRW · JPY)의 환불액을 실어, pay 에 결제 행이
-                    // 없을 때 만드는 CANCELED 행에 USD 와 KRW 가 섞였다(PY5).
-                    // [JA] 下流(pay)は店舗通貨で生きている — 決済要求と同じ。🐛 以前は請求通貨(KRW · JPY)の返金額を載せ、pay に決済行が
-                    //      ない時に作る CANCELED 行に USD と KRW が混ざった(PY5)。
+                    // 하류(pay)는 상점 통화로 산다 — 결제 요청과 같다. 청구 통화(KRW · JPY)의 환불액을 실으면 pay 에 결제 행이
+                    // 없을 때 만드는 CANCELED 행에 통화가 섞인다(PY5).
+                    // [JA] 下流(pay)は店舗通貨で数える — 決済要求と同じ。請求通貨(KRW · JPY)の返金額を載せると、pay に決済行がないとき作る CANCELED 行に通貨が混ざる(PY5)。
                     .amounts(order.getRefundedAmount())
                     .paymentProvider(order.getPaymentProvider())
                     .providerPaymentId(order.getProviderPaymentId())
@@ -1437,8 +1318,8 @@ public class OrderDataService {
         if (!"cash".equalsIgnoreCase(order.getPaymentMethod())) {
             throw new PaymentVerificationException("무통장입금으로 주문한 건이 아닙니다: paymentMethod=" + order.getPaymentMethod());
         }
-        // 🔴 이미 결제가 붙었다(카드 결제 기록 뒤 사가가 PAID 로 바꾸기 전) — 🐛 예전에는 이 틈에 UNPAID 로 바꿔 입금 안내를 냈다.
-        // [JA] 🔴 既に決済が付いた(カード決済の記録後、サーガが PAID に変える前) — 🐛 以前はこの隙に UNPAID に変えて入金案内を出していた。
+        // 🔴 이미 결제가 붙었다(카드 결제 기록 뒤 사가가 PAID 로 바꾸기 전) — 이 틈에 UNPAID 로 바꿔 입금 안내를 내지 않는다.
+        // [JA] 既に決済が付いている(カード決済記録後、サガが PAID に変える前) — この隙に UNPAID に変えて入金案内を出さない。
         if (order.getProviderPaymentId() != null) {
             throw new PaymentVerificationException(ALREADY_PAID_MESSAGE);
         }
@@ -1492,9 +1373,9 @@ public class OrderDataService {
             log.info("이미 입금이 확인된 주문입니다 — 중복 요청을 무시합니다. orderId={}", order.getOrderId());
             return order;
         }
-        // 🔴 다른 수단의 결제가 이미 붙었다 — 이 입금은 두 번째 돈이다. 🐛 예전에는 UNPAID 만 보고 그 결제 참조를 입금 참조로 덮어쓰고
-        //    결제 아웃박스를 한 번 더 썼다(이중 결제 검사도 경보도 거치지 않았다). 덮지 않고 거절하며 이중 결제로 센다.
-        // [JA] 別の手段の決済がすでに付いている — この入金は二重のお金。以前は参照を上書きしていた。上書きせず拒否し二重決済として数える。
+        // 🔴 다른 수단의 결제가 이미 붙었다 — 이 입금은 두 번째 돈이다. UNPAID 만 보고 결제 참조를 덮어쓰면
+        //    결제 아웃박스를 한 번 더 쓴다(이중 결제 검사도 경보도 거치지 않는다). 덮지 않고 거절하며 이중 결제로 센다.
+        // [JA] 別の手段の決済がすでに付いている — この入金は二重のお金。参照を上書きせず拒否し二重決済として数える。
         if (order.getProviderPaymentId() != null) {
             io.micrometer.core.instrument.Metrics.counter(DUPLICATE_PAYMENT_METRIC, "provider", String.valueOf(PaymentProvider.BANK_TRANSFER)).increment();
             log.error("이중 결제 — 이미 결제된 주문에 입금 확인이 왔다, 입금 반환 필요. orderId={} recorded={}:{}",
@@ -1560,6 +1441,7 @@ public class OrderDataService {
      * 拒絶されるが、顧客に誤った案内を見せないためにここで先に防ぐ。
      *
      *
+     *
      * @param requesterId 브라우저 복귀면 요청자(주문자여야 한다). 웹훅이면 {@code null} —
      *                       그때는 결제 참조가 포트원에서 이 주문을 가리킨다는 것이 근거다
      *                    [JA] ブラウザの復帰なら要求者(注文者でなければならない)。Webhook なら {@code null} —
@@ -1577,7 +1459,7 @@ public class OrderDataService {
             throw new PaymentVerificationException("주문을 찾을 수 없습니다: trackingId=" + trackingId);
         }
         if (order.getOrderStatus() == OrderStatus.UNPAID && paymentRef.equals(order.getPendingPaymentRef())) {
-            return order;   // 웹훅과 복귀가 겹쳤다 ／ [JA] Webhook と復帰が重なった
+            return order;   // 웹훅과 복귀가 겹쳤다 [JA] Webhook と復帰が重なった
         }
         if (order.getOrderStatus() != OrderStatus.NOT_PROCESSED && order.getOrderStatus() != OrderStatus.UNPAID) {
             throw new PaymentVerificationException(
@@ -1646,7 +1528,7 @@ public class OrderDataService {
         List<Order> expired = orderRepository.findByOrderStatusAndDepositDeadlineBefore(OrderStatus.UNPAID, now);
         for (Order order : expired) {
             if (order.getProviderPaymentId() != null) {
-                continue;   // 입금 확인은 됐는데 사가가 아직 PAID 로 못 바꾼 찰나 — 접지 않는다 ／ [JA] 入金確認はされたが、サーガがまだ PAID に変えられていない刹那 — 畳まない
+                continue;   // 입금 확인은 됐는데 사가가 아직 PAID 로 못 바꾼 찰나 — 접지 않는다 [JA] 入金確認はされたが、サーガがまだ PAID に変えられていない刹那 — 畳まない
             }
             statusChanger.change(order, OrderStatus.CANCELED, "deposit-expired");
             log.info("입금 기한 경과로 취소: orderId={} deadline={}", order.getOrderId(), order.getDepositDeadline());
@@ -1698,6 +1580,7 @@ public class OrderDataService {
      * 在庫復元イベントはここでは送らない — トランザクションの外で {@code OrderSaga.restock} が
      * 送る(Kafka の発行を DB トランザクションの中に置かない)。{@code restock=false}(破損など)なら
      * その数量は {@code discardedQty} へ行き、在庫には行かない。
+     *
      *
      *
      * @param items 품목·수량. 비어 있으면 아직 돌아오지 않은 전부
@@ -1800,6 +1683,7 @@ public class OrderDataService {
      * 呼び出し側が管理者であることを<b>既に確認していなければならない</b>(コントローラの {@code User-Role})。
      * このメソッドは所有権を見ない — それが管理者一覧の定義である。
      * 顧客メールは一度にまとめて付ける。注文ごとに顧客を別々に読むとページあたり N+1 である。
+     *
      *
      *
      * @param status     {@code OrderStatus} 이름. 비어 있으면 전체. 모르는 값이면 예외 —

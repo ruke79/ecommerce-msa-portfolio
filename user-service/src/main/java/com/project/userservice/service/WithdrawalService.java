@@ -160,6 +160,7 @@ public class WithdrawalService {
      * <p><b>匿名化を先にし付属データを消す。</b> 順序が重要 — 下の削除クエリは JPQL のバルク操作で永続化コンテキストを空にするので、その後にエンティティを触ると
      * デタッチ状態でマージすることになる。同じトランザクション内なので片方だけ反映されることはない。
      *
+     *
      * @return 실제로 처리했으면 true. 그 사이 취소했거나 이미 처리됐으면 false.
      *     [JA] 実際に処理したら true。その間に取り消したか既に処理済みなら false。
      */
@@ -178,9 +179,9 @@ public class WithdrawalService {
         String originalEmail = user.getEmail();
         anonymize(user);
         userRepository.saveAndFlush(user);
-        // 🐛 예전: 비활성으로만 바꿔, 열려 있던 로그인은 다음 갱신 때까지 · 채팅 · 알림 연결은 계속 살아 있었다(docs/68 §16).
-        //    다른 차단 경로(관리자 정지 · 비밀번호 변경 · 재설정)처럼 지금 끊는다.
-        // [JA] 以前は無効にするだけで、開いたログインは次の更新まで · チャット · 通知の接続は生きていた。今すぐ切る。
+        // 다른 차단 경로(관리자 정지 · 비밀번호 변경 · 재설정)처럼 지금 끊는다 — 비활성으로만 바꾸면 열린 로그인 · 채팅 · 알림
+        //    연결이 남는다(docs/68 §16).
+        // [JA] 他の遮断経路と同じく今すぐ切る — 無効にするだけでは開いたログイン · チャット · 通知の接続が残る。
         refreshTokenService.revokeAll(userId);
         // 원본만 지우면 복제본에는 이메일·이름·사진이 남는다 — 탈퇴의 약속이 절반만 지켜진다.
         // [JA] 原本だけ消すと複製にはメール・名前・写真が残る — 退会の約束が半分しか守られない。
@@ -191,12 +192,12 @@ public class WithdrawalService {
         shippingAddressRepository.deleteByUserId(userId);
         verificationTokenRepository.deleteByUserId(userId);
         passwordResetTokenRepository.deleteByUserId(userId);
-        // 🐛 예전에는 아래가 남았다 — 기기(UA 라벨 · 마스킹 IP) · 패스키(공개 키 · 이름) · 알림(실제 이메일 · 세션 id). 탈퇴 7일 뒤에도
-        //    users.notification 에서 원래 주소가 나왔다.
-        // [JA] 以前は端末 · パスキー · 通知(実メール · セッション id)が残り、退会後も元のアドレスが出てきた。
+        // 기기(UA 라벨 · 마스킹 IP) · 패스키(공개 키 · 이름) · 알림(실제 이메일 · 세션 id)도 지운다 — 남기면 탈퇴 뒤에도
+        //    users.notification 에서 원래 주소가 나온다.
+        // [JA] 端末 · パスキー · 通知(実メール · セッション id)も消す — 残すと退会後も元のアドレスが出てくる。
         knownDeviceRepository.deleteByUserId(userId);
         passkeyCredentialRepository.deleteByUserId(userId);
-        recoveryCodeRepository.deleteByUserId(userId);   // 2단계 인증 복구 코드(해시뿐이지만 남길 이유가 없다, docs/57 §22) ／ [JA] 二段階認証の復旧コード(ハッシュだけだが残す理由がない、docs/57 §22)
+        recoveryCodeRepository.deleteByUserId(userId);   // 2단계 인증 복구 코드(해시뿐이지만 남길 이유가 없다, docs/57 §22) [JA] 二段階認証の復旧コード(ハッシュだけだが残す理由がない、docs/57 §22)
         notificationRepository.deleteByOwners(originalEmail == null
                 ? java.util.List.of(String.valueOf(userId))
                 : java.util.List.of(String.valueOf(userId), originalEmail));
@@ -239,8 +240,8 @@ public class WithdrawalService {
         // [JA] 空のパスワードを置くとエンコーダ実装によって例外が出たり空文字列が一致したりしうる。誰も知らない値を入れてログイン経路を確実に閉じる。
         user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
 
-        // 사용자가 직접 쓴 탈퇴 사유도 — 자유 문장이라 이름 · 연락처가 섞일 수 있다(🐛 예전에는 남겼다).
-        // [JA] ユーザーが自分で書いた退会理由も — 自由文なので名前 · 連絡先が混ざりうる(🐛 以前は残していた)。
+        // 사용자가 직접 쓴 탈퇴 사유도 — 자유 문장이라 이름 · 연락처가 섞일 수 있다.
+        // [JA] ユーザーが自分で書いた退会理由も — 自由文なので名前 · 連絡先が混ざり得る。
         user.setWithdrawalReason(null);
 
         user.setWithdrawnAt(LocalDateTime.now());
@@ -249,19 +250,18 @@ public class WithdrawalService {
     /**
      * 본인 확인 — <b>비밀번호</b>, 또는 비밀번호를 비웠다면 <b>최근 로그인</b>(docs/68 §16).
      *
-     * <p>🐛 예전: "저장된 비밀번호가 비어 있으면 소셜 계정이니 건너뛴다" 였다. 그런데 소셜 가입은 비밀번호 칸에 <b>아무도 모르는 난수</b>를
-     * 넣는다(CustomOAuth2UserService) — 비어 있지 않다. 화면은 "소셜 계정은 비워 두세요" 라고 안내하는데 서버는 늘 "비밀번호가 일치하지
-     * 않습니다" 였다. 소셜 가입자는 <b>탈퇴할 방법이 없었다.</b> 소셜 연결 때 비밀번호를 해제한 계정(§15)도 같은 처지가 된다.
+     * <p>"저장된 비밀번호가 비어 있는가" 로 소셜 계정을 가르지 않는다 — 소셜 가입은 비밀번호 칸에 <b>아무도 모르는 난수</b>를
+     * 넣는다(CustomOAuth2UserService). 소셜 가입자 · 소셜 연결 때 비밀번호를 해제한 계정(§15)은 최근 로그인으로 확인한다.
      *
-     * <p>지금: 비밀번호를 넣었으면 그것만 본다(틀리면 거절 — 다른 길로 넘어가지 않는다). 비웠으면 이 브라우저의 로그인이
+     * <p>비밀번호를 넣었으면 그것만 본다(틀리면 거절 — 다른 길로 넘어가지 않는다). 비웠으면 이 브라우저의 로그인이
      * {@link #reauthWindow} 안에 시작됐는지 본다 — 비밀번호 · 소셜 · 2FA 중 그 계정의 로그인 절차를 방금 다시 거쳤다는 뜻이다(GitHub ·
      * Google 의 "sudo 모드" 와 같은 생각). 오래 열어 둔 공용 PC 의 세션만으로는 탈퇴할 수 없다.
      */
-    // [JA] 本人確認 — パスワード、または空欄なら「最近のログイン」。以前はソーシャル登録のランダムなパスワードのせいで、ソーシャル会員は退会できなかった。
+    // [JA] 本人確認 — パスワード、または空欄なら「最近のログイン」。ソーシャル会員(ランダムなパスワード)は後者で確認する。
     private void requireReauthentication(User user, String rawPassword, String presentedRefresh) {
         if (rawPassword != null && !rawPassword.isBlank()) {
-            // 🔒 비교 전에 센다 — 🐛 예전에는 제한이 없어 세션만 가진 사람이 탈퇴 신청으로 비밀번호를 대입할 수 있었다.
-            // [JA] 🔒 比較の前に数える — 🐛 以前は制限がなく、セッションだけ持つ人が退会申請でパスワードを総当たりできた。
+            // 🔒 비교 전에 센다 — 세션만 가진 사람이 탈퇴 신청으로 비밀번호를 대입하지 못하게.
+            // [JA] 🔒 比較の前に数える — セッションだけを持つ人が退会申請でパスワードを総当たりできないように。
             currentPasswordGuard.reserve(user.getUserId());
             if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
                 throw new BadCredentialsException("비밀번호가 일치하지 않습니다.");

@@ -66,7 +66,7 @@ class AvroWireTest {
         assertThat(back.getOrderId()).isEqualTo(123L);
         assertThat(back.getCustomerId()).isEqualTo(7L);
         assertThat(back.getAmounts()).isEqualByComparingTo("59.98");
-        assertThat(back.getAmounts().toPlainString()).isEqualTo("59.98");   // 자릿수도 그대로 ／ [JA] 桁数もそのまま
+        assertThat(back.getAmounts().toPlainString()).isEqualTo("59.98");   // 자릿수도 그대로 [JA] 桁数もそのまま
         assertThat(back.getOrderStatus()).isEqualTo(OrderStatus.NOT_PROCESSED);
         assertThat(back.getPaymentStatus()).isEqualTo(PaymentStatus.COMPLETED);
         assertThat(back.getCreatedAt()).isEqualTo(LocalDateTime.of(2026, 7, 28, 0, 0));
@@ -147,7 +147,7 @@ class AvroWireTest {
 
         assertThat(read.getOrderId()).isEqualTo(123L);
         assertThat(read.getPaymentId()).isEqualTo(1L);
-        assertThat(read.getCouponName()).isNull();        // 새 필드는 default(null) ／ [JA] 新フィールドは default(null)
+        assertThat(read.getCouponName()).isNull();        // 새 필드는 default(null) [JA] 新フィールドは default(null)
         assertThat(read.getPaymentStatus()).isNull();
     }
 
@@ -161,11 +161,11 @@ class AvroWireTest {
         JsonNode node = new ObjectMapper().readTree(text.deserialize("payment", avro));
         assertThat(node.get("orderId").asLong()).isEqualTo(123L);
         assertThat(node.get("customerId").asLong()).isEqualTo(7L);
-        assertThat(node.get("paymentStatus").asText()).isEqualTo("COMPLETED");   // delivery 가 "COMPLET" 을 찾는다 ／ [JA] delivery が "COMPLET" を探す
+        assertThat(node.get("paymentStatus").asText()).isEqualTo("COMPLETED");   // delivery 가 "COMPLET" 을 찾는다 [JA] delivery が "COMPLET" を探す
 
         String chat = "{\"roomId\":\"r1\"}";
         assertThat(text.deserialize("chat", chat.getBytes(StandardCharsets.UTF_8))).isEqualTo(chat);
-        assertThat(text.deserialize("payment", chat.getBytes(StandardCharsets.UTF_8))).isEqualTo(chat);   // JSON 이면 그대로 ／ [JA] JSON ならそのまま
+        assertThat(text.deserialize("payment", chat.getBytes(StandardCharsets.UTF_8))).isEqualTo(chat);   // JSON 이면 그대로 [JA] JSON ならそのまま
 
         // DTO 매핑은 common 에 DTO 가 있는 토픽 전부, 디코더는 chat 까지 — 둘의 차이가 정확히 chat 하나다.
         // [JA] DTO マッピングは common に DTO があるトピック全部、デコーダーは chat まで — 両者の差はちょうど chat 一つだ。
@@ -229,7 +229,7 @@ class AvroWireTest {
                 new com.project.common.message.dto.request.CartEmptyRequest(7L, true));
         assertThat(empty.getUserId()).isEqualTo(7L);
         assertThat(empty.isEmptyCart()).isTrue();
-        assertThat(empty.getItems()).isEmpty();   // 옛 발행자 — 품목 없음 = 전부 비움 ／ [JA] 古い発行者 — 品目なし = 全部空にする
+        assertThat(empty.getItems()).isEmpty();   // 옛 발행자 — 품목 없음 = 전부 비움 [JA] 古い発行者 — 品目なし = 全部空にする
 
         // 품목을 실은 새 발행자: 상품·사이즈·색상·수량이 그대로 건너간다.
         // [JA] 品目を載せた新しい発行者: 商品・サイズ・色・数量がそのまま渡る。
@@ -288,7 +288,7 @@ class AvroWireTest {
         assertThat(node.get("orderId").asLong()).isEqualTo(123L);
         assertThat(node.get("customerId").asLong()).isEqualTo(7L);           // NotificationEventListener.longOf(event, "customerId")
         assertThat(node.get("paymentStatus").asText()).isEqualTo("COMPLETED");
-        assertThat(node.get("couponName").isNull()).isTrue();                // {"string": …} 로 감싸지 않는다 ／ [JA] {"string": …} で包まない
+        assertThat(node.get("couponName").isNull()).isTrue();                // {"string": …} 로 감싸지 않는다 [JA] {"string": …} で包まない
         assertThat(node.get("createdAt").asText()).startsWith("2026-07-28T00:00:00");
         assertThat(node.get("amounts").asText()).isEqualTo("59.98");
     }

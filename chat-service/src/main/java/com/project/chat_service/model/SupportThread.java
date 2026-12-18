@@ -23,17 +23,11 @@ import lombok.NoArgsConstructor;
  * <p>메시지 본문은 친구 채팅과 같은 MongoDB 컬렉션에 {@link #roomId()} 로 쌓인다. 여기는 상태·담당자·목록 요약이다.
  * 회원은 id 로만 든다 — 연관을 걸면 목록 한 번에 회원 행을 줄줄이 읽는다.
  *
- * <p>🐛 {@code @DynamicUpdate} — 바뀐 컬럼만 UPDATE 한다. 예전에는 Hibernate 가 <b>모든 컬럼</b>을 다시 썼다. 고객의 메시지
- * ({@link #recordMessage})가 스레드를 읽은 뒤 커밋하기 전에 상담원이 조건부 UPDATE 로 맡으면({@code claim}), 메시지 쪽 커밋이
- * 읽어 둔 {@code status=WAITING · agent_id=null} 을 그대로 다시 써 <b>배정이 사라졌다</b> — 상담원에게는 "맡았다", 고객에게는
- * "상담원이 들어왔다" 안내까지 갔는데 스레드는 대기열로 돌아갔다. 내부 메모와 메시지 요약도 서로를 덮었다.
- * [JA] 客 ↔ カスタマーサポートの相談スレッド(docs/58, V7)。
- * メッセージ本文は友だちチャットと同じ MongoDB コレクションに {@link #roomId()} で積まれる。ここは状態 · 担当者 · 一覧の要約である。
- * 会員は id だけで持つ — 関連を張ると一覧一回で会員行を次々に読む。
- * 🐛 {@code @DynamicUpdate} — 変更した列だけを UPDATE する。以前は Hibernate が<b>全列</b>を書き戻していた。客のメッセージ
- * ({@link #recordMessage})がスレッドを読んでからコミットするまでの間に担当者が条件付き UPDATE で引き受けると({@code claim})、メッセージ側の
- * コミットが読んでおいた {@code status=WAITING · agent_id=null} をそのまま書き戻して<b>割り当てが消えた</b> — 担当者には「引き受けた」、客には
- * 「担当者が入った」の案内まで行ったのに、スレッドは待ち行列に戻った。内部メモとメッセージ要約も互いを上書きした。
+ * <p>{@code @DynamicUpdate} — 바뀐 컬럼만 UPDATE 한다. 모든 컬럼을 다시 쓰면, 고객의 메시지({@link #recordMessage})가 스레드를
+ * 읽은 뒤 커밋하기 전에 상담원이 조건부 UPDATE 로 맡을 때({@code claim}) 메시지 쪽 커밋이 읽어 둔 {@code status=WAITING ·
+ * agent_id=null} 을 다시 써 <b>배정이 사라진다</b>. 내부 메모와 메시지 요약도 서로를 덮지 않는다.
+ * [JA] 変更した列だけを UPDATE する。全列を書き戻すと、メッセージ受信と同時に担当者が引き受けた(claim)とき、
+ * 読み込んだ時点の WAITING・担当者なしで上書きして割り当てが消える。
  */
 @Entity
 @org.hibernate.annotations.DynamicUpdate
@@ -135,13 +129,9 @@ public class SupportThread {
     /**
      * 방 id 가 상담 스레드의 것이면 스레드 번호, 아니면 null.
      *
-     * <p>🐛 {@link #roomId()} 가 만드는 모양({@code support-<번호>}) 그대로일 때만 번호다. 예전에는 {@code support-+7} ·
-     * {@code support-007} 도 7 로 읽었다 — 접근 검사는 7번 스레드로 통과하고, 메시지는 다른 방 id 로 저장 · 전송돼 상담 기록과
-     * 구독 화면 어디에도 나타나지 않았다.
-     *
-     * <p>[JA] room id が相談スレッドのものならスレッド番号、そうでなければ null。🐛 {@link #roomId()} が作る形({@code support-<番号>})
-     * そのままのときだけ番号とする。以前は {@code support-+7} · {@code support-007} も 7 と読んでいた — アクセス検査は 7 番スレッドで通り、
-     * メッセージは別の room id で保存 · 送信されて、相談記録にも購読画面にも現れなかった。
+     * <p>{@link #roomId()} 가 만드는 모양({@code support-<번호>}) 그대로일 때만 번호다. {@code support-+7} · {@code support-007} 을
+     * 7 로 읽으면 접근 검사는 7번 스레드로 통과하고, 메시지는 다른 방 id 로 저장 · 전송돼 상담 기록과 구독 화면 어디에도 나타나지
+     * 않는다. [JA] roomId() と同じ形のときだけ番号として扱う。
      */
     public static Long threadIdOf(String roomId) {
         if (roomId == null || !roomId.startsWith(ROOM_PREFIX)) {
@@ -151,7 +141,7 @@ public class SupportThread {
             long id = Long.parseLong(roomId.substring(ROOM_PREFIX.length()));
             return roomId.equals(ROOM_PREFIX + id) ? id : -1L;
         } catch (NumberFormatException e) {
-            return -1L;   // 접두사는 맞는데 번호가 아니다 — 없는 스레드로 다룬다(구독·조회가 거절된다) ／ [JA] 接頭辞は合うが番号ではない — 存在しないスレッドとして扱う(購読・照会が拒否される)
+            return -1L;   // 접두사는 맞는데 번호가 아니다 — 없는 스레드로 다룬다(구독·조회가 거절된다) [JA] 接頭辞は合うが番号ではない — 存在しないスレッドとして扱う(購読・照会が拒否される)
         }
     }
 

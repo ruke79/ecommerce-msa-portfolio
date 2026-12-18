@@ -73,7 +73,7 @@ class CatalogGeneratorShapeTest {
                 f.add(m.group(1) != null ? m.group(1).replace("\"\"", "\"") : m.group(2));
                 pos = m.end() + 1;
             }
-            out.add(new String[] { f.get(1), f.get(5) });   // name, category_id(HEADERS 순서) ／ [JA] name, category_id(HEADERS の順)
+            out.add(new String[] { f.get(1), f.get(5) });   // name, category_id(HEADERS 순서) [JA] name, category_id(HEADERS の順)
         }
         return out;
     }

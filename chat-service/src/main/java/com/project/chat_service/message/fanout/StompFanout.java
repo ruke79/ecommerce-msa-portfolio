@@ -24,10 +24,10 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 구독자에게 보내는 STOMP 메시지를 <b>모든 chat 파드</b>에 퍼뜨린다 — Redis pub/sub 팬아웃(docs/21 §2).
  *
- * <p>🐛 예전: 브로커가 인메모리({@code enableSimpleBroker})라 구독은 각 파드의 메모리에만 있고, Kafka 컨슈머 그룹은 메시지를
- * 파드 <b>하나에만</b>준다. 파드가 둘이면 A 에 붙은 사용자는 B 가 소비한 메시지를 받지 못했다 — 그래서 replicas 1 고정(B-34)이었다.
- * 이제 소비한 파드는 {@link #CHANNEL} 에 한 번 발행하고, 모든 파드(자기 자신 포함)가 받아 각자의 구독자에게 보낸다.
- * 저장은 그대로 컨슈머 그룹 하나에서 한 번만 한다(MessageConsumer) — 뿌리는 경로만 바뀐다.
+ * <p>브로커가 인메모리({@code enableSimpleBroker})라 구독은 각 파드의 메모리에만 있고, Kafka 컨슈머 그룹은 메시지를
+ * 파드 <b>하나에만</b>준다 — 그 파드의 구독자에게만 보내면 다른 파드에 붙은 사용자는 받지 못한다. 그래서 소비한 파드는
+ * {@link #CHANNEL} 에 한 번 발행하고, 모든 파드(자기 자신 포함)가 받아 각자의 구독자에게 보낸다(B-107).
+ * 저장은 컨슈머 그룹 하나에서 한 번만 한다(MessageConsumer).
  *
  * <ul>
  *   <li><b>형식은 그대로</b> — 페이로드를 STOMP 변환기({@code brokerMessageConverter} — Spring Boot 가 앱의 ObjectMapper 를 건다)의
@@ -35,30 +35,14 @@ import lombok.extern.slf4j.Slf4j;
  *       옮기면 숫자 표현이 바뀐다(시각 {@code 1793491200.000000000} → {@code 1.7934912E9} — StompFanoutTest 가 잡았다).</li>
  *   <li><b>순서</b> — 받는 쪽은 스레드 하나로 차례대로 보낸다({@link StompFanoutConfig}). 같은 방의 메시지는 Kafka 키(방)로 이미
  *       순서대로 소비되고, Redis 는 한 연결의 발행 순서대로 전달한다.</li>
- *   <li><b>Redis 에 못 실으면 이 파드의 구독자에게라도</b> 보낸다(파드 하나일 때는 예전과 같다) — 다른 파드의 구독자는 그 메시지를
+ *   <li><b>Redis 에 못 실으면 이 파드의 구독자에게라도</b> 보낸다 — 다른 파드의 구독자는 그 메시지를
  *       실시간으로 놓친다(이력에는 있다). 계수기 {@value #FAILED_METRIC} · 경보 {@code ChatFanoutPublishFailed}.</li>
  *   <li>Redis pub/sub 은 최대 한 번 전달이다 — 구독 연결이 잠깐 끊긴 파드는 그동안의 실시간 메시지를 놓친다. 메시지는 먼저 저장되므로
  *       다시 열면 이력에 있다.</li>
  * </ul>
  *
- * <p>[JA] 購読者への STOMP メッセージを<b>すべての chat Pod</b> に広げる — Redis pub/sub のファンアウト(docs/21 §2)。
- *
- * <p>[JA] 以前: ブローカーがインメモリ({@code enableSimpleBroker})で購読は各 Pod のメモリにしかなく、Kafka コンシューマーグループはメッセージを
- * Pod <b>一つだけ</b>に渡す。Pod が二つだと A に繋いだ利用者は B が消費したメッセージを受け取れなかった — だから replicas 1 固定(B-34)だった。
- * 今は消費した Pod が {@link #CHANNEL} に一度発行し、すべての Pod(自分自身を含む)が受けてそれぞれの購読者へ送る。
- * 保存はそのままコンシューマーグループ一つで一度だけ行う(MessageConsumer) — 配る経路だけが変わる。
- *
- * <ul>
- *   <li>[JA] <b>形式はそのまま</b> — ペイロードを STOMP 変換器({@code brokerMessageConverter} — Spring Boot がアプリの ObjectMapper を掛ける)の
- *       ObjectMapper で <b>JSON 文字列</b>にして載せ、受けた Pod はそのバイトをそのまま({@code application/json})送る。JSON ツリーで
- *       運ぶと数値表現が変わる(時刻 {@code 1793491200.000000000} → {@code 1.7934912E9} — StompFanoutTest が捕まえた)。</li>
- *   <li>[JA] <b>順序</b> — 受ける側はスレッド一つで順番に送る({@link StompFanoutConfig})。同じルームのメッセージは Kafka キー(ルーム)で既に
- *       順番に消費され、Redis は一つの接続の発行順に配信する。</li>
- *   <li>[JA] <b>Redis に載せられなければ、この Pod の購読者にだけでも</b>送る(Pod が一つのときは以前と同じ) — 他の Pod の購読者はそのメッセージを
- *       リアルタイムでは逃す(履歴にはある)。カウンター {@value #FAILED_METRIC} · 警報 {@code ChatFanoutPublishFailed}。</li>
- *   <li>[JA] Redis pub/sub は最大一回の配信である — 購読接続が一瞬切れた Pod はその間のリアルタイムメッセージを逃す。メッセージは先に保存されるので
- *       開き直せば履歴にある。</li>
- * </ul>
+ * <p>[JA] 購読者への STOMP メッセージをすべての chat Pod に広げる(Redis pub/sub のファンアウト)。インメモリのブローカーと
+ * コンシューマーグループだけでは別の Pod の購読者に届かないため。保存は一度だけ。
  */
 @Slf4j
 @Component
@@ -96,8 +80,7 @@ public class StompFanout {
         Metrics.counter(FAILED_METRIC);
     }
 
-    /** STOMP 변환기가 쓰는 ObjectMapper — 구독자가 받는 JSON 을 예전과 같게. 없으면(테스트) 모듈을 찾은 기본값. */
-    // [JA] STOMP コンバータが使う ObjectMapper — 購読者が受け取る JSON を以前と同じにする。なければ(テスト)モジュールを探したデフォルト値。
+    /** STOMP 변환기가 쓰는 ObjectMapper — 구독자가 받는 JSON 이 변환기가 직접 보낼 때와 같다. 없으면(테스트) 모듈을 찾은 기본값. [JA] STOMP 変換器が使う ObjectMapper — 購読者が受け取る JSON が変換器が直接送るときと同じになる。なければ(テスト)モジュールを探した既定値。 */
     static ObjectMapper stompObjectMapper(CompositeMessageConverter brokerConverter) {
         if (brokerConverter != null) {
             for (var c : brokerConverter.getConverters()) {
@@ -121,8 +104,8 @@ public class StompFanout {
             e.put("p", body);
             envelope = mapper.writeValueAsString(e);
         } catch (Exception e) {
-            // 직렬화가 안 되는 페이로드면 예전처럼 변환기에 맡긴다(실패도 예전과 같다)
-            // [JA] シリアライズできないペイロードなら以前どおりコンバータに任せる(失敗も以前と同じ)
+            // 직렬화가 안 되는 페이로드면 이 파드에서 변환기에 맡긴다(실패도 변환기가 낸다)
+            // [JA] シリアル化できないペイロードならこのポッドで変換器に任せる(失敗も変換器が出す)
             log.warn("STOMP 팬아웃 직렬화 실패 — 이 파드에만 보낸다: destination={} ({})", destination, e.getClass().getSimpleName());
             try {
                 template.convertAndSend(destination, payload);

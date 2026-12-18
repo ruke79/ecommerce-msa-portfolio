@@ -41,12 +41,11 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>가입 이벤트 릴레이({@link UserOutboxScheduler} — 실패하면 FAILED · 자동 재시도 없음)는 이 종류를 선점하지 않는다.</li>
  * </ul>
  *
- * <p>🐛 그 전: 가입 커밋 뒤 비동기 리스너가 Kafka 에 바로 보냈다 — 그 발행이 실패하면(브로커 · 파드 종료) 메일은 사라졌고 ERROR 한 줄만
- * 남았다. 사용자는 재발송을 눌러야만 했다(docs/29 §5 '남은 창').
+ * <p>커밋 뒤 Kafka 에 바로 보내면 그 발행이 실패할 때(브로커 · 파드 종료) 메일이 사라진다 — 그래서 아웃박스 행으로 둔다(docs/29 §5 '남은 창').
  *
  * <p>[JA] 登録確認メールのアウトボックスのリレー — 行にはユーザー id と言語だけ(トークン · メールは載せない)。トークンは送るときに同じ
  *      トランザクションで作る。送れなければロールバック(トークンも変わらず行は STARTED のまま次の周期へ)。送った後にコミットが失敗しても、
- *      行が完了にならないので次の周期に新しいトークンで送り直す。以前はコミット後のリスナーが直接 Kafka に送り、失敗すればメールは消えた。
+ *      行が完了にならないので次の周期に新しいトークンで送り直す。
  */
 @Slf4j
 @Component
@@ -153,11 +152,11 @@ public class RegistrationMailRelay {
         if (PASSWORD_RESET_EVENT_TYPE.equals(row.getEventType())) {
             return sendPasswordReset(row, user);
         }
-        // 이미 인증했나는 emailVerified 로 본다 — enabled 가 아니다. 🐛 2026-11-21 첫 판은 enabled 로 봐서, 인증 게이트가 꺼진 운영
-        // (APP_REQUIRE_EMAIL_VERIFICATION=false — 계정이 처음부터 활성)에서 가입 메일이 하나도 나가지 않았다. 확인 링크는 활성 ·
-        // 미인증 계정도 받아 emailVerified 를 세운다(UserServiceImpl 확인 처리).
-        // [JA] 認証済みかは emailVerified で見る — enabled ではない。初版は enabled で見ており、認証ゲートが無効な本番(アカウントが
-        //      最初から有効)で加入メールが一通も出なかった。確認リンクは有効 · 未認証のアカウントも受け付け emailVerified を立てる。
+        // 이미 인증했나는 emailVerified 로 본다 — enabled 가 아니다. 인증 게이트가 꺼지면(APP_REQUIRE_EMAIL_VERIFICATION=false)
+        // 계정이 처음부터 활성이라 enabled 로 보면 가입 메일이 하나도 나가지 않는다. 확인 링크는 활성 · 미인증 계정도 받아
+        // emailVerified 를 세운다(UserServiceImpl 확인 처리).
+        // [JA] 認証済みかは emailVerified で見る — enabled ではない。認証ゲートが無効だとアカウントは最初から有効なので、enabled で
+        //      見ると加入メールが一通も出ない。確認リンクは有効 · 未認証のアカウントも受け付け emailVerified を立てる。
         if (user == null || user.isEmailVerified()) {
             row.markCompleted();   // 그 사이 인증했거나 없어졌다 — 보낼 것이 없다 [JA] その間に認証済み · 消えた
             return Step.SKIPPED;

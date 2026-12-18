@@ -80,13 +80,9 @@ public class SearchService {
     private EntityManager entityManager;
 
     // 첫 쪽의 필터 메뉴(브랜드 · 색상 · 사이즈 · 상세)는 여기서 만들지 않는다 — 결과 캐시 밖에서 SearchFilterFacets.attach 가 붙인다
-    // (SearchController). 🐛 2026-10-20 전에는 이 캐시된 계산 안에서 돌아 1,000만 상품에서 질의 하나가 1분 넘게 커넥션을 쥐었다.
-    // [JA] 最初のページのフィルタメニュー(ブランド・色・サイズ・詳細)はここでは作らない — 結果キャッシュの外で SearchFilterFacets.attach が付ける(SearchController)。
-    //      🐛 2026-10-20 より前はこのキャッシュされる計算の中で回っており、1,000 万商品でクエリ一つが 1 分以上コネクションを握っていた。
-
-    // @RequiredArgsConstructor가 있으므로 별도의 @Autowired 생성자는 필요 없습니다.
-    // private final 필드들에 대한 생성자를 자동으로 생성합니다.
-    // [JA] @RequiredArgsConstructor があるので別途 @Autowired コンストラクタは不要である。private final フィールドのコンストラクタを自動生成する。
+    // (SearchController) — 캐시된 계산 안에서 돌면 큰 카테고리에서 질의 하나가 커넥션을 오래 쥔다.
+    // [JA] 最初のページのフィルタメニュー(ブランド・色・サイズ・詳細)はここで作らない — 結果キャッシュの外で SearchFilterFacets.attach が付ける(SearchController) —
+    //     キャッシュされた計算の中で走ると大きいカテゴリで一照会がコネクションを長く握る。
 
     private Pageable createPageRequest(int page, int size) {
         return PageRequest.of(page, size);
@@ -97,13 +93,11 @@ public class SearchService {
      *
      * <p>가격은 <b>화면에 보이는 가격</b>으로 본다 — 사이즈 정가에 상시 할인과 기획전 할인 중 큰 쪽을 적용한 값
      * (상품 화면·목록 카드·장바구니와 같은 {@link ProductService#discounted} 의 식: {@code 정가 × (100 − 율) / 100}, 소수 2자리 반올림).
-     * 🐛 예전에는 정가로 걸러, 카드에 $70 으로 보이는 상품이 "$80 이하" 에서 빠지고 "$90 이상" 에 나왔다(docs/40 §22).
+     * 정가로 거르면 카드에 보이는 가격과 필터 결과가 어긋난다(docs/40 §22).
      *
-     * <p>🐛 2026-10-19 데이터 규모 측정(상품 100만, docs/83 §5): 예전에는 조건에 맞는 후보를 <b>카테고리와 상관없이 전부</b> 앱으로
-     * 읽었다 — 가격대는 하한 이상인 사이즈 줄 전부(수백만 줄)를 읽어 할인가를 앱에서 따졌고, 맞는 상품 id 를 {@code IN (…)} 으로 다시
-     * 보냈다. 필터 검색을 초당 3번 섞자 catalog 3개가 20초 만에 {@code OutOfMemoryError: Java heap space} 로 쓰러졌다(실패 93.76%,
-     * 힙 512MB). 이제 상관 서브쿼리({@code EXISTS})로 DB 안에서 판정한다 — 바깥 질의의 카테고리 조건과 함께 돌고, 앱으로 오는 것은
-     * 그 쪽의 상품 10개와 개수뿐이다. 맞는 것이 없으면 0건이다("없음"이 "전부"로 뒤집히지 않는다).
+     * <p>상관 서브쿼리({@code EXISTS})로 DB 안에서 판정한다 — 바깥 질의의 카테고리 조건과 함께 돌고, 앱으로 오는 것은
+     * 그 쪽의 상품 10개와 개수뿐이다. 후보를 앱으로 모두 읽어 {@code IN (…)} 으로 다시 보내면 큰 카탈로그에서 힙이 모자란다
+     * (docs/83 §5). 맞는 것이 없으면 0건이다("없음"이 "전부"로 뒤집히지 않는다).
      *
      * <p>기획전 할인은 SQL 이 모르는 메모리의 맵이라, 펼치기 전의 규칙({@link EventPricing#rules()} — 상품 지정 · 카테고리 지정)을
      * 그 상품의 율을 고르는 CASE 로 싣는다. 높은 율부터 보므로 겹치면 높은 쪽 — {@code EventPricing.refresh} 와 같은 규칙이다.
@@ -122,6 +116,9 @@ public class SearchService {
      * サイズ · 色は値ごとに前方一致(大文字小文字無視、文字どおり — {@link #likeLiteral})。
      * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。以前は候補をカテゴリに関係なく全部アプリに読み、合う id を IN で
      *      送り直していた(100 万商品で catalog がヒープ不足で倒れた)。今は相関サブクエリ(EXISTS)で DB の中で判定する。
+     *
+     * <p>[JA] 価格 · サイズ · 色の条件 — 合う SKU が一つでもある商品。相関サブクエリ(EXISTS)で DB の中で判定する
+     *      (候補を全部アプリに読んで IN で送り直すとヒープが足りない)。
      */
     com.querydsl.core.types.Predicate skuFilter(SearchParamsRequest params) {
         if (!hasSkuFilter(params)) {
@@ -251,19 +248,12 @@ public class SearchService {
     }
 
     /**
-     * 고른 사이즈 · 색상 · 브랜드 · 상세 값이 그 하위 카테고리에 하나도 없다 — 0건이 확실하다. 하위 카테고리의 값 목록이 이미 계산돼 있을 때만 판정한다
-     * (없으면 계산을 맡기고 예전처럼 묻는다 — 요청이 기다리지 않는다). 비교는 검색과 같은 앞부분 일치(LIKE '값%').
-     * 🐛 2026-12-02 운영: 메뉴가 카테고리 전체의 사이즈를 보여 신발에서 M 을 누를 수 있었고, 그 0건 조합이 최신 상품부터 끝까지 훑어
-     * 5초 503 — 그동안 필터 검색 자리(운영 1개)를 쥐어 다른 손님의 필터 검색도 곧바로 503 이었다.
-     * [JA] 選んだサイズ(または色)がそのサブカテゴリに一つもない — 0 件確定。値の一覧が計算済みのときだけ判定する。
-     */
-    /**
-     * 하위 카테고리를 골랐으면 그 하위의 값 목록으로, 아니면 카테고리의 값 목록으로 같은 0건 판정.
-     * 🐛 2026-12-05 운영(기동 데우기 실패 한 줄): 카테고리 2 · 3 + 사이즈 M 이 5초 503 — 두 카테고리에 M 을 가진 상품이 0개인데
-     *    (여성 의류 16만 · 액세서리 26만), 플래너가 필터 키 GIN 대신 카테고리 인덱스로 상품을 모두 읽어 키를 하나씩 비교했다(14초 · 먼저
-     *    읽기 · 거꾸로 읽기 둘 다). 메뉴에 없는 값은 화면에서 고를 수 없지만 북마크 · 옛 URL · 다른 카테고리에서 옮겨 온 필터는 온다.
-     * [JA] サブカテゴリを選んでいればその値の一覧で、なければカテゴリの値の一覧で同じ 0 件判定。本番: カテゴリ 2 · 3 + サイズ M が
-     *      5 秒 503 — M の商品は 0 個なのにカテゴリの商品を全部読んで比べていた(14 秒)。
+     * 고른 사이즈 · 색상 · 브랜드 · 상세 값이 그 범위에 하나도 없다 — 0건이 확실하다. 하위 카테고리를 골랐으면 그 하위의 값 목록으로,
+     * 아니면 카테고리의 값 목록으로 판정한다. 값 목록이 이미 계산돼 있을 때만 판정한다(없으면 계산을 맡기고 DB 에 묻는다 — 요청이
+     * 기다리지 않는다). 0건 조합을 DB 로 보내면 플래너가 카테고리의 상품을 끝까지 훑어 검색 상한(5초)에 걸리고, 그동안 필터 검색
+     * 격벽 자리를 쥔다. 메뉴에 없는 값은 화면에서 고를 수 없지만 북마크 · 옛 URL · 다른 카테고리에서 옮겨 온 필터는 온다.
+     * [JA] サブカテゴリを選んでいればその値の一覧で、なければカテゴリの値の一覧で 0 件確定を判定する(値の一覧が計算済みのときだけ)。
+     *      0 件の組み合わせを DB に送るとカテゴリの商品を最後まで走査して 503 になる。
      */
     boolean filterValuesOutsideScope(SearchParamsRequest params, Long categoryId) {
         Long subCategoryId = parseCategoryId(params.getSubCategory());
@@ -273,12 +263,12 @@ public class SearchService {
         boolean sub = subCategoryId != null;
         long id = sub ? subCategoryId : categoryId;
         List<String> sizes = filterValues(params.getSize());
-        // 대소문자 없이 — 검색도 대소문자를 무시한다(필터 키는 소문자 · 예전 EXISTS 는 lower LIKE). 🐛 2026-12-05 컨테이너 시험: 메뉴 값 'XS' 에
-        // '^xs' 가 '없음' 으로 판정돼 맞는 상품이 있는데 0건이었다(하위 카테고리 판정 — 2026-12-02 부터 같은 결함).
-        // [JA] 大文字小文字なしで — 検索も無視する。メニュー値 'XS' に '^xs' が「ない」と判定され、合う商品があるのに 0 件だった。
+        // 대소문자 없이 — 검색도 대소문자를 무시한다(필터 키는 소문자 · SKU EXISTS 는 lower LIKE). 구분하면 메뉴 값 'XS' 에
+        // '^xs' 가 '없음' 으로 판정돼 맞는 상품이 있는데 0건이 된다.
+        // [JA] 大文字小文字なしで — 検索も無視する。区別するとメニュー値 'XS' に '^xs' が「ない」と判定され、合う商品があるのに 0 件になる。
         // 필터 키를 켰으면 사이즈 · 색상은 키('s:값' · 'c:값')와 <b>정확히 같은</b> 값만 맞는다(filterKeysOf) — 판정도 정확히 같음으로.
-        // 앞부분으로 보면 메뉴의 다른 값이 '있음' 으로 만들어 0건 조합이 DB 로 간다. 🐛 2026-12-05 운영(1fd863a92 배포 뒤): 카테고리 2 +
-        // 사이즈 M 이 그대로 5초 503 — 그 메뉴의 'Medium' 이 '^M' 의 앞부분으로 맞아 판정을 지났고, 검색은 's:m' 을 찾아 끝까지 훑었다.
+        // 앞부분으로 보면 메뉴의 다른 값이 '있음' 으로 만들어 0건 조합이 DB 로 간다 — 예: 메뉴의 'Medium' 이 '^M' 의 앞부분으로 맞아
+        // 판정을 지나고, 검색은 's:m' 을 찾아 끝까지 훑는다.
         // 키를 끈 동안은 SKU EXISTS 의 앞부분 일치(LIKE '값%')라 앞부분 판정 그대로.
         // [JA] フィルターキー有効ならサイズ · 色はキーと完全一致だけ — 判定も完全一致で。前方で見るとメニューの 'Medium' が '^M' を「ある」にした。
         if (!sizes.isEmpty() && noneMatchIgnoreCase(sub ? facets.knownSubcategorySizes(id) : facets.knownCategorySizes(id), sizes, filterKeys)) {
@@ -391,12 +381,11 @@ public class SearchService {
      * 화면이 보내는 다중 선택 값({@code ^Red|^Blue} — browse.jsx 의 createRegex)을 <b>글자 그대로의 값 목록</b>으로 푼다.
      * 앞의 {@code ^} 를 떼고 {@code |} 로 나눈다. 정규식으로 읽지 않는다.
      *
-     * <p>🐛 예전에는 이 문자열을 그대로 썼다:
+     * <p>이 문자열을 그대로 쓰지 않는 까닭:
      * <ul>
-     *   <li>사이즈 · 색상은 SQL {@code ~*} 의 <b>정규식</b>이 됐다 — 익명 요청이 정규식을 고른다. {@code size=(} 는
-     *       "invalid regular expression" 500, 역참조 · 중첩 반복은 그 SKU 표 전체에 대한 비싼 매칭이었다</li>
-     *   <li>브랜드 · 스타일 · 소재 · 성별은 LIKE {@code '%^Nike|^Adidas%'} 가 됐다 — {@code ^} · {@code |} 를 글자로 찾으니
-     *       <b>화면에서 고른 필터가 한 번도 맞지 않았다</b>(언제나 0건)</li>
+     *   <li>SQL {@code ~*} 의 <b>정규식</b>으로 쓰면 익명 요청이 정규식을 고른다 — {@code size=(} 는
+     *       "invalid regular expression" 500, 역참조 · 중첩 반복은 그 SKU 표 전체에 대한 비싼 매칭이다</li>
+     *   <li>LIKE {@code '%^Nike|^Adidas%'} 로 쓰면 {@code ^} · {@code |} 를 글자로 찾아 화면에서 고른 필터가 언제나 0건이다</li>
      * </ul>
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue} — browse.jsx の createRegex)を<b>文字どおりの値リスト</b>にする。
      * 先頭の {@code ^} を外して {@code |} で分ける。正規表現としては読まない。
@@ -409,6 +398,9 @@ public class SearchService {
      * </ul>
      * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。以前は SQL の正規表現(500 · 高コスト)や
      * LIKE '%^Nike|^Adidas%'(常に 0 件)になっていた。
+     *
+     * <p>[JA] 画面が送る複数選択値({@code ^Red|^Blue})を文字どおりの値リストにする。そのまま SQL の正規表現(500 · 高コスト)や
+     * LIKE '%^Nike|^Adidas%'(常に 0 件)にしない。
      */
     public static List<String> filterValues(String raw) {
         if (raw == null || raw.isBlank()) {
@@ -437,7 +429,7 @@ public class SearchService {
 
     /**
      * 상품 이름에 검색어가 들어 있는가 — 양쪽을 DB 함수 {@code product.search_key}(NFKC + 소문자, catalog V23)로 맞춰 비교한다.
-     * 그 식 인덱스(idx_product_name_search_key_trgm)를 쓴다. 검색어의 {@code %} · {@code _} 는 글자로(예전에는 {@code %} 하나가 전부를 맞혔다).
+     * 그 식 인덱스(idx_product_name_search_key_trgm)를 쓴다. 검색어의 {@code %} · {@code _} 는 글자로({@code %} 하나가 전부를 맞히지 않게).
      * [JA] 商品名に検索語が含まれるか — 両側を product.search_key(NFKC + 小文字)で揃えて比較する(式インデックスを使う)。
      */
     static com.querydsl.core.types.Predicate nameMatches(com.querydsl.core.types.dsl.StringPath name, String search) {
@@ -621,14 +613,13 @@ public class SearchService {
 
     /**
      * 상세(스타일 · 소재 · 성별) 필터 — 그 <b>항목</b>의 값이 고른 값 중 하나와 (대소문자 없이) <b>같은</b> 상세 줄이 있는 상품(EXISTS).
-     * 항목끼리는 예전처럼 OR. 값이 없으면 null.
+     * 항목끼리는 OR. 값이 없으면 null.
      *
-     * <p>🐛 2026-12-04 운영: 예전에는 상세 표를 LEFT JOIN 하고 값을 {@code ILIKE '%값%'} 로 — 항목 이름을 보지 않고, 어디든 포함이면 맞았다.
-     * 성별 {@code Men} 을 고르면 {@code Women} 도 맞았고(실습: 같은 조건 6개 중 6개가 여성 상품), 스펙의 다른 줄('… for men')도 맞았다.
-     * JOIN 이라 상품이 상세 줄 수만큼 불어 DISTINCT 로 접어야 했고, 그 질의는 계획을 고정할 수 없었다(색상 11 + 브랜드 2 + 성별 24초).
-     * 메뉴의 값은 정확한 값(GenderFilter 의 Men · Women · Unisex, 스타일 · 소재는 details_cache)이라 같음으로 비교한다.
-     * [JA] 詳細フィルター — その項目の値が選んだ値のどれかと(大小文字なしで)等しい行がある商品。以前は JOIN + ILIKE '%値%' で
-     *      項目名を見ず、Men を選ぶと Women も一致した。
+     * <p>항목 이름을 보고 같음으로 비교한다 — 부분 일치({@code ILIKE '%값%'})면 성별 {@code Men} 이 {@code Women} 과 스펙의 다른 줄
+     * ('… for men')에도 맞는다. JOIN 이 아니라 EXISTS 라 상품이 상세 줄 수만큼 불지 않아 DISTINCT 가 필요 없다.
+     * 메뉴의 값은 정확한 값(GenderFilter 의 Men · Women · Unisex, 스타일 · 소재는 details_cache)이다.
+     * [JA] 詳細フィルター — その項目の値が選んだ値のどれかと(大小文字なしで)等しい行がある商品。部分一致にすると
+     *      Men が Women にも一致する。
      */
     static com.querydsl.core.types.Predicate detailsFilter(QProduct product, SearchParamsRequest params) {
         BooleanBuilder any = new BooleanBuilder();
@@ -782,13 +773,12 @@ public class SearchService {
      *               ES 로 골랐다가 폴백한 요청도 이 경로 · 같은 캐시를 쓴다(부르는 쪽이 {@code POSTGRES} 를 넘긴다).
      *               [JA] キャッシュキーの一部。ES 経路はキャッシュしないので、ここに来るのは PostgreSQL の結果。
      *
-     * <p>{@code sync = true} — 만료 순간 같은 검색을 파드마다 한 번만 계산한다({@code SingleFlightCache}). 🐛 2026-10-19 mixed
-     * {@code 160904Z}(docs/83 §5): 한꺼번에 채워진 키 48개가 같은 초에 만료되자 키마다 들어온 요청이 모두 DB 에서 다시 계산해 20초 동안
-     * 커넥션 대기 22 · 서버 p95 1.5초.
+     * <p>{@code sync = true} — 만료 순간 같은 검색을 파드마다 한 번만 계산한다({@code SingleFlightCache}) — 한꺼번에 채워진
+     * 키가 같은 초에 만료돼도 키마다 들어온 요청이 모두 DB 에서 다시 계산하지 않는다(docs/83 §5).
      *
      * <p>트랜잭션(= 커넥션)은 여기서 열지 않는다({@code NOT_SUPPORTED}) — 캐시를 본 뒤 {@link SearchBulkhead} 가 자리를 얻고 나서 연다
-     * (읽기 전용 · 시간 상한 {@code catalog.search.query-timeout-seconds}). 🐛 2026-10-20 실습: 필터 검색이 커넥션을 1 ~ 4초씩 쥐어 풀이
-     * 늘 차고 home · 상품까지 5xx 였다. [JA] トランザクション(接続)はここでは開かない — 隔壁が席を得てから開く。
+     * (읽기 전용 · 시간 상한 {@code catalog.search.query-timeout-seconds}) — 필터 검색이 커넥션을 쥔 채 자리를 기다리면 풀이 차서
+     * home · 상품까지 5xx 가 된다. [JA] トランザクション(接続)はここでは開かない — 隔壁が席を得てから開く。
      */
     @Cacheable(value = "search_cache", cacheManager = "redisCacheManager", sync = true)
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
@@ -839,7 +829,7 @@ public class SearchService {
     /**
      * 이름 검색어가 trigram 인덱스를 쓰지 못하는가 — 비교와 같은 정규화(NFKC + 소문자, {@code product.search_key}) 뒤 글자 · 숫자가
      * 세 개 이상 이어진 곳이 하나도 없으면 그렇다. pg_trgm 은 LIKE 의 {@code %…%} 에서 세 글자 묶음만 꺼내므로 {@code 財布} · {@code ab} ·
-     * {@code a b c} 는 인덱스가 아무것도 거르지 못한다(2026-11-28 실습 1,000만: {@code 財布} 30초 넘음, {@code シャツ} 1.7ms).
+     * {@code a b c} 는 인덱스가 아무것도 거르지 못한다(큰 카탈로그에서 표 전체를 훑는다).
      * [JA] 名前検索語が trigram 索引を使えないか — 正規化(NFKC + 小文字)の後、文字 · 数字が三つ以上続く所が一つもなければそう。
      */
     public static boolean shortNameTerm(String term) {
@@ -874,8 +864,7 @@ public class SearchService {
     /**
      * 검색 질의가 시간 상한(기본 5초)을 넘었을 때의 답 — 503 오류 화면 대신 200 · 상품 없음 · {@code searchTimedOut} · {@code timeoutReason=too_slow}
      * (화면은 '조건이 드물거나 넓어 시간 안에 찾지 못했다 — 가격 범위 · 조건을 바꿔 보세요'). 캐시하지 않는다(예외 길 — @Cacheable 밖).
-     * 🐛 2026-12-05 운영 PostgreSQL 최종 측정(docs/111 §3): 좁은 가격 띠 20줄 중 19줄 · 이름 0건 첫 요청 셋이 5초 503 — 손님에게는 오류 화면.
-     * 실패는 숨기지 않는다: 계수기 {@code catalog_search_timed_out_total{reason}} · 경보 CatalogSearchTimedOut, 매일 시험 · limit-run 은 실패로 센다.
+     * 드문 조건(좁은 가격 띠 · 0건 이름)은 상한에 걸릴 수 있다(docs/111 §3). 실패는 숨기지 않는다: 계수기 {@code catalog_search_timed_out_total{reason}} · 경보 CatalogSearchTimedOut, 매일 시험 · limit-run 은 실패로 센다.
      * [JA] 検索照会が時間上限を超えたときの答え — 503 のエラー画面ではなく 200 · 商品なし · too_slow。キャッシュしない。失敗は計数器 · 警報で見る。
      */
     @Transactional(readOnly = true)
@@ -911,16 +900,13 @@ public class SearchService {
 
     private SearchResultDto search(SearchParamsRequest params) {
         // category는 숫자 id 또는 이름(name)일 수 있다. 숫자가 아니면 id로 파싱하지 않고 null 처리
-        // (기존 Long.parseLong은 이름 검색 시 NumberFormatException → 500을 유발했다).
-        // [JA] category は数値 id か名前(name)でありうる。数値でなければ id として解析せず null とする
-        //      (以前の Long.parseLong は名前検索時に NumberFormatException → 500 を引き起こしていた)。
+        // (Long.parseLong 을 그대로 부르면 이름 검색이 NumberFormatException → 500 이 된다).
+        // [JA] category は数字 id か名前。数字でなければ id として解析せず null(Long.parseLong をそのまま呼ぶと名前検索が NumberFormatException → 500)。
         Long categoryId = parseCategoryId(params.getCategory());
         // 이름으로 받은 카테고리는 번호로 — 모르는 이름이면 DB 에 묻지 않고 0건(아래 emptyResult).
-        // 🐛 2026-12-05 운영(SQL 인젝션 점검 배포 뒤 확인): category=% 가 '검색이 오래 걸려 중단' 503 이었다 — 이름 비교
-        //    (lower(category_name) = '%')에 맞는 상품이 0이라 목록 질의가 상품 200만을 최신순으로 끝까지 훑었다(5초 상한). 아무 글자나
-        //    보내면 5초짜리 검색 하나 · 검색 격벽 한 자리 — 필터 메뉴(SearchFilterFacets.attach)는 같은 날 고쳤는데 본문이 남았다.
-        //    이름 표를 읽지 못했으면(판정 못 함) 예전처럼 이름 비교로 간다.
-        // [JA] 名前で受けたカテゴリは番号に — 知らない名前なら DB に聞かず 0 件。以前は 0 件の名前比較が 200 万商品を最後まで走査して 503 だった。
+        //    0건인 이름 비교(예: category=%)를 DB 로 보내면 목록 질의가 상품을 최신순으로 끝까지 훑어(5초 상한) 검색 격벽 한 자리를 쥔다
+        //    — 필터 메뉴(SearchFilterFacets.attach)도 같은 판정을 쓴다. 이름 표를 읽지 못했으면(판정 못 함) 이름 비교로 간다.
+        // [JA] 名前で受けたカテゴリは番号に — 知らない名前なら DB に聞かず 0 件(0 件の名前比較は商品を最後まで走査して 503 になる)。
         boolean unknownCategoryName = false;
         String rawCategory = params.getCategory() == null ? "" : params.getCategory().trim();
         if (categoryId == null && !rawCategory.isEmpty() && facets != null) {
@@ -929,12 +915,9 @@ public class SearchService {
         }
 
         // 1. SKU(가격·색상·사이즈) 필터를 **건 경우에만** 조건(EXISTS)을 만든다 — null 은 "이 필터를 걸지 않았다"는 뜻이다.
-        //
-        // 🔴 예전에는 조건이 없어도 매번 후보 id 질의를 돌렸다(상품 전량의 id 를 읽어 `in (...)` 에 넣었다).
-        //    건 경우에도 후보를 앱으로 읽었다 — 100만 상품에서 힙 부족(skuFilter 주석).
-        // [JA] 1. SKU(価格・色・サイズ)フィルタを**指定した場合だけ**条件(EXISTS)を作る — null は「このフィルタを指定していない」という意味である。
-        //      🔴 以前は条件がなくても毎回候補 id のクエリを回していた(商品全量の id を読んで `in (...)` に入れていた)。
-        //      指定した場合も候補をアプリへ読み込んでいた — 100 万商品でヒープ不足(skuFilter のコメント)。
+        //    후보 id 를 앱으로 읽어 `in (...)` 에 넣지 않는다 — 큰 카탈로그에서 힙이 모자란다(skuFilter 주석).
+        // [JA] 1. SKU(価格・色・サイズ)フィルタを掛けた場合だけ条件(EXISTS)を作る — null は「このフィルタを掛けていない」。
+        //     候補 id をアプリに読んで in (...) に入れない — 大きいカタログでヒープが足りない(skuFilter のコメント)。
         com.querydsl.core.types.Predicate skuFilter = skuFilter(params);
 
         // 2. Querydsl을 사용하여 모든 검색 조건(상품명, 브랜드, 상세 정보, 평점)을 조합하여 최종 상품 목록 조회
@@ -944,9 +927,9 @@ public class SearchService {
         QProduct product = QProduct.product;
         BooleanBuilder builder = buildSearchPredicate(params, categoryId, skuFilter);
 
-        // 상세(스타일 · 소재 · 성별) 필터는 EXISTS 다(detailsFilter) — 🐛 예전에는 상세 표를 조인해 상품마다 상세 줄 수만큼 불린 뒤
-        // select distinct 로 다시 접었다(2026-12-04 까지). 이제 어느 질의도 조인 · DISTINCT 가 없다.
-        // [JA] 詳細フィルターは EXISTS — 以前は詳細テーブルを結合して distinct で畳み直していた。
+        // 상세(스타일 · 소재 · 성별) 필터는 EXISTS 다(detailsFilter) — 상세 표를 조인하지 않으므로 상품이 상세 줄 수만큼 불지 않고,
+        // 어느 질의도 조인 · DISTINCT 가 없다.
+        // [JA] 詳細フィルターは EXISTS — 詳細テーブルを結合しないので distinct で畳み直す必要がない。
 
         // page는 1-기반 입력. 0/음수 입력 시 PageRequest.of(-1,..)가 예외를 던지므로 안전하게 클램프.
         // [JA] page は 1 始まりの入力。0/負の入力だと PageRequest.of(-1,..) が例外を投げるので安全にクランプする。
@@ -960,27 +943,22 @@ public class SearchService {
          * 개수를 끝까지 세지 않는다 — 한 쪽보다 하나 더 가져와 "더 있는가" 만 본다. 더 있으면 totalProducts = 받은 수 + 1(하한),
          * 없으면 정확한 수. 화면은 이 수를 보여 주지 않고 무한 스크롤의 "더 있는가"(browse.jsx nextPageParam: 받은 수 < total)에만 쓴다.
          *
-         * 🐛 2026-10-25 운영(상품 200만 · 카테고리 16 에 55,395개): 가격 필터의 개수 세기가 카테고리의 상품마다 EXISTS 를 돌려 42초 —
-         * 검색 상한 5초에 걸려 늘 503 이었다. 그래서 SKU 조건이 있을 때만 세지 않게 했는데(61f546a8b125), 같은 날 하위 카테고리
-         * (lab equipment — 상품 6,073개)만 고른 검색도 늘 503 이었다: 목록 10개는 16ms 인데 개수가 200만 상품을 상품 번호 순으로
-         * 훑어 하위 카테고리 연결과 맞춰 봤다. 개수는 조건마다 계획이 달라 어느 조건이 안전한지 미리 알 수 없다 — 모든 검색에서 세지 않는다.
+         * 개수 세기는 조건마다 계획이 달라(가격 필터는 카테고리의 상품마다 EXISTS, 하위 카테고리만 고른 검색은 상품 전체를 상품 번호 순으로
+         * 훑어 연결과 맞춰 본다) 어느 조건이 검색 상한(5초) 안에 끝날지 미리 알 수 없다 — 모든 검색에서 세지 않는다.
          * 맞는 것이 아주 드문 조건은 목록도 끝까지 훑는다(상한 5초 → 503).
-         * [JA] 件数を最後まで数えない — 1 件多く取って「まだあるか」だけを見る。本番(200 万商品)で価格フィルターの件数が 42 秒、
-         *      同じ日にサブカテゴリだけの検索も件数で 5 秒を超えて常に 503 だった(一覧 10 件は 16ms)。条件ごとに計画が違い安全な条件を
+         * [JA] 件数を最後まで数えない — 1 件多く取って「まだあるか」だけを見る。件数は条件ごとに計画が違い、上限(5 秒)内に終わるか
          *      前もって決められないので、すべての検索で数えない。
          */
         long totalProducts = 0;
         /*
-         * 🐛 2026-10-25 운영: 가격 칸이 "4 ~ 0"(하한 > 상한 — 상한 칸의 스피너를 누르면 빈 칸이 0 이 된다)이면 맞는 SKU 가 하나도 없어
-         * 목록 질의가 카테고리의 상품을 끝까지 훑었다(55,395개 · 상한 5초 → 503, 하한을 1씩 올려도 같다). 그런 범위는 DB 에 묻지 않고
-         * 0건이다 — 화면은 "조건에 맞는 상품이 없습니다".
-         * [JA] 価格の下限 > 上限(「4 ~ 0」)は合う SKU がなく、一覧がカテゴリを最後まで走査して 503 だった。DB に聞かず 0 件。
+         * 가격 칸이 "4 ~ 0"(하한 > 상한 — 상한 칸의 스피너를 누르면 빈 칸이 0 이 된다)이면 맞는 SKU 가 하나도 없어 목록 질의가
+         * 카테고리의 상품을 끝까지 훑는다(상한 5초 → 503). 그런 범위는 DB 에 묻지 않고 0건이다 — 화면은 "조건에 맞는 상품이 없습니다".
+         * [JA] 価格の下限 > 上限(「4 ~ 0」)は合う SKU がなく、一覧がカテゴリを最後まで走査して 503 になる。DB に聞かず 0 件。
          */
         //
-        // 🐛 2026-10-26 운영: 카테고리(consumer electronics)를 고른 채 옆 메뉴에서 다른 카테고리의 하위(food › dairy products)를
-        // 누르면 두 조건이 AND 로 묶여 맞는 상품이 0 — 목록 질의가 그 카테고리를 끝까지 훑어 5초 상한 503 이었다(화면은 고쳤다 —
-        // 하위를 누르면 그 상위로 바꾼다; 옛 화면 · 북마크 URL 은 그대로 온다). 이것도 DB 에 묻지 않고 0건이다.
-        // [JA] カテゴリを選んだまま別カテゴリのサブカテゴリを押すと AND で 0 件確定なのに一覧がカテゴリを最後まで走査して 503 だった。DB に聞かず 0 件。
+        // 카테고리를 고른 채 다른 카테고리의 하위를 고르면 두 조건이 AND 로 묶여 맞는 상품이 0 — 목록 질의가 그 카테고리를 끝까지
+        // 훑어 5초 상한 503 이 된다(화면은 하위를 누르면 그 상위로 바꾸지만 옛 화면 · 북마크 URL 은 그대로 온다). 이것도 DB 에 묻지 않고 0건이다.
+        // [JA] カテゴリを選んだまま別カテゴリのサブカテゴリを選ぶと AND で 0 件確定なのに一覧がカテゴリを最後まで走査して 503 になる。DB に聞かず 0 件。
         boolean emptyResult = unknownCategoryName || emptyPriceRange(params) || subcategoryOutsideCategory(categoryId, params)
                 || filterValuesOutsideScope(params, categoryId);
 
@@ -1013,14 +991,8 @@ public class SearchService {
         /*
          * 3. 필터링 메뉴에 표시할 정보 조회
          *
-         * 🐛 예전에는 **조건 없이 매번** 이 여섯 개를 다 읽었다. 그중 둘은
-         * `findAll()` — 카테고리 전체와 하위 카테고리 전체다. 그런데 화면은 첫 페이지의
-         * 것만 쓰고 나머지는 버린다(browse.jsx 가 `pages[0]` 에서만 읽는다).
-         *
-         * 무한 스크롤을 붙인 뒤로 이게 더 도드라졌다 — 2·3·4페이지를 받을 때마다 쓰지도
-         * 않을 카테고리 전체가 따라왔다. 상품 20개를 더 받자고 카테고리·하위카테고리·
-         * 색상·사이즈·상세·브랜드 여섯 질의를 더 돌린 셈이다.
-         *
+         * 화면은 첫 페이지의 메뉴만 쓰고 나머지는 버린다(browse.jsx 가 `pages[0]` 에서만 읽는다) —
+         * 무한 스크롤의 다음 쪽마다 카테고리 전체(`findAll()`)를 따라 보내지 않도록,
          * 필요 없다고 말한 요청에는 만들지 않는다. 기본값은 true 라 이 값을 모르는
          * 호출부의 동작은 그대로다.
          * <p>[JA] 3. フィルタメニューに表示する情報の照会
@@ -1076,9 +1048,9 @@ public class SearchService {
         QProduct product = QProduct.product;
         return listQuery
                 .where(builder)
-                // 🔒 순서를 고정한다 — 🐛 예전에는 ORDER BY 없이 OFFSET/LIMIT 이라, 무한 스크롤의 2페이지가 1페이지와 겹치거나
-                //    상품을 건너뛸 수 있었다(PostgreSQL 은 순서 없는 결과의 순서를 보장하지 않는다 — 계획 · 갱신에 따라 바뀐다).
-                //    최신 등록 순. [JA] 順序を固定する — 以前は ORDER BY なしの OFFSET/LIMIT で、ページが重複 · 欠落し得た。
+                // 순서를 고정한다 — ORDER BY 없이 OFFSET/LIMIT 이면 무한 스크롤의 2페이지가 1페이지와 겹치거나
+                //    상품을 건너뛸 수 있다(PostgreSQL 은 순서 없는 결과의 순서를 보장하지 않는다 — 계획 · 갱신에 따라 바뀐다).
+                //    최신 등록 순. [JA] 順序を固定する — ORDER BY なしの OFFSET/LIMIT ではページが重複 · 欠落し得る。
                 .orderBy(product.productId.desc())
                 .offset(pageRequest.getOffset())
                 .limit(pageRequest.getPageSize() + 1)
@@ -1087,11 +1059,10 @@ public class SearchService {
 
     /**
      * 맞는 상품이 많은 이름 검색의 목록 — 비트맵 · 표 훑기를 꺼 최신순 거꾸로 읽기(상품 번호 인덱스)만 남긴다.
-     * 🐛 2026-12-10 운영 v2b(2글자 조각 켬): 조건이 하나 늘자(name_ngrams @>) 플래너가 선택도를 곱해 맞는 상품을 2 ~ 4개로 보고
-     * (실제 4,984 · 21만) 거꾸로 읽기 대신 병렬 표 훑기 + 정렬을 골랐다 — 'goods' 6.5초 · '샌들' 5.7초(거꾸로 읽기 0.08 · 0.22초).
-     * 여기는 먼저 읽기가 상한을 넘는다고 <b>확인한</b> 경우만 오므로 표 훑기를 열어 둘 까닭이 없다.
-     * [JA] 一致が多い名前検索の一覧 — ビットマップと表走査を切って新しい順の逆順読みだけ。条件が一つ増えると推定が 2 〜 4 件に落ち、
-     *      並列表走査 + ソートを選んだ(6.5 秒)。ここは先読みで上限超えを確かめた場合だけ来るので表走査は要らない。
+     * 조건이 둘(이름 trigram · name_ngrams @>)이면 플래너가 선택도를 곱해 맞는 상품을 실제보다 훨씬 적게 보고 거꾸로 읽기 대신
+     * 병렬 표 훑기 + 정렬을 고른다(docs/111 §3). 여기는 먼저 읽기가 상한을 넘는다고 <b>확인한</b> 경우만 오므로 표 훑기를 열어 둘 까닭이 없다.
+     * [JA] 一致が多い名前検索の一覧 — ビットマップと表走査を切って新しい順の逆順読みだけ。条件が二つだと推定が実際より小さくなり、
+     *      並列表走査 + ソートを選ぶ。ここは先読みで上限超えを確かめた場合だけ来るので表走査は要らない。
      */
     private static final String[] BACKWARD_ONLY = { "enable_bitmapscan", "enable_seqscan" };
     /** 이름 검색의 먼저 읽기 — 표 훑기 · 일반 인덱스 훑기를 꺼 trigram 비트맵(이름 · 별칭 셋의 BitmapOr)만 남긴다. */
@@ -1101,20 +1072,17 @@ public class SearchService {
     /**
      * 이 트랜잭션에서 {@code action} 동안만 플래너의 길 몇 개를 끈다 — 이름 검색 두 질의가 늘 같은 계획을 쓰게.
      *
-     * <p>🐛 2026-12-03 운영 매일 시험(상품 200만, 이름 검색 503 68% · p95 5초)에서 플래너의 추정이 두 번 빗나갔다(실습 1,000만 · 검색어 200개로 재현):
+     * <p>플래너의 추정이 빗나가는 두 경우:
      * <ul>
-     *   <li>맞는 상품이 많은 목록({@code ORDER BY product_id DESC LIMIT}) — trigram 비트맵으로 맞는 상품을 <b>모두</b> 읽고 정렬했다. 맞는 줄이
-     *       표 전체에 흩어져 블록마다 무작위 읽기({@code headphones} 5만 2천 줄 4초). 거꾸로 읽으면 한 쪽에서 멈춘다(0.05 ~ 0.48초, 다섯째 쪽도).
-     *       드문 말이면 거꾸로 읽기가 끝까지 훑지만(97개 13초) 그 경우는 먼저 읽기(상한 이하)가 맡아 여기 오지 않는다 — 상한을 막 넘은
-     *       1,700개가 가장 나쁜 쪽(실습 1초 · 운영 200만은 맞는 비율이 다섯 배라 더 짧다). → {@link #BACKWARD_ONLY}</li>
-     *   <li>먼저 읽기(순서 없는 {@code LIMIT 1001}) — 세 글자 말({@code rpg} · {@code ssd} · {@code hat} …)은 표 훑기나 다른 인덱스 통째 훑기를
-     *       골라 3 ~ 4초(맞는 줄 1,001개를 60만 줄 훑어 찾음). 이름 · 별칭 셋의 비트맵이면 0.08 ~ 0.12초 · 열네 개 모두 0.33초 안.
-     *       표 훑기만 끄면 다른 인덱스 통째 훑기로 30초를 넘었다 — 둘 다 끈다. → {@link #BITMAP_ONLY}</li>
+     *   <li>맞는 상품이 많은 목록({@code ORDER BY product_id DESC LIMIT}) — trigram 비트맵으로 맞는 상품을 <b>모두</b> 읽고 정렬하면 맞는 줄이
+     *       표 전체에 흩어져 블록마다 무작위 읽기가 된다. 거꾸로 읽으면 한 쪽에서 멈춘다. 드문 말이면 거꾸로 읽기가 끝까지 훑지만
+     *       그 경우는 먼저 읽기(상한 이하)가 맡아 여기 오지 않는다. → {@link #BACKWARD_ONLY}</li>
+     *   <li>먼저 읽기(순서 없는 {@code LIMIT 1001}) — 세 글자 말({@code rpg} · {@code ssd} · {@code hat} …)에 표 훑기나 다른 인덱스 통째 훑기를
+     *       고른다. 이름 · 별칭 셋의 비트맵이면 빠르다. 표 훑기만 끄면 다른 인덱스 통째 훑기로 간다 — 둘 다 끈다. → {@link #BITMAP_ONLY}</li>
      * </ul>
-     * 실습 검색어 200개(매일 시험의 것): 503 4 → 0 · 2초 넘음 78 → 5(먼저 읽기를 고치기 전) · p50 1.78 → 0.19초.
      * {@code set_config(…, true)} 는 트랜잭션 안에서만 — 끝에 되돌리고, 실패해도 트랜잭션이 끝나면 사라진다.
-     * [JA] このトランザクションで action の間だけプランナーの経路をいくつか切る。一致が多い一覧はビットマップを切って逆順読み
-     *      (人気語 4 秒 → 0.05 〜 0.48 秒)、先読みは表走査 · 通常インデックス走査を切って trigram ビットマップだけ(3 文字語 3 〜 4 秒 → 0.1 秒)。
+     * [JA] このトランザクションで action の間だけプランナーの経路をいくつか切る。一致が多い一覧はビットマップを切って逆順読み、
+     *      先読みは表走査 · 通常インデックス走査を切って trigram ビットマップだけ。
      */
     private <T> T withPlanner(String[] off, java.util.function.Supplier<T> action) {
         if (entityManager == null) {
@@ -1145,13 +1113,12 @@ public class SearchService {
     /**
      * 이름 검색의 맞는 상품 id 를 <b>순서 없이</b> 상한 + 1 개까지 읽는다 — 상한 이하면 그 목록(전부), 넘으면 null(평소 질의로).
      *
-     * <p>🐛 2026-12-02 운영(상품 200만 · 매일 시험 이름 검색 503 86%): 목록 질의는 {@code ORDER BY product_id DESC LIMIT} 이라 플래너가
-     * '최신 상품부터 거꾸로 읽다가 맞는 21개에서 멈춘다' 를 고른다. 흔한 말은 몇 ms 지만 맞는 것이 드물거나 없는 말은 표를 끝까지 읽는다 —
-     * 별칭(V27 name_ko · name_ja)을 채운 뒤 줄마다 비교가 셋이 되어 20초를 넘었다({@code paper shredder}). 순서 없는 LIMIT 은 trigram
-     * 인덱스 셋(BitmapOr)으로 찾는다 — 200만 줄 비교(2026-12-03, 이 질의 · 흔함 · 드묾 · 없음 열넷): 모두 1초 안, 시간 초과 0
-     * (지금 질의는 없는 말에서 10초 넘음 셋). 맞는 것이 많으면(상한 초과) 거꾸로 읽기가 금방 21개를 찾는다 — 평소 질의 그대로.
+     * <p>목록 질의는 {@code ORDER BY product_id DESC LIMIT} 이라 플래너가 '최신 상품부터 거꾸로 읽다가 맞는 21개에서 멈춘다' 를 고른다.
+     * 흔한 말은 빠르지만 맞는 것이 드물거나 없는 말은 표를 끝까지 읽는다 — 별칭(V27 name_ko · name_ja)까지 줄마다 비교가 셋이다.
+     * 순서 없는 LIMIT 은 trigram 인덱스 셋(BitmapOr)으로 찾는다. 맞는 것이 많으면(상한 초과) 거꾸로 읽기가 금방 21개를 찾는다
+     * — 평소 질의 그대로.
      * [JA] 名前検索の一致 id を順序なしで上限 + 1 件まで読む — 上限以下なら全件(アプリで最新順に切る)、超えたら null(通常の問い合わせ)。
-     *      ORDER BY product_id DESC LIMIT は「新しい順に逆読みして 21 件で止まる」計画になり、まれな語・無い語は表を最後まで読んだ(本番 20 秒超)。
+     *      ORDER BY product_id DESC LIMIT は「新しい順に逆読みして 21 件で止まる」計画になり、まれな語・無い語は表を最後まで読む。
      */
     private List<Long> probeNameMatches(BooleanBuilder builder, boolean bitmapOnly) {
         QProduct product = QProduct.product;
@@ -1167,17 +1134,16 @@ public class SearchService {
     /**
      * 이름 없이 브랜드 · 상세(스타일 · 소재 · 성별) 필터가 걸린 검색 — 먼저 읽기로 간다.
      *
-     * <p>🐛 2026-12-04 운영(손님 화면 · 상품 200만): 브랜드 · 색상 · 성별을 고르며 바꾸는 동안 검색 질의 시간 초과 10건(503). 목록 질의는
-     * {@code ORDER BY product_id DESC LIMIT} 이라 플래너가 '최신부터 거꾸로 읽다 21개에서 멈춤' 을 고르는데, 브랜드 {@code Arbellu}(87개)
-     * 를 10,001개로 추정해 금방 찬다고 봤다 — 맞는 것이 0 ~ 6개라 표 전체(실습 1,000만: 30초 넘음). 브랜드는 V30 인덱스, 상세는
-     * EXISTS 로 그 상품만 읽으면 0.004 ~ 0.6초(실습). 색상 · 사이즈 · 가격만 걸린 검색은 거꾸로 읽기가 몇 ms 라(맞는 상품이 많다)
-     * 먼저 읽기가 오히려 느려 그대로 둔다 — 카테고리 + 사이즈 + 색상이 드물게 겹치는 조합은 남은 일(docs/106 §9).
-     * [JA] 名前なしでブランド · 詳細フィルターがある検索は先読みへ。ORDER BY … LIMIT の逆順読みがまれなブランドで表全体を読んだ(本番 503)。
+     * <p>목록 질의는 {@code ORDER BY product_id DESC LIMIT} 이라 플래너가 '최신부터 거꾸로 읽다 21개에서 멈춤' 을 고르는데, 드문 브랜드의
+     * 수를 크게 추정해 금방 찬다고 보면 표 전체를 읽는다. 브랜드는 V30 인덱스, 상세는 EXISTS 로 그 상품만 읽는다. 색상 · 사이즈 · 가격만
+     * 걸린 검색은 거꾸로 읽기가 빨라(맞는 상품이 많다) 먼저 읽기가 오히려 느리므로 그대로 둔다(필터 키를 켰으면 아래) — 카테고리 + 사이즈
+     * + 색상이 드물게 겹치는 조합은 docs/106 §9.
+     * [JA] 名前なしでブランド · 詳細フィルターがある検索は先読みへ。ORDER BY … LIMIT の逆順読みはまれなブランドで表全体を読む。
      */
     boolean probesFilterFirst(SearchParamsRequest params) {
         return !filterValues(params.getBrand()).isEmpty() || hasDetailsFilter(params)
-                // 필터 키(V31)를 켰으면 색상 · 사이즈도 — 키의 GIN 과 카테고리 인덱스의 교집합으로 먼저 읽는다(드문 겹침 15초 → 아래 표)
-                // [JA] フィルタキー(V31)を有効にしたら色 · サイズも — キーの GIN とカテゴリ索引の共通部分で先読みする(まれな重なり 15 秒 → 下の表)
+                // 필터 키(V31)를 켰으면 색상 · 사이즈도 — 키의 GIN 과 카테고리 인덱스의 교집합으로 먼저 읽는다(드문 겹침도 빠르게)
+                // [JA] フィルタキー(V31)を有効にしたら色・サイズも — キーの GIN とカテゴリ索引の交差で先に読む(まれな重なりも速く)
                 || (filterKeys && filterKeysOf(params) != null);
     }
 
@@ -1189,12 +1155,10 @@ public class SearchService {
      * 필터 검색의 먼저 읽기 — 이름 검색과 같은 상한 · 같은 쪽 자르기({@link #pageOfProbed}).
      *
      * <p>브랜드를 골랐으면 <b>앱이 출발점을 정한다</b>: ① 그 브랜드(+ 카테고리)의 상품 id 를 인덱스(V28 · V30)로 상한까지 ② 나머지 조건은
-     * 그 id 안에서만. 🐛 2026-12-04 실습 배포 확인(1,000만): 플래너에 맡기면 색상 11 + 브랜드 2 + 성별이 503(5초) — 브랜드
-     * 앞부분 일치는 이 DB 정렬에서 통계로 추정하지 못해 0.5%(5만, 실제 455)로, 성별은 이름 · 값을 따로 곱해 276(실제 3만)으로 보고
-     * 성별 3만 개에서 출발했다(확장 통계도 고치지 못함). 앱이 정하면 ① 3ms ② 10 ~ 99ms. 브랜드가 흔하면(상한 초과) 예전처럼
-     * 플래너(비트맵만)에 맡긴다. 브랜드가 없으면(상세만) 그대로 — 상세 줄 수만큼(운영 성별 1만 3천)이라 수백 ms 안.
+     * 그 id 안에서만. 플래너에 맡기면 브랜드 앞부분 일치는 이 DB 정렬에서 통계로 추정하지 못하고(고정 비율), 성별은 이름 · 값을 따로
+     * 곱해 작게 추정해 큰 성별 쪽에서 출발한다(확장 통계도 고치지 못함). 브랜드가 흔하면(상한 초과) 플래너(비트맵만)에 맡긴다. 브랜드가 없으면(상세만) 그대로 — 상세 줄 수만큼(운영 성별 1만 3천)이라 수백 ms 안.
      * [JA] ブランドを選んだらアプリが起点を決める — ① そのブランドの商品 id をインデックスで ② 残りの条件はその中だけ。プランナーに
-     *      任せると推定を誤り(ブランド 5 万 · 性別 276)性別 3 万件から出発して 503 だった。
+     *      任せると推定を誤り、大きい性別側から出発してしまう。
      */
     private List<Long> probeFilterMatches(BooleanBuilder builder, SearchParamsRequest params, Long categoryId) {
         QProduct product = QProduct.product;
@@ -1241,25 +1205,16 @@ public class SearchService {
 
         // 1. SKU 조건 (Price, Color, Size — skuFilter)
         //
-        // 🔴 예전 조건은 `!= null && !isEmpty()` 였다. 즉 <b>필터가 아무것도 못 찾으면
-        //    조건 자체를 버렸다</b> — "맞는 게 없다" 가 "제한이 없다" 로 뒤집힌다.
-        //    사용자에게는 이렇게 보인다: 가격대를 좁힐수록 상품이 줄다가, 맞는 게 하나도
-        //    없는 구간을 고르는 순간 <b>카탈로그 전체</b>가 돌아온다. 색상·사이즈도 같다.
-        //
-        //    null(필터를 걸지 않음)과 빈 목록(걸었는데 매칭 없음)을 반드시 갈라야 한다.
-        //
-        //    지금은 EXISTS 라 맞는 SKU 가 없으면 그 상품이 빠질 뿐이다 — 조건이 사라질 수 없다(skuFilter).
-        // [JA] 1. SKU 条件(Price、Color、Size — skuFilter)
-        //      🔴 以前の条件は `!= null && !isEmpty()` だった。つまり**フィルタが何も見つけられないと条件自体を捨てていた** — 「一致なし」が「制限なし」に反転する。
-        //      ユーザーにはこう見える: 価格帯を狭めるほど商品が減るが、一致が一つもない区間を選んだ瞬間**カタログ全体**が返ってくる。色・サイズも同じ。
-        //      null(フィルタ指定なし)と空リスト(指定したが一致なし)は必ず区別しなければならない。
-        //      今は EXISTS なので一致する SKU がなければその商品が抜けるだけ — 条件が消えることはない(skuFilter)。
+        //    null(필터를 걸지 않음)과 '걸었는데 맞는 것 없음'을 반드시 가른다 — 섞으면 "맞는 게 없다" 가 "제한이 없다" 로
+        //    뒤집혀, 맞는 게 하나도 없는 가격대를 고르는 순간 카탈로그 전체가 돌아온다.
+        //    EXISTS 라 맞는 SKU 가 없으면 그 상품이 빠질 뿐이다 — 조건이 사라질 수 없다(skuFilter).
+        // [JA] 1. SKU 条件(Price, Color, Size — skuFilter)。null(未指定)と「指定したが合うものなし」を必ず分ける — 混ぜると「合うものがない」が
+        //     「制限がない」に裏返り、合う商品がない価格帯を選んだ瞬間カタログ全体が返る。EXISTS なので合う SKU がなければその商品が抜けるだけ — 条件は消えない。
         if (skuFilter != null) {
             // 필터 키(V31)를 켰으면 색상 · 사이즈는 키 조건만(메뉴 값과 같음 — 키는 소문자 정확 일치). 가격이 있으면 EXISTS 도
             // (가격은 키에 없다). 켜져 있을 때만(채우기 전에는 빈 칸 상품이 빠진다).
-            // 🐛 2026-12-04 실습: 처음에는 EXISTS 를 두고 키 조건을 더했다 — 플래너가 EXISTS 쪽(상세 · SKU 표)에서 출발해 키 GIN 을
-            //    쓰지 않았다(카테고리 + Men 6초 → 키만 1.1초, 차가운 버퍼).
-            // [JA] フィルターキーを有効にしたら色 · サイズはキー条件だけ(価格があれば EXISTS も)。EXISTS を残すとプランナーがそちらから出発した。
+            // EXISTS 를 함께 두면 플래너가 EXISTS 쪽(상세 · SKU 표)에서 출발해 키 GIN 을 쓰지 않는다.
+            // [JA] フィルターキーを有効にしたら色 · サイズはキー条件だけ(価格があれば EXISTS も)。EXISTS を残すとプランナーがそちらから出発する。
             List<String> keys = filterKeys ? filterKeysOf(params) : null;
             if (keys != null) {
                 builder.and(filterKeysMatch(product, keys));
@@ -1280,21 +1235,13 @@ public class SearchService {
         if (categoryId != null) {
             builder.and(product.category.categoryId.eq(categoryId));
         } else if (params.getCategory() != null && !params.getCategory().isBlank()) {
-            // 🐛 예전에는 여기서 **아무 일도 하지 않았다.** parseCategoryId 가 숫자가
-            //    아니면 null 을 돌려주고, 그 다음 이름으로 거르는 코드는 어디에도 없었다
-            //    (주석에는 "이름 검색은 별도 경로" 라고 적혀 있지만 그런 경로가 없다).
-            //    그래서 category=shoes 처럼 이름으로 들어오면 **필터가 조용히 사라지고
-            //    전체 상품이 나왔다** — 사용자에게는 "카테고리를 골랐는데 다 나온다"다.
-            // [JA] 🐛 以前はここで**何もしていなかった。**parseCategoryId は数値でなければ null を返し、その後名前で絞るコードはどこにもなかった
-            //      (コメントには「名前検索は別経路」とあるが、そんな経路はない)。
-            //      そのため category=shoes のように名前で来ると**フィルタが黙って消えて全商品が出た** — ユーザーには「カテゴリを選んだのに全部出る」である。
+            // 숫자가 아닌 category(예: category=shoes)는 이름으로 거른다 — 거르지 않으면 필터가 조용히 사라져
+            //    "카테고리를 골랐는데 다 나온다" 가 된다.
+            // [JA] 数字でない category(例: category=shoes)は名前で絞る — 絞らないとフィルタが黙って消え「カテゴリを選んだのに全部出る」になる。
             builder.and(product.category.categoryName.equalsIgnoreCase(params.getCategory().trim()));
         }
 
         // 2-1. subCategory 조건
-        //
-        // 🐛 하위 카테고리는 **화면에 그려지기만 했다.** 누를 수도 없었고(onClick 없음),
-        //    누를 수 있었다 해도 보낼 파라미터도 여기 조건도 없었다.
         //
         // category 와 AND 로 묶인다 — 상위를 고른 뒤 그 안에서 좁히는 것이 화면의 모양이다.
         // [JA] 2-1. subCategory 条件
@@ -1317,8 +1264,8 @@ public class SearchService {
         // [JA] 両側を product.search_key(NFKC + 小文字)で比較 — 全角 · 半角の検索語が原文の名前を見つける。ES 経路はここを通らない。
         if (hasSearchTerm(params)) {
             builder.and(nameMatchesAnyLocale(product, params.getSearch()));
-            // 세 글자 묶음이 있는 말(trigram 으로 찾힌다)에는 붙이지 않는다 — 🐛 2026-12-10 v2b: 'studio' · 'goods' · 'works' 에도 붙어
-            // 플래너의 추정을 흔들었다(위 BACKWARD_ONLY). [JA] 3 文字の並びがある語(trigram で引ける)には付けない。
+            // 세 글자 묶음이 있는 말(trigram 으로 찾힌다)에는 붙이지 않는다 — 붙이면 'goods' 같은 흔한 말에서도
+            // 플래너의 추정을 흔든다(위 BACKWARD_ONLY). [JA] 3 文字の並びがある語(trigram で引ける)には付けない。
             if (nameNgrams && shortNameTerm(params.getSearch()) && hasBigram(params.getSearch())) {
                 // 2글자 조각 배열(V29)로 먼저 거른다 — 한 GIN 으로 이름 · 별칭 셋, 2글자 말도. 위 LIKE 는 그대로 확인(조각이 다 있어도
                 // 이어져 있지 않을 수 있다). [JA] 2 文字断片の配列で先に絞る — 上の LIKE はそのまま確認する。
@@ -1327,11 +1274,10 @@ public class SearchService {
         }
 
         // 4. brand 조건 — 대소문자 없는 앞부분 일치(lower(brand) LIKE '값%'), 인덱스 (category_id, lower(brand)) (catalog V28).
-        //    🐛 예전에는 ILIKE '%값%'(어디든 포함)라 인덱스를 못 써, 하위 카테고리 안의 드문 브랜드가 최신 상품부터 수만 줄을 훑었다
-        //    (2026-12-02 실습 점검 503 · 2 ~ 4초). 메뉴의 값은 정확한 이름이고 화면은 '^값'(앞부분)으로 보낸다 — 결과는 같다.
-        // [JA] 4. brand 条件 — 大文字小文字なしの前方一致(lower(brand) LIKE '値%')、索引 (category_id, lower(brand)) (catalog V28)。
-        //      🐛 以前は ILIKE '%値%'(どこでも含む)で索引が使えず、サブカテゴリ内のまれなブランドが新しい商品から数万行を走査した
-        //      (2026-12-02 実習点検 503 · 2 ~ 4 秒)。メニューの値は正確な名前で画面は '^値'(前方)で送る — 結果は同じ。
+        //    ILIKE '%값%'(어디든 포함)는 인덱스를 못 써 드문 브랜드가 최신 상품부터 수만 줄을 훑는다. 메뉴의 값은 정확한 이름이고
+        //    화면은 '^값'(앞부분)으로 보낸다 — 결과는 같다.
+        // [JA] 4. brand 条件 — 大小文字無視の前方一致(lower(brand) LIKE '値%')、索引 (category_id, lower(brand))(catalog V28)。ILIKE '%値%' は索引を使えず
+        //     まれなブランドが最新商品から数万行を走査する。メニューの値は正確な名前で画面は '^値'(前方)で送る — 結果は同じ。
         com.querydsl.core.types.Predicate brand = brandStartsWithAny(product.brand, filterValues(params.getBrand()));
         if (brand != null) {
             builder.and(brand);
@@ -1357,11 +1303,7 @@ public class SearchService {
 
         // 7. shipping 조건
         //
-        // 🐛 `SearchParamsRequest.shipping` 은 <b>받기만 하고 한 번도 쓰이지 않았다.</b>
-        //    화면의 "무료배송" 체크박스는 URL 을 바꾸고 요청에도 실려 갔지만, 검색 조건에는
-        //    들어간 적이 없다 — 별점 필터와 같은 모양의 결함이다(docs/40).
-        //
-        //    화면이 보내는 값은 0(무료)뿐이지만 조건은 "그 값 이하"로 둔다. 나중에
+        // 화면의 "무료배송" 체크박스(docs/40). 화면이 보내는 값은 0(무료)뿐이지만 조건은 "그 값 이하"로 둔다. 나중에
         //    "배송비 3,000원 이하" 같은 것을 붙일 때 서버를 다시 고치지 않아도 된다.
         //    배송비가 null 인 상품은 제외된다 — 모르는 값을 무료라고 말하지 않는다.
         // [JA] 7. shipping 条件

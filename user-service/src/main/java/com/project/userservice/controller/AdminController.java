@@ -9,9 +9,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import com.project.common.constants.StatusMessages;
-import com.project.common.response.MessageResponse;
 
-import com.project.userservice.dto.CouponDto;
 
 import com.project.userservice.dto.UserProfileDto;
 
@@ -40,9 +38,9 @@ public class AdminController {
     
     @GetMapping("/getusers")
     public ResponseEntity<List<com.project.userservice.dto.UserProfileDto>> getAllUsers() {
-        // 🔒 엔티티(User)를 그대로 내보내지 않는다(docs/70). 예전에는 모든 사용자의 2FA 비밀(TOTP)이 응답에 실렸다 —
-        //    관리자 화면 · 관리자 토큰 하나가 새면 전원의 2단계 인증이 무력화된다. 응답용 DTO 로만.
-        //    [JA] エンティティをそのまま返さない。以前は全ユーザーの 2FA 秘密が応答に載っていた。
+        // 🔒 엔티티(User)를 그대로 내보내지 않는다(docs/70) — 모든 사용자의 2FA 비밀(TOTP)이 응답에 실려, 관리자 화면 ·
+        //    관리자 토큰 하나가 새면 전원의 2단계 인증이 무력화된다. 응답용 DTO 로만.
+        //    [JA] エンティティをそのまま返さない — 全ユーザーの 2FA 秘密が応答に載ってしまう。DTO だけで。
         return new ResponseEntity<>(userService.getAllUserProfiles(), HttpStatus.OK);
     }
 
@@ -72,11 +70,10 @@ public class AdminController {
     }
 
     /**
-     * 🐛 예전: {@code Role} 엔티티를 그대로 돌려줬다. {@code Role.users} 가 {@code @JsonManagedReference} 라 Jackson 이
-     * <b>모든 사용자</b>(이메일 · 등급 · 잠금 · 탈퇴 사유, 주소 · 전화번호까지 지연 로딩으로)를 직렬화했다 — 관리자 화면이라도
-     * 내보낼 이유가 없는 값이고, 리뷰의 지연 프록시에 닿으면 500 이었다. 응답은 DTO 로만(TotpSecretExposureTest 가 Role 도 본다).
+     * 응답은 DTO 로만 — {@code Role} 엔티티를 그대로 돌려주면 {@code Role.users}({@code @JsonManagedReference})를 따라 Jackson 이
+     * <b>모든 사용자</b>(이메일 · 등급 · 주소 · 전화번호까지 지연 로딩으로)를 직렬화한다(TotpSecretExposureTest 가 Role 도 본다).
      */
-    // [JA] 以前は Role エンティティをそのまま返し、Role.users 経由で全ユーザー(メール · 住所 · 電話番号まで)を直列化していた。
+    // [JA] DTO だけで返す — Role エンティティだと Role.users 経由で全ユーザー(メール · 住所 · 電話番号まで)を直列化してしまう。
     @GetMapping("/roles")
     List<RoleView> getAllRoles() {
         return userService.getAllRoles().stream()
@@ -111,10 +108,9 @@ public class AdminController {
     }
 
     /**
-     * 🔒 비밀번호는 <b>본문</b>으로만 — 🐛 예전에는 {@code @RequestParam} 이라 쿼리스트링으로도 받아 접근 로그 · 프록시 로그에 평문이
-     * 남을 수 있었다. 바꾸면 그 사용자의 모든 로그인을 끊는다(UserServiceImpl.updatePassword).
+     * 🔒 비밀번호는 <b>본문</b>으로만 — 쿼리스트링으로 받으면 접근 로그 · 프록시 로그에 평문이 남을 수 있다. 바꾸면 그 사용자의 모든 로그인을 끊는다(UserServiceImpl.updatePassword).
      */
-    // [JA] パスワードは本文でのみ受ける — 以前は @RequestParam でクエリ文字列としてアクセスログに残り得た。
+    // [JA] パスワードは本文でのみ受ける — クエリ文字列だとアクセスログに残り得る。
     @PutMapping("/update-password")
     ResponseEntity<String> updatePassword(@RequestParam String userId,
             @jakarta.validation.Valid @RequestBody AdminPasswordRequest request) {
@@ -126,27 +122,4 @@ public class AdminController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ClientMessage.of(e));
         }
     }
-    
-
-    // DB에 이미지 저장할 때
-    // @PostMapping("/product")
-    // public ResponseEntity<?> addProduct(
-    // @RequestPart("product") ProductRequest request,
-    // @RequestPart("images") MultipartFile[] images,
-    // @RequestPart("colorImage") MultipartFile colorImage) throws IOException {
-    // [JA] DB に画像を保存するとき(以下はコメントアウトされた旧コード)
-
-    // Product product = productRepository.findByName(request.getName());
-
-    // if (product != null)
-    // return null;
-
-    // ProductSku skuProject = productService.addProduct(request, images,
-    // colorImage);
-
-    // return new ResponseEntity<>(skuProject, HttpStatus.OK);
-
-    // }
-
-      
 }

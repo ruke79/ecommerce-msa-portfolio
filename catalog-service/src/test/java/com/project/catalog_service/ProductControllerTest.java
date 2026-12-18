@@ -3,10 +3,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.catalog_service.controller.ProductController;
 import com.project.catalog_service.service.ProductImportService;
 import com.project.catalog_service.service.ProductService;
-import com.project.common.dto.ProductColorDto; // 이 import 추가 ／ [JA] この import を追加
+import com.project.common.dto.ProductColorDto; // 이 import 추가 [JA] この import を追加
 import com.project.common.dto.ProductDto;
-import com.project.common.dto.ProductInfoDto; // 이 import 추가 ／ [JA] この import を追加
-import com.project.common.response.MessageResponse; // 이 import 추가 ／ [JA] この import を追加
+import com.project.common.dto.ProductInfoDto; // 이 import 추가 [JA] この import を追加
+import com.project.common.response.MessageResponse; // 이 import 추가 [JA] この import を追加
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,7 +21,7 @@ import java.util.List;
 // 아래의 Mockito static import를 추가하세요.
 // [JA] 下の Mockito の static import を追加すること。
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong; // 이 import 추가 ／ [JA] この import を追加
+import static org.mockito.ArgumentMatchers.anyLong; // 이 import 추가 [JA] この import を追加
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // 아래의 MockMvcRequestBuilders static import를 추가하세요.
 // [JA] 下の MockMvcRequestBuilders の static import を追加すること。
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put; // 이 import 추가 ／ [JA] この import を追加
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put; // 이 import 추가 [JA] この import を追加
 
 // 아래의 MockMvcResultMatchers static import를 추가하세요.
 // [JA] 下の MockMvcResultMatchers の static import を追加すること。
@@ -198,9 +198,9 @@ class ProductControllerTest {
     void getCartProductsInfo_shouldReject_emptyOrMalformed() throws Exception {
         mockMvc.perform(get("/api/cart/info").param("items", ""))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/cart/info").param("items", "1:0"))          // 세 조각이 아니다 ／ [JA] 三つの断片ではない
+        mockMvc.perform(get("/api/cart/info").param("items", "1:0"))          // 세 조각이 아니다 [JA] 三つの断片ではない
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/cart/info").param("items", "a:0:0"))        // 숫자가 아니다 ／ [JA] 数値ではない
+        mockMvc.perform(get("/api/cart/info").param("items", "a:0:0"))        // 숫자가 아니다 [JA] 数値ではない
                 .andExpect(status().isBadRequest());
     }
 

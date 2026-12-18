@@ -64,16 +64,9 @@ public class ContentController {
     /**
      * 첫 화면 구성 — 섹션과 그 상품까지 한 번에.
      *
-     * <p>예전에는 프론트가 {@code /api/product/frontpage} 를 불렀는데, 그건 캐시 워밍
-     * 함수({@code warmUpProductCaches})를 그대로 노출한 것이었다. 모든 카테고리의 상품을
-     * 한 배열로 평탄화해 내려보냈고, 프론트가 {@code filter} 로 다시 나눴다. 무엇을 어떤
-     * 순서로 보여줄지는 프론트엔드 코드에 박혀 있었다.
-     *
-     * <p>[JA] 最初の画面の構成 — セクションとその商品まで一度に。
-     *      以前はフロントが {@code /api/product/frontpage} を呼んでいたが、それはキャッシュウォーミング
-     *      関数({@code warmUpProductCaches})をそのまま公開したものだった。すべてのカテゴリの商品を
-     *      1 つの配列に平坦化して返し、フロントが {@code filter} で分け直していた。何をどの
-     *      順序で見せるかはフロントエンドのコードに埋め込まれていた。
+     * <p>무엇을 어떤 순서로 보여줄지는 서버의 섹션 정의가 정하고, 상품은 섹션마다 나뉜 채로
+     * 내려간다(HomeSectionService).
+     * [JA] トップ画面の構成 — セクションとその商品まで一度に。何をどの順で見せるかはサーバーのセクション定義が決め、商品はセクションごとに分かれて返る(HomeSectionService)。
      */
     @GetMapping("/home")
     public HomeView home() {

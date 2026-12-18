@@ -49,12 +49,11 @@ public class StompController {
      * 메시지 보내기. 🔒 본문은 1 ~ {@value MessageDto#MAX_CONTENT_LENGTH}자(화면의 입력 상한과 같다). 친구 채팅은 <b>있는 방</b>에만,
      * 유형은 {@code TEXT_TALK} 으로 고정하고 이미지 주소는 버린다.
      *
-     * <p>🐛 예전: 본문 길이 검사가 없었다(STOMP 상한 10MB) — 아무 길이나 몽고에 저장되고 방 전체에 방송됐다. 유형은 클라이언트 값
-     * 그대로라 {@code TEXT_ENTER} 로 "OO님이 입장했습니다" 같은 안내를 흉내 낼 수 있었고, 화면이 그리지도 않는 임의 이미지 주소가
-     * 저장 · 전달됐다. 없는 방 id 로 보낸 것도 저장됐다.
+     * <p>유형을 클라이언트 값 그대로 쓰면 {@code TEXT_ENTER} 로 "OO님이 입장했습니다" 같은 안내를 흉내 낼 수 있고, 길이 상한이 없으면
+     * 아무 길이나 몽고에 저장되고 방 전체에 방송된다. 없는 방 id 로 보낸 것은 저장하지 않는다.
      *
-     * <p>[JA] 本文は 1 〜 1000 字。友達チャットは存在するルームだけ、種別は TEXT_TALK 固定、画像 URL は捨てる。以前は長さの検査がなく、
-     * 種別はクライアントの値のままで入室案内を偽装でき、存在しないルームへの送信も保存された。
+     * <p>[JA] 本文は 1 〜 1000 字。友達チャットは存在するルームだけ、種別は TEXT_TALK 固定、画像 URL は捨てる。種別をクライアントの値の
+     * ままにすると入室案内を偽装できる。
      */
     @MessageMapping("/chat/message")
     public void sendMessage(@Valid MessageDto request, SimpMessageHeaderAccessor headerAccessor) {

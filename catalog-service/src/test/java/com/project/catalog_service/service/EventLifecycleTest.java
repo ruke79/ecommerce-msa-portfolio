@@ -131,7 +131,7 @@ class EventLifecycleTest {
         @Test
         @DisplayName("없는 상품이 대상에 있으면 거절한다")
         void rejectsUnknownProducts() {
-            productsExist(42L);   // 99 는 없다 ／ [JA] 99 は存在しない
+            productsExist(42L);   // 99 는 없다 [JA] 99 は存在しない
 
             assertThatThrownBy(() -> service.create(
                     request(true, new EventProductRequest(42L, 30), new EventProductRequest(99L, 30))))

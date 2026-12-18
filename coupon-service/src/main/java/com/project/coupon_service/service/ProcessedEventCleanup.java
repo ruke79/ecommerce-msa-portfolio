@@ -18,7 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 멱등 원장({@code coupon.processed_event}) 정리 — 매일 보존 기간(기본 30일, 22일 아래로는 안 내려간다)이 지난 행을 지운다.
  *
- * <p>쿠폰을 쓴 결제 응답마다 한 줄이 남는데(PaymentResponseMessageListener, {@code payment-<paymentId>}) V3 이 "정리해도 된다" 고만 적고 지우는 곳이 없어 행이 영구히 쌓였다. 규칙 · 안전장치는 {@link ProcessedEventPurger}(docs/12 §2 "보존").
+ * <p>쿠폰을 쓴 결제 응답마다 한 줄이 남는데(PaymentResponseMessageListener, {@code payment-<paymentId>}) 지우지 않으면 행이 영구히 쌓인다. 규칙 · 안전장치는 {@link ProcessedEventPurger}(docs/12 §2 "보존").
  *
  * <p>[JA] 冪等台帳({@code coupon.processed_event})の掃除 — 毎日、保存期間(既定 30 日、22 日未満にはならない)を過ぎた行を削除する。
  */

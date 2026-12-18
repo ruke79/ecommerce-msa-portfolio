@@ -144,12 +144,12 @@ class SearchDeadConnectionIntegrationTest {
 
     private MvcResult search(String lowPrice) throws Exception {
         try (var c = redisConnectionFactory.getConnection()) {
-            c.serverCommands().flushAll();   // 캐시가 맞으면 DB 에 가지 않는다 ／ [JA] キャッシュが当たると DB に行かない
+            c.serverCommands().flushAll();   // 캐시가 맞으면 DB 에 가지 않는다 [JA] キャッシュが当たると DB に行かない
         }
         var request = get("/api/search").param("category", String.valueOf(CATEGORY)).param("page", "1").param("pageSize", "10")
                 .param("includeFilters", "false");
         if (lowPrice != null) {
-            request.param("lowPrice", lowPrice);   // 검색마다 다른 질의 ／ [JA] 検索ごとに異なるクエリ
+            request.param("lowPrice", lowPrice);   // 검색마다 다른 질의 [JA] 検索ごとに異なるクエリ
         }
         return MockMvcBuilders.standaloneSetup(controller).build().perform(request).andReturn();
     }
@@ -188,7 +188,7 @@ class SearchDeadConnectionIntegrationTest {
             blackholeSoon.join();
             lock.rollback();
         } finally {
-            proxy.dropBlackholed();   // 테스트가 실패해도 매달린 읽기를 풀어 준다 ／ [JA] テストが失敗しても宙吊りの読み取りを解放する
+            proxy.dropBlackholed();   // 테스트가 실패해도 매달린 읽기를 풀어 준다 [JA] テストが失敗しても宙吊りの読み取りを解放する
         }
         assertThat(search("2").getResponse().getStatus()).as("자리 1 — 돌아와야 200").isEqualTo(200);
     }

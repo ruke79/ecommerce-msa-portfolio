@@ -39,11 +39,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 소셜 로그인 사용자 적재 — 프로바이더 응답을 이 저장소의 User 로 잇는다.
  *
- * <p>예전 버전은 튜토리얼을 옮기다 만 상태였다: naver/google 만 알고,
- * {@code findByUsername(...).orElseThrow(...)} 뒤에 {@code if (existData == null)} 이
- * 오는 <b>죽은 분기</b>(orElseThrow 가 던지므로 절대 null 이 아니다)에, 새 사용자는
- * {@code new Role(...)} 로 역할 행을 **또 만들었고**, enabled·만료일 같은 계정 초기화는
- * 전부 빠져 있었다.
+ * <p>새 사용자는 기존 역할 행(ROLE_USER)을 쓰고(역할 행을 새로 만들지 않는다), enabled · 만료일 같은 계정 초기화를
+ * 가입과 같이 한다.
  *
  * <p>연결 규칙: <b>검증된 이메일</b>로 기존 계정을 찾는다. 같은 이메일의 로컬 계정이
  * 있으면 그 계정으로 로그인된다(계정 연결). 이메일 검증을 요구하는 이유 — 프로바이더가
@@ -81,7 +78,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
     /**
      * 깃허브 이메일 폴백용. 테스트에서 바꿔 끼울 수 있게 필드로 둔다.
      *
-     * <p>🐛 {@code new RestTemplate()} 의 기본 팩토리는 타임아웃이 <b>무제한</b>이다 — 깃허브가 응답하지 않으면 그 로그인
+     * <p>타임아웃을 둔다 — {@code new RestTemplate()} 의 기본 팩토리는 타임아웃이 <b>무제한</b>이다 — 깃허브가 응답하지 않으면 그 로그인
      * 요청의 스레드가 끝없이 묶인다(톰캣 스레드 풀이 마르면 다른 요청도 함께 멈춘다). 이메일 폴백은 없으면 거절하면 그만이므로
      * 오래 기다릴 이유가 없다.
      */
@@ -108,6 +105,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
      *
      * <p>[JA] プロバイダーが渡した属性でこのリポジトリのユーザーを探すか作る — OAuth2 経路(loadUser)と OIDC 経路
      * ({@link CustomOidcUserService}, Google・LINE)が同じ規則を使うための一か所である。
+     *
      *
      * @param attributes OAuth2 는 userinfo 응답, OIDC 는 ID 토큰과 userinfo 를 합친 클레임
      *     [JA] OAuth2 は userinfo の応答、OIDC は ID トークンと userinfo を合わせたクレーム
@@ -185,13 +183,13 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
     /**
      * 소셜 사용자의 username — {@code provider_providerId}, 20자를 넘으면 안정된 짧은 꼴.
      *
-     * <p>🐛 예전: 그대로 썼다. 구글 sub 는 21자리라 {@code google_…} 가 28자 — users.username(varchar(20))에 들어가지 않아
-     * 구글 · 페이스북 · 네이버 · LINE 가입이 DB 에서 거절됐다(깃허브 · 카카오는 짧아서 통했다). 컬럼을 넓히지 않고 맞춘다:
+     * <p>구글 sub 는 21자리라 {@code google_…} 가 28자 — users.username(varchar(20))에 그대로는 들어가지 않는다
+     * (구글 · 페이스북 · 네이버 · LINE). 컬럼을 넓히지 않고 맞춘다:
      * 이미 맞는 것(기존 계정)은 그대로, 넘는 것만 {@code 프로바이더앞6자_SHA-256 앞 64비트의 36진수} — 같은 계정이면 늘 같은 값이고,
      * 기존 계정은 이메일로 찾으므로 이름 규칙이 바뀌어도 영향이 없다.
      */
-    // [JA] ソーシャルユーザーの username — 20 文字を超えたら安定した短い形に。以前は google_ + 21 桁の sub で 28 文字になり、
-    //      varchar(20) に入らず Google · Facebook · Naver · LINE の登録が DB で拒否されていた。
+    // [JA] ソーシャルユーザーの username — 20 文字を超えたら安定した短い形に。google_ + 21 桁の sub は 28 文字で
+    //      varchar(20) に入らない(Google · Facebook · Naver · LINE)。
     static String socialUsername(String provider, String providerId) {
         String raw = provider + "_" + providerId;
         if (raw.length() <= USERNAME_MAX) {
@@ -202,9 +200,9 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
                     .digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             long bits = java.nio.ByteBuffer.wrap(h, 0, 8).getLong();
             String prefix = provider.length() > 6 ? provider.substring(0, 6) : provider;
-            return prefix + "_" + Long.toUnsignedString(bits, 36);   // 최대 6 + 1 + 13 = 20자 ／ [JA] 最大 6 + 1 + 13 = 20 文字
+            return prefix + "_" + Long.toUnsignedString(bits, 36);   // 최대 6 + 1 + 13 = 20자 [JA] 最大 6 + 1 + 13 = 20 文字
         } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);   // SHA-256 은 모든 JVM 에 있다 ／ [JA] SHA-256 はすべての JVM にある
+            throw new IllegalStateException(e);   // SHA-256 은 모든 JVM 에 있다 [JA] SHA-256 はすべての JVM にある
         }
     }
 

@@ -1,12 +1,12 @@
 # Kafka 접속 기본값.
 #
 # 실제 값은 저장소 밖의 kafka-secrets.properties(또는 환경변수)가 덮어쓴다. 그 파일은 비밀번호를
-# 담고 있어 .gitignore 대상인데, 예전에는 각 서비스가 그 파일을 **필수로** import 하고 있었다.
-# 그래서 새로 클론한 저장소도, 빌드한 컨테이너 이미지도 이 오류로 기동조차 못 했다:
+# 담고 있어 .gitignore 대상이라 새로 클론한 저장소 · 빌드한 컨테이너 이미지에는 없다 — 그래서 import 는
+# optional 이어야 한다(필수면 다음 오류로 기동하지 못한다):
 #
 #   Config data resource 'class path resource [kafka-secrets.properties]' does not exist
 #
-# import 를 optional 로 바꾸고 여기에 개발용 기본값을 둔다 — 비밀이 아닌 값들이다.
+# 여기에는 개발용 기본값을 둔다 — 비밀이 아닌 값들이다.
 # 운영에서는 시크릿 파일이나 KAFKA_* 환경변수가 이 값을 덮어쓴다.
 #
 # 인증서/키스토어 파일은 ops/07-issue-certificates.sh 가 만든다(docs/18). 그 스크립트가
@@ -14,12 +14,12 @@
 # [JA] Kafka 接続のデフォルト値。
 #
 #      実際の値はリポジトリ外の kafka-secrets.properties(または環境変数)が上書きする。そのファイルはパスワードを
-#      含むので .gitignore の対象だが、以前は各サービスがそのファイルを**必須で** import していた。
-#      そのため新しくクローンしたリポジトリも、ビルドしたコンテナイメージも、次のエラーで起動すらできなかった:
+#      含むので .gitignore の対象で、新しくクローンしたリポジトリ · ビルドしたコンテナイメージにはない — そのため import は
+#      optional でなければならない(必須だと次のエラーで起動できない):
 #
 #        Config data resource 'class path resource [kafka-secrets.properties]' does not exist
 #
-#      import を optional に変え、ここに開発用のデフォルト値を置く — 秘密ではない値である。
+#      ここには開発用のデフォルト値を置く — 秘密ではない値である。
 #      本番ではシークレットファイルや KAFKA_* 環境変数がこの値を上書きする。
 #
 #      証明書/キーストアファイルは ops/07-issue-certificates.sh が作る(docs/18)。そのスクリプトが
@@ -29,20 +29,16 @@ kafka:
   security:
     protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
   ssl:
-    # 환경변수 이름은 k8s/10-configmap.yaml 이 이미 쓰고 있던 KAFKA_SSL_* 로 통일했다.
-    # (예전 이름 KAFKA_TRUST_STORE_LOCATION 은 어느 매니페스트에서도 주입되지 않아 죽은 채였다.)
-    # [JA] 環境変数名は、k8s/10-configmap.yaml がすでに使っていた KAFKA_SSL_* に統一した。
-    #      (旧名 KAFKA_TRUST_STORE_LOCATION はどのマニフェストからも注入されず、死んだままだった。)
+    # 환경변수 이름은 k8s/10-configmap.yaml 이 쓰는 KAFKA_SSL_* 다.
+    # [JA] 環境変数名は k8s/10-configmap.yaml が使う KAFKA_SSL_* である。
     trust-store-location: ${KAFKA_SSL_TRUST_STORE_LOCATION:}
     trust-store-password: ${KAFKA_SSL_TRUST_STORE_PASSWORD:}
     key-store-location: ${KAFKA_SSL_KEY_STORE_LOCATION:}
     key-store-password: ${KAFKA_SSL_KEY_STORE_PASSWORD:}
-    # 스토어 형식. 자바 코드가 "JKS" 로 하드코딩하고 있었는데 정작 key-store-location 은
-    # .p12 를 가리켜, SSL 을 켜는 순간 'Invalid keystore format' 이 나는 조합이었다.
-    # 기본값은 ops/07 이 생성하는 파일 형식과 일치시킨다.
-    # [JA] ストア形式。Java コードが "JKS" とハードコードしていたのに、肝心の key-store-location は
-    #      .p12 を指しており、SSL を有効にした瞬間に 'Invalid keystore format' が出る組み合わせだった。
-    #      デフォルト値は ops/07 が生成するファイル形式と一致させる。
+    # 스토어 형식. 기본값은 ops/07 이 생성하는 파일 형식과 일치시킨다 — 형식이 파일과 어긋나면
+    # SSL 을 켜는 순간 'Invalid keystore format' 이 난다(key-store-location 은 .p12).
+    # [JA] ストア形式。デフォルト値は ops/07 が生成するファイル形式と一致させる — ファイルとずれると
+    #      SSL を有効にした瞬間に 'Invalid keystore format' が出る(key-store-location は .p12)。
     key-store-type: ${KAFKA_SSL_KEY_STORE_TYPE:PKCS12}
     trust-store-type: ${KAFKA_SSL_TRUST_STORE_TYPE:JKS}
   # 관리형 Kafka(Confluent Cloud, Redpanda Cloud, Aiven …)는 mTLS 가 아니라
@@ -80,8 +76,8 @@ eureka:
       # Eureka 에 등록 · 하트비트를 보낼 때 내는 클라이언트 인증서 = 서비스 자신의 신원(tls-id-<서비스>, CN=서비스 이름).
       # Eureka 는 등록부를 바꾸는 요청을 그 CN 이 앱 이름과 같을 때만 받는다(eureka-server RegistryWriteGuard, docs/57 §16).
       #
-      # 🐛 JVM 키스토어(-Djavax.net.ssl.keyStore)를 줘도 Eureka 클라이언트는 그것을 내지 않는다 — 전송(HttpClient 5)이
-      #    자기 SSLContext 를 키 없이 만든다(신뢰만 JVM 기본). Feign 은 JDK 기본 SSLContext 라 냈다. 그래서 여기서 따로 준다.
+      # JVM 키스토어(-Djavax.net.ssl.keyStore)를 줘도 Eureka 클라이언트는 그것을 내지 않는다 — 전송(HttpClient 5)이
+      #    자기 SSLContext 를 키 없이 만든다(신뢰만 JVM 기본). Feign 은 JDK 기본 SSLContext 라 낸다. 그래서 여기서 따로 준다.
       # 매니페스트가 EUREKA_CLIENT_TLS_ENABLED=true 로 켠다(신원을 마운트한 파드만). 로컬 개발 · ops/13 은 꺼진 채다.
       # ⚠️ 이 파일은 import 되므로 서비스 자신의 application-local.yml 보다 **우선한다** — 서비스 쪽에 tls 를 따로 적지 않는다.
       # [JA] Eureka への登録・ハートビートで出すクライアント証明書 = サービス自身の身元。JVM キーストアを与えても Eureka クライアントは
@@ -129,10 +125,9 @@ spring:
 
     # 서비스 간 OpenFeign 호출의 기본 타임아웃 표준 — **전 서비스의 유일한 정의 지점**.
     #
-    # ⚠️ 접두사가 `spring.cloud.openfeign` 이어야 한다. 예전에는 최상위 `feign.client.config`
-    #    에 있었는데, 그 키는 Spring Cloud 2022.0(OpenFeign 4.x)부터 **읽히지 않는다**.
-    #    폴백도 경고도 없다. 그래서 "3초/5초"라고 믿고 있던 동안 실제로는 Feign 기본값인
-    #    **연결 10초 / 읽기 60초**가 적용되고 있었다(docs/37 §2.1 — jar 바이트코드로 확인).
+    # ⚠️ 접두사가 `spring.cloud.openfeign` 이어야 한다. 최상위 `feign.client.config` 는
+    #    Spring Cloud 2022.0(OpenFeign 4.x)부터 **읽히지 않는다** — 폴백도 경고도 없이
+    #    Feign 기본값인 **연결 10초 / 읽기 60초**가 적용된다(docs/37 §2.1).
     #    풀 크기 5인 DB 앞에서 60초는 "상대 서비스가 멈추면 내 DB 풀이 마른다"는 뜻이다.
     #
     #    ConfigurationGuardrailTest(B-37)가 옛 접두사의 부활을 막고,
@@ -142,15 +137,14 @@ spring:
     # 타임아웃이 없으면 느린 다운스트림 응답이 서블릿 워커 스레드와 DB 커넥션을 점유해
     # 정상 기능까지 동반 장애(cascading failure)로 번진다.
     # (서킷 브레이커는 Spring Cloud 의 Feign 서킷 브레이커(spring.cloud.openfeign.circuitbreaker)를 켜지 않는다 —
-    #  다른 스레드에서 돌아 FeignConfig 의 RequestContextHolder(ThreadLocal) 인증 헤더 전파가 끊긴다. 대신 2026-11 부터
+    #  다른 스레드에서 돌아 FeignConfig 의 RequestContextHolder(ThreadLocal) 인증 헤더 전파가 끊긴다. 대신
     #  common 의 UpstreamCircuitBreakers 가 같은 스레드에서 감싼다: cart→catalog · order→catalog · order→coupon 세 경로만
     #  (docs/101). 나머지 경로는 이 타임아웃뿐이다.)
     # [JA] サービス間 OpenFeign 呼び出しのデフォルトタイムアウト標準 — **全サービスで唯一の定義箇所**。
     #
-    #      ⚠️ 接頭辞は `spring.cloud.openfeign` でなければならない。以前はトップレベルの `feign.client.config`
-    #         にあったが、そのキーは Spring Cloud 2022.0(OpenFeign 4.x)から**読まれない**。
-    #         フォールバックも警告もない。そのため「3秒/5秒」と信じていた間、実際には Feign のデフォルト値である
-    #         **接続 10秒 / 読み取り 60秒**が適用されていた(docs/37 §2.1 — jar のバイトコードで確認)。
+    #      ⚠️ 接頭辞は `spring.cloud.openfeign` でなければならない。トップレベルの `feign.client.config` は
+    #         Spring Cloud 2022.0(OpenFeign 4.x)から**読まれない** — フォールバックも警告もなく、
+    #         Feign のデフォルト値である **接続 10秒 / 読み取り 60秒**が適用される(docs/37 §2.1)。
     #         プールサイズ 5 の DB の前で 60秒とは「相手サービスが止まると自分の DB プールが枯れる」という意味である。
     #
     #         ConfigurationGuardrailTest(B-37)が旧接頭辞の復活を防ぎ、
@@ -160,7 +154,7 @@ spring:
     #      タイムアウトがないと、遅い下流の応答がサーブレットのワーカースレッドと DB コネクションを占有し、
     #      正常な機能まで巻き込む連鎖障害(cascading failure)へと広がる。
     #      (Spring Cloud の Feign サーキットブレーカーは有効にしない — 別スレッドで動き認証ヘッダーの伝播が切れる。代わりに
-    #       2026-11 から common の UpstreamCircuitBreakers が同じスレッドで包む: cart→catalog · order→catalog · order→coupon の
+    #       common の UpstreamCircuitBreakers が同じスレッドで包む: cart→catalog · order→catalog · order→coupon の
     #       三経路だけ(docs/101)。残りの経路はこのタイムアウトだけ。)
     openfeign:
       client:
@@ -174,22 +168,22 @@ spring:
   # 이미 Hibernate가 만들어 둔 기존 DB에는 baseline-on-migrate가 버전 0으로 기준선을 잡고
   # V1부터의 마이그레이션만 적용한다. 빈 DB에서는 V1부터 전부 실행된다.
   #
-  # 스키마는 이제 **Flyway가 전부 소유**하고 Hibernate는 validate로 검증만 한다.
-  # 과도기의 `ddl-auto: update`는 세 가지가 동시에 문제였다:
+  # 스키마는 **Flyway가 전부 소유**하고 Hibernate는 validate로 검증만 한다.
+  # `ddl-auto: update`는 쓰지 않는다 — 세 가지가 문제다:
   #  - 스키마 변경이 이력에 남지 않는다(무엇이 언제 왜 바뀌었는지 아무도 모른다)
   #  - 운영 DB에 예고 없는 DDL이 나간다(리뷰도 롤백 계획도 없이)
-  #  - 제약을 **지우지는 않는다** — 잘못 걸린 제약은 영원히 남는다(V4가 그 뒤처리였다)
+  #  - 제약을 **지우지는 않는다** — 잘못 걸린 제약은 영원히 남는다
   # 각 서비스의 V*__baseline_schema.sql이 엔티티와 일치하는 스키마를 만든다.
   # 그 파일들은 손으로 쓴 것이 아니라 Hibernate의 DDL을 기계 변환한 것이다(docs/20 §3).
   # [JA] スキーママイグレーション (docs/09 P0, docs/20)。
   #      Hibernate がすでに作っていた既存 DB では baseline-on-migrate がバージョン 0 でベースラインを取り、
   #      V1 以降のマイグレーションだけを適用する。空の DB では V1 からすべて実行される。
   #
-  #      スキーマは今や **Flyway がすべて所有**し、Hibernate は validate で検証するだけである。
-  #      過渡期の `ddl-auto: update` は三つの点が同時に問題だった:
+  #      スキーマは **Flyway がすべて所有**し、Hibernate は validate で検証するだけである。
+  #      `ddl-auto: update` は使わない — 三つの点が問題である:
   #       - スキーマ変更が履歴に残らない(何がいつなぜ変わったのか誰にもわからない)
   #       - 本番 DB に予告なしの DDL が流れる(レビューもロールバック計画もなしに)
-  #       - 制約を**削除はしない** — 誤って付いた制約は永遠に残る(V4 がその後始末だった)
+  #       - 制約を**削除はしない** — 誤って付いた制約は永遠に残る
   #      各サービスの V*__baseline_schema.sql がエンティティと一致するスキーマを作る。
   #      それらのファイルは手書きではなく、Hibernate の DDL を機械変換したものである(docs/20 §3)。
   flyway:
@@ -199,7 +193,7 @@ spring:
     locations: classpath:db/migration
 
 # Tomcat 스레드 지표(tomcat_threads_busy_threads · _current_threads · _config_max_threads)는 MBean 레지스트리가 켜져야 나온다
-# (Spring Boot 기본은 꺼짐). 🐛 부하 시험(docs/83 §4)이 이 지표로 스레드 포화를 보라고 했는데 2026-10-18 실습에서 비어 있었다.
+# (Spring Boot 기본은 꺼짐) — 부하 시험(docs/83 §4)이 이 지표로 스레드 포화를 본다.
 # WebFlux(게이트웨이)에는 Tomcat 이 없어 영향이 없다. [JA] Tomcat のスレッド指標は MBean レジストリが有効なときだけ出る(既定は無効)。
 server:
   tomcat:

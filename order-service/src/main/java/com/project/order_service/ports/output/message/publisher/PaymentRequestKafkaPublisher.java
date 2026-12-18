@@ -48,18 +48,20 @@ public class PaymentRequestKafkaPublisher {
      *
      * <p>[JA] アウトボックスイベント一つを Kafka に発行する。
      *
+     *
      * @return 이 이벤트의 상태가 <b>확정</b>되었으면 true(COMPLETED 또는 재시도 불가로 FAILED),
      *         일시적 실패라 다음 폴링에서 다시 시도해야 하면 false.
      *         [JA] このイベントの状態が<b>確定</b>したら true(COMPLETED または再試行不可で FAILED)、
      *              一時的な失敗で次のポーリングで再試行すべきなら false。
      *
-     * <p><b>동기 발행인 이유.</b> 예전에는 {@code whenComplete} 콜백에서 상태를 갱신했다. 그
+     *
+     * <p><b>동기 발행인 이유.</b> {@code whenComplete} 콜백에서 상태를 갱신하면 그
      * 콜백은 Kafka 프로듀서 IO 스레드에서, <b>스케줄러 트랜잭션이 이미 커밋된 뒤</b> 실행된다.
-     * 결과는 두 가지였다:
+     * 결과는 두 가지다:
      * <ul>
      *   <li>행 잠금이 상태 갱신 <b>전에</b> 풀린다 → 다른 레플리카가 같은 행을 STARTED 로 보고
      *       다시 발행한다. SKIP LOCKED 만으로는 이 창을 막을 수 없다.</li>
-     *   <li>{@code save()} 가 트랜잭션 밖에서 불린다 → 자기 트랜잭션을 열어 어찌어찌 되지만,
+     *   <li>{@code save()} 가 트랜잭션 밖에서 불린다 → 자기 트랜잭션을 열어 저장은 되지만,
      *       조회와 갱신이 원자적이지 않다.</li>
      * </ul>
      * 발행을 트랜잭션 안에서 기다리면 잠금이 상태 확정까지 유지된다.
@@ -91,7 +93,7 @@ public class PaymentRequestKafkaPublisher {
                 //      パーティションに散らばり順序が崩れる。いまはトピックがパーティション一つなので表に出ないが、
                 //      パーティションを増やした瞬間に静かに壊れる種類である(docs/38 §1.15)。
                 .setHeader(KafkaHeaders.KEY, String.valueOf(payload.getOrderId()))
-                // 🔒 Authorization 헤더는 싣지 않는다 — 예전에는 사용자 토큰 원문이 실렸고 받는 쪽은 "있는가" 만 봤다
+                // 🔒 Authorization 헤더는 싣지 않는다 — 사용자 토큰 원문을 토픽에 남기지 않고, 받는 쪽도 토큰을 보지 않는다
                 //    (docs/54 §1.7). 토픽에 쓸 수 있는 주체는 브로커 ACL 이 정한다.
                 // [JA] 🔒 Authorization ヘッダは載せない — 以前はユーザートークンの原文が載り、受け取る側は「あるか」だけを見ていた
                 //      (docs/54 §1.7)。トピックに書ける主体はブローカーの ACL が決める。

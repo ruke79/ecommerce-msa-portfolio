@@ -24,7 +24,7 @@ import org.springframework.data.domain.Persistable;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@SuperBuilder // @Builder 대신 @SuperBuilder 사용 ／ [JA] @Builder の代わりに @SuperBuilder を使用
+@SuperBuilder // @Builder 대신 @SuperBuilder 사용 [JA] @Builder の代わりに @SuperBuilder を使用
 @Table(name="member", schema = "chat",
 		indexes = {
 				@jakarta.persistence.Index(name = "idx_member_nickname", columnList = "nickname")
@@ -44,19 +44,11 @@ import org.springframework.data.domain.Persistable;
 	@Column(name = "member_id")
 	private Long id;
 
-	//private String password; // 비밀번호
-	// [JA] パスワード
-	private String nickname; // 닉네임 ／ [JA] ニックネーム
-	private String imageUrl; // 프로필 이미지 ／ [JA] プロフィール画像
+	private String nickname; // 닉네임 [JA] ニックネーム
+	private String imageUrl; // 프로필 이미지 [JA] プロフィール画像
 
 	@Enumerated(EnumType.STRING)
 	private MemberRole role;
-
-	//@Enumerated(EnumType.STRING)
-	//private SocialType socialType; // KAKAO, NAVER, GOOGLE
-
-	//private String socialId; // 로그인한 소셜 타입의 식별자 값 (일반 로그인인 경우 null)
-	// [JA] ログインしたソーシャルタイプの識別子の値(通常ログインの場合は null)
 
 	@Builder.Default
 	@OneToMany(mappedBy = "member", orphanRemoval = true, cascade = CascadeType.ALL)
@@ -69,12 +61,12 @@ import org.springframework.data.domain.Persistable;
 	// null 이 아니고, SimpleJpaRepository 는 그것만 보고 persist() 대신 merge() 를 고른다.
 	//
 	//  1. merge 는 붙일 대상을 찾으려 SELECT 를 먼저 던진다 — 회원 가입 이벤트마다 빈손으로
-	//     끝나는 SELECT 가 한 번씩 나갔다.
+	//     끝나는 SELECT 가 한 번씩 나간다.
 	//
 	//  2. 그 리스너는 DataIntegrityViolationException 을 잡아 중복 이벤트를 흘려보낸다.
 	//     그런데 merge 는 같은 id 가 이미 있으면 충돌 대신 **UPDATE** 를 내므로 그 catch 는
-	//     한 번도 실행되지 않았고, 재전달된 user-created 이벤트가 기존 회원의 nickname·
-	//     imageUrl 을 조용히 덮어쓸 수 있었다. persist() 로 가야 의도대로 충돌한다.
+	//     실행되지 않고, 재전달된 user-created 이벤트가 기존 회원의 nickname·
+	//     imageUrl 을 조용히 덮어쓴다. persist() 로 가야 의도대로 충돌한다.
 	//
 	// 플래그를 "저장됐으면 true" 방향으로 둔 이유는 @SuperBuilder 와 @NoArgsConstructor 가
 	// 필드 초기화를 어떻게 다루든 기본값 false 가 곧 "새 것"이라 안전하기 때문이다.

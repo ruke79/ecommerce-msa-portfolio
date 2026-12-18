@@ -104,8 +104,7 @@ public class TokenHandler {
      * 쓴다(ChatMember 주석). 회원 행이 없어 즉석에서 만들어야 할 때 그 값이 필요하다.
      *
      * <p>검증한 뒤에만 읽는다 — 검증하지 않은 {@code JWT.decode} 결과를 신뢰용 식별자로 쓰지 않기 위해서다.
-     * (예전의 subject(email) 판정 {@code resolveVerifiedSubject} · 검증 없이 subject 를 꺼내던 {@code getUid} 는
-     * 쓰는 곳이 없어 지웠다 — 채팅의 신원은 uid 다, docs/48 §6-⑥.)
+     * 채팅의 신원은 subject(email) 가 아니라 uid 다(docs/48 §6-⑥).
      *
      * @return uid 클레임. 없거나 숫자가 아니면 null.
      *

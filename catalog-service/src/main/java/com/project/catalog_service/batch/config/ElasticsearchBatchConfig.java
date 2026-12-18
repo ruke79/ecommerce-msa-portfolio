@@ -116,9 +116,9 @@ public class ElasticsearchBatchConfig {
     @Bean
     public TaskExecutor taskExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(5); // 기본 스레드 수 ／ [JA] 基本スレッド数
-        executor.setMaxPoolSize(10); // 최대 스레드 수 ／ [JA] 最大スレッド数
-        executor.setQueueCapacity(25); // 큐 사이즈 ／ [JA] キューサイズ
+        executor.setCorePoolSize(5); // 기본 스레드 수 [JA] 基本スレッド数
+        executor.setMaxPoolSize(10); // 최대 스레드 수 [JA] 最大スレッド数
+        executor.setQueueCapacity(25); // 큐 사이즈 [JA] キューサイズ
         executor.setThreadNamePrefix("batch-thread-");
         // 재색인을 시작한 요청의 traceId 를 배치 스레드로 넘긴다(docs/51 §3).
         // [JA] 再インデックスを開始したリクエストの traceId をバッチスレッドに渡す(docs/51 §3)。
@@ -127,17 +127,16 @@ public class ElasticsearchBatchConfig {
         return executor;
     }
 
-    // --- Readers (수정된 부분) ---
-    // [JA] --- Readers(修正した部分) ---
+    // --- Readers ---
     /**
-     * 상품 — id 키셋 페이징(KeysetItemReader). 예전에는 컬렉션 넷을 JOIN FETCH 한 쿼리에 OFFSET 페이징을 걸어 Hibernate 가
-     * <b>매 페이지마다 결과 전체를 메모리에 올렸다</b>(HHH90003004) — 200만 개면 OOM 이다(docs/19 §5.2).
+     * 상품 — id 키셋 페이징(KeysetItemReader). 컬렉션 넷을 JOIN FETCH 한 쿼리에 OFFSET 페이징을 걸면 Hibernate 가
+     * <b>매 페이지마다 결과 전체를 메모리에 올린다</b>(HHH90003004) — 200만 개면 OOM 이다(docs/19 §5.2).
      *
      * <p>매퍼(ProductDocumentMapper)가 읽는 것만 채운다: 카테고리 · SKU(색상) 는 본 쿼리에서, 소분류 · 사이즈는 컬렉션마다 쿼리 하나.
-     * details · questions 는 매퍼가 쓰지 않아 읽지 않는다(예전에는 읽고 버렸다).
+     * details · questions 는 매퍼가 쓰지 않아 읽지 않는다.
      */
-    // [JA] 商品 — id キーセットページング。旧実装はコレクション 4 つを JOIN FETCH したクエリに OFFSET ページングをかけ、Hibernate が
-    //      ページごとに結果全体をメモリに載せていた(HHH90003004)。マッパーが読むものだけを満たす。
+    // [JA] 商品 — id キーセットページング。コレクション 4 つを JOIN FETCH したクエリに OFFSET ページングをかけると、Hibernate が
+    //      ページごとに結果全体をメモリに載せる(HHH90003004)。マッパーが読むものだけを満たす。
     @Bean
     public KeysetItemReader<Product> productReader() {
         return new KeysetItemReader<>(entityManagerFactory, "Product", "productId",
@@ -235,13 +234,9 @@ public class ElasticsearchBatchConfig {
     // --- Processors ---
     // 매핑은 ProductDocumentMapper 가 소유한다 — 실시간 단건 색인(ProductIndexService)과
     // 같은 코드를 쓴다. 여기 람다에 별도 매핑이 있으면 두 경로가 반드시 어긋나고, 그
-    // 차이는 검색 결과가 이상해질 때까지 아무도 모른다. (덤으로 예전 람다는 shipping·
-    // category 무방비 역참조라 그 값이 빈 상품 하나로 배치 전체가 죽는 형태였다.)
-    // [JA] --- Processors ---
-    //      マッピングは ProductDocumentMapper が所有する — リアルタイムの単件インデックス(ProductIndexService)と
-    //      同じコードを使う。ここのラムダに別のマッピングがあると 2 つの経路は必ずずれ、その
-    //      差は検索結果がおかしくなるまで誰も知らない。(おまけに以前のラムダは shipping・
-    //      category を無防備に逆参照しており、その値が空の商品 1 つでバッチ全体が死ぬ形だった。)
+    // 차이는 검색 결과가 이상해질 때까지 아무도 모른다.
+    // [JA] マッピングは ProductDocumentMapper が所有する — リアルタイム単件索引(ProductIndexService)と同じコード。
+    //     ここのラムダに別のマッピングがあると二経路が必ずずれ、検索結果がおかしくなるまで誰も気づかない。
     @Bean
     public ItemProcessor<Product, ProductDocument> productProcessor() {
         return com.project.catalog_service.mapper.ProductDocumentMapper::toDocument;
@@ -329,9 +324,9 @@ public class ElasticsearchBatchConfig {
         public void beforeStep(StepExecution stepExecution) {
             this.newIndexName = stepExecution.getJobParameters().getString("newIndexName", "default");
 
-            // (버그 수정, docs/06 CAT-9) 기존에는 save() 가 인덱스를 동적 매핑으로 자동 생성해
+            // (docs/06 CAT-9) save() 가 인덱스를 동적 매핑으로 자동 생성하면
             // ProductDocument 의 @Setting(nori/kuromoji 애널라이저)과 @Field(Nested) 선언이
-            // 전부 무시됐다(기본 standard 애널라이저 + object 강등). 색인 전에 명시적
+            // 전부 무시된다(기본 standard 애널라이저 + object 강등). 색인 전에 명시적
             // settings/mappings 로 인덱스를 먼저 생성해 선언을 실제로 적용한다.
             // [JA] (バグ修正, docs/06 CAT-9) 以前は save() がインデックスを動的マッピングで自動生成し、
             //      ProductDocument の @Setting(nori/kuromoji アナライザ)と @Field(Nested) の宣言が
@@ -506,12 +501,9 @@ public class ElasticsearchBatchConfig {
 
             Map<String, Object> jobParameters = chunkContext.getStepContext().getJobParameters();
             Object newIndexObj = jobParameters.get("newIndexName");
-            // (버그 수정, docs/06 CAT-10) Writer 는 "<newIndexName>-products" 에 색인하는데
-            // 여기서는 접미사 없는 이름을 확인해 "인덱스가 없다"며 항상 실패했고,
-            // 그 결과 재색인이 성공해도 alias 가 영원히 새 인덱스를 가리키지 못했다.
-            // [JA] (バグ修正, docs/06 CAT-10) Writer は "<newIndexName>-products" にインデックスするのに、
-            //      ここでは接尾辞のない名前を確認して「インデックスがない」と常に失敗しており、
-            //      その結果、再インデックスが成功しても alias が永遠に新しいインデックスを指せなかった。
+            // (docs/06 CAT-10) Writer 는 "<newIndexName>-products" 에 색인한다 — 여기서도 같은
+            // 접미사를 붙여 확인해야 재색인 뒤 alias 가 새 인덱스를 가리킨다.
+            // [JA] (docs/06 CAT-10) Writer は "<newIndexName>-products" に索引する — ここでも同じ接尾辞を付けて確認しないと再索引後に alias が新索引を指さない。
             final String newIndex = ((newIndexObj != null) ? newIndexObj.toString() : "default-new-index") + "-products";
 
                // --- 앨리어스 롤오버 전에 인덱스 존재 여부 확인 ---
@@ -520,8 +512,8 @@ public class ElasticsearchBatchConfig {
                 throw new RuntimeException("New index '" + newIndex + "' does not exist. Cannot perform alias rollover.");
             }
 
-            // (버그 수정) 최초 롤오버 시 alias 자체가 아직 없다 — 그대로 조회하면 예외가 나므로 가드.
-            // [JA] (バグ修正) 初回ロールオーバー時は alias 自体がまだない — そのまま照会すると例外が出るのでガード。
+            // 최초 롤오버 시 alias 자체가 아직 없다 — 그대로 조회하면 예외가 나므로 가드.
+            // [JA] 最初のロールオーバー時は alias 自体がまだない — そのまま照会すると例外になるのでガード。
             List<String> existingIndices = elasticsearchOperations.indexOps(IndexCoordinates.of(productAliasName)).exists()
                 ? elasticsearchOperations.indexOps(IndexCoordinates.of(productAliasName)).getAliases().keySet().stream()
                     .filter(index -> !index.equals(newIndex))
@@ -571,7 +563,7 @@ public class ElasticsearchBatchConfig {
                 .reader(categoryReader())
                 .processor(categoryProcessor())
                 .writer(categoryDocWriter())
-                .taskExecutor(taskExecutor) // taskExecutor 추가 ／ [JA] taskExecutor を追加
+                .taskExecutor(taskExecutor) // taskExecutor 추가 [JA] taskExecutor を追加
                 .build();
     }
 
@@ -582,7 +574,7 @@ public class ElasticsearchBatchConfig {
                 .reader(productColorReader())
                 .processor(productColorProcessor())
                 .writer(productColorDocWriter())
-                .taskExecutor(taskExecutor) // taskExecutor 추가 ／ [JA] taskExecutor を追加
+                .taskExecutor(taskExecutor) // taskExecutor 추가 [JA] taskExecutor を追加
                 .build();
     }
 
@@ -593,7 +585,7 @@ public class ElasticsearchBatchConfig {
                 .reader(productDetailsReader())
                 .processor(productDetailsProcessor())
                 .writer(productDetailsDocWriter())
-                .taskExecutor(taskExecutor) // taskExecutor 추가 ／ [JA] taskExecutor を追加
+                .taskExecutor(taskExecutor) // taskExecutor 추가 [JA] taskExecutor を追加
                 .build();
     }
 
@@ -604,7 +596,7 @@ public class ElasticsearchBatchConfig {
                 .reader(productQAReader())
                 .processor(productQAProcessor())
                 .writer(productQADocWriter())
-                .taskExecutor(taskExecutor) // taskExecutor 추가 ／ [JA] taskExecutor を追加
+                .taskExecutor(taskExecutor) // taskExecutor 추가 [JA] taskExecutor を追加
                 .build();
     }
 
@@ -615,7 +607,7 @@ public class ElasticsearchBatchConfig {
                 .reader(productReader())
                 .processor(productProcessor())
                 .writer(productDocWriter())
-                .taskExecutor(taskExecutor) // taskExecutor 추가 ／ [JA] taskExecutor を追加
+                .taskExecutor(taskExecutor) // taskExecutor 추가 [JA] taskExecutor を追加
                 .build();
     }
 
@@ -626,7 +618,7 @@ public class ElasticsearchBatchConfig {
                 .reader(productSkuReader())
                 .processor(productSkuProcessor())
                 .writer(productSkuDocWriter())
-                .taskExecutor(taskExecutor) // taskExecutor 추가 ／ [JA] taskExecutor を追加
+                .taskExecutor(taskExecutor) // taskExecutor 추가 [JA] taskExecutor を追加
                 .build();
     }
 
@@ -637,7 +629,7 @@ public class ElasticsearchBatchConfig {
                 .reader(productSizeReader())
                 .processor(productSizeProcessor())
                 .writer(productSizeDocWriter())
-                .taskExecutor(taskExecutor) // taskExecutor 추가 ／ [JA] taskExecutor を追加
+                .taskExecutor(taskExecutor) // taskExecutor 추가 [JA] taskExecutor を追加
                 .build();
     }
 
@@ -648,7 +640,7 @@ public class ElasticsearchBatchConfig {
                 .reader(subcategoryReader())
                 .processor(subcategoryProcessor())
                 .writer(subcategoryDocWriter())
-                .taskExecutor(taskExecutor) // taskExecutor 추가 ／ [JA] taskExecutor を追加
+                .taskExecutor(taskExecutor) // taskExecutor 추가 [JA] taskExecutor を追加
                 .build();
     }
 

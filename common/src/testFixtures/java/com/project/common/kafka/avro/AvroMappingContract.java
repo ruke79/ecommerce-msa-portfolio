@@ -191,7 +191,7 @@ public final class AvroMappingContract {
             return "v-" + path.substring(path.lastIndexOf('.') + 1);
         }
         if (c == Long.class || c == long.class) {
-            return 1234567890123456789L;   // 19자리 — TSID 처럼 ／ [JA] 19 桁 — TSID のように
+            return 1234567890123456789L;   // 19자리 — TSID 처럼 [JA] 19 桁 — TSID のように
         }
         if (c == Integer.class || c == int.class) {
             return 42;
@@ -206,7 +206,7 @@ public final class AvroMappingContract {
             return new BigDecimal("12345.67");
         }
         if (c == LocalDateTime.class) {
-            return LocalDateTime.of(2026, 9, 25, 12, 34, 56, 789_000_000);   // timestamp-millis 정밀도 ／ [JA] timestamp-millis の精度
+            return LocalDateTime.of(2026, 9, 25, 12, 34, 56, 789_000_000);   // timestamp-millis 정밀도 [JA] timestamp-millis の精度
         }
         if (c == Instant.class) {
             return Instant.ofEpochMilli(1_790_000_000_123L);
@@ -219,7 +219,7 @@ public final class AvroMappingContract {
         }
         if (c.isEnum()) {
             Object[] values = c.getEnumConstants();
-            return values[values.length - 1];   // 첫 값은 흔히 기본값이다 ／ [JA] 最初の値はたいていデフォルト値だ
+            return values[values.length - 1];   // 첫 값은 흔히 기본값이다 [JA] 最初の値はたいていデフォルト値だ
         }
         if (List.class.isAssignableFrom(c) || Collection.class.isAssignableFrom(c)) {
             Type element = ((ParameterizedType) type).getActualTypeArguments()[0];

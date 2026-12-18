@@ -173,7 +173,7 @@ class EurekaClientIdentityGuardTest {
             }
             String gradle = Files.readString(build);
             if (gradle.contains("project(':common')") || gradle.contains("project(\":common\")")) {
-                continue;   // application-common.yml 이 클래스패스에 있다 ／ [JA] application-common.yml がクラスパスにある
+                continue;   // application-common.yml 이 클래스패스에 있다 [JA] application-common.yml がクラスパスにある
             }
             withoutCommon++;
             Path yml = module.resolve("src/main/resources/application-local.yml");

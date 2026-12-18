@@ -31,14 +31,11 @@ public final class HomeDtos {
     /**
      * 공개 응답의 섹션 하나. <b>상품이 이미 그룹핑되어 들어 있다.</b>
      *
-     * <p>예전에는 서버가 모든 카테고리의 상품을 한 배열로 평탄화해 내려보내고, 프론트가
-     * {@code products.filter(p => p.category.name === category)} 로 다시 나눴다 — 서버가
-     * 이미 아는 구분을 클라이언트가 다시 하는 셈이고, 응답 크기도 카테고리 수에 비례해
-     * 커졌다.
+     * <p>서버가 이미 아는 구분을 클라이언트가 다시 하지 않게, 응답 크기가 카테고리 수에
+     * 비례해 커지지 않게 섹션마다 나눠 싣는다.
      *
      * <p>{@code categoryId}·{@code subcategoryId} 는 카드의 "더 보기"가 갈 곳이다
-     * ({@code /browse?category=&subCategory=}). 예전에는 이 둘이 없어서 "더 보기"가 링크가 아닌
-     * 글자였다 — 눌러도 아무 일도 없었다. 탐색 화면은 <b>이름이 아니라 id</b> 로 거르므로
+     * ({@code /browse?category=&subCategory=}). 탐색 화면은 <b>이름이 아니라 id</b> 로 거르므로
      * 서버가 이름을 id 로 바꿔 준다. TSID 라 문자열로 싣는다(JS 숫자는 2^53 에서 잘린다).
      * 찾지 못하면 null — 프론트는 그때 전체 목록으로 보낸다.
      *

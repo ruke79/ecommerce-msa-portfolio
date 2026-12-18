@@ -97,8 +97,8 @@ class SearchNameNfkcTest {
         }
         jdbc.update("insert into product.category (category_id, category_name, slug) values (?, 'nfkc', 'nfkc')", CATEGORY);
         Object[][] products = {
-                { 9_500_001L, "Ｔシャツ ＢＡＳＩＣ" },   // 전각 영문으로 저장된 이름 ／ [JA] 全角英字で保存された名前
-                { 9_500_002L, "ｼｬﾂ ﾌﾞﾙｰ" },            // 반각 카나로 저장된 이름 ／ [JA] 半角カナで保存された名前
+                { 9_500_001L, "Ｔシャツ ＢＡＳＩＣ" },   // 전각 영문으로 저장된 이름 [JA] 全角英字で保存された名前
+                { 9_500_002L, "ｼｬﾂ ﾌﾞﾙｰ" },            // 반각 카나로 저장된 이름 [JA] 半角カナで保存された名前
                 { 9_500_003L, "Basic Hoodie" },
                 { 9_500_004L, "コットン100%ワンピース" },
                 { 9_500_005L, "コットン100ワンピース" },

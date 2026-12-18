@@ -55,8 +55,8 @@ class ProductUpdateKafkaListenerTest {
 
         assertThat(thrown).isInstanceOf(BatchListenerFailedException.class);
         assertThat(((BatchListenerFailedException) thrown).getIndex()).isEqualTo(1);
-        verify(productUpdateMessageListener).productUpdated(ok1);      // 성공분은 처리됨 ／ [JA] 成功分は処理済み
-        verify(productUpdateMessageListener, never()).productUpdated(ok2); // 실패 이후는 재전달로 처리 ／ [JA] 失敗以降は再配信で処理
+        verify(productUpdateMessageListener).productUpdated(ok1);      // 성공분은 처리됨 [JA] 成功分は処理済み
+        verify(productUpdateMessageListener, never()).productUpdated(ok2); // 실패 이후는 재전달로 처리 [JA] 失敗以降は再配信で処理
     }
 
     @Test

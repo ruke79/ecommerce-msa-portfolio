@@ -17,17 +17,13 @@ import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 /**
  * 서킷브레이커 폴백.
  *
- * <p><b>⚠️ 타임아웃 판정에 클래스가 두 개다.</b> 예전에는 Spring Cloud Gateway 의
- * {@link TimeoutException} 만 봤다. 그런데 이 게이트웨이에서 실제로 나는 타임아웃은
+ * <p><b>⚠️ 타임아웃 판정에 클래스가 두 개다.</b> Spring Cloud Gateway 의
+ * {@link TimeoutException} 말고도, 이 게이트웨이에서 실제로 나는 타임아웃은
  * Resilience4j TimeLimiter 가 던지는 {@link java.util.concurrent.TimeoutException}
- * (리액터의 구현체)이다. 서로 다른 클래스라 {@code instanceof} 가 맞지 않았고, <b>모든
- * 타임아웃이 기본 분기로 떨어져</b> 503 "내부 서버 오류"로 뭉뚱그려졌다.
- *
- * <p>그 한 줄 때문에 진단이 세 번 왕복했다. 실제 사례: {@code /api/content/home} 이
- * 파드 직접 호출로는 0.3초에 200 인데 게이트웨이로는 503 "내부 서버 오류"가 나왔다.
- * 504 "시간이 초과되었습니다"였다면 첫 화면에서 원인이 보였을 것이다.
- * 게이트웨이 설정의 {@code record-exceptions} 에도 {@code java.util.concurrent.TimeoutException}
- * 이 적혀 있다 — 설정은 이미 알고 있었고 이 코드만 몰랐다.
+ * (리액터의 구현체)이다. 서로 다른 클래스라 하나만 보면 {@code instanceof} 가 맞지 않아 <b>모든
+ * 타임아웃이 기본 분기로 떨어져</b> 503 "내부 서버 오류"로 뭉뚱그려진다 — 504 "시간이 초과되었습니다"
+ * 여야 첫 화면에서 원인이 보인다. 게이트웨이 설정의 {@code record-exceptions} 에도
+ * {@code java.util.concurrent.TimeoutException} 이 적혀 있다.
  *
  * <p>둘 다 본다. 어느 쪽이든 사용자에게는 같은 사실("늦어서 끊었다")이다.
  *

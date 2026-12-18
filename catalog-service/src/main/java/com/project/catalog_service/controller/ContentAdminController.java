@@ -94,14 +94,11 @@ public class ContentAdminController {
     /**
      * 관리자 상품 목록 — 커서 페이징.
      *
-     * <p>🐛 예전에 관리자 화면이 쓰던 {@code GET /api/product/products} 는 이름과 달리
-     * {@code warmUpProductCaches} 를 거쳐 <b>카탈로그 전체를 한 배열로</b> 돌려주고,
-     * 그 결과를 Redis 키 하나에 통째로 담았다(ProductService 주석).
+     * <p>카탈로그 전체를 한 배열로 돌려주지 않고 커서로 나눈다.
      *
      * <p>여기(= {@code /api/content/admin}) 아래에 두는 이유는 <b>인가</b> 때문이다.
      * {@code AdminWriteInterceptor} 가 경로 접두사로 관리자 여부를 판정하므로, 이 접두사
-     * 아래여야 GET 도 관리자 전용이 된다. 예전 엔드포인트는 {@code /api/product/**} 라
-     * 누구나 전 카탈로그를 받아 갈 수 있었다.
+     * 아래여야 GET 도 관리자 전용이 된다({@code /api/product/**} 아래면 누구나 전 카탈로그를 받아 간다).
      *
      * @param cursor   마지막으로 받은 상품 id. 첫 페이지는 {@code -1}(기본값).
      * @param pageSize 한 번에 받을 개수. 서버가 {@code MAX_ADMIN_PAGE_SIZE} 로 자른다.

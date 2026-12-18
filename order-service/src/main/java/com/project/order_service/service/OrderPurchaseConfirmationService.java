@@ -25,11 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 구매 확정 — {@code DELIVERED → COMPLETED}, 주문의 마지막 전이 (docs/25 §12).
  *
- * <h3>비어 있던 자리</h3>
- *
- * <p>{@code OrderStatus.COMPLETED} 는 선언만 있고 <b>그 값을 넣는 코드가 저장소 어디에도
- * 없었다.</b> PROCESSING·DISPATCHED·DELIVERED 가 비어 있던 것({@code OrderDeliveryStatusService})
- * 과 같은 모양이다. 배달 완료가 끝이었고, 주문은 거기서 영원히 멈췄다.
+ * <p>{@code OrderStatus.COMPLETED} 는 여기서만 넣는다 — 이 서비스가 없으면 주문은 배달 완료에서 멈춘다.
  *
  * <h3>두 갈래</h3>
  *
@@ -124,6 +120,7 @@ public class OrderPurchaseConfirmationService {
      * <p>[JA] 顧客が購入を確定する。
      *
      *
+     *
      * @throws OrderNotFoundException 주문이 없거나 요청자의 것이 아니다 → 404
      *                                [JA] 注文がないか要求者のものではない → 404
      * @throws OrderDomainException   배달 완료 상태가 아니다 → 400
@@ -137,7 +134,7 @@ public class OrderPurchaseConfirmationService {
             throw new OrderNotFoundException("주문을 찾을 수 없습니다.");
         }
         if (order.getOrderStatus() == OrderStatus.COMPLETED) {
-            return order;   // 이미 확정됐다 — 두 번 눌렀거나 자동 확정과 겹쳤다. ／ [JA] 既に確定した — 二回押したか自動確定と重なった。
+            return order;   // 이미 확정됐다 — 두 번 눌렀거나 자동 확정과 겹쳤다. [JA] 既に確定した — 二回押したか自動確定と重なった。
         }
         if (order.getOrderStatus() != OrderStatus.DELIVERED) {
             throw new OrderDomainException(

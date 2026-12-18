@@ -6,14 +6,9 @@ server:
       key-store-password: ${LOCAL_KEY_STORE_PASSWORD}
       key-password: ${LOCAL_KEY_PASSWORD}
 
-# Kafka 접속 설정은 common/application-common.yml 이 소유한다.
+# Kafka 접속 설정은 common/application-common.yml 이 소유한다 — 스토어 경로를 여기에 박지 않는다.
 #
-# 여기에는 개발자 PC 의 절대 경로가 그대로 박혀 있었다:
-#     trust-store-location: file:E:/github/amazon-clone-msa/.../local_truststore.jks
-# 그 경로는 다른 어떤 머신에도 존재하지 않으므로, 이 블록은 protocol: "SSL" 을 켜 놓은 채
-# 존재하지도 않는 스토어를 가리키고 있었다. 로컬 브로커가 PLAINTEXT 라 조용히 넘어갔을 뿐이다.
-#
-# 이제 KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
+# KAFKA_URL / KAFKA_SECURITY_PROTOCOL / KAFKA_SSL_* 환경변수로 주입한다.
 # 파일은 ops/07-issue-certificates.sh 가 만들고, certs.env 를 source 하면 값이 채워진다(docs/18).
 # [JA] Kafka 接続設定は common/application-common.yml が所有する。
 #      ここには開発者 PC の絶対パスがそのまま埋め込まれていた(上の trust-store-location)。そのパスは他のどのマシンにも存在しないので、
@@ -41,7 +36,7 @@ eureka:
     secure-port-enabled : true
     secure-port : 8081
     # 처음 등록은 STARTING — 검색을 데운 뒤 SearchWarmup 이 UP 으로 바꾼다(게이트웨이 · cart · order 는 UP 인 catalog 만 고른다).
-    # 재시작 직후 차가운 검색이 손님에게 1 ~ 2.5초 · 5xx 로 보였다(2026-12-05 매일 시험). UP 은 데우기가 실패해도 반드시 한다(finally).
+    # 재시작 직후 차가운 검색이 손님에게 느린 응답 · 5xx 로 보이지 않게. UP 은 데우기가 실패해도 반드시 한다(finally).
     # [JA] 最初の登録は STARTING — 検索を温めた後 SearchWarmup が UP にする。
     initial-status: ${CATALOG_EUREKA_INITIAL_STATUS:STARTING}
 
@@ -53,7 +48,6 @@ spring:
 
   config:
       import: "classpath:application-common.yml, optional:classpath:kafka-secrets.properties"    
-      #import: optional:configserver:https://localhost:8888
 
 
   elasticsearch:
@@ -88,20 +82,20 @@ spring:
     #      その瞬間の症状は「遅くなる」ではなく 'FATAL: sorry, too many clients already' — 遅れて上がったポッドが丸ごと起動に失敗する。
     #      5 × 8 データソース × 3 レプリカ = 120。max_connections は 200 に上げること(docs/19 §3)。プールは大きいほど速いわけではない — コネクションごとに DB 側のプロセスが一つずつ付く。
     hikari:
-      # 지표 hikaricp_*{pool=…} 에서 두 풀을 가른다. 2026-10-19 전에는 이 hikari.* 가 통째로 적용되지 않았다(CatalogDataSourcePools)
-      # [JA] メトリクス hikaricp_*{pool=…} で二つのプールを分ける。2026-10-19 より前はこの hikari.* が丸ごと適用されていなかった(CatalogDataSourcePools)
+      # 지표 hikaricp_*{pool=…} 에서 두 풀을 가른다. 이 hikari.* 는 CatalogDataSourcePools 가 풀에 적용한다
+      # [JA] 指標 hikaricp_*{pool=…} で二つのプールを分ける。この hikari.* は CatalogDataSourcePools がプールに適用する
       pool-name: catalog-data
       maximum-pool-size: ${DB_POOL_SIZE:5}
       minimum-idle: ${DB_POOL_MIN_IDLE:2}
       # 풀 고갈을 조용히 기다리지 않고 빠르게 실패시킨다(기본 30초는 요청 스레드를 묶어 둔다).
       # [JA] プール枯渇を黙って待たずに早く失敗させる(既定の 30 秒はリクエストスレッドを縛っておく)。
       connection-timeout: 5000
-      # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(2026-10-23 프로파일: catalog CPU 의 3.9%,
-      # docs/83 §5 · B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
+      # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만들어 CPU 를 쓴다
+      # (docs/83 §5 · B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
       leak-detection-threshold: ${DB_LEAK_DETECTION_MS:0}
       max-lifetime: 1200000
-      # 소켓 읽기의 마지막 안전망(초) — 🐛 2026-10-21 실습: 상대가 사라진 연결(RST 가 오지 않는다)의 읽기는 끝나지 않아, 검색 스레드 셋이
-      # 커넥션과 함께 몇 시간 묶였다(docs/83 §2.8). 질의 시간 상한의 취소는 새 연결로 가므로 이 경우를 풀지 못한다. 가장 긴 정상 질의
+      # 소켓 읽기의 마지막 안전망(초) — 상대가 사라진 연결(RST 가 오지 않는다)의 읽기는 끝나지 않아 스레드가 커넥션과 함께
+      # 묶인다(docs/83 §2.8). 질의 시간 상한의 취소는 새 연결로 가므로 이 경우를 풀지 못한다. 가장 긴 정상 질의
       # (필터 메뉴 계산 catalog.facets.query-timeout-seconds 600초)보다 길게. 검색은 이보다 훨씬 짧게 따로 건다(SearchBulkhead).
       # [JA] ソケット読み取りの最後の安全網(秒)— 🐛 2026-10-21 実習: 相手が消えた接続(RST が来ない)の読み取りは終わらず、検索スレッド
       #      三つが接続ごと数時間縛られた(docs/83 §2.8)。照会時間上限による取り消しは新しい接続で送られるため、この場合を解けない。
@@ -110,11 +104,10 @@ spring:
       # [JA] ソケット読み取りの最後の安全網(秒)。相手が消えた接続の読み取りは終わらない — 最長の正常な照会(600 秒)より長く。
       data-source-properties:
         socketTimeout: ${DB_SOCKET_TIMEOUT_SECONDS:900}
-      # 연결마다 JIT 끔 — 🐛 2026-12-11 운영(docs/111 §3): 두 글자 이름 검색의 맞춤 계획은 추정 비용이 137만(맞는 상품을 9개로 낮게 봐
-      # limit 을 채우려면 표 전체를 읽는다고 본다)이라 jit_inline · optimize 문턱(500,000)을 넘어, 실제 일 40 ~ 60ms 에 JIT 컴파일
-      # 600 ~ 650ms(병렬 셋 합계)를 더했다 — 같은 질의가 0.5초, 끄면 0.04 ~ 0.06초. catalog 질의는 모두 짧은 OLTP 라 JIT 로 얻는 것이 없다.
-      # [JA] 接続ごとに JIT を無効化 — 2 文字の名前検索の計画は推定コストが 137 万で JIT のインライン · 最適化の閾値を超え、実際の仕事 40 ~ 60ms に
-      # [JA] JIT コンパイル 600 ~ 650ms が乗っていた(無効にすると 0.04 ~ 0.06 秒)。catalog の問い合わせはすべて短い OLTP で JIT の得はない。
+      # 연결마다 JIT 끔(docs/111 §3) — 두 글자 이름 검색의 맞춤 계획은 맞는 상품을 낮게 추정해 추정 비용이 jit_inline · optimize
+      # 문턱(500,000)을 넘고, 실제 일보다 JIT 컴파일이 훨씬 길다. catalog 질의는 모두 짧은 OLTP 라 JIT 로 얻는 것이 없다.
+      # [JA] 接続ごとに JIT を無効化 — 2 文字の名前検索の計画は推定コストが JIT のインライン · 最適化の閾値を超え、実際の仕事より
+      # [JA] JIT コンパイルの方が長い。catalog の問い合わせはすべて短い OLTP で JIT の得はない。
       connection-init-sql: SET jit = off
     url: jdbc:postgresql://localhost:5435/productdb?sslmode=require
     username: product
@@ -151,8 +144,8 @@ spring:
       # 풀 고갈을 조용히 기다리지 않고 빠르게 실패시킨다(기본 30초는 요청 스레드를 묶어 둔다).
       # [JA] プール枯渇を黙って待たずに早く失敗させる(既定の 30 秒はリクエストスレッドを縛っておく)。
       connection-timeout: 5000
-      # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만든다(2026-10-23 프로파일: catalog CPU 의 3.9%,
-      # docs/83 §5 · B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
+      # 커넥션 누수 감지 — 기본 끔(0). 켜면 커넥션을 빌릴 때마다 스택 추적 예외를 하나씩 만들어 CPU 를 쓴다
+      # (docs/83 §5 · B-104). 의심될 때만 DB_LEAK_DETECTION_MS=20000 으로 켠다. [JA] リーク検出は既定オフ — 借りるたびに例外を作る。
       leak-detection-threshold: ${DB_LEAK_DETECTION_MS:0}
       max-lifetime: 1200000
       # 소켓 읽기의 마지막 안전망(초) — datasource-data 의 주석
@@ -175,11 +168,10 @@ spring:
     
   
   jpa:
-    # 요청 내내 EntityManager 를 쥐지 않는다(B-87 — order · cart · coupon 과 같다). 🐛 2026-12-05 운영 매일 시험: 기본값(켬)이라 한 번 잡은
-    # DB 커넥션을 응답이 끝날 때까지 놓지 않았다 — 검색은 결과 뒤 필터 메뉴를 1.5초까지 기다리는 동안에도 커넥션을 쥐고, 검색 격벽(3)이
-    # 풀리고도 커넥션은 남아 '검색 3 + 첫 화면 · 상품 몫 2' 가 지켜지지 않았다(풀 5/5 · 대기 16 · 첫 화면 p95 1초 → 게이트웨이 격벽 503).
-    # 끄기 전 점검: 트랜잭션 밖 지연 로딩 둘 — 하위 카테고리 목록(join fetch 로) · 엔티티를 그대로 내던 시험용 /api/search/category(삭제).
-    # [JA] open-in-view を切る — 既定(オン)では応答が終わるまで DB 接続を持ち、検索の席が空いても接続が残ってトップ · 商品が待った。
+    # 요청 내내 EntityManager 를 쥐지 않는다(B-87 — order · cart · coupon 과 같다). 기본값(켬)이면 한 번 잡은 DB 커넥션을 응답이
+    # 끝날 때까지 놓지 않는다 — 검색이 필터 메뉴를 기다리는 동안에도 커넥션을 쥐어, 검색 격벽(3)이 풀려도 커넥션이 남아
+    # '검색 3 + 첫 화면 · 상품 몫 2' 가 지켜지지 않는다. 트랜잭션 밖 지연 로딩이 없어야 한다(하위 카테고리 목록은 join fetch).
+    # [JA] open-in-view を切る — 既定(オン)では応答が終わるまで DB 接続を持ち、検索の席が空いても接続が残ってトップ · 商品が待つ。
     open-in-view: false
     show-sql: false
     hibernate:
@@ -198,10 +190,9 @@ spring:
           ssl:
             enabled : false
             cacert : ${LOCAL_CACERT_PATH}
-            # 코드(RedisCacheConfig)가 요구하는 키. 기존에는 cert/key 라는 다른 이름만 있어
-            # "Could not resolve placeholder spring.data.redis.ssl.keystore" 로 기동 불가였다.
-            # [JA] コード(RedisCacheConfig)が要求するキー。以前は cert/key という別名しかなく、
-            #      "Could not resolve placeholder spring.data.redis.ssl.keystore" で起動できなかった。
+            # 코드(RedisCacheConfig)가 요구하는 키 — 없으면
+            # "Could not resolve placeholder spring.data.redis.ssl.keystore" 로 기동하지 못한다.
+            # [JA] コード(RedisCacheConfig)が要求するキー — ないと "Could not resolve placeholder spring.data.redis.ssl.keystore" で起動できない。
             keystore : ${LOCAL_KEY_STORE_PATH:}
             truststore : ${LOCAL_TRUST_STORE_PATH:}
             cert : ${LOCAL_CRT_PATH}
@@ -246,9 +237,9 @@ spring:
 content:
   home:
     # 첫 화면 구성(섹션 · 섹션의 상품 목록)을 파드 메모리에 두는 시간(HomeViewCache). 재고 표시는 들지 않는다(응답마다 읽는다).
-    # 2026-10-18 측정: catalog 시간의 65% 가 홈이었다(요청당 27ms, 다른 경로의 9배 — docs/83 §5). 0 이면 끈다.
-    # [JA] トップ画面の構成(セクション・セクションの商品一覧)をポッドのメモリに置く時間(HomeViewCache)。在庫表示は含まない(応答ごとに読む)。
-    #      2026-10-18 の測定: catalog の時間の 65% がホームだった(リクエストあたり 27ms、他の経路の 9 倍 — docs/83 §5)。0 なら無効。
+    # 홈은 catalog 에서 가장 비싼 경로다(docs/83 §5). 0 이면 끈다.
+    # [JA] トップ画面構成(セクション・セクションの商品一覧)をポッドメモリに置く時間(HomeViewCache)。在庫表示は含まない(応答ごとに読む)。
+    #  ホームは catalog で最も高い経路(docs/83 §5)。0 で無効。
     cache-ttl: ${CONTENT_HOME_CACHE_TTL:PT30S}
   banner:
     # 공개 목록이 한 번에 돌려주는 최대 건수. 배너가 실수로 100개 공개돼도 홈 화면이
@@ -273,12 +264,10 @@ content:
 
 # ⚠️ 로그 레벨을 코드에 DEBUG 로 **박아 두지 않는다.**
 #
-# 예전에는 이 블록이 전부 DEBUG 였다 — 우리 패키지는 물론 org.hibernate.SQL 까지.
-# 즉 **모든 SQL 이 운영에서 한 줄씩 찍히고** 있었고, 그 비용이 눈에 보이는 곳에서 드러났다:
-# catalog-service 기동에 195초가 걸렸고(단일 노드에서 startupProbe 예산 300초를 위협한다),
-# 정작 장애가 났을 때는 로그가 DEBUG 로 가득 차 원인 줄을 찾기가 어려웠다.
+# DEBUG 면 모든 SQL 이 운영에서 한 줄씩 찍혀 기동이 느려지고(startupProbe 예산을 위협한다),
+# 장애 때 로그가 DEBUG 로 가득 차 원인 줄을 찾기 어렵다.
 #
-# 이제 기본은 운영값이고, 조사할 때만 환경변수로 올린다:
+# 기본은 운영값이고, 조사할 때만 환경변수로 올린다:
 #   LOG_LEVEL_APP=debug   우리 패키지
 #   LOG_LEVEL_SQL=debug   JDBC·JPA·Hibernate SQL (평소 warn — 쿼리와 스키마 모양이 로그로 샌다)
 #   LOG_LEVEL_BATCH=debug 임포트 잡을 들여다볼 때
@@ -318,8 +307,8 @@ logging:
 
 
 # Elasticsearch health 지표 — ES 를 **띄운 환경에서만** 켠다.
-# 운영(OCI)에는 ES 가 없는데(docs/74 기능 플래그 1단계 — 비율은 ES 를 띄운 뒤에) Boot 가 스타터만 보고 지표를 만들어,
-# /actuator/health 가 영구히 DOWN(503) 이었다(2026-11-19 확인 — 파드는 Ready: 프로브는 liveness · readiness 그룹만 본다).
+# ES 가 없는 환경(docs/74 기능 플래그 1단계 — 비율은 ES 를 띄운 뒤에)에서 Boot 가 스타터만 보고 지표를 만들면
+# /actuator/health 가 영구히 DOWN(503)이다(프로브는 liveness · readiness 그룹만 보므로 파드는 Ready).
 # 영구 DOWN 은 "신호가 죽은 것" 이다 — DB 가 정말 끊겨도 같은 503 이라 그 엔드포인트로 사고를 구분할 수 없다.
 # ES 를 띄우면 MANAGEMENT_HEALTH_ELASTICSEARCH_ENABLED=true 로 켠다(가드 B-116).
 # [JA] Elasticsearch の health インジケーターは ES を立てた環境でだけ有効にする — 本番に ES はなく、/actuator/health が

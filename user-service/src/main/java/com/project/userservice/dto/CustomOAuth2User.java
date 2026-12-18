@@ -64,14 +64,11 @@ public class CustomOAuth2User implements OAuth2User {
     }
 
     /**
-     * 성공 핸들러가 사용자 레코드를 찾는 키. 예전 핸들러는 getUsername() 결과를
-     * findByEmail 에 넘기고 있었다 — "google 12345" 는 이메일이 아니라서 **모든 소셜
-     * 로그인이 user_not_found 로 끝났다.** 이름과 내용이 어긋난 접근자가 만든 버그라,
-     * 이메일은 이메일이라고 부른다.
+     * 성공 핸들러가 사용자 레코드를 찾는 키. getUsername()("google 12345" 꼴)은 이메일이 아니므로
+     * findByEmail 에 넘기지 않는다 — 이메일은 이메일이라고 부른다.
      *
-     * <p>[JA] 成功ハンドラがユーザーレコードを探すキー。以前のハンドラは getUsername() の結果を findByEmail に渡していた —
-     * "google 12345" はメールではないので**すべてのソーシャルログインが user_not_found で終わった。**
-     * 名前と内容が食い違うアクセサが生んだバグなので、メールはメールと呼ぶ。
+     * <p>[JA] 成功ハンドラがユーザーレコードを探すキー。getUsername()("google 12345" 形式)はメールではないので
+     * findByEmail に渡さない — メールはメールと呼ぶ。
      */
     public String getEmail() {
         return oAuth2Response.getEmail();

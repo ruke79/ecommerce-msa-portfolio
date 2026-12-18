@@ -33,7 +33,7 @@ public class UserMessageListener {
     void userCreated(UserCreatedRequest createdUser) {
 
         // 접속 순간 즉석으로 만든 행(ChatService.createMissingMember)이 먼저 있을 수 있다 — 그 행의 닉네임은 임시값이다.
-        // 예전에는 여기서 id 충돌을 삼키고 끝나 임시 닉네임이 영영 남았다. 원본의 값으로 채운다. 이미 프로필 변경을
+        // id 충돌을 삼키지 않고 원본의 값으로 채운다(삼키면 임시 닉네임이 영영 남는다). 이미 프로필 변경을
         // 받았거나 탈퇴했으면 applyProfile 이 거른다(가입 이벤트가 가장 오래된 값이다 — 시각 0).
         // [JA] 接続の瞬間に即席で作った行(ChatService.createMissingMember)が先にあることがある — その行のニックネームは仮の値である。
         //      以前はここで id の衝突を飲み込んで終わり、仮のニックネームが永遠に残った。原本の値で埋める。すでにプロフィール変更を

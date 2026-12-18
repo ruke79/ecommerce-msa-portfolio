@@ -285,7 +285,7 @@ class ConfigurationGuardrailTest {
             for (String line : Files.readAllLines(yml, StandardCharsets.UTF_8)) {
                 String stripped = line.strip();
                 if (stripped.startsWith("#")) {
-                    continue; // 옛 경로를 인용하는 설명 주석은 허용한다 ／ [JA] 古いパスを引用する説明コメントは許容する
+                    continue; // 옛 경로를 인용하는 설명 주석은 허용한다 [JA] 古いパスを引用する説明コメントは許容する
                 }
                 // 윈도우 드라이브 문자(E:/...) 또는 홈 디렉터리 절대 경로
                 // [JA] Windows のドライブ文字(E:/...)またはホームディレクトリの絶対パス
@@ -473,7 +473,7 @@ class ConfigurationGuardrailTest {
                     continue;
                 }
                 if (!line.isBlank() && !line.startsWith(" ")) {
-                    underTopLevelFeign = false;   // 다른 최상위 키로 넘어감 ／ [JA] 別のトップレベルキーへ移った
+                    underTopLevelFeign = false;   // 다른 최상위 키로 넘어감 [JA] 別のトップレベルキーへ移った
                 }
                 if (underTopLevelFeign && line.matches("^\\s+client:\\s*$")) {
                     offenders.add(repoRoot().relativize(yml) + ":" + (i + 1));
@@ -548,7 +548,7 @@ class ConfigurationGuardrailTest {
         Path root = repoRoot();
         Path k8s = root.resolve("k8s");
         if (!Files.isDirectory(k8s)) {
-            return;   // 매니페스트가 없는 체크아웃에서는 검사할 것이 없다 ／ [JA] マニフェストのないチェックアウトでは検査するものがない
+            return;   // 매니페스트가 없는 체크아웃에서는 검사할 것이 없다 [JA] マニフェストのないチェックアウトでは検査するものがない
         }
 
         Set<String> provided = new HashSet<>();
@@ -641,7 +641,7 @@ class ConfigurationGuardrailTest {
                         .results().findFirst().orElseThrow().group(1));
 
         int maxReplicas = 3;   // k8s/70-autoscaling.yaml
-        int serverLimit = 200; // docs/19 §3 이 요구하는 max_connections (기본 100 에서 상향) ／ [JA] docs/19 §3 が要求する max_connections(デフォルト 100 から引き上げ)
+        int serverLimit = 200; // docs/19 §3 이 요구하는 max_connections (기본 100 에서 상향) [JA] docs/19 §3 が要求する max_connections(デフォルト 100 から引き上げ)
         int total = datasources * poolSize * maxReplicas;
 
         assertThat(total)
@@ -1086,7 +1086,7 @@ class ConfigurationGuardrailTest {
         Path yml = repoRoot().resolve("saga-projection/src/main/resources/application-local.yml");
         Path script = repoRoot().resolve("ops/02-create-dlt-topics.sh");
         if (!Files.exists(yml)) {
-            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 ／ [JA] モジュールのないチェックアウトでは検査するものがない
+            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 [JA] モジュールのないチェックアウトでは検査するものがない
         }
         assertThat(script).as("컴팩션 토픽을 만드는 스크립트").exists();
 
@@ -1184,7 +1184,7 @@ class ConfigurationGuardrailTest {
         Path manifest = repoRoot().resolve("k8s/32-config-server.yaml");
         Path yml = repoRoot().resolve("config-server/src/main/resources/application-local.yml");
         if (!Files.exists(yml)) {
-            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 ／ [JA] モジュールのないチェックアウトでは検査するものがない
+            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 [JA] モジュールのないチェックアウトでは検査するものがない
         }
         assertThat(manifest).as("config-server 매니페스트").exists();
 
@@ -1233,7 +1233,7 @@ class ConfigurationGuardrailTest {
         //      値を消したりブロックを丸ごと移したりすると**何のエラーもなく** 1 秒に戻る。だから検査する。
         Path yml = repoRoot().resolve("gateway-server/src/main/resources/application-local.yml");
         if (!Files.exists(yml)) {
-            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 ／ [JA] モジュールのないチェックアウトでは検査するものがない
+            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 [JA] モジュールのないチェックアウトでは検査するものがない
         }
 
         String body = Files.readString(yml, StandardCharsets.UTF_8);
@@ -1373,7 +1373,7 @@ class ConfigurationGuardrailTest {
         Path gatewayYml = repoRoot().resolve("gateway-server/src/main/resources/application-local.yml");
         Path deploy = repoRoot().resolve("ops/28-deploy.sh");
         if (!Files.exists(gatewayYml) || !Files.exists(deploy)) {
-            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 ／ [JA] モジュールのないチェックアウトでは検査するものがない
+            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 [JA] モジュールのないチェックアウトでは検査するものがない
         }
 
         String gatewayBody = Files.readString(gatewayYml, StandardCharsets.UTF_8);
@@ -1381,7 +1381,7 @@ class ConfigurationGuardrailTest {
                 .compile("^\\s*key-store:\\s*\\S+", Pattern.MULTILINE)
                 .matcher(gatewayBody).find();
         if (!gatewayTerminatesTls) {
-            return;   // 평문 게이트웨이라면 http 대상이 맞다 ／ [JA] 平文のゲートウェイなら http の対象が正しい
+            return;   // 평문 게이트웨이라면 http 대상이 맞다 [JA] 平文のゲートウェイなら http の対象が正しい
         }
 
         // 주석은 제외한다 — 주석 안의 http:// 는 설명이지 설정이 아니다.
@@ -1415,7 +1415,7 @@ class ConfigurationGuardrailTest {
         Path yml = repoRoot().resolve("gateway-server/src/main/resources/application-local.yml");
         Path frontend = repoRoot().resolve("frontend/src");
         if (!Files.exists(yml) || !Files.exists(frontend)) {
-            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 ／ [JA] モジュールのないチェックアウトでは検査するものがない
+            return;   // 모듈이 없는 체크아웃에서는 검사할 것이 없다 [JA] モジュールのないチェックアウトでは検査するものがない
         }
 
         // 게이트웨이 술어 수집. Path= 는 `\` 로 여러 줄에 걸쳐 쓰이므로 먼저 펼친다.
@@ -1796,7 +1796,7 @@ class ConfigurationGuardrailTest {
                 }
                 String body = Files.readString(sql, StandardCharsets.UTF_8);
                 if (body.contains("ROLLBACK-UNSAFE")) {
-                    continue;   // 선언했다 — 통과 ／ [JA] 宣言した — 通過
+                    continue;   // 선언했다 — 통과 [JA] 宣言した — 通過
                 }
                 List<String> lines = body.lines().toList();
                 for (int i = 0; i < lines.size(); i++) {
@@ -1855,7 +1855,7 @@ class ConfigurationGuardrailTest {
                 continue;
             }
             if (inOn && line.matches("^\\S.*")) {
-                break;   // 다음 최상위 키 ／ [JA] 次のトップレベルキー
+                break;   // 다음 최상위 키 [JA] 次のトップレベルキー
             }
             Matcher key = Pattern.compile("^  ([A-Za-z_]+):").matcher(line);
             if (inOn && key.find()) {
@@ -2253,7 +2253,7 @@ class ConfigurationGuardrailTest {
     void configServerServesTls() throws IOException {
         Path yml = repoRoot().resolve("config-server/src/main/resources/application-local.yml");
         if (!Files.exists(yml)) {
-            return;   // 모듈이 없는 체크아웃 ／ [JA] モジュールのないチェックアウト
+            return;   // 모듈이 없는 체크아웃 [JA] モジュールのないチェックアウト
         }
         String configMap = Files.readString(repoRoot().resolve("k8s/10-configmap.yaml"), StandardCharsets.UTF_8);
         assertThat(configMap).as("클라이언트가 https 로 오지 않는다면 이 검사가 낡은 것이다")
@@ -2269,7 +2269,7 @@ class ConfigurationGuardrailTest {
             }
         }
         if (ssl instanceof Map<?, ?> block && block.get("key-store") != null) {
-            return;   // yml 이 TLS 를 켠다 ／ [JA] yml が TLS を有効にする
+            return;   // yml 이 TLS 를 켠다 [JA] yml が TLS を有効にする
         }
         String manifest = Files.readString(repoRoot().resolve("k8s/32-config-server.yaml"), StandardCharsets.UTF_8);
         List<String> missing = new ArrayList<>();
@@ -2395,7 +2395,7 @@ class ConfigurationGuardrailTest {
             String literal = "\"" + metric.replace('_', '.') + "\"";
             List<Path> owners = code.entrySet().stream().filter(e -> e.getValue().contains(literal)).map(java.util.Map.Entry::getKey).toList();
             if (owners.isEmpty()) {
-                continue;   // 앱 밖(alertmanager · otelcol · postgres exporter)의 지표 ／ [JA] アプリ外(alertmanager · otelcol · postgres exporter)のメトリクス
+                continue;   // 앱 밖(alertmanager · otelcol · postgres exporter)의 지표 [JA] アプリ外(alertmanager · otelcol · postgres exporter)のメトリクス
             }
             for (Path owner : owners) {
                 checked++;
@@ -2692,7 +2692,7 @@ class ConfigurationGuardrailTest {
             for (Path java : sources) {
                 String code = stripComments(Files.readString(java, StandardCharsets.UTF_8));
                 if (!code.contains("import dev.openfeature.sdk.")) {
-                    continue;   // OpenFeature 를 쓰는 파일만 — 다른 …FLAG 상수(예: 마이그레이션 표식)는 기능 플래그가 아니다 ／ [JA] OpenFeature を使うファイルだけ — 他の …FLAG 定数(例: マイグレーションの印)は機能フラグではない
+                    continue;   // OpenFeature 를 쓰는 파일만 — 다른 …FLAG 상수(예: 마이그레이션 표식)는 기능 플래그가 아니다 [JA] OpenFeature を使うファイルだけ — 他の …FLAG 定数(例: マイグレーションの印)は機能フラグではない
                 }
                 Matcher m = constant.matcher(code);
                 while (m.find()) {
@@ -2862,7 +2862,7 @@ class ConfigurationGuardrailTest {
                 for (EnumColumn col : enumColumnsIn(java)) {
                     Set<String> values = allowed.get(col.table() + "." + col.column());
                     if (values == null) {
-                        continue;   // 그 컬럼에는 CHECK 가 없다 — 막을 것이 없다 ／ [JA] そのカラムには CHECK がない — 止めるものがない
+                        continue;   // 그 컬럼에는 CHECK 가 없다 — 막을 것이 없다 [JA] そのカラムには CHECK がない — 止めるものがない
                     }
                     Set<String> constants = enumConstants(col.enumType(), java, common);
                     if (constants == null) {
@@ -3270,7 +3270,7 @@ class ConfigurationGuardrailTest {
         assertThat(patterns).as("텍스트 패턴").isNotEmpty();
         for (String p : patterns) {
             if (p.startsWith("${")) {
-                continue;   // 위에서 검사한 property 를 가리킨다 ／ [JA] 上で検査した property を指す
+                continue;   // 위에서 검사한 property 를 가리킨다 [JA] 上で検査した property を指す
             }
             // 복합 변환자 바로 뒤의 % 는 글자로 찍힌다 — "%mask(%msg)%n" 이면 줄바꿈 대신 "%n" 이 나오고
             // 모든 줄이 한 줄로 붙는다(운영에서 실제로 그랬다). 빈 옵션 {} 로 닫아야 한다.
@@ -3757,7 +3757,7 @@ class ConfigurationGuardrailTest {
 
         Pattern truncate = Pattern.compile("truncate_all\\(attributes,\\s*(\\d+)\\)");
         Pattern status = Pattern.compile("set\\(status\\.message,\\s*Substring\\(status\\.message,\\s*0,\\s*(\\d+)\\)\\)");
-        int limit = 16_384;   // 키 = 서비스 + 태그 이름 + 값 ≤ 65,000 바이트 — 여러 바이트 글자를 감안해 넉넉히 아래로 ／ [JA] キー = サービス + タグ名 + 値 ≤ 65,000 バイト — マルチバイト文字を考慮して余裕を持って下に
+        int limit = 16_384;   // 키 = 서비스 + 태그 이름 + 값 ≤ 65,000 바이트 — 여러 바이트 글자를 감안해 넉넉히 아래로 [JA] キー = サービス + タグ名 + 値 ≤ 65,000 バイト — マルチバイト文字を考慮して余裕を持って下に
         Set<String> covered = new TreeSet<>();
         for (int i = redaction + 1; i < processors.size(); i++) {
             String name = processors.get(i);

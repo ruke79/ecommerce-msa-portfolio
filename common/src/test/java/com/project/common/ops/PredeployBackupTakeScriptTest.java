@@ -107,7 +107,7 @@ class PredeployBackupTakeScriptTest {
         e.put("TMUX", "/tmp/tmux-0/default,1,0");
         e.put("UTC_HHMM", "1200");
         e.put("NOW_UTC", TS);
-        // 시험 기계 디스크 사용률과 상관없이 — 압박 선 시험은 값을 따로 준다 ／ [JA] 試験機のディスク使用率に左右されないように
+        // 시험 기계 디스크 사용률과 상관없이 — 압박 선 시험은 값을 따로 준다 [JA] 試験機のディスク使用率に左右されないように
         e.put("PREDEPLOY_DISK_RESERVE_PCT", "0");
         e.put("PREDEPLOY_IMAGE_MARGIN_GIB", "0");
         e.putAll(env);
@@ -290,7 +290,7 @@ class PredeployBackupTakeScriptTest {
             tar = in.readAllBytes();
         }
 
-        // 옛 폴더 모양 — pg-base.tar 만 있다 ／ [JA] 古いフォルダの形 — pg-base.tar だけ
+        // 옛 폴더 모양 — pg-base.tar 만 있다 [JA] 古いフォルダの形 — pg-base.tar だけ
         Files.delete(gz);
         Files.delete(d.resolve("SHA256SUMS"));
         Files.write(d.resolve("pg-base.tar"), tar);

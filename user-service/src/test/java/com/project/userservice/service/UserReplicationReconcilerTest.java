@@ -59,7 +59,7 @@ class UserReplicationReconcilerTest {
         verify(outbox).recordUserCreated(fresh);
         verify(outbox).recordUserUpdated(fresh);
         verify(outbox).recordUserUpdated(old);
-        verify(outbox, never()).recordUserCreated(old);   // 오래된 가입자에게 가입 쿠폰을 다시 만들지 않는다 ／ [JA] 古い登録者に登録クーポンを作り直さない
+        verify(outbox, never()).recordUserCreated(old);   // 오래된 가입자에게 가입 쿠폰을 다시 만들지 않는다 [JA] 古い登録者に登録クーポンを作り直さない
         verify(outbox).recordUserDeleted(3L);
         verify(outbox, never()).recordUserUpdated(gone);
     }

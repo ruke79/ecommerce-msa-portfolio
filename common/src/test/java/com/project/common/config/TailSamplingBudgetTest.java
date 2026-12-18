@@ -56,7 +56,7 @@ import com.sun.net.httpserver.HttpServer;
 class TailSamplingBudgetTest {
 
     static final DockerImageName IMAGE = DockerImageName.parse("mirror.gcr.io/otel/opentelemetry-collector-contrib:0.160.0");
-    static final int CAP = 50;   // 시험용 상한(초당 스팬) — 운영 기본값은 설정의 env 기본값 ／ [JA] 試験用の上限(毎秒スパン) — 運用のデフォルトは設定の env デフォルト値
+    static final int CAP = 50;   // 시험용 상한(초당 스팬) — 운영 기본값은 설정의 env 기본값 [JA] 試験用の上限(毎秒スパン) — 運用のデフォルトは設定の env デフォルト値
     static final Pattern TRACE_ID = Pattern.compile("\"traceId\"\\s*:\\s*\"([0-9a-f]{32})\"");
 
     static HttpServer sink;
@@ -93,7 +93,7 @@ class TailSamplingBudgetTest {
         org.yaml.snakeyaml.Yaml yaml = new org.yaml.snakeyaml.Yaml();
         Map<String, Object> repo = yaml.load(Files.readString(repoRoot().resolve("observability/otel-collector.yml")));
         Map<String, Object> tail = (Map<String, Object>) ((Map<String, Object>) repo.get("processors")).get("tail_sampling");
-        tail.put("decision_wait", "1s");   // 시험을 빠르게 — 정책은 그대로 ／ [JA] 試験を速く — ポリシーはそのまま
+        tail.put("decision_wait", "1s");   // 시험을 빠르게 — 정책은 그대로 [JA] 試験を速く — ポリシーはそのまま
 
         Map<String, Object> cfg = new LinkedHashMap<>();
         cfg.put("receivers", Map.of("otlp", Map.of("protocols", Map.of("http", Map.of("endpoint", "0.0.0.0:4318")))));
@@ -108,7 +108,7 @@ class TailSamplingBudgetTest {
                 .withCommand("--config=/etc/budget-test.yml")
                 .withEnv("TAIL_SAMPLING_ERROR_SPANS_PER_SEC", String.valueOf(CAP))
                 .withEnv("TAIL_SAMPLING_SLOW_SPANS_PER_SEC", String.valueOf(CAP))
-                .withEnv("TAIL_SAMPLING_PERCENT", "0")   // 표본 정책이 섞이지 않게 — 상한만 본다 ／ [JA] 標本ポリシーが混ざらないように — 上限だけを見る
+                .withEnv("TAIL_SAMPLING_PERCENT", "0")   // 표본 정책이 섞이지 않게 — 상한만 본다 [JA] 標本ポリシーが混ざらないように — 上限だけを見る
                 .withExposedPorts(4318)
                 .waitingFor(Wait.forLogMessage(".*Everything is ready.*", 1).withStartupTimeout(Duration.ofSeconds(90)));
         collector.start();
@@ -182,7 +182,7 @@ class TailSamplingBudgetTest {
     @Test
     @DisplayName("🔴 느린 추적 600 개도 상한까지 — 시스템이 무너지면 거의 모든 요청이 느려진다")
     void slowStormIsCapped() throws Exception {
-        Thread.sleep(1500);   // 앞 시험과 다른 초에 ／ [JA] 前の試験とは別の秒に
+        Thread.sleep(1500);   // 앞 시험과 다른 초에 [JA] 前の試験とは別の秒に
         send("5100", 600, "catalog-service", false, 2_000);
         long n = kept("5100");
         assertThat(n).as("남은 느린 추적").isBetween(1L, 3L * CAP);

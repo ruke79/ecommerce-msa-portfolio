@@ -44,7 +44,7 @@ public final class RebalanceSettings {
     private RebalanceSettings() {
     }
 
-    /** {@code partition.assignment.strategy} 에 넣을 어사이너 목록. ／ [JA] {@code partition.assignment.strategy} に入れるアサイナーの一覧。 */
+    /** {@code partition.assignment.strategy} 에 넣을 어사이너 목록. [JA] {@code partition.assignment.strategy} に入れるアサイナーの一覧。 */
     public static List<String> assignors(Environment env) {
         String protocol = env.getProperty(PROTOCOL_PROPERTY, "eager").trim().toLowerCase();
         return switch (protocol) {

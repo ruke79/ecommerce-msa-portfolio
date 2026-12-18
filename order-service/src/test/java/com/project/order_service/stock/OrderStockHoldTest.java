@@ -118,7 +118,7 @@ class OrderStockHoldTest {
     void releaseSwallows() {
         doThrow(new RuntimeException("down")).when(catalog).releaseStock(77L);
 
-        hold.release(77L);   // 예외 없음 ／ [JA] 例外なし
+        hold.release(77L);   // 예외 없음 [JA] 例外なし
         verify(catalog).releaseStock(77L);
     }
 

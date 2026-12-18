@@ -20,8 +20,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * PayPal 웹훅 — 콘솔 환불 · 차지백 · 분쟁을 주문에 반영한다(5단계 14). 예전에는 PayPal 이 당기기(pull)뿐이라 콘솔에서 환불해도 주문은
- * 결제 완료 그대로였고 배송까지 나갔다(쿠폰 · 재고도 그대로).
+ * PayPal 웹훅 — 콘솔 환불 · 차지백 · 분쟁을 주문에 반영한다(5단계 14). 당기기(pull)만으로는 콘솔에서 환불해도 주문이
+ * 결제 완료 그대로 남아 배송까지 나간다(쿠폰 · 재고도 그대로).
  *
  * <ul>
  *   <li>꺼짐: {@code paypal.webhook-id}(PAYPAL_WEBHOOK_ID)가 비면 받지 않는다 — 컨트롤러가 503.</li>

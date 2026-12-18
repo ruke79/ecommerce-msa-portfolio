@@ -77,7 +77,7 @@ class RefundPricingTest {
     void partsSumToTheTotal() {
         List<Line> lines = List.of(
                 new Line(1L, d("19.99"), 3, 0),   // 59.97
-                new Line(2L, d("0.01"), 1, 0));   // 0.01 → 상품 59.98 ／ [JA] 0.01 → 商品 59.98
+                new Line(2L, d("0.01"), 1, 0));   // 0.01 → 상품 59.98 [JA] 0.01 → 商品 59.98
         // 할인 7% → 55.78, 배송 4.90 → 총 60.68
         // [JA] 割引 7% → 55.78、送料 4.90 → 総額 60.68
         BigDecimal total = d("60.68");

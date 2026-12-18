@@ -79,9 +79,9 @@ class StockAvailabilityTest {
 
         ProductDto shown = availability.apply(List.of(cached)).get(0);
 
-        assertThat(sizeOf(shown, 0).getQuantity()).isZero();      // 지금 2, 둘 다 잡힘 ／ [JA] 現在 2、両方とも確保済み
+        assertThat(sizeOf(shown, 0).getQuantity()).isZero();      // 지금 2, 둘 다 잡힘 [JA] 現在 2、両方とも確保済み
         assertThat(sizeOf(shown, 0).getOnHold()).isEqualTo(2);
-        assertThat(sizeOf(shown, 1).getQuantity()).isEqualTo(3);  // 캐시 0 → 지금 4, 1 잡힘 ／ [JA] キャッシュ 0 → 現在 4、1 確保
+        assertThat(sizeOf(shown, 1).getQuantity()).isEqualTo(3);  // 캐시 0 → 지금 4, 1 잡힘 [JA] キャッシュ 0 → 現在 4、1 確保
         assertThat(sizeOf(shown, 1).getOnHold()).isEqualTo(1);
         assertThat(sizeOf(cached, 0).getQuantity()).as("캐시된 DTO 는 그대로").isEqualTo(9);
     }

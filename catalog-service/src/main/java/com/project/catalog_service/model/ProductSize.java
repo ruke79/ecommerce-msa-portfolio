@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 
 import com.fasterxml.jackson.annotation.JsonBackReference;
 
-import io.hypersistence.utils.hibernate.id.Tsid;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -27,7 +26,7 @@ import lombok.experimental.SuperBuilder;
 @Getter
 @Setter
 @Entity
-@SuperBuilder // @Builder 대신 @SuperBuilder 사용 ／ [JA] @Builder の代わりに @SuperBuilder を使う
+@SuperBuilder // @Builder 대신 @SuperBuilder 사용 [JA] @Builder の代わりに @SuperBuilder を使う
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name="product_size",  schema="product",
         indexes = {
@@ -36,7 +35,7 @@ public class ProductSize extends BaseEntity {
 
     
 
-    @Id //@Tsid
+    @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "size_id")
     private Long sizeId;
@@ -62,7 +61,7 @@ public class ProductSize extends BaseEntity {
     @Column(name = "sku_code", length = 96, insertable = false, updatable = false)
     private String skuCode;
 
-    @JsonBackReference // ProductSku로의 순환 참조를 끊습니다. ／ [JA] ProductSku への循環参照を断つ。
+    @JsonBackReference // ProductSku로의 순환 참조를 끊습니다. [JA] ProductSku への循環参照を断つ。
     @ManyToOne(fetch=FetchType.LAZY)
     @JoinColumn(name="skuproduct_id", referencedColumnName = "skuproduct_id", nullable=true)
     private ProductSku sku;

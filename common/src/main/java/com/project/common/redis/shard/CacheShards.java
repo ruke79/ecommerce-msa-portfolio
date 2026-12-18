@@ -16,7 +16,7 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
  *
  * <p>읽기 · 쓰기는 <b>지금 링의 주인 하나</b>에, 지우기는 <b>두 링의 주인 모두</b>에. 샤드 목록을 바꾸는 배포는 세 단계다 — ① 읽기 · 쓰기 옛 링,
  * 지우기 두 링 ② 읽기 · 쓰기 새 링, 지우기 두 링 ③ 지우기 새 링만. 한 번에 바꾸면 롤링 중 옛 설정 파드가 옛 주인에만 지워 새 주인의 낡은 값이
- * 수명까지 남는다(2026-12-13 구현 중 발견 — {@code ShardedCacheRedisTest}). 상태층(세션 · 잠금 · 유입 제한)은 여기에 없다 — 공용 Redis({@code RedisEndpoints}) 그대로.
+ * 수명까지 남는다({@code ShardedCacheRedisTest}). 상태층(세션 · 잠금 · 유입 제한)은 여기에 없다 — 공용 Redis({@code RedisEndpoints}) 그대로.
  *
  * <p>[JA] キャッシュ層のシャード群 — 読み書きは今のリングの主一つ、削除は二つのリングの主すべてに。状態層はここにない。
  */

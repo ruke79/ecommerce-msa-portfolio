@@ -66,11 +66,11 @@ class PredeployBackupsScriptTest {
     void backups() throws Exception {
         assumeTrue(bash(), "bash 가 없다");
         root = Files.createDirectories(tmp.resolve("backups"));
-        backup("pre-0123456789ab-20261101T000000Z");   // 20일 — 지운다 ／ [JA] 20日 — 消す
-        backup("pre-v2-20261110T063508Z");             // 11일 — 지운다 ／ [JA] 11日 — 消す
-        backup("pre-v3-20261118T000000Z");             // 3일 — 최신 둘 안 ／ [JA] 3日 — 最新二つの内
-        backup("pre-v4-20261121T063508Z");             // 오늘 — 최신 둘 안 ／ [JA] 今日 — 最新二つの内
-        backup("pre-weird");                           // 이름 모양이 다르다 — 건드리지 않는다 ／ [JA] 名前の形が違う — 触らない
+        backup("pre-0123456789ab-20261101T000000Z");   // 20일 — 지운다 [JA] 20日 — 消す
+        backup("pre-v2-20261110T063508Z");             // 11일 — 지운다 [JA] 11日 — 消す
+        backup("pre-v3-20261118T000000Z");             // 3일 — 최신 둘 안 [JA] 3日 — 最新二つの内
+        backup("pre-v4-20261121T063508Z");             // 오늘 — 최신 둘 안 [JA] 今日 — 最新二つの内
+        backup("pre-weird");                           // 이름 모양이 다르다 — 건드리지 않는다 [JA] 名前の形が違う — 触らない
         Files.createSymbolicLink(root.resolve("pre-link-20261001T000000Z"), root.resolve("pre-weird"));
         Files.writeString(root.resolve("pre-file-20261001T000000Z"), "not a dir");
     }

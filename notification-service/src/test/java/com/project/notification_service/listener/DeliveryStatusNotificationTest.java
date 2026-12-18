@@ -282,8 +282,8 @@ class DeliveryStatusNotificationTest {
     @DisplayName("이름이나 받는 사람이 없으면 건너뛴다 — 컨슈머가 멈추면 안 된다")
     void couponSkipsIncompleteEvents() {
         listener.onCouponIssued(List.of(
-                "{\"customerId\":7,\"eventId\":\"coupon:1\"}",        // 이름 없음 ／ [JA] 名前なし
-                "{\"name\":\"쿠폰\",\"eventId\":\"coupon:2\"}"), null);   // 받는 사람 없음 ／ [JA] 受取人なし
+                "{\"customerId\":7,\"eventId\":\"coupon:1\"}",        // 이름 없음 [JA] 名前なし
+                "{\"name\":\"쿠폰\",\"eventId\":\"coupon:2\"}"), null);   // 받는 사람 없음 [JA] 受取人なし
 
         verify(notificationService, never()).create(
                 anyLong(), any(), anyString(), anyString(), anyString(), anyString(), any());

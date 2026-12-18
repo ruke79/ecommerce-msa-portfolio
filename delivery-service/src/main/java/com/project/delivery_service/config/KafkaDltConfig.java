@@ -30,8 +30,8 @@ import com.google.common.collect.ImmutableMap;
 /**
  * Kafka 컨슈머 공통 에러 처리(DLQ) 설정 — docs/03 R-2, docs/09 참고.
  *
- * 기존에는 에러 핸들러가 전혀 없어 poison message 1건이 파티션 전체를 무한 재시도로
- * 블로킹했다(docs/03 F-2). 이 설정은:
+ * 에러 핸들러가 없으면 poison message 1건이 파티션 전체를 무한 재시도로
+ * 블로킹한다(docs/03 F-2). 이 설정은:
  *  1) 처리 실패 레코드를 지수 백오프로 3회 재시도 후 <topic>.DLT 로 격리하고,
  *  2) 역직렬화 실패(복구 불가)는 재시도 없이 즉시 DLT 로 보낸다.
  *
@@ -46,11 +46,9 @@ import com.google.common.collect.ImmutableMap;
 public class KafkaDltConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。以前はクラスごとに同じ六行を複製し、値が空でもそのまま入れていたため、SSL を有効にした瞬間に空パスで落ちる組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 빈 값은 넣지 않아
+     * SSL 을 켜도 빈 경로로 죽지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れないので SSL を有効にしても空のパスで落ちない。
      */
     @Autowired
     private Environment environment;
@@ -109,10 +107,10 @@ public class KafkaDltConfig {
 
         // DLT 로 가는 순간을 센다(경보 KafkaDeadLetterPublished) · 일시적인 실패는 약 3분 다시 한다 — order · catalog · pay 와 같은
         // 공통 정책(DltRetryPolicy)에, 이 서비스는 order-service 호출의 일시 실패(닿지 못함 · 5xx · 429)를 더한다.
-        // 🐛 예전에는 모든 실패가 1 · 2 · 4초 세 번 뒤 payment.DLT 였고 세지도 않았다 — order-service 가 배포 · 페일오버로 10초만
-        // 멈춰도 그동안의 결제 완료가 모두 DLT 로 가, 배송 없이 PAID 로 남은 주문을 아무도 몰랐다.
-        // [JA] DLT へ送った瞬間を数え、一時的な失敗(order-service に届かない · 5xx · 429 を含む)は約 3 分再試行する。以前は
-        //      すべて 7 秒で payment.DLT、数えもせず、order-service が 10 秒止まるだけで配送のない注文が生まれていた。
+        // 짧은 재시도(1 · 2 · 4초)뿐이면 order-service 가 배포 · 페일오버로 10초만 멈춰도 그동안의 결제 완료가 모두 DLT 로 가,
+        // 배송 없이 PAID 로 남은 주문이 생긴다.
+        // [JA] DLT へ送った瞬間を数え、一時的な失敗(order-service に届かない · 5xx · 429 を含む)は約 3 分再試行する。短い再試行
+        //      だけだと order-service が 10 秒止まるだけで配送のない注文が生まれる。
         DefaultErrorHandler handler = new DefaultErrorHandler(com.project.common.kafka.DltRetryPolicy.counting(recoverer, meters), backOff);
         handler.setBackOffFunction((record, ex) -> isTransient(ex)
                 ? com.project.common.kafka.DltRetryPolicy.transientBackOff() : null);

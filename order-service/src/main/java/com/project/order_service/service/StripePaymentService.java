@@ -40,35 +40,14 @@ import lombok.extern.slf4j.Slf4j;
  * 이미 붙어 있으면 조용히 끝낸다. 멱등성을 여기 두지 않은 이유는 그것이 <b>모든 제공자에
  * 공통인 규칙</b>이기 때문이다(PaymentGateway 주석).
  *
- * <h3>🐛 {@code stripe.enabled=false} 면 이 빈도 없어야 한다</h3>
+ * <h3>{@code stripe.enabled=false} 면 이 빈도 없어야 한다</h3>
  *
- * <p>게이트웨이·검증기는 {@code StripeConfig} 가 그 조건으로 만든다. 그런데 이 서비스에는
- * 조건이 없어서, Stripe 를 끈 환경(클러스터 기본값)에서 <b>order-service 가 기동조차 못
- * 했다</b> — "No qualifying bean of type StripeCheckoutGateway". 컨트롤러는 이미
- * {@code @Autowired(required = false)} 로 null 을 기다리고 있었으니, 빠진 것은 이 한 줄이다.
- * 같은 조건을 여기에도 둔다({@code PortOnePaymentService} 도 같다).
- *
- * <p>[JA] Stripe 決済の開始と確定。
- *
- * <h3>確定経路が二つあり、両方が同じ場所に集まる</h3>
- *
- * <p>① <b>復帰検証</b> — 決済後にブラウザが戻るとサーバーが Stripe に照会する。ユーザーが即座に結果を見る。②
- * <b>Webhook</b> — Stripe が直接知らせる。<b>ブラウザが戻らなくても</b>反映される。
- *
- * <p>なぜ両方必要か: 復帰検証だけだと、決済直後にタブを閉じたユーザーは<b>お金は引かれたのに注文は未決済</b>のまま残る。
- * Webhook だけだと決済直後の画面が「確認中」に留まる。
- *
- * <p>二つが重なるのは<b>正常でよく起きる。</b> そのため確定は {@code
- * OrderDataService.recordPayment} 一つに集め、そちらが冪等である — 同じ決済が既に付いていれば静かに終える。
- * 冪等性をここに置かなかったのは、それが<b>全プロバイダー共通のルール</b>だからである(PaymentGateway のコメント)。
- *
- * <h3>🐛 {@code stripe.enabled=false} ならこの Bean もあってはならない</h3>
- *
- * <p>ゲートウェイ・検証器は {@code StripeConfig} がその条件で作る。ところがこのサービスには条件がなく、Stripe
- * を切った環境(クラスターの既定)で<b>order-service が起動すらできなかった</b> — "No qualifying bean
- * of type StripeCheckoutGateway"。コントローラーは既に {@code @Autowired(required =
- * false)} で null を待っていたので、欠けていたのはこの 1 行である。同じ条件をここにも置く({@code
- * PortOnePaymentService} も同じ)。
+ * <p>게이트웨이·검증기는 {@code StripeConfig} 가 그 조건으로 만든다. 이 서비스에 조건이 없으면 Stripe 를 끈 환경(클러스터
+ * 기본값)에서 order-service 가 기동하지 못한다("No qualifying bean of type StripeCheckoutGateway"). 컨트롤러는
+ * {@code @Autowired(required = false)} 로 null 을 받는다. 같은 조건을 여기에도 둔다({@code PortOnePaymentService} 도 같다).
+ * [JA] Stripe 決済の開始と確定。確定経路は二つ(戻り検証 — ブラウザが戻るとサーバーが Stripe に照会 / Webhook — ブラウザが戻らなくても反映)で、両方同じ所に集まる。
+ * [JA] 戻り検証だけだと決済直後にタブを閉じた人は「お金は引かれたが注文は未決済」に、Webhook だけだと画面が「確認中」に留まる。二つの重なりは正常で頻繁 — 確定は冪等な {@code OrderDataService.recordPayment} 一つに集める(全提供者共通の規則)。
+ * [JA] {@code stripe.enabled=false} ならこの Bean もない — 条件がないと Stripe を切った環境で order-service が起動できない。コントローラは {@code @Autowired(required = false)} で null を受ける。
  */
 @Slf4j
 @Service
@@ -102,6 +81,7 @@ public class StripePaymentService {
      *
      * <p>⚠️ <b>トランザクションを開かない。</b> Stripe 呼び出しが入っている — DB
      * コネクションを握ったまま外部サービスを待ってはならない(docs/37 #5)。
+     *
      *
      * @param requesterId 게이트웨이가 검증한 요청자. 남의 주문으로 결제 페이지를 열 수 없다
      *        [JA] ゲートウェイが検証した要求者。他人の注文で決済ページを開くことはできない
@@ -211,10 +191,9 @@ public class StripePaymentService {
             throw new PaymentVerificationException("주문을 찾을 수 없습니다: trackingId=" + trackingId);
         }
 
-        // 웹훅에는 로그인한 요청자가 없다 — 소유권 대조의 상대는 주문의 고객 그 자신이다. 예전에는 고객 사본에서
-        // 그 고객의 이메일을 거꾸로 찾아 넘기고, 받는 쪽이 다시 이메일로 id 를 찾았다(docs/48 §6-①).
-        // [JA] Webhook にはログインした要求者がいない — 所有権照合の相手は注文の顧客自身である。
-        //      以前は顧客コピーからその顧客のメールを逆に探して渡し、受け側が再びメールで id を探していた(docs/48 §6-①)。
+        // 웹훅에는 로그인한 요청자가 없다 — 소유권 대조의 상대는 주문의 고객 그 자신이다 — 고객 id 를
+        // 그대로 넘긴다(이메일로 거꾸로 찾지 않는다, docs/48 §6-①).
+        // [JA] Webhook にはログインした要求者がいない — 所有権照合の相手は注文の顧客自身 — 顧客 id をそのまま渡す(メールで逆引きしない, docs/48 §6-①)。
         Long ownerId = order.getCustomerId();
         if (ownerId == null) {
             throw new PaymentVerificationException(

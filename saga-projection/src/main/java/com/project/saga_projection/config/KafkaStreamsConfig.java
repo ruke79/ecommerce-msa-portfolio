@@ -92,12 +92,10 @@ public class KafkaStreamsConfig {
 
     /**
      * 입력 레코드를 못 읽었을 때의 처리 — 모르는 작성 스키마면 멈추고, 그 밖의 깨진 레코드는 건너뛴다
-     * ({@link SagaDeserializationExceptionHandler}). 예전에는 기본값(LogAndFail)이라 깨진 레코드 하나에 프로젝션 전체가
-     * 멈췄다. 테스트(TopologyTestDriver)도 이 설정을 그대로 쓴다.
-     *
-     * <p>[JA] 入力レコードを読めなかったときの処理 — 未知の書き込みスキーマなら止まり、その他の壊れたレコードは飛ばす
-     * ({@link SagaDeserializationExceptionHandler})。以前は既定値(LogAndFail)で、壊れたレコード一つでプロジェクション全体が
-     * 止まった。テスト(TopologyTestDriver)もこの設定をそのまま使う。
+     * ({@link SagaDeserializationExceptionHandler}). 기본값(LogAndFail)이면 깨진 레코드 하나에 프로젝션 전체가
+     * 멈춘다. 테스트(TopologyTestDriver)도 이 설정을 그대로 쓴다.
+     * [JA] 入力レコードを読めなかったときの処理 — 知らない書き込みスキーマなら止まり、それ以外の壊れたレコードは飛ばす({@link SagaDeserializationExceptionHandler})。
+     *      既定値(LogAndFail)だと壊れたレコード一つでプロジェクション全体が止まる。テスト(TopologyTestDriver)もこの設定をそのまま使う。
      */
     public static Map<String, Object> errorHandling() {
         return Map.of(StreamsConfig.DEFAULT_DESERIALIZATION_EXCEPTION_HANDLER_CLASS_CONFIG,

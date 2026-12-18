@@ -125,7 +125,7 @@ public class EdgeCacheHeaders implements HandlerInterceptor, ResponseBodyAdvice<
                                   ServerHttpRequest request, ServerHttpResponse response) {
         if (request instanceof ServletServerHttpRequest req && response instanceof ServletServerHttpResponse res) {
             HttpServletResponse servlet = res.getServletResponse();
-            // JSON 응답만 앞단에 맡긴다. 🐛 2026-11-25 Cloudflare 규칙을 켜며 확인: Accept 가 없거나 '*/*' 면 CBOR 로 답한다(aws-sdk 를 따라
+            // JSON 응답만 앞단에 맡긴다. Accept 가 없거나 '*/*' 면 CBOR 로 답한다(aws-sdk 를 따라
             // jackson-dataformat-cbor 가 들어와 Spring 이 CBOR 변환기를 먼저 둔다). 앞단 캐시 키는 URL 뿐이라 탐침 · 봇의 CBOR 가 먼저
             // 캐시되면 30초 동안 손님 브라우저(Accept: application/json)도 CBOR 를 받아 화면이 깨진다 — 그 응답은 no-store.
             // [JA] JSON の応答だけ前段に任せる。Accept なし · '*/*' だと CBOR で答え、前段のキーは URL だけなので CBOR が先にキャッシュ

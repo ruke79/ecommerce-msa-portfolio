@@ -41,12 +41,12 @@ public class CartProductInfoRequest {
     @AllArgsConstructor
     public static class Item {
         private Long productId;
-        /** 상품의 SKU 목록에서의 위치(색상). ／ [JA] 商品の SKU リスト内での位置(色)。 */
+        /** 상품의 SKU 목록에서의 위치(색상). [JA] 商品の SKU リスト内での位置(色)。 */
         private int style;
-        /** 그 SKU 의 사이즈 목록에서의 위치. ／ [JA] その SKU のサイズリスト内での位置。 */
+        /** 그 SKU 의 사이즈 목록에서의 위치. [JA] その SKU のサイズリスト内での位置。 */
         private int size;
 
-        /** 응답 맵의 키. 양쪽(catalog·cart)이 같은 규칙을 써야 하므로 여기 한 곳에 둔다. ／ [JA] 応答マップのキー。両側(catalog · cart)が同じ規則を使う必要があるので、ここ一か所に置く。 */
+        /** 응답 맵의 키. 양쪽(catalog·cart)이 같은 규칙을 써야 하므로 여기 한 곳에 둔다. [JA] 応答マップのキー。両側(catalog · cart)が同じ規則を使う必要があるので、ここ一か所に置く。 */
         public String key() {
             return key(productId, style, size);
         }
@@ -55,7 +55,7 @@ public class CartProductInfoRequest {
             return productId + ":" + style + ":" + size;
         }
 
-        /** {@link #key()} 의 역 — 쿼리 파라미터로 실린 문자열을 되돌린다. 형식이 틀리면 예외. ／ [JA] {@link #key()} の逆 — クエリパラメータで載った文字列を戻す。形式が誤っていれば例外。 */
+        /** {@link #key()} 의 역 — 쿼리 파라미터로 실린 문자열을 되돌린다. 형식이 틀리면 예외. [JA] {@link #key()} の逆 — クエリパラメータで載った文字列を戻す。形式が誤っていれば例外。 */
         public static Item parse(String key) {
             String[] parts = key == null ? new String[0] : key.split(":", -1);
             if (parts.length != 3) {

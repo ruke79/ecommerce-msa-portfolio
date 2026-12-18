@@ -20,17 +20,15 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Avro 레코드를 <b>평범한 JSON</b>으로 — 문자열 소비자({@code List<String>} + {@code JsonNode})가
- * 예전 JSON 프로듀서의 출력과 같은 모양을 보게 한다.
+ * DTO 를 Jackson 으로 직렬화한 JSON 과 같은 모양을 보게 한다.
  *
  * <p>Avro 자체의 JSON 인코더를 쓰지 않는 이유: 그건 유니온을 {@code {"string":"x"}} 로 감싸고
  * 논리 타입을 원시값(epoch millis)으로 낸다. delivery·notification 리스너는 {@code event.get("customerId")}
  * 처럼 필드를 바로 꺼내므로 그 모양이면 전부 null 이 된다. 여기서는 유니온을 벗기고, enum 은 이름으로,
- * timestamp-millis 는 ISO-8601 문자열로 낸다 — 예전 Jackson 출력과 같다.
- *
- * <p>[JA] Avro レコードを<b>普通の JSON</b>に — 文字列コンシューマー({@code List<String>} + {@code JsonNode})が以前の JSON プロデューサーの出力と同じ形を見られるようにする。
- * Avro 自身の JSON エンコーダーを使わない理由: それはユニオンを {@code {"string":"x"}} で包み、論理型を生の値(epoch millis)で出す。delivery · notification のリスナーは
- * {@code event.get("customerId")} のようにフィールドを直接取り出すので、その形だとすべて null になる。ここではユニオンを剥がし、enum は名前で、timestamp-millis は
- * ISO-8601 文字列で出す — 以前の Jackson 出力と同じである。
+ * timestamp-millis 는 ISO-8601 문자열로 낸다 — Jackson 출력과 같다.
+ * [JA] Avro レコードを<b>普通の JSON</b>に — 文字列コンシューマ({@code List<String>} + {@code JsonNode})が DTO を Jackson でシリアル化した JSON と同じ形を見るようにする。
+ *      Avro 自身の JSON エンコーダを使わない理由: それはユニオンを {@code {"string":"x"}} で包み、論理型を生の値(epoch millis)で出す。delivery・notification のリスナーは
+ *      {@code event.get("customerId")} のようにフィールドを直接取り出すので、その形だと全部 null になる。ここではユニオンを外し、enum は名前で、timestamp-millis は ISO-8601 文字列で出す — Jackson の出力と同じ。
  */
 public final class SpecificRecordJson {
 

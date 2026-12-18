@@ -149,7 +149,7 @@ class AddressOwnershipTest {
         dto.setFirstname("길동"); dto.setLastname("홍"); dto.setPhoneNumber("010-0000-0000");
         dto.setAddress1("전남 목포시 삼학동 702호"); dto.setCity("목포시"); dto.setState("전라남도");
         dto.setZipCode("58700"); dto.setCountry("Korea, Republic of");
-        dto.setActive(true);   // 폼이 이 값을 실어 보내도 무시돼야 한다 ／ [JA] フォームがこの値を載せて送っても無視されなければならない
+        dto.setActive(true);   // 폼이 이 값을 실어 보내도 무시돼야 한다 [JA] フォームがこの値を載せて送っても無視されなければならない
         return dto;
     }
 

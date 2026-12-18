@@ -32,7 +32,7 @@ class MdcTaskDecoratorTest {
 
     @BeforeEach
     void setUp() {
-        pool = Executors.newSingleThreadExecutor();   // 한 스레드 — 재사용될 때 섞이는지 보려고 ／ [JA] 1 スレッド — 再利用されるときに混ざるかを見るため
+        pool = Executors.newSingleThreadExecutor();   // 한 스레드 — 재사용될 때 섞이는지 보려고 [JA] 1 スレッド — 再利用されるときに混ざるかを見るため
     }
 
     @AfterEach
@@ -66,7 +66,7 @@ class MdcTaskDecoratorTest {
         MDC.put("traceId", "t-1");
         pool.submit(MdcTaskDecorator.wrap(() -> { })).get(5, TimeUnit.SECONDS);
 
-        MDC.clear();   // 두 번째 요청에는 문맥이 없다 ／ [JA] 2 番目のリクエストにはコンテキストがない
+        MDC.clear();   // 두 번째 요청에는 문맥이 없다 [JA] 2 番目のリクエストにはコンテキストがない
         AtomicReference<String> seen = new AtomicReference<>();
         String got = seenOnWorker(MdcTaskDecorator.wrap(() -> seen.set(String.valueOf(MDC.get("traceId")))), seen);
 
@@ -119,7 +119,7 @@ class MdcTaskDecoratorTest {
     @Test
     @DisplayName("작업 스레드의 원래 문맥은 작업이 끝나면 돌아온다")
     void restoresWorkerContext() throws Exception {
-        pool.submit(() -> MDC.put("worker", "w")).get(5, TimeUnit.SECONDS);   // 감싸지 않은 작업이 남긴 값 ／ [JA] 包んでいない作業が残した値
+        pool.submit(() -> MDC.put("worker", "w")).get(5, TimeUnit.SECONDS);   // 감싸지 않은 작업이 남긴 값 [JA] 包んでいない作業が残した値
 
         MDC.put("traceId", "t-2");
         pool.submit(MdcTaskDecorator.wrap(() -> { })).get(5, TimeUnit.SECONDS);

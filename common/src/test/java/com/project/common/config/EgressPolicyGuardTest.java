@@ -117,7 +117,7 @@ class EgressPolicyGuardTest {
         for (String app : apps(policyDoc(INTERNAL))) {
             Path main = repoRoot().resolve(app).resolve("src/main");
             if (!Files.isDirectory(main)) {
-                continue;   // frontend 는 nginx 설정 — 아래에서 따로 ／ [JA] frontend は nginx 設定 — 下で別に
+                continue;   // frontend 는 nginx 설정 — 아래에서 따로 [JA] frontend は nginx 設定 — 下で別に
             }
             try (Stream<Path> files = Files.walk(main)) {
                 for (Path f : files.filter(p -> p.toString().matches(".*\\.(java|ya?ml|properties)$")).toList()) {

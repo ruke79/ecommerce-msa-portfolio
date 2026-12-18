@@ -23,12 +23,11 @@ public class ProductSizeItemProcessor implements ItemProcessor<ProductSizeCsvDto
             .orElseThrow(() -> new IllegalArgumentException("Invalid skuproduct_id: " + item.getSkuproduct_id()));
         
         return ProductSize.builder()
-            //.sizeId(item.getSize_id())
             .size(item.getSize())
             .quantity(item.getQuantity())
             .price(new BigDecimal(item.getPrice()))
             .sku(sku)
-            .version(0L) // 초기 버전 설정 ／ [JA] 初期バージョン設定
+            .version(0L) // 초기 버전 설정 [JA] 初期バージョン設定
             .build();
     }
 }

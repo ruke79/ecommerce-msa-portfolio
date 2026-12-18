@@ -49,13 +49,13 @@ class SearchSkuFilterScaleTest {
     private static final long FIRST_ID = 9_300_000L;
     /** 작은 카테고리(SMALL)의 상품 — 정가 · 상시 할인 · 색상 · 사이즈가 다르다. */
     // [JA] 小さいカテゴリ(SMALL)の商品 — 定価・常時割引・色・サイズが異なる。
-    private static final long P_SKU30 = 9_400_001L;     // 100 · 상시 30% → 70 · Navy Blue · M ／ [JA] 100・常時 30% → 70・Navy Blue・M
+    private static final long P_SKU30 = 9_400_001L;     // 100 · 상시 30% → 70 · Navy Blue · M [JA] 100・常時 30% → 70・Navy Blue・M
     private static final long P_PLAIN = 9_400_002L;     // 85 · 0% → 85 · Red · XL
-    private static final long P_EVENT50 = 9_400_003L;   // 100 · 상시 10% · 상품 기획전 50% → 50 · Red · M ／ [JA] 100・常時 10%・商品企画展 50% → 50・Red・M
+    private static final long P_EVENT50 = 9_400_003L;   // 100 · 상시 10% · 상품 기획전 50% → 50 · Red · M [JA] 100・常時 10%・商品企画展 50% → 50・Red・M
     /** 기획전 카테고리(SALE, 20%)의 상품. */
     // [JA] 企画展カテゴリ(SALE, 20%)の商品。
-    private static final long P_BOTH = 9_400_004L;      // 100 · 0% · 상품 기획전 40% + 카테고리 20% → 60 · Red · L ／ [JA] 100・0%・商品企画展 40% + カテゴリ 20% → 60・Red・L
-    private static final long P_CATEGORY = 9_400_005L;  // 100 · 0% · 카테고리 20% → 80 · Red · L ／ [JA] 100・0%・カテゴリ 20% → 80・Red・L
+    private static final long P_BOTH = 9_400_004L;      // 100 · 0% · 상품 기획전 40% + 카테고리 20% → 60 · Red · L [JA] 100・0%・商品企画展 40% + カテゴリ 20% → 60・Red・L
+    private static final long P_CATEGORY = 9_400_005L;  // 100 · 0% · 카테고리 20% → 80 · Red · L [JA] 100・0%・カテゴリ 20% → 80・Red・L
     /** 사이즈 가격이 벌어진 상품(GAP 카테고리) — 100 · 300, 범위 칸으로는 200 띠에 걸리지만 맞는 사이즈가 없다(정확성 — 0건이 정답). */
     // [JA] サイズ価格が離れた商品(GAP カテゴリ) — 100 · 300、範囲の列では 200 帯に掛かるが合うサイズがない(正確さ — 0 件が正解)。
     private static final long GAP = 9303L;

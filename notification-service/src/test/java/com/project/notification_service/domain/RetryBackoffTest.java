@@ -45,7 +45,7 @@ class RetryBackoffTest {
     @DisplayName("🔴 기본 설정에서 재시도 창이 10분을 넘는다 — 20초로 돌아가면 안 된다")
     void 재시도_창() {
         long total = 0;
-        for (int attempts = 1; attempts <= 4; attempts++) {   // 5회째가 마지막 시도 ／ [JA] 5 回目が最後の試行
+        for (int attempts = 1; attempts <= 4; attempts++) {   // 5회째가 마지막 시도 [JA] 5 回目が最後の試行
             total += RetryBackoff.delayMillis(attempts, 60_000, 1_800_000);
         }
         assertThat(total).isGreaterThan(10 * 60_000L);

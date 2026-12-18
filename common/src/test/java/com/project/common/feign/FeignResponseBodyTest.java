@@ -114,10 +114,10 @@ class FeignResponseBodyTest {
         server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setHttpsConfigurator(new HttpsConfigurator(ctx));
         server.createContext("/items", ex -> {
-            connections.add(ex.getRemoteAddress().getPort());   // 클라이언트 포트 = 연결 하나 ／ [JA] クライアントポート = 接続一つ
+            connections.add(ex.getRemoteAddress().getPort());   // 클라이언트 포트 = 연결 하나 [JA] クライアントポート = 接続一つ
             byte[] b = "{\"ok\":true,\"items\":[1,2,3]}".getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", "application/json");
-            ex.sendResponseHeaders(200, 0);                      // 0 = chunked — Spring MVC 의 JSON 응답과 같다 ／ [JA] 0 = chunked — Spring MVC の JSON 応答と同じ
+            ex.sendResponseHeaders(200, 0);                      // 0 = chunked — Spring MVC 의 JSON 응답과 같다 [JA] 0 = chunked — Spring MVC の JSON 応答と同じ
             try (OutputStream o = ex.getResponseBody()) {
                 o.write(b);
             }
@@ -150,7 +150,7 @@ class FeignResponseBodyTest {
         runner(withCapability).run(ctx -> {
             ChunkedClient client = ctx.getBean(ChunkedClient.class);
             for (int i = 0; i < CALLS; i++) {
-                assertThat(client.items()).containsEntry("ok", true);   // 응답은 그대로 해석된다 ／ [JA] 応答はそのまま解釈される
+                assertThat(client.items()).containsEntry("ok", true);   // 응답은 그대로 해석된다 [JA] 応答はそのまま解釈される
             }
         });
         return connections.size();

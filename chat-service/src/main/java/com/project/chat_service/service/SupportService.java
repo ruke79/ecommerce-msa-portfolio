@@ -179,7 +179,7 @@ public class SupportService {
             throw new CustomException(ErrorCode.SUPPORT_INVALID_RATING);
         }
         t.rate(score, comment, Instant.now(clock));
-        log.info("상담 평가: threadId={} score={}", threadId, score);   // 의견 본문은 로그에 남기지 않는다 ／ [JA] 意見の本文はログに残さない
+        log.info("상담 평가: threadId={} score={}", threadId, score);   // 의견 본문은 로그에 남기지 않는다 [JA] 意見の本文はログに残さない
         return toDto(t, false);
     }
 
@@ -234,7 +234,7 @@ public class SupportService {
             throw new CustomException(ErrorCode.SUPPORT_NOT_ASSIGNED);
         }
         message.setType(MessageType.TEXT_TALK);
-        message.setImageUrl(null);   // 상담에는 이미지가 없다 — 임의 URL 을 상대 화면에 그리게 하지 않는다 ／ [JA] 相談には画像がない — 任意の URL を相手の画面に描かせない
+        message.setImageUrl(null);   // 상담에는 이미지가 없다 — 임의 URL 을 상대 화면에 그리게 하지 않는다 [JA] 相談には画像がない — 任意の URL を相手の画面に描かせない
         t.recordMessage(message.getContent(), fromCustomer, Instant.now(clock));
     }
 
@@ -293,7 +293,7 @@ public class SupportService {
             if (!agentId.equals(t.getAgentId())) {
                 throw new CustomException(ErrorCode.SUPPORT_ALREADY_CLAIMED);
             }
-            return toDto(t, true);   // 이미 내 것 ／ [JA] すでに自分のもの
+            return toDto(t, true);   // 이미 내 것 [JA] すでに自分のもの
         }
         String name = agent.getNickname();
         afterCommit(() -> {
@@ -320,7 +320,7 @@ public class SupportService {
         SupportThread t = threads.findById(threadId)
                 .orElseThrow(() -> new CustomException(ErrorCode.SUPPORT_THREAD_NOT_FOUND));
         t.updateNote(note, Instant.now(clock));
-        log.info("상담 메모 갱신: threadId={} by={}", threadId, agentId);   // 메모 본문은 로그에 남기지 않는다 ／ [JA] メモ本文はログに残さない
+        log.info("상담 메모 갱신: threadId={} by={}", threadId, agentId);   // 메모 본문은 로그에 남기지 않는다 [JA] メモ本文はログに残さない
         return toDto(t, true);
     }
 

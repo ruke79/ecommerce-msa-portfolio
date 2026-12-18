@@ -8,7 +8,7 @@ import org.apache.avro.specific.SpecificRecord;
  * DTO 하나와 Avro 레코드 하나 사이의 변환.
  *
  * <p><b>왜 리스너가 Avro 클래스가 아니라 DTO 를 계속 받는가.</b> 직렬화기·역직렬화기가 이 변환을
- * 품고 있어서, 리스너와 서비스는 예전 DTO 그대로다. 전선(wire)만 Avro 로 바뀐다. Avro 생성 클래스를
+ * 품고 있어서, 리스너와 서비스는 DTO 만 다룬다. 전선(wire)만 Avro 다. Avro 생성 클래스를
  * 도메인 코드까지 끌고 들어가면 스키마를 바꿀 때마다 서비스 코드가 흔들리고, 생성 클래스의
  * {@code CharSequence}·{@code Instant} 같은 표현이 도메인에 새어 나온다.
  *
@@ -28,7 +28,7 @@ public interface AvroMapping<D, R extends SpecificRecord> {
 
     D toDto(R record);
 
-    /** 생성 클래스의 {@code getEncoder()} — 단일 객체 인코딩(마커 + 지문 + 본문). ／ [JA] 生成クラスの {@code getEncoder()} — 単一オブジェクトエンコーディング(マーカー + フィンガープリント + 本文)。 */
+    /** 생성 클래스의 {@code getEncoder()} — 단일 객체 인코딩(마커 + 지문 + 본문). [JA] 生成クラスの {@code getEncoder()} — 単一オブジェクトエンコーディング(マーカー + フィンガープリント + 本文)。 */
     BinaryMessageEncoder<R> encoder();
 
     /**

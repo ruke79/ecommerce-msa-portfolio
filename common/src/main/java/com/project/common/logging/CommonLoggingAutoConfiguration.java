@@ -50,7 +50,7 @@ public class CommonLoggingAutoConfiguration {
             name = "app.tracing.kafka-producer", havingValue = "true", matchIfMissing = true)
     static class KafkaProducerTracing {
 
-        /** static — 후처리기는 다른 빈보다 먼저 만들어져야 한다. ／ [JA] static — ポストプロセッサーは他の bean より先に作られる必要がある。 */
+        /** static — 후처리기는 다른 빈보다 먼저 만들어져야 한다. [JA] static — ポストプロセッサーは他の bean より先に作られる必要がある。 */
         @Bean
         static KafkaTemplateObservationPostProcessor kafkaTemplateObservationPostProcessor() {
             return new KafkaTemplateObservationPostProcessor();
@@ -76,7 +76,7 @@ public class CommonLoggingAutoConfiguration {
         }
     }
 
-    /** 서블릿 서비스에만. 게이트웨이(리액티브)에는 필터 체인이 달라 붙지 않는다. ／ [JA] サーブレットサービスにだけ。ゲートウェイ(リアクティブ)にはフィルターチェーンが違うので付かない。 */
+    /** 서블릿 서비스에만. 게이트웨이(리액티브)에는 필터 체인이 달라 붙지 않는다. [JA] サーブレットサービスにだけ。ゲートウェイ(リアクティブ)にはフィルターチェーンが違うので付かない。 */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnClass(name = "jakarta.servlet.Filter")

@@ -28,7 +28,7 @@ public class ProductUpdateRequest implements Serializable  {
     String eventId;
 
     /**
-     * 재고 <b>복원</b> 요청인가. 기본 {@code false} = 주문 결제 뒤의 차감(예전부터 있던 뜻).
+     * 재고 <b>복원</b> 요청인가. 기본 {@code false} = 주문 결제 뒤의 차감.
      *
      * <p>{@code true} 면 같은 항목 목록을 반대로 적용한다 — 사이즈 수량을 되돌리고 판매량을
      * 뺀다. 발송 전 환불이면 환불 즉시, 발송된 뒤면 <b>반품이 입고된 때</b> 생산자(OrderSaga)가

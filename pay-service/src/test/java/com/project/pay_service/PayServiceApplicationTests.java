@@ -85,7 +85,7 @@ class PayServiceApplicationTests {
 	void trackingIdLookupUsesAnIndex() throws Exception {
 		try (var conn = java.sql.DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
 				var st = conn.createStatement()) {
-			st.execute("SET enable_seqscan = off");   // 빈 표에서도 쓸 수 있는 인덱스가 있는지만 본다 ／ [JA] 空のテーブルでも使えるインデックスがあるかだけを見る
+			st.execute("SET enable_seqscan = off");   // 빈 표에서도 쓸 수 있는 인덱스가 있는지만 본다 [JA] 空のテーブルでも使えるインデックスがあるかだけを見る
 			StringBuilder plan = new StringBuilder();
 			try (var rs = st.executeQuery("EXPLAIN SELECT * FROM pay.payment WHERE tracking_id = 'x'")) {
 				while (rs.next()) {

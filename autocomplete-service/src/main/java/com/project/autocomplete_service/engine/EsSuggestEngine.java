@@ -93,9 +93,9 @@ public class EsSuggestEngine implements SuggestEngine {
 
     @Override
     public List<String> suggest(String prefix, int limit) {
-        // 정확한 접두사가 먼저, fuzzy 는 남은 자리만 — 🐛 2026-11-29 실습: fuzzy 하나로 물으면 무게 순서라 'wireless e' 에
-        // 'wireless mouse' · 'wireless projector'(한 글자 바꾼 접두사)가 정확히 맞는 'wireless e-reader' 를 밀어냈다. 한 요청에 둘을 묻는다.
-        // [JA] 正確な接頭辞が先、fuzzy は残りの枠だけ — fuzzy 一つだと重み順で正確な一致が押し出された。
+        // 정확한 접두사가 먼저, fuzzy 는 남은 자리만 — fuzzy 하나로 물으면 무게 순서라 'wireless e' 에
+        // 'wireless mouse' · 'wireless projector'(한 글자 바꾼 접두사)가 정확히 맞는 'wireless e-reader' 를 밀어낸다. 한 요청에 둘을 묻는다.
+        // [JA] 正確な接頭辞が先、fuzzy は残りの枠だけ — fuzzy 一つだと重み順で正確な一致が押し出される。
         boolean fuzzy = props.es().fuzzy() && prefix.codePointCount(0, prefix.length()) >= 4;
         ObjectNode q = json.createObjectNode();
         q.put("size", 0);

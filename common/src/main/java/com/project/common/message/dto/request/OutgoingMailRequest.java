@@ -59,7 +59,7 @@ public class OutgoingMailRequest implements Serializable {
      */
     private String sourceEventId;
 
-    /** 수신 주소. ／ [JA] 宛先アドレス。 */
+    /** 수신 주소. [JA] 宛先アドレス。 */
     private String toEmail;
 
     /**
@@ -73,7 +73,7 @@ public class OutgoingMailRequest implements Serializable {
      */
     private Long recipientUserId;
 
-    /** 메일 종류. notification-service 의 {@code MailKind} 이름과 같아야 한다. ／ [JA] メールの種類。notification-service の {@code MailKind} の名前と同じでなければならない。 */
+    /** 메일 종류. notification-service 의 {@code MailKind} 이름과 같아야 한다. [JA] メールの種類。notification-service の {@code MailKind} の名前と同じでなければならない。 */
     private String kind;
 
     /**

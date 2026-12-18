@@ -78,10 +78,10 @@ public class SagaQueryService {
 
         // 저장소마다 따로 판정한다. 두 집계는 재분할 토픽이 달라(saga-by-order · timeline-by-order) 서로 다른 하위 토폴로지의
         // 태스크이고, 파티션 수가 같아도 같은 파드에 배정된다는 보장이 없다.
-        // 🐛 예전: 사가 저장소의 메타데이터만 봤다 — 타임라인 사본이 없는 파드가 enableStaleStores 로 빈 저장소를 읽어 "진행 이력
-        //    없음"으로 조용히 답할 수 있었다(레플리카 > standby+1 일 때). 지금(레플리카 2 · standby 1)은 파드마다 둘 다 있다.
+        // 사가 저장소의 메타데이터만 보면 타임라인 사본이 없는 파드가 enableStaleStores 로 빈 저장소를 읽어 "진행 이력
+        //    없음"으로 조용히 답할 수 있다(레플리카 > standby+1 일 때 — 레플리카 2 · standby 1 이면 파드마다 둘 다 있다).
         // [JA] ストアごとに判定する。二つの集約は再パーティショントピックが異なり別サブトポロジーのタスクで、同じ Pod に載る保証がない。
-        //      以前はサガのメタデータだけを見ていて、タイムラインの写しがない Pod が「履歴なし」と黙って答えることがあった。
+        //      サガのメタデータだけを見ると、タイムラインの写しがない Pod が「履歴なし」と黙って答えることがある。
         KeyQueryMetadata sagaMeta = streams.queryMetadataForKey(SagaTopology.STORE_NAME, key, Serdes.String().serializer());
         KeyQueryMetadata timelineMeta = streams.queryMetadataForKey(SagaTopology.TIMELINE_STORE_NAME, key, Serdes.String().serializer());
         if (unavailable(sagaMeta) || unavailable(timelineMeta)) {

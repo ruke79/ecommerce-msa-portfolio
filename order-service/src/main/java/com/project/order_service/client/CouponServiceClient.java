@@ -11,17 +11,15 @@ import com.project.order_service.config.FeignConfig;
 /**
  * 쿠폰이 얼마를 깎는지 물어본다.
  *
- * <p>주문을 만들 때 총액을 <b>서버에서</b> 계산하기 위한 것이다(docs/40 #10). 예전에는
- * 브라우저가 보낸 {@code total} 을 그대로 저장했고, PayPal 검증은 그 값과 결제액을
- * 대조하기만 했다 — 즉 DevTools 로 총액을 1로 바꾸면 1달러 결제가 <b>정상적으로</b>
- * 검증을 통과했다.
+ * <p>주문을 만들 때 총액을 <b>서버에서</b> 계산하기 위한 것이다(docs/40 #10). 브라우저가 보낸
+ * {@code total} 을 저장하면 결제 검증이 그 값과 결제액을 대조할 뿐이라, DevTools 로 총액을 1로 바꾼
+ * 1달러 결제가 검증을 통과한다.
  *
  * <p>🔴 <b>견적이지 사용 처리가 아니다.</b> 주문 생성이 쿠폰을 소모하면 결제에 실패하거나
  * 사용자가 결제 화면에서 이탈했을 때 쓰지도 않은 쿠폰이 사라진다. 쿠폰 사용 이벤트는
  * 원래대로 적용 시점({@code /applycoupon})에만 발행된다.
  *
- * <p>누구의 견적인가는 <b>사용자 id</b> 로 묻는다(docs/48 §6-⑥). 예전에는 이메일을 넘겼고 coupon 이 그 이메일로
- * user-service 에 id 를 다시 물었다. {@code User-Role} 등 신원 헤더는 게이트웨이만 붙이므로 이 호출에는 없고,
+ * <p>누구의 견적인가는 <b>사용자 id</b> 로 묻는다(docs/48 §6-⑥). {@code User-Role} 등 신원 헤더는 게이트웨이만 붙이므로 이 호출에는 없고,
  * 저쪽은 그것을 "내부 호출" 로 읽는다.
  *
  * <p>[JA] クーポンがいくら割り引くかを尋ねる。
@@ -38,9 +36,9 @@ import com.project.order_service.config.FeignConfig;
 public interface CouponServiceClient {
 
     /**
-     * @param cart 주문이 읽은 그 장바구니 — coupon 은 이것으로 계산한다. 🐛 예전에는 coupon 이 장바구니를 다시 읽었고, 그 사이에 줄을
-     *             빼면 품목과 결제 금액이 서로 다른 장바구니에서 나왔다(CouponService.quote).
-     *     [JA] 注文が読んだそのカート — coupon はこれで計算する。🐛 以前は coupon がカートを読み直し、その間に行を消すと品目と決済金額が別々のカートから出ていた(CouponService.quote)。
+     * @param cart 주문이 읽은 그 장바구니 — coupon 은 이것으로 계산한다 — 품목과 결제 금액이 같은
+     *             장바구니에서 나온다(CouponService.quote).
+     * [JA] @param cart 注文が読んだそのカート — coupon はこれで計算する — 品目と決済金額が同じカートから出る(CouponService.quote)。
      */
     @PostMapping("api/coupon/internal/quote")
     Quote quote(@RequestParam("userId") Long userId, @RequestParam("couponName") String couponName,
@@ -68,6 +66,7 @@ public interface CouponServiceClient {
      *
      * <p>[JA] coupon-service の {@code CouponResponse} のうち金額計算に必要な部分。
      * 相手の DTO をそのまま持ってきて使わない理由はモジュール境界だ — coupon-service の内部表現が変わってもここが壊れない。知らないフィールドは無視される。
+     *
      *
      *
      * @param totalAfterDiscount 할인 후 총액

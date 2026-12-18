@@ -33,7 +33,7 @@ class LoggingRebalanceListenerTest {
     void commitsBeforeRevoke() {
         TopicPartition tp = new TopicPartition("payment", 0);
         MockConsumer<String, String> consumer = consumerWith(tp, 3);
-        consumer.poll(java.time.Duration.ofMillis(10));            // 3건을 읽어 position 이 3 이 된다 ／ [JA] 3 件を読んで position が 3 になる
+        consumer.poll(java.time.Duration.ofMillis(10));            // 3건을 읽어 position 이 3 이 된다 [JA] 3 件を読んで position が 3 になる
 
         new LoggingRebalanceListener().onPartitionsRevokedBeforeCommit(consumer, List.of(tp));
 

@@ -34,8 +34,7 @@ eureka:
 
 
 feign:
-  # 서비스 간 Feign 호출 대상. 기존에는 어디에도 정의돼 있지 않아
-  # @FeignClient(url="${feign.*-url}") 해석 실패로 기동 자체가 불가능했다.
+  # 서비스 간 Feign 호출 대상 — @FeignClient(url="${feign.*-url}") 가 읽는다(없으면 기동하지 못한다).
   # 환경변수(FEIGN_*_URL, k8s ConfigMap)로 오버라이드 가능.
   # [JA] サービス間 Feign 呼び出しの対象。以前はどこにも定義されておらず
   #      @FeignClient(url="${feign.*-url}") の解決失敗で起動自体が不可能だった。

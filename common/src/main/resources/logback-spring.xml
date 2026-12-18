@@ -28,11 +28,10 @@
 
     <!--
       [traceId,spanId,userId] — traceId·spanId 는 Micrometer Tracing, userId 는 UserMdcFilter 가 넣는다.
-      예전 서비스 yml 의 패턴에 userId 만 더했다.
 
-      🐛 %mask(...) 뒤의 {} 를 지우지 말 것. logback 은 복합 변환자 %mask(...) 바로 뒤에 붙은 %n 을
-         줄바꿈이 아니라 글자 "%n" 으로 찍는다. 운영에서 모든 줄이 "…%n2026-09-24 …" 처럼 한 줄로 붙어
-         기동 실패 메시지조차 읽을 수 없었다. 빈 옵션 {} 로 복합 변환자를 닫으면 정상이다(가드 B-57b).
+      ⚠️ %mask(...) 뒤의 {} 를 지우지 말 것. logback 은 복합 변환자 %mask(...) 바로 뒤에 붙은 %n 을
+         줄바꿈이 아니라 글자 "%n" 으로 찍는다 — 모든 줄이 한 줄로 붙어 기동 실패 메시지조차 읽을 수 없다.
+         빈 옵션 {} 로 복합 변환자를 닫으면 정상이다(가드 B-57b).
     -->
     <property name="TEXT_PATTERN"
               value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{traceId:-},%X{spanId:-},%X{userId:-}] %-5level %logger{36} - %mask(%msg){}%n%mask(%wEx){}"/>

@@ -13,8 +13,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.data.jpa.repository.Lock;
-import jakarta.persistence.LockModeType;
 
 import com.project.common.constants.OrderStatus;
 import com.project.common.dto.order.PurchaseStatDto;
@@ -23,23 +21,12 @@ import com.project.order_service.model.Order;
 @Repository
 public interface OrderRepository extends JpaRepository<Order, Long> {
     
-    // 비관적 잠금: 주문을 조회할 때 다른 트랜잭션이 해당 주문을 변경하지 못하도록 락을 겁니다.
-    // [JA] 悲観的ロック: 注文を照会する時、他のトランザクションがその注文を変更できないようロックをかける。
-    //@Lock(LockModeType.PESSIMISTIC_WRITE)
-    //@Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Order> findByOrderIdAndOrderStatus(Long orderId, OrderStatus status);
 
-    // 낙관적 잠금: 주문 엔티티의 @Version 필드를 활용하여 동시성 문제를 해결합니다.
-    // [JA] 楽観的ロック: 注文エンティティの @Version フィールドを活用して同時実行の問題を解決する。
-    //@Lock(LockModeType.OPTIMISTIC)
-    /**
-    //@Lock(LockModeType.OPTIMISTIC)
     /**
      * 추적 번호로 주문 — 품목 · 배송지를 함께 읽는다. 결제 시작 · 입금 안내 · Stripe 처럼 트랜잭션 밖에서 이 주문의 품목을 쓰는 곳이 많다
-     * (open-in-view 를 끈 뒤로는 지연 로딩이 거기서 실패한다, B-87).
-     *
-     * <p>[JA] 追跡番号で注文 — 品目 · 配送先を一緒に読む。決済開始 · 入金案内 · Stripe のように、トランザクションの外でこの注文の品目を使う所が多い
-     * (open-in-view を切ってからは遅延ロードがそこで失敗する、B-87)。
+     * (open-in-view 가 꺼져 있어 지연 로딩이 거기서 실패한다, B-87).
+     * [JA] 追跡番号で注文 — 品目 · 配送先を一緒に読む。決済開始 · 入金案内 · Stripe などトランザクション外で品目を使う所が多い(open-in-view が切れていて遅延ロードがそこで失敗する, B-87)。
      */
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"orderedProducts", "shippingAddress"})
     Optional<Order> findByTrackingId(String trackingId);
@@ -51,14 +38,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     /**
      * 주문 행을 잠그고(SELECT … FOR UPDATE) 지금 버전을 읽는다 — 돈이 오가는 경로(환불 · 결제 기록)를 줄 세운다.
      *
-     * <p>🐛 예전에는 잠그지 않고 읽어 @Version 이 커밋 때만 봤다. 같은 주문의 환불 둘이 겹치면 둘 다 제공자에게 돈을 돌려주게 한 뒤
-     * 늦은 쪽의 커밋만 낙관적 잠금으로 실패했다 — 돈은 두 번 나가고 기록은 한 번이었다. 잠근 뒤 버전이 읽은 것과 다르면
+     * <p>@Version 은 커밋 때만 보므로, 잠그지 않으면 같은 주문의 환불 둘이 겹칠 때 둘 다 제공자에게 돈을 돌려주게 한 뒤
+     * 늦은 쪽의 커밋만 실패한다(돈은 두 번 나가고 기록은 한 번). 잠근 뒤 버전이 읽은 것과 다르면
      * (그 사이 다른 요청이 바꿨다) 제공자를 부르기 전에 멈춘다.
-     * [JA] 注文行をロックして(SELECT … FOR UPDATE)現在のバージョンを読む — お金が動く経路(返金 · 決済記録)を直列化する。
-     * 以前はロックせずに読み、@Version はコミット時にしか見なかった。同じ注文の返金二つが重なると両方とも提供者にお金を返させた後、
-     * 遅い方のコミットだけが楽観ロックで失敗した — お金は二回出て記録は一回だった。ロック後にバージョンが読んだものと違えば
-     * (その間に別のリクエストが変えた)提供者を呼ぶ前に止まる。
-     * [JA] 注文行をロックして現在のバージョンを読む — 返金を直列化する。以前は二つの返金が両方とも提供者を呼び、記録は一回だった。
+     * [JA] 注文行をロックして現在のバージョンを読む — 返金を直列化する。ロックしないと二つの返金が両方とも提供者を呼んでしまう。
      */
     @org.springframework.data.jpa.repository.Query(value = "select version from orders.orders where order_id = :id for update",
             nativeQuery = true)
@@ -134,6 +117,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
      // [JA] --- ページベースの照会メソッド (Pageable) ---
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 페이지 단위로 조회합니다.
      *
      * <p>[JA] 顧客 ID で注文一覧をページ単位で照会する。
@@ -149,6 +133,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     // --- 커서 기반 조회 메서드 (Cursor-based Pagination) ---
     // [JA] --- カーソルベースの照会メソッド (Cursor-based Pagination) ---
+    /**
     /**
     /**
      * 특정 고객의 주문 목록을 커서를 기준으로 페이지 단위로 조회합니다.
@@ -185,23 +170,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     /**
      * 상태로 거른 커서 조회.
      *
-     * <p>🐛 위의 커서 메서드들에는 <b>상태 조건이 없다.</b> 그런데 주문 목록 화면은 상태로
-     * 거른다(All / Paid / Unpaid …). 그래서 기존 목록 조회는 주문을 전부 가져온 뒤
-     * <b>자바에서</b> 한 건씩 다시 조회하며 걸렀고, 조건에 맞지 않는 주문은 {@code null} 로
-     * 남아 <b>응답 목록에 null 이 그대로 섞여 나갔다</b>(OrderDataService.getOrders).
-     * 화면이 `order?.id` 처럼 물음표를 붙여 가며 그리던 이유가 이것이다 — "Paid" 를 골라도
-     * 행 수는 그대로이고 대부분이 빈 줄이었다.
-     *
-     * <p>거르기는 SQL 에서 한다. 페이지 크기만큼 <b>실제로 그 상태인</b> 주문이 온다.
-     *
-     * <p>[JA] 状態で絞ったカーソル照会。
-     * 🐛 上のカーソルメソッドには<b>状態条件がない。</b>ところが注文一覧画面は状態で
-     * 絞る(All / Paid / Unpaid …)。そのため既存の一覧照会は注文を全部取得した後
-     * <b>Java で</b>一件ずつ再照会しながら絞っており、条件に合わない注文は {@code null} として
-     * 残り、<b>応答リストに null がそのまま混じって出ていった</b>(OrderDataService.getOrders)。
-     * 画面が `order?.id` のように疑問符を付けながら描いていた理由がこれである — 「Paid」を選んでも
-     * 行数はそのままで、ほとんどが空行だった。
-     * 絞り込みは SQL で行う。ページサイズ分だけ<b>実際にその状態の</b>注文が来る。
+     * <p>위의 커서 메서드들에는 <b>상태 조건이 없다.</b> 주문 목록 화면은 상태로 거르므로(All / Paid / Unpaid …)
+     * 거르기는 자바가 아니라 SQL 에서 한다 — 페이지 크기만큼 <b>실제로 그 상태인</b> 주문이 오고, 응답에 null 이 섞이지 않는다.
+     * [JA] 状態で絞ったカーソル照会。上のカーソルメソッドには状態条件がない。注文一覧画面は状態で絞るので、絞り込みは Java ではなく SQL で行う — ページサイズ分だけ実際にその状態の注文が来て、応答に null が混ざらない。
      */
     Page<Order> findByCustomerIdAndOrderStatusOrderByOrderIdDesc(Long customerId, OrderStatus status,
             Pageable pageable);

@@ -95,7 +95,7 @@ class FlywayHistorySchemaTest {
         start().run(ctx -> assertThat(ctx).hasNotFailed());
         String homeSections = rows("select count(*) from content.home_section").get(0);
 
-        start().run(ctx -> assertThat(ctx).hasNotFailed());   // 파드가 다시 뜬다 ／ [JA] ポッドが再び起動する
+        start().run(ctx -> assertThat(ctx).hasNotFailed());   // 파드가 다시 뜬다 [JA] ポッドが再び起動する
 
         assertThat(rows("select count(*) from content.home_section").get(0)).as("V10 의 첫 화면 구성이 두 벌이 되지 않는다")
                 .isEqualTo(homeSections);

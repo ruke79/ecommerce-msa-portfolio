@@ -35,7 +35,7 @@ class TransactionalSendsTest {
     private KafkaTemplate<String, String> transactionalTemplate() {
         MockProducerFactory<String, String> factory = new MockProducerFactory<>((tx, id) -> {
             last[0] = new MockProducer<>(true, new StringSerializer(), new StringSerializer());
-            last[0].initTransactions();   // 실제 팩토리가 하는 일 ／ [JA] 実際のファクトリーがすること
+            last[0].initTransactions();   // 실제 팩토리가 하는 일 [JA] 実際のファクトリーがすること
             return last[0];
         }, "tx-");
         return new KafkaTemplate<>(factory);

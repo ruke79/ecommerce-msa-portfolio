@@ -120,7 +120,7 @@ class SearchFilterFacetsScaleTest {
     @BeforeEach
     void seed() {
         try (var c = redisConnectionFactory.getConnection()) {
-            c.serverCommands().flushAll();   // 앞 실행의 캐시 없이 ／ [JA] 前の実行のキャッシュなしで
+            c.serverCommands().flushAll();   // 앞 실행의 캐시 없이 [JA] 前の実行のキャッシュなしで
         }
         Integer seeded = jdbc.queryForObject("select count(*) from product.product where category_id = ?", Integer.class, CATEGORY);
         if (seeded != null && seeded == PRODUCTS) {

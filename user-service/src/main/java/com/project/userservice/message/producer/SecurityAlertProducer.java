@@ -21,10 +21,9 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 새 기기 로그인을 알린다 — {@code SECURITY_ALERT}.
  *
- * <p>🐛 <b>이 알림은 만들어지는 경로가 없었다.</b> 메일 제목({@code MailTemplates})·
- * SMS 문구({@code SmsTemplates})·메일 종류 매핑({@code MailKind})은 물론이고, 수신 설정에
- * <b>"보안 알림은 사용자가 꺼도 보낸다"</b>는 예외까지 들어가 있었다
- * ({@code NotificationPreference.shouldSendSms}). 전부 갖춰 놓고 만드는 쪽만 없었다.
+ * <p>받는 쪽은 메일 제목({@code MailTemplates})·SMS 문구({@code SmsTemplates})·메일 종류 매핑({@code MailKind})과
+ * <b>"보안 알림은 사용자가 꺼도 보낸다"</b>는 수신 설정 예외({@code NotificationPreference.shouldSendSms})를 갖고 있다 —
+ * 이 클래스가 그 이벤트를 만든다.
  *
  * <p><b>값을 JSON 문자열로 보낸다.</b> 이 서비스의 다른 프로듀서는 Avro 를 쓰지만(사가
  * 경로라 스키마가 계약이다), 알림 서비스는 이벤트를 {@code JsonNode} 로 느슨하게 읽는다
@@ -103,6 +102,7 @@ public class SecurityAlertProducer {
      * 새 기기 로그인을 발행한다.
      *
      * <p>[JA] 新しい端末からのログインを発行する。
+     *
      *
      * @param email 알림 서비스가 메일을 보낼 주소. 이 서비스만 알고 있다.
      *     [JA] 通知サービスがメールを送るアドレス。このサービスだけが知っている。
@@ -249,7 +249,7 @@ public class SecurityAlertProducer {
                     .digest(familyId.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             return java.util.HexFormat.of().formatHex(h, 0, 16);
         } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);   // SHA-256 은 모든 JVM 에 있다 ／ [JA] SHA-256 はすべての JVM にある
+            throw new IllegalStateException(e);   // SHA-256 은 모든 JVM 에 있다 [JA] SHA-256 はすべての JVM にある
         }
     }
 
@@ -265,10 +265,10 @@ public class SecurityAlertProducer {
     /**
      * 트랜잭션 안이면 <b>커밋 뒤에</b> 보내고, 결과를 확인한다.
      *
-     * <p>🐛 예전: {@code send} 만 하고 결과를 보지 않았다 — 브로커가 끊겨도 "발행" INFO 가 남고 메일은 나가지 않았다(아무도 몰랐다).
-     * 그리고 트랜잭션 안에서 바로 보내, {@code @Version} 충돌 등으로 롤백돼도 "2FA 꺼짐" 같은 알림은 이미 나갔다 — 일어나지 않은 일을 알렸다.
+     * <p>결과를 보지 않으면 브로커가 끊겨도 "발행" INFO 만 남고, 트랜잭션 안에서 바로 보내면 {@code @Version} 충돌 등으로
+     * 롤백돼도 "2FA 꺼짐" 같은 알림이 이미 나가 일어나지 않은 일을 알린다.
      */
-    // [JA] トランザクション中ならコミット後に送り、結果を確かめる。以前は結果を見ず、ロールバックされても通知は既に出ていた。
+    // [JA] トランザクション中ならコミット後に送り、結果を確かめる(ロールバックされた出来事を知らせない)。
     private void send(Long userId, String payload, String what) {
         Runnable task = () -> kafkaTemplate.send(TOPIC, String.valueOf(userId), payload).whenComplete((result, error) -> {
             if (error != null) {

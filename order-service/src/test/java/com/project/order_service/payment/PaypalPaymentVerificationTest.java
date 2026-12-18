@@ -329,7 +329,7 @@ class PaypalPaymentVerificationTest {
     void sameOrderSamePaymentIsIdempotent() {
         paypalSays("COMPLETED", "5998", "USD");
         order.setPaymentProvider(PaymentProvider.PAYPAL);
-        order.setProviderPaymentId(PAYPAL_ORDER_ID);   // 이미 반영된 상태 ／ [JA] 既に反映された状態
+        order.setProviderPaymentId(PAYPAL_ORDER_ID);   // 이미 반영된 상태 [JA] 既に反映された状態
 
         assertThatCode(() ->
                 record(PAYPAL_ORDER_ID))

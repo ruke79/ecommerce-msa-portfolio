@@ -37,7 +37,7 @@ import lombok.extern.slf4j.Slf4j;
  *              = live      실제 결제
  * </pre>
  *
- * <p>🐛 <b>예전에는 스위치가 없었다.</b> 맞춰야 하는 값이 <b>세 군데</b>에 흩어져 있었다:
+ * <p>맞춰야 하는 값이 <b>세 군데</b>에 흩어져 있다:
  *
  * <ol>
  *   <li>서버의 {@code PAYPAL_API_BASE_URL} (샌드박스/라이브 호스트)</li>
@@ -53,23 +53,11 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>그래서 {@code paypal.env} 하나로 줄이고, 호스트를 그 값에서 <b>유도한다.</b> 굳이
  * {@code api-base-url} 을 따로 주면 env 와 맞는지 확인하고 <b>어긋나면 기동을 막는다</b> —
- * 두 값이 조용히 어긋나 있는 것이 애초의 문제였다.
- *
- * <p>[JA] PayPal 決済検証の配線。
- * paypal.verification.mode = http は PayPal に実際に照会する(既定 · 運用)、= disabled は検証しない(ローカル開発専用、警告を出す)。
- * ⚠️ <b>既定値が http であることが重要だ。</b> 資格情報を入れないと起動が失敗する — それが意図だ。決済検証は
- * 「設定しなければ黙って切れる」種類になってはならない。検証なしで回すには {@code disabled} を <b>明示的に書く必要がある</b>。
- * メール・SMS は逆に logging が既定値だが(docs/29)、安全な方向が互いに違うからだ: メールは誤って <b>送ること</b> が危険で、
- * 決済は誤って <b>通すこと</b> が危険だ。
- * サンドボックス / ライブ: paypal.env = sandbox はテスト(既定値)、= live は実際の決済。
- * 🐛 <b>以前はスイッチがなかった。</b> 合わせるべき値が <b>3 か所</b> に散らばっていた: サーバーの {@code PAYPAL_API_BASE_URL}
- * (サンドボックス/ライブのホスト)、サーバーの {@code PAYPAL_CLIENT_ID}/{@code SECRET}、<b>ブラウザの</b>
- * {@code REACT_APP_PAYPAL_CLIENT_ID}(フロントの <b>ビルド時点</b> で埋め込まれる、B-51)。
- * 3 つがずれても <b>起動は成功する。</b> 症状は決済画面まで行った後にようやく出る — ブラウザはサンドボックスで決済を作ったのに
- * サーバーはライブに照会するので「そんな注文はない」となり、ユーザーには「決済したのに反映されない」と見える。
- * <b>お金が動いた後に表面化する種類の設定ミスだ。</b>
- * そこで {@code paypal.env} 1 つに減らし、ホストをその値から <b>導く。</b> あえて {@code api-base-url} を別に与えれば env と合うかを
- * 確かめ <b>ずれていれば起動を止める</b> — 2 つの値が黙ってずれていることがそもそもの問題だった。
+ * 두 값이 조용히 어긋나는 것을 막는다.
+ * [JA] PayPal 決済検証の配線。paypal.verification.mode = http(既定 · 運用 — 実際に照会)/ disabled(ローカル専用・警告)。
+ * [JA] 既定値が http なのが重要 — 資格情報がないと起動に失敗する(意図どおり)。決済検証は「設定しなければ黙って切れる」ものであってはならない。メール・SMS は逆に logging が既定(docs/29) — メールは誤って<b>送る</b>のが、決済は誤って<b>通す</b>のが危険。
+ * [JA] sandbox / live — 合わせる値が三か所(サーバーの PAYPAL_API_BASE_URL · PAYPAL_CLIENT_ID/SECRET · ブラウザの REACT_APP_PAYPAL_CLIENT_ID(ビルド時, B-51))。ずれても起動は成功し、お金が動いた後に初めて表れる。
+ * [JA] そこで {@code paypal.env} 一つにしてホストをそこから導く。{@code api-base-url} を別に与えたら env と合うか確かめ、ずれれば起動を止める。
  */
 @Slf4j
 @Configuration

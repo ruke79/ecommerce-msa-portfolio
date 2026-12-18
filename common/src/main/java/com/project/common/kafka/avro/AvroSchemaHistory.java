@@ -32,7 +32,7 @@ public final class AvroSchemaHistory {
     private AvroSchemaHistory() {
     }
 
-    /** 클래스패스의 옛 스키마들을 담은 저장소. 하나라도 없거나 깨졌으면 기동 단계에서 실패한다. ／ [JA] クラスパスの古いスキーマを入れたストア。一つでもなかったり壊れていたりすれば起動段階で失敗する。 */
+    /** 클래스패스의 옛 스키마들을 담은 저장소. 하나라도 없거나 깨졌으면 기동 단계에서 실패한다. [JA] クラスパスの古いスキーマを入れたストア。一つでもなかったり壊れていたりすれば起動段階で失敗する。 */
     public static SchemaStore.Cache store(String... resources) {
         SchemaStore.Cache store = new SchemaStore.Cache();
         for (String resource : resources) {
@@ -48,7 +48,7 @@ public final class AvroSchemaHistory {
         return store;
     }
 
-    /** 옛 스키마 하나 — 전환 릴리스 동안 옛 작성 스키마로 쓸 때, 그리고 옛 소비자를 흉내 내는 테스트에서. ／ [JA] 古いスキーマ一つ — 移行リリースの間に古い書き込みスキーマで書くとき、そして古いコンシューマーを模倣するテストで。 */
+    /** 옛 스키마 하나 — 전환 릴리스 동안 옛 작성 스키마로 쓸 때, 그리고 옛 소비자를 흉내 내는 테스트에서. [JA] 古いスキーマ一つ — 移行リリースの間に古い書き込みスキーマで書くとき、そして古いコンシューマーを模倣するテストで。 */
     public static Schema schema(String resource) {
         try (InputStream in = AvroSchemaHistory.class.getClassLoader().getResourceAsStream(resource)) {
             if (in == null) {
@@ -60,19 +60,19 @@ public final class AvroSchemaHistory {
         }
     }
 
-    /** chat 토픽의 옛 스키마 — v1 은 senderId 가 없고 발신자를 email 로 나타냈다. v2 는 둘 다 있었다. ／ [JA] chat トピックの古いスキーマ — v1 は senderId がなく送信者を email で表していた。v2 は両方あった。 */
+    /** chat 토픽의 옛 스키마 — v1 은 senderId 가 없고 발신자를 email 로 나타냈다. v2 는 둘 다 있었다. [JA] chat トピックの古いスキーマ — v1 は senderId がなく送信者を email で表していた。v2 は両方あった。 */
     public static final String[] CHAT_MESSAGE = {
             "avro-history/ChatMessage-v1.avsc", "avro-history/ChatMessage-v2.avsc" };
 
-    /** user-created 토픽의 옛 스키마 — v1 은 email 이 있었다. ／ [JA] user-created トピックの古いスキーマ — v1 は email があった。 */
+    /** user-created 토픽의 옛 스키마 — v1 은 email 이 있었다. [JA] user-created トピックの古いスキーマ — v1 は email があった。 */
     public static final String[] USER_CREATED = { "avro-history/UserCreatedRequest-v1.avsc" };
 
-    /** cart-empty·cart-rollback·coupon-use 의 옛 스키마 — v1 은 사용자 액세스 토큰(authorizationToken)을 실었다. ／ [JA] cart-empty · cart-rollback · coupon-use の古いスキーマ — v1 は利用者のアクセストークン(authorizationToken)を載せていた。 */
+    /** cart-empty·cart-rollback·coupon-use 의 옛 스키마 — v1 은 사용자 액세스 토큰(authorizationToken)을 실었다. [JA] cart-empty · cart-rollback · coupon-use の古いスキーマ — v1 は利用者のアクセストークン(authorizationToken)を載せていた。 */
     public static final String[] CART_EMPTY = { "avro-history/CartEmptyRequest-v1.avsc", "avro-history/CartEmptyRequest-v2.avsc" };
     public static final String[] CART_ROLLBACK = { "avro-history/CartRollbackRequest-v1.avsc" };
     public static final String[] COUPON_USE = { "avro-history/CouponUseRequest-v1.avsc" };
 
-    /** coupon-rollback 의 옛 스키마 — v1 은 orderId 가 없었다(어느 주문의 보상인지 몰라 아무 주문이 쓴 쿠폰이나 되돌렸다). ／ [JA] coupon-rollback の古いスキーマ — v1 は orderId がなかった(どの注文の補償か分からず、どの注文が使ったクーポンでも戻していた)。 */
+    /** coupon-rollback 의 옛 스키마 — v1 은 orderId 가 없었다(어느 주문의 보상인지 몰라 아무 주문이 쓴 쿠폰이나 되돌렸다). [JA] coupon-rollback の古いスキーマ — v1 は orderId がなかった(どの注文の補償か分からず、どの注文が使ったクーポンでも戻していた)。 */
     public static final String[] COUPON_ROLLBACK = { "avro-history/CouponRollbackRequest-v1.avsc" };
 
     /**

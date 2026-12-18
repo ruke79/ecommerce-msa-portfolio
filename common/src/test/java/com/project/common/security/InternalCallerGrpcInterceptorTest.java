@@ -96,7 +96,7 @@ class InternalCallerGrpcInterceptorTest {
 
     private StockReservationGrpc.StockReservationBlockingStub client(String keyStore) throws Exception {
         var ssl = keyStore == null
-                ? GrpcSslContexts.forClient().trustManager(new java.io.File(ca)).build()   // 인증서를 내지 않는 클라이언트 ／ [JA] 証明書を出さないクライアント
+                ? GrpcSslContexts.forClient().trustManager(new java.io.File(ca)).build()   // 인증서를 내지 않는 클라이언트 [JA] 証明書を出さないクライアント
                 : GrpcTls.client(keyStore, TestPki.PASSWORD, ca);
         channel = NettyChannelBuilder.forAddress("localhost", server.getPort()).sslContext(ssl).build();
         return StockReservationGrpc.newBlockingStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS);

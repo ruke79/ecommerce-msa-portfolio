@@ -70,7 +70,7 @@ class HttpKeepAliveTest {
         }
 
         p = new Properties();
-        p.setProperty("http.maxConnections", "7");   // 명령행 -D ／ [JA] コマンドラインの -D
+        p.setProperty("http.maxConnections", "7");   // 명령행 -D [JA] コマンドラインの -D
         HttpKeepAlive.apply(Map.of("HTTP_KEEPALIVE_MAX_CONNECTIONS", "128"), p);
         assertThat(p.getProperty("http.maxConnections")).isEqualTo("7");
     }
@@ -139,7 +139,7 @@ class HttpKeepAliveTest {
             server.setHttpsConfigurator(new HttpsConfigurator(ctx));
             Set<Integer> conns = ConcurrentHashMap.newKeySet();
             server.createContext("/", ex -> {
-                conns.add(ex.getRemoteAddress().getPort());   // 클라이언트 포트 = 연결 하나 ／ [JA] クライアントポート = 接続一つ
+                conns.add(ex.getRemoteAddress().getPort());   // 클라이언트 포트 = 연결 하나 [JA] クライアントポート = 接続一つ
                 try {
                     Thread.sleep(5);
                 } catch (InterruptedException e) {

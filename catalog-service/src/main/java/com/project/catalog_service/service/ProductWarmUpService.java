@@ -20,7 +20,7 @@ public class ProductWarmUpService {
     private final ProductService productService;
     private final CategoryRepository categoryRepository;
     private final SubcategoryRepository subcategoryRepository;
-    private final RedisTemplate<String, Object> redisTemplate; // RedisTemplate 주입 추가 ／ [JA] RedisTemplate の注入を追加
+    private final RedisTemplate<String, Object> redisTemplate; // RedisTemplate 주입 추가 [JA] RedisTemplate の注入を追加
 
     // 캐시 생성 여부를 확인하기 위한 고유한 플래그 키
     // [JA] キャッシュ生成済みかを確認するための固有のフラグキー
@@ -34,9 +34,9 @@ public class ProductWarmUpService {
      * Redis にフラグキーがなければキャッシュを作り、あればスキップする。
      */
     // 트랜잭션 없음 — @PostConstruct 는 프록시가 생기기 전에 대상 객체에서 바로 불려 @Transactional 이 적용되지 않는다(B-108).
-    // 예전의 readOnly 는 한 번도 열리지 않았고, 열렸다면 워밍업 전체(카테고리 × 하위 카테고리) 동안 커넥션 하나를 쥐었다 —
+    // 트랜잭션이 열렸다면 워밍업 전체(카테고리 × 하위 카테고리) 동안 커넥션 하나를 쥘 것이다 —
     // 저장소 호출 · productService(프록시)가 각자 짧게 연다.
-    // [JA] @PostConstruct はプロキシ前の対象で呼ばれ、@Transactional は効かない。以前の readOnly は一度も開かれていなかった。
+    // [JA] @PostConstruct はプロキシ前の対象で呼ばれ、@Transactional は効かない。リポジトリ · productService がそれぞれ短く開く。
     @PostConstruct
     public void warmUpProductCachesOnStartup() {
         // 1. Redis에 캐시 초기화 플래그가 있는지 확인
@@ -45,7 +45,7 @@ public class ProductWarmUpService {
         
         if (Boolean.TRUE.equals(isCacheInitialized)) {
             log.info("Product cache already exists in Redis. Skipping warm-up.");
-            return; // 캐시가 있으면 메서드 실행을 중단 ／ [JA] キャッシュがあればメソッドの実行を中断
+            return; // 캐시가 있으면 메서드 실행을 중단 [JA] キャッシュがあればメソッドの実行を中断
         }
 
         log.info("Starting to warm up product caches...");

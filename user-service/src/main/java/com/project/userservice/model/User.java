@@ -10,7 +10,6 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -19,8 +18,6 @@ import lombok.experimental.SuperBuilder;
 import lombok.AccessLevel;
 import lombok.Builder;
 
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -66,7 +63,7 @@ public class User extends BaseEntity{
 
     @Size(max = 120)
     @Column(name = "password")
-    @JsonIgnore  // 보안상 외부노출 방지 ／ [JA] セキュリティ上、外部への露出を防ぐ
+    @JsonIgnore  // 보안상 외부노출 방지 [JA] セキュリティ上、外部への露出を防ぐ
     private String password;
 
     
@@ -87,12 +84,11 @@ public class User extends BaseEntity{
     /**
      * 로그인(세션 발급)을 해도 되는 계정인가 — 메일 인증(enabled) · 관리자 잠금 · 계정 만료 · 자격 만료 넷 다.
      *
-     * <p>🐛 예전에는 갱신 경로(RefreshTokenController)만 넷을 다 봤다. 비밀번호 로그인은 enabled 만, 패스키 · 메일 확인은
-     * 잠금까지만, 소셜 · 2FA 확인은 아무것도 보지 않아 — 관리자가 잠가도 다시 로그인하면 액세스 토큰을 또 받았다. 세션을 주는
-     * 곳은 모두 이것을 본다. 로그인 5회 실패의 자동 잠금은 여기가 아니다 — Redis 의 잠금 키(LoginAttemptService).
+     * <p>세션을 주는 곳(비밀번호 · 패스키 · 메일 확인 · 소셜 · 2FA 확인 · 갱신)은 모두 이것을 본다 — 한 곳이라도 빠지면
+     * 관리자가 잠가도 그 길로 다시 로그인해 액세스 토큰을 받는다. 로그인 5회 실패의 자동 잠금은 여기가 아니다 — Redis 의 잠금 키(LoginAttemptService).
      */
     // [JA] ログイン(セッション発行)してよいアカウントか — メール認証 · 管理者ロック · アカウント期限 · 資格期限の四つ全部。
-    //      以前は更新経路だけが四つを見ており、管理者がロックしても再ログインでアクセストークンを得られた。
+    //      セッションを渡す所はすべてこれを見る(一つでも漏れると管理者のロックを再ログインで抜けられる)。
     public boolean canSignIn() {
         // 필드가 아니라 게터로 — 지연 로딩 프록시에서 필드는 비어 있다.
         // [JA] フィールドではなくゲッターで — 遅延ロードのプロキシではフィールドが空である。
@@ -103,7 +99,7 @@ public class User extends BaseEntity{
     private LocalDate accountExpiryDate;
 
     // 🔒 TOTP 비밀 — 이 값이 있으면 그 계정의 6자리를 언제든 만들 수 있다(docs/70).
-    //    · 응답에 절대 싣지 않는다(@JsonIgnore) — 예전에는 관리자 사용자 목록이 엔티티를 그대로 내보내 모든 사용자의 비밀이 실렸다.
+    //    · 응답에 절대 싣지 않는다(@JsonIgnore) — 엔티티가 그대로 응답에 실려도 비밀은 나가지 않게.
     //    · DB 에는 AES-256-GCM 암호문으로 둔다(TotpSecretConverter). 엔티티 코드는 평문만 본다.
     //    [JA] 🔒 TOTP の秘密 — この値があればそのアカウントの 6 桁をいつでも作れる(docs/70)。
     //    · 応答には絶対に載せない(@JsonIgnore)— 以前は管理者のユーザー一覧がエンティティをそのまま出しており、全ユーザーの秘密が載っていた。
@@ -173,15 +169,8 @@ public class User extends BaseEntity{
     private java.time.LocalDateTime passwordChangedAt;
 
     // ── 로그인 실패 잠금 ──────────────────────────────────────────────
-    // 엔티티에 없다 — 횟수 · 잠금은 Redis(LoginAttemptService, 이메일 해시 열쇠)다. 🐛 V4 의 failed_login_attempts ·
-    // lock_expires_at 열은 Redis 로 옮긴 뒤 아무도 읽지 않는데 필드와 "잠금 판정은 lockExpiresAt" 주석만 남아, 리뷰가 그 주석을
-    // 사실로 읽었다(UserLockFieldsTest). 열은 contract 릴리스(V19)에서 지웠다(그 전까지 failed_login_attempts 는 NOT NULL DEFAULT 0 이라
-    // 필드가 없어도 INSERT 가 됐다).
-    // [JA] ── ログイン失敗ロック ── エンティティにない — 回数 · ロックは Redis(LoginAttemptService、メールハッシュのキー)。🐛 V4 の
-    //      failed_login_attempts · lock_expires_at 列は Redis に移した後誰も読まないのに、フィールドと「ロック判定は lockExpiresAt」のコメント
-    //      だけが残り、レビューがそのコメントを事実として読んだ(UserLockFieldsTest)。列は contract リリース(V19)で消した(それまで
-    //      failed_login_attempts は NOT NULL DEFAULT 0 なので、フィールドがなくても INSERT できた)。
-    // [JA] エンティティにない — 回数・ロックは Redis。V4 の列は誰も読まず、フィールドと古い注釈だけが残っていた。列は contract(V19)で削除した。
+    // 엔티티에 없다 — 횟수 · 잠금은 Redis(LoginAttemptService, 이메일 해시 열쇠)다(UserLockFieldsTest).
+    // [JA] エンティティにない — 回数・ロックは Redis。
 
     // ── 회원 탈퇴 (V6) ────────────────────────────────────────────────
     // 상태를 boolean 이 아니라 시각으로 둔다. "언제 지워지는지"를 답할 수 있어야 화면이
@@ -258,41 +247,36 @@ public class User extends BaseEntity{
     @ManyToOne(fetch = FetchType.LAZY, cascade = {CascadeType.MERGE})
     @JoinColumn(name = "role_id", referencedColumnName = "role_id")
     @JsonBackReference
-    @ToString.Exclude    // 양방향 관계에서 순환 참조 방지 ／ [JA] 双方向関係での循環参照を防ぐ
+    @ToString.Exclude    // 양방향 관계에서 순환 참조 방지 [JA] 双方向関係での循環参照を防ぐ
     private Role role;
     
         
     @Builder.Default
     @OneToMany(mappedBy="user", fetch = FetchType.LAZY,
             cascade = CascadeType.PERSIST,targetEntity = ShippingAddress.class)
-    @JsonManagedReference // ShippingAddress 리스트의 순환 참조를 관리합니다. ／ [JA] ShippingAddress リストの循環参照を管理する。
+    @JsonManagedReference // ShippingAddress 리스트의 순환 참조를 관리합니다. [JA] ShippingAddress リストの循環参照を管理する。
     private List<ShippingAddress> shippingAddresses = new ArrayList<>();
 
     @Builder.Default
     @OneToMany(mappedBy="user", fetch = FetchType.LAZY,
             cascade = CascadeType.PERSIST,targetEntity = WishItem.class)
-    @JsonManagedReference // WishList 리스트의 순환 참조를 관리합니다. ／ [JA] WishList リストの循環参照を管理する。
+    @JsonManagedReference // WishList 리스트의 순환 참조를 관리합니다. [JA] WishList リストの循環参照を管理する。
     private List<WishItem> wishLists = new ArrayList<>();
-
-    // @OneToMany(mappedBy="user", fetch = FetchType.LAZY,
-    // cascade = CascadeType.PERSIST, targetEntity = Order.class)    
-    // private List<Order> orderLists;
-    //private List<Long> orderList;
 
     @Builder.Default
     @OneToMany(mappedBy="reviewedBy", fetch = FetchType.LAZY,
     cascade = CascadeType.PERSIST, targetEntity = Review.class)    
-    @JsonManagedReference // Review 리스트의 순환 참조를 관리합니다. ／ [JA] Review リストの循環参照を管理する。
+    @JsonManagedReference // Review 리스트의 순환 참조를 관리합니다. [JA] Review リストの循環参照を管理する。
     private List<Review> reviews = new ArrayList<>();
 
 
     private String defaultPaymentMethod;
 
    
-    // 🐛 두 생성자는 반드시 this() 로 시작한다. @Builder.Default 는 필드 초기값을 빌더 · 생성된 무인자 생성자로 옮겨서,
-    //    손으로 쓴 생성자에는 남지 않는다 — tier 가 null 로 INSERT 돼 V9(NOT NULL) 뒤로 모든 가입이 DB 에서 거절됐다(UserDefaultsTest).
+    // 두 생성자는 반드시 this() 로 시작한다. @Builder.Default 는 필드 초기값을 빌더 · 생성된 무인자 생성자로 옮겨서,
+    //    손으로 쓴 생성자에는 남지 않는다 — tier 가 null 로 INSERT 되면 V9(NOT NULL)에 가입이 DB 에서 거절된다(UserDefaultsTest).
     // [JA] 二つのコンストラクタは必ず this() で始める。@Builder.Default は初期値をビルダー · 生成された引数なしコンストラクタへ移すため、
-    //      手書きのコンストラクタには残らない — tier が null で INSERT され、V9(NOT NULL)以降すべての登録が DB に拒否されていた。
+    //      手書きのコンストラクタには残らない — tier が null で INSERT されると V9(NOT NULL)で登録が DB に拒否される。
     public User(String userName, String email, String password) {
         this();
         this.username = userName;

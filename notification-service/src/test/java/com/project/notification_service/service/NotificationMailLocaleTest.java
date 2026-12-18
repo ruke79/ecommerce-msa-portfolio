@@ -62,7 +62,7 @@ class NotificationMailLocaleTest {
     @BeforeEach
     void setUp() {
         preference = new NotificationPreference(7L);
-        preference.rememberEmail("buyer@example.com");   // 지역은 비어 있다 — 전화번호를 인증하지 않았다 ／ [JA] 地域は空だ — 電話番号を認証していない
+        preference.rememberEmail("buyer@example.com");   // 지역은 비어 있다 — 전화번호를 인증하지 않았다 [JA] 地域は空だ — 電話番号を認証していない
         when(preferenceRepository.findByUserId(7L)).thenReturn(Optional.of(preference));
         when(notificationRepository.findBySourceEventId(anyString())).thenReturn(Optional.empty());
         when(notificationRepository.saveAndFlush(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));

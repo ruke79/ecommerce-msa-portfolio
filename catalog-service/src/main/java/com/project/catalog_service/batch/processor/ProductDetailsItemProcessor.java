@@ -21,11 +21,10 @@ public class ProductDetailsItemProcessor implements ItemProcessor<ProductDetails
             .orElseThrow(() -> new IllegalArgumentException("Invalid product_id: " + item.getProduct_id()));
         
         return ProductDetails.builder()
-            //.pdetailId(item.getPdetail_id())
             .name(item.getName())
             .value(item.getValue())
             .product(product)
-            .version(0L) // 초기 버전 설정 ／ [JA] 初期バージョン設定
+            .version(0L) // 초기 버전 설정 [JA] 初期バージョン設定
             .build();
     }
 }

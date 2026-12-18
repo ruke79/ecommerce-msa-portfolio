@@ -90,7 +90,7 @@ class NotificationSessionRoutingTest {
         when(jwtUtils.getSessionIdFromJwtToken("token-B")).thenReturn("session-B");
 
         SseEmitter a = service.createEmitter("token-A");
-        service.createEmitter("token-B");   // 공유 필드였다면 여기서 필드가 session-B 가 된다 ／ [JA] 共有フィールドだったなら、ここでフィールドが session-B になる
+        service.createEmitter("token-B");   // 공유 필드였다면 여기서 필드가 session-B 가 된다 [JA] 共有フィールドだったなら、ここでフィールドが session-B になる
 
         // ⚠️ emitter.complete() 는 **비동기 요청에 붙어 있을 때만** 콜백을 돌린다. 단위 테스트의
         //    맨 SseEmitter 는 플래그만 세우므로, 등록된 콜백을 직접 실행한다.

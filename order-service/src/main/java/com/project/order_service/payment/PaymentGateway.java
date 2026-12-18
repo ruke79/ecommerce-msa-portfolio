@@ -5,10 +5,9 @@ import com.project.common.constants.PaymentProvider;
 /**
  * 결제 제공자 <b>포트</b>.
  *
- * <h3>이 인터페이스가 생긴 이유</h3>
+ * <h3>이 인터페이스가 있는 이유</h3>
  *
- * <p>예전에는 결제 확인이 {@code OrderDataService.persisitPaypalPayment} 한 메서드 안에
- * 있었고, 그 안에 <b>두 종류의 것이 섞여 있었다</b>:
+ * <p>결제 확인에는 <b>두 종류의 것</b>이 있다:
  *
  * <ul>
  *   <li><b>PayPal 에만 해당하는 것</b> — PayPal REST 로 주문을 조회하고 status 가
@@ -19,20 +18,18 @@ import com.project.common.constants.PaymentProvider;
  * </ul>
  *
  * <p>둘이 섞여 있으면 <b>결제수단을 하나 추가할 때마다 아래 규칙이 복사된다.</b> 그리고
- * 복사본 중 하나에서 금액 대조를 빠뜨리면 그 수단으로만 결제 없이 주문이 완료된다 —
- * 원래 결함이 정확히 그런 모양이었다.
+ * 복사본 중 하나에서 금액 대조를 빠뜨리면 그 수단으로만 결제 없이 주문이 완료된다(docs/35).
  *
- * <p>그래서 위쪽만 이 포트로 뽑았다. 아래쪽은 {@link PaymentRecordingService} 하나가
+ * <p>그래서 위쪽만 이 포트로 둔다. 아래쪽은 {@link PaymentRecordingService} 하나가
  * 갖고 있고, <b>새 제공자는 그 규칙을 자동으로 상속한다.</b> 결제수단을 추가하는 일은
- * 이제 이 인터페이스를 구현하고 {@link com.project.common.constants.PaymentProvider} 에
+ * 이 인터페이스를 구현하고 {@link com.project.common.constants.PaymentProvider} 에
  * 값을 더하는 것이 전부다.
  *
  * <p>[JA] 決済プロバイダーの<b>ポート</b>。
  *
- * <h3>[JA] このインターフェースができた理由</h3>
+ * <h3>[JA] このインターフェースがある理由</h3>
  *
- * <p>[JA] 以前は決済確認が {@code OrderDataService.persisitPaypalPayment} という一つのメソッドの中にあり、
- * そこには<b>二種類のものが混ざっていた</b>:
+ * <p>[JA] 決済確認には<b>二種類のもの</b>がある:
  *
  * <ul>
  *   <li><b>PayPal だけに当てはまるもの</b> — PayPal REST で注文を照会し、status が
@@ -43,11 +40,10 @@ import com.project.common.constants.PaymentProvider;
  * </ul>
  *
  * <p>[JA] 二つが混ざっていると、<b>決済手段を一つ追加するたびに下の規則が複製される。</b>そして
- * 複製のどれか一つで金額の突き合わせが抜けると、その手段でだけ支払いなしに注文が完了してしまう —
- * 元の欠陥はまさにそういう形だった。
+ * 複製のどれか一つで金額の突き合わせが抜けると、その手段でだけ支払いなしに注文が完了してしまう(docs/35)。
  *
- * <p>[JA] そこで上側だけをこのポートに切り出した。下側は {@link PaymentRecordingService} 一つが
- * 持ち、<b>新しいプロバイダーはその規則を自動的に引き継ぐ。</b>決済手段の追加は、今では
+ * <p>[JA] そこで上側だけをこのポートに置く。下側は {@link PaymentRecordingService} 一つが
+ * 持ち、<b>新しいプロバイダーはその規則を自動的に引き継ぐ。</b>決済手段の追加は、
  * このインターフェースを実装して {@link com.project.common.constants.PaymentProvider} に
  * 値を足すだけである。
  */

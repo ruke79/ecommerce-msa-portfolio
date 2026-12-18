@@ -58,7 +58,7 @@ class ReviewWishlistUniqueMigrationTest {
             // [JA] ユーザー 1 が商品 100 にレビュー二つ(ダブルクリック) — 古いもの(10)にいいね、新しいもの(11)が残らなければならない
             review(db, 10, 1, 100, 310);
             review(db, 11, 1, 100, 311);
-            review(db, 20, 2, 100, 320);   // 다른 사람 — 그대로 ／ [JA] 他の人 — そのまま
+            review(db, 20, 2, 100, 320);   // 다른 사람 — 그대로 [JA] 他の人 — そのまま
             exec(db, "INSERT INTO users.review_like (like_id, review_id, user_id) VALUES (900, 10, 2)");
             // 찜: 사용자 1 · 상품 100 · black 둘, style NULL 둘, 사용자 2 는 하나
             // [JA] お気に入り: ユーザー 1 · 商品 100 · black 二つ、style NULL 二つ、ユーザー 2 は一つ

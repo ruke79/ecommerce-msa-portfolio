@@ -19,7 +19,7 @@ import reactor.core.publisher.Mono;
  *
  * <h2>왜 default-filters 가 아니라 GlobalFilter 인가</h2>
  *
- * 예전에는 이 일을 application-local.yml 의 {@code default-filters} 에서 했다:
+ * 이 일을 application-local.yml 의 {@code default-filters} 에 두면:
  *
  * <pre>
  *   default-filters:
@@ -29,9 +29,8 @@ import reactor.core.publisher.Mono;
  *     - RemoveRequestHeader=User-Role
  * </pre>
  *
- * 그 옆에는 "default-filters 는 라우트 필터보다 <b>먼저</b> 실행되므로, 여기서 지운 뒤
- * JwtAuthorization 이 검증된 값을 다시 넣는 순서가 된다" 는 주석이 있었다.
- * <b>그 전제가 틀렸다.</b> 스프링 클라우드 게이트웨이 4.2 의
+ * "default-filters 는 라우트 필터보다 <b>먼저</b> 실행되므로, 여기서 지운 뒤 JwtAuthorization 이
+ * 검증된 값을 다시 넣는다" 고 보기 쉽지만 <b>그렇지 않다.</b> 스프링 클라우드 게이트웨이의
  * {@code RouteDefinitionRouteLocator} 를 보면:
  *
  * <ul>
@@ -50,10 +49,9 @@ import reactor.core.publisher.Mono;
  *   4  RemoveRequestHeader=User-Role(기본,4)
  * </pre>
  *
- * <p>결과: <b>검증된 신원이 하위 서비스에 하나도 도달하지 않았다.</b> JwtAuthorization 이
- * 붙은 <b>모든</b> 라우트가 그랬다. 증상은 각 서비스에서 "로그인이 필요합니다"(401) 로
- * 나타났고, 게이트웨이 로그에는 필터가 정상 호출된 것으로 찍혀서 원인이 전혀 드러나지
- * 않았다. 관리자 화면은 배너 호출 하나가 401 을 두 번 받아 앱 전체가 로그아웃됐다.
+ * <p>결과: JwtAuthorization 이 붙은 <b>모든</b> 라우트에서 <b>검증된 신원이 하위 서비스에 하나도
+ * 도달하지 않는다.</b> 각 서비스가 "로그인이 필요합니다"(401) 로 답하는데, 게이트웨이 로그에는
+ * 필터가 정상 호출된 것으로 찍혀 원인이 드러나지 않는다.
  *
  * <p>GlobalFilter 는 라우트 필터와 함께 정렬되지만 자기 {@code getOrder()} 를 그대로
  * 쓴다. {@code HIGHEST_PRECEDENCE} 면 라우트 필터(order 1 부터)보다 반드시 앞이다 —
@@ -86,9 +84,8 @@ public class IdentityHeaderScrubFilter implements GlobalFilter, Ordered {
     /**
      * 게이트웨이만 설정할 수 있는 헤더. JwtAuthorization 이 검증 뒤에 다시 넣는다.
      *
-     * <p>{@code X-} 변형도 지운다. 게이트웨이는 그 이름을 쓰지 않지만, 예전
-     * {@code CustomUserKeyResolver} 가 {@code X-User-Id} 를 읽었다 — 즉 <b>아무도 넣지 않는
-     * 헤더를 하위 코드가 믿는 일</b>이 실제로 있었다. 신원처럼 보이는 이름은 들어오는 족족
+     * <p>{@code X-} 변형도 지운다. 게이트웨이는 그 이름을 쓰지 않지만, <b>아무도 넣지 않는
+     * 헤더를 하위 코드가 믿는 일</b>은 생기기 쉽다. 신원처럼 보이는 이름은 들어오는 족족
      * 지워 두면, 나중에 누가 어느 이름으로 읽든 클라이언트 값은 도달하지 않는다.
      *
      * <p>[JA] ゲートウェイだけが設定できるヘッダー。JwtAuthorization が検証後に入れ直す。{@code X-} 変種も消す。ゲートウェイはその名前を使わないが、以前の

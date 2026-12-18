@@ -85,7 +85,7 @@ categoryRepository.findById(item.getCategory_id())
 
 | 確認項目 | 結果 |
 |---|---|
-| 起動時の自動実行 | なし。`BatchJobRunner` はファイル全体がコメントで、`spring.batch.job.enabled: false` |
+| 起動時の自動実行 | なし。起動時にジョブを回すランナーがなく、`spring.batch.job.enabled: false` |
 | バッチメタデータの場所 | デフォルトデータソース（productdb）の `meta` スキーマ。V3 マイグレーションが作る（docs/16 §7） |
 | トランザクションマネージャー | `batchTransactionManager` = データ EMF の `JpaTransactionManager`。チャンクと `JpaItemWriter` が同じトランザクション — 正常 |
 | CSV・画像リソース | `resources/csv` 9 個、`resources/images` 38MB すべて jar に含まれる |

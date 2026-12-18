@@ -133,24 +133,16 @@ public class UserServiceImpl implements UserService {
 
     /**
      * 짧은 DB 구간 — 유출 확인(HIBP, 외부 호출 최대 2초)을 그 밖에 두기 위해 비밀번호를 정하는 메서드는 클래스의 @Transactional 대신 쓴다.
-     * 🐛 예전에는 가입 · 변경 · 재설정 트랜잭션 안에서 HIBP 를 기다렸다 — 그동안 DB 커넥션(풀 5개)을 쥐고 있어, HIBP 가 느린 날 가입이
-     *    몇 건만 몰려도 같은 풀을 쓰는 로그인 · 조회까지 커넥션을 기다렸다.
-     * [JA] 短い DB 区間。漏えい確認(HIBP、最大 2 秒)をその外に置く。以前はトランザクション内で待ち、DB 接続(プール 5)を握っていた。
+     * 트랜잭션 안에서 HIBP 를 기다리면 그동안 DB 커넥션(풀 5개)을 쥐어, HIBP 가 느릴 때 같은 풀을 쓰는 로그인 · 조회까지 기다린다.
+     * [JA] 短い DB 区間。漏えい確認(HIBP、最大 2 秒)をその外に置く — トランザクション内で待つと DB 接続(プール 5)を握り続ける。
      */
     private final org.springframework.transaction.support.TransactionTemplate tx;
 
     
     /**
-     * 확인 토큰 유효 기간. 기본 24시간.
+     * 확인 토큰 유효 기간. 기본 24시간 — 메일 배달만으로도 몇 분이 걸릴 수 있어 짧게 두지 않는다.
      *
-     * <p>예전에는 엔티티 상수 {@code EXPIRATION = 3}(분)이 박혀 있었다. 옆에 {@code //60 * 24}
-     * 주석이 남아 있는 걸 보면 테스트하려고 줄인 값을 되돌리지 않은 것으로 보인다. 메일이
-     * 배달되는 데 걸리는 시간만으로도 3분을 넘기는 경우가 흔해, 사실상 상당수 가입자가
-     * 링크를 눌러도 만료였다.
-     *
-     * <p>[JA] 確認トークンの有効期間。既定 24 時間。
-     * <p>以前はエンティティ定数 EXPIRATION = 3(分)が埋め込まれていた。横に //60 * 24 のコメントが残っているのを見ると、テストのために縮めた値を戻さなかったものと思われる。
-     * メールの配達にかかる時間だけで 3 分を超えることが多く、事実上多くの登録者がリンクを押しても期限切れだった。
+     * <p>[JA] 確認トークンの有効期間。既定 24 時間 — メール配達だけでも数分かかり得るので短くしない。
      */
     @Value("${app.verification.token-ttl:PT24H}")
     private java.time.Duration verificationTokenTtl;
@@ -188,9 +180,9 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new RuntimeException("Role not found"));
         user.setRole(role);
         userRepository.save(user);
-        // 🐛 예전: 역할을 바꿔도 로그인이 그대로였다 — 관리자에서 내린 계정이 리프레시로 계속 ROLE_ADMIN 토큰을 받았다(역할은 토큰에 실린다).
-        //    잠금 · 정지와 같이 모든 로그인을 끊는다 — 다시 로그인하면 새 역할의 토큰을 받는다.
-        // [JA] 以前はロールを変えてもログインがそのままで、降格したアカウントが ROLE_ADMIN のトークンを受け続けた。今は全ログインを切る。
+        // 역할은 토큰에 실린다 — 잠금 · 정지와 같이 모든 로그인을 끊어, 내린 계정이 리프레시로 옛 역할의 토큰을 받지 못하게 한다.
+        //    다시 로그인하면 새 역할의 토큰을 받는다.
+        // [JA] ロールはトークンに載る — 全ログインを切り、降格したアカウントがリフレッシュで古いロールのトークンを受けないようにする。
         endSessions(userId, "역할 변경");
     }
 
@@ -202,8 +194,8 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public List<UserProfileDto> getAllUserProfiles() {
-        // 🐛 예전: findAll() 뒤 사용자마다 loadUserByUsername(SELECT 한 번씩) — 회원 수만큼 쿼리였다. 역할을 함께 읽는다.
-        // [JA] 以前は findAll() の後にユーザーごとに SELECT していた。ロールを一緒に読む。
+        // 역할을 함께 읽는다 — 사용자마다 따로 SELECT 하지 않는다.
+        // [JA] ロールを一緒に読む — ユーザーごとに SELECT しない。
         return userRepository.findAllWithRole().stream()
                 .map(u -> UserProfileDto.toDto(u, u.getRole() == null ? List.of() : List.of(u.getRole().getRoleName().name())))
                 .toList();
@@ -225,11 +217,7 @@ public class UserServiceImpl implements UserService {
 
     // ── 내 프로필 ────────────────────────────────────────────────────────────
     //
-    // 🐛 지금까지 **프로필을 돌려주는 GET 이 없었다.** 그래서 화면은 JWT 페이로드에서
-    //    사용자 객체를 만들어 썼는데(util/jwtUser.js 의 toUser), 거기에는
-    //    { email, userId, roles } 뿐이다. 화면들이 user.name · user.image 를 읽으면
-    //    언제나 undefined 였고, 프로필 사이드바는 이름이 빈 칸에 아바타가 깨진 채로
-    //    나왔다. `/profile` 본문은 아예 만들어진 적이 없다.
+    // 화면은 프로필(이름 · 이미지)을 여기서 읽는다 — JWT 페이로드에는 { email, userId, roles } 뿐이다.
     //
     //    JWT 는 **신원 증명**이지 프로필 저장소가 아니다. 이름을 바꿔도 이미 발급된
     //    토큰은 그대로이므로, 프로필은 그때그때 서버에서 읽어야 한다.
@@ -342,8 +330,8 @@ public class UserServiceImpl implements UserService {
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("이름을 입력해 주세요.");
         }
-        // 열(users.name)이 20자다 — 🐛 예전에는 50 이라 21~50자가 여기를 지나 저장에서 실패했다(ProfileUpdateRequest 와 같은 한도).
-        // [JA] 列(users.name)は 20 文字 — 🐛 以前は 50 だったので 21~50 文字がここを通過して保存で失敗した(ProfileUpdateRequest と同じ上限)。
+        // 열(users.name)이 20자다 — 더 긴 이름은 저장에서 실패하므로 여기서 막는다(ProfileUpdateRequest 와 같은 한도).
+        // [JA] 列(users.name)が 20 字 — それより長い名前は保存で失敗するのでここで止める(ProfileUpdateRequest と同じ上限)。
         if (trimmed.length() > 20) {
             throw new IllegalArgumentException("이름은 20자까지 입력할 수 있습니다.");
         }
@@ -413,12 +401,12 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
-     * 🐛 관리자가 계정을 정지 · 잠금 · 만료해도 <b>DB 값만 바뀌었다</b> — 이미 로그인한 사용자는 리프레시 토큰으로 계속 갱신해 최대 30일
-     * 동안 주문 · 채팅을 계속했다(막히는 것은 새 로그인뿐). 막는 순간 모든 로그인 묶음을 끊고 채팅 · 알림 연결도 닫는다(revokeAll).
+     * 관리자가 계정을 정지 · 잠금 · 만료하면 DB 값만이 아니라 로그인도 끊는다 — 그러지 않으면 이미 로그인한 사용자가 리프레시 토큰으로
+     * 최대 30일 동안 계속 쓴다. 막는 순간 모든 로그인 묶음을 끊고 채팅 · 알림 연결도 닫는다(revokeAll).
      * 갱신 경로도 계정 상태를 다시 본다(RefreshTokenController) — 이것이 실패해도 다음 갱신에서 끊긴다.
      * 로그인 5회 실패의 자동 잠금은 다른 곳(Redis, LoginAttemptService)이라 여기에 오지 않는다 — 공격자가 남의 로그인을 끊는 데 쓸 수 없다.
      */
-    // [JA] 管理者がアカウントを停止 · ロック · 期限切れにしても DB の値だけが変わり、ログイン済みのユーザーは最大 30 日使い続けた。
+    // [JA] 管理者がアカウントを停止 · ロック · 期限切れにしたら DB の値だけでなくログインも切る(さもないと最大 30 日使い続けられる)。
     //      止めた瞬間に全ファミリーを切り、チャット · 通知の接続も閉じる。自動ロック(5 回失敗)は別フィールドなのでここには来ない。
     private void endSessions(Long userId, String why) {
         int revoked = refreshTokenService.revokeAll(userId);
@@ -466,39 +454,25 @@ public class UserServiceImpl implements UserService {
     /**
      * 로그인 상태에서 비밀번호를 바꾼다.
      *
-     * <p>🐛 <b>현재 비밀번호가 틀려도 성공으로 보고했다.</b> 예전 코드는 이랬다:
-     *
-     * <pre>
-     * if (passwordEncoder.matches(currPassword, user.getPassword())) {
-     *     user.setPassword(...);  userRepository.save(user);
-     * }
-     * // else 가 없다 — 그냥 빠져나간다
-     * </pre>
-     *
-     * <p>메서드가 void 라 컨트롤러는 그대로 {@code 200 "Password updated"} 를 돌려줬다.
-     * 사용자는 비밀번호가 바뀐 줄 알고 다음 로그인에서 새 비밀번호를 넣다 실패한다 —
-     * 그때는 이미 무엇이 잘못됐는지 알 수 없다.
-     *
-     * <p>{@code catch (Exception e) -> RuntimeException("Failed to update password")} 도
-     * 함께 없앴다. 그게 있으면 아래에서 던지는 구체적인 사유까지 뭉뚱그려진다.
+     * <p>현재 비밀번호가 틀리면 {@link InvalidCurrentPasswordException} 을 던진다 — 조용히 빠져나가면 컨트롤러가 200 을 돌려줘
+     * 사용자는 바뀐 줄 안다. 예외를 뭉뚱그려 감싸지 않는다(구체적인 사유가 그대로 나간다).
      *
      * <p>[JA] ログイン状態でパスワードを変える。
-     * <p>🐛 <b>現在のパスワードが間違っていても成功と報告していた。</b> 以前のコードは matches が真のときだけ設定・保存し else がなかった — そのまま抜けていた。
-     * メソッドが void なのでコントローラはそのまま 200 "Password updated" を返した。ユーザーはパスワードが変わったと思い次のログインで新しいパスワードを入れて失敗する — そのときにはもう何が悪かったか分からない。
-     * <p>catch (Exception e) → RuntimeException("Failed to update password") も一緒になくした。それがあると下で投げる具体的な理由までひとまとめにされる。
+     * 現在のパスワードが違えば {@link InvalidCurrentPasswordException} を投げる — 黙って抜けるとコントローラが 200 を返し
+     * ユーザーは変わったと思う。例外をひとまとめに包まない(具体的な理由がそのまま出る)。
      */
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void updatePassword(Long userId, String currPassword, String password) {
-        // ① 현재 비밀번호(읽기 한 번) → ② 새 비밀번호 정책 · 유출 확인(트랜잭션 밖) → ③ 저장(짧은 트랜잭션). 순서는 예전과 같다 —
+        // ① 현재 비밀번호(읽기 한 번) → ② 새 비밀번호 정책 · 유출 확인(트랜잭션 밖) → ③ 저장(짧은 트랜잭션) —
         //    현재 비밀번호가 틀리면 유출 확인까지 가지 않는다.
         // [JA] ① 現在のパスワード(読み取り一回) → ② 新パスワードのポリシー · 漏洩確認(トランザクションの外) → ③ 保存(短いトランザクション)。順序は以前と同じ —
         //      現在のパスワードが間違っていれば漏洩確認まで行かない。
         User current = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException(StatusMessages.USER_NOT_FOUND));
 
-        // 🔒 비교 전에 센다 — 🐛 예전에는 제한이 없어 세션만 가진 사람이 이 엔드포인트로 비밀번호를 대입할 수 있었다.
-        // [JA] 🔒 比較の前に数える — 🐛 以前は制限がなく、セッションだけ持つ人がこのエンドポイントでパスワードを総当たりできた。
+        // 🔒 비교 전에 센다 — 세션만 가진 사람이 이 엔드포인트로 비밀번호를 대입하지 못하게.
+        // [JA] 🔒 比較の前に数える — セッションだけを持つ人がこのエンドポイントでパスワードを総当たりできないように。
         currentPasswordGuard.reserve(userId);
         if (!passwordEncoder.matches(currPassword, current.getPassword())) {
             throw new InvalidCurrentPasswordException();
@@ -527,12 +501,13 @@ public class UserServiceImpl implements UserService {
      *
      * <p>{@code passwordChangedAt} 보다 <b>먼저 발급된</b> 리프레시 토큰이 거절되는 방식이다
      * ({@code RefreshTokenController}). 이미 가진 액세스 토큰은 호출부의 {@code revokeAll} 이 쓰는
-     * 로그인 해제 시각으로 게이트웨이가 곧바로 거절한다(2026-11-19, docs/57 §22 — 그 전에는 남은 수명 15분 동안 살아 있었다).
+     * 로그인 해제 시각으로 게이트웨이가 곧바로 거절한다(docs/57 §22).
      *
      * <p>[JA] 新しいパスワードを適用し<b>既存のセッションを切る。</b>
-     * <p>セッションを切らないと、アカウントを盗られてパスワードを変えた場合でも攻撃者はログイン状態のまま残る — パスワードを変えた意味がなくなる。
-     * <p>passwordChangedAt より<b>前に発行された</b>リフレッシュトークンが拒否される方式(RefreshTokenController)。既に持っているアクセストークンは呼び出し側の revokeAll が書く
-     * ログイン解除時刻でゲートウェイが即座に拒否する(2026-11-19, docs/57 §22 — それ以前は残り寿命 15 分の間生きていた)。
+     * セッションを切らないと、アカウントを乗っ取られてパスワードを変えた場合でも攻撃者はログイン状態のまま残る —
+     * パスワードを変えた意味がなくなる。{@code passwordChangedAt} より<b>前に発行された</b>リフレッシュトークンが拒否される仕組み
+     * ({@code RefreshTokenController})。既に持っているアクセストークンは呼び出し側の {@code revokeAll} が書くログイン解除時刻で
+     * ゲートウェイがすぐに拒否する(docs/57 §22)。
      */
     /** 가입과 같은 길이(SignupRequest @Size(min = 6, max = 40)). */
     // [JA] 登録と同じ長さ(SignupRequest @Size(min = 6, max = 40))。
@@ -561,8 +536,8 @@ public class UserServiceImpl implements UserService {
     /**
      * 새 비밀번호의 정책 — <b>트랜잭션 밖에서</b> 부른다(유출 확인은 외부 호출이다, {@link #tx} 주석).
      *
-     * <p>🐛 비밀번호 정책이 가입에만 있었다 — 변경 · 재설정 · 관리자 경로는 빈 문자열("")도 받아 저장했고(로그인 필터가 빈 비밀번호를
-     * 거부하므로 본인이 잠겼다), 유출 확인이 판단하지 못하면(fail-open) 한 글자 비밀번호도 통과했다. 새 비밀번호는 모두 여기를 지난다.
+     * <p>새 비밀번호는 가입 · 변경 · 재설정 · 관리자 경로 모두 여기를 지난다 — 길이를 여기서 보므로 빈 문자열이나(로그인 필터가 빈
+     * 비밀번호를 거부해 본인이 잠긴다), 유출 확인이 판단하지 못할 때(fail-open)의 한 글자 비밀번호도 막힌다.
      * 유출 목록에 있으면 바꾸지 않는다(재설정 링크도 소진되지 않아 다시 시도할 수 있다).
      *
      * <p>[JA] 新しいパスワードの方針 — <b>トランザクションの外で</b>呼ぶ(漏洩確認は外部呼び出しだ、{@link #tx} のコメント)。
@@ -597,15 +572,15 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void updatePassword(Long userId, String password) {
-        AcceptedPassword accepted = acceptNewPassword(password);   // 트랜잭션 밖 — 이유는 그대로 던진다 ／ [JA] トランザクションの外 — 理由はそのまま投げる
+        AcceptedPassword accepted = acceptNewPassword(password);   // 트랜잭션 밖 — 이유는 그대로 던진다 [JA] トランザクションの外 — 理由はそのまま投げる
         try {
             tx.executeWithoutResult(status -> {
                 User user = userRepository.findById(userId)
                         .orElseThrow(() -> new RuntimeException(StatusMessages.USER_NOT_FOUND));
 
-                // 🐛 예전: 해시만 바꿔 저장했다 — passwordChangedAt 도 세션도 그대로라, 탈취된 계정을 관리자가 비밀번호로 되찾아도
-                //    공격자는 리프레시 토큰으로 최대 30일 동안 계속 갱신했다. 본인 변경 · 재설정과 같은 길(applyNewPassword)로 가고 모든 로그인을 끊는다.
-                // [JA] 以前はハッシュだけ変えて保存 — 管理者がパスワードで取り戻しても攻撃者はリフレッシュで更新し続けた。今は全ログインを切る。
+                // 본인 변경 · 재설정과 같은 길(applyNewPassword)로 가고 모든 로그인을 끊는다 — 탈취된 계정을 관리자가 비밀번호로
+                //    되찾을 때 공격자가 리프레시 토큰으로 계속 갱신하지 못하게.
+                // [JA] 本人の変更 · 再設定と同じ道を通り、全ログインを切る — 攻撃者がリフレッシュで更新し続けられないように。
                 applyNewPassword(user, accepted);
                 endSessions(userId, "비밀번호 변경");
             });
@@ -617,11 +592,8 @@ public class UserServiceImpl implements UserService {
     /**
      * 비밀번호 재설정 링크를 보낸다.
      *
-     * <p>🔒 <b>가입되지 않은 주소에도 조용히 성공한다.</b> 예전에는
-     * {@code orElseThrow(USER_NOT_FOUND)} 였고, 컨트롤러가 그걸 500 으로 바꿨다 —
-     * 미가입 주소는 500, 가입된 주소는 200. <b>응답 코드만 보면 그 주소의 가입 여부를 알 수
-     * 있었다.</b> 같은 저장소의 {@code resend-verification} 은 이 누설을 막으려고 모든 경우에
-     * 같은 응답을 주는데, 정작 비밀번호 찾기가 뚫려 있었다.
+     * <p>🔒 <b>가입되지 않은 주소에도 조용히 성공한다.</b> 응답이 다르면 응답 코드만으로 그 주소의 가입 여부를 알 수 있다
+     * ({@code resend-verification} 도 모든 경우에 같은 응답을 준다).
      *
      * <p>여기서 조용히 끝내는 것이 유일하게 맞는 선택이다 — 오타를 알려주는 편의보다
      * "이 주소가 이 서비스에 가입돼 있다"가 훨씬 값진 정보이고, 그 목록은 피싱의 재료가 된다.
@@ -642,10 +614,9 @@ public class UserServiceImpl implements UserService {
             return;
         }
 
-        // 아웃박스에 적는다 — 토큰은 릴레이가 보낼 때 만든다(issuePasswordResetToken, 4단계 ⑤). 🐛 예전에는 여기서 토큰을 만들고 커밋 뒤 메일
-        // 일꾼이 바로 발행해, Kafka 가 흔들리면 그 메일은 사라졌다(재시도 없음 · ERROR 한 줄). 응답 시간은 가입 여부와 상관없이 같다
-        // (행 하나를 쓸 뿐 — 발행을 기다리지 않는다).
-        // [JA] アウトボックスに書く — トークンはリレーが送るときに作る。以前はここでトークンを作りコミット後にすぐ発行し、Kafka が揺れると消えた。
+        // 아웃박스에 적는다 — 토큰은 릴레이가 보낼 때 만든다(issuePasswordResetToken, 4단계 ⑤). Kafka 가 흔들려도 릴레이가 다시
+        // 보내므로 메일이 사라지지 않는다. 응답 시간은 가입 여부와 상관없이 같다(행 하나를 쓸 뿐 — 발행을 기다리지 않는다).
+        // [JA] アウトボックスに書く — トークンはリレーが送るときに作る。Kafka が揺れてもリレーが再送するのでメールは消えない。
         userOutboxHelper.recordPasswordResetMail(user);
         log.info("비밀번호 재설정 메일 요청: userId={}", user.getUserId());
     }
@@ -654,16 +625,14 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public String issuePasswordResetToken(User user) {
         String token = UUID.randomUUID().toString();
-        // 1시간(docs/68 §15) — 예전 24시간은 메일함이 털렸을 때 쓸 수 있는 시간이 그만큼 길었다. 메일은 보통 몇 분 안에 온다.
-        // [JA] 1 時間(docs/68 §15) — 以前の 24 時間はメールボックスを盗られたとき使える時間がそれだけ長かった。メールは普通数分で届く。
+        // 1시간(docs/68 §15) — 길수록 메일함이 털렸을 때 쓸 수 있는 시간이 길다. 메일은 보통 몇 분 안에 온다.
+        // [JA] 1 時間(docs/68 §15) — 長いほどメールボックスを乗っ取られたときに使える時間が長い。メールは普通数分以内に届く。
         Instant expiryDate = Instant.now().plus(passwordResetTtl);
 
-        // 🔒 같은 행을 재사용한다 — 사용자당 살아 있는 링크가 하나여야 한다. 예전에는
-        //    요청할 때마다 새 행을 넣고 이전 것을 그대로 뒀다. 열 번 누르면 24시간짜리
-        //    유효 링크가 열 개 살아 있었고, 메일함이 털렸을 때 고를 수 있는 링크가 그만큼
-        //    늘어난다. (V10 이 user_id 에 UNIQUE 를 걸어 두 번째 행 자체를 막는다.)
-        // [JA] 🔒 同じ行を再利用する — ユーザーごとに生きているリンクは一つでなければならない。以前は要求のたびに新しい行を入れて前のものをそのまま残していた。
-        //      十回押すと 24 時間有効なリンクが十個生きており、メールボックスを盗られたとき選べるリンクがそれだけ増える。(V10 が user_id に UNIQUE をかけて二行目自体を防ぐ。)
+        // 🔒 같은 행을 재사용한다 — 사용자당 살아 있는 링크가 하나여야 한다. 요청마다 새 행을 넣으면
+        //    메일함이 털렸을 때 고를 수 있는 유효 링크가 그만큼 는다. (V10 이 user_id 에 UNIQUE 를 걸어 두 번째 행 자체를 막는다.)
+        // [JA] 🔒 同じ行を再利用する — ユーザーあたり生きたリンクは一つであるべき。リクエストごとに新しい行を入れると
+        //      メールボックスを乗っ取られたとき選べる有効リンクがその分増える。(V10 が user_id に UNIQUE をかけて二行目自体を防ぐ。)
         PasswordResetToken resetToken = passwordResetTokenRepository.findByUser(user)
                 .orElseGet(() -> new PasswordResetToken(token, expiryDate, user));
         resetToken.refresh(token, expiryDate);
@@ -724,10 +693,10 @@ public class UserServiceImpl implements UserService {
         resetToken.markUsed();
         passwordResetTokenRepository.save(resetToken);
 
-        // 🐛 예전: passwordChangedAt 만 남겼다 — 리프레시는 막혀도 액세스 토큰(15분)과 채팅 · 알림 연결은 그대로 살아 있었다.
+        // 모든 로그인을 끊는다 — passwordChangedAt 만으로는 리프레시만 막히고 액세스 토큰(15분)과 채팅 · 알림 연결이 남는다.
         //    비밀번호를 되찾는 사람의 상당수는 계정을 도둑맞아서 온다 — 그때 공격자를 바로 내보내야 한다. 그리고 알린다
         //    (본인이 요청하지 않은 재설정이면 메일함이 털렸다는 뜻이다).
-        // [JA] 以前は passwordChangedAt だけで、アクセストークン(15 分)とチャット · 通知の接続は生きていた。今は全ログインを切り、知らせる。
+        // [JA] 全ログインを切り、知らせる — passwordChangedAt だけではアクセストークン(15 分)とチャット · 通知の接続が残る。
         int revoked = refreshTokenService.revokeAll(user.getUserId());
         securityAlertProducer.publishAccountEvent(user.getUserId(), user.getEmail(),
                 com.project.userservice.message.producer.SecurityAlertProducer.ALERT_PASSWORD_RESET, null);
@@ -737,7 +706,6 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public User findByEmail(String email) {
-        //return userRepository.findByEmail(email).
         return userRepository.findByEmailWithRoles(email).        
         orElse(null);
     }
@@ -757,7 +725,6 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    //@Transactional(readOnly = true)
     public User getUser(final String verificationToken) {
         final VerificationToken token = tokenRepository.findByToken(verificationToken);
         if (token != null) {
@@ -779,10 +746,9 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
-     * 가입 + 확인 메일 의도를 한 트랜잭션에(docs/93 ③ 2단계). 🐛 예전에는 컨트롤러가 가입 커밋 뒤에 이벤트를 내고 비동기 리스너가 Kafka 에
-     * 바로 보냈다 — 그 발행이 실패하면 메일은 사라졌다(docs/29 §5 '남은 창'). 이제 계정과 메일 행이 함께 커밋되고, 릴레이가 보낼 때까지
-     * 다시 보낸다. 옛 /public/signup(화면이 쓰지 않는다)은 예전처럼 메일 없이 {@link #registerNewUserAccount}.
-     * [JA] 登録 + 確認メールの意図を一つのトランザクションで。以前はコミット後のリスナーが直接送り、失敗すればメールは消えた。
+     * 가입 + 확인 메일 의도를 한 트랜잭션에(docs/93 ③ 2단계) — 계정과 메일 행이 함께 커밋되고, 릴레이가 보낼 때까지 다시 보낸다
+     * (발행 실패로 메일이 사라지지 않는다, docs/29 §5). 옛 /public/signup(화면이 쓰지 않는다)은 메일 없이 {@link #registerNewUserAccount}.
+     * [JA] 登録 + 確認メールの意図を一つのトランザクションで。リレーが送れるまで再送するので、発行失敗でメールは消えない。
      */
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
@@ -812,14 +778,8 @@ public class UserServiceImpl implements UserService {
 
         // ⚠️ 회원가입으로 받는 역할은 **언제나 ROLE_USER 다.**
         //
-        // 예전에는 요청 본문의 role 이 "admin" 이면 그대로 ROLE_ADMIN 을 줬다. 그런데 이
-        // 엔드포인트는 /api/auth/public/register — **무인증 공개 경로**다. 즉 누구나
-        //
-        //     POST /user-service/api/auth/public/register
-        //     { "username": "...", "email": "...", "password": "...", "role": ["admin"] }
-        //
-        // 한 번으로 관리자가 될 수 있었다. 카탈로그 쓰기를 ROLE_ADMIN 으로 잠가 둔 것이
-        // 통째로 무의미해지는 구멍이다(docs/34).
+        // 이 엔드포인트는 /api/auth/public/register — **무인증 공개 경로**다. 본문의 role 을 따르면
+        // 누구나 { "role": ["admin"] } 한 번으로 관리자가 된다(docs/34). 그래서 본문의 role 은 무시한다.
         //
         // 관리자 승격은 DB 에서 사람이 한다(docs/34 의 UPDATE 문). 승격 API 를 만든다면
         // 그때는 반드시 인증된 관리자만 호출할 수 있는 별도 경로여야 한다.
@@ -828,8 +788,8 @@ public class UserServiceImpl implements UserService {
         //      つまり誰でも上の POST 一回で管理者になれた。カタログ書き込みを ROLE_ADMIN で施錠したことが丸ごと無意味になる穴だった(docs/34)。
         //      管理者への昇格は DB で人が行う(docs/34 の UPDATE 文)。昇格 API を作るなら、そのときは必ず認証済み管理者だけが呼べる別経路にすること。
         if (strRoles != null && !strRoles.isEmpty()) {
-            // 이메일은 남기지 않는다(보안 경로 로그에는 userId 만, 이 시점에는 아직 없다). 🐛 예전에는 email= 을 남겼다.
-            // [JA] メールは残さない(セキュリティ経路のログには userId だけ、この時点ではまだない)。🐛 以前は email= を残していた。
+            // 이메일은 남기지 않는다(보안 경로 로그에는 userId 만, 이 시점에는 아직 없다).
+            // [JA] メールは残さない(セキュリティ経路のログには userId だけ、この時点ではまだない)。
             log.warn("회원가입 요청이 역할을 지정했다 — 무시하고 ROLE_USER 로 만든다.");
         }
         role = roleRepository.findByRoleName(AppRole.ROLE_USER)
@@ -837,13 +797,10 @@ public class UserServiceImpl implements UserService {
                         "users.roles 에 ROLE_USER 가 없습니다. 마이그레이션 V3__seed_roles.sql 이"
                                 + " 적용됐는지 확인하세요 — 이 행이 없으면 회원가입이 아무도 되지 않습니다."));
 
-        // ⚠️ 이 블록은 예전에 `strRoles` 가 비어 있지 않을 때만 실행됐다. 그런데 프론트엔드는
-        //    role 을 보내지 않으므로 **정상 가입 경로에서는 통째로 건너뛰었다.** 그 결과
-        //    만료일과 가입 방식이 비어 있는 사용자가 만들어졌다(불리언 넷은 엔티티 기본값이
-        //    true 라 우연히 문제가 안 났을 뿐이다). 역할과 아무 상관 없는 계정 초기화라
-        //    조건 없이 실행한다.
-        // [JA] ⚠️ このブロックは以前 `strRoles` が空でないときだけ実行されていた。ところがフロントエンドは role を送らないので**正常な登録経路では丸ごと飛ばされていた。**
-        //      その結果、期限と登録方式が空のユーザーが作られた(ブール値四つはエンティティ既定値が true なので偶然問題にならなかっただけ)。ロールと無関係なアカウント初期化なので条件なしで実行する。
+        // ⚠️ 역할과 아무 상관 없는 계정 초기화라 조건 없이 실행한다 — 프론트엔드는 role 을 보내지 않으므로
+        //    `strRoles` 에 묶으면 만료일과 가입 방식이 빈 사용자가 만들어진다.
+        // [JA] ⚠️ 役割とは無関係なアカウント初期化なので無条件に実行する — フロントエンドは role を送らないので、
+        //      `strRoles` に結びつけると有効期限と登録方式が空のユーザーができる。
         user.setAccountNonLocked(true);
         user.setAccountNonExpired(true);
         user.setCredentialsNonExpired(true);
@@ -852,11 +809,8 @@ public class UserServiceImpl implements UserService {
         user.setTwoFactorEnabled(false);
         user.setSignUpMethod("email");
 
-        // ⚠️ User 엔티티의 enabled 기본값은 true 다. 그래서 아무도 이 값을 건드리지 않던
-        //    동안 **메일 인증이 아무것도 막지 않았다** — 확인 링크를 누르지 않아도 로그인이
-        //    됐고, 남의 이메일 주소로 가입해도 그대로 쓸 수 있었다. 인증 확인 코드
-        //    (verifyRegistration → setEnabled(true))는 이미 있었지만 통과 전에도 이미
-        //    true 라 의미가 없었다.
+        // ⚠️ User 엔티티의 enabled 기본값은 true 다 — 여기서 정하지 않으면 메일 인증이 아무것도 막지 않는다
+        //    (verifyRegistration → setEnabled(true) 가 의미를 가지려면 그 전에 false 여야 한다).
         //
         //    끄고 켜는 스위치로 둔 이유는 메일 발송 여부에 의존하기 때문이다. 자세한
         //    내용은 필드 선언부와 application-local.yml 주석 참조.
@@ -874,31 +828,24 @@ public class UserServiceImpl implements UserService {
 
         // 🔴 가입 확정 이벤트를 **여기서** 적는다 — 같은 트랜잭션이다(docs/48 ②·④).
         //
-        //    처음에는 이 줄을 validateAndGetUser(확인 링크를 누른 순간)에 뒀다. 그런데
-        //    `require-email-verification` 기본값이 **false** 라 그 경로를 아무도 지나지
-        //    않는다 — 계정은 곧바로 enabled 로 만들어지고 확인 링크를 누를 일이 없다.
-        //    그래서 **user-created 이벤트가 단 한 건도 발행된 적이 없었다.**
+        //    확인 링크(validateAndGetUser)가 아니라 가입 시점에 적는다 — `require-email-verification` 기본값이
+        //    **false** 라 확인 링크를 누를 일이 없다. 이 이벤트가 없으면 order 의 주문자 행(docs/47) · chat_member ·
+        //    가입 축하 쿠폰이 생기지 않는다.
         //
-        //    증상 셋이 전부 여기서 나왔다: order DB 에 주문자 행이 없어 주문 실패(docs/47),
-        //    chat_member 가 없어 채팅 진입 실패, 그리고 **가입 축하 쿠폰 미발급.**
-        //    앞의 둘은 읽기 시점에 알아차릴 수 있어 눈에 띄었지만, 쿠폰은 "안 온다"는
-        //    사실조차 알기 어려웠다.
-        //
-        //    가입 시점으로 옮기면 인증 설정과 무관하게 언제나 발행된다. 인증을 켠 환경
+        //    가입 시점에 적으므로 인증 설정과 무관하게 언제나 발행된다. 인증을 켠 환경
         //    에서는 미인증 계정에도 행이 생기는데, 그 계정은 로그인 자체가 안 되므로
         //    해가 없다 — 반대로 "계정은 있는데 하위 서비스에는 없는" 상태가 훨씬 나쁘다.
         //
         //    ⚠️ 나중에 인증 여부를 하위 서비스가 알아야 하면 UserCreatedRequest 에
         //       emailVerified 를 더한다. 이벤트 스키마(Avro 매핑) + 소비자 셋을 함께
-        //       고쳐야 하므로 지금은 하지 않았다(docs/48 ④).
-        // [JA] 🔴 登録確定イベントを**ここで**書く — 同じトランザクションである(docs/48 ②・④)。
-        //      最初はこの行を validateAndGetUser(確認リンクを押した瞬間)に置いていた。ところが `require-email-verification` の既定値が **false** なのでその経路を誰も通らない —
-        //      アカウントはすぐに enabled で作られ確認リンクを押すことがない。そのため **user-created イベントが一件も発行されたことがなかった。**
-        //      症状三つがすべてここから出た: order DB に注文者行がなく注文失敗(docs/47)、chat_member がなくチャット入室失敗、そして**登録祝いクーポン未発行。**
-        //      前の二つは読み取り時点で気付けるので目立ったが、クーポンは「来ない」という事実すら分かりにくかった。
-        //      登録時点に移せば認証設定と無関係に常に発行される。認証を有効にした環境では未認証アカウントにも行ができるが、そのアカウントはログイン自体ができないので害はない —
-        //      逆に「アカウントはあるのに下位サービスにはない」状態の方がはるかに悪い。
-        //      ⚠️ 後で認証有無を下位サービスが知る必要が出たら UserCreatedRequest に emailVerified を足す。イベントスキーマ(Avro マッピング) + 消費者三つを一緒に直す必要があるので今はしていない(docs/48 ④)。
+        //       고쳐야 한다(docs/48 ④).
+        // [JA] 🔴 登録確定イベントを**ここで**書く — 同じトランザクション(docs/48 ②·④)。
+        //      確認リンク(validateAndGetUser)ではなく登録時点で書く — `require-email-verification` の既定値が **false** なので
+        //      確認リンクを押すことがない。このイベントがないと order の注文者行(docs/47) · chat_member · 登録お祝いクーポンができない。
+        //      登録時点で書くので認証設定に関係なく常に発行される。認証を有効にした環境では未認証アカウントにも行ができるが、
+        //      そのアカウントはログイン自体ができないので害はない — 逆に「アカウントはあるのに下流サービスにはない」状態のほうがずっと悪い。
+        //      ⚠️ 後で下流サービスが認証の有無を知る必要が出たら UserCreatedRequest に emailVerified を足す。イベントスキーマ(Avro
+        //      マッピング) + 消費者三つを一緒に直す必要がある(docs/48 ④)。
         userOutboxHelper.recordUserCreated(saved);
 
         return saved;
@@ -917,9 +864,9 @@ public class UserServiceImpl implements UserService {
     /**
      * 코드가 맞고, 그 시간 구간의 코드가 <b>아직 쓰이지 않았으면</b> true(docs/68 §14).
      *
-     * <p>🐛 예전에는 맞기만 하면 통과였다 — 같은 6자리를 약 90초 동안 몇 번이고 쓸 수 있었다(피싱 중계 · 어깨 너머).
+     * <p>쓴 구간을 기억하지 않으면 같은 6자리를 약 90초 동안 몇 번이고 쓸 수 있다(피싱 중계 · 어깨 너머).
      */
-    // [JA] コードが合い、その時間区間のコードがまだ使われていなければ true。以前は合えば通り、同じ 6 桁を約 90 秒何度でも使えた。
+    // [JA] コードが合い、その時間区間のコードがまだ使われていなければ true。同じ 6 桁を約 90 秒の間に再使用させない。
     @Override
     public boolean validate2FACode(Long userId, int code) {
         User user = userRepository.findById(userId)
@@ -929,12 +876,12 @@ public class UserServiceImpl implements UserService {
     }
 
     /*
-     * 🐛 로그인 중의 2FA 변경에 확인이 없었다(docs/68 §14).
-     *   · 끄기(/disable-2fa)는 비밀번호도 코드도 묻지 않았다 — 공용 PC 에 남은 세션 · 탈취한 세션 하나면 2FA 를 끄고 계정을 가져갈 수 있었다.
-     *   · 켜기(/enable-2fa)는 이미 켜져 있어도 비밀을 새로 만들어 덮어썼다 — 공격자가 자기 앱으로 바꿔 끼우면 주인의 앱은 쓸모가 없어진다.
-     * 이제 끄려면 지금 코드가 맞아야 하고, 켜져 있으면 다시 설정할 수 없으며(끄고 켠다), 틀린 시도는 세어 막고, 바뀌면 주인에게 알린다.
-     * [JA] ログイン中の 2FA 変更に確認がなかった。無効化はパスワードもコードも求めず、有効化は既に有効でも秘密を上書きしていた。
-     *      今は無効化に現在のコードを要求し、有効なら再設定できず、失敗を数えて止め、変わったら持ち主に知らせる。
+     * 로그인 중의 2FA 변경은 확인을 거친다(docs/68 §14).
+     *   · 끄려면 지금 코드가 맞아야 한다 — 남은 세션 · 탈취한 세션 하나로 2FA 를 끄고 계정을 가져가지 못하게.
+     *   · 켜져 있으면 다시 설정할 수 없다(끄고 켠다) — 공격자가 비밀을 자기 앱으로 바꿔 끼우지 못하게.
+     * 틀린 시도는 세어 막고, 바뀌면 주인에게 알린다.
+     * [JA] ログイン中の 2FA 変更は確認を経る。無効化には現在のコードが要り、有効なら再設定できず(無効化して有効化)、
+     *      失敗を数えて止め、変わったら持ち主に知らせる。
      */
     @Override
     public TwoFactorChange start2FASetup(Long userId) {
@@ -970,8 +917,8 @@ public class UserServiceImpl implements UserService {
         if (checked != TwoFactorChange.OK) {
             return checked;
         }
-        // 비밀도 지운다 — 남겨 두면 예전 앱의 코드가 다시 켤 때 그대로 맞는다.
-        // [JA] 秘密も消す — 残しておくと以前のアプリのコードが再有効化時にそのまま一致する。
+        // 비밀도 지운다 — 남겨 두면 다시 켤 때 이전 앱의 코드가 그대로 맞는다.
+        // [JA] 秘密も消す — 残しておくと再び有効にしたとき以前のアプリのコードがそのまま合う。
         user.setTwoFactorEnabled(false);
         user.setTwoFactorSecret(null);
         userRepository.save(user);
@@ -980,10 +927,9 @@ public class UserServiceImpl implements UserService {
     }
 
     /*
-     * 🐛 로그인 2단계의 코드는 대기 토큰당 5번만 셌다(docs/68 §15). 비밀번호로 다시 로그인하면 새 토큰 = 다시 5번 — 비밀번호를 아는
-     *    공격자에게는 사실상 무제한이었다(한 번에 맞을 확률 약 3/1,000,000, 초당 5번이면 평균 하루 안).
-     *    이제 관리 경로와 같은 사용자별 칸에서 센다. 한도에 닿는 순간 한 번 알린다 — 비밀번호가 샜다는 신호다.
-     * [JA] ログイン 2 段階のコードは待機トークンごとに 5 回しか数えず、再ログインで新しいトークン = また 5 回だった。今はユーザー単位で数え、上限に達した瞬間に一度知らせる。
+     * 로그인 2단계의 코드는 관리 경로와 같은 사용자별 칸에서 센다(docs/68 §15) — 대기 토큰마다 세면 다시 로그인할 때마다 한도가
+     *    새로 생겨, 비밀번호를 아는 공격자에게는 사실상 무제한이 된다. 한도에 닿는 순간 한 번 알린다 — 비밀번호가 샜다는 신호다.
+     * [JA] ログイン 2 段階のコードはユーザー単位で数える — 待機トークンごとだと再ログインのたびに上限が戻る。上限に達した瞬間に一度知らせる。
      */
     @Override
     public TwoFactorChange verifyLoginTwoFactor(Long userId, int code) {
@@ -997,13 +943,9 @@ public class UserServiceImpl implements UserService {
 
     private TwoFactorChange checkCode(User user, int code) {
         Long userId = user.getUserId();
-        // 🔒 시도를 **검증하기 전에** 원자적으로 센다(INCR). 🐛 예전에는 locked() 로 읽고 → 검증하고 → 틀리면 더했다 — 비밀번호를 아는
-        //    공격자가 다른 코드 수백 개를 동시에 보내면 모두 "잠기지 않음" 을 읽고 검증됐다(한 번에 수백 개 대입, 15분마다 반복).
-        //    한도를 넘은 시도는 검증하지 않는다. 맞으면 아래에서 지운다.
-        // [JA] 🔒 試行を**検証する前に**原子的に数える(INCR)。🐛 以前は locked() で読み → 検証し → 間違えば加算していた — パスワードを知る
-        //      攻撃者が別のコード数百個を同時に送ると、すべて「ロックされていない」を読んで検証された(一度に数百個の総当たり、15 分ごとに繰り返し)。
-        //      上限を超えた試行は検証しない。合えば下で消す。
-        // [JA] 試行を検証の前に原子的に数える。以前は読む → 検証 → 失敗なら加算で、同時に数百のコードを試せた。
+        // 🔒 시도를 **검증하기 전에** 원자적으로 센다(INCR) — 읽고 → 검증하고 → 틀리면 더하면, 동시에 보낸 코드 수백 개가 모두
+        //    "잠기지 않음" 을 읽고 검증된다. 한도를 넘은 시도는 검증하지 않는다. 맞으면 아래에서 지운다.
+        // [JA] 試行を検証の前に原子的に数える — 読む → 検証 → 失敗なら加算だと、同時に数百のコードを試せる。
         long attempt = totpReplayGuard.reserveAttempt(userId);
         if (attempt > totpReplayGuard.maxFailures()) {
             return TwoFactorChange.TOO_MANY_ATTEMPTS;
@@ -1040,17 +982,12 @@ public class UserServiceImpl implements UserService {
     /**
      * 사용자와 그에 딸린 토큰들을 지운다.
      *
-     * <p>🐛 예전 구현은 <b>거의 항상 예외로 끝났다.</b> 비밀번호 재설정 토큰을
-     * {@code orElseThrow(() -> new RuntimeException("Invalid password reset token"))} 로
-     * 꺼냈는데, 비밀번호 재설정을 한 번도 요청하지 않은 사용자에게는 그 토큰이 <b>없는 것이
-     * 정상</b>이다. 즉 대다수의 사용자에 대해 이 메서드는 삭제를 하지 못하고 예외를 던졌다.
-     * 바로 아래 {@code if (passwordToken != null)} 은 orElseThrow 를 통과한 시점에 이미
-     * null 일 수 없으므로 죽은 코드였고, 그 사실이 의도(“없으면 건너뛴다”)를 드러낸다.
+     * <p>비밀번호 재설정 토큰은 재설정을 한 번도 요청하지 않은 사용자에게는 <b>없는 것이 정상</b>이다 — 있으면 지우고 없으면
+     * 건너뛴다(없다고 예외를 던지면 대부분의 사용자를 지우지 못한다).
      *
      * <p>[JA] ユーザーとそれに付随するトークンを消す。
-     * <p>🐛 以前の実装は<b>ほぼ常に例外で終わっていた。</b> パスワード再設定トークンを orElseThrow(() -> new RuntimeException("Invalid password reset token")) で取り出していたが、
-     * 一度もパスワード再設定を要求していないユーザーにはそのトークンが<b>ないのが正常</b>である。つまり大多数のユーザーについてこのメソッドは削除できず例外を投げていた。
-     * すぐ下の if (passwordToken != null) は orElseThrow を通過した時点で null ではありえないので死んだコードで、その事実が意図(「なければ飛ばす」)を表している。
+     * パスワード再設定トークンは再設定を一度も要求していないユーザーには<b>ないのが正常</b> — あれば消し、なければ飛ばす
+     * (ないからと例外を投げると大半のユーザーを消せない)。
      */
     @Override
     @Transactional
@@ -1076,11 +1013,12 @@ public class UserServiceImpl implements UserService {
     /**
      * 확인 토큰을 만든다. <b>사용자당 한 행만</b> 유지한다.
      *
-     * <p>예전에는 재발송할 때마다 새 행을 넣어 한 사용자에게 유효한 토큰이 여러 개 생겼다.
-     * 옛 링크도 계속 살아 있으므로 메일함이 노출됐을 때 위험 창이 불필요하게 넓어진다.
+     * <p>재발송할 때마다 새 행을 넣으면 한 사용자에게 유효한 토큰이 여러 개 생기고, 옛 링크도 살아 있어
+     * 메일함이 노출됐을 때 위험 창이 불필요하게 넓어진다.
      *
-     * <p>[JA] 確認トークンを作る。<b>ユーザーごとに一行だけ</b>維持する。
-     * <p>以前は再送のたびに新しい行を入れ、一人のユーザーに有効なトークンが複数できていた。古いリンクも生き続けるので、メールボックスが露出したときの危険な窓が不必要に広がる。
+     * <p>[JA] 確認トークンを作る。<b>ユーザーあたり一行だけ</b>を保つ。
+     * 再送のたびに新しい行を入れると一人のユーザーに有効なトークンが複数でき、古いリンクも生きていて
+     * メールボックスが漏れたときの危険な窓が不必要に広がる。
      */
     @Override
     @Transactional
@@ -1102,15 +1040,13 @@ public class UserServiceImpl implements UserService {
      * <p>DB 에는 해시만 남으므로 여기서 원문을 반환하지 않으면 메일에 실을 값을 다시 얻을
      * 방법이 없다. 호출부는 이 값을 메일로만 보내고 로그에 남기지 않아야 한다.
      *
-     * <p>예전의 {@code generateNewVerificationToken(String oldToken)} 을 대체한다. 그쪽은
-     * "옛 토큰 문자열"을 인자로 요구했는데, <b>재발송을 요청하는 사용자는 그 값을 모른다</b>
-     * — 메일이 오지 않아서 재발송하는 것이기 때문이다. 그래서 아무도 호출하지 않는 죽은
-     * 코드였다.
+     * <p>옛 토큰 문자열을 인자로 받지 않는다 — <b>재발송을 요청하는 사용자는 그 값을 모른다</b>
+     * (메일이 오지 않아서 재발송하는 것이다).
      *
-     * <p>[JA] 再送用のトークンを新しく作り<b>原文</b>を返す。
-     * <p>DB にはハッシュしか残らないので、ここで原文を返さないとメールに載せる値を再び得る方法がない。呼び出し側はこの値をメールでだけ送りログに残してはならない。
-     * <p>以前の generateNewVerificationToken(String oldToken) を置き換える。そちらは「古いトークン文字列」を引数に要求していたが、<b>再送を要求するユーザーはその値を知らない</b>
-     * — メールが来ないから再送するのだから。だから誰も呼ばない死んだコードだった。
+     * <p>[JA] 再送用トークンを新しく作り<b>原文</b>を返す。
+     * DB にはハッシュしか残らないので、ここで原文を返さないとメールに載せる値を再び得る方法がない。
+     * 呼び出し側はこの値をメールでだけ送り、ログに残してはならない。
+     * 古いトークン文字列を引数に取らない — <b>再送を求めるユーザーはその値を知らない</b>(メールが来なかったから再送するのだ)。
      */
     @Override
     @Transactional
@@ -1120,14 +1056,8 @@ public class UserServiceImpl implements UserService {
         return rawToken;
     }
 
-    // 삭제: validateVerificationToken(String)
-    //
-    // validateAndGetUser 와 같은 일을 하면서 규칙이 달랐다(만료 토큰을 지우고, 성공해도
-    // 토큰을 남기고, 이미 인증된 계정을 다루지 않았다). 살아 있는 호출부는 없었고 주석
-    // 처리된 옛 코드만 참조하고 있었다. 같은 판정을 두 곳에 두면 한쪽만 고치게 된다.
-    // [JA] 削除: validateVerificationToken(String)
-    //      validateAndGetUser と同じことをしながら規則が違っていた(期限切れトークンを消し、成功してもトークンを残し、既に認証済みのアカウントを扱わなかった)。
-    //      生きている呼び出し元はなく、コメントアウトされた古いコードだけが参照していた。同じ判定を二か所に置くと片方だけ直すことになる。
+    // 확인 토큰의 판정은 validateAndGetUser 한 곳에만 둔다 — 같은 판정을 두 곳에 두면 한쪽만 고치게 된다.
+    // [JA] 確認トークンの判定は validateAndGetUser 一か所にだけ置く — 同じ判定を二か所に置くと片方だけ直すことになる。
 
     @Override
     public List<String> getUsersFromSessionRegistry() {
@@ -1183,22 +1113,10 @@ public class UserServiceImpl implements UserService {
     /**
      * 인증 확정 직후의 마무리.
      *
-     * <h3>🐛 여기서 카프카로 직접 쐈다 — 그게 dual-write 였다</h3>
+     * <p>여기서 Kafka 로 직접 보내지 않는다 — 이 메서드는 {@code validateAndGetUser} 와 <b>다른 트랜잭션</b>이라
+     * 발행이 실패하면 되돌릴 것이 없다(dual-write, docs/47).
      *
-     * <p>예전에는 이 메서드 안에 이런 세 줄이 있었다:
-     *
-     * <pre>{@code
-     * //OutboxEvent event = createOutboxEvent(in);
-     * //outboxEventRepository.save(event);
-     * userCreatedProducer.publish(dto);
-     * }</pre>
-     *
-     * <p>아웃박스는 <b>만들어 두고 주석 처리돼</b> 있었고, 실제로 도는 것은 비동기
-     * {@code kafkaTemplate.send} 였다. 게다가 이 메서드는 {@code validateAndGetUser} 와
-     * <b>다른 트랜잭션</b>이다 — 계정 활성화는 이미 커밋된 뒤라, 발행이 실패하면 되돌릴
-     * 것도 없다. 실제로 그렇게 됐고 아무도 몰랐다(docs/47).
-     *
-     * <p>이제 이벤트 기록은 {@code validateAndGetUser} 가 <b>활성화와 같은 트랜잭션</b>에서
+     * <p>이벤트 기록은 {@code validateAndGetUser} 가 <b>활성화와 같은 트랜잭션</b>에서
      * 한다({@link com.project.userservice.message.UserOutboxHelper}). 여기 남은 일은
      * SecurityContext 설정뿐이다.
      *
@@ -1238,15 +1156,13 @@ public class UserServiceImpl implements UserService {
     /**
      * 확인 토큰을 검증하고 계정을 활성화한다.
      *
-     * <p>바뀐 점:
+     * <p>규칙:
      *
      * <ul>
      *   <li><b>토큰을 해시로 조회한다.</b> 저장된 값이 해시이므로 입력도 같은 방식으로
      *       해싱해서 찾는다.</li>
-     *   <li><b>실패해도 사용자 정보를 함께 돌려준다.</b> 예전에는 실패 시 user 자리에
-     *       {@code null} 을 넣었는데, 호출부(RegistrationController)가 그 값으로
-     *       {@code deleteUser(...)} 를 불러 <b>NPE 로 터졌다</b>. 재발송 안내를 하려면
-     *       누구의 토큰이었는지도 알아야 한다.</li>
+     *   <li><b>실패해도 사용자 정보를 함께 돌려준다.</b> 재발송 안내를 하려면
+     *       누구의 토큰이었는지 알아야 한다.</li>
      *   <li><b>이미 인증된 계정은 성공으로 취급한다.</b> 메일 스캐너나 사용자의 재클릭으로
      *       같은 링크가 두 번 열리는 일은 흔하다. 두 번째를 실패로 처리하면 멀쩡히 가입한
      *       사용자에게 오류 화면이 뜬다.</li>
@@ -1280,16 +1196,11 @@ public class UserServiceImpl implements UserService {
 
         // 이미 활성화된 계정이면 몇 번을 눌러도 성공이다(멱등).
         //
-        // 🐛 예전에는 여기서 그냥 돌아가 emailVerified 를 켜지 않았다 — 운영 기본값(require-email-verification=false)은 가입 즉시
-        //    enabled 라 **모든** 사용자가 이 길로 왔다. 링크를 눌러 주소를 증명한 사용자도 "확인된 적 없음" 으로 남아, 나중에 같은
-        //    주소로 소셜 로그인하면 SocialAccountLinker 가 비밀번호를 지우고 세션을 끊었다. 토큰은 지우지 않는다 — 메일 스캐너가 먼저
+        // 그래도 emailVerified 는 켠다 — 기본값(require-email-verification=false)은 가입 즉시 enabled 라 **모든** 사용자가 이
+        //    길로 온다. 켜지 않으면 링크로 주소를 증명한 사용자도 "확인된 적 없음" 으로 남아, 같은 주소로 소셜 로그인할 때
+        //    SocialAccountLinker 가 비밀번호를 지우고 세션을 끊는다. 토큰은 지우지 않는다 — 메일 스캐너가 먼저
         //    열어도 사용자의 클릭이 실패하지 않게(이 계정에서 토큰이 할 수 있는 일은 이 표시를 켜는 것뿐이다).
-        // [JA] すでに有効化されたアカウントなら何回押しても成功だ(冪等)。
-        //      🐛 以前はここでそのまま戻って emailVerified を立てなかった — 本番の既定値(require-email-verification=false)は登録直後に
-        //      enabled なので**すべての**利用者がこの経路に来た。リンクを押してアドレスを証明した利用者も「確認されたことなし」のまま残り、後で
-        //      同じアドレスでソーシャルログインすると SocialAccountLinker がパスワードを消してセッションを切った。トークンは消さない — メール
-        //      スキャナーが先に開いても利用者のクリックが失敗しないように(このアカウントでトークンができることはこの表示を立てることだけだ)。
-        // [JA] 以前はここで返して emailVerified を立てなかった — 既定ではすべての利用者がこの経路で、リンクで証明しても未確認のままだった。
+        // [JA] ここでも emailVerified を立てる — 既定ではすべての利用者がこの経路を通り、立てないとリンクで証明しても未確認のままになる。
         if (user != null && user.isEnabled()) {
             if (!user.isEmailVerified() && !verificationToken.isExpired()) {
                 user.setEmailVerified(true);
@@ -1312,10 +1223,9 @@ public class UserServiceImpl implements UserService {
 
         // ⚠️ user-created 이벤트는 여기가 아니라 **가입 시점**에 적는다
         //    (registerUserAccount 주석 참조). 여기 두면 require-email-verification 이
-        //    꺼진 환경에서 이 경로를 아무도 지나지 않아 이벤트가 영영 발행되지 않는다 —
-        //    실제로 그랬다.
-        // [JA] ⚠️ user-created イベントはここではなく**登録時点**で書く(registerUserAccount のコメント参照)。ここに置くと require-email-verification が
-        //      オフの環境でこの経路を誰も通らずイベントが永遠に発行されない — 実際にそうだった。
+        //    꺼진 환경에서 이 경로를 아무도 지나지 않아 이벤트가 영영 발행되지 않는다.
+        // [JA] ⚠️ user-created イベントはここではなく<b>登録時点</b>で書く(registerUserAccount のコメント参照)。
+        //      ここに置くと require-email-verification が無効な環境ではこの経路を誰も通らず、イベントが永遠に発行されない。
 
         // 토큰은 1회용이다. 활성화에 성공했으면 즉시 버려 재사용을 막는다.
         // [JA] トークンは一回用。有効化に成功したら即座に捨てて再利用を防ぐ。

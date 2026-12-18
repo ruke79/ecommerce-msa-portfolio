@@ -146,21 +146,19 @@ public class DeliveryService {
             return Optional.empty();
         }
 
-        // 취소된 배송에는 송장을 달지 않는다. 🐛 예전에는 막지 않아, 손님이 배송을 취소해 주문이 PAID 로 돌아간 뒤 송장을 등록하면
-        // 주문이 다시 DISPATCHED 가 돼 환불이 막혔다(환불된 주문이면 "발송되었습니다" 알림 · 폴링까지).
-        // [JA] キャンセル済みの配送には送り状を付けない。以前は止めず、キャンセル後の登録で注文が再び DISPATCHED になり返金が止まった。
+        // 취소된 배송에는 송장을 달지 않는다 — 손님이 배송을 취소해 주문이 PAID 로 돌아간 뒤 송장을 등록하면 주문이 다시
+        // DISPATCHED 가 돼 환불이 막힌다(환불된 주문이면 "발송되었습니다" 알림 · 폴링까지).
+        // [JA] キャンセル済みの配送には送り状を付けない — キャンセル後の登録で注文が再び DISPATCHED になり返金が止まる。
         if (delivery.overallStatus() == DeliveryStatus.CANCELLED) {
             throw new TrackingRejectedException("취소된 배송에는 송장을 등록할 수 없습니다");
         }
 
         // 상자를 고른다. sequenceNo 를 주면 그 상자에, 없으면 아직 송장이 없는 첫 상자에,
         // 그것도 없으면 새 상자를 만든다 — 분할 배송이 이 경로로 생긴다.
-        // 고를 수 있는 것은 아직 발송 전(대기 · 접수)인 상자뿐이다. 🐛 예전에는 상태를 보지 않아 sequenceNo 로 배달 완료 · 이동 중인
-        // 상자를 접수로 되돌려 썼고, 송장 없는 첫 상자로 취소된 상자를 골랐다.
-        // [JA] 箱を選ぶ。sequenceNo を与えればその箱に、なければまだ送り状のない最初の箱に、
-        //      それもなければ新しい箱を作る — 分割配送はこの経路で生じる。
-        //      選べるのはまだ発送前(待機・受付)の箱だけである。🐛 以前は状態を見ず、sequenceNo で配達完了・輸送中の
-        //      箱を受付に戻して使い、送り状のない最初の箱としてキャンセル済みの箱を選んでいた。
+        // 고를 수 있는 것은 아직 발송 전(대기 · 접수)인 상자뿐이다 — 배달 완료 · 이동 중인 상자를 접수로 되돌리거나
+        // 취소된 상자를 고르지 않는다.
+        // [JA] 箱を選ぶ。sequenceNo を与えればその箱に、なければまだ送り状のない最初の箱に、それもなければ新しい箱を作る — 分割配送はこの経路で生じる。
+        //      選べるのはまだ発送前(待機 · 受付)の箱だけ — 配達完了 · 移動中の箱を受付に戻したり、取り消された箱を選んだりしない。
         Shipment shipment;
         if (request.sequenceNo() != null) {
             shipment = delivery.getShipments().stream()
@@ -189,9 +187,9 @@ public class DeliveryService {
             shipment.setCustomsInfo(request.customsClearanceNo(), request.customsDeclarationNo());
         }
 
-        // 새로 만든 상자(분할 배송)는 먼저 persist 한다. 🐛 2026-12-07 실습 D: 이미 관리되는 배송을 saveAndFlush(= merge)하면 새 상자는
-        // 사본으로 저장되고 이 `shipment` 는 id 없는 채로 남아 응답(Map.of(shipmentId …))이 NPE → 500 — 저장은 됐는데 관리자에게는 실패로
-        // 보였다. [JA] 新しい箱(分割配送)は先に persist する。merge だと箱は写しとして保存され、この shipment は id なしのまま応答で NPE になっていた。
+        // 새로 만든 상자(분할 배송)는 먼저 persist 한다 — 이미 관리되는 배송을 saveAndFlush(= merge)하면 새 상자는 사본으로
+        // 저장되고 이 `shipment` 는 id 없는 채로 남아 응답(Map.of(shipmentId …))이 NPE → 500 이 된다(저장은 됐는데 실패로 보인다).
+        // [JA] 新しい箱(分割配送)は先に persist する。merge だと箱は写しとして保存され、この shipment は id なしのまま応答で NPE になる。
         if (shipment.getShipmentId() == null) {
             shipmentRepository.save(shipment);
         }

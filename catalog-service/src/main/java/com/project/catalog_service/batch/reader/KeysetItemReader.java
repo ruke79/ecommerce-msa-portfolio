@@ -18,7 +18,7 @@ import jakarta.persistence.EntityTransaction;
 /**
  * id 기준 키셋 페이징 리더 — 재색인(ElasticsearchBatchConfig)이 수백만 행을 읽을 때 쓴다(docs/19 §5.2).
  *
- * <h3>🐛 예전: JpaPagingItemReader + 컬렉션 JOIN FETCH</h3>
+ * <h3>JpaPagingItemReader + 컬렉션 JOIN FETCH 를 쓰지 않는 까닭</h3>
  *
  * <ul>
  *   <li><b>메모리</b> — 컬렉션을 JOIN FETCH 한 쿼리에 페이지(LIMIT/OFFSET)를 걸면 Hibernate 는 SQL 에 LIMIT 을 붙이지 못해
@@ -27,7 +27,7 @@ import jakarta.persistence.EntityTransaction;
  *   <li><b>정렬 없음</b> — ORDER BY 없는 OFFSET 페이징은 페이지 사이에 행이 빠지거나 겹칠 수 있다.</li>
  *   <li><b>OFFSET</b> — 정렬을 넣어도 OFFSET 은 앞 페이지를 매번 다시 건너뛴다. 600만 행 · 페이지 1000 이면 건너뛰는 행이
  *       약 180억 — 끝나지 않는다.</li>
- *   <li><b>스레드</b> — 스텝이 멀티 스레드라 프로세서가 리더의 EntityManager 로 LAZY 컬렉션을 동시에 읽었다
+ *   <li><b>스레드</b> — 스텝이 멀티 스레드라 프로세서가 리더의 EntityManager 로 LAZY 컬렉션을 동시에 읽게 된다
  *       (EntityManager 는 스레드 안전하지 않다).</li>
  * </ul>
  *
@@ -46,9 +46,9 @@ import jakarta.persistence.EntityTransaction;
  *
  * @param <T> 엔티티. id 는 Long.
  */
-// [JA] id 基準のキーセットページングリーダー。旧 JpaPagingItemReader + コレクション JOIN FETCH は、ページングがメモリ上で行われ
-//      (HHH90003004)、ORDER BY がなく、OFFSET で毎回前を読み飛ばし、マルチスレッドのプロセッサが共有 EntityManager で LAZY を読んでいた。
-//      今は id だけを WHERE id > :last ORDER BY id LIMIT n で読み、IN で実体を読み、同じページ内で関連を初期化し、ページごとに
+// [JA] id 基準のキーセットページングリーダー。JpaPagingItemReader + コレクション JOIN FETCH は、ページングがメモリ上で行われ
+//      (HHH90003004)、ORDER BY がなく、OFFSET で毎回前を読み飛ばし、マルチスレッドのプロセッサが共有 EntityManager で LAZY を読むので使わない。
+//      id だけを WHERE id > :last ORDER BY id LIMIT n で読み、IN で実体を読み、同じページ内で関連を初期化し、ページごとに
 //      EntityManager を閉じる(渡すエンティティは detached)。
 public class KeysetItemReader<T> implements ItemStreamReader<T> {
 

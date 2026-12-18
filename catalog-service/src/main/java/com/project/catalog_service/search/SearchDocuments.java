@@ -143,9 +143,9 @@ public final class SearchDocuments {
     /**
      * 색인에 넣을 기획전 할인율 — 결정은 {@link EventPricing.Rules#rateOf} 한 곳에서 한다.
      *
-     * <p>예전에는 같은 규칙(겹치면 높은 쪽)을 여기서 따로 구현했다. 한 곳이라도 어긋나면 색인된 화면 가격과 실제 화면 가격이
+     * <p>같은 규칙(겹치면 높은 쪽)을 여기서 따로 구현하지 않는다. 한 곳이라도 어긋나면 색인된 화면 가격과 실제 화면 가격이
      * 달라지고, 가격 띠 필터가 "있다고 나오는데 열면 없는" 상품을 만든다. 그래서 위임만 한다.
-     * [JA] 率の決定は Rules.rateOf 一か所で。以前はここで同じ規則を別に実装していた — ずれると索引と画面の価格が食い違う。
+     * [JA] 率の決定は Rules.rateOf 一か所で。ここで同じ規則を別に実装しない — ずれると索引と画面の価格が食い違う。
      */
     static int rateOf(EventPricing.Rules rules, Long productId, Long categoryId) {
         return rules == null ? 0 : rules.rateOf(productId, categoryId);

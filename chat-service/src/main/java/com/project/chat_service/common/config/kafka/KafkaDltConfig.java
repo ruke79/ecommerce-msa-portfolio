@@ -29,8 +29,8 @@ import com.google.common.collect.ImmutableMap;
 /**
  * Kafka 컨슈머 공통 에러 처리(DLQ) 설정 — docs/03 R-2, docs/09 참고.
  *
- * 기존에는 에러 핸들러가 전혀 없어 poison message 1건이 파티션 전체를 무한 재시도로
- * 블로킹했다(docs/03 F-2). 이 설정은:
+ * 에러 핸들러가 없으면 poison message 1건이 파티션 전체를 무한 재시도로
+ * 블로킹한다(docs/03 F-2). 이 설정은:
  *  1) 처리 실패 레코드를 지수 백오프로 3회 재시도 후 <topic>.DLT 로 격리하고,
  *  2) 역직렬화 실패(복구 불가)는 재시도 없이 즉시 DLT 로 보낸다.
  *
@@ -48,11 +48,9 @@ import com.google.common.collect.ImmutableMap;
 public class KafkaDltConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。以前はクラスごとに同じ 6 行を複製しており、値が空でもそのまま入れるので、SSL を有効にした瞬間に空のパスで死ぬ組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 빈 값은 넣지 않아
+     * SSL 을 켜도 빈 경로로 죽지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れないので SSL を有効にしても空のパスで落ちない。
      */
     @Autowired
     private Environment environment;

@@ -28,15 +28,14 @@ import io.lettuce.core.resource.ClientResources;
 
 /**
  * 유입 제한(RequestRateLimiter)만 <b>전용 Redis</b> 에 — {@code gateway.rate-limiter.redis.host}({@code GATEWAY_RATE_LIMITER_REDIS_HOST})가
- * 있을 때만. 없으면 지금처럼 공용 Redis(spring.data.redis.*)를 쓴다(SCG 의 기본 {@code RedisRateLimiter}).
+ * 있을 때만. 없으면 공용 Redis(spring.data.redis.*)를 쓴다(SCG 의 기본 {@code RedisRateLimiter}).
  *
  * <h3>왜</h3>
  *
- * <p>2026-11-30 운영 HPA 소크 두 번(docs/107 §7)의 5xx 는 공용 Redis 가 0.3 ~ 0.7초 멈춘 순간에 몰렸다 — Redis 지연 모니터가
- * {@code aof-write-alone} 734ms(AOF 의 {@code write()} 가 노드 디스크에 막힘)를, 같은 분의 게이트웨이 {@code EVALSHA} 최대가 776ms 를 보였다.
- * 그동안 줄 선 요청이 한꺼번에 catalog 로 가 격벽(파드마다 25)을 넘겼다. 유입 제한 토큰은 몇 초만 사는 버려도 되는 값인데,
- * 세션 · 로그인 해제(cutoff)를 위해 AOF 를 켠 공용 Redis 에 섞여 <b>요청마다 디스크 쓰기</b>가 됐다(부하 중 초당 ~500 — RDB 도 매분).
- * 영속화 없는 전용 Redis(k8s/90 {@code ratelimit-redis})로 옮기면 게이트웨이 입구가 노드 디스크와 끊어지고, 공용 Redis 의 AOF 쓰기도 준다.
+ * <p>유입 제한 토큰은 몇 초만 사는 버려도 되는 값인데, 세션 · 로그인 해제(cutoff)를 위해 AOF 를 켠 공용 Redis 에 두면 <b>요청마다
+ * 디스크 쓰기</b>가 된다. AOF 의 {@code write()} 가 노드 디스크에 막히는 순간 공용 Redis 가 멈추고, 그동안 줄 선 요청이 한꺼번에
+ * catalog 로 가 격벽(파드마다 25)을 넘긴다(docs/107 §7). 영속화 없는 전용 Redis(k8s/90 {@code ratelimit-redis})로 두면 게이트웨이 입구가
+ * 노드 디스크와 끊어지고, 공용 Redis 의 AOF 쓰기도 준다.
  *
  * <h3>무엇은 그대로인가</h3>
  *
@@ -48,8 +47,8 @@ import io.lettuce.core.resource.ClientResources;
  *   <li>비밀번호는 공용과 같다(같은 Secret {@code redis-auth} — 같은 네임스페이스). 따로 주려면 {@code GATEWAY_RATE_LIMITER_REDIS_PASSWORD}.
  * </ul>
  *
- * <p>[JA] 流入制限だけを専用 Redis へ(ホストを設定したときだけ — なければ従来通り共用 Redis)。2026-11-30 の本番ソークの 5xx は共用 Redis の
- * AOF 書き込みがノードのディスクに止められた瞬間に集中した。レート制限のトークンは捨ててよい値なので永続化なしの専用 Redis へ。
+ * <p>[JA] 流入制限だけを専用 Redis へ(ホストを設定したときだけ — なければ共用 Redis)。共用 Redis の AOF 書き込みがノードのディスクに
+ * 止められると入口が止まる。レート制限のトークンは捨ててよい値なので永続化なしの専用 Redis へ。
  * cutoff は共用のまま。接続ファクトリーは Bean にしない(共用の自動設定が消えるため)。
  */
 @Configuration(proxyBeanMethods = false)

@@ -11,25 +11,15 @@ import com.zaxxer.hikari.HikariDataSource;
 /**
  * catalog 의 두 커넥션 풀 — {@code spring.datasource-data}(productdb) · {@code spring.datasource-meta}(metadb).
  *
- * <p>🐛 2026-10-19: 예전에는 {@code DataSourceProperties.initializeDataSourceBuilder().build()} 만 해서 URL · 계정만 읽고
- * yml 의 {@code hikari.*} 는 <b>하나도 적용되지 않았다</b> — 풀 최대 5(`DB_POOL_SIZE`) · 최소 2 · 대기 5초 · 누수 감지 20초 대신
- * Hikari 기본값(최대 10 · 최소 = 최대 · 대기 30초 · 누수 감지 없음)으로 돌았다. spike 부하 측정의 파드별 지표
- * {@code hikaricp_connections_max} = 10 으로 드러났고(docs/83 §5), 그 전의 '풀 5 → 10' 실험은 풀을 바꾸지 못했다.
+ * <p>{@code DataSourceProperties.initializeDataSourceBuilder().build()} 만 하면 URL · 계정만 읽고 yml 의 {@code hikari.*} 는
+ * <b>하나도 적용되지 않는다</b> — 풀 최대 5(`DB_POOL_SIZE`) · 최소 2 · 대기 5초 대신 Hikari 기본값(최대 10 · 대기 30초)으로 돈다(docs/83 §5).
  * 빈에 {@code @ConfigurationProperties("….hikari")} 를 붙여 만든 풀에 그 설정을 묶는다(Spring Boot 의 여러 데이터소스 방식).
  *
  * <p>JPA 설정(DataSourceConfig · MetaDataSourceConfig)과 떼어 둔 것은 풀만 실제 yml 로 띄워 보기 위해서다
  * ({@code CatalogDataSourcePoolsTest}).
  *
- * <p>[JA] catalog の二つのコネクションプール — {@code spring.datasource-data}(productdb) · {@code spring.datasource-meta}(metadb)。
- *
- * <p>[JA] 2026-10-19: 以前は {@code DataSourceProperties.initializeDataSourceBuilder().build()} だけで URL · アカウントしか読まず、
- * yml の {@code hikari.*} は<b>一つも適用されていなかった</b> — プール最大 5(`DB_POOL_SIZE`) · 最小 2 · 待ち 5 秒 · リーク検知 20 秒の代わりに
- * Hikari の既定値(最大 10 · 最小 = 最大 · 待ち 30 秒 · リーク検知なし)で動いていた。spike 負荷測定の Pod 別指標
- * {@code hikaricp_connections_max} = 10 で判明し(docs/83 §5)、それ以前の「プール 5 → 10」実験はプールを変えられていなかった。
- * Bean に {@code @ConfigurationProperties("….hikari")} を付けて、作ったプールにその設定を結び付ける(Spring Boot の複数データソース方式)。
- *
- * <p>[JA] JPA 設定(DataSourceConfig · MetaDataSourceConfig)と分けてあるのは、プールだけを実際の yml で起動して確かめるためである
- * ({@code CatalogDataSourcePoolsTest})。
+ * <p>[JA] catalog の二つのコネクションプール。builder だけだと URL · アカウントしか読まず yml の hikari.* が一つも効かない
+ * (最大 5 · 最小 2 · 待ち 5 秒の代わりに Hikari の既定 10 · 30 秒)。Bean に @ConfigurationProperties("….hikari") を付けて結び付ける。
  */
 @Configuration
 public class CatalogDataSourcePools {

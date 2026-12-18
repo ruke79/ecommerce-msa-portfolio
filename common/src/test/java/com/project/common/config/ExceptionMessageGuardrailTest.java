@@ -59,7 +59,7 @@ class ExceptionMessageGuardrailTest {
                 continue;
             }
             if (c == '/' && i + 1 < body.length() && body.charAt(i + 1) == '/') {
-                cur.setLength(cur.length() - 1);                   // 줄 끝 주석 — 안의 ' 가 문자 리터럴로 읽히면 안 된다 ／ [JA] 行末コメント — 中の ' が文字リテラルとして読まれてはいけない
+                cur.setLength(cur.length() - 1);                   // 줄 끝 주석 — 안의 ' 가 문자 리터럴로 읽히면 안 된다 [JA] 行末コメント — 中の ' が文字リテラルとして読まれてはいけない
                 int eol = body.indexOf('\n', i);
                 i = eol < 0 ? body.length() : eol - 1;
             } else if (c == '/' && i + 1 < body.length() && body.charAt(i + 1) == '*') {

@@ -131,9 +131,9 @@ delivery:
       # [JA] 実習のモックサーバー(ops/53 carriermock on)はキーを問わないが、空だとアダプターが呼ばない — 本物のキーがないときだけ MOCK_KEY を使う
       api-key: ${DELIVERY_17TRACK_API_KEY:${DELIVERY_17TRACK_MOCK_KEY:}}
       # 파드마다의 초당 요청 수. 17TRACK 상한(초당 3)은 계정 단위라 '이 값 × 파드 최대 수(k8s/70 HPA maxReplicas 3) ≤ 3' — 1.0.
-      # 🐛 2026-12-07 18:05 UTC 실습: 1.5(파드 둘 기준)였는데 밀림을 비우는 CPU 로 HPA 가 셋으로 늘려 초당 4.5(SeventeenTrackRateGuardTest).
-      # [JA] Pod ごとの毎秒リクエスト数。17TRACK の上限(毎秒 3)はアカウント単位なので「この値 × Pod 最大数(k8s/70 HPA maxReplicas 3) ≤ 3」 — 1.0。
-      #      🐛 2026-12-07 18:05 UTC 実習: 1.5(Pod 2 つ基準)だったが、滞留消化の CPU で HPA が 3 つに増やし毎秒 4.5(SeventeenTrackRateGuardTest)。
+      # 평소 파드 수가 아니라 최대 수로 나눈다 — 밀림을 비우는 CPU 로 HPA 가 늘려도 상한을 넘지 않게(SeventeenTrackRateGuardTest).
+      # [JA] ポッドごとの毎秒リクエスト数。17TRACK の上限(毎秒 3)はアカウント単位なので 'この値 × ポッド最大数(k8s/70 HPA maxReplicas 3) ≤ 3' — 1.0。
+      #      普段のポッド数ではなく最大数で割る — 滞留を捌く CPU で HPA が増やしても上限を超えないように(SeventeenTrackRateGuardTest)。
       rate-per-second: ${DELIVERY_17TRACK_RATE_PER_SECOND:1.0}
       # 한 요청의 송장 수(17TRACK 상한 40) — 초당 상한이 요청 단위라 묶을수록 처리량이 오른다(docs/108 §8-3-3)
       # [JA] 一回のリクエストの送り状数(17TRACK の上限 40) — 毎秒上限がリクエスト単位なのでまとめるほどスループットが上がる(docs/108 §8-3-3)

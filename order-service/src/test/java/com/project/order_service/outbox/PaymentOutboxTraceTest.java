@@ -78,7 +78,7 @@ class PaymentOutboxTraceTest {
     void statusUpdateDoesNotOverwrite() {
         PaymentOutboxEvent loaded = newRow();
         loaded.setTraceContext(REQUEST_CONTEXT);
-        ReflectionTestUtils.setField(loaded, "persisted", true);   // @PostLoad 가 하는 일 ／ [JA] @PostLoad がすること
+        ReflectionTestUtils.setField(loaded, "persisted", true);   // @PostLoad 가 하는 일 [JA] @PostLoad がすること
         when(traceContext.capture()).thenReturn("traceparent=00-ffffffffffffffffffffffffffffffff-1111111111111111-01\n");
 
         loaded.setOutboxStatus(OutboxStatus.COMPLETED);

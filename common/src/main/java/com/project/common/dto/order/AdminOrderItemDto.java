@@ -26,7 +26,7 @@ import lombok.NoArgsConstructor;
 public class AdminOrderItemDto {
 
     /**
-     * 🐛 <b>문자열이다.</b> {@link AdminOrderSummaryDto#orderId} 와 같은 이유 — TSID 다.
+     * <b>문자열이다.</b> {@link AdminOrderSummaryDto#orderId} 와 같은 이유 — TSID 다.
      *
      * <p>여기는 표시만 하는 값이 아니다. 부분 환불·반품 입고가 이 id 로 품목을 지목하므로,
      * 값이 바뀌면 서버가 그 품목을 찾지 못해 <b>조용히 아무것도 환불되지 않는다.</b>
@@ -37,7 +37,7 @@ public class AdminOrderItemDto {
     private String orderProductId;
     private String name;
     private String size;
-    /** 사이즈 한 줄의 SKU(catalog V17) — 주문 시점 값. 이전 주문은 null. ／ [JA] サイズ一行の SKU(catalog V17) — 注文時点の値。以前の注文は null。 */
+    /** 사이즈 한 줄의 SKU(catalog V17) — 주문 시점 값. 이전 주문은 null. [JA] サイズ一行の SKU(catalog V17) — 注文時点の値。以前の注文は null。 */
     private String skuCode;
     private BigDecimal price;
     private int qty;
@@ -45,6 +45,6 @@ public class AdminOrderItemDto {
     private int returnedQty;
     private int restockedQty;
     private int discardedQty;
-    /** 재고가 모자라 배정되지 못한 수(docs/53). 보낼 수는 {@code qty − shortQty − (발송 전 환불)}. ／ [JA] 在庫が足りず割り当てられなかった数(docs/53)。送れる数は {@code qty − shortQty − (発送前返金)}。 */
+    /** 재고가 모자라 배정되지 못한 수(docs/53). 보낼 수는 {@code qty − shortQty − (발송 전 환불)}. [JA] 在庫が足りず割り当てられなかった数(docs/53)。送れる数は {@code qty − shortQty − (発送前返金)}。 */
     private int shortQty;
 }

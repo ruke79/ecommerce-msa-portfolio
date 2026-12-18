@@ -8,7 +8,6 @@ import org.hibernate.annotations.BatchSize;
 
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 
-import io.hypersistence.utils.hibernate.id.Tsid;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -34,7 +33,7 @@ import lombok.experimental.SuperBuilder;
 // 지연 로딩 프록시(상품 → 하위 카테고리 → 카테고리)를 한 번에 채운다 — 없으면 상품 목록이 서로 다른 카테고리마다 SELECT 를 낸다(ProductQueryCountTest).
 // [JA] 遅延ロードのプロキシ(商品 → サブカテゴリ → カテゴリ)を一度に埋める — なければ商品一覧がカテゴリごとに SELECT を出す(ProductQueryCountTest)。
 @org.hibernate.annotations.BatchSize(size = 100)
-@SuperBuilder // @Builder 대신 @SuperBuilder 사용 ／ [JA] @Builder の代わりに @SuperBuilder を使う
+@SuperBuilder // @Builder 대신 @SuperBuilder 사용 [JA] @Builder の代わりに @SuperBuilder を使う
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name="category", schema="product",
        indexes = {
@@ -44,7 +43,7 @@ public class Category extends BaseEntity {
 
 
 
-    @Id //@Tsid
+    @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "category_id")
     private Long categoryId;
@@ -56,7 +55,7 @@ public class Category extends BaseEntity {
     private String slug;
 
     @Builder.Default 
-    @JsonManagedReference // Subcategory로의 순환 참조를 관리합니다. ／ [JA] Subcategory への循環参照を管理する。
+    @JsonManagedReference // Subcategory로의 순환 참조를 관리합니다. [JA] Subcategory への循環参照を管理する。
     @OneToMany(mappedBy="category", fetch = FetchType.LAZY,
     cascade = CascadeType.PERSIST,targetEntity = Subcategory.class)
     private List<Subcategory> subCategories = new ArrayList<>();
@@ -64,7 +63,7 @@ public class Category extends BaseEntity {
 
     @Builder.Default 
     @BatchSize(size=250)
-    @JsonManagedReference // Product로의 순환 참조를 관리합니다. ／ [JA] Product への循環参照を管理する。
+    @JsonManagedReference // Product로의 순환 참조를 관리합니다. [JA] Product への循環参照を管理する。
     @OneToMany(mappedBy="category", fetch = FetchType.LAZY,
             cascade = CascadeType.PERSIST,targetEntity = Product.class)
     private List<Product> products = new ArrayList<>();

@@ -161,7 +161,7 @@ class SupportReplyNotifierTest {
         later.setRoomId("support-6");
         notifier.onMessage(later);
 
-        assertThat(notifier.trackedThreads()).isEqualTo(1);   // 5번은 지워지고 6번만 ／ [JA] 5 番は消え 6 番だけ
+        assertThat(notifier.trackedThreads()).isEqualTo(1);   // 5번은 지워지고 6번만 [JA] 5 番は消え 6 番だけ
     }
 
     @Test

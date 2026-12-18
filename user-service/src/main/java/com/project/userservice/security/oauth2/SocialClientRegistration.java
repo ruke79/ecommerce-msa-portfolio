@@ -15,9 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 소셜 로그인 프로바이더 등록 — 설정이 있는 것만.
  *
- * <p>예전 버전은 clientId("아이디")·clientSecret("비밀번호") 가 하드코딩된 채였고
- * redirect URI 도 localhost 였다 — 튜토리얼을 옮기다 만 상태라 어떤 환경에서도 동작할
- * 수 없었다. 지금은:
+ * <p>규칙:
  *
  * <ul>
  *   <li>자격증명은 Secret 에서 온다(OAUTH2_*_CLIENT_ID/SECRET). <b>비어 있는 프로바이더는
@@ -33,9 +31,7 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>[JA] ソーシャルログインのプロバイダ登録 — 設定があるものだけ。
  *
- * <p>以前のバージョンは clientId("아이디")・clientSecret("비밀번호") がハードコードされたままで、
- * redirect URI も localhost だった — チュートリアルを移植しかけた状態で、どの環境でも動作し得なかった。
- * 今は:
+ * <p>規則:
  *
  * <ul>
  *   <li>認証情報は Secret から来る(OAUTH2_*_CLIENT_ID/SECRET)。<b>空のプロバイダは
@@ -194,6 +190,18 @@ public class SocialClientRegistration {
      *   <li>client-id 는 채널 ID, 시크릿은 채널 시크릿. 토큰 요청에 본문(form)으로 싣는다({@code client_secret_post})
      *   <li>웹 로그인의 ID 토큰은 <b>ES256</b> 서명이다 — 스프링 기본(RS256)으로는 검증이 실패한다.
      *       알고리즘은 {@code SecurityConfig#idTokenDecoderFactory} 가 등록 id 로 고른다
+     * </ul>
+     *
+     * <p>[JA] LINE ログイン v2.1 — <b>OIDC</b> として登録する({@code openid} scope)。
+     *
+     * <ul>
+     *   <li>メールアドレスは ID トークンにしか載らない(userinfo・プロフィール API には無い)。だから OAuth2 ではなく
+     *       OIDC でなければならず、チャネルのコンソールで<b>メールアドレス取得権限</b>を申請して承認を受ける必要がある
+     *       — 無ければすべての LINE ログインが email_required になる
+     *   <li>client-id はチャネル ID、シークレットはチャネルシークレット。トークンリクエストに本文(form)で載せる
+     *       ({@code client_secret_post})
+     *   <li>ウェブログインの ID トークンは <b>ES256</b> 署名である — Spring のデフォルト(RS256)では検証に失敗する。
+     *       アルゴリズムは {@code SecurityConfig#idTokenDecoderFactory} が登録 id で選ぶ
      * </ul>
      *
      * <p>[JA] LINE ログイン v2.1 — <b>OIDC</b> として登録する({@code openid} scope)。

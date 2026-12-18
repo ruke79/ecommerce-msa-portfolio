@@ -26,11 +26,9 @@ import java.util.Map;
 public class KafkaProducerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka セキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。以前はクラスごとに同じ 6 行を複製しており、値が空でもそのまま入れるので、SSL を有効にした瞬間に空のパスで死ぬ組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 빈 값은 넣지 않아
+     * SSL 을 켜도 빈 경로로 죽지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れないので SSL を有効にしても空のパスで落ちない。
      */
     @Autowired
     private Environment environment;
@@ -73,11 +71,11 @@ public class KafkaProducerConfig {
                 // [JA] クライアントのデフォルト(冪等 → acks=all)と同じ — 他モジュールと同様に明記しておく。
                 .put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true)
                 .put(ProducerConfig.ACKS_CONFIG, "all")
-                // 🐛 예전: 기본 max.block.ms(60초). send() 는 STOMP 핸들러(@MessageMapping) 안에서 불린다 — 브로커가 흔들리면
-                //    clientInboundChannel 의 스레드(코어 × 2)가 메시지마다 60초씩 막혀 CONNECT · SUBSCRIBE · DISCONNECT 까지 멈췄다.
+                // max.block.ms 5초(기본 60초). send() 는 STOMP 핸들러(@MessageMapping) 안에서 불린다 — 기본값이면 브로커가 흔들릴 때
+                //    clientInboundChannel 의 스레드(코어 × 2)가 메시지마다 60초씩 막혀 CONNECT · SUBSCRIBE · DISCONNECT 까지 멈춘다.
                 //    5초면 MessageProducer 가 동기 실패로 세고(ChatMessagePublishFailed) 보낸 사람에게 오류 프레임이 간다(pay PY6 과 같다).
-                // [JA] 以前は既定の max.block.ms(60 秒)。send() は STOMP ハンドラ内で呼ばれ、ブローカー不調時に受信チャネルの
-                //    スレッドが 60 秒ずつ塞がり CONNECT なども止まった。5 秒で同期失敗として数え、送信者にエラーフレームを返す。
+                // [JA] max.block.ms は 5 秒(既定 60 秒)。send() は STOMP ハンドラ内で呼ばれ、既定値だとブローカー不調時に受信チャネルの
+                //    スレッドが 60 秒ずつ塞がり CONNECT なども止まる。5 秒で同期失敗として数え、送信者にエラーフレームを返す。
                 .put(ProducerConfig.MAX_BLOCK_MS_CONFIG, MAX_BLOCK_MS)
                 .putAll(securityProps())
                 .build();

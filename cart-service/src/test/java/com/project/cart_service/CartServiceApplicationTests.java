@@ -143,7 +143,7 @@ class CartServiceApplicationTests {
 				cartRepository.insertIfAbsent(1L, userId);
 				firstInserted.countDown();
 				try {
-					Thread.sleep(500);   // 커밋 전 — B 의 INSERT 가 이 행에서 기다린다 ／ [JA] コミット前 — B の INSERT がこの行で待つ
+					Thread.sleep(500);   // 커밋 전 — B 의 INSERT 가 이 행에서 기다린다 [JA] コミット前 — B の INSERT がこの行で待つ
 				} catch (InterruptedException e) {
 					Thread.currentThread().interrupt();
 				}
@@ -171,7 +171,7 @@ class CartServiceApplicationTests {
 
 		tx.executeWithoutResult(s -> {
 			cartRepository.markProcessed("cart-empty-9002");
-			s.setRollbackOnly();   // 비우기가 실패해 롤백됐다 — 다음 재전달이 다시 처리해야 한다 ／ [JA] 空にするのが失敗してロールバックされた — 次の再配信が再び処理しなければならない
+			s.setRollbackOnly();   // 비우기가 실패해 롤백됐다 — 다음 재전달이 다시 처리해야 한다 [JA] 空にするのが失敗してロールバックされた — 次の再配信が再び処理しなければならない
 		});
 		assertThat(tx.<Integer>execute(s -> cartRepository.markProcessed("cart-empty-9002")).intValue()).isEqualTo(1);
 	}

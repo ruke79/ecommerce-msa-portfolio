@@ -12,7 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 로그인에 성공한 비밀번호가 유출 목록 · 흔한 목록에 있으면 "바꿔 주세요" 를 권한다 — 막지 않는다(docs/57 §22 · docs/68 §18).
  *
- * <p>🐛 예전에는 가입 · 변경 · 재설정에서만 봤다. 그 전에 정한 비밀번호가 그 뒤 다른 곳에서 새어도 이 계정 주인은 알 길이 없었다 —
+ * <p>가입 · 변경 · 재설정에서만 보면, 그 전에 정한 비밀번호가 그 뒤 다른 곳에서 새어도 이 계정 주인은 알 길이 없다 —
  * 크리덴셜 스터핑은 바로 그 비밀번호로 들어온다.
  *
  * <p><b>로그인을 막지 않는다</b> — 막으면 그 사람은 비밀번호 재설정 메일 말고는 들어올 길이 없고, 외부 API 장애가 로그인 장애가 된다.
@@ -28,6 +28,9 @@ import lombok.extern.slf4j.Slf4j;
  * ({@code auth:pw-ok:<userId>}、既定 7 日)— パスワードを変えれば新しい値はすでに変更経路で検査を通っているので、その記憶は間違わない。
  * 確認できなかった場合(API 障害)は 1 時間だけ覚える — 障害の間ログインごとに上限(2 秒)を待たないように。Redis にはパスワード ·
  * ハッシュを置かない。
+ *
+ * <p>[JA] ログインに成功したパスワードが漏えい · ありふれた一覧にあれば変更を勧める — 止めない。「問題なし」は 7 日覚え、
+ * 外部 API を毎回呼ばない。Redis にはパスワード · ハッシュを置かない。
  */
 @Slf4j
 @Component
@@ -71,7 +74,7 @@ public class LoginPasswordAdvisor {
         if (verdict == BreachedPasswordChecker.Verdict.BREACHED || verdict == BreachedPasswordChecker.Verdict.COMMON) {
             meters.counter(ADVISED_METRIC, "reason", verdict.name().toLowerCase(java.util.Locale.ROOT)).increment();
             log.info("로그인 비밀번호가 유출 · 흔한 목록에 있다 — 변경을 권한다. userId={}", userId);
-            return ADVICE_BREACHED;   // 기억하지 않는다 — 바꿀 때까지 로그인마다 권한다 ／ [JA] 記憶しない — 変えるまでログインのたびに勧める
+            return ADVICE_BREACHED;   // 기억하지 않는다 — 바꿀 때까지 로그인마다 권한다 [JA] 記憶しない — 変えるまでログインのたびに勧める
         }
         try {
             redis.opsForValue().set(key, "1",

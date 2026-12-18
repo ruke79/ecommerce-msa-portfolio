@@ -46,7 +46,7 @@ class GatewayBulkheadTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         NettyServerTest.properties(registry);
-        registry.add("GATEWAY_BULKHEAD_MAX_CONCURRENT", () -> "40");   // 기본값(25)과 다른 값 — 설정이 실제로 이어졌는지 보려고 ／ [JA] デフォルト(25)と異なる値 — 設定が実際につながったかを見るため
+        registry.add("GATEWAY_BULKHEAD_MAX_CONCURRENT", () -> "40");   // 기본값(25)과 다른 값 — 설정이 실제로 이어졌는지 보려고 [JA] デフォルト(25)と異なる値 — 設定が実際につながったかを見るため
     }
 
     @Autowired

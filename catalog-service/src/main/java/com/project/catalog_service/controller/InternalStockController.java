@@ -30,9 +30,10 @@ public class InternalStockController {
     /** 잡기(다시 잡기·연장 포함). 모자라도 200 — held=false 와 모자란 줄. */
     // [JA] 確保(再確保・延長を含む)。足りなくても 200 — held=false と足りない行。
     /**
-     * 🔒 잘못된 요청(줄 없음 · 수량 1 미만)은 400 — 🐛 예전에는 500 이라 order 가 "catalog 에 닿지 못함" 으로 읽고 예약 없이 주문을
-     * 진행했다(fail-open). 400 은 order 의 OrderStockHold 가 거절(REJECTED)로 읽는다 — gRPC 의 INVALID_ARGUMENT 와 같다.
-     * [JA] 不正な要求は 400 — 以前は 500 で、order が「到達できない」と読み予約なしで注文を進めていた。
+    /**
+     * 잘못된 요청(줄 없음 · 수량 1 미만)은 400 — 500 이면 order 가 "catalog 에 닿지 못함" 으로 읽고 예약 없이 주문을
+     * 진행한다(fail-open). 400 은 order 의 OrderStockHold 가 거절(REJECTED)로 읽는다 — gRPC 의 INVALID_ARGUMENT 와 같다.
+     * [JA] 不正な要求は 400 — 500 だと order が「到達できない」と読み予約なしで注文を進めてしまう。
      */
     @PostMapping
     public ResponseEntity<StockReservationResult> reserve(@RequestBody StockReservationRequest request) {

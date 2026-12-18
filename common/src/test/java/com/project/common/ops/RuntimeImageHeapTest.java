@@ -70,9 +70,9 @@ class RuntimeImageHeapTest {
         pb.environment().put("FAKE_OUT", tmp.resolve("args").toString());
         Matcher e = Pattern.compile("(?m)^ENV (\\w+)=(\\S+)\\s*$").matcher(df);
         while (e.find()) {
-            pb.environment().put(e.group(1), e.group(2));   // 이미지의 기본값 ／ [JA] イメージのデフォルト値
+            pb.environment().put(e.group(1), e.group(2));   // 이미지의 기본값 [JA] イメージのデフォルト値
         }
-        pb.environment().putAll(env);                         // 매니페스트가 주는 값 ／ [JA] マニフェストが与える値
+        pb.environment().putAll(env);                         // 매니페스트가 주는 값 [JA] マニフェストが与える値
         Process p = pb.start();
         p.getInputStream().readAllBytes();
         assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();

@@ -1,32 +1,20 @@
 package com.project.userservice.controller;
 
 import java.io.IOException;
-import java.net.URI;
-import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.project.common.constants.StatusMessages;
 import com.project.common.constants.TokenStatus;
 import com.project.userservice.constants.TokenType;
-import com.project.userservice.exceptionHandling.TokenRefreshException;
 import com.project.userservice.model.User;
-import com.project.userservice.model.redis.RefreshToken;
 import com.project.userservice.security.jwt.JwtUtils;
 import com.project.userservice.security.response.LoginResponse;
 import com.project.userservice.service.RefreshTokenService;
@@ -61,13 +49,8 @@ public class RefreshTokenController {
      * 액세스 토큰 재발급. 프론트는 <b>첫 화면을 그리기 전에 항상</b> 이것을 부른다
      * (TokenRefresher — 새로고침 뒤 세션 복구). 그래서 <b>로그인하지 않은 방문자</b>도 온다.
      *
-     * <h3>🐛 방문자에게 400 "refresh token null" 을 돌려주고 있었다</h3>
-     *
-     * <p>"쿠키가 하나도 없으면 204, 있는데 리프레시 쿠키만 없으면 400" 이었다. 그런데
-     * 운영에서는 쿠키가 하나도 없는 요청이 거의 없다 — Cloudflare 가 자기 쿠키를 심고,
-     * 로그아웃한 뒤에도 다른 쿠키는 남는다. 결과: <b>로그인 전 첫 로딩마다</b> 콘솔에 400 이
-     * 찍혔다. 화면은 (catch 에서 logout 으로) 정상이었지만, 붉은 오류 하나가 늘 떠 있으니
-     * 진짜 오류가 묻힌다.
+     * <p>리프레시 쿠키가 없으면 다른 쿠키가 있어도 204 다 — 쿠키가 하나도 없는 요청은 드물다(Cloudflare 가 자기 쿠키를
+     * 심고, 로그아웃한 뒤에도 다른 쿠키는 남는다). 400 이면 로그인 전 첫 로딩마다 콘솔에 오류가 찍혀 진짜 오류가 묻힌다.
      *
      * <p>두 경우는 같은 사실이다: <b>세션이 없다.</b> 둘 다 204 다 — 프론트가 이미 "204 =
      * 세션 없음, 조용히 비로그인" 으로 다룬다. 빈 값의 쿠키도 같다.
@@ -114,9 +97,9 @@ public class RefreshTokenController {
             expireRefreshCookie(response);
             return new ResponseEntity<>("refresh token expired", HttpStatus.BAD_REQUEST);
         } catch (io.jsonwebtoken.JwtException | IllegalArgumentException e) {
-            // 🐛 예전: 서명이 안 맞는 토큰은 여기서 예외가 그대로 올라가 500 이었다. 키를 은퇴시킨 뒤(docs/68 §17) 옛 키의 리프레시 토큰을
-            //    든 사용자는 400 을 받아야 화면이 로그아웃 상태로 정리된다 — 500 이면 "잠시 후 다시" 만 반복한다.
-            // [JA] 以前は署名不一致のトークンの例外がそのまま上がり 500 だった。鍵の引退後、旧鍵のトークンは 400 で画面をログアウト状態に整理する。
+            // 서명이 안 맞는 토큰도 400 — 키를 은퇴시킨 뒤(docs/68 §17) 옛 키의 리프레시 토큰을 든 사용자는 400 을 받아야
+            //    화면이 로그아웃 상태로 정리된다. 500 이면 "잠시 후 다시" 만 반복한다.
+            // [JA] 署名不一致のトークンも 400 — 鍵の引退後、旧鍵のトークンは 400 で画面をログアウト状態に整理する(500 だと再試行を繰り返す)。
             log.info("검증할 수 없는 리프레시 토큰({}) — 쿠키를 지운다", e.getClass().getSimpleName());
             expireRefreshCookie(response);
             return new ResponseEntity<>("invalid refresh token", HttpStatus.BAD_REQUEST);
@@ -168,10 +151,9 @@ public class RefreshTokenController {
             if (issuedAt == null || issuedAt.before(changedAt)) {
                 log.info("비밀번호 변경 이전에 발급된 리프레시 토큰을 거절한다: userId={}",
                         tokenOwner.getUserId());
-                // 🐛 예전: 쿠키를 남겨 둬, 화면의 갱신이 겹칠 때마다(알림 · 채팅 연결 · 401 재시도) 같은 쿠키로 다시 와 같은 거절을
-                //    되풀이했다(2026-11-21 운영 — 0.26초 간격 4번). 다른 거절처럼 쿠키를 지우고 그 묶음도 끊는다 — 다음 시도는
-                //    쿠키가 없어 바로 204(로그아웃)다.
-                // [JA] 以前は Cookie を残し、画面の更新が重なるたびに同じ拒否を繰り返した(本番で 0.26 秒間隔 4 回)。他の拒否と同じく Cookie を消し、ファミリーも切る。
+                // 다른 거절처럼 쿠키를 지우고 그 묶음도 끊는다 — 남겨 두면 화면의 갱신이 겹칠 때마다(알림 · 채팅 연결 · 401 재시도)
+                //    같은 쿠키로 다시 와 같은 거절을 되풀이한다. 다음 시도는 쿠키가 없어 바로 204(로그아웃)다.
+                // [JA] 他の拒否と同じく Cookie を消し、ファミリーも切る — 残すと画面の更新が重なるたびに同じ拒否を繰り返す。
                 refreshTokenService.revoke(refresh);
                 expireRefreshCookie(response);
                 return new ResponseEntity<>("password changed", HttpStatus.UNAUTHORIZED);
@@ -183,8 +165,8 @@ public class RefreshTokenController {
             return new ResponseEntity<>("invalid refresh token", HttpStatus.BAD_REQUEST);
         }
 
-        // 🔒 정지 · 잠금 · 만료된 계정은 갱신하지 않는다(docs/68 §13). 🐛 예전에는 보지 않아, 관리자가 막아도 이미 로그인한 사용자는
-        //    최대 30일 동안 계속 갱신했다. 막을 때 묶음도 끊지만(UserServiceImpl.endSessions) 여기가 마지막 방어선이다.
+        // 🔒 정지 · 잠금 · 만료된 계정은 갱신하지 않는다(docs/68 §13) — 보지 않으면 관리자가 막아도 이미 로그인한 사용자가
+        //    최대 30일 동안 계속 갱신한다. 막을 때 묶음도 끊지만(UserServiceImpl.endSessions) 여기가 마지막 방어선이다.
         //    로그인 5회 실패의 자동 잠금(Redis, LoginAttemptService)은 보지 않는다 — 공격자가 비밀번호를 틀려 남의 로그인을 끊게 된다.
         // [JA] 🔒 停止 · ロック · 期限切れのアカウントは更新しない(docs/68 §13)。🐛 以前は見ておらず、管理者が止めてもすでにログインした利用者は
         //      最大 30 日間更新し続けた。止めるときにまとめて切りもするが(UserServiceImpl.endSessions)ここが最後の防衛線だ。
@@ -197,17 +179,17 @@ public class RefreshTokenController {
             return new ResponseEntity<>("account disabled", HttpStatus.BAD_REQUEST);
         }
 
-        // 🔴 회전 — 받은 토큰을 비교 후 삭제하고 같은 묶음의 새 토큰을 받는다(docs/68). 예전에는 세션 키가 "있는가" 만 보고
-        //    새 토큰을 새 키에 저장했다 — 옛 토큰은 수명(14일)까지 계속 쓸 수 있었고, 재사용을 알아채지 못했다.
-        //    [JA] ローテーション — 受け取ったトークンを比較して削除し、同じファミリーの新トークンを受け取る。以前はセッションキーが
-        //         「あるか」だけを見て新しいキーに保存しており、古いトークンは寿命(14 日)まで使え、再利用にも気づかなかった。
+        // 🔴 회전 — 받은 토큰을 비교 후 삭제하고 같은 묶음의 새 토큰을 받는다(docs/68) — 옛 토큰은
+        //    다시 쓸 수 없고, 재사용은 알아챈다.
+        //    [JA] ローテーション — 受け取ったトークンを比較して削除し、同じファミリーの新トークンを受け取る。古いトークンは
+        //         再使用できず、再利用には気づく。
         RefreshTokenService.Rotation rotation = refreshTokenService.rotate(refresh, tokenOwner.getUserId());
         if (!rotation.ok()) {
             expireRefreshCookie(response);
             // 400 — 프론트의 갱신은 200 이 아니면 로그아웃으로 간다(TokenRefresher). 재사용이든 옛 토큰이든 다시 로그인이 답이다.
             // [JA] 400 — フロントの更新は 200 でなければログアウトへ行く(TokenRefresher)。再利用でも古いトークンでも再ログインが答えだ。
             return new ResponseEntity<>(switch (rotation.kind()) {
-                case LEGACY, SESSION_ENDED -> "refresh token expired";   // 회전 이전 토큰 · 절대 수명 — 사용자에게는 "만료" 와 같다 ／ [JA] ローテーション以前のトークン · 絶対寿命 — ユーザーにとっては「期限切れ」と同じ
+                case LEGACY, SESSION_ENDED -> "refresh token expired";   // 회전 이전 토큰 · 절대 수명 — 사용자에게는 "만료" 와 같다 [JA] ローテーション以前のトークン · 絶対寿命 — ユーザーにとっては「期限切れ」と同じ
                 default -> "invalid refresh token";
             }, HttpStatus.BAD_REQUEST);
         }
@@ -248,27 +230,4 @@ public class RefreshTokenController {
     private void expireRefreshCookie(HttpServletResponse response) {
         response.addCookie(jwtUtils.createCookie(TokenType.REFRESH.getType(), null, java.time.Duration.ZERO));
     }
-
-
-
-    // @PostMapping("/token/delete")
-    // public ResponseEntity<?> delete(HttpServletRequest request, HttpServletResponse response, 
-    // @AuthenticationPrincipal UserDetails userDetails) {
-
-    //     if (null != userDetails ) {
-        
-    //       Cookie cookie = jwtUtils.createCookie(TokenType.REFRESH.getType(), null, 0);
-
-    //       response.addCookie(cookie);
-          
-    //       return new ResponseEntity<>(HttpStatus.OK);   
-    //     }
-    //     else {                    
-    //         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-    //                 .body(StatusMessages.USER_NOT_FOUND);
-    //     }            
-
-    // }
-
-
 }

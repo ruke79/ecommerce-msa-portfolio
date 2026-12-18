@@ -26,8 +26,6 @@ public class ProductSkuDto {
     private String sku;
 
     private List<String> images;
-    
-    //private List<String> descriptionImages;
 
     private int discount;
 

@@ -41,9 +41,10 @@ public class CarrierConfig {
     private String seventeenTrackApiKey;
 
     /**
-     * 계정 단위 초당 3 — 파드마다 이 값, 파드 <b>최대</b> 수(HPA maxReplicas) × 이 값 ≤ 3(delivery 최대 3 → 1.0). 🐛 예전 1.5 는 평소 파드 둘
-     * 기준이라 HPA 가 셋으로 늘리면 초당 4.5 였다(2026-12-07 18:05 UTC 실습 — 밀림 비우기의 CPU 로 늘었다). 가드 {@code SeventeenTrackRateGuardTest}.
-     * [JA] アカウント単位で毎秒 3 — Pod ごとにこの値、Pod の<b>最大</b>数(HPA maxReplicas) × この値 ≤ 3(delivery 最大 3 → 1.0)。🐛 以前の 1.5 は普段の Pod 2 つ基準で、HPA が 3 つに増やすと毎秒 4.5 だった(2026-12-07 18:05 UTC 実習 — 滞留消化の CPU で増えた)。ガード {@code SeventeenTrackRateGuardTest}。
+     * 계정 단위 초당 3 — 파드마다 이 값, 파드 <b>최대</b> 수(HPA maxReplicas) × 이 값 ≤ 3(delivery 최대 3 → 1.0). 평소 파드 수로 나누면
+     * HPA 가 늘렸을 때(밀림 비우기의 CPU) 상한을 넘는다. 가드 {@code SeventeenTrackRateGuardTest}.
+     * [JA] アカウント単位で毎秒 3 — ポッドごとにこの値、ポッドの<b>最大</b>数(HPA maxReplicas) × この値 ≤ 3(delivery 最大 3 → 1.0)。普段のポッド数で割ると
+     *      HPA が増やしたとき(滞留を捌く CPU)上限を超える。ガード {@code SeventeenTrackRateGuardTest}。
      */
     @Value("${delivery.carriers.seventeen-track.rate-per-second:1.0}")
     private double seventeenTrackRate;
@@ -102,9 +103,8 @@ public class CarrierConfig {
     }
 
     /**
-     * 우체국(한국) — 17TRACK 으로(2026-12-08). 예전 전용 어댑터는 실제 키 없이 짠 추측 형식(apis.data.go.kr JSON)이었는데, 실제 우체국
-     * 종추적 API 는 다른 주소 · XML 만 · <b>HTTP 만</b>(443 연결 없음 — 서비스키가 평문으로 지나가고, 나가는 연결 정책 public 은 443 만,
-     * B-117)이라 17TRACK 의 한국 우체국으로 바꿨다(웹훅 · 서명 · 중복 제거를 함께 쓴다). docs/108 §8-3-19.
+     * 우체국(한국) — 17TRACK 으로. 우체국 종추적 API 는 XML 만 · <b>HTTP 만</b>(443 연결 없음 — 서비스키가 평문으로 지나가고,
+     * 나가는 연결 정책 public 은 443 만, B-117)이라 17TRACK 의 한국 우체국을 쓴다(웹훅 · 서명 · 중복 제거를 함께 쓴다). docs/108 §8-3-19.
      * [JA] 韓国郵便 — 17TRACK 経由。公式 API は HTTP のみ(キーが平文 · egress は 443 のみ)のため。
      */
     @Bean

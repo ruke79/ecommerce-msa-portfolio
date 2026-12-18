@@ -39,7 +39,7 @@ class ProductCursorPageTest {
         // [JA] @SuperBuilder の builder() はワイルドカード型を返すので、マッピング型を明示する。
         return IntStream.rangeClosed(1, count)
                 .<Product>mapToObj(i -> Product.builder()
-                        .productId((long) (100 - i))    // 내림차순 id ／ [JA] 降順の id
+                        .productId((long) (100 - i))    // 내림차순 id [JA] 降順の id
                         .name("p" + i)
                         .build())
                 .toList();

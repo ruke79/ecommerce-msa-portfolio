@@ -31,7 +31,7 @@ public class OrderDto {
 
     private String paymentStatus;
     
-    /** 상점 통화, 소수 둘째 자리까지(V7). 예전에는 {@code int} 라 $59.98 이 59 로 왔다. ／ [JA] ストア通貨、小数第 2 位まで(V7)。以前は {@code int} だったので $59.98 が 59 で来た。 */
+    /** 상점 통화, 소수 둘째 자리까지(V7). [JA] ショップ通貨、小数第二位まで(V7)。 */
     private java.math.BigDecimal total;
 
     private java.math.BigDecimal shippingPrice;
@@ -69,17 +69,17 @@ public class OrderDto {
 
     private java.math.BigDecimal chargedAmount;
 
-    /** 무통장입금(docs/49 §11) — 입금 기한과 입금자명. 입금 대기(UNPAID) 주문에만 있다. ／ [JA] 銀行振込(docs/49 §11) — 入金期限と振込名義人。入金待ち(UNPAID)の注文にだけある。 */
+    /** 무통장입금(docs/49 §11) — 입금 기한과 입금자명. 입금 대기(UNPAID) 주문에만 있다. [JA] 銀行振込(docs/49 §11) — 入金期限と振込名義人。入金待ち(UNPAID)の注文にだけある。 */
     private LocalDateTime depositDeadline;
-    /** 결제 전 재고 예약의 만료(docs/59). null 이면 예약 없음. ／ [JA] 決済前の在庫予約の期限(docs/59)。null なら予約なし。 */
+    /** 결제 전 재고 예약의 만료(docs/59). null 이면 예약 없음. [JA] 決済前の在庫予約の期限(docs/59)。null なら予約なし。 */
     private LocalDateTime stockHoldUntil;
 
     private String depositorName;
 
-    /** 지금까지 돌려준 돈(상점 통화). 부분 환불이 쌓인다. 화면은 "환불 −$x" 줄을 그린다. ／ [JA] これまでに返したお金(ストア通貨)。部分返金が積み上がる。画面は「返金 −$x」の行を描く。 */
+    /** 지금까지 돌려준 돈(상점 통화). 부분 환불이 쌓인다. 화면은 "환불 −$x" 줄을 그린다. [JA] これまでに返したお金(ストア通貨)。部分返金が積み上がる。画面は「返金 −$x」の行を描く。 */
     private java.math.BigDecimal refundedAmount;
 
-    /** 환불됐지만 물건이 아직 돌아오지 않은 주문. 화면은 "반품 접수 중" 으로 보여 준다. ／ [JA] 返金されたが物がまだ戻っていない注文。画面は「返品受付中」と表示する。 */
+    /** 환불됐지만 물건이 아직 돌아오지 않은 주문. 화면은 "반품 접수 중" 으로 보여 준다. [JA] 返金されたが物がまだ戻っていない注文。画面は「返品受付中」と表示する。 */
     private boolean awaitingReturn;
 
     private LocalDateTime returnReceivedAt;

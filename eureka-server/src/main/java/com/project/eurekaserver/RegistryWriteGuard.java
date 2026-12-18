@@ -22,10 +22,10 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Eureka 등록부를 바꾸는 요청은 <b>그 서비스 자신의 인증서</b>로만 받는다(docs/57 §16 "Eureka 쓰기").
  *
- * <p>🐛 예전: Eureka 는 클라이언트 인증서를 보지 않았다. ecommerce 네임스페이스의 파드 하나만 뚫려도
+ * <p>인증서를 보지 않으면 ecommerce 네임스페이스의 파드 하나만 뚫려도
  * {@code PUT /eureka/apps/ORDER-SERVICE/<id>/status?value=OUT_OF_SERVICE} 한 줄로 order-service 의 모든 인스턴스가 목록에서
  * 빠지고(게이트웨이 · Feign 의 {@code lb://} 가 대상을 잃어 503), {@code POST /eureka/apps/ORDER-SERVICE} 로 가짜 인스턴스를
- * 끼워 넣으면 서비스 간 호출이 그쪽으로 갔다. 서비스 간 mTLS(§16)는 백엔드끼리의 호출만 지켰다.
+ * 끼워 넣으면 서비스 간 호출이 그쪽으로 간다. 서비스 간 mTLS(§16)는 백엔드끼리의 호출만 지킨다.
  *
  * <p>판정: 읽기(GET · HEAD · OPTIONS)는 그대로 둔다. 쓰기(등록 · 하트비트 · 상태 · 메타데이터 · 취소)는 내부 CA 가 서명한 클라이언트
  * 인증서의 CN 이 경로의 앱 이름과 같아야 한다(대소문자 무시 — Eureka 앱 이름은 {@code spring.application.name} 을 대문자로 쓴다).
@@ -35,20 +35,9 @@ import lombok.extern.slf4j.Slf4j;
  * {@code [eureka write]} 로 남기고 통과) · enforce(403). 경로는 Spring MVC 와 같게 디코딩 · {@code ;…} 제거 뒤에 본다
  * ({@code /eureka/apps/ORDER%2DSERVICE} 로 앱 이름 비교를 비껴가지 못하게).
  *
- * <p>[JA] Eureka の登録簿を変えるリクエストは<b>そのサービス自身の証明書</b>でのみ受け付ける(docs/57 §16「Eureka 書き込み」)。
- *
- * <p>[JA] 以前: Eureka はクライアント証明書を見ていなかった。ecommerce 名前空間のポッド一つが破られただけで
- * {@code PUT /eureka/apps/ORDER-SERVICE/<id>/status?value=OUT_OF_SERVICE} 一行で order-service の全インスタンスが一覧から
- * 外れ(ゲートウェイ · Feign の {@code lb://} が宛先を失って 503)、{@code POST /eureka/apps/ORDER-SERVICE} で偽のインスタンスを
- * 差し込むとサービス間呼び出しがそちらへ流れた。サービス間 mTLS(§16)はバックエンド同士の呼び出しだけを守っていた。
- *
- * <p>[JA] 判定: 読み取り(GET · HEAD · OPTIONS)はそのまま通す。書き込み(登録 · ハートビート · 状態 · メタデータ · 取り消し)は内部 CA が署名したクライアント
- * 証明書の CN がパスのアプリ名と同じでなければならない(大文字小文字は無視 — Eureka のアプリ名は {@code spring.application.name} を大文字で使う)。
- * {@code /eureka/apps/} 以外の書き込み(ピア複製 · ASG)はこの単独 Eureka に来ることがないので enforce で拒否する。
- *
- * <p>[JA] モード {@code eureka-guard.write-mode}(ConfigMap {@code EUREKA_WRITE_AUTH_MODE}): off(既定) · observe(食い違う書き込みを
- * {@code [eureka write]} として残して通す) · enforce(403)。パスは Spring MVC と同じくデコード · {@code ;…} 除去の後に見る
- * ({@code /eureka/apps/ORDER%2DSERVICE} でアプリ名の比較をすり抜けられないように)。
+ * <p>[JA] Eureka の登録を変えるリクエストは、そのサービス自身の証明書でのみ受け付ける。証明書を見ないと名前空間内のポッド一つから
+ * OUT_OF_SERVICE 指定や偽インスタンス登録ができ、lb:// の呼び出しが 503 になったり偽の宛先へ流れたりする。読み取りはそのまま、
+ * 書き込みは内部 CA が署名した証明書の CN がパスのアプリ名と一致すること。
  */
 @Slf4j
 public class RegistryWriteGuard extends OncePerRequestFilter {

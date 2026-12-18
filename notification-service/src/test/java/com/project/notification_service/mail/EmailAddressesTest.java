@@ -52,11 +52,11 @@ class EmailAddressesTest {
         assertThat(EmailAddresses.isValid(null)).isFalse();
         assertThat(EmailAddresses.isValid("")).isFalse();
         assertThat(EmailAddresses.isValid("   ")).isFalse();
-        assertThat(EmailAddresses.isValid("alice")).isFalse();          // @ 없음 ／ [JA] @ なし
-        assertThat(EmailAddresses.isValid("alice@")).isFalse();         // 도메인 없음 ／ [JA] ドメインなし
-        assertThat(EmailAddresses.isValid("@example.com")).isFalse();   // 로컬 없음 ／ [JA] ローカル部なし
-        assertThat(EmailAddresses.isValid("alice@example")).isFalse();  // 점 없음 ／ [JA] ドットなし
-        assertThat(EmailAddresses.isValid("alice bob@example.com")).isFalse(); // 공백 ／ [JA] 空白
+        assertThat(EmailAddresses.isValid("alice")).isFalse();          // @ 없음 [JA] @ なし
+        assertThat(EmailAddresses.isValid("alice@")).isFalse();         // 도메인 없음 [JA] ドメインなし
+        assertThat(EmailAddresses.isValid("@example.com")).isFalse();   // 로컬 없음 [JA] ローカル部なし
+        assertThat(EmailAddresses.isValid("alice@example")).isFalse();  // 점 없음 [JA] ドットなし
+        assertThat(EmailAddresses.isValid("alice bob@example.com")).isFalse(); // 공백 [JA] 空白
     }
 
     @Test

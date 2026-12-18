@@ -28,18 +28,9 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * SSE 구독과 알림 발송.
  *
- * <p><b>⚠️ 클래스 레벨 {@code @Transactional} 을 달지 말 것.</b> 예전에는 달려 있었고,
- * 그래서 {@link #createEmitter}까지 트랜잭션 안에서 돌았다. SSE 요청은 <b>끝나지 않는
- * 요청</b>이라, 그 트랜잭션이 잡은 커넥션이 연결이 살아 있는 내내 반납되지 않았다.
- *
- * <p>풀 크기가 작으면 즉시 장애가 된다. 실측: SSE 연결 3개 = HikariPool
- * {@code total=3, active=3, idle=0} → 그 뒤 <b>모든</b> DB 요청이
- * "Could not open JPA EntityManager for transaction" 로 실패했다. 로그인조차 안 됐다.
- * 증상("로그인이 안 된다")이 원인("SSE 가 커넥션을 물고 있다")에서 한참 멀다.
- *
- * <p>게다가 이 누수는 오래 잠복해 있었다 — 게이트웨이에 SSE 라우트가 잘못 적혀 있어
- * ({@code /user-service/sse} vs 실제 {@code /api/sse}) 이 메서드에 <b>도달조차 못 했기</b>
- * 때문이다. 그 라우트를 고친 배포에서 곧바로 터졌다.
+ * <p><b>⚠️ 클래스 레벨 {@code @Transactional} 을 달지 말 것.</b> 달면 {@link #createEmitter}까지 트랜잭션 안에서 돈다.
+ * SSE 요청은 <b>끝나지 않는 요청</b>이라, 그 트랜잭션이 잡은 커넥션이 연결이 살아 있는 내내 반납되지 않는다 —
+ * 풀이 작으면 SSE 연결 몇 개로 <b>모든</b> DB 요청(로그인 포함)이 커넥션을 얻지 못한다.
  *
  * <p>그래서 트랜잭션은 <b>DB 를 실제로 만지는 메서드에만</b> 단다. 여기서는
  * {@link #sendNotification} 하나뿐이고, 그것도 짧게 끝난다.
@@ -59,9 +50,8 @@ public class NotificationService {
     private final ObjectMapper objectMapper;
     
     private final Map<String, SseEmitter> userEmitters = new ConcurrentHashMap<>();
-    // 예전에는 여기서 Executors.newSingleThreadExecutor() 를 직접 만들었다 — 스레드 하나가
-    // 접속한 모든 브라우저를 담당하고, 큐는 무제한이고, 종료 훅도 없었다. AsyncSseConfig 참조.
-    // [JA] 以前はここで Executors.newSingleThreadExecutor() を直接作っていた — スレッド一つが接続中の全ブラウザを担当し、キューは無制限、終了フックもなかった。AsyncSseConfig 参照。
+    // 보내기는 한도 있는 공용 실행기로(AsyncSseConfig 참조) — 여기서 스레드를 직접 만들지 않는다.
+    // [JA] 送信は上限付きの共用実行器で(AsyncSseConfig 参照) — ここでスレッドを直接作らない。
     private final SseDispatcher sseDispatcher;
 
     private final NotificationRepository notificationRepository;
@@ -92,25 +82,15 @@ public class NotificationService {
     /**
      * SSE 구독을 연다.
      *
-     * <p><b>⚠️ 세션 id 는 반드시 지역 변수여야 한다.</b> 예전에는 이게
-     * {@code private String sessionId} 인스턴스 필드였다. Spring 빈은 싱글턴이므로 그 필드는
-     * <b>모든 요청이 공유</b>했고, 두 가지가 깨졌다:
-     *
-     * <ul>
-     *   <li><b>엉뚱한 사람이 로그아웃됐다.</b> B 가 SSE 에 붙어 필드가 B 의 세션이 된 직후
-     *       A 가 재로그인하면, A 의 이전 세션을 끊으려는 알림이 <b>B 에게</b> 갔다.</li>
-     *   <li><b>emitter 맵이 오염됐다.</b> 아래 세 람다가 필드를 <b>실행 시점에</b> 읽으므로,
-     *       연결이 끊길 때 자기 것이 아닌 키를 지웠다 — 살아 있는 구독이 맵에서 사라지고
-     *       (알림이 영영 안 감) 죽은 구독은 남았다(누수).</li>
-     * </ul>
-     *
-     * <p>지역 변수로 두면 람다가 그 값을 캡처하므로 둘 다 사라진다.
+     * <p><b>⚠️ 세션 id 는 반드시 지역 변수여야 한다.</b> Spring 빈은 싱글턴이라 인스턴스 필드는
+     * <b>모든 요청이 공유</b>한다 — 그러면 다른 사람의 이전 세션을 끊는 알림이 엉뚱한 사람에게 가고,
+     * 아래 세 람다가 실행 시점에 남의 키를 지워 emitter 맵이 오염된다(살아 있는 구독이 사라지고 죽은 구독은 남는다).
+     * 지역 변수로 두면 람다가 그 값을 캡처한다.
      *
      * <p>[JA] SSE 購読を開く。
-     * <p><b>⚠️ セッション id は必ずローカル変数であること。</b> 以前は private String sessionId のインスタンスフィールドだった。Spring Bean はシングルトンなのでそのフィールドは<b>全リクエストで共有</b>され、二つが壊れた:
-     * <b>関係ない人がログアウトされた</b>(B が SSE に繋いでフィールドが B のセッションになった直後に A が再ログインすると、A の前のセッションを切る通知が<b>B に</b>行った)、
-     * <b>emitter マップが汚染された</b>(下の三つのラムダがフィールドを<b>実行時に</b>読むので、切断時に自分のものでないキーを消した — 生きている購読がマップから消え(通知が永遠に届かない)死んだ購読が残った(リーク))。
-     * <p>ローカル変数にすればラムダがその値をキャプチャするので両方なくなる。
+     * <b>⚠️ セッション id は必ずローカル変数であること。</b>Spring ビーンはシングルトンなのでインスタンスフィールドは
+     * <b>全リクエストが共有</b>する — すると他人の前のセッションを切る通知が見当違いの人に届き、下の三つのラムダが実行時に
+     * 他人のキーを消して emitter マップが汚れる(生きた購読が消え死んだ購読が残る)。ローカル変数にすればラムダがその値をキャプチャする。
      */
     public SseEmitter createEmitter(String token) {
 
@@ -137,15 +117,16 @@ public class NotificationService {
 
         // ⚠️ 인자 없는 `new SseEmitter()` 는 **컨테이너 기본 비동기 타임아웃**을 쓴다.
         //    톰캣 기본값이 30초라, 30초마다 AsyncRequestTimeoutException 으로 스트림이 닫히고
-        //    브라우저에는 원인 없는 오류로 나타났다. 실측으로 확인한 증상이다.
+        //    브라우저에는 원인 없는 오류로 나타난다.
         //
-        // 🔴 스트림은 <b>토큰 만료</b>를 넘기지 않는다(docs/68 §9) — 예전에는 30분이라, 로그인이 끊긴 뒤에도 최대 30분 알림을 받았다.
+        // 🔴 스트림은 <b>토큰 만료</b>를 넘기지 않는다(docs/68 §9) — 로그인이 끊긴 뒤에는 알림을 받지 않는다.
         //    프론트는 만료 10초 전에 갱신한 토큰으로 이미 새로 붙어 있으므로(Notification.js) 사용자에게는 보이지 않는다.
         //    [JA] ⚠️ 引数なしの `new SseEmitter()` は**コンテナ既定の非同期タイムアウト**を使う。
         //    Tomcat の既定値が 30 秒なので、30 秒ごとに AsyncRequestTimeoutException でストリームが閉じ、
         //    ブラウザには原因のないエラーとして現れた。実測で確認した症状である。
         //    🔴 ストリームは<b>トークンの有効期限</b>を超えない(docs/68 §9)— 以前は 30 分で、ログインが切れた後も最大 30 分通知を受けていた。
         //    フロントは期限 10 秒前に更新したトークンで既に張り直しているので(Notification.js)、ユーザーには見えない。
+        //    [JA] ストリームはトークンの有効期限を超えない。フロントは期限 10 秒前に更新したトークンで既に張り直している。
         long untilExpiry = Math.max(1_000L, live.expiresAtEpochMs() - System.currentTimeMillis());
         SseEmitter emitter = new SseEmitter(Math.min(sseTimeoutMs, untilExpiry));
         userEmitters.put(sessionId, emitter);
@@ -166,7 +147,7 @@ public class NotificationService {
             log.debug("SSE 구독 시작");
         } catch (IOException e) {
             log.error("Failed to send initial SSE event: {}", e.getMessage());
-            emitter.completeWithError(e); // 예외 발생 시 Emitter 종료 ／ [JA] 例外時に Emitter を終了
+            emitter.completeWithError(e); // 예외 발생 시 Emitter 종료 [JA] 例外時に Emitter を終了
         }
         
         return emitter;
@@ -177,8 +158,8 @@ public class NotificationService {
      * 특정 <b>세션</b>에 알림을 보낸다.
      *
      * <p>대상 세션을 인자로 받는 이유: 배달은 {@code userEmitters.get(sessionId)} 로 이뤄진다.
-     * 예전에는 이 값을 공유 필드에서 읽어서, 같은 계정의 여러 세션 중 <b>어느 것에 갈지가
-     * 마지막 SSE 구독자에 따라 결정됐다</b>(다른 사용자의 세션일 수도 있었다).
+     * 공유 필드에서 읽으면 같은 계정의 여러 세션 중 <b>어느 것에 갈지가 마지막 SSE 구독자에 따라 정해진다</b>
+     * (다른 사용자의 세션일 수도 있다).
      *
      * <p>다중 로그인 차단이 대표적인 호출자다. "이전 세션을 끊는다"는 <b>그 이전 세션 id 를
      * 알고 있을 때만</b> 성립한다 — 계정만으로는 어느 것을 끊어야 할지 정할 수 없다.
@@ -187,6 +168,7 @@ public class NotificationService {
      * <p>対象セッションを引数で受ける理由: 配達は userEmitters.get(sessionId) で行われる。以前はこの値を共有フィールドから読んでいたので、同じアカウントの複数セッションのうち
      * <b>どれに行くかが最後の SSE 購読者で決まった</b>(他のユーザーのセッションのこともあった)。
      * <p>多重ログイン遮断が代表的な呼び出し元だ。「前のセッションを切る」は<b>その前のセッション id を知っているときだけ</b>成り立つ — アカウントだけではどれを切るか決められない。
+     *
      *
      * @param userId    알림 소유자(감사·조회용)
      *     [JA] 通知の所有者(監査・検索用)

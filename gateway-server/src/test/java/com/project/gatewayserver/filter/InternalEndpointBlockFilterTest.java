@@ -50,7 +50,7 @@ class InternalEndpointBlockFilterTest {
         assertThat(InternalEndpointBlockFilter.isBlocked("/catalog-service/api/product/1")).isFalse();
         assertThat(InternalEndpointBlockFilter.isBlocked("/catalog-service/api/actuator-like-name")).isFalse();
         assertThat(InternalEndpointBlockFilter.isBlocked("/user-service/api/auth/public/signin")).isFalse();
-        assertThat(InternalEndpointBlockFilter.isBlocked("/actuator/prometheus")).isFalse();   // 게이트웨이 자신 — Prometheus 가 긁는다 ／ [JA] ゲートウェイ自身 — Prometheus がスクレイプする
+        assertThat(InternalEndpointBlockFilter.isBlocked("/actuator/prometheus")).isFalse();   // 게이트웨이 자신 — Prometheus 가 긁는다 [JA] ゲートウェイ自身 — Prometheus がスクレイプする
         assertThat(InternalEndpointBlockFilter.isBlocked("/catalog-service")).isFalse();
     }
 

@@ -7,12 +7,9 @@ import com.project.common.dto.ProductColorDto;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import com.project.order_service.config.FeignConfig;
-//import com.project.cart_service.dto.ProductDto;
 
 /**
  * 마이크로서비스 간의 호출을 위한 feignclient
@@ -24,11 +21,8 @@ import com.project.order_service.config.FeignConfig;
 @FeignClient(name = "catalog-service", url="${feign.catalog-url}",  configuration = FeignConfig.class, primary = false, qualifiers = "rawCatalogServiceClient")
 public interface CatalogServiceClient {
 
-    // @RequestMapping(method = RequestMethod.GET, value = "/api/{productId}")
-    // public ResponseEntity<ProductDto> getProductInfo(@PathVariable("productId") String productId);
-
     /**
-     * 색상 여러 개를 한 번에 — 주문 상품마다 {@link #getColorInfo} 를 부르면 주문 목록 한 페이지가
+     * 색상 여러 개를 한 번에 — 주문 상품마다 색상을 하나씩 부르면 주문 목록 한 페이지가
      * 색상 조회 수십 번이 된다(docs/38 §1.13). 못 찾은 id 는 목록에서 빠진다.
      *
      * <p>[JA] 色を複数まとめて — 注文商品ごとに {@link #getColorInfo} を呼ぶと注文一覧 1 ページが

@@ -148,7 +148,7 @@ class SagaTopologyTest {
     void foldsStatusChangesIntoTimeline() {
         statusAvro.pipeInput("order-11", statusChanged("e1", 11, null, "NOT_PROCESSED", T0));
         statusAvro.pipeInput("11", statusChanged("e2", 11, "NOT_PROCESSED", "PAID", T0.plusSeconds(5)));
-        statusAvro.pipeInput("11", statusChanged("e2", 11, "NOT_PROCESSED", "PAID", T0.plusSeconds(5)));   // 재발행 ／ [JA] 再発行
+        statusAvro.pipeInput("11", statusChanged("e2", 11, "NOT_PROCESSED", "PAID", T0.plusSeconds(5)));   // 재발행 [JA] 再発行
 
         List<KeyValue<String, OrderTimeline>> out = timelineOut.readKeyValuesToList();
         assertThat(out).extracting(kv -> kv.key).containsOnly("11");
@@ -159,7 +159,7 @@ class SagaTopologyTest {
         assertThat(t.getEntries()).hasSize(2);
         assertThat(t.getEventCount()).isEqualTo(3);
         assertThat(t.getCustomerId()).isEqualTo(7L);
-        assertThat(t.getUpdatedAt()).isEqualTo(T0);   // 고정 시계 ／ [JA] 固定時計
+        assertThat(t.getUpdatedAt()).isEqualTo(T0);   // 고정 시계 [JA] 固定時計
         assertThat(store().get("11")).as("사가 저장소에는 아무것도 없다").isNull();
         assertThat(stateOut.isEmpty()).isTrue();
     }

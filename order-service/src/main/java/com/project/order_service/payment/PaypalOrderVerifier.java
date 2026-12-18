@@ -3,7 +3,7 @@ package com.project.order_service.payment;
 /**
  * PayPal 이 <b>실제로</b> 그 주문을 결제 완료 처리했는지 확인한다.
  *
- * <p>왜 필요한가. 이 서비스의 결제 반영 경로는 브라우저가 보낸 값을 그대로 믿고 있었다:
+ * <p>왜 필요한가. 결제 반영 요청은 브라우저가 보낸다:
  *
  * <pre>
  *   POST /api/order/payment/paypal
@@ -11,8 +11,8 @@ package com.project.order_service.payment;
  *     "paymentStatus": "COMPLETED", "orderStatus": "NOT_PROCESSED" }
  * </pre>
  *
- * 서버는 이 중 무엇도 검증하지 않고 아웃박스에 넣었다. 즉 <b>결제하지 않고도 결제 완료를
- * 만들 수 있었다</b> — 위 요청을 curl 로 보내면 끝이다. 금액도 클라이언트가 정했다.
+ * 이것을 검증 없이 아웃박스에 넣으면 <b>결제하지 않고도 결제 완료를
+ * 만들 수 있다</b> — 위 요청을 curl 로 보내면 끝이다. 금액도 클라이언트가 정한다.
  *
  * <p>PayPal JS SDK 가 브라우저에서 캡처를 마쳤다는 사실은 <b>서버 입장에서 증거가 아니다.</b>
  * 브라우저는 신뢰 경계 밖이고, SDK 가 돌려준 {@code details.id} 는 그저 문자열이다.
@@ -59,6 +59,7 @@ public interface PaypalOrderVerifier {
      * <p>[JA] キャプチャされた決済を返金する — 金額を明示するので、全額でも一部でも同じ呼び出しである。
      * PayPal は<b>注文</b> id ではなく<b>キャプチャ</b> id で返金する。実装が注文を照会して
      * キャプチャ id を探しに行く — 呼び出し側は保存しておいた注文 id しか知らない。
+     *
      *
      *
      * @param refundKey 이 환불의 멱등 키({@code PayPal-Request-Id} 에 실린다). 부분 환불은

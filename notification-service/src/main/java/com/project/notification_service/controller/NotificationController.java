@@ -92,7 +92,7 @@ public class NotificationController {
         Stream<NotificationResponse> personal = notificationService.recent(userId, size)
                 .stream()
                 .map(NotificationResponse::from)
-                .map(NotificationResponse::localized);   // 서버가 만든 한국어 문구 → 요청 언어(docs/60 §9) ／ [JA] サーバーが作った韓国語文言 → リクエストの言語(docs/60 §9)
+                .map(NotificationResponse::localized);   // 서버가 만든 한국어 문구 → 요청 언어(docs/60 §9) [JA] サーバーが作った韓国語文言 → リクエストの言語(docs/60 §9)
 
         Stream<NotificationResponse> broadcast = broadcastService.visibleFor(userId, size)
                 .stream()
@@ -225,7 +225,7 @@ public class NotificationController {
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        // 바꾸기 · 저장은 서비스의 한 트랜잭션에서(🐛 예전에는 여기서 세터를 불러 저장되지 않았다 — NotificationService.updatePreferences).
+        // 바꾸기 · 저장은 서비스의 한 트랜잭션에서 — 여기서 세터를 부르면 저장되지 않는다(NotificationService.updatePreferences).
         // 2단계 인증(twoFactorEnabled)은 여기서 받지 않는다 — 400, 다른 키도 저장하지 않는다(docs/24 §10).
         // [JA] 変更 · 保存はサービスの一つのトランザクションで(🐛 以前はここでセッターを呼んで保存されなかった — NotificationService.updatePreferences)。
         //      二段階認証(twoFactorEnabled)はここでは受けない — 400、他のキーも保存しない(docs/24 §10)。

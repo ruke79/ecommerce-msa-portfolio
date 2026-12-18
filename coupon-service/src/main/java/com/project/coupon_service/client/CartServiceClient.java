@@ -15,7 +15,7 @@ import com.project.coupon_service.config.FeignConfig;
  * 클라이언트가 보내게 하면 안 된다 — 할인 대상 상품이 담겨 있다고 <b>주장</b>하면 그대로
  * 믿게 된다. 게이트웨이가 검증한 신원으로 장바구니를 직접 읽는다.
  *
- * <p><b>{@code User-Id} 를 명시적으로 싣는다</b>(예전에는 {@code User-Email} — cart 의 신원이 id 로 바뀌었다,
+ * <p><b>{@code User-Id} 를 명시적으로 싣는다</b>(cart 의 신원은 id 다,
  * docs/48 §6-⑥). {@link FeignConfig} 의 인터셉터는
  * {@code Authorization} 만 전달하고 신원 헤더는 전달하지 않는다. 그리고 Feign 호출은
  * 게이트웨이를 거치지 않고 서비스로 직접 간다({@code FEIGN_CART_URL} 은 클러스터 내부

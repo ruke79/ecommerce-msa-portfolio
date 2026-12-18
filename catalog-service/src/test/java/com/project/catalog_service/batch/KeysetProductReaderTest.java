@@ -191,7 +191,7 @@ class KeysetProductReaderTest {
         reader.close();
         assertThat(p).isNotNull();
 
-        ProductDocument doc = ProductDocumentMapper.toDocument(p);   // 세션 없이 — LazyInitializationException 이면 실패 ／ [JA] セッションなしで — LazyInitializationException なら失敗
+        ProductDocument doc = ProductDocumentMapper.toDocument(p);   // 세션 없이 — LazyInitializationException 이면 실패 [JA] セッションなしで — LazyInitializationException なら失敗
 
         assertThat(doc.getCategory()).isEqualTo("toys & games");
         assertThat(doc.getSubcategories()).extracting(ProductDocument.ProductSubcategoryDocument::getName).containsExactly("board games");

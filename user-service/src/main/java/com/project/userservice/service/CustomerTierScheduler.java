@@ -58,13 +58,12 @@ public class CustomerTierScheduler {
     /**
      * 켜고 끌 수 있게 둔다.
      *
-     * <p>🐛 예전 주석은 "인스턴스가 여러 개면 여러 번 돈다 — 결과가 같아 망가지지 않는다, 지금은 단일 노드라 괜찮다" 였다. 둘 다
-     * 틀렸다 — 노드가 아니라 <b>파드</b> 수가 문제이고(replicas 2, HPA min 2), 결과도 같지 않았다: 각 회차가 자기 시작 시각으로
-     * {@code tierComputedAt} 을 찍고 그보다 오래된 행을 강등하므로, 늦게 시작한 회차가 먼저 끝나면 앞 회차가 덮어쓴 VIP 를 BASIC 으로
-     * 내렸다. 이제 DB 임대(SchedulerLease)로 한 회차는 한 파드만 돌고, 옛 회차는 새 회차의 값을 덮지 못한다(UserRepository.updateTier).
+     * <p>파드가 여럿이라(HPA min 2) 회차가 겹치면 결과가 같지 않다 — 각 회차가 자기 시작 시각으로 {@code tierComputedAt} 을 찍고
+     * 그보다 오래된 행을 강등하므로, 늦게 시작한 회차가 먼저 끝나면 앞 회차가 덮어쓴 VIP 를 BASIC 으로 내린다. 그래서 DB 임대
+     * (SchedulerLease)로 한 회차는 한 파드만 돌고, 옛 회차는 새 회차의 값을 덮지 못한다(UserRepository.updateTier).
      */
-    // [JA] 以前は「複数インスタンスなら複数回走るが結果は同じ」とあったが誤り — Pod 数が問題で、遅く始めた回が先に終わると
-    //      前の回が上書きした VIP を BASIC に下げた。今は DB リースで一つの Pod だけが走り、古い回は新しい回の値を上書きできない。
+    // [JA] Pod が複数なので回が重なると結果が変わる — 遅く始めた回が先に終わると前の回が上書きした VIP を BASIC に下げる。
+    //      DB リースで一つの Pod だけが走り、古い回は新しい回の値を上書きできない。
     @Value("${user.tier.scheduler-enabled:true}")
     private boolean enabled;
 

@@ -78,7 +78,7 @@ public final class ClientText {
     record Rule(Pattern source, String target, int literalLength) {
     }
 
-    /** 한 언어의 카탈로그 — 정확히 같은 문구와, 바뀌는 부분이 있는 문구. ／ [JA] 一言語のカタログ — 完全一致の文言と、変わる部分のある文言。 */
+    /** 한 언어의 카탈로그 — 정확히 같은 문구와, 바뀌는 부분이 있는 문구. [JA] 一言語のカタログ — 完全一致の文言と、変わる部分のある文言。 */
     static final class Catalog {
         final Map<String, String> exact = new HashMap<>();
         final List<Rule> patterns = new ArrayList<>();
@@ -89,7 +89,7 @@ public final class ClientText {
     private ClientText() {
     }
 
-    /** 지금 요청의 언어로. 요청 밖(Kafka 리스너·스케줄러)이면 그대로 — 그 문구는 사람에게 가는 응답이 아니다. ／ [JA] 今のリクエストの言語で。リクエストの外(Kafka リスナー · スケジューラー)ならそのまま — その文言は人に行く応答ではない。 */
+    /** 지금 요청의 언어로. 요청 밖(Kafka 리스너·스케줄러)이면 그대로 — 그 문구는 사람에게 가는 응답이 아니다. [JA] 今のリクエストの言語で。リクエストの外(Kafka リスナー · スケジューラー)ならそのまま — その文言は人に行く応答ではない。 */
     public static String localize(String message) {
         if (RequestContextHolder.getRequestAttributes() == null) {
             return message;
@@ -145,8 +145,8 @@ public final class ClientText {
     /**
      * 쉼표로 이은 조각을 조각마다 — 하나도 바뀌지 않으면 null.
      *
-     * <p>🐛 상품 이름에 ", " 가 들어 있으면("셔츠, 블루(M) 품절") 이름 한가운데서 잘려 두 조각 다 모양에 맞지 않았고, 그 조각들은
-     * 원문 그대로 나갔다. 이제 <b>맞는 모양이 나올 때까지 이웃 조각을 이어 붙인다</b> — i 번째에서 시작해 i..j 를 ", " 로 다시 이은
+     * <p>상품 이름에 ", " 가 들어 있으면("셔츠, 블루(M) 품절") 이름 한가운데서 잘려 두 조각 다 모양에 맞지 않는다. 그래서
+     * <b>맞는 모양이 나올 때까지 이웃 조각을 이어 붙인다</b> — i 번째에서 시작해 i..j 를 ", " 로 다시 이은
      * 것이 번역되는 가장 짧은 j 를 고른다. 어디까지 이어도 맞지 않으면 그 조각만 원문으로 두고 다음으로 간다.
      *
      * <p>[JA] カンマでつないだ断片を断片ごとに — 一つも変わらなければ null。
@@ -155,9 +155,8 @@ public final class ClientText {
      */
     private static String translateList(Catalog c, String text, int depth) {
         String[] all = text.split(", ");
-        // 상한 — 🐛 예전에는 넘으면 **전부** 원문이었다(조각 25개짜리 목록은 한 조각도 번역되지 않았다). 앞의 상한만큼만 번역하고
-        //    나머지는 원문으로 붙인다 — 처리 시간의 상한은 그대로다.
-        // [JA] 上限 — 以前は超えると全部原文だった。先頭の上限分だけ訳し、残りは原文で付ける(処理時間の上限は同じ)。
+        // 상한 — 넘으면 앞의 상한만큼만 번역하고 나머지는 원문으로 붙인다(전부 원문으로 두지 않는다) — 처리 시간의 상한은 그대로다.
+        // [JA] 上限 — 超えたら先頭の上限分だけ訳し、残りは原文で付ける(全部原文にはしない。処理時間の上限は同じ)。
         String[] pieces = all.length > MAX_LIST_PIECES ? java.util.Arrays.copyOf(all, MAX_LIST_PIECES) : all;
         List<String> out = new ArrayList<>();
         boolean changed = false;
@@ -236,7 +235,7 @@ public final class ClientText {
         return c;
     }
 
-    /** 두 줄이 한 쌍 — 원문, 그리고 "= 번역". '#' 로 시작하는 줄과 빈 줄은 건너뛴다. ／ [JA] 二行が一組 — 原文、そして「= 翻訳」。'#' で始まる行と空行は飛ばす。 */
+    /** 두 줄이 한 쌍 — 원문, 그리고 "= 번역". '#' 로 시작하는 줄과 빈 줄은 건너뛴다. [JA] 二行が一組 — 原文、そして「= 翻訳」。'#' で始まる行と空行は飛ばす。 */
     static void parseInto(Catalog c, String text, String origin) {
         String source = null;
         for (String raw : text.split("\\R")) {
@@ -250,7 +249,7 @@ public final class ClientText {
                     continue;
                 }
                 String target = line.substring(1).strip();
-                if (!"-".equals(target)) {   // "-" = 운영자용 문구(설정 검증·직렬화 실패) — 손님에게 가지 않아 번역하지 않는다 ／ [JA] "-" = 運用者用文言(設定検証 · シリアライズ失敗) — 客に行かないので翻訳しない
+                if (!"-".equals(target)) {   // "-" = 운영자용 문구(설정 검증·직렬화 실패) — 손님에게 가지 않아 번역하지 않는다 [JA] "-" = 運用者用文言(設定検証 · シリアライズ失敗) — 客に行かないので翻訳しない
                     add(c, source, target);
                 }
                 source = null;
@@ -278,7 +277,7 @@ public final class ClientText {
         c.patterns.add(new Rule(Pattern.compile(regex.toString(), Pattern.DOTALL), target, literal));
     }
 
-    /** 테스트용 — 카탈로그를 다시 읽게 한다. ／ [JA] テスト用 — カタログを読み直させる。 */
+    /** 테스트용 — 카탈로그를 다시 읽게 한다. [JA] テスト用 — カタログを読み直させる。 */
     static void reset() {
         ja = null;
     }

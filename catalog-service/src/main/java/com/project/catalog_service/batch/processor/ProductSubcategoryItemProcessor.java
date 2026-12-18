@@ -26,10 +26,9 @@ public class ProductSubcategoryItemProcessor implements ItemProcessor<ProductSub
             .orElseThrow(() -> new IllegalArgumentException("Invalid subcategory_id: " + item.getSubcategory_id()));
         
         return ProductSubcategory.builder()
-           //.id(item.getId())
             .product(product)
             .subcategory(subcategory)
-            .version(0L) // 초기 버전 설정 ／ [JA] 初期バージョン設定
+            .version(0L) // 초기 버전 설정 [JA] 初期バージョン設定
             .build();
     }
 }

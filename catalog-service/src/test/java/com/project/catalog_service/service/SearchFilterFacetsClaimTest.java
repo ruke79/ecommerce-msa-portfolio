@@ -154,7 +154,7 @@ class SearchFilterFacetsClaimTest {
         FacetRefreshClaim writesThenGrants = new FacetRefreshClaim() {
             @Override
             public String tryClaim(String flightKey) {
-                redisCache.getCache("colors_cache").put("3", new FacetEntry(new java.util.ArrayList<>(List.of("Red")), NOW));   // 다른 파드가 막 끝냈다 ／ [JA] 別の Pod がちょうど終えた
+                redisCache.getCache("colors_cache").put("3", new FacetEntry(new java.util.ArrayList<>(List.of("Red")), NOW));   // 다른 파드가 막 끝냈다 [JA] 別の Pod がちょうど終えた
                 return "t";
             }
 

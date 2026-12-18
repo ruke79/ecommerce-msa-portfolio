@@ -237,7 +237,7 @@ class WithdrawalServiceTest {
     @Test
     @DisplayName("익명화한 username 은 20자 제한을 넘지 않는다")
     void anonymizedUsernameFitsTheColumn() {
-        user.setUserId(Long.MAX_VALUE);          // 가장 긴 식별자 ／ [JA] 最も長い識別子
+        user.setUserId(Long.MAX_VALUE);          // 가장 긴 식별자 [JA] 最も長い識別子
         when(userRepository.findById(Long.MAX_VALUE)).thenReturn(Optional.of(user));
         user.setWithdrawalRequestedAt(LocalDateTime.now().minusDays(8));
 

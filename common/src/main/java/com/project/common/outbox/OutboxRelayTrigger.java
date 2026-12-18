@@ -16,10 +16,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *
  * <h3>왜</h3>
  *
- * <p>릴레이는 폴러다 — order 의 결제 요청, pay 의 결제 응답 모두 10초 간격이었다. 결제 사가는 그
- * 폴러를 <b>두 번</b> 건너므로, 결제를 마친 사용자는 주문이 PAID 가 될 때까지 평균 10초, 운이
- * 나쁘면 20초를 기다렸다(실측 약 12초). 간격을 줄이면 빈 조회만 늘어난다 — 두 서비스가 1초마다
- * {@code FOR UPDATE SKIP LOCKED} 를 날리지만 대부분 빈손이다.
+ * <p>릴레이는 폴러다 — order 의 결제 요청, pay 의 결제 응답 모두 주기적으로 돈다. 결제 사가는 그
+ * 폴러를 <b>두 번</b> 건너므로, 폴링만으로는 결제를 마친 사용자가 주문이 PAID 가 될 때까지 폴링 간격의
+ * 두 배까지 기다린다. 간격을 줄이면 빈 조회만 늘어난다 — 두 서비스가 1초마다
+ * {@code FOR UPDATE SKIP LOCKED} 를 날려도 대부분 빈손이다.
  *
  * <h3>어떻게</h3>
  *
@@ -157,7 +157,7 @@ public class OutboxRelayTrigger implements AutoCloseable {
                     return;
                 }
             } else {
-                return;   // 이미 한 번 더 돌기로 했다 ／ [JA] 既にもう一回回すことになっている
+                return;   // 이미 한 번 더 돌기로 했다 [JA] 既にもう一回回すことになっている
             }
         }
     }

@@ -9,12 +9,7 @@ import java.util.List;
 /**
  * 로그인 성공 응답.
  *
- * <h3>🐛 문구가 서버에서 영어로 내려왔다</h3>
- *
- * <p>{@code message} 는 서버가 만든 영어 문장이었고
- * ({@code "User attempted to log in multiply, logging out from previous logged in state"}),
- * 프론트는 그것을 {@code toast.success(response.data.message)} 로 <b>그대로</b> 띄웠다.
- * 화면 나머지는 한국어·일본어인데 로그인 직후에만 영어가 나오는 이유가 이것이다.
+ * <h3>문구는 서버가 정하지 않는다</h3>
  *
  * <p>문구를 서버에서 번역하지 않는 이유: 서버는 <b>사용자의 표시 언어를 모른다.</b>
  * 언어는 브라우저가 고르고 {@code localStorage} 에 들어 있다(docs/45). {@code Accept-Language}
@@ -54,6 +49,7 @@ public class LoginResponse {
      * 무슨 일이 있었는지. 프론트가 이 값으로 사전에서 문구를 고른다.
      *
      * <p>[JA] 何が起きたか。フロントがこの値で辞書から文言を選ぶ。
+     *
      *
      * @see com.project.userservice.security.AuthLoginFilter#LOGIN_SUCCESS_CODE
      * @see com.project.userservice.security.AuthLoginFilter#MULTI_LOGIN_CODE

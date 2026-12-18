@@ -151,7 +151,7 @@ class ProductServiceTest {
                 eq(category.getCategoryName()), eq(subcategory.getSubcategoryName()), eq(0), eq(20));
         verify(productService, times(1)).getProductsByCategoryAndSubcategory(
                 eq(category2.getCategoryName()), eq(subcategory2.getSubcategoryName()), eq(0), eq(20));
-        assertEquals(20, result.size()); // 조합 2개 × 10건 ／ [JA] 組み合わせ 2 個 × 10 件
+        assertEquals(20, result.size()); // 조합 2개 × 10건 [JA] 組み合わせ 2 個 × 10 件
     }
 
     @Test
@@ -359,7 +359,7 @@ class ProductServiceTest {
     @Test
     @DisplayName("🔴 uniqueSlug: 삭제된 상품이 쓰던 slug 도 쓴 것으로 본다 — 다시 등록하면 -2")
     void uniqueSlug_countsDeletedProducts() {
-        when(productRepository.slugTaken("tee")).thenReturn(true);                       // 그러나 인덱스에는 있다 ／ [JA] だがインデックスにはある
+        when(productRepository.slugTaken("tee")).thenReturn(true);                       // 그러나 인덱스에는 있다 [JA] だがインデックスにはある
         when(productRepository.slugTaken("tee-2")).thenReturn(false);
 
         assertEquals("tee-2", productService.uniqueSlug("tee", "무시됨"));
@@ -391,8 +391,8 @@ class ProductServiceTest {
     void skuPrefix_rules() {
         assertEquals("FAS", ProductService.skuPrefix("fashion"));
         assertEquals("CON", ProductService.skuPrefix("consumer electronics"));
-        assertEquals("PRD", ProductService.skuPrefix("청바지"));      // ASCII 밖 ／ [JA] ASCII 外
-        assertEquals("PRD", ProductService.skuPrefix("tv"));          // 3자 미만 ／ [JA] 3 文字未満
+        assertEquals("PRD", ProductService.skuPrefix("청바지"));      // ASCII 밖 [JA] ASCII 外
+        assertEquals("PRD", ProductService.skuPrefix("tv"));          // 3자 미만 [JA] 3 文字未満
         assertEquals("PRD", ProductService.skuPrefix(null));
     }
 
@@ -609,8 +609,8 @@ class ProductServiceTest {
 
         assertEquals("새 이름", product.getName());
         assertEquals(new BigDecimal("2500"), product.getShipping());
-        assertEquals("TestBrand", product.getBrand());          // 안 보낸 필드는 그대로 ／ [JA] 送らなかったフィールドはそのまま
-        assertEquals("test-product", product.getSlug());        // URL 안정성 — 절대 불변 ／ [JA] URL の安定性 — 絶対不変
+        assertEquals("TestBrand", product.getBrand());          // 안 보낸 필드는 그대로 [JA] 送らなかったフィールドはそのまま
+        assertEquals("test-product", product.getSlug());        // URL 안정성 — 절대 불변 [JA] URL の安定性 — 絶対不変
     }
 
     @Test

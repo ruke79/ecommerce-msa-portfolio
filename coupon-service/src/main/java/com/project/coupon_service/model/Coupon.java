@@ -28,7 +28,7 @@ import lombok.experimental.SuperBuilder;
 @Getter
 @Setter
 @Entity
-@SuperBuilder // @Builder 대신 @SuperBuilder 사용 ／ [JA] @Builder の代わりに @SuperBuilder を使用
+@SuperBuilder // @Builder 대신 @SuperBuilder 사용 [JA] @Builder の代わりに @SuperBuilder を使用
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name="coupon", schema = "coupon",
        uniqueConstraints = {
@@ -111,9 +111,8 @@ public class Coupon extends BaseEntity{
     /**
      * 지금 쓸 수 있는 기간인가.
      *
-     * <p><b>예전에는 이 검사가 어디에도 없었다.</b> {@code startDate}/{@code endDate} 를
-     * 저장만 하고 적용 시점에 보지 않았다 — 가입 쿠폰의 31일 유효기간은 장식이었고,
-     * 1년 전에 만료된 쿠폰도 그대로 할인됐다. 쿠폰을 찾는 쿼리는 이름·사용자·상태만 봤다.
+     * <p>쿠폰을 찾는 쿼리는 이름·사용자·상태만 보므로, 기간({@code startDate}/{@code endDate})은 적용 시점에
+     * 이 메서드로 본다 — 만료된 쿠폰은 할인하지 않는다.
      *
      * <p>경계는 양쪽 다 포함이다. 날짜가 비어 있으면 그 방향으로는 제한이 없다고 본다
      * (관리자가 시작일만 정하고 종료일을 비워 두는 경우).

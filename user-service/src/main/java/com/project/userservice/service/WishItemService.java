@@ -35,22 +35,15 @@ public class WishItemService {
 
         if (null != user) {
 
-            // Product product = productRepository.findById(id)
-            //         .orElseThrow(() -> new RuntimeException("Product not found"));
             ResponseEntity<ProductDto> product = catalogServiceClient.getProductInfo(request.getId());
 
             if (null != product) {
 
-                // for (WishList w : user.getWishLists()) {
-                //     log.info(Long.toString(w.getProduct().getProductId()) +
-                //             w.getStyle());
-                // }
-
                 Optional<WishItem> existed = user.getWishLists().stream()
-                        // 🐛 예전 `==` — 박싱된 Long 끼리는 참조 비교라 -128~127 만 같았다. 상품 id 128 부터는 중복을 못 잡아 같은 찜이 계속 쌓였다.
-                        // 🐛 style 이 NULL 인 옛 행이 있으면 x.getStyle().equals 에서 NPE → 400 이었다 — Objects.equals.
-                        // [JA] 🐛 以前の `==` — ボクシングされた Long 同士は参照比較なので -128~127 だけが等しかった。商品 id 128 からは重複を捕まえられず同じお気に入りが積もり続けた。
-                        //      🐛 style が NULL の古い行があると x.getStyle().equals で NPE → 400 だった — Objects.equals。
+                        // equals 로 비교한다 — 박싱된 Long 끼리 `==` 는 참조 비교라 -128~127 밖에서 중복을 못 잡는다.
+                        // style 이 NULL 인 옛 행이 있을 수 있어 Objects.equals.
+                        // [JA] equals で比較する — ボックス化された Long 同士の `==` は参照比較なので -128~127 の外で重複を捕まえられない。
+                        //      style が NULL の古い行があり得るので Objects.equals。
                         .filter(x -> id.equals(x.getProductId()) && java.util.Objects.equals(x.getStyle(), request.getStyle()))
                         .findFirst();
 

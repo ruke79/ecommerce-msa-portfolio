@@ -123,7 +123,7 @@ class SizeSkuCodeMigrationTest {
 
         assertThat(codes()).containsEntry(s270, "FAS-100042-270")
                 .containsEntry(s280, "FAS-100042-280")
-                .containsEntry(xl, "FAS-100042-XL");   // 대문자로 ／ [JA] 大文字に
+                .containsEntry(xl, "FAS-100042-XL");   // 대문자로 [JA] 大文字に
     }
 
     @Test
@@ -178,7 +178,7 @@ class SizeSkuCodeMigrationTest {
         long st = style("FAS-9");
         long m = size(st, "M");
         assign();
-        exec("update product.product_size set size = 'L' where size_id = " + m);   // 이름이 바뀌어도 ／ [JA] 名前が変わっても
+        exec("update product.product_size set size = 'L' where size_id = " + m);   // 이름이 바뀌어도 [JA] 名前が変わっても
         long s = size(st, "S");
 
         assertThat(assign()).isEqualTo(1);
@@ -191,7 +191,7 @@ class SizeSkuCodeMigrationTest {
         long a = style("FAS-1");
         long am = size(a, "M");
         assign();
-        long b = style("FAS-1-M");   // 사람이 이런 스타일 코드를 직접 넣었다 ／ [JA] 人がこのようなスタイルコードを直接入れた
+        long b = style("FAS-1-M");   // 사람이 이런 스타일 코드를 직접 넣었다 [JA] 人がこのようなスタイルコードを直接入れた
         long bOnly = size(b, "");
 
         assign();

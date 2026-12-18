@@ -32,9 +32,6 @@ public class OrderAddressMapper {
             .lastname(src.getLastname())
             .phoneNumber(src.getPhoneNumber())
             .zipCode(src.getZipCode())
-            // 필요에 따라 active 필드 로직 추가
-            // .active(src.isActive())
-            // [JA] 必要に応じて active フィールドのロジックを追加
             .build();
     }
 

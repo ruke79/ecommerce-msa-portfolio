@@ -96,9 +96,9 @@ public class UserOutboxHelper {
                 .userId(user.getUserId())
                 .image(user.getImage())
                 // 이메일은 없다(docs/48 §6-⑥) — DTO·Avro(v2) 모두. 소비자 둘 중 coupon 은 id 만 쓰고, chat 은 신원을
-                // uid 로 옮겼다. 쓰지 않는 개인정보를 여러 DB 로 퍼뜨리지 않는다(데이터 최소화).
-                // [JA] メールはない(docs/48 §6-⑥) — DTO・Avro(v2)とも。二つのコンシューマのうち coupon は id だけを使い、chat は身元を
-                //      uid に移した。使わない個人情報を複数の DB に広げない(データ最小化)。
+                // uid 로 본다. 쓰지 않는 개인정보를 여러 DB 로 퍼뜨리지 않는다(데이터 최소화).
+                // [JA] メールはない(docs/48 §6-⑥) — DTO · Avro(v2) とも。消費者二つのうち coupon は id だけを使い、chat は身元を
+                //      uid で見る。使わない個人情報を複数の DB に広げない(データ最小化)。
                 .nickname(user.getName())
                 .build();
 
@@ -202,9 +202,9 @@ public class UserOutboxHelper {
 
     /**
      * 비밀번호 재설정 메일 행 — 요청과 같은 트랜잭션에(4단계 ⑤). 행에는 아무것도 싣지 않는다(토큰 · 이메일 없음) — 릴레이가
-     * 보낼 때 재설정 토큰을 만든다. 🐛 예전에는 커밋 뒤 메일 일꾼에서 바로 발행해, Kafka 가 흔들리면 그 메일은 사라졌다(로그 ERROR 뿐).
-     * [JA] パスワード再設定メールの行 — 要求と同じトランザクションに。行には何も載せない — リレーが送るときにトークンを作る。以前は
-     *      コミット後にそのまま発行し、Kafka が揺れるとそのメールは消えた。
+     * 보낼 때 재설정 토큰을 만든다. 커밋 뒤 바로 발행하면 Kafka 가 흔들릴 때 그 메일이 사라진다.
+     * [JA] パスワード再設定メールの行 — 要求と同じトランザクションに。行には何も載せない — リレーが送るときにトークンを作る。
+     *      コミット後にそのまま発行すると、Kafka が揺れたときそのメールは消える。
      */
     public void recordPasswordResetMail(User user) {
         outboxEventRepository.save(new OutboxEvent(String.valueOf(user.getUserId()), AGGREGATE_TYPE,

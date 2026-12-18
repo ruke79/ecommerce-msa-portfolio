@@ -29,17 +29,16 @@ public class ImageService {
     /**
      * 업로드 요청을 <b>한 곳에서</b> 만든다.
      *
-     * <p>⚠️ 이 메서드가 존재하는 이유는 사고 하나다. 실제 업로드는
-     * {@code .withCannedAcl(PublicRead)} 를 붙였는데 {@link #probe()} 는 붙이지 않았다.
-     * 두 호출이 <b>서로 다른 권한</b>을 요구하게 된 것이다:
+     * <p>⚠️ 업로드와 {@link #probe()} 가 요청을 따로 만들면 한쪽에만
+     * {@code .withCannedAcl(PublicRead)} 같은 옵션이 붙어 두 호출이 <b>서로 다른 권한</b>을 요구한다:
      *
      * <ul>
      *   <li>probe → {@code s3:PutObject} 만 필요</li>
      *   <li>실제 업로드 → {@code s3:PutObject} <b>와</b> {@code s3:PutObjectAcl}</li>
      *   </ul>
      *
-     * <p>IAM 정책에 PutObjectAcl 이 없으면 probe 는 통과하고 등록만 죽는다. 실제로
-     * 저장소 배너가 초록불인 상태에서 일괄 임포트가 1초 만에 실패했다:
+     * <p>IAM 정책에 PutObjectAcl 이 없으면 probe 는 통과하고 등록만 죽는다 — 저장소 배너가
+     * 초록불인 채 일괄 임포트가 실패한다:
      *
      * <pre>
      *   User: arn:aws:iam::…:user/webdev is not authorized to perform: s3:PutObjectAcl
@@ -52,8 +51,8 @@ public class ImageService {
      *
      * <h2>왜 ACL 을 달지 않는가</h2>
      *
-     * <p>예전에는 여기서 {@code .withCannedAcl(PublicRead)} 로 <b>객체마다 공개 ACL</b> 을
-     * 달았다. 공개 읽기는 이제 <b>버킷 정책</b>이 맡는다:
+     * <p>{@code .withCannedAcl(PublicRead)} 로 <b>객체마다 공개 ACL</b> 을
+     * 달지 않는다. 공개 읽기는 <b>버킷 정책</b>이 맡는다:
      *
      * <pre>
      *   { "Effect": "Allow", "Principal": "*",
@@ -134,25 +133,21 @@ public class ImageService {
     /**
      * 업로드 파일을 S3 로 <b>흘려보낸다</b> — 힙에 통째로 올리지 않는다.
      *
-     * <p>예전에는 {@code IOUtils.toByteArray(file.getInputStream())} 로 파일 전체를 byte[] 에
-     * 담았다. 이유는 하나, S3 SDK 가 요구하는 Content-Length 를 알기 위해서였다. 그런데 그 값은
+     * <p>{@code IOUtils.toByteArray(file.getInputStream())} 로 파일 전체를 byte[] 에
+     * 담을 필요가 없다. S3 SDK 가 요구하는 Content-Length 는
      * {@link MultipartFile#getSize()} 가 이미 알고 있다 — 톰캣이 요청을 받으면서 임시 파일에
      * 써 두었기 때문이다. 그래서 스트림을 그대로 넘기면 파일이 힙을 거치지 않는다.
      * 상품 등록은 이미지를 여러 장 한 번에 올리므로(색상별), 그만큼의 byte[] 가 요청 하나에
-     * 동시에 살아 있던 것이 사라진다.
-     *
-     * <p>[JA] アップロードファイルを S3 へ<b>流し込む</b> — ヒープに丸ごと載せない。
-     * <p>以前は {@code IOUtils.toByteArray(file.getInputStream())} でファイル全体を byte[] に入れていた。理由は一つ、
-     * S3 SDK が求める Content-Length を知るためだった。だがその値は {@link MultipartFile#getSize()} がすでに知っている —
-     * Tomcat がリクエスト受信時に一時ファイルへ書いているからだ。だからストリームをそのまま渡せばファイルはヒープを通らない。
-     * 商品登録は画像を複数枚まとめて上げる(色ごと)ので、その分の byte[] が一つのリクエストで同時に生きていたのがなくなる。
+     * 동시에 살아 있지 않게 된다.
+     * <p>[JA] アップロードファイルを S3 に流す — ヒープに丸ごと載せない。S3 SDK が要る Content-Length は MultipartFile#getSize() が既に知っている(Tomcat が一時ファイルに書いた)ので
+     * ストリームをそのまま渡せばファイルはヒープを通らない。商品登録は画像を複数枚まとめて上げるので、その分の byte[] が一要求で同時に生きなくなる。
      */
     private String putObjectToS3Storage(AmazonS3 client, String filepath, MultipartFile file) throws IOException {
         String bucket = properties.getBucket();
 
         ObjectMetadata metadata = new ObjectMetadata();
         metadata.setContentLength(file.getSize());
-        // 🔒 Content-Type 은 파일 내용으로 서버가 정한다 — 클라이언트 값(text/html 등)을 믿지 않는다. 이미지가 아니면 거절(ImageUploads).
+        // Content-Type 은 파일 내용으로 서버가 정한다 — 클라이언트 값(text/html 등)을 믿지 않는다. 이미지가 아니면 거절(ImageUploads).
         // [JA] Content-Type はファイルの内容でサーバーが決める — クライアントの値を信じない。画像でなければ拒否。
         metadata.setContentType(com.project.common.util.ImageUploads.contentTypeOf(file));
 
@@ -198,13 +193,11 @@ public class ImageService {
     /**
      * CSV 가 가리키는 클래스패스 이미지를 올린다. <b>실패하면 던진다.</b>
      *
-     * <p>예전에는 임포트 프로세서마다 이 호출을 {@code try { ... } catch (Exception e) {
-     * e.printStackTrace(); return null; }} 로 감싸고 null 을 걸러 냈다. 그래서 자격 증명이
-     * 죽어 있어도 잡은 <b>성공으로 끝났고</b>, 이미지가 하나도 없는 상품이 DB 에 남았다.
-     * 증상은 등록 화면이 아니라 첫 화면에서 나타난다 — 이미지 배열이 비면 카드가 깨지고,
-     * 예전 프론트는 거기서 TypeError 를 내 홈 전체를 백지로 만들었다.
+     * <p>이 호출을 {@code try { ... } catch (Exception e) { return null; }} 로 감싸고 null 을 걸러 내면
+     * 자격 증명이 죽어 있어도 잡은 <b>성공으로 끝나고</b>, 이미지가 하나도 없는 상품이 DB 에 남는다.
+     * 증상은 등록 화면이 아니라 첫 화면에서 나타난다 — 이미지 배열이 비면 카드가 깨진다.
      *
-     * <p>지금은 던진다. 임포트는 스텝에서 실패하고, 원인이 잡 실행 이력에 남는다.
+     * <p>그래서 던진다. 임포트는 스텝에서 실패하고, 원인이 잡 실행 이력에 남는다.
      * "절반만 들어간 데이터"보다 "실패했다고 말하는 잡"이 낫다.
      *
      * @param csvPath CSV 에 적힌 경로. 윈도우에서 만든 파일이라 {@code images\food\a.jpg}
@@ -258,8 +251,8 @@ public class ImageService {
 
         try {
             // ⚠️ 반드시 putRequest 를 거친다 — 실제 업로드와 **같은 요청 모양**이어야
-            //    점검이 의미를 가진다(위 putRequest 주석의 사고 참조).
-            // [JA] ⚠️ 必ず putRequest を通す — 実際のアップロードと**同じ要求の形**でなければ点検は意味を持たない(上の putRequest コメントの事故を参照)。
+            //    점검이 의미를 가진다(위 putRequest 주석 참조).
+            // [JA] ⚠️ 必ず putRequest を通す — 実際のアップロードと同じ要求の形でないと点検に意味がない(上の putRequest のコメント参照)。
             client.putObject(putRequest(bucket, key,
                     new ByteArrayInputStream(payload), metadata));
         } catch (Exception e) {

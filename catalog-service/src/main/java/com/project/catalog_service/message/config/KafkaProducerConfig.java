@@ -20,9 +20,8 @@ import com.project.common.kafka.AggregateKeyPartitioner;
 /**
  * 이 서비스가 <b>발행</b>하는 이벤트용 프로듀서.
  *
- * <p>지금까지 catalog-service 에는 프로듀서 설정이 없었다 — {@link KafkaDltConfig} 의
- * DLT 전용 템플릿만 있었고, 그건 컨슈머가 실패한 레코드를 격리할 때만 쓴다. 공지 게시를
- * 알리려면 업무 이벤트를 내보내는 경로가 하나 필요하다.
+ * <p>{@link KafkaDltConfig} 의 DLT 전용 템플릿은 컨슈머가 실패한 레코드를 격리할 때만 쓴다 —
+ * 공지 게시 같은 업무 이벤트는 이 프로듀서로 내보낸다.
  *
  * <p><b>값이 왜 String 인가.</b> 알림 서비스는 도메인 DTO 를 의존하지 않고 JSON 을
  * {@code JsonNode} 로 읽는다(NotificationEventListener 주석) — 알림 하나 때문에 모든

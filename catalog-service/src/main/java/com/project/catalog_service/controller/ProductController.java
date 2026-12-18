@@ -57,12 +57,10 @@ public class ProductController {
     private final com.project.catalog_service.service.StockAvailability stockAvailability;
 
     /**
-     * CSV 일괄 등록 — 예전 경로.
+     * CSV 일괄 등록 — 옛 경로.
      *
-     * <p>예전에는 여기서 {@code jobLauncher.run} 을 요청 스레드에서 그대로 돌렸다.
-     * 부트 기본 런처는 동기라 응답이 잡이 끝나야 나갔고, 이미지 60장을 올리는 이 잡은
-     * 게이트웨이 타임아웃에 먼저 걸렸다 — 관리자는 504 를 보고 다시 눌러 상품을
-     * 두 벌 만들었다. 지금은 {@link ProductImportService} 가 비동기로 돌리고 중복을 막는다.
+     * <p>{@link ProductImportService} 가 비동기로 돌리고 중복을 막는다(요청 스레드에서 돌리면 게이트웨이
+     * 타임아웃에 먼저 걸려, 관리자가 다시 눌러 상품을 두 벌 만든다).
      *
      * <p>진행 상황은 {@code GET /api/content/admin/product-import} 로 묻는다.
      * 새 화면은 그쪽(관리자 접두사 아래)을 쓰고, 이 경로는 기존 호출자를 위해 남긴다.
@@ -85,7 +83,7 @@ public class ProductController {
     ResponseEntity<?> loadProductsinFrontPage() {
 
         try {
-            List<ProductDto> response = productService.warmUpProductCaches(4); // 페이지 크기를 4으로 설정 ／ [JA] ページサイズを 4 に設定
+            List<ProductDto> response = productService.warmUpProductCaches(4); // 페이지 크기를 4으로 설정 [JA] ページサイズを 4 に設定
 
             return new ResponseEntity<>(response, HttpStatus.OK);
 
@@ -101,7 +99,7 @@ public class ProductController {
     ResponseEntity<?> getProducts() {
 
         try {
-            List<ProductDto> response = productService.warmUpProductCaches(20); // 페이지 크기를 20으로 설정 ／ [JA] ページサイズを 20 に設定
+            List<ProductDto> response = productService.warmUpProductCaches(20); // 페이지 크기를 20으로 설정 [JA] ページサイズを 20 に設定
 
             return new ResponseEntity<>(response, HttpStatus.OK);
 
@@ -119,8 +117,8 @@ public class ProductController {
 
         try {
            
-            // 상한 — 🐛 공개 경로라 pageSize=1000000 이면 카테고리 전체를 읽어 캐시에 넣었고, 크기마다 키가 새로 생겼다.
-            // [JA] 上限 — 🐛 公開パスなので pageSize=1000000 だとカテゴリ全体を読んでキャッシュに入れ、サイズごとにキーが新しくできた。
+            // 상한 — 공개 경로라 상한이 없으면 pageSize=1000000 으로 카테고리 전체를 읽어 캐시에 넣고, 크기마다 키가 새로 생긴다.
+            // [JA] 上限 — 公開経路なので上限がないと pageSize=1000000 でカテゴリ全体を読んでキャッシュに入れ、サイズごとにキーが新しくできる。
             int size = Math.max(1, Math.min(pageSize, ProductService.MAX_PUBLIC_PAGE_SIZE));
             List<ProductDto> response = productService.getProductsByCategory(category, Long.parseLong(cursorId), size);
            
@@ -182,9 +180,7 @@ public class ProductController {
         try {
             List<ProductDto> dto = productService.getProductsBySlug(slug);
             // slug 로 못 찾았고 숫자면 상품 id 로 본다 — 장바구니·체크아웃·주문 품목은 slug 를 모르고 상품 id 만 안다.
-            // 🐛 체크아웃은 이름을 slug 자리에 넣었다("Italian-Olive-Oil") — 이름과 slug 가 다른 상품은 전부 "상품 없음" 400.
-            // [JA] slug で見つからず数字なら商品 id とみなす — カート・チェックアウト・注文品目は slug を知らず商品 id だけを知っている。
-            //      🐛 チェックアウトは名前を slug の位置に入れていた("Italian-Olive-Oil") — 名前と slug が違う商品はすべて「商品なし」400。
+            // [JA] slug で見つからず数字なら商品 id とみなす — カート・チェックアウト・注文品目は slug を知らず商品 id だけを知る。
             if (dto.isEmpty() && slug.chars().allMatch(Character::isDigit) && !slug.isEmpty() && slug.length() < 19) {
                 dto = productService.getProductsByIds(List.of(Long.parseLong(slug)));
             }
@@ -204,10 +200,9 @@ public class ProductController {
         try {
             ProductInfoDto dto = stockAvailability.apply(
                     productService.getCartProductInfo(Long.parseLong(product_id), style, size));
-            // 🐛 null(품절로 내림·없는 상품·없는 스타일)이 200 빈 본문으로 나갔다. 화면은 수량이 없으니 "모자라지 않다" 로
-            //    읽고 그대로 장바구니에 담았다 — 관리자가 품절 처리한 상품이 담겼다.
-            // [JA] 🐛 null(品切れで取り下げ・存在しない商品・存在しないスタイル)が 200 の空本文で出ていた。画面は数量がないので「足りている」と
-            //         読み、そのままカートに入れた — 管理者が品切れ処理した商品が入った。
+            // null(품절로 내림·없는 상품·없는 스타일)은 409 — 200 빈 본문이면 화면은 수량이 없으니 "모자라지 않다" 로
+            //    읽고 그대로 장바구니에 담는다.
+            // [JA] null(品切れで下げた・ない商品・ないスタイル)は 409 — 200 の空本文だと画面は数量がないので「足りている」と読み、そのままカートに入れる。
             if (dto == null) {
                 return ResponseEntity.status(HttpStatus.CONFLICT)
                         .body(new MessageResponse(StatusMessages.PRODUCT_NOT_AVAILABLE));
@@ -339,10 +334,9 @@ public class ProductController {
             ProductSku skuProject = productService.addProduct(request, images, colorImage);
             // 엔티티를 그대로 직렬화하지 않는다 — 지연 프록시가 터질 수 있고, 화면의
             // 다음 단계(색상 변형 이어서 등록)에 필요한 productId 는 @JsonBackReference
-            // 에 잘려 응답에 없었다. 필요한 값만 명시적으로 준다.
-            // [JA] エンティティをそのままシリアライズしない — 遅延プロキシが爆発しうるし、画面の
-            //      次の段階(色バリエーションの続き登録)に必要な productId は @JsonBackReference
-            //      で切られて応答になかった。必要な値だけを明示的に返す。
+            // 에 잘린다. 필요한 값만 명시적으로 준다.
+            // [JA] エンティティをそのまま直列化しない — 遅延プロキシが壊れうるし、画面の次の段階(色バリエーション続けて登録)に必要な productId は
+            //     @JsonBackReference で切られる。必要な値だけを明示的に渡す。
             Product owner = skuProject.getProduct();
             return new ResponseEntity<>(new com.project.common.dto.catalog.response.ProductCreatedResponse(
                     skuProject.getSku(),
@@ -351,11 +345,9 @@ public class ProductController {
 
         } catch (IllegalArgumentException e) {
             // 잘못된 입력(없는 카테고리·숫자 아닌 배송비·이미지 누락…)은 전부 이 예외로
-            // 온다. 예전에는 서비스가 null 을 돌려줘 **200 OK + 빈 본문**이 나갔다 —
-            // 화면은 "등록 완료"를 띄우는데 실제로는 아무것도 안 만들어진 상태였다.
-            // [JA] 誤った入力(存在しないカテゴリ・数字でない送料・画像の欠落…)はすべてこの例外で
-            //      来る。以前はサービスが null を返して **200 OK + 空本文** が出ていた —
-            //      画面は「登録完了」を出すのに、実際には何も作られていない状態だった。
+            // 온다 — 400 으로 알린다(200 + 빈 본문이면 화면은 "등록 완료"를 띄우는데
+            // 실제로는 아무것도 안 만들어진다).
+            // [JA] 不正な入力(ないカテゴリ・数字でない送料・画像欠落…)はすべてこの例外で来る — 400 で知らせる(200 + 空本文だと画面は「登録完了」を出すが実際は何も作られない)。
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(new MessageResponse(ClientMessage.of(e)));
         } catch (IOException e) {
@@ -433,10 +425,8 @@ public class ProductController {
 
     /**
      * 별점 — 내부 전용(AdminWriteInterceptor). user-service 가 리뷰 평균을 보낸다. 범위를 벗어나거나 NaN 이면 거절한다 —
-     * 예전 user-service 는 빈 목록을 나눠 NaN 을 보낸 적이 있다(ReviewService.publishRating 주석).
-     *
-     * <p>[JA] 星評価 — 内部専用(AdminWriteInterceptor)。user-service がレビュー平均を送る。範囲外または NaN なら拒否する —
-     *      以前の user-service は空の一覧で割って NaN を送ったことがある(ReviewService.publishRating のコメント)。
+     * 빈 목록의 평균은 NaN 이다(ReviewService.publishRating 주석).
+     * <p>[JA] 評点 — 内部専用(AdminWriteInterceptor)。user-service がレビュー平均を送る。範囲外や NaN は拒否する — 空リストの平均は NaN(ReviewService.publishRating のコメント)。
      */
     /**
      * 별점 묶음 — 내부 전용({@code /api/internal/} 은 AdminWriteInterceptor · 경로 규칙 INTERNAL_AUTH_PATH_RULES). user-service 의 매일

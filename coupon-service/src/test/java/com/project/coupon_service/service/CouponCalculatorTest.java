@@ -128,8 +128,8 @@ class CouponCalculatorTest {
     @DisplayName("카테고리 쿠폰은 그 카테고리 줄의 소계에만 할인한다")
     void categoryScopeDiscountsOnlyEligibleSubtotal() {
         List<Line> cart = List.of(
-                line("p1", "cat-fashion", "10000", 1),   // 대상 ／ [JA] 対象
-                line("p2", "cat-books", "90000", 1));    // 대상 아님 ／ [JA] 対象外
+                line("p1", "cat-fashion", "10000", 1),   // 대상 [JA] 対象
+                line("p2", "cat-books", "90000", 1));    // 대상 아님 [JA] 対象外
 
         var r = CouponCalculator.calculate(10, CouponScope.CATEGORY, Set.of("cat-fashion"),
                 new BigDecimal("100000"), cart);
@@ -156,7 +156,7 @@ class CouponCalculatorTest {
         var r = CouponCalculator.calculate(10, CouponScope.CATEGORY, Set.of("cat-fashion"),
                 new BigDecimal("100000"), cart);
 
-        assertThat(r.discountAmount()).isEqualByComparingTo(won("100"));   // 10,000 이 아니다 ／ [JA] 10,000 ではない
+        assertThat(r.discountAmount()).isEqualByComparingTo(won("100"));   // 10,000 이 아니다 [JA] 10,000 ではない
         assertThat(r.totalAfterDiscount()).isEqualByComparingTo(won("99900"));
     }
 

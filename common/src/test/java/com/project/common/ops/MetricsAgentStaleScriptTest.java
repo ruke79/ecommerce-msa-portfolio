@@ -89,7 +89,7 @@ class MetricsAgentStaleScriptTest {
         return new Run(out, Files.readString(calls));
     }
 
-    /** ConfigMap 이 두 번 바뀌었다 — 마지막은 16:10. ／ [JA] ConfigMap は二回変わった — 最後は 16:10。 */
+    /** ConfigMap 이 두 번 바뀌었다 — 마지막은 16:10. [JA] ConfigMap は二回変わった — 最後は 16:10。 */
     private static final String CM_TIMES = "2026-11-20T15:00:00Z\\n2026-11-20T16:10:00Z\\n";
 
     @Test

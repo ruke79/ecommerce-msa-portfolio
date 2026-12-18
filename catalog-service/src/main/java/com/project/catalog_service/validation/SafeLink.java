@@ -17,9 +17,9 @@ import java.lang.annotation.Target;
  * <p>규칙 자체는 {@link SafeLinks} 한 곳에만 있다 — 이 제약은 그것을 부르기만 한다. 규칙을 여기에 복사하면
  * 두 벌이 되고, 한쪽만 고치면 입구와 저장 경로의 판정이 갈린다.
  *
- * <p>🐛 이것이 없을 때는 모양이 틀린 링크가 서비스까지 들어가 {@code IllegalArgumentException} 이 됐는데,
- * {@code ContentAdminController.updateBanner} 는 그 예외를 "없는 배너" 와 구별하지 못해 <b>404</b> 로 돌려줬다
- * (같은 예외 타입이다). 관리자 화면에는 "찾을 수 없습니다" 가 떠서 무엇이 틀렸는지 알 수 없었다.
+ * <p>이것이 없으면 모양이 틀린 링크가 서비스까지 들어가 {@code IllegalArgumentException} 이 되는데,
+ * {@code ContentAdminController.updateBanner} 는 그 예외를 "없는 배너" 와 구별하지 못해 <b>404</b> 로 돌려준다
+ * (같은 예외 타입이다). 입구에서 400 으로 막아 관리자 화면이 무엇이 틀렸는지 알게 한다.
  *
  * <p>⚠️ 서비스의 {@code SafeLinks.check()} 호출을 <b>대신하지 않는다</b>. 그쪽은 값을 다듬는 일(앞뒤 공백 제거 ·
  * 빈 값 → {@code null})을 겸하고, HTTP 를 거치지 않는 경로(일괄 등록 · 배치 · 다른 서비스)의 마지막 방어선이다.

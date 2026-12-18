@@ -65,12 +65,9 @@ import com.project.catalog_service.util.CursorPagination;
 import com.project.common.util.FileUtil;
 
 import jakarta.annotation.PostConstruct;
-import jakarta.annotation.Resource;
 
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.catalog_service.dto.response.ProductResponse;
 import com.project.catalog_service.mapper.ProductColorMapper;
 import com.project.catalog_service.mapper.ProductDetailsMapper;
@@ -78,7 +75,6 @@ import com.project.catalog_service.mapper.ProductMapper;
 import com.project.catalog_service.mapper.ProductQAMapper;
 import com.project.catalog_service.mapper.ProductSizeMapper;
 
-//import jakarta.mail.Multipart;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -136,16 +132,10 @@ public class ProductService  {
      */
     private final org.springframework.transaction.PlatformTransactionManager transactionManager;
 
-    // private final ObjectMapper objectMapper;
-
-    // @Resource(name = "redisTemplate")
-    // private ValueOperations<String, Object> productsOps;
-    
-
-    // 🔒 products 캐시의 키는 메서드마다 접두사를 단다 — 🐛 예전에는 slug · 이름 · 'warmup' · 'all' · 카테고리 키가 한 공간에 섞여,
-    //    `GET /api/product/warmup`(slug 조회)이 관리자 목록의 'warmup' 키에 빈 목록을 영구로 박았다. 빈 결과는 캐시하지 않는다 —
-    //    없는 slug · 카테고리마다 키가 쌓이지 않게(익명 요청으로 공유 Redis 를 채울 수 있었다).
-    // [JA] キーにはメソッドごとの接頭辞を付ける。以前は slug と 'warmup' などが同じ空間で衝突した。空の結果はキャッシュしない。
+    // products 캐시의 키는 메서드마다 접두사를 단다 — slug · 이름 · 'warmup' · 'all' · 카테고리 키가 한 공간에 섞이면
+    //    `GET /api/product/warmup`(slug 조회)이 관리자 목록의 'warmup' 키를 덮는다. 빈 결과는 캐시하지 않는다 —
+    //    없는 slug · 카테고리마다 키가 쌓이지 않게(익명 요청으로 공유 Redis 를 채울 수 있다).
+    // [JA] キーにはメソッドごとの接頭辞を付ける。slug と 'warmup' などが同じ空間だと衝突する。空の結果はキャッシュしない。
     @Cacheable(value = "products", key = "'cat:' + #categoryName + '_' + #cursor + '_' + #pageSize",
             unless = "#result == null || #result.isEmpty()")
     public List<ProductDto> getProductsByCategory(String categoryName, Long cursor, int pageSize) {
@@ -172,11 +162,8 @@ public class ProductService  {
     /**
      * 관리자 상품 목록 — 커서 페이징.
      *
-     * <p>🐛 <b>예전에는 관리자 화면이 카탈로그 전체를 한 번에 받았다.</b>
-     * {@code GET /api/product/products} → {@code warmUpProductCaches(20)} 인데, 이름과 달리
-     * 이것은 전 카테고리 × 전 서브카테고리를 돌며 <b>모든 상품을 한 배열로</b> 만든다.
-     * 게다가 {@code @Cacheable(key = "'warmup'")} 이라 <b>카탈로그 전체가 Redis 키 하나</b>에
-     * 들어갔다. 상품이 250개라 견디고 있었을 뿐, 규모가 커지면
+     * <p><b>카탈로그 전체를 한 번에 주지 않는다.</b> {@code warmUpProductCaches} 처럼 전 카테고리 × 전 서브카테고리를
+     * 돌며 <b>모든 상품을 한 배열로</b> 만들어 Redis 키 하나에 담으면, 규모가 커질 때
      *
      * <ul>
      *   <li>응답 JSON 이 수 MB → 게이트웨이 타임아웃, 브라우저 메모리</li>
@@ -185,7 +172,7 @@ public class ProductService  {
      * </ul>
      *
      * <p><b>캐시하지 않는다.</b> 관리자 목록은 방금 등록한 상품이 보여야 하는 화면이고,
-     * 커서마다 키가 갈려 캐시 적중률도 낮다. 무엇보다 위의 Redis 문제가 캐시 때문이었다.
+     * 커서마다 키가 갈려 캐시 적중률도 낮다. 무엇보다 위의 Redis 문제는 캐시 때문에 생긴다.
      *
      * @param cursor 마지막으로 받은 상품 id. 첫 페이지는 음수({@code -1}).
      * <p>[JA] 管理者の商品一覧 — カーソルページング。
@@ -197,8 +184,8 @@ public class ProductService  {
      */
     @Transactional(readOnly = true)
     public ProductResponse getProductsPage(Long cursor, int pageSize) {
-        // 상한을 둔다. pageSize=100000 이 오면 결국 전체 조회가 되어 고친 의미가 없다.
-        // [JA] 上限を置く。pageSize=100000 が来れば結局全件照会になり、直した意味がない。
+        // 상한을 둔다. pageSize=100000 이 오면 결국 전체 조회가 된다.
+        // [JA] 上限を置く。pageSize=100000 が来ると結局全件照会になる。
         int safeSize = Math.max(1, Math.min(pageSize, MAX_ADMIN_PAGE_SIZE));
 
         // +1 을 더 읽어 "다음이 있는가" 를 판정한다(CursorPagination).
@@ -264,8 +251,8 @@ public class ProductService  {
 
 
      
-    // 키에 pageSize — 🐛 홈(4)과 관리자 목록(20)이 같은 'warmup' 키를 써서 먼저 부른 쪽의 개수가 둘 다에 나왔다(아래 메서드와 같은 버그).
-    // [JA] キーに pageSize — 🐛 ホーム(4)と管理者一覧(20)が同じ 'warmup' キーを使い、先に呼んだ方の件数が両方に出ていた(下のメソッドと同じバグ)。
+    // 키에 pageSize — 없으면 크기가 다른 호출이 한 키를 써서 먼저 부른 쪽의 개수가 둘 다에 나온다(아래 메서드와 같은 까닭).
+    // [JA] キーに pageSize — ないとサイズの違う呼び出しが一キーを共有し、先に呼んだ側の件数が両方に出る(下のメソッドと同じ理由)。
     @Cacheable(value = "products", key = "'warmup:' + #pageSize", unless = "#result == null || #result.isEmpty()")
     public List<ProductDto> warmUpProductCaches(int pageSize) {
         
@@ -293,7 +280,7 @@ public class ProductService  {
                             category.getCategoryName(), subcategory.getSubcategoryName(), page, pageSize));
 
                 
-                    page++; // 다음 페이지로 이동 ／ [JA] 次のページへ移動
+                    page++; // 다음 페이지로 이동 [JA] 次のページへ移動
                 
             }
         }
@@ -309,14 +296,11 @@ public class ProductService  {
      * @return
      * <p>[JA] カテゴリおよびサブカテゴリ別に商品を 10 件ずつページネーションして照会する。
      */
-    // ⚠️ 키에 pageSize 가 **빠져 있었다.** /api/product/frontpage 는 pageSize=4 로,
-    //    /api/product/products 는 20 으로 같은 메서드를 부르는데 키가 같아 **한 엔트리를
-    //    공유했다** — 먼저 호출된 쪽이 이겨서, 홈에 20개가 깔리거나 목록에 4개만 나왔다.
-    //    캐시가 비어 있을 때만 재현되니 "가끔 개수가 다르다"로 보였다.
-    //    같은 파일의 getProductsByCategory(114행)는 처음부터 pageSize 를 키에 넣고 있었다.
-    // [JA] ⚠️ キーに pageSize が**抜けていた。**/api/product/frontpage は pageSize=4、/api/product/products は 20 で同じメソッドを呼ぶのにキーが同じで
-    //      **一つのエントリを共有していた** — 先に呼ばれた方が勝ち、ホームに 20 件並ぶか一覧に 4 件しか出なかった。
-    //      キャッシュが空のときだけ再現するので「たまに件数が違う」に見えた。同じファイルの getProductsByCategory(114 行)は最初から pageSize をキーに入れていた。
+    // ⚠️ 키에 pageSize 가 **있어야 한다.** 호출자마다 pageSize 가 다른데(홈 · 관리자 목록) 키가 같으면
+    //    **한 엔트리를 공유해** 먼저 호출된 쪽이 이긴다 — 홈에 20개가 깔리거나 목록에 4개만 나온다.
+    //    캐시가 비어 있을 때만 재현되니 "가끔 개수가 다르다"로 보인다. getProductsByCategory 와 같다.
+    // [JA] ⚠️ キーに pageSize が必要。呼び出し元ごとに pageSize が違うのに(ホーム・管理一覧)キーが同じだと一エントリを共有して先に呼んだ側が勝つ —
+    //     ホームに 20 件出たり一覧に 4 件だけ出たりする。キャッシュが空のときだけ再現するので「たまに件数が違う」に見える。getProductsByCategory と同じ。
     @Cacheable(value = "products",
             key = "'sub:' + #categoryName + '_' + #subcategoryName + '_' + #page + '_' + #pageSize",
             unless = "#result == null || #result.isEmpty()")
@@ -340,8 +324,8 @@ public class ProductService  {
                 .collect(Collectors.toList());
     }
 
-    // 없는 id 는 캐시하지 않는다 — 🐛 null 을 막아 둔 캐시가 IllegalArgumentException 을 던져 404 대신 400 이 나갔다.
-    // [JA] 存在しない id はキャッシュしない — 🐛 null を禁じたキャッシュが IllegalArgumentException を投げ、404 の代わりに 400 が出ていた。
+    // 없는 id 는 캐시하지 않는다 — null 을 막아 둔 캐시는 IllegalArgumentException 을 던져 404 대신 400 이 된다.
+    // [JA] ない id はキャッシュしない — null を禁じたキャッシュは IllegalArgumentException を投げ、404 でなく 400 になる。
     @Cacheable(value = "product", key = "#productId", unless = "#result == null")
     public ProductDto getProductById(Long productId) {
         return productRepository.findById(productId)
@@ -388,18 +372,11 @@ public class ProductService  {
      * 지운다. 목록 · 검색 · 카테고리 쪽(products 의 다른 키 · search_cache · products_by_category)의 별점은 만료(30 · 60분)까지 옛 값이고,
      * "별점 N 이상" 필터도 그만큼 늦다 — 받아들인다. 필터 메뉴(colors · sizes · details · brands)는 별점과 상관없다.
      *
-     * <p>🐛 2026-10-19 데이터 규모 측정(docs/83 §5 · §2.2): 예전에는 위 일곱 캐시를 {@code allEntries} 로 통째로 비웠다 — 리뷰 초당
-     * 1건에 홈 카드 · 목록 · 검색 · 메뉴가 늘 캐시 밖이 되어 모든 요청이 DB 커넥션을 기다렸고(대기 37 ~ 47, 받기까지 1 ~ 2초), 실패
-     * 0.25% → 79.90%. 그 전에는 반대로 products 를 비우지 않아 상세 별점이 영구 캐시에 옛 값으로 남았다 — 상세는 지금도 바로 맞는다.
-     * <p>[JA] 評価 — user-service がレビューが変わるたびに(そして毎日の評価照合がレビューのある商品ごとに)呼ぶ。
-     * <p>[JA] <b>その商品のキャッシュだけ</b>を合わせる: id の詳細(product)は新しい値に置き換え、slug の詳細 · 名前の照会(products の 'slug:' · 'name:')は
-     * 消す。一覧 · 検索 · カテゴリ側(products の他のキー · search_cache · products_by_category)の評価は期限(30 · 60 分)まで古い値で、
-     * 「評価 N 以上」フィルターもその分遅れる — 受け入れる。フィルターメニュー(colors · sizes · details · brands)は評価と関係ない。
-     * <p>[JA] 2026-10-19 データ規模測定(docs/83 §5 · §2.2): 以前は上の七つのキャッシュを {@code allEntries} で丸ごと消していた — レビュー毎秒
-     * 1 件でトップのカード · 一覧 · 検索 · メニューが常にキャッシュ外になり、すべてのリクエストが DB 接続を待ち(待ち 37 〜 47、取得まで 1 〜 2 秒)、失敗
-     * 0.25% → 79.90%。その前は逆に products を消さず、詳細の評価が永続キャッシュに古い値で残っていた — 詳細は今もすぐ合う。
+     * <p>위 일곱 캐시를 {@code allEntries} 로 통째로 비우지 않는다 — 그러면 리뷰가 잦을 때 홈 카드 · 목록 · 검색 · 메뉴가 늘 캐시 밖이
+     * 되어 모든 요청이 DB 커넥션을 기다린다(docs/83 §5 · §2.2). 상세는 바로 맞는다.
+     *
      * <p>[JA] 評価はその商品のキャッシュだけを合わせる(id の詳細は置き換え、slug · 名前の照会は消す)。一覧 · 検索の評価は期限(30 · 60 分)
-     * まで古い値。以前は七つのキャッシュを丸ごと消し、レビュー毎秒 1 件で失敗が 0.25% → 79.90% になった。
+     * まで古い値。七つのキャッシュを丸ごと消すと、レビューが多いとき全要求が DB 接続を待つ。
      */
     @Caching(
             put = @CachePut(value = "product", key = "#productId"),
@@ -443,8 +420,8 @@ public class ProductService  {
         return loadSku(request, product, images, colorImage);
     }
 
-    // private 이라 @Transactional · @CachePut 이 돌지 않았다 — 그리고 "product" 캐시에 엔티티를 넣으려 했다. 둘 다 지웠다.
-    // [JA] private なので @Transactional・@CachePut が効いていなかった — しかも "product" キャッシュにエンティティを入れようとしていた。両方消した。
+    // private 이라 @Transactional · @CachePut 을 붙이지 않는다(프록시를 거치지 않는다, B-108). "product" 캐시는 엔티티가 아니라 ProductDto 를 담는다.
+    // [JA] private なので @Transactional・@CachePut を付けない(プロキシを通らない、B-108)。"product" キャッシュはエンティティでなく ProductDto を持つ。
     private Product createOrFindProduct(ProductAddRequest request) {
         if (request.getParent() != null && !request.getParent().isEmpty()) {
             return productRepository.findById(Long.parseLong(request.getParent()))
@@ -495,43 +472,30 @@ public class ProductService  {
         return existingSubcategories;
     }
 
-    // 🐛 2026-12-16: 이미지 업로드(S3 — 원격 호출)가 클래스의 @Transactional 안에서 돌아, 업로드 내내 DB 커넥션을 쥐었다
-    //    (풀 크기는 몇 개뿐 — 큰 이미지 몇 장이면 검색까지 커넥션을 기다린다). 이제 세 단계: ① 거절 검사(읽기만 — 트랜잭션 없음,
+    // 이미지 업로드(S3 — 원격 호출)는 트랜잭션 밖에서 한다 — 트랜잭션 안이면 업로드 내내 DB 커넥션을 쥔다
+    //    (풀 크기는 몇 개뿐 — 큰 이미지 몇 장이면 검색까지 커넥션을 기다린다). 세 단계: ① 거절 검사(읽기만 — 트랜잭션 없음,
     //    거절은 업로드 전에) ② 업로드(트랜잭션 밖) ③ DB 쓰기만 짧은 트랜잭션. ③ 이 실패하면(커밋 실패 포함) 올린 파일을 지운다.
-    // [JA] 画像アップロードがトランザクション内で DB 接続を握っていた。① 拒否の検査 ② アップロード(外) ③ DB 書き込みだけ短いトランザクション。
+    // [JA] 画像アップロードはトランザクションの外で(中だと DB 接続を握る)。① 拒否の検査 ② アップロード(外) ③ DB 書き込みだけ短いトランザクション。
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     // 신규 상품 등록 시 검색/필터 캐시를 무효화하지 않으면 최대 60분(search_cache TTL) 동안
     // 등록한 상품이 검색 결과에 나타나지 않는다.
-    // 🐛 예전 @CachePut(value = "product", key = "#result.productId") — 돌려주는 ProductSku 에는 productId 가 없어 프록시에서
-    //    SpEL 예외(EL1008E)로 등록이 500 이 됐고, 됐더라도 ProductDto 를 담는 "product" 캐시에 엔티티를 넣었다. 부모 상품의
-    //    캐시를 <b>지운다</b> — 다음 조회가 새 변형까지 담아 다시 만든다(ProductCacheKeyTest).
-    // [JA] 新規商品の登録時に検索/フィルタキャッシュを無効化しないと、最大 60 分(search_cache TTL)のあいだ登録した商品が検索結果に出ない。
-    //      🐛 以前の @CachePut(value = "product", key = "#result.productId") — 返す ProductSku には productId がなくプロキシで SpEL 例外(EL1008E)となり登録が 500 になった。
-    //      通ったとしても ProductDto を入れる "product" キャッシュにエンティティを入れていた。親商品のキャッシュを**消す** — 次の照会が新しいバリエーションまで含めて作り直す(ProductCacheKeyTest)。
+    // @CachePut 이 아니다 — 돌려주는 ProductSku 에는 productId 가 없고(SpEL 예외 EL1008E), "product" 캐시는 ProductDto 를 담는다.
+    //    부모 상품의 캐시를 <b>지운다</b> — 다음 조회가 새 변형까지 담아 다시 만든다(ProductCacheKeyTest).
+    // [JA] 新商品登録時に検索/フィルタキャッシュを無効化しないと最大 60 分(search_cache TTL)登録商品が検索に出ない。
+    //     @CachePut ではない — 返す ProductSku に productId がなく(SpEL 例外 EL1008E)、"product" キャッシュは ProductDto を持つ。親商品のキャッシュを消す —
+    //     次の照会が新バリエーションまで含めて作り直す(ProductCacheKeyTest)。
     @org.springframework.cache.annotation.Caching(evict = {
-            // products 도 — 🐛 예전에는 빠져 있어 새 상품이 홈 · 카테고리 목록에, 새 색상이 상세(slug)에 나오지 않았다.
-            // [JA] products も — 🐛 以前は抜けていて、新商品がホーム・カテゴリ一覧に、新しい色が詳細(slug)に出なかった。
+            // products 도 — 빠지면 새 상품이 홈 · 카테고리 목록에, 새 색상이 상세(slug)에 나오지 않는다.
+            // [JA] products も — 抜けると新商品がホーム・カテゴリ一覧に、新しい色が詳細(slug)に出ない。
             @CacheEvict(value = {"products", "search_cache", "colors_cache", "sizes_cache", "details_cache", "brands_cache", "products_by_category"}, allEntries = true),
             @CacheEvict(value = "product", key = "#result.product.productId")
     })
-    // ⚠️ 이 메서드는 예전에 세 가지 방식으로 조용히 잘못됐다. 전부 실배포에서 확인된
-    //    형태라 고친 이유를 남긴다:
-    //
-    //    · `Optional<Category> category` 를 `if (category != null)` 로 검사했다 —
-    //      Optional 은 null 이 아니므로 **항상 참**이고, 없는 카테고리면 `category.get()`
-    //      이 NoSuchElementException 으로 500 을 냈다. 검증이 아니라 폭발이었다.
-    //    · 카테고리·부모를 못 찾으면 `return null` — 컨트롤러가 그걸 **200 OK 로**
-    //      돌려줘서 화면은 "등록 완료"를 띄우는데 실제로는 아무것도 안 만들어졌다.
-    //    · slug 에 아무 제약이 없어 같은 이름을 두 번 등록하면 상세 조회(`findBySlug`)가
-    //      임의의 것을 돌려줬다.
-    //
-    //    이제 잘못된 입력은 IllegalArgumentException 으로 던진다(컨트롤러가 400 으로
-    //    변환). null 반환 경로는 없다.
-    // [JA] ⚠️ このメソッドは以前、三つの形で黙って間違っていた。すべて実配備で確認された形なので直した理由を残す:
-    //      ・`Optional<Category> category` を `if (category != null)` で検査していた — Optional は null でないので**常に真**で、存在しないカテゴリだと `category.get()` が NoSuchElementException で 500 を出した。検証ではなく爆発だった。
-    //      ・カテゴリ・親が見つからないと `return null` — コントローラがそれを**200 OK で**返し、画面は「登録完了」を出すのに実際には何も作られていなかった。
-    //      ・slug に何の制約もなく、同じ名前を二回登録すると詳細照会(`findBySlug`)が任意のものを返した。
-    //      今は不正な入力を IllegalArgumentException で投げる(コントローラが 400 に変換)。null を返す経路はない。
+    // ⚠️ 잘못된 입력은 IllegalArgumentException 으로 던진다(컨트롤러가 400 으로 변환). null 반환 경로는 없다 —
+    //    null 이면 컨트롤러가 **200 OK** 로 돌려줘 화면은 "등록 완료"를 띄우는데 실제로는 아무것도 안 만들어진다.
+    //    Optional 은 null 비교가 아니라 isPresent() 로 본다. slug 는 중복을 막는다 — 같은 이름을 두 번 등록하면
+    //    상세 조회(`findBySlug`)가 임의의 것을 돌려준다.
+    // [JA] ⚠️ 不正な入力は IllegalArgumentException で投げる(コントローラーが 400 に変換)。null を返す経路はない — null だとコントローラーが 200 OK で返し、
+    //     画面は「登録完了」を出すが実際は何も作られない。Optional は isPresent() で見る。slug は重複を防ぐ — 同名を二度登録すると詳細照会(findBySlug)が任意の一つを返す。
     public ProductSku addProduct(ProductRequest request, List<MultipartFile> images, MultipartFile colorImage)
             throws IOException {
 
@@ -545,11 +509,11 @@ public class ProductService  {
             throw new IllegalArgumentException("색상(스타일) 이미지가 없습니다");
         }
 
-        rejectInvalidAddRequest(request);                         // ① 거절은 업로드 전에 — 고아 이미지 예방의 첫 줄 ／ [JA] ① 拒否はアップロードの前に — 孤児画像の予防の第一線
-        List<String> uploaded = uploadImages(images, colorImage); // ② 트랜잭션 밖 ／ [JA] ② トランザクションの外
+        rejectInvalidAddRequest(request);                         // ① 거절은 업로드 전에 — 고아 이미지 예방의 첫 줄 [JA] ① 拒否はアップロードの前に — 孤児画像の予防の第一線
+        List<String> uploaded = uploadImages(images, colorImage); // ② 트랜잭션 밖 [JA] ② トランザクションの外
         try {
             return new org.springframework.transaction.support.TransactionTemplate(transactionManager)
-                    .execute(status -> persistNewSku(request, uploaded));   // ③ DB 만 ／ [JA] ③ DB だけ
+                    .execute(status -> persistNewSku(request, uploaded));   // ③ DB 만 [JA] ③ DB だけ
         } catch (RuntimeException | Error e) {
             for (String url : uploaded) {
                 imageService.deleteByUrl(url);
@@ -609,9 +573,9 @@ public class ProductService  {
                     "존재하지 않는 서브카테고리가 있습니다: 요청 " + subcategoryIds.size()
                             + "개 중 " + subCategories.size() + "개만 찾음");
         }
-        // 🐛 하위 카테고리가 상품의 카테고리에 속하는지 보지 않았다. 시드 데이터의 연결 81% 가 다른 카테고리였다
-        //    (올리브유가 "테이블 · 스마트폰" 에) — 검색 화면의 하위 카테고리 필터가 엉뚱한 상품을 보여 준 원인이다(V16).
-        // [JA] サブカテゴリが商品のカテゴリに属するか見ていなかった。シードデータの紐付けの 81% が別カテゴリで、検索画面のサブカテゴリ絞り込みが的外れな商品を出した原因(V16)。
+        // 하위 카테고리가 상품의 카테고리에 속하는지 본다 — 아니면 검색 화면의 하위 카테고리 필터가 엉뚱한 상품을
+        //    보여 준다(올리브유가 "테이블 · 스마트폰" 에, V16).
+        // [JA] サブカテゴリが商品のカテゴリに属するか見る — でないと検索画面のサブカテゴリフィルタが的外れな商品を見せる(オリーブ油が「テーブル・スマートフォン」に、V16)。
         for (Subcategory sub : subCategories) {
             if (sub.getCategory() == null || !sub.getCategory().getCategoryId().equals(category.getCategoryId())) {
                 throw new IllegalArgumentException("서브카테고리가 상품의 카테고리에 속하지 않습니다: " + sub.getSubcategoryId());
@@ -649,7 +613,7 @@ public class ProductService  {
                     .orElseThrow(() -> new IllegalArgumentException(
                             "부모 상품이 없습니다: id=" + request.getParent()));
 
-            ProductSku newSku = createSku(request, parent, uploaded, false);   // 변형 — 상품 정보는 그대로 ／ [JA] バリエーション — 商品情報はそのまま
+            ProductSku newSku = createSku(request, parent, uploaded, false);   // 변형 — 상품 정보는 그대로 [JA] バリエーション — 商品情報はそのまま
             productRepository.save(parent);
             reindex(parent.getProductId());
             return newSku;
@@ -841,7 +805,7 @@ public class ProductService  {
         }
         String candidate = base;
         int n = 1;
-        while (productRepository.slugTaken(candidate)) {   // 삭제된 상품의 slug 도 쓴 것이다(유니크 인덱스가 그 행에도 걸린다) ／ [JA] 削除された商品の slug も使用済みである(ユニークインデックスはその行にもかかる)
+        while (productRepository.slugTaken(candidate)) {   // 삭제된 상품의 slug 도 쓴 것이다(유니크 인덱스가 그 행에도 걸린다) [JA] 削除された商品の slug も使用済みである(ユニークインデックスはその行にもかかる)
             n++;
             candidate = base + "-" + n;
             if (n > 100) {
@@ -856,21 +820,11 @@ public class ProductService  {
     /**
      * 요청의 사이즈들을 엔티티로 — <b>부모(스타일)를 가리킨 채로.</b>
      *
-     * <p>🐛 예전 코드는 이랬다.
-     * <pre>
-     * request.getSizes().forEach(size -&gt; ProductSizeMapper.toEntity(size).setSku(skuProject));  // ①
-     * skuProject.setSizes(request.getSizes().stream().map(ProductSizeMapper::toEntity).toList()); // ②
-     * </pre>
-     * ①은 매번 <b>새 객체</b>를 만들어 부모를 걸고 그대로 버린다. 실제로 저장되는 것은 ②가 <b>다시</b> 만든 객체라
-     * 부모가 비어 있다. {@code sizes} 는 {@code mappedBy="sku"} — 외래 키를 가진 쪽은 사이즈이므로, 사이즈의
-     * {@code sku} 가 비면 {@code product_size.skuproduct_id} 가 NULL 로 저장된다. 그 사이즈는 어느 스타일에도
-     * 속하지 않게 되어 <b>관리자가 등록한 상품은 사이즈가 없는 상품이 됐다</b> — 상세 화면에 가격이 없고 장바구니에
-     * 담을 수 없다. 상세 · 질문도 같은 모양({@code mappedBy="product"})이라 함께 고친다.
-     * <p>[JA] リクエストのサイズ群をエンティティに — <b>親(スタイル)を指したまま。</b>
-     * <p>🐛 以前のコードは ① で毎回<b>新しいオブジェクト</b>を作って親を設定し、そのまま捨てていた。実際に保存されるのは ② が<b>改めて</b>作ったオブジェクトで、親が空だった。
-     * {@code sizes} は {@code mappedBy="sku"} — 外部キーを持つのはサイズ側なので、サイズの {@code sku} が空だと {@code product_size.skuproduct_id} が NULL で保存される。
-     * そのサイズはどのスタイルにも属さなくなり、<b>管理者が登録した商品はサイズのない商品になった</b> — 詳細画面に価格がなく、カートに入れられない。
-     * 詳細・質問も同じ形({@code mappedBy="product"})なので一緒に直す。
+     * <p>저장되는 바로 그 객체에 부모를 건다. {@code sizes} 는 {@code mappedBy="sku"} — 외래 키를 가진 쪽은 사이즈이므로,
+     * 사이즈의 {@code sku} 가 비면 {@code product_size.skuproduct_id} 가 NULL 로 저장된다. 그 사이즈는 어느 스타일에도
+     * 속하지 않게 되어 상세 화면에 가격이 없고 장바구니에 담을 수 없다. 상세 · 질문도 같은 모양({@code mappedBy="product"})이다.
+     * <p>[JA] 要求のサイズをエンティティに — 親(スタイル)を指したまま。sizes は mappedBy="sku" で FK を持つのはサイズ側なので、サイズの sku が空だと
+     * product_size.skuproduct_id が NULL で保存され、どのスタイルにも属さず詳細に価格が出ずカートに入れられない。詳細・質問も同じ形(mappedBy="product")。
      */
     private static List<ProductSize> sizesOf(List<ProductSizeDto> requested, ProductSku parent) {
         if (requested == null) {
@@ -891,13 +845,11 @@ public class ProductService  {
     /**
      * {@link #sizesOf} 와 같은 이유 — 저장되는 객체에 부모를 건다. <b>새 상품에만</b> 쓴다.
      *
-     * <p>🐛 예전: 변형(기존 상품에 스타일 추가) · 대량 적재의 부모에서도 불렀고, 컬렉션을 통째로 갈아 끼워 flush 가
-     * "orphan deletion 컬렉션" 예외로 거절됐다 — 변형 등록이 늘 500 이었다. 설령 통과했어도 부모의 상세를 변형 양식의
-     * 빈 줄로 덮어썼을 것이다. 변형은 스타일을 더할 뿐 상품 정보를 바꾸지 않는다. 내용은 {@link Product#replaceDetails} 로 바꾼다.
-     * <p>[JA] {@link #sizesOf} と同じ理由 — 保存されるオブジェクトに親を設定する。<b>新しい商品にだけ</b>使う。
-     * <p>🐛 以前: バリエーション(既存商品へのスタイル追加)・大量投入の親でも呼び、コレクションを丸ごと差し替えたため flush が「orphan deletion コレクション」例外で拒否した
-     * — バリエーション登録が常に 500 だった。仮に通っても、親の詳細をバリエーション様式の空行で上書きしていただろう。バリエーションはスタイルを足すだけで商品情報を変えない。
-     * 内容は {@link Product#replaceDetails} で変える。
+     * <p>변형(기존 상품에 스타일 추가) · 대량 적재의 부모에서는 부르지 않는다 — 이미 저장된 상품의 컬렉션을 통째로 갈아 끼우면
+     * flush 가 "orphan deletion 컬렉션" 예외로 거절되고, 통과하더라도 부모의 상세를 변형 양식의 빈 줄로 덮어쓴다.
+     * 변형은 스타일을 더할 뿐 상품 정보를 바꾸지 않는다. 내용은 {@link Product#replaceDetails} 로 바꾼다.
+     * <p>[JA] sizesOf と同じ理由 — 保存されるオブジェクトに親を掛ける。新商品にだけ使う。バリエーション追加・大量投入の親では呼ばない — 保存済み商品のコレクションを丸ごと差し替えると
+     * flush が「orphan deletion コレクション」例外で拒否し、通っても親の詳細をフォームの空行で上書きする。バリエーションはスタイルを足すだけ。内容は Product#replaceDetails で変える。
      */
     private static void attachDetailsAndQuestions(Product product, Collection<ProductDetailsDto> details,
             Collection<ProductQADto> questions) {
@@ -934,7 +886,7 @@ public class ProductService  {
      * <p>関数は DB の行を直すので、メモリ上のエンティティは知らない。このエンティティですぐ応答・索引・キャッシュを作るため、埋めた値を読み直して書き写す。
      */
     private ProductSku withSizeSkuCodes(ProductSku saved) {
-        productSizeRepository.flush();   // 네이티브 함수가 방금 INSERT 한 행을 보도록 ／ [JA] ネイティブ関数がいま INSERT した行を見るように
+        productSizeRepository.flush();   // 네이티브 함수가 방금 INSERT 한 행을 보도록 [JA] ネイティブ関数がいま INSERT した行を見るように
         productSizeRepository.assignSkuCodes();
         if (saved.getSkuproductId() == null || saved.getSizes() == null) {
             return saved;
@@ -954,11 +906,10 @@ public class ProductService  {
     /**
      * 상품 이미지의 저장소 키 — {@code images/product/<이름>.<확장자>}.
      *
-     * <p>🐛 예전에는 키가 무작위 이름 하나뿐이었다({@code images/} 도 확장자도 없음). 버킷의 공개 읽기 정책은 {@code images/*} 에만
-     * 걸려 있어(ImageService 주석) 업로드는 성공하는데 화면에서는 403 — 관리자가 등록한 상품 이미지가 모두 깨졌다. 일괄 임포트는 CSV 의
-     * {@code images/...} 경로를 그대로 써서 그쪽만 보였다. user-service 리뷰 이미지도 같은 버그였다.
+     * <p>버킷의 공개 읽기 정책은 {@code images/*} 에만 걸려 있어(ImageService 주석) 그 밖의 키는 업로드는 성공해도 화면에서는 403 이다.
+     * 일괄 임포트는 CSV 의 {@code images/...} 경로를 그대로 쓴다.
      *
-     * <p>[JA] 商品画像のキー — {@code images/product/<名前>.<拡張子>}。以前は {@code images/} も拡張子もなく、公開ポリシーの外で 403 だった。
+     * <p>[JA] 商品画像のキー — {@code images/product/<名前>.<拡張子>}。{@code images/} の外は公開ポリシーの外で 403 になる。
      */
     static String productImageKey(MultipartFile file, String name) {
         return FileUtil.getFilePath(file, "product/" + name, "images");
@@ -973,15 +924,6 @@ public class ProductService  {
 
         if (request.getDiscount() != null)
             skuProject.setDiscount(Integer.parseInt(request.getDiscount()));
-
-        // ArrayList<String> bytes = new ArrayList<String>();
-        // for(MultipartFile image : images) {
-        // bytes.add(encodeFileToBase64((image)));
-
-        // }
-        // if (bytes.size() > 0)
-        // skuProject.setImages(bytes);
-        // skuProject.getColor().setColorImage(encodeFileToBase64(colorImage));
 
         List<String> imageUrls = new ArrayList<String>();
 
@@ -1053,8 +995,8 @@ public class ProductService  {
         }
 
         skuProject.setProduct(product);
-        // 양쪽을 맞춘다 — 예전엔 상품의 skus 에 넣지 않아, 바로 뒤의 검색 색인이 SKU 없는 문서를 만들었다.
-        // [JA] 両側をそろえる — 以前は商品の skus に入れず、直後の検索索引が SKU のない文書を作っていた。
+        // 양쪽을 맞춘다 — 상품의 skus 에 넣지 않으면 바로 뒤의 검색 색인이 SKU 없는 문서를 만든다.
+        // [JA] 両側を合わせる — 商品の skus に入れないとすぐ後の検索索引が SKU のない文書を作る。
         product.getSkus().add(skuProject);
 
         return withSizeSkuCodes(productskuRepository.save(skuProject));
@@ -1078,9 +1020,9 @@ public class ProductService  {
     /**
      * 색상 여러 개를 <b>한 번에</b> — order-service 가 주문 상품마다, cart-service 가 장바구니
      * 항목마다 {@link #getColorAttributeInfo} 를 부르던 것의 대체다(docs/38 §1.13). 주문 목록
-     * 한 페이지(주문 10건 × 상품 3개)가 색상 조회 30번이었다. 못 찾은 id 는 결과에서 빠진다.
-     * <p>[JA] 複数の色を<b>一度に</b> — order-service が注文商品ごと、cart-service がカート項目ごとに {@link #getColorAttributeInfo} を呼んでいたのの置き換えである(docs/38 §1.13)。
-     * 注文一覧 1 ページ(注文 10 件 × 商品 3 個)で色の照会が 30 回だった。見つからない id は結果から抜ける。
+     * 한 페이지(주문 10건 × 상품 3개)를 색상 조회 한 번으로. 못 찾은 id 는 결과에서 빠진다.
+     * <p>[JA] 複数の色を一度に — order-service が注文商品ごと、cart-service がカート項目ごとに getColorAttributeInfo を呼んでいたものの代替(docs/38 §1.13)。
+     * 注文一覧一ページ(注文 10 件 × 商品 3 個)を色照会一回で。見つからない id は結果から抜ける。
      */
     @Transactional(readOnly = true)
     public List<ProductColorDto> getColorsByIds(Collection<Long> colorIds) {
@@ -1191,7 +1133,7 @@ public class ProductService  {
         }
 
         Optional<ProductSku> optionalSku = product.getSkus().stream()
-                .skip(style) // get(style)과 유사하게 특정 순서의 요소를 건너뛰지만, Set은 순서가 없으므로 정확한 결과를 보장하지 않습니다. ／ [JA] get(style) と同様に特定順の要素を飛ばすが、Set は順序がないので正確な結果は保証しない。
+                .skip(style) // get(style)과 유사하게 특정 순서의 요소를 건너뛰지만, Set은 순서가 없으므로 정확한 결과를 보장하지 않습니다. [JA] get(style) と同様に特定順の要素を飛ばすが、Set は順序がないので正確な結果は保証しない。
                 .findFirst();
 
         if (optionalSku.isPresent()) {
@@ -1245,9 +1187,9 @@ public class ProductService  {
                     // [JA] サイズ 1 行の SKU(V17) — カート → 注文品目がこの値を持っていく。
                     .skuCode(sku.getSizes().get(size).getSkuCode())
                     .brand(product.getBrand())
-                    // ProductMapper 와 같은 무방비 역참조 — shipping 은 nullable 이라
-                    // 배송비 없는 상품이 장바구니에 담기면 500 이 났다(docs/14 B-15).
-                    // [JA] ProductMapper と同じ無防備な逆参照 — shipping は nullable なので、送料のない商品がカートに入ると 500 になっていた(docs/14 B-15)。
+                    // shipping 은 nullable 이다 — 그대로 역참조하면 배송비 없는 상품을
+                    // 장바구니에 담을 때 500 이 된다(ProductMapper 와 같다, docs/14 B-15).
+                    // [JA] shipping は nullable — そのまま参照すると送料のない商品をカートに入れるとき 500 になる(ProductMapper と同じ、docs/14 B-15)。
                     .shipping(product.getShipping() != null ? product.getShipping().toPlainString() : null)
                     .images(sku.getImages())
                     .color(color)
@@ -1272,13 +1214,8 @@ public class ProductService  {
     /**
      * 할인가. {@code discountPercent} 는 <b>퍼센트</b>다(시드 데이터가 5~70 을 넣는다).
      *
-     * <p>🐛 <b>예전 식은 {@code price - price / discount} 였다.</b> "정가에서 정가를 할인율로
-     * 나눈 값을 뺀다"는 뜻이라 아무 의미가 없고, 결과적으로 <b>할인율이 클수록 할인 폭이
-     * 작아졌다</b>: 10,000원에 50% 할인이면 9,800원(=2% 할인), 70% 할인이면 9,857원(=1.4%).
-     *
-     * <p>프론트엔드(`util/pricing.js`)는 이미 고쳐져 있었고 <b>여기만 남아 있었다.</b> 그래서
-     * 상세 화면은 50% 할인가를 보여 주는데 장바구니에 담으면 2% 할인가가 담겼다 — 같은
-     * 상품의 가격이 화면마다 달랐다. 기획전 할인도 이 경로를 지나므로 먼저 바로잡는다.
+     * <p>식은 {@code price × (100 − discount) / 100} 이다 — 프론트엔드(`util/pricing.js`)와 같아야 같은 상품의 가격이
+     * 화면마다 달라지지 않는다. 기획전 할인도 이 경로를 지난다.
      *
      * <p>{@code RoundingMode.HALF_UP} · 소수점 2자리는 통화 금액의 관례다. 100 을 넘는 값이
      * 들어와도 가격이 음수가 되지 않게 자른다.
@@ -1290,16 +1227,16 @@ public class ProductService  {
      * <p>{@code RoundingMode.HALF_UP}・小数点 2 桁は通貨金額の慣例である。100 を超える値が来ても価格が負にならないよう切る。
      */
     static BigDecimal discounted(BigDecimal priceBefore, int discountPercent) {
-        // 식은 common 의 하나뿐 — cart-service 가 옛 식을 따로 갖고 있다가 결제 금액이 달라졌다(Discount 주석).
-        // [JA] 式は common の一つだけ — cart-service が古い式を別に持っていて決済金額が変わってしまった(Discount のコメント)。
+        // 식은 common 의 하나뿐 — 서비스마다 따로 가지면 결제 금액이 달라진다(Discount 주석).
+        // [JA] 式は common の一つだけ — サービスごとに持つと決済金額が変わる(Discount のコメント)。
         return com.project.common.pricing.Discount.apply(priceBefore, discountPercent);
     }
 
     /**
      * 엔티티 → DTO 의 <b>유일한</b> 통로.
      *
-     * <p>기획전 할인을 여기서 얹는다. 예전에는 조회 경로마다 {@code ProductMapper::toDto} 를
-     * 직접 불렀는데, 그러면 새 경로가 생길 때마다 합성을 한 줄씩 더해야 하고 빠뜨리면
+     * <p>기획전 할인을 여기서 얹는다. 조회 경로마다 {@code ProductMapper::toDto} 를
+     * 직접 부르면 새 경로가 생길 때마다 합성을 한 줄씩 더해야 하고 빠뜨리면
      * <b>그 화면만 정가를 보여 준다</b> — 같은 상품이 목록에서는 30% 할인인데 상세에서는
      * 정가인 식이다. 통로를 하나로 두면 빠뜨릴 곳이 없다.
      * <p>[JA] エンティティ → DTO の<b>唯一の</b>通り道。
@@ -1326,86 +1263,15 @@ public class ProductService  {
         return null;
     }
 
-    // @Transactional
-    // private ProductSku updateSoldValue(Long productId, String slug, String size,
-    // Long colorId, int qty) {
-
-    // ProductSku sku = getProductSkuModel(productId, size, colorId);
-    // if (sku != null) {
-    // int sold = sku.getSold() + qty;
-    // sku.setSold(sold);
-
-    // List<ProductDto> cachedData =
-    // objectMapper.convertValue(productsOps.get("products:"+slug),
-    // new TypeReference<List<ProductDto>>() {});
-
-    // if (!cachedData.isEmpty()) {
-
-    // cachedData.get(0).getSkus().stream().forEach(
-    // item -> {
-    // if (item.hasSize(size) && item.hasColor(Long.toString(colorId))) {
-    // item.setSold(sold);
-    // }
-    // }
-    // );
-
-    // productsOps.set("products:"+slug, cachedData);
-
-    // }
-
-    // sku = productskuRepository.save(sku);
-    // return sku;
-    // }
-
-    // return null;
-    // }
-
-    // @Transactional
-    // private ProductSize updateProductSize_Qty(String slug, Long skuId, String
-    // size, int qty) {
-    // ProductSize productSize = getProductSizeModel(skuId, size);
-
-    // if (productSize != null) {
-
-    // if (productSize.getQuantity() >= qty) {
-
-    // int currQty = productSize.getQuantity() - qty;
-    // productSize.setQuantity(currQty);
-
-    // List<ProductDto> cachedData =
-    // objectMapper.convertValue(productsOps.get("products:"+slug),
-    // new TypeReference<List<ProductDto>>() {});
-
-    // if (!cachedData.isEmpty()) {
-    // cachedData.get(0).getSkus().stream().forEach(
-    // item -> {
-    // if (item.hasSize(size)) {
-    // item.getSize(size).setQuantity(currQty);
-    // }
-    // }
-    // );
-
-    // productsOps.set("products:"+slug, cachedData);
-
-    // }
-
-    // productSize = productSizeRepository.save(productSize);
-    // return productSize;
-    // }
-    // }
-
-    // return null;
-    // }
-
     // A transactional public method that orchestrates the update
     @Transactional
     // 판매량/재고 변경(주문 성공 Kafka 소비 경로)은 검색 결과(재고 · 판매량 표시)에 영향 → 결과 캐시만 무효화.
-    // 🐛 2026-11-21 운영 읽기 천장(docs/95 §5-1): 예전에는 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)도 지웠다 — 주문 결제 확정마다
-    //    모든 카테고리의 메뉴가 비어, 첫 쪽 검색이 메뉴 계산(200만 상품)을 1.5초 다 기다렸다(Redis 에 카테고리 4 ~ 5개만 남음). 메뉴 질의는
-    //    재고 · 판매량 · 상태를 보지 않는다(FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
+    // 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)은 지우지 않는다 — 지우면 결제 확정마다 모든 카테고리의 메뉴가 비어
+    //    첫 쪽 검색이 메뉴 계산을 다시 기다린다(docs/95 §5-1). 메뉴 질의는 재고 · 판매량 · 상태를 보지 않는다
+    //    (FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
     @CacheEvict(value = {"search_cache", "products_by_category"}, allEntries = true)
-    // "product" 캐시는 ProductDto 를 담는다 — 여기 있던 @CachePut 은 ProductSku 를 넣으려 했다(자기 호출이라 실제로는 돌지 않았다).
-    // [JA] "product" キャッシュは ProductDto を入れる — ここにあった @CachePut は ProductSku を入れようとしていた(自己呼び出しなので実際には動いていなかった)。
+    // "product" 캐시는 ProductDto 를 담으므로 여기에 @CachePut 을 붙이지 않는다(ProductSku 를 돌려준다).
+    // [JA] "product" キャッシュは ProductDto を持つのでここに @CachePut を付けない(ProductSku を返す)。
     public ProductSku updateSoldValue(Long productId, String slug, String size, Long colorId, int qty) {
         Optional<ProductSku> optionalSku = productskuRepository
                 .findForStockUpdate(productId, size, colorId);
@@ -1458,12 +1324,12 @@ public class ProductService  {
     }
 
     @Transactional
-    // 🐛 2026-11-21 운영 읽기 천장(docs/95 §5-1): 예전에는 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)도 지웠다 — 주문 결제 확정마다
-    //    모든 카테고리의 메뉴가 비어, 첫 쪽 검색이 메뉴 계산(200만 상품)을 1.5초 다 기다렸다(Redis 에 카테고리 4 ~ 5개만 남음). 메뉴 질의는
-    //    재고 · 판매량 · 상태를 보지 않는다(FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
+    // 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)은 지우지 않는다 — 지우면 결제 확정마다 모든 카테고리의 메뉴가 비어
+    //    첫 쪽 검색이 메뉴 계산을 다시 기다린다(docs/95 §5-1). 메뉴 질의는 재고 · 판매량 · 상태를 보지 않는다
+    //    (FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
     @CacheEvict(value = {"search_cache", "products_by_category"}, allEntries = true)
-    // "product" 캐시에 ProductSize 를 넣으려던 @CachePut 을 지웠다(위와 같은 이유).
-    // [JA] "product" キャッシュに ProductSize を入れようとしていた @CachePut を消した(上と同じ理由)。
+    // "product" 캐시에 @CachePut 을 붙이지 않는다(위와 같은 이유 — ProductSize 를 돌려준다).
+    // [JA] "product" キャッシュに @CachePut を付けない(上と同じ理由 — ProductSize を返す)。
     public ProductSize updateProductSize_Qty(String slug, Long skuId, String size, int qty) {
         ProductSize productSize = getProductSizeModel(skuId, size);
 
@@ -1540,9 +1406,9 @@ public class ProductService  {
      * 戻り値は変わった行。そのサイズがなければ null。
      */
     @Transactional
-    // 🐛 2026-11-21 운영 읽기 천장(docs/95 §5-1): 예전에는 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)도 지웠다 — 주문 결제 확정마다
-    //    모든 카테고리의 메뉴가 비어, 첫 쪽 검색이 메뉴 계산(200만 상품)을 1.5초 다 기다렸다(Redis 에 카테고리 4 ~ 5개만 남음). 메뉴 질의는
-    //    재고 · 판매량 · 상태를 보지 않는다(FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
+    // 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)은 지우지 않는다 — 지우면 결제 확정마다 모든 카테고리의 메뉴가 비어
+    //    첫 쪽 검색이 메뉴 계산을 다시 기다린다(docs/95 §5-1). 메뉴 질의는 재고 · 판매량 · 상태를 보지 않는다
+    //    (FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
     @CacheEvict(value = {"search_cache", "products_by_category"}, allEntries = true)
     public StockRow setStock(Long sizeId, int quantity) {
         if (quantity < 0) {
@@ -1591,17 +1457,14 @@ public class ProductService  {
      * <p>{@code request.restock} 이 참이면 같은 항목 목록을 부호만 바꿔 적용한다 — 사이즈
      * 수량이 돌아오고 판매량이 빠진다. 별도 경로를 두지 않은 이유: 차감과 복원은 정확히
      * 같은 SKU·사이즈를 찾아 같은 두 필드를 만지는 일이고, 경로가 둘이면 한쪽만 고쳐지는
-     * 날이 온다(CAT-13 이 그런 종류의 결함이었다). 멱등성은 리스너의 {@code eventId} 가
+     * 날이 온다. 멱등성은 리스너의 {@code eventId} 가
      * 지킨다 — 차감은 {@code order-<id>}, 복원은 {@code restock-<id>} 라 각각 한 번이다.
      *
      * <h3>🔴 재고가 모자랄 때 — 초과 판매</h3>
      *
-     * <p>재고는 <b>결제 뒤에</b> 차감한다. 마지막 1개를 두 사람이 동시에 결제하면 뒤의 차감은 모자란다. 예전에는 그때
-     * {@code updateProductSize_Qty} 가 조용히 null 을 돌려주고 리스너가 로그 한 줄을 남기는 것이 전부였다 — 주문은
-     * 결제 완료로 진행되고, 환불도 경보도 없었다. 🐛 게다가 판매량은 수량을 확인하기 <b>전에</b> 올라가서, 차감이
-     * 실패해도 판매량만 늘었다.
+     * <p>재고는 <b>결제 뒤에</b> 차감한다. 마지막 1개를 두 사람이 동시에 결제하면 뒤의 차감은 모자란다.
      *
-     * <p>이제 줄마다 SKU 를 잠근 채({@code findForStockUpdate}) 남은 수량을 보고 <b>있는 만큼만</b> 배정한다. 판매량도
+     * <p>그래서 줄마다 SKU 를 잠근 채({@code findForStockUpdate}) 남은 수량을 보고 <b>있는 만큼만</b> 배정한다. 판매량도
      * 배정한 만큼만 오른다. 모자란 수는 결과의 {@code shortages} 로 돌려주고, 리스너가 같은 트랜잭션에서 부족
      * 기록(아웃박스)을 남긴다 — order 가 그 수만큼 자동 환불한다(docs/53 §초과 판매). 상품·SKU·사이즈를 찾지 못한
      * 줄은 전부 모자란 것으로 본다(보낼 수 없다).
@@ -1618,9 +1481,9 @@ public class ProductService  {
     // 주문 성공 시 판매량/재고가 바뀌므로 검색 결과 캐시를 무효화한다(필터 메뉴는 재고와 무관 — 지우지 않는다).
     // (updateSoldValue/updateProductSize_Qty는 여기서 this로 자기호출되어 그쪽 애노테이션은 프록시를 타지 않으므로,
     //  실제 외부 진입점인 이 메서드에 무효화를 건다.)
-    // 🐛 2026-11-21 운영 읽기 천장(docs/95 §5-1): 예전에는 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)도 지웠다 — 주문 결제 확정마다
-    //    모든 카테고리의 메뉴가 비어, 첫 쪽 검색이 메뉴 계산(200만 상품)을 1.5초 다 기다렸다(Redis 에 카테고리 4 ~ 5개만 남음). 메뉴 질의는
-    //    재고 · 판매량 · 상태를 보지 않는다(FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
+    // 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)은 지우지 않는다 — 지우면 결제 확정마다 모든 카테고리의 메뉴가 비어
+    //    첫 쪽 검색이 메뉴 계산을 다시 기다린다(docs/95 §5-1). 메뉴 질의는 재고 · 판매량 · 상태를 보지 않는다
+    //    (FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
     @CacheEvict(value = {"search_cache", "products_by_category"}, allEntries = true)
     public StockApplyResult productUpdated(ProductUpdateRequest request) {
         return productUpdated(request, HeldQuantities.NONE);
@@ -1632,9 +1495,9 @@ public class ProductService  {
      * <p>[JA] held: この差し引きが使えない数 — <b>他の</b>注文が決済前に押さえた数(docs/59)。決済確定の差し引きは自分の注文の予約を使うので、それは除いて渡される(StockReservationService.heldByOthers)。
      */
     @Transactional
-    // 🐛 2026-11-21 운영 읽기 천장(docs/95 §5-1): 예전에는 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)도 지웠다 — 주문 결제 확정마다
-    //    모든 카테고리의 메뉴가 비어, 첫 쪽 검색이 메뉴 계산(200만 상품)을 1.5초 다 기다렸다(Redis 에 카테고리 4 ~ 5개만 남음). 메뉴 질의는
-    //    재고 · 판매량 · 상태를 보지 않는다(FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
+    // 필터 메뉴 캐시 넷(브랜드 · 색상 · 사이즈 · 상세)은 지우지 않는다 — 지우면 결제 확정마다 모든 카테고리의 메뉴가 비어
+    //    첫 쪽 검색이 메뉴 계산을 다시 기다린다(docs/95 §5-1). 메뉴 질의는 재고 · 판매량 · 상태를 보지 않는다
+    //    (FacetQueries — 시험 StockCacheEvictionTest). [JA] 在庫変更ではフィルターメニューのキャッシュを消さない。
     @CacheEvict(value = {"search_cache", "products_by_category"}, allEntries = true)
     public StockApplyResult productUpdated(ProductUpdateRequest request, HeldQuantities held) {
 
@@ -1680,7 +1543,7 @@ public class ProductService  {
                     if (updated != null) {
                         lastUpdated = updated;
                     } else {
-                        allocated = 0;   // 잠금 아래에서 확인했으므로 오지 않는다 — 와도 모자란 것으로 센다 ／ [JA] ロックの下で確認したので来ない — 来ても不足として数える
+                        allocated = 0;   // 잠금 아래에서 확인했으므로 오지 않는다 — 와도 모자란 것으로 센다 [JA] ロックの下で確認したので来ない — 来ても不足として数える
                     }
                 } else {
                     allocated = 0;
@@ -1696,15 +1559,11 @@ public class ProductService  {
     /**
      * 잠금 순서 — 예약(StockReservationService.Option.ORDER)과 같은 (상품, 색상, 사이즈) 순서로 줄을 돈다.
      *
-     * <p>🐛 예전에는 주문 줄 순서대로 SKU 를 잠갔다(예약만 정렬했다). [A, B] 주문과 [B, A] 주문의 차감 · 복원이 겹치면 서로의
-     * 잠금을 기다리다 PostgreSQL 이 한쪽을 교착(40P01)으로 끊었고, 끊긴 결제 확정 차감은 재시도를 다 쓰면 DLT 로 갔다 —
-     * 재고는 줄지 않은 채 예약이 만료되어 같은 수량이 다시 팔렸다.
+     * <p>주문 줄 순서대로 잠그면 [A, B] 주문과 [B, A] 주문의 차감 · 복원이 겹칠 때 서로의 잠금을 기다리다 PostgreSQL 이
+     * 한쪽을 교착(40P01)으로 끊는다 — 끊긴 결제 확정 차감이 재시도를 다 쓰고 DLT 로 가면 재고는 줄지 않은 채 예약이
+     * 만료되어 같은 수량이 다시 팔린다.
      *
-     * <p>[JA] ロック順序 — 仮押さえ(StockReservationService.Option.ORDER)と同じ (商品, 色, サイズ) 順で行を回る。
-     * <p>[JA] 以前は注文行の順で SKU をロックしていた(仮押さえだけ並べていた)。[A, B] 注文と [B, A] 注文の減算 · 復元が重なると互いの
-     * ロックを待ち、PostgreSQL が片方をデッドロック(40P01)で切り、切られた決済確定の減算は再試行を使い切ると DLT へ行った —
-     * 在庫は減らないまま仮押さえが期限切れになり、同じ数量が再び売れた。
-     * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。以前は注文行の順でロックし、逆順の注文同士がデッドロックした。
+     * <p>[JA] ロック順序 — 仮押さえと同じ (商品, 色, サイズ) 順で行を回る。注文行の順でロックすると逆順の注文同士がデッドロックする。
      */
     static List<OrderProductRequest> inLockOrder(List<OrderProductRequest> lines) {
         List<OrderProductRequest> sorted = new ArrayList<>(lines);
@@ -1716,8 +1575,8 @@ public class ProductService  {
     }
 
     /**
-     * 이 옵션의 남은 수량 — SKU 를 잠근 뒤에 읽는다. 없는 SKU·사이즈는 0. 음수(예전 초과 판매의 흔적)도 0 으로 본다.
-     * <p>[JA] このオプションの残数 — SKU をロックした後に読む。存在しない SKU・サイズは 0。負数(以前の売り越しの痕跡)も 0 とみなす。
+     * 이 옵션의 남은 수량 — SKU 를 잠근 뒤에 읽는다. 없는 SKU·사이즈는 0. 음수도 0 으로 본다.
+     * <p>[JA] このオプションの残り数量 — SKU をロックした後に読む。ない SKU・サイズは 0、負数も 0 とみなす。
      */
     int availableForUpdate(Long productId, String size, Long colorId) {
         Optional<ProductSku> sku = productskuRepository.findForStockUpdate(productId, size, colorId);

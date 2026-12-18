@@ -46,7 +46,6 @@ public class PaymentOutboxEvent implements Persistable<String> {
     @Column(name = "event_type", nullable = false)
     private String eventType;
 
-    //@Column(name = "payload", nullable = false, columnDefinition = "json")
     @Column(name = "payload", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String payload;
@@ -59,10 +58,8 @@ public class PaymentOutboxEvent implements Persistable<String> {
 
     /**
      * 행을 쓴 순간의 추적 문맥(전파 헤더). 릴레이가 이것으로 스팬을 되살린 채 보내 요청 → 사가가
-     * 하나의 추적으로 이어진다(docs/51 §4e, OutboxTraceContext). 없으면 예전처럼 보낸다.
-     *
-     * <p>[JA] 行を書いた瞬間のトレースコンテキスト(伝播ヘッダー)。リレーがこれでスパンを復元したまま送り、リクエスト → サーガが
-     * 1 つのトレースにつながる(docs/51 §4e, OutboxTraceContext)。なければ以前どおり送る。
+     * 하나의 추적으로 이어진다(docs/51 §4e, OutboxTraceContext). 없으면(옛 행) 문맥 없이 보낸다.
+     * [JA] 行を書いた瞬間のトレース文脈(伝播ヘッダ)。リレーがこれでスパンを復元して送り、要求 → サガが一つのトレースにつながる(docs/51 §4e)。なければ(古い行)文脈なしで送る。
      */
     @Column(name = "trace_context", length = 512)
     private String traceContext;

@@ -1,8 +1,6 @@
 package com.project.userservice.security;
 
-import java.util.Optional;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AccountExpiredException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.CredentialsExpiredException;
@@ -13,14 +11,11 @@ import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import com.project.userservice.security.service.UserDetailsServiceImpl;
-import com.project.userservice.model.User;
-import com.project.userservice.repository.jpa.UserRepository;
 
 @Component
 public class CustomAuthenticationProvider implements AuthenticationProvider {
@@ -29,9 +24,7 @@ public class CustomAuthenticationProvider implements AuthenticationProvider {
     // [JA] 管理者がロックまたは期限切れにしたアカウントの文言 — ソーシャルログイン画面の文言(account_restricted)と同じ。
     static final String RESTRICTED = "이용이 제한된 계정입니다. 고객센터로 문의해 주세요.";
 
-    // @Autowired
     private final UserDetailsServiceImpl userDetailsService;
-    // @Autowired
     private final PasswordEncoder passwordEncoder;
 
     private final LoginAttemptService loginAttemptService;
@@ -60,9 +53,9 @@ public class CustomAuthenticationProvider implements AuthenticationProvider {
         try {
             userDetails = userDetailsService.loadUserByUsername(username);
         } catch (UsernameNotFoundException e) {
-            // 🔒 없는 계정도 BCrypt 를 한 번 돈다 — 🐛 예전에는 여기서 바로 실패해(BCrypt 약 50~100ms 생략) 응답 시간만으로
-            //    가입 여부가 갈렸다. 같은 비용의 더미 해시와 비교하고, 응답은 틀린 비밀번호와 같다.
-            // [JA] 存在しないアカウントも BCrypt を一回回す — 以前は即座に失敗し、応答時間だけで登録の有無が分かった。
+            // 🔒 없는 계정도 BCrypt 를 한 번 돈다 — 바로 실패하면(BCrypt 약 50~100ms 생략) 응답 시간만으로 가입 여부가 갈린다.
+            //    같은 비용의 더미 해시와 비교하고, 응답은 틀린 비밀번호와 같다.
+            // [JA] 存在しないアカウントも BCrypt を一回回す — 即座に失敗すると応答時間だけで登録の有無が分かる。
             passwordEncoder.matches(password, dummyHash());
             loginAttemptService.onFailure(username);
             throw new BadCredentialsException("Bad Credentials");
@@ -94,9 +87,9 @@ public class CustomAuthenticationProvider implements AuthenticationProvider {
                         "메일 인증이 완료되지 않은 계정입니다. 가입 확인 메일의 링크를 눌러 주세요. "
                                 + "메일이 오지 않았다면 확인 메일 재발송을 이용해 주세요.");
             }
-            // 관리자가 잠그거나 만료한 계정 — 🐛 예전에는 isEnabled 만 봐서 잠긴 계정도 로그인됐다(UserDetailsImpl 주석).
+            // 관리자가 잠그거나 만료한 계정 — isEnabled 만으로는 잠긴 계정이 로그인된다(UserDetailsImpl 주석).
             //    같은 이유로 비밀번호 검사 뒤다. 문구는 셋이 같다 — 무엇이 막혔는지는 고객센터가 안다.
-            // [JA] 管理者がロック · 期限切れにしたアカウント — 以前は isEnabled だけを見ておりロック中でもログインできた。
+            // [JA] 管理者がロック · 期限切れにしたアカウント — isEnabled だけではロック中でもログインできてしまう。
             if (!userDetails.isAccountNonLocked()) {
                 throw new LockedException(RESTRICTED);
             }

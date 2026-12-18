@@ -313,7 +313,7 @@ class SopsSecretsScriptTest {
     @Test
     @DisplayName("🔴 encrypt 가 실패해도 임시 파일(20-secret.enc.yaml.XXXXXX)을 남기지 않는다(2026-11-20 운영 노드)")
     void encryptFailureLeavesNoTempFile() throws Exception {
-        run("init", pub2);   // 이 기계의 키(k1)는 받는 사람이 아니다 — 왕복에서 실패 ／ [JA] この機械の鍵(k1)は受取人でない — 往復で失敗
+        run("init", pub2);   // 이 기계의 키(k1)는 받는 사람이 아니다 — 왕복에서 실패 [JA] この機械の鍵(k1)は受取人でない — 往復で失敗
         Run r = run("encrypt");
         assertThat(r.code()).as(r.out()).isNotZero();
         try (var files = Files.list(tmp.resolve("k8s"))) {
@@ -409,7 +409,7 @@ class SopsSecretsScriptTest {
         Files.writeString(plain, text.replace(line, "  " + key + ": \"rotated-value\""));
         run("encrypt");
         commit(repo, "2026-11-01T00:00:00Z");
-        run("encrypt");   // 값은 그대로 — 암호문 줄은 모두 바뀐다(새 IV) ／ [JA] 値はそのまま — 暗号文の行はすべて変わる(新しい IV)
+        run("encrypt");   // 값은 그대로 — 암호문 줄은 모두 바뀐다(새 IV) [JA] 値はそのまま — 暗号文の行はすべて変わる(新しい IV)
         commit(repo, "2026-11-15T00:00:00Z");
 
         Run r = run("k1.txt", Map.of("ROTATION_DAYS", "90"), "rotation");

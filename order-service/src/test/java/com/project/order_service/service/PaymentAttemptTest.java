@@ -106,7 +106,7 @@ class PaymentAttemptTest {
 
         assertThatThrownBy(() -> start("tab-one-attempt")).hasMessage(OrderDataService.ALREADY_PAID_MESSAGE);
         assertThatThrownBy(() -> start(null)).hasMessage(OrderDataService.ALREADY_PAID_MESSAGE);
-        verify(orderRepository, org.mockito.Mockito.times(2)).lockVersion(1L);   // 잠그고 본다 ／ [JA] ロックして見る
+        verify(orderRepository, org.mockito.Mockito.times(2)).lockVersion(1L);   // 잠그고 본다 [JA] ロックして見る
     }
 
     @Test

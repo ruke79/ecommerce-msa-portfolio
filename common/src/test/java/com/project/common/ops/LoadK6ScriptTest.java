@@ -1944,7 +1944,7 @@ class LoadK6ScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Path log = tmp.resolve("kubectl.log");
         String orig = "java_opts=" + b64("-XX:+UseSerialGC -Dfoo=1") + ";heap=-;cpu=1000m";
-        deployJson("-Dfoo=1 -XX:+UseG1GC", "60", "2", orig);   // 지금은 G1 · 60% · 2 코어로 측정 중 ／ [JA] 今は G1 · 60% · 2 コアで測定中
+        deployJson("-Dfoo=1 -XX:+UseG1GC", "60", "2", orig);   // 지금은 G1 · 60% · 2 코어로 측정 중 [JA] 今は G1 · 60% · 2 コアで測定中
         Run again = run(Map.of(), "jvm", "load", "catalog-service", "heap=70");
         assertThat(again.code()).as(again.out()).isZero();
         assertThat(again.out()).contains("65% 以上");
@@ -1978,7 +1978,7 @@ class LoadK6ScriptTest {
     void jvmVirtualThreadSwitchIsRecordedAndRestored() throws Exception {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Path log = tmp.resolve("kubectl.log");
-        deployJson("-Dfoo=1", null, "1000m", null, "false");   // jdk21-build 의 비교 회차: 지금 꺼 둔 상태 ／ [JA] jdk21-build の比較回: 今はオフにした状態
+        deployJson("-Dfoo=1", null, "1000m", null, "false");   // jdk21-build 의 비교 회차: 지금 꺼 둔 상태 [JA] jdk21-build の比較回: 今はオフにした状態
         Run on = run(Map.of(), "jvm", "load", "catalog-service", "vt=1", "pinning=1");
         assertThat(on.code()).as(on.out()).isZero();
         assertThat(read(log))

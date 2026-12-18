@@ -95,8 +95,8 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
         //
         final List<String> errors = new ArrayList<String>();
         for (final ConstraintViolation<?> violation : ex.getConstraintViolations()) {
-            // 예전에는 앞에 루트 빈의 전체 클래스 이름(com.project....Controller)을 붙였다.
-            // [JA] 以前は先頭にルート Bean の完全クラス名(com.project....Controller)を付けていた。
+            // 속성 경로와 문구만 — 루트 빈의 클래스 이름(com.project....Controller)은 붙이지 않는다(내부 구조가 응답에 나가지 않게).
+            // [JA] プロパティパスと文言だけ — ルート Bean のクラス名は付けない(内部構造を応答に出さない)。
             errors.add(violation.getPropertyPath() + ": " + violation.getMessage());
         }
 
@@ -148,8 +148,8 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
         return new ResponseEntity<Object>(apiError, new HttpHeaders(), apiError.getStatus());
     }
 
-    /** 사람에게 보이려고 만든 예외 — 코드가 정한 상태와 문구 그대로. 예전에는 아래 handleAll 로 떨어져 500 이었다. */
-    // [JA] 人に見せるために作った例外 — コードが決めたステータスと文言をそのまま返す。以前は下の handleAll に落ちて 500 になっていた。
+    /** 사람에게 보이려고 만든 예외 — 코드가 정한 상태와 문구 그대로(아래 handleAll 의 500 으로 떨어지지 않게). */
+    // [JA] 人に見せるために作った例外 — コードが決めたステータスと文言をそのまま返す(下の handleAll の 500 に落とさない)。
     @ExceptionHandler({ CustomException.class })
     public ResponseEntity<Object> handleCustom(final CustomException ex, final WebRequest request) {
         ErrorCode code = ex.getErrorCode();
@@ -160,10 +160,10 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * 사람이 고칠 수 있는 도메인 실패 — 400 과 그 문구. 예전에는 아래 handleAll 로 떨어져 500 + ERROR 로그였다 — 손님이 고칠 수 있는
-     * 실패가 장애처럼 보였고, 5xx 경보를 흐렸다(컨트롤러가 직접 잡지 않은 곳: 서비스 · 필터 · 다른 컨트롤러). 상태 충돌은 409.
+     * 사람이 고칠 수 있는 도메인 실패 — 400 과 그 문구. 아래 handleAll 의 500 + ERROR 로그로 떨어지면 손님이 고칠 수 있는
+     * 실패가 장애처럼 보이고 5xx 경보를 흐린다(컨트롤러가 직접 잡지 않은 곳: 서비스 · 필터 · 다른 컨트롤러). 상태 충돌은 409.
      *
-     * <p>[JA] 人が直せるドメインの失敗 — 400 とその文言。以前は下の handleAll に落ちて 500 + ERROR ログだった。状態の衝突は 409。
+     * <p>[JA] 人が直せるドメインの失敗 — 400 とその文言(handleAll の 500 + ERROR ログに落とさない)。状態の衝突は 409。
      */
     @ExceptionHandler({ com.project.common.domain.exception.DomainException.class })
     public ResponseEntity<Object> handleDomain(final com.project.common.domain.exception.DomainException ex, final WebRequest request) {
@@ -179,9 +179,9 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
     /**
      * 다른 서비스가 아프다(상류가 5xx · 429 · 4xx 를 돌려줬다 — {@link UpstreamCallException}) — 우리 잘못이 아니고 다시 하면 될 수 있다.
      * 상류의 4xx 도 여기로 오는데, 그것은 우리 쪽 호출이 틀렸다는 뜻이라 손님이 고칠 것은 없다(그래서 400 이 아니다). 상류 본문은 싣지 않는다.
-     * 🐛 예전에는 아래 handleAll 의 500 이었다(docs/101 §4).
+     * 아래 handleAll 의 500 으로 떨어지지 않게 따로 잡는다(docs/101 §4).
      *
-     * <p>[JA] 他のサービスの不調 — 自分の誤りではなく、やり直せば通るかもしれないので 503。上流の本文は載せない。以前は 500 だった。
+     * <p>[JA] 他のサービスの不調 — 自分の誤りではなく、やり直せば通るかもしれないので 503。上流の本文は載せない。
      */
     @ExceptionHandler({ UpstreamCallException.class })
     public ResponseEntity<Object> handleUpstream(final UpstreamCallException ex, final WebRequest request) {
@@ -194,12 +194,12 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
     // 500
 
     /**
-     * 🔒 예전에는 {@code ex.getLocalizedMessage()} 를 본문에 실었다 — JDBC 예외면 SQL·제약 이름·입력값이,
-     * NPE 면 코드 구조가 클라이언트로 갔다. 문구는 {@link ClientMessage} 가 허용한 것만 싣고 나머지는 일반
+     * 🔒 {@code ex.getLocalizedMessage()} 를 본문에 싣지 않는다 — JDBC 예외면 SQL·제약 이름·입력값이,
+     * NPE 면 코드 구조가 클라이언트로 간다. 문구는 {@link ClientMessage} 가 허용한 것만 싣고 나머지는 일반
      * 문구다. 원래 문구와 스택은 로그에 남는다(docs/57 §1).
      *
-     * <p>[JA] 🔒 以前は {@code ex.getLocalizedMessage()} をボディに載せていた — JDBC 例外なら SQL・制約名・入力値が、
-     * NPE ならコード構造がクライアントに渡っていた。文言は {@link ClientMessage} が許可したものだけを載せ、それ以外は一般的な
+     * <p>[JA] 🔒 {@code ex.getLocalizedMessage()} をボディに載せない — JDBC 例外なら SQL・制約名・入力値が、
+     * NPE ならコード構造がクライアントに渡る。文言は {@link ClientMessage} が許可したものだけを載せ、それ以外は一般的な
      * 文言にする。元の文言とスタックはログに残る(docs/57 §1)。
      */
     @ExceptionHandler({ Exception.class })

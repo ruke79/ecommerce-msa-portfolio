@@ -74,7 +74,7 @@ class ConfigServerSecurityTest {
                         org.assertj.core.api.Assertions.assertThat(code).isNotIn(401, 403);
                     });
             mvc.perform(get("/actuator/env").with(httpBasic(ConfigServerSecurity.USER, "s3cret-for-test")))
-                    .andExpect(status().isNotFound());   // 노출 목록 밖(health · info · prometheus 만) ／ [JA] 公開リスト外(health · info · prometheus のみ)
+                    .andExpect(status().isNotFound());   // 노출 목록 밖(health · info · prometheus 만) [JA] 公開リスト外(health · info · prometheus のみ)
         }
     }
 }

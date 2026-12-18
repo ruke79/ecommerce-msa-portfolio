@@ -18,15 +18,8 @@ import org.springframework.data.domain.PageRequest;
  *
  * <p>배경(docs/16 B-27): 검색 결과 DTO 는 {@code Page<ProductDto>} 를 담고 있고
  * {@code @Cacheable("search_cache")} 로 Redis 에 JSON 직렬화된다. 그런데 {@code PageImpl} 에는
- * 기본 생성자도 {@code @JsonCreator} 도 없어 <b>역직렬화가 불가능</b>했다. 결과적으로
- *
- * <pre>
- *   1회차 검색 → 캐시 미스 → 정상 응답 + 캐시 저장
- *   2회차 검색 → 캐시 히트 → SerializationException → HTTP 500
- * </pre>
- *
- * 즉 <b>같은 검색어는 TTL 동안 계속 500</b> 이 되는 상태였다. 실제 Elasticsearch 를 붙여
- * 두 번 호출해 봐야만 드러나는 결함이다.
+ * 기본 생성자도 {@code @JsonCreator} 도 없어 이 모듈이 없으면 <b>역직렬화가 불가능</b>하다 — 캐시 히트마다
+ * SerializationException(HTTP 500), 즉 <b>같은 검색어는 TTL 동안 계속 500</b> 이 된다.
  *
  * <p>응답 형태(wire format)를 바꾸지 않기 위해 DTO 를 고치는 대신 역직렬화기를 제공한다.
  *
@@ -49,17 +42,11 @@ public class PageJacksonModule extends SimpleModule {
     /**
      * 파서에서 바로 읽는다 — 트리를 만들지 않는다.
      *
-     * <p>🐛 2026-10-24 CPU 프로파일(docs/83 §5, 게이트웨이 4 회차): 캐시 값 풀기(catalog CPU 11.7%)의 절반이 이 클래스 안이었다. 예전에는
-     * 페이지 전체를 {@code readTree} 로 트리로 만든 뒤 원소마다 {@code treeToValue} 로 다시 객체로 읽었다 — 검색 결과 바이트의 대부분인
-     * 상품 목록을 두 번 읽은 셈이다({@code SinglePassJsonRedisSerializer} 가 없앤 이중 읽기의 안쪽). 저장 모양 · 읽은 값은 같다
-     * (원소는 여전히 {@code @class} 로 복원) — 캐시를 비우지 않아도 된다.
+     * <p>페이지 전체를 {@code readTree} 로 트리로 만든 뒤 원소마다 {@code treeToValue} 로 다시 읽으면 검색 결과 바이트의 대부분인
+     * 상품 목록을 두 번 읽는다 — 캐시 값 풀기의 큰 몫이다(docs/83 §5, {@code SinglePassJsonRedisSerializer} 와 같은 까닭).
+     * 원소는 {@code @class} 로 복원한다.
      *
-     * <p>[JA] パーサから直接読む — ツリーを作らない。
-     *
-     * <p>🐛 2026-10-24 CPU プロファイル(docs/83 §5、ゲートウェイ 4 回目): キャッシュ値の復元(catalog CPU 11.7%)の半分がこのクラスの中だった。
-     * 以前はページ全体を {@code readTree} でツリーにしてから、要素ごとに {@code treeToValue} で再びオブジェクトとして読んでいた — 検索結果の
-     * バイトの大部分である商品一覧を二度読んだことになる({@code SinglePassJsonRedisSerializer} が無くした二重読み取りの内側)。保存の形 · 読んだ
-     * 値は同じ(要素は今も {@code @class} で復元)— キャッシュを空にしなくてよい。
+     * <p>[JA] パーサから直接読む — ツリーを作らない。ページ全体をツリーにしてから要素ごとに読み直すと商品一覧を二度読む(キャッシュ復元の大きな部分)。
      */
     static class PageImplDeserializer extends JsonDeserializer<PageImpl<?>> {
 
@@ -86,7 +73,7 @@ public class PageJacksonModule extends SimpleModule {
                     case "number" -> number = present ? p.getValueAsInt() : 0;
                     case "size" -> size = present ? p.getValueAsInt() : 0;
                     case "totalElements" -> total = present ? p.getValueAsLong() : null;
-                    default -> p.skipChildren();   // pageable · sort · last … — 다시 셀 수 있는 값이다 ／ [JA] pageable · sort · last … — 数え直せる値である
+                    default -> p.skipChildren();   // pageable · sort · last … — 다시 셀 수 있는 값이다 [JA] pageable · sort · last … — 数え直せる値である
                 }
             }
 
@@ -117,14 +104,14 @@ public class PageJacksonModule extends SimpleModule {
                 t = p.nextToken();
                 if (t == JsonToken.START_ARRAY) {
                     readElements(p, ctxt, content, p.nextToken());
-                    // 바깥 배열의 끝까지(예전처럼 두 항목 모양만 wrapper 로 본다 — 그 뒤는 없다)
-                    // [JA] 外側の配列の終わりまで(以前どおり 2 項目の形だけを wrapper とみなす — その後はない)
+                    // 바깥 배열의 끝까지(두 항목 모양만 wrapper 로 본다 — 그 뒤는 없다)
+                    // [JA] 外側の配列の終わりまで(二項目の形だけを wrapper とみなす — その後ろはない)
                     for (t = p.nextToken(); t != JsonToken.END_ARRAY && t != null; t = p.nextToken()) {
                         p.skipChildren();
                     }
                     return;
                 }
-                content.add(first);   // 문자열 원소의 평범한 배열 ／ [JA] 文字列要素の普通の配列
+                content.add(first);   // 문자열 원소의 평범한 배열 [JA] 文字列要素の普通の配列
             }
             readElements(p, ctxt, content, t);
         }

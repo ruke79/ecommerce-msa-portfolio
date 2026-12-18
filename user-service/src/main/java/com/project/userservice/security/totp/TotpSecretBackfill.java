@@ -62,7 +62,7 @@ public class TotpSecretBackfill implements ApplicationRunner {
                 changed += jdbc.update("update users.users set two_factor_secret = ? where user_id = ? and two_factor_secret = ?",
                         sealed, row[0], stored);
             } catch (IllegalStateException e) {
-                failed++;   // 풀 수 없는 값 — 그대로 둔다. 사용자 id 만 남긴다 ／ [JA] 復号できない値 — そのままにする。ユーザー id だけを残す
+                failed++;   // 풀 수 없는 값 — 그대로 둔다. 사용자 id 만 남긴다 [JA] 復号できない値 — そのままにする。ユーザー id だけを残す
                 log.error("2FA 비밀을 다시 암호화하지 못했다 — userId={} ({})", row[0], e.getMessage());
             }
         }

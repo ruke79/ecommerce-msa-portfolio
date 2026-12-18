@@ -49,9 +49,9 @@ public class SearchController {
     /**
      * 재색인 중복 실행 방지 — <b>클러스터 전체</b>(Redis, {@link com.project.catalog_service.service.ReindexLock}).
      *
-     * <p>🐛 2026-11-20 실습: 예전에는 여기 {@code AtomicBoolean} 하나였다. 레플리카가 2개라 게이트웨이가 다른 파드로
-     * 보내면 그냥 통과해 재색인 잡 둘이 21시간 함께 돌았다 — 아래 문단이 적어 둔 "리더를 나눠 읽는다" 가 실제로 났다.
-     * [JA] 以前は AtomicBoolean だけで、レプリカ 2 個のため別ポッドの要求が通っていた。
+     * <p>파드 안의 {@code AtomicBoolean} 이면 레플리카가 여럿일 때 게이트웨이가 다른 파드로 보낸 요청이 그냥 통과해
+     * 재색인 잡 둘이 함께 돌고, 아래 문단의 "리더를 나눠 읽는다" 가 난다.
+     * [JA] AtomicBoolean だけだとレプリカが複数のとき別ポッドの要求が通ってしまう。
      */
     private final com.project.catalog_service.service.ReindexLock reindexLock;
 
@@ -92,13 +92,13 @@ public class SearchController {
             }
         } catch (com.project.catalog_service.service.SearchService.ShortTermTimeout e) {
             // 짧은 이름 검색어(1 ~ 2 글자)가 짧은 상한(기본 1초)을 넘었다 — 503 대신 200 · 빈 결과 · searchTimedOut, 화면은 '더 길게'.
-            // 🐛 2026-11-28 운영 HAR: 일본어 두 글자 검색이 5초 뒤 503 두 번(SearchBulkhead.runShortTerm).
+            // 5초 상한까지 기다려 503 이 되지 않게(SearchBulkhead.runShortTerm).
             // [JA] 短い名前検索語が短い上限を超えた — 503 ではなく 200 · 空 · searchTimedOut、画面は「もっと長く」。
             log.info("짧은 이름 검색어 시간 초과 — 빈 결과로 답한다");
             dto = searchService.shortTermTimedOut(params);
         } catch (RuntimeException e) {
             // 검색 상한(5초)을 넘었다 — 503 오류 화면 대신 200 · 빈 결과 · searchTimedOut(too_slow), 화면은 '조건을 바꿔 보세요'.
-            // 🐛 2026-12-05 운영 PostgreSQL 최종 측정: 좁은 가격 띠 19/20 · 이름 0건 첫 요청이 5초 503(docs/111 §3). 질의는 DB 에서 취소돼
+            // 좁은 가격 띠 · 이름 0건 같은 무거운 조건이 여기 온다(docs/111 §3). 질의는 DB 에서 취소돼
             //    커넥션은 이미 돌아갔다. 실패는 계수기 · 경보로 본다(SearchService.timedOut). 다른 예외는 그대로(아래 처리기 · 500).
             //    소켓 읽기 상한(죽은 연결 — 취소의 답도 오지 않았다)은 '조건이 무겁다' 가 아니라 인프라 장애라 그대로 503(아래 처리기).
             // [JA] 検索上限(5 秒)を超えた — 503 のエラー画面ではなく 200 · 空 · too_slow、画面は「条件を変えて」。
@@ -120,14 +120,11 @@ public class SearchController {
     /**
      * 검색 질의가 시간 상한({@code catalog.search.query-timeout-seconds}, 기본 5초)에 걸렸다 — 503. 질의는 DB 에서 취소돼 커넥션이 바로 돌아간다.
      *
-     * <p>🐛 2026-10-20 실습(상품 1,000만, docs/83 §2.8): 상한이 없어 필터 검색 하나가 75 ~ 195초 동안 커넥션을 쥐었다. 게이트웨이는 10초에
-     * 포기하지만 catalog 의 스레드와 커넥션은 질의가 끝날 때까지 묶여, 파드마다 5개뿐인 풀이 차자 home · banners 까지 5초 대기 끝에 5xx 였다
-     * (필터 검색 측정 실패 95.04%). 이제 비싼 검색만 실패하고 나머지는 산다.
-     * <p>[JA] 検索照会が時間上限({@code catalog.search.query-timeout-seconds}、既定 5 秒)に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。
-     * <p>[JA] 2026-10-20 実習(商品 1,000 万、docs/83 §2.8): 上限がなく、フィルター検索一つが 75 〜 195 秒間接続を握った。ゲートウェイは 10 秒で
-     * 諦めるが catalog のスレッドと接続は照会が終わるまで縛られ、Pod ごとに 5 本しかないプールが埋まると home · banners まで 5 秒待ちの末 5xx だった
-     * (フィルター検索の測定失敗 95.04%)。今は高い検索だけが失敗し、残りは生きる。
-     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。以前は上限がなく、一件が接続を 3 分握って全体が 5xx だった。
+     * <p>상한이 없으면 큰 카탈로그에서 필터 검색 하나가 몇 분씩 커넥션을 쥔다(docs/83 §2.8). 게이트웨이는 10초에
+     * 포기하지만 catalog 의 스레드와 커넥션은 질의가 끝날 때까지 묶여, 풀이 차면 home · banners 까지 5xx 가 된다.
+     * 상한이 있으면 비싼 검색만 실패하고 나머지는 산다.
+     *
+     * <p>[JA] 検索照会が時間上限に掛かった — 503。照会は DB で取り消され、接続はすぐ戻る。上限がないと一件が接続を数分握って全体が 5xx になる。
      */
     @org.springframework.web.bind.annotation.ExceptionHandler({
             org.springframework.dao.DataAccessException.class, jakarta.persistence.PersistenceException.class,
@@ -206,27 +203,26 @@ public class SearchController {
     /**
      * 전체 재색인 기동.
      *
-     * <p>두 가지를 고쳤다.
+     * <p>두 가지를 지킨다.
      *
-     * <p><b>1. 요청 스레드에서 동기로 돌았다.</b> 부트의 기본 런처는 {@code SyncTaskExecutor}
+     * <p><b>1. 요청 스레드에서 동기로 돌리지 않는다.</b> 부트의 기본 런처는 {@code SyncTaskExecutor}
      * 라 {@code jobLauncher.run} 이 잡이 끝날 때까지 돌아오지 않는다. 상품 전량을 ES 로
-     * 색인하는 동안 응답이 나가지 않으므로 게이트웨이 타임아웃(10초)·프론트 타임아웃(15초)에
+     * 색인하는 동안 응답이 나가지 않으면 게이트웨이 타임아웃(10초)·프론트 타임아웃(15초)에
      * 먼저 걸린다. 관리자는 실패로 보지만 잡은 계속 돈다 — 그래서 다시 누른다.
      *
-     * <p><b>2. 중복 실행을 막지 않았다.</b> 리더 빈들이 {@code @StepScope} 없는 싱글턴이라
+     * <p><b>2. 중복 실행을 막는다.</b> 리더 빈들이 {@code @StepScope} 없는 싱글턴이라
      * (ElasticsearchBatchConfig) 같은 잡이 동시에 둘 돌면 <b>같은 리더 인스턴스</b>를 나눠
      * 읽는다. 읽기 위치가 뒤엉켜 색인이 중간부터 비거나 {@code ReaderNotOpenException} 이
      * 난다. ProductImportService 와 같은 이유·같은 방식으로 한 번에 하나만 돌린다.
      *
-     * <p>🐛 그런데 그 "한 번에 하나" 가 파드 안의 {@code AtomicBoolean} 이었다 — 레플리카 2개에서는
-     * 다른 파드로 간 두 번째 요청이 그냥 통과했고, 2026-11-20 실습에서 잡 둘이 21시간을 함께 돌았다.
-     * 이제 Redis 잠금({@link com.project.catalog_service.service.ReindexLock})이라 파드 수와 무관하다.
+     * <p>그 "한 번에 하나" 는 Redis 잠금({@link com.project.catalog_service.service.ReindexLock})이라 파드 수와 무관하다
+     * (파드 안의 {@code AtomicBoolean} 이면 다른 파드로 간 두 번째 요청이 그냥 통과한다).
      * Redis 에 닿지 못하면 <b>거절한다</b>(503) — 막지 못한 채 두 번째 잡을 띄우는 것이 더 나쁘다.
      *
      * <p>202 로 즉시 돌아온다. 새 세대에 쓴 뒤 별칭을 바꾸는 방식이라 실패해도 지금 검색은 그대로다 — 재실행이 안전하다.
      *
-     * <p>2026-12-04(docs/112 §6-3): 예전 배치 잡({@code indexingJob} — 여덟 스텝 · 동적 매핑 인덱스 · 이름 검색 후보만)이 아니라
-     * {@link com.project.catalog_service.search.SearchIndexRebuilder}(명시 매핑 · 세대 · 외부 버전 — 재색인 중 바뀐 상품도 잃지 않는다).
+     * <p>재색인은 {@link com.project.catalog_service.search.SearchIndexRebuilder}(명시 매핑 · 세대 · 외부 버전 — 재색인 중 바뀐 상품도
+     * 잃지 않는다, docs/112 §6-3)가 한다.
      * ES 가 없는 배포(SEARCH_ENGINE=postgres)는 409.
      * [JA] 全体再インデックスの起動。直したのは 2 点。
      *      1. リクエストスレッドで同期実行していた — ブートの既定ランチャーは {@code SyncTaskExecutor} で {@code jobLauncher.run} がジョブ終了まで戻らない。

@@ -3,7 +3,6 @@ package com.project.catalog_service.model;
 import com.fasterxml.jackson.annotation.JsonBackReference;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
-import io.hypersistence.utils.hibernate.id.Tsid;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -27,7 +26,7 @@ import lombok.experimental.SuperBuilder;
 @Entity
 @Getter
 @Setter
-@SuperBuilder // @Builder 대신 @SuperBuilder 사용 ／ [JA] @Builder の代わりに @SuperBuilder を使う
+@SuperBuilder // @Builder 대신 @SuperBuilder 사용 [JA] @Builder の代わりに @SuperBuilder を使う
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name="product_details",  schema="product",
         indexes = {
@@ -36,7 +35,7 @@ public class ProductDetails extends BaseEntity {
 
     
 
-    @Id //@Tsid
+    @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "pdetail_id")
     private Long pdetailId;
@@ -45,7 +44,7 @@ public class ProductDetails extends BaseEntity {
 
     private String value;
 
-    @JsonBackReference // Product로의 순환 참조를 끊습니다. ／ [JA] Product への循環参照を断つ。
+    @JsonBackReference // Product로의 순환 참조를 끊습니다. [JA] Product への循環参照を断つ。
     @ManyToOne(fetch=FetchType.LAZY)
     @JoinColumn(name="product_id", referencedColumnName = "product_id", nullable=false)
     private Product product;

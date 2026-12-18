@@ -21,40 +21,40 @@ import java.util.stream.Collectors;
 /**
  * 아웃박스 이벤트를 Kafka 로 내보내는 폴러.
  *
- * <p><b>레플리카가 둘 이상이어도 안전해야 한다.</b> 예전 구현은 그렇지 않았다:
+ * <p><b>레플리카가 둘 이상이어도 안전해야 한다.</b> 단순한 구현은 그렇지 않다:
  * <ol>
- *   <li>{@code findByOutboxStatus(STARTED)} 로 <b>잠금 없이</b> 조회 → 레플리카 A 와 B 가
+ *   <li>{@code findByOutboxStatus(STARTED)} 로 <b>잠금 없이</b> 조회하면 레플리카 A 와 B 가
  *       같은 행을 읽는다</li>
  *   <li>발행이 비동기라, 상태를 COMPLETED 로 바꾸는 콜백은 <b>이 트랜잭션이 커밋된 뒤</b>
  *       프로듀서 IO 스레드에서 실행된다 → 그 사이 행은 여전히 STARTED 다</li>
  * </ol>
  * 둘 중 하나만 있어도 중복 발행이 나고, 결제 요청이 두 번 나가는 것은 돈 문제다.
  *
- * <p>지금은 {@code FOR UPDATE SKIP LOCKED} 로 <b>선점</b>하고, 발행을 이 트랜잭션 안에서
+ * <p>그래서 {@code FOR UPDATE SKIP LOCKED} 로 <b>선점</b>하고, 발행을 이 트랜잭션 안에서
  * <b>동기로</b> 기다린 뒤 상태를 확정한다. 잠금이 상태 확정까지 유지되므로 다른 레플리카가
  * 같은 행을 볼 수 없다.
  *
  * <p>그래도 Kafka 는 at-least-once 다 — 커밋 직전에 죽으면 재발행된다. 그래서 소비 측 멱등성
- * ({@code processed_event} 원장)이 여전히 필요하다. 이 변경이 없애는 것은 <b>레플리카 때문에
+ * ({@code processed_event} 원장)이 여전히 필요하다. 선점이 없애는 것은 <b>레플리카 때문에
  * 생기는</b> 중복이지, 전달 보장에서 오는 중복이 아니다.
  *
  * <p>[JA] アウトボックスイベントを Kafka に送出するポーラー。
  *
- * <p><b>レプリカが 2 つ以上あっても安全でなければならない。</b>以前の実装はそうではなかった:
+ * <p><b>レプリカが 2 つ以上あっても安全でなければならない。</b>単純な実装はそうではない:
  * <ol>
- *   <li>{@code findByOutboxStatus(STARTED)} で<b>ロックなしに</b>取得 → レプリカ A と B が
+ *   <li>{@code findByOutboxStatus(STARTED)} で<b>ロックなしに</b>取得するとレプリカ A と B が
  *       同じ行を読む</li>
  *   <li>発行が非同期なので、状態を COMPLETED に変えるコールバックは<b>このトランザクションがコミットされた後</b>に
  *       プロデューサの IO スレッドで実行される → その間、行は依然として STARTED である</li>
  * </ol>
  * どちらか一方だけでも重複発行が起き、決済リクエストが二度出ていくのはお金の問題である。
  *
- * <p>今は {@code FOR UPDATE SKIP LOCKED} で<b>先取り</b>し、発行をこのトランザクション内で
+ * <p>だから {@code FOR UPDATE SKIP LOCKED} で<b>先取り</b>し、発行をこのトランザクション内で
  * <b>同期的に</b>待ってから状態を確定する。ロックが状態確定まで保持されるので、他のレプリカが
  * 同じ行を見ることはできない。
  *
  * <p>それでも Kafka は at-least-once である — コミット直前に落ちれば再発行される。だから消費側の冪等性
- * ({@code processed_event} 台帳)は依然として必要である。この変更がなくすのは<b>レプリカが原因で
+ * ({@code processed_event} 台帳)は依然として必要である。先取りがなくすのは<b>レプリカが原因で
  * 生じる</b>重複であって、配信保証に由来する重複ではない。
  */
 @Slf4j
@@ -109,11 +109,11 @@ public class PaymentOutboxScheduler implements OutboxScheduler {
                 settled = relay(outbox);
             } catch (RuntimeException e) {
                 if (com.project.common.kafka.DltRetryPolicy.isTransient(e)) {
-                    throw e;   // DB 가 흔들린다 — 배치째 롤백하고 다음 폴링에서 다시(행의 잘못이 아니다) ／ [JA] DB が揺れている — バッチごとロールバックして次のポーリングで再度(行の誤りではない)
+                    throw e;   // DB 가 흔들린다 — 배치째 롤백하고 다음 폴링에서 다시(행의 잘못이 아니다) [JA] DB が揺れている — バッチごとロールバックして次のポーリングで再度(行の誤りではない)
                 }
-                // 🔒 행 하나의 영구 오류(깨진 페이로드 등)는 그 행만 FAILED 로 — 🐛 예전에는 예외가 배치 트랜잭션째 롤백시켜 같은 행을
-                //    매 폴링 다시 집었다. 그 뒤의 결제 요청 · 주문 상태 · 재고 차감이 전부 멈췄다. 일시 실패는 발행기가 false 로 알린다.
-                // [JA] 一行の恒久エラーはその行だけ FAILED に — 以前は例外がバッチごとロールバックし、後ろの行がすべて止まった。
+                // 🔒 행 하나의 영구 오류(깨진 페이로드 등)는 그 행만 FAILED 로 — 배치 트랜잭션째 롤백하면 같은 행을
+                //    매 폴링 다시 집어 그 뒤의 결제 요청 · 주문 상태 · 재고 차감이 전부 멈춘다. 일시 실패는 발행기가 false 로 알린다.
+                // [JA] 一行の恒久エラーはその行だけ FAILED に — バッチごとロールバックすると後ろの行がすべて止まる。
                 log.error("아웃박스 행을 보낼 수 없다 — FAILED 로 둔다(수동 확인). id={} type={} ({})",
                         outbox.getId(), outbox.getEventType(), e.toString());
                 io.micrometer.core.instrument.Metrics.counter(FAILED_METRIC, "type", String.valueOf(outbox.getEventType())).increment();
@@ -141,7 +141,7 @@ public class PaymentOutboxScheduler implements OutboxScheduler {
 
     /**
      * 경보가 {@code increase()} 로 보는 계수기를 기동 때 0 으로 만든다(B-101) — 처음 늘 때 생기면 첫 값이 이미 1 이라 increase() 가
-     * 첫 사고를 0 으로 본다(2026-10-22 실습: FAILED 3건에도 OrderOutboxRowFailed 가 울리지 않았다).
+     * 첫 사고를 0 으로 본다(경보가 울리지 않는다).
      * [JA] 警報が increase() で見るカウンターを起動時に 0 で作る — 初回の増加で生まれると最初の値が 1 で、increase() が初回を 0 と見る。
      */
     @jakarta.annotation.PostConstruct

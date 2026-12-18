@@ -30,9 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
@@ -75,9 +73,6 @@ public class AuthController {
     private final com.project.userservice.security.risk.LoginRiskGuard loginRiskGuard;
     private final com.project.userservice.service.DeviceRecognitionService deviceRecognitionService;
     private final com.project.userservice.message.producer.SecurityAlertProducer securityAlertProducer;
-
-
-    //private final RoleRepository roleRepository;
 
     private final UserService userService;
 
@@ -267,7 +262,7 @@ public class AuthController {
         var attempt = pendingTwoFactor.reserveAttempt(pending).orElse(null);
         Long userId = attempt == null ? null : attempt.userId();
         User user = userId == null ? null : userRepository.findById(userId).orElse(null);
-        // 코드를 받는 사이(최대 5분) 막힌 계정이면 세션을 주지 않는다 — 🐛 예전에는 계정 상태를 보지 않았다.
+        // 코드를 받는 사이(최대 5분) 막힌 계정이면 세션을 주지 않는다 — 계정 상태를 여기서 다시 본다.
         // 그 수단이 켜져 있어야 한다 — SMS 만 켠 계정에 TOTP 로, TOTP 만 켠 계정에 SMS 로 들어오지 못한다.
         // 복구 코드는 어느 수단이든 켜져 있으면 쓸 수 있다(그 수단을 잃었을 때 쓰는 것이다).
         // [JA] コードを受け取る間(最大 5 分)にブロックされたアカウントならセッションを与えない — 🐛 以前はアカウント状態を見ていなかった。
@@ -394,13 +389,8 @@ public class AuthController {
     /**
      * 회원가입.
      *
-     * <p>🐛 <b>중복 검사가 {@code 200 OK} 를 돌려주고 있었다.</b> 프론트의 {@code useMutation} 은
-     * 2xx 를 성공으로 보므로 {@code onSuccess} 가 실행됐고, 화면에는 <b>"인증 메일을 보냈습니다"</b>
-     * 토스트가 뜬 뒤 로그인 화면으로 넘어갔다. 본문에 담긴 "이미 존재한다"는 아무도 보지 못했다.
-     * 사용자는 오지 않을 메일을 기다렸고, 그 사이 진짜 계정은 그대로 있었다.
-     *
-     * <p>본문은 이미 사실을 말하고 있었으므로, 이 변경으로 <b>새로 새는 정보는 없다</b> —
-     * 화면이 그것을 읽을 수 있게 되었을 뿐이다.
+     * <p>중복은 2xx 가 아닌 오류 상태로 답한다 — 프론트의 {@code useMutation} 은 2xx 를 성공으로 보므로, 200 이면
+     * "인증 메일을 보냈습니다" 가 뜨고 본문의 "이미 존재한다" 는 아무도 보지 못한다.
      *
      * <p>⚠️ 가입 엔드포인트는 본질적으로 <b>주소의 가입 여부를 드러낸다.</b> 막을 수 없기
      * 때문이 아니라(막으려면 "확인 메일을 보냈습니다"만 답하고 기존 사용자에게 안내 메일을
@@ -449,14 +439,12 @@ public class AuthController {
                 // [JA] アカウントと確認メールの行を一つのトランザクションで — メールはアウトボックスのリレーが送る。
                 user = userService.registerNewUserAccountWithConfirmationMail(accountDto, request.getLocale());
 
-                //userService.registerConfirmed(user);
-
                 return new ResponseEntity<>(new GenericResponse(StatusMessages.USER_REGISTRATION_SUCCESS), HttpStatus.OK);
                 }
                 catch(RuntimeException e) {
-                    // 🐛 예전: 본문이 문자열 하나라 화면(error.response.data.message)이 읽지 못하고 "가입하지 못했습니다" 만 띄웠다 —
-                    //    유출 비밀번호(docs/68 §18)처럼 사용자가 고칠 수 있는 이유가 보이지 않았다. 409 와 같은 모양으로.
-                    // [JA] 以前は本文が文字列一つで、画面が理由を読めなかった。409 と同じ形にする。
+                    // 409 와 같은 모양(message 필드)으로 — 화면(error.response.data.message)이 유출 비밀번호(docs/68 §18)처럼
+                    //    사용자가 고칠 수 있는 이유를 보여 준다.
+                    // [JA] 409 と同じ形(message フィールド)にする — 画面が利用者が直せる理由を表示できる。
                     return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(new GenericResponse(ClientMessage.of(e)));
                 }
@@ -466,9 +454,8 @@ public class AuthController {
     /**
      * 확인 메일 재발송.
      *
-     * <p>이 엔드포인트가 <b>없었다.</b> 그래서 메일이 스팸함으로 가거나, SMTP 가 일시적으로
-     * 실패하거나, 링크가 만료되면(예전 기본값은 3분이었다) 사용자는 계정을 활성화할 방법이
-     * 전혀 없었다 — 같은 이메일로 재가입도 "이미 존재하는 계정"으로 막힌다.
+     * <p>메일이 스팸함으로 가거나, SMTP 가 일시적으로 실패하거나, 링크가 만료되면 사용자가 계정을 활성화할
+     * 유일한 길이다 — 같은 이메일로 재가입은 "이미 존재하는 계정"으로 막힌다.
      *
      * <p><b>계정 존재 여부를 알려주지 않는다.</b> 가입되지 않은 주소든, 이미 인증된 주소든,
      * 미인증 주소든 응답이 같다. 다르게 답하면 이 엔드포인트가 <b>가입 여부 확인 도구</b>가
@@ -491,7 +478,7 @@ public class AuthController {
     public ResponseEntity<?> resendVerificationEmail(@RequestBody Map<String, String> body,
             final HttpServletRequest request) {
 
-        final String email = body == null ? null : com.project.common.text.Nfkc.of(body.get("email")); // 가입 · 로그인과 같은 NFKC ／ [JA] 登録 · ログインと同じ NFKC
+        final String email = body == null ? null : com.project.common.text.Nfkc.of(body.get("email")); // 가입 · 로그인과 같은 NFKC [JA] 登録 · ログインと同じ NFKC
         final GenericResponse sameAnswer = new GenericResponse(
                 "입력하신 주소로 확인 메일을 보냈습니다. 메일함(스팸함 포함)을 확인해 주세요.");
 
@@ -567,8 +554,8 @@ public class AuthController {
     /**
      * id → 이메일. <b>내부 전용</b>(cart-service 가 부른다).
      *
-     * <p>🔒 예전에는 가드가 없었다 — {@code /api/auth/user/**} 는 USER 역할만 요구하므로, 로그인한 아무나 id 를
-     * 바꿔 가며 <b>남의 이메일을 긁어 갈 수 있었다.</b> 바로 아래 {@code /user/id} 와 같은 규칙으로 막는다: 게이트웨이를
+     * <p>🔒 {@code /api/auth/user/**} 는 USER 역할만 요구하므로, 가드가 없으면 로그인한 아무나 id 를
+     * 바꿔 가며 <b>남의 이메일을 긁어 갈 수 있다.</b> 바로 아래 {@code /user/id} 와 같은 규칙으로 막는다: 게이트웨이를
      * 거친 요청(신원 헤더 있음)은 관리자만. 막을 때는 없는 사용자와 같은 404 다 — 403 이면 "그 id 는 있다" 를 알려 준다.
      *
      * <p>[JA] id → メール。<b>内部専用</b>(cart-service が呼ぶ)。
@@ -600,12 +587,10 @@ public class AuthController {
     /**
      * id 여럿 → 이메일. <b>내부 전용</b> — order-service 관리자 주문 목록이 부른다(docs/48 §6-①).
      *
-     * <p>order-service 는 예전에 고객 사본(orders.customer)에서 이메일을 읽었다. 사본을 없애면서 표시에 필요한
-     * 이메일만 여기서 받는다 — 페이지 하나에 한 번. 가드는 {@link #getUserEmailById} 와 같다. 없는 id 는 빠진다.
+     * <p>order-service 는 고객 사본을 두지 않고 표시에 필요한 이메일만 여기서 받는다 — 페이지 하나에 한 번. 가드는 {@link #getUserEmailById} 와 같다. 없는 id 는 빠진다.
      *
-     * <p>[JA] 複数の id → メール。<b>内部専用</b> — order-service の管理者注文一覧が呼ぶ(docs/48 §6-①)。
-     * order-service は以前、顧客の写し(orders.customer)からメールを読んでいた。写しをなくすにあたり表示に必要な
-     * メールだけをここで受け取る — 1 ページに 1 回。ガードは {@link #getUserEmailById} と同じ。存在しない id は抜ける。
+     * <p>[JA] id 複数 → メール。<b>内部専用</b> — order-service の管理者注文一覧が呼ぶ(docs/48 §6-①)。
+     * order-service は顧客の写しを持たず、表示に要るメールだけをここで受け取る — 1 ページに 1 回。ガードは {@link #getUserEmailById} と同じ。存在しない id は抜ける。
      */
     @GetMapping("/user/emails")
     public ResponseEntity<?> getUserEmailsByIds(@RequestParam("ids") java.util.List<Long> ids,
@@ -629,8 +614,8 @@ public class AuthController {
         return ResponseEntity.ok(emails);
     }
 
-    /** id → 프로필. <b>내부 전용</b> — 가드는 {@link #getUserEmailById} 와 같다(예전에는 없었다). */
-    // [JA] id → プロフィール。<b>内部専用</b> — ガードは {@link #getUserEmailById} と同じ(以前はなかった)。
+    /** id → 프로필. <b>내부 전용</b> — 가드는 {@link #getUserEmailById} 와 같다. */
+    // [JA] id → プロフィール。<b>内部専用</b> — ガードは {@link #getUserEmailById} と同じ。
     @GetMapping("/user/profile/{userId}")
     public ResponseEntity<?> getUserProfileById(@PathVariable Long userId,
             @RequestHeader(value = "User-Role", required = false) String callerRole,
@@ -678,9 +663,8 @@ public class AuthController {
     /**
      * 이메일로 사용자를 찾는다 — <b>서비스 간 내부 호출 전용</b>(Feign).
      *
-     * <p>🔒 예전에는 게이트웨이를 통해 <b>로그인한 아무나</b> 호출할 수 있었다. 이메일만
-     * 넣으면 그 사람의 userId·이름·닉네임·프로필 이미지가 나왔으므로, 이메일 목록만 있으면
-     * 가입 여부 확인(계정 열거)과 개인정보 수집이 그대로 가능했다.
+     * <p>🔒 게이트웨이를 거친 요청은 관리자만 — 이메일만 넣으면 그 사람의 userId·이름·닉네임·프로필 이미지가
+     * 나오므로, 열어 두면 계정 열거와 개인정보 수집에 쓰인다.
      *
      * <p><b>판정 방법.</b> 게이트웨이를 거친 요청에는 게이트웨이가 {@code User-Role} 헤더를
      * 붙인다(그리고 클라이언트가 보낸 동명 헤더는 지운다). 내부 Feign 호출은 게이트웨이를
@@ -768,8 +752,8 @@ public class AuthController {
      */
     @GetMapping("/user/segments")
     public ResponseEntity<?> findUserSegments(
-            // 사용자 id 로 묻는다(docs/48 §6-⑥ — coupon 의 신원도 id 다). 예전에는 이메일이었다.
-            // [JA] ユーザー id で問い合わせる(docs/48 §6-⑥ — coupon の身元も id だ)。以前はメールだった。
+            // 사용자 id 로 묻는다(docs/48 §6-⑥ — coupon 의 신원도 id 다).
+            // [JA] ユーザー id で問い合わせる(docs/48 §6-⑥ — coupon の身元も id)。
             @RequestParam(value = "userId", required = false) Long userId,
             @RequestHeader(value = "User-Role", required = false) String callerRole,
             @RequestHeader(value = "User-Email", required = false) String callerEmail,
@@ -789,8 +773,8 @@ public class AuthController {
         return ResponseEntity.ok(java.util.Map.of("segments", segments));
     }
 
-    /** 사용자 이름 → 사용자(이메일 포함). <b>내부 전용</b> — 가드는 {@link #getUserEmailById} 와 같다(예전에는 없었다). */
-    // [JA] ユーザー名 → ユーザー(メール含む)。<b>内部専用</b> — ガードは {@link #getUserEmailById} と同じ(以前はなかった)。
+    /** 사용자 이름 → 사용자(이메일 포함). <b>내부 전용</b> — 가드는 {@link #getUserEmailById} 와 같다. */
+    // [JA] ユーザー名 → ユーザー(メール含む)。<b>内部専用</b> — ガードは {@link #getUserEmailById} と同じ。
     @GetMapping("/user/name")
     public ResponseEntity<?> findUserByName(@RequestParam("userName") String userName,
             @RequestHeader(value = "User-Role", required = false) String callerRole,
@@ -831,26 +815,14 @@ public class AuthController {
     /**
      * 비밀번호 찾기 — 재설정 링크를 메일로 보낸다.
      *
-     * <p>🐛 <b>{@code @RequestParam} 이었다.</b> 그건 쿼리스트링·폼만 읽는데 화면은
-     * {@code application/json} 바디로 보낸다({@code ForgotPage.jsx}). 그래서 요청은
-     * 언제나 <b>400 "Required request parameter 'email' is not present"</b> 였다 —
-     * 비밀번호 찾기의 첫 단계부터 동작한 적이 없다.
+     * <p>본문은 JSON({@code @RequestBody}) — 화면은 {@code application/json} 바디로 보낸다({@code ForgotPage.jsx}).
      *
-     * <p>🔒 <b>어떤 경우에도 같은 200 을 돌려준다.</b> 예전에는 미가입 주소면 서비스가
-     * 예외를 던지고 여기서 500 으로 바뀌었다. 가입된 주소는 200 — <b>응답 코드가 곧 가입
-     * 여부였다.</b> 같은 저장소의 {@code resend-verification} 은 이 누설을 막으려고 모든
-     * 경우에 같은 응답을 주는데, 정작 비밀번호 찾기가 뚫려 있었다.
+     * <p>🔒 <b>어떤 경우에도 같은 200 을 돌려준다.</b> 응답이 다르면 응답 코드가 곧 가입 여부가 된다
+     * ({@code resend-verification} 도 모든 경우에 같은 응답을 준다). 스택은 로거로만 남긴다.
      *
-     * <p>{@code e.printStackTrace()} 도 없앴다 — 스택은 로거로 가야 한다.
-     *
-     * <p>[JA] パスワード再設定 — 再設定リンクをメールで送る。
-     * 🐛 <b>{@code @RequestParam} だった。</b>それはクエリ文字列・フォームしか読まないのに、画面は
-     * {@code application/json} の本文で送る({@code ForgotPage.jsx})。だからリクエストは常に
-     * <b>400 "Required request parameter 'email' is not present"</b> だった — パスワード再設定の最初の段階から動いたことがない。
-     * 🔒 <b>どんな場合も同じ 200 を返す。</b>以前は未登録アドレスだとサービスが例外を投げ、ここで 500 に変わった。
-     * 登録済みアドレスは 200 — <b>応答コードがそのまま登録有無だった。</b>同じリポジトリの {@code resend-verification} は
-     * この漏洩を防ぐためすべての場合に同じ応答を返すのに、肝心のパスワード再設定が穴になっていた。
-     * {@code e.printStackTrace()} もなくした — スタックはロガーに送るべきだ。
+     * <p>[JA] パスワード再設定 — 再設定リンクをメールで送る。本文は JSON({@code @RequestBody}) — 画面は {@code application/json} で送る({@code ForgotPage.jsx})。
+     * 🔒 <b>どの場合も同じ 200 を返す。</b>応答が違えば応答コードがそのまま登録の有無になる
+     * ({@code resend-verification} も全ケースで同じ応答)。スタックはロガーにだけ残す。
      */
     @PostMapping("/public/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody Map<String, String> body) {
@@ -858,7 +830,7 @@ public class AuthController {
         final MessageResponse sameAnswer = new MessageResponse(
                 "입력하신 주소로 비밀번호 재설정 메일을 보냈습니다. 메일함(스팸함 포함)을 확인해 주세요.");
 
-        final String email = body == null ? null : com.project.common.text.Nfkc.of(body.get("email")); // 가입 · 로그인과 같은 NFKC ／ [JA] 登録 · ログインと同じ NFKC
+        final String email = body == null ? null : com.project.common.text.Nfkc.of(body.get("email")); // 가입 · 로그인과 같은 NFKC [JA] 登録 · ログインと同じ NFKC
         if (email == null || email.isBlank()) {
             return ResponseEntity.ok(sameAnswer);
         }
@@ -921,11 +893,11 @@ public class AuthController {
     /**
      * 🔒 이 브라우저의 로그인이 방금(창 안에) 시작됐는가 — 비밀번호 · 소셜 · 2FA 를 다시 거쳤다는 뜻이다.
      *
-     * <p>🐛 예전: 2FA 켜기는 세션만 있으면 됐다. 훔친 세션(공용 PC · 탈취된 쿠키)으로 공격자가 <b>자기</b> 인증 앱을 등록하면, 주인은 다음
-     * 로그인부터 코드를 몰라 들어오지 못한다(비밀번호 재설정은 2FA 를 풀지 않고 복구 코드도 없다). 패스키 등록은 이미 이것을 요구했다.
+     * <p>2FA 켜기 · 패스키 등록이 이것을 요구한다 — 훔친 세션(공용 PC · 탈취된 쿠키)만으로 공격자가 <b>자기</b> 인증 앱을 등록하면,
+     * 주인은 다음 로그인부터 코드를 몰라 들어오지 못한다(비밀번호 재설정은 2FA 를 풀지 않는다).
      */
-    // [JA] このブラウザのログインが直前(窓の中)に始まったか。以前は 2FA の有効化がセッションだけでできた — 盗んだセッションで攻撃者が
-    //      自分の認証アプリを登録すると、持ち主は次のログインから入れなくなった。
+    // [JA] このブラウザのログインが直前(窓の中)に始まったか。2FA の有効化 · パスキー登録が要求する — 盗んだセッションだけで攻撃者が
+    //      自分の認証アプリを登録すると、持ち主は次のログインから入れなくなる。
     private boolean recentlyAuthenticated(String refresh) {
         User user = authUtil.loggedInUser();
         if (user == null) {
@@ -962,10 +934,10 @@ public class AuthController {
     }
 
     /**
-     * 🔒 끄려면 지금 코드가 맞아야 한다(docs/68 §14). 🐛 예전에는 세션만 있으면 아무것도 묻지 않고 껐다 — 공용 PC 에 남은 세션 하나로
-     * 2FA 를 끄고 계정을 가져갈 수 있었다. 틀린 시도는 세어 막고, 바뀌면 주인에게 알린다.
+     * 🔒 끄려면 지금 코드가 맞아야 한다(docs/68 §14) — 공용 PC 에 남은 세션 하나로 2FA 를 끄고 계정을 가져가지 못하게.
+     * 틀린 시도는 세어 막고, 바뀌면 주인에게 알린다.
      */
-    // [JA] 無効化には現在のコードが必要。以前はセッションだけで何も聞かずに無効化していた。
+    // [JA] 無効化には現在のコードが必要 — 残ったセッション一つで 2FA を切られないように。
     @PostMapping("/disable-2fa")
     public ResponseEntity<String> disable2FA(@RequestParam int code) {
         Long userId = authUtil.loggedInUserId();
@@ -1078,7 +1050,7 @@ public class AuthController {
     public ResponseEntity<?> get2FAStatus() {
         User user = authUtil.loggedInUser();
         if (user != null) {
-            // smsEnabled — 두 번째 수단(docs/24 §10). is2faEnabled 는 예전 그대로 TOTP 다(옛 화면이 읽는다).
+            // smsEnabled — 두 번째 수단(docs/24 §10). is2faEnabled 는 TOTP 다(옛 화면이 읽는다).
             // recoveryCodesRemaining — 쓰지 않은 복구 코드 수(docs/57 §22).
             // [JA] smsEnabled — 二つ目の手段(docs/24 §10)。is2faEnabled は以前どおり TOTP である(旧画面が読む)。
             //      recoveryCodesRemaining — 未使用のリカバリーコード数(docs/57 §22)。
@@ -1091,12 +1063,10 @@ public class AuthController {
         }
     }
 
-    // `/public/verify-2fa-login` 은 지웠다(docs/27 §12b). 토큰을 쿼리로 받았고(URL 은 로그에 남는다), 시도 제한 없이
-    // 코드가 맞는지만 알려 주는 오라클이었으며, 토큰의 subject(이메일)를 username 으로 조회해 동작한 적도 없다.
-    // 화면도 부르지 않았다. 로그인 2단계는 `/public/verify-2fa` 하나다.
-    // [JA] `/public/verify-2fa-login` は削除した(docs/27 §12b)。トークンをクエリで受け取り(URL はログに残る)、試行制限なしに
-    //      コードが合うかだけを教えるオラクルで、トークンの subject(メール)を username として照会しており動いたこともない。
-    //      画面も呼んでいなかった。ログインの 2 段階目は `/public/verify-2fa` 一つである。
+    // 로그인 2단계는 `/public/verify-2fa` 하나다(docs/27 §12b) — 토큰을 쿼리로 받거나 시도 제한 없이 코드만 확인해 주는
+    // 경로를 두지 않는다.
+    // [JA] ログイン 2 段階目は `/public/verify-2fa` 一つだけ(docs/27 §12b) — トークンをクエリで受けたり、試行制限なしにコードだけ確認する
+    //      経路は置かない。
 
     private String getAppUrl(HttpServletRequest request) {
         String verifyPath = request.getScheme() +"://" + request.getServerName() + ":" + request.getServerPort() + request.getContextPath();

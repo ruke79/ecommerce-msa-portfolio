@@ -35,7 +35,7 @@ import lombok.AccessLevel;
 @Getter
 @Setter
 @Entity
-@SuperBuilder // @Builder 대신 @SuperBuilder 사용 ／ [JA] @Builder の代わりに @SuperBuilder を使用
+@SuperBuilder // @Builder 대신 @SuperBuilder 사용 [JA] @Builder の代わりに @SuperBuilder を使用
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name="order_product", schema = "orders",
         uniqueConstraints = {
@@ -74,7 +74,7 @@ public class OrderProduct extends BaseEntity {
         
         private Long productId;
 
-        @JsonBackReference // 부모인 Order로의 순환 참조를 끊습니다. ／ [JA] 親の Order への循環参照を断つ。
+        @JsonBackReference // 부모인 Order로의 순환 참조를 끊습니다. [JA] 親の Order への循環参照を断つ。
         @ManyToOne(fetch = FetchType.LAZY)
         @JoinColumn(name = "order_id", referencedColumnName = "order_id", nullable = false)
         private Order order;

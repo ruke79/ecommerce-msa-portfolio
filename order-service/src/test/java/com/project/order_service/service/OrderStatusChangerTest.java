@@ -130,7 +130,7 @@ class OrderStatusChangerTest {
         assertThat(row.getValue().getAggregateType()).isEqualTo("Order");
         assertThat(row.getValue().getAggregateId()).isEqualTo("42");
         assertThat(row.getValue().getOutboxStatus()).isEqualTo(OutboxStatus.STARTED);
-        verify(trigger).afterCommit();   // 커밋 뒤 바로 릴레이 — 폴링(최대 10초)을 기다리지 않는다 ／ [JA] コミット後すぐリレー — ポーリング(最大 10 秒)を待たない
+        verify(trigger).afterCommit();   // 커밋 뒤 바로 릴레이 — 폴링(최대 10초)을 기다리지 않는다 [JA] コミット後すぐリレー — ポーリング(最大 10 秒)を待たない
 
         OrderStatusChanged event = new OrderStatusKafkaPublisher(mapper, null).toEvent(row.getValue());
         assertThat(event.getEventId()).isEqualTo(row.getValue().getId());

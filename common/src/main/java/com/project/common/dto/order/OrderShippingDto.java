@@ -45,7 +45,7 @@ public record OrderShippingDto(
             String line2,
             String city,
             String state,
-            /** ISO 3166-1 alpha-2. 없으면 받는 쪽이 발송국으로 본다. ／ [JA] ISO 3166-1 alpha-2。なければ受け取る側が発送国とみなす。 */
+            /** ISO 3166-1 alpha-2. 없으면 받는 쪽이 발송국으로 본다. [JA] ISO 3166-1 alpha-2。なければ受け取る側が発送国とみなす。 */
             String country) {
     }
 
@@ -57,7 +57,7 @@ public record OrderShippingDto(
      */
     public record Item(Long orderProductId, Long productId, String name, String image, int quantity, String skuCode) {
 
-        /** SKU 가 없던 때의 모양 — 기존 호출(테스트 등)을 그대로 둔다. ／ [JA] SKU がなかった頃の形 — 既存の呼び出し(テストなど)をそのまま残す。 */
+        /** SKU 가 없던 때의 모양 — 기존 호출(테스트 등)을 그대로 둔다. [JA] SKU がなかった頃の形 — 既存の呼び出し(テストなど)をそのまま残す。 */
         public Item(Long orderProductId, Long productId, String name, String image, int quantity) {
             this(orderProductId, productId, name, image, quantity, null);
         }

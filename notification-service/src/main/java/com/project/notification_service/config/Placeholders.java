@@ -7,18 +7,13 @@ import java.util.Map;
 /**
  * 채우지 않은 설정값을 <b>기동 시점에</b> 잡는다.
  *
- * <p>이것이 없어서 실제로 이런 일이 있었다. {@code k8s/20-secret.example.yaml} 을 복사해 쓰면서
- * {@code MAIL_HOST} 를 안 채웠는데, 그 값 {@code "REPLACE_ME_smtp_host"} 는 <b>비어 있지 않으므로</b>
- * 기존 검사({@code isBlank()})를 통과했다. 그래서 서비스는 이렇게 찍고 정상 기동했다:
+ * <p>{@code k8s/20-secret.example.yaml} 을 복사해 쓰면서 {@code MAIL_HOST} 를 안 채우면, 그 값
+ * {@code "REPLACE_ME_smtp_host"} 는 <b>비어 있지 않으므로</b> {@code isBlank()} 검사를 통과한다. 서비스는 정상 기동하고,
+ * 실패는 나중에 {@code UnknownHostException: REPLACE_ME_smtp_host} WARN 한 줄로만 나타나며, 그 사이 가입 확인 메일은
+ * 재시도 상한을 전부 태우고 FAILED 가 된다.
  *
- * <pre>메일 발송기: smtp (실제 발송) from=…</pre>
- *
- * <p>실패는 25초 뒤 {@code UnknownHostException: REPLACE_ME_smtp_host} WARN 한 줄로만 나타났고,
- * 그 사이 가입 확인 메일은 재시도 상한을 전부 태우고 FAILED 가 됐다. 사용자에게는 "가입은 됐는데
- * 메일이 안 온다" 로만 보였다.
- *
- * <p><b>비어 있는 설정은 막으면서 안 채운 설정은 통과시키는 것이 문제였다.</b> 후자가 훨씬 흔한
- * 실수인데도 그랬다 — 비우려면 지워야 하지만, 안 채우는 것은 아무것도 안 하면 된다.
+ * <p><b>비어 있는 설정만이 아니라 안 채운 설정도 막는다.</b> 후자가 훨씬 흔한 실수다 — 비우려면 지워야 하지만,
+ * 안 채우는 것은 아무것도 안 하면 된다.
  *
  * <p>여기서 막는 편이 나은 이유는 <b>실패 시점이 원인에 가깝기 때문</b>이다. 기동이 실패하면
  * 파드가 CrashLoopBackOff 로 눈에 띄고 메시지가 어느 키인지 바로 말해 준다. 반대로 통과시키면
@@ -56,6 +51,7 @@ public final class Placeholders {
      * 🔒 <b>値はメッセージに入れない — キー名だけ入れる。</b> この検査が見る値には {@code MAIL_PASSWORD} のように本物の秘密が
      * 混じりうるし、例外メッセージはログに出る。今は値がプレースホルダーなので出しても無害だが、それはこの検査に<b>掛かったときだけ</b>である。
      * 「掛かった場合にだけ安全な規則」は、次の人が検査を広げた瞬間に壊れる。
+     *
      *
      * @param what   무엇을 켜려다 막혔는지 (예: {@code "notification.mail.provider=smtp"})
      *   [JA] 何を有効にしようとして止められたか(例: {@code "notification.mail.provider=smtp"})

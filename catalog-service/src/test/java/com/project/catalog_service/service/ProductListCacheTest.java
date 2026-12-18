@@ -180,7 +180,7 @@ class ProductListCacheTest {
                 checked++;
             }
         }
-        assertThat(checked).isGreaterThanOrEqualTo(5);   // load 는 둘 ／ [JA] load は二つ
+        assertThat(checked).isGreaterThanOrEqualTo(5);   // load 는 둘 [JA] load は二つ
     }
 
     @Test

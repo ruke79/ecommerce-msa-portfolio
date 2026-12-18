@@ -19,9 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 배송 상태({@code delivery-status} 토픽)를 주문 상태에 반영한다 — 사가의 마지막 마디.
  *
- * <p>{@code OrderStatus} 의 PROCESSING·DISPATCHED·DELIVERED 는 선언만 있고 아무도 채우지
- * 않던 값이었다(docs/25 §0). 주문은 PAID 에서 멈췄고, 프론트의 "발송됨" 필터는 영원히
- * 비어 있었으며, {@code deliveredCreatedAt} 은 언제나 null 이었다. 여기서 채운다.
+ * <p>{@code OrderStatus} 의 PROCESSING·DISPATCHED·DELIVERED 와 {@code deliveredCreatedAt} 은 여기서만 채운다(docs/25 §0).
  *
  * <h3>규칙 — 앞으로만 간다</h3>
  *
@@ -123,15 +121,11 @@ public class OrderDeliveryStatusService {
     /**
      * 원장 키와 함께 — 같은 키를 이미 반영했으면 아무것도 하지 않는다(재전달 · 새 그룹의 다시 읽기).
      *
-     * <p>키는 {@link #ledgerKey 배송 건 · 상태}다. 🐛 원장이 없을 때 "앞으로만 간다" 밖의 배송 취소가 다시 오면, 관리자가 배송을 다시 만들어
-     * PROCESSING 이 된 주문이 PAID 로 돌아갔다. 배송을 다시 만들면 배송 건 번호가 새로 생기므로 새 배송의 상태는 걸러지지 않는다.
-     * [JA] 台帳キー付き — 同じキーをすでに反映していれば何もしない(再配信 · 新しいグループの読み直し)。
-     * キーは {@link #ledgerKey 配送件 · 状態}だ。🐛 台帳がないとき「前にだけ進む」の外の配送取消が再び来ると、管理者が配送を作り直して
-     * PROCESSING になった注文が PAID に戻った。配送を作り直すと配送番号が新しくできるので、新しい配送の状態は除かれない。
-     * ledgerKey が null なら台帳を使わない(以前の動作 — 配送番号のないイベント)。
+     * <p>키는 {@link #ledgerKey 배송 건 · 상태}다. 원장이 없으면 "앞으로만 간다" 밖의 배송 취소가 다시 올 때, 관리자가 배송을 다시 만들어
+     * PROCESSING 이 된 주문이 PAID 로 돌아간다. 배송을 다시 만들면 배송 건 번호가 새로 생기므로 새 배송의 상태는 걸러지지 않는다.
      * [JA] 台帳キー付き — 同じキーを反映済みなら何もしない。配送を作り直すと配送番号が新しくなるので、新しい配送の状態は除かれない。
      *
-     * @param ledgerKey null 이면 원장을 쓰지 않는다(예전 동작 — 배송 건 번호가 없는 이벤트)
+     * @param ledgerKey null 이면 원장을 쓰지 않는다(배송 건 번호가 없는 이벤트)
      */
     @Transactional
     public boolean apply(Long orderId, String deliveryStatus, String stage, String ledgerKey) {
@@ -160,9 +154,9 @@ public class OrderDeliveryStatusService {
 
         if (current == OrderStatus.UNPAID && order.getProviderPaymentId() != null) {
             // 결제는 기록됐는데 PAID 반영(결제 응답 · 사가)이 아직이다 — 배송은 결제 완료 이벤트로 생기므로 그쪽이 먼저 올 수 있다.
-            // 🐛 2026-12-07 실습 D 재실행: 여기서 무시하고 원장에 '처리함' 을 남겨, 송장이 붙은 주문 267건(2.9%)이 다음 택배 이벤트까지 PAID 에
-            //    머물렀다(배송 생성 16:36:16.2 · 송장 17.4 · 주문 PAID 18.4). 던지면 원장 기록도 함께 되돌려지고 Kafka 가 잠시 뒤 다시 준다.
-            // [JA] 決済は記録済みだが PAID の反映がまだ — 無視して台帳に残していたため、送り状付きの注文が PAID に留まった。投げれば台帳も戻り再配信される。
+            // 무시하고 원장에 '처리함' 을 남기면 송장이 붙은 주문이 다음 택배 이벤트까지 PAID 에 머문다. 던지면 원장 기록도 함께
+            //    되돌려지고 Kafka 가 잠시 뒤 다시 준다.
+            // [JA] 決済は記録済みだが PAID の反映がまだ — 無視して台帳に残すと送り状付きの注文が PAID に留まる。投げれば台帳も戻り再配信される。
             throw new PaymentNotYetApplied(orderId, deliveryStatus);
         }
         if (current == null || !MOVABLE.contains(current)) {
@@ -196,7 +190,7 @@ public class OrderDeliveryStatusService {
 
     /**
      * 원장 키 — 배송 건 · 상태. 발행자의 eventId({@code delivery:<주문>:<상태>})는 알림의 중복 거르기용이라 배송을 다시 만든 주문의 두 번째
-     * PENDING · CANCELLED 를 같은 값으로 본다 — 여기서는 쓰지 않는다. 배송 건 번호나 상태가 없으면 null(원장 없이 예전 동작).
+     * PENDING · CANCELLED 를 같은 값으로 본다 — 여기서는 쓰지 않는다. 배송 건 번호나 상태가 없으면 null(원장 없이 처리).
      * [JA] 台帳キー — 配送番号 · 状態。発行者の eventId は通知の重複除去用で、配送を作り直した注文の二度目を同じ値と見るので使わない。
      */
     public static String ledgerKey(String deliveryId, String deliveryStatus) {

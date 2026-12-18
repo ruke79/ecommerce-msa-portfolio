@@ -54,12 +54,6 @@ public class MongoSslConfig {
 
     @Value("${spring.data.mongodb.keystorePassword}")
     private String keystorePassword; //your CA Certifcate decoded (starts with BEGIN CERTIFICATE)
-    
-    // @Value("${spring.data.mongodb.truststore}") // 새로운 프로퍼티로 truststore 파일 경로 지정
-    // private String truststoreFile;
-    // @Value("${spring.data.mongodb.truststorePassword}") // truststore 비밀번호 지정
-    // private String truststorePassword;
-    // [JA] (コメントアウトされたコード) 新しいプロパティで truststore ファイルパスを指定 / truststore パスワードを指定
 
 
     private static boolean isSet(String value) {
@@ -74,20 +68,14 @@ public class MongoSslConfig {
     @Bean
     public MongoClient mongoClient() {
 
-        // TLS 사용 여부는 연결 문자열(spring.data.mongodb.client 의 ?ssl=)을 따른다.
-        // 예전에는 .enabled(true) 로 **하드코딩**돼 있어 URI 에 ssl=false 를 줘도 무시됐고,
-        // 아래 인증서 로딩도 무조건 실행돼 TLS 를 쓰지 않는 환경(로컬 개발, TLS 를 사이드카/프록시에서
-        // 종단하는 배포)에서는 chat-service 를 아예 띄울 수 없었다(docs/16 B-23).
-        // Redisson 의 rediss:// 하드코딩(docs/14 B-14)과 같은 부류의 문제다.
-        // [JA] TLS の使用有無は接続文字列(spring.data.mongodb.client の ?ssl=)に従う。
-        //      以前は .enabled(true) で**ハードコード**されており URI に ssl=false を与えても無視され、
-        //      下の証明書読み込みも無条件に実行されるため、TLS を使わない環境(ローカル開発、TLS をサイドカー/プロキシで
-        //      終端するデプロイ)では chat-service をまったく起動できなかった(docs/16 B-23)。
-        //      Redisson の rediss:// ハードコード(docs/14 B-14)と同じ類の問題である。
+        // TLS 사용 여부는 연결 문자열(spring.data.mongodb.client 의 ?ssl=)을 따른다 — ssl=false 면 아래 인증서 로딩도 하지
+        // 않아, TLS 를 쓰지 않는 환경(로컬 개발, TLS 를 사이드카/프록시에서 종단하는 배포)에서도 뜬다(docs/16 B-23).
+        // [JA] TLS を使うかは接続文字列(spring.data.mongodb.client の ?ssl=)に従う — ssl=false なら下の証明書読み込みもしないので、
+        //      TLS を使わない環境(ローカル開発、TLS をサイドカー/プロキシで終端する配備)でも起動する(docs/16 B-23)。
         ConnectionString connectionString = new ConnectionString(mongoProperties.getClient());
         boolean sslEnabled = connectionString.getSslEnabled() != null
                 ? connectionString.getSslEnabled()
-                : true;   // 명시하지 않으면 기존 동작(TLS 사용)을 유지한다 — 안전한 기본값 ／ [JA] 明示しなければ既存の動作(TLS 使用)を維持する — 安全なデフォルト
+                : true;   // 명시하지 않으면 TLS 를 쓴다 — 안전한 기본값 [JA] 明示しなければ TLS を使う — 安全な既定値
 
         if (!sslEnabled) {
             return MongoClients.create(baseSettings(connectionString).build());
@@ -110,14 +98,6 @@ public class MongoSslConfig {
         }
 
         try {
-
-            // TrustStore 설정: truststore 파일을 직접 로드
-            // KeyStore trustStore = KeyStore.getInstance(KeyStore.getDefaultType());
-            // FileInputStream trustStoreStream = new FileInputStream(truststoreFile);
-            // trustStore.load(trustStoreStream, truststorePassword.toCharArray());
-            // trustStoreStream.close();
-            // [JA] (コメントアウトされたコード) TrustStore 設定: truststore ファイルを直接ロードする
-            //      (既定タイプの KeyStore を作り、truststoreFile を FileInputStream で開いて truststorePassword でロードし、ストリームを閉じる)。
 
             // .pem CA 인증서 설정 (신뢰할 수 있는 인증서)
             // [JA] .pem CA 証明書の設定(信頼できる証明書)
@@ -145,11 +125,9 @@ public class MongoSslConfig {
             kmf.init(keyStore, keystorePassword.toCharArray());
             
             SSLContext sslContext = SSLContext.getInstance("TLS");
-            sslContext.init(kmf.getKeyManagers(), tmf.getTrustManagers(), null);  // 이 부분이 중요 ／ [JA] この部分が重要
-
             // KeyManagerFactory와 TrustManagerFactory 모두 사용하여 상호 TLS 설정
-            //sslContext.init(kmf.getKeyManagers(), tmf.getTrustManagers(), null);
             // [JA] KeyManagerFactory と TrustManagerFactory の両方を使って相互 TLS を設定
+            sslContext.init(kmf.getKeyManagers(), tmf.getTrustManagers(), null);
 
             // MongoClientSettings에 SSL Context 설정
             // [JA] MongoClientSettings に SSL Context を設定

@@ -150,7 +150,7 @@ public final class PhoneNumbers {
         if (e164 == null || e164.length() < 8) {
             return "***";
         }
-        int keepFront = 5;   // +82 + 통신사 앞자리 정도 ／ [JA] +82 + 通信事業者の先頭桁程度
+        int keepFront = 5;   // +82 + 통신사 앞자리 정도 [JA] +82 + 通信事業者の先頭桁程度
         int keepBack = 4;
         return e164.substring(0, keepFront)
                 + "*".repeat(Math.max(0, e164.length() - keepFront - keepBack))

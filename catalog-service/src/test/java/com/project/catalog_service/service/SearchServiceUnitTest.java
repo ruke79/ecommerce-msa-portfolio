@@ -816,7 +816,7 @@ class SearchServiceUnitTest {
             SearchResultDto result = service.searchProducts(params, SearchEngine.POSTGRES);
 
             org.assertj.core.api.Assertions.assertThat(result.getProduct().getContent()).hasSize(10);
-            org.assertj.core.api.Assertions.assertThat(result.getTotalProducts()).isEqualTo(21);   // 앞 쪽 10 + 이 쪽 10 + 더 있음 1 ／ [JA] 前ページ 10 + このページ 10 + まだある 1
+            org.assertj.core.api.Assertions.assertThat(result.getTotalProducts()).isEqualTo(21);   // 앞 쪽 10 + 이 쪽 10 + 더 있음 1 [JA] 前ページ 10 + このページ 10 + まだある 1
         }
         verify(countQuery, org.mockito.Mockito.never()).fetchOne();
     }
@@ -863,7 +863,7 @@ class SearchServiceUnitTest {
         service.searchProducts(subOnly, SearchEngine.POSTGRES);
 
         verify(listQuery, org.mockito.Mockito.times(2)).fetch();
-        verify(subCategoryRepository, org.mockito.Mockito.times(1)).findParentCategoryId(102L);   // 하위만이면 묻지 않는다 ／ [JA] サブカテゴリだけなら問い合わせない
+        verify(subCategoryRepository, org.mockito.Mockito.times(1)).findParentCategoryId(102L);   // 하위만이면 묻지 않는다 [JA] サブカテゴリだけなら問い合わせない
     }
 
     @Test

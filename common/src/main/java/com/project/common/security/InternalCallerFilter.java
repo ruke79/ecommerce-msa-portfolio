@@ -63,10 +63,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <h3>신원 헤더는 누가 보냈나 — {@code internal-auth.identity-mode} (docs/57 §16)</h3>
  *
- * <p>🔒 예전에는 신원 헤더가 <b>있기만 하면</b> 게이트웨이가 붙인 것으로 믿고 아무것도 보지 않았다. 서비스는 인증서 없는 연결도
- * 받고(client-auth=want) 네트워크 정책은 같은 네임스페이스를 다 허용하므로, 클러스터 안의 파드 하나가 {@code User-Role:
- * ROLE_ADMIN} 이나 남의 {@code User-Id} 를 직접 붙이면 그대로 관리자 · 그 사용자가 됐다. 이제 게이트웨이도 자기 인증서
- * (CN=gateway-server)를 낸다. 헤더를 믿는 것은 보낸 쪽 인증서에 따라 다르다:
+ * <p>🔒 신원 헤더가 <b>있기만 하면</b> 믿으면 안 된다. 서비스는 인증서 없는 연결도 받고(client-auth=want) 네트워크 정책은
+ * 같은 네임스페이스를 다 허용하므로, 클러스터 안의 파드 하나가 {@code User-Role: ROLE_ADMIN} 이나 남의 {@code User-Id} 를
+ * 직접 붙이면 그대로 관리자 · 그 사용자가 된다. 그래서 게이트웨이도 자기 인증서(CN=gateway-server)를 낸다. 헤더를 믿는 것은 보낸 쪽 인증서에 따라 다르다:
  * <ul>
  *   <li>게이트웨이({@code internal-auth.gateway-subjects}) — 셋 다 믿는다. 게이트웨이는 클라이언트가 보낸 같은 헤더를 지우고
  *       토큰에서 다시 붙인다.</li>
@@ -128,8 +127,8 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <h3>身元ヘッダーは誰が送ったか — {@code internal-auth.identity-mode}</h3>
  *
- * <p>🔒 以前は身元ヘッダーが<b>ありさえすれば</b>ゲートウェイが付けたものと信じていた — クラスター内の Pod が {@code User-Role:
- * ROLE_ADMIN} や他人の {@code User-Id} を直接付ければ、そのまま管理者・その利用者になれた。今はゲートウェイも自分の証明書
+ * <p>🔒 身元ヘッダーが<b>ありさえすれば</b>信じる、ではいけない — クラスター内の Pod が {@code User-Role:
+ * ROLE_ADMIN} や他人の {@code User-Id} を直接付ければ、そのまま管理者・その利用者になれる。そのためゲートウェイも自分の証明書
  * (CN=gateway-server)を提示する。ゲートウェイからは三つとも信じ、内部サービスからは {@code User-Id} だけ(利用者の代理呼び出し)、
  * 内部証明書なしなら三つとも捨てて匿名にする。{@code observe}(デフォルト)は記録だけ、{@code enforce} で捨てる。
  *
@@ -161,7 +160,7 @@ public class InternalCallerFilter extends OncePerRequestFilter {
     private static final String ROLE = "User-Role";
     private static final String USER_ID = "User-Id";
     private static final String USER_EMAIL = "User-Email";
-    /** 게이트웨이 인증서의 CN(ops/38 · k8s/96). ／ [JA] ゲートウェイ証明書の CN。 */
+    /** 게이트웨이 인증서의 CN(ops/38 · k8s/96). [JA] ゲートウェイ証明書の CN。 */
     public static final String DEFAULT_GATEWAY_SUBJECT = "gateway-server";
 
     /** 경로 앞부분 하나와 그것을 부를 수 있는 서비스(CN)들. */
@@ -179,17 +178,17 @@ public class InternalCallerFilter extends OncePerRequestFilter {
     // [JA] 接頭辞が長いものから — 最も具体的なルールが勝つ。
     private final List<PathRule> rules;
     private final Mode rulesMode;
-    /** 신원 헤더를 보낸 쪽 검사 — observe(기본) · enforce. off 면 예전처럼 헤더를 그대로 믿는다. */
-    // [JA] 身元ヘッダーの送り手の検査 — observe(デフォルト)・enforce。off なら以前どおりヘッダーをそのまま信じる。
+    /** 신원 헤더를 보낸 쪽 검사 — observe(기본) · enforce. off 면 헤더를 그대로 믿는다. */
+    // [JA] 身元ヘッダーの送り手の検査 — observe(デフォルト)・enforce。off ならヘッダーをそのまま信じる。
     private final Mode identityMode;
     /** 신원 헤더 셋을 모두 믿을 CN — 게이트웨이. 헤더 없는 요청에서는 내부 호출로 보지 않는다. */
     // [JA] 身元ヘッダー三つをすべて信じる CN — ゲートウェイ。ヘッダーのないリクエストでは内部呼び出しとみなさない。
     private final Set<String> gatewaySubjects;
     /**
-     * 한 번만 남기는 기록의 칸 — 🐛 예전에는 호출자 기록([mTLS caller], 경로 수만큼 생긴다)과 신원 경고([mTLS identity])가 칸 하나
-     * (상한 1000)를 같이 써서, 경로가 많은 서비스에서는 칸이 차고 나면 신원 경고가 <b>조용히</b> 더는 남지 않았다. 따로 둔다.
+     * 한 번만 남기는 기록의 칸 — 호출자 기록([mTLS caller], 경로 수만큼 생긴다)과 신원 경고([mTLS identity])는 칸을 따로 둔다.
+     * 한 칸(상한 1000)을 같이 쓰면 경로가 많은 서비스에서 칸이 차고 나서 신원 경고가 <b>조용히</b> 더는 남지 않는다.
      */
-    // [JA] 一度だけ残す記録の枠 — 以前は呼び出し元の記録と身元の警告が一つの枠(上限 1000)を共有し、枠が埋まると警告が黙って消えた。
+    // [JA] 一度だけ残す記録の枠 — 呼び出し元の記録と身元の警告は枠を分ける。共有すると枠(上限 1000)が埋まった後に警告が黙って消える。
     private final Set<String> seenCallers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<String> seenIdentity = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -230,7 +229,7 @@ public class InternalCallerFilter extends OncePerRequestFilter {
             try (InputStream in = Files.newInputStream(file)) {
                 return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(in);
             }
-        } catch (Exception e) {   // 잘못된 경로(InvalidPathException)·깨진 PEM 도 "없음" 이다 ／ [JA] 不正パス(InvalidPathException)・壊れた PEM も「なし」
+        } catch (Exception e) {   // 잘못된 경로(InvalidPathException)·깨진 PEM 도 "없음" 이다 [JA] 不正パス(InvalidPathException)・壊れた PEM も「なし」
             log.error("내부 CA 인증서를 읽지 못했다: {} ({})", path, e.getClass().getSimpleName());
             return null;
         }
@@ -281,9 +280,8 @@ public class InternalCallerFilter extends OncePerRequestFilter {
                 //      ログが異なるだけである(判定とは無関係)。
                 log.info("[mTLS probe] 인증서 없는 대조 호출 {} {}", request.getMethod(), request.getRequestURI());
             } else if (watched(matchedPath(request))) {
-                // 🐛 게이트웨이 인증서로 온 요청도 "내부 인증서 없이" 로 적었다 — 게이트웨이 라우트가 내부 경로를 연 것인지(설정 문제)
-                //    인증서 없는 호출인지 구분할 수 없었다. 누가 보냈는지 적는다.
-                // [JA] ゲートウェイ証明書で来たリクエストも「証明書なし」と記していた。誰が送ったかを記す。
+                // 누가 보냈는지 적는다 — 게이트웨이 라우트가 내부 경로를 연 것인지(설정 문제) 인증서 없는 호출인지 구분하려고.
+                // [JA] 誰が送ったかを記す — ゲートウェイのルートが内部経路を開けたのか、証明書なしの呼び出しかを区別するため。
                 log.warn("[mTLS observe] 내부 경로에 {} — enforce 면 거절된다. {} {}",
                         fromGateway != null ? "게이트웨이(" + fromGateway + ")가 신원 헤더 없이 넘긴 요청(공개 라우트?)" : "내부 인증서 없이 온 요청",
                         request.getMethod(), request.getRequestURI());
@@ -307,7 +305,7 @@ public class InternalCallerFilter extends OncePerRequestFilter {
         String why;
         if (service) {
             if (!present(request.getHeader(ROLE)) && !present(request.getHeader(USER_EMAIL))) {
-                return request;   // 사용자를 대신한 호출(User-Id 만) ／ [JA] 利用者の代理呼び出し(User-Id のみ)
+                return request;   // 사용자를 대신한 호출(User-Id 만) [JA] 利用者の代理呼び出し(User-Id のみ)
             }
             why = "서비스가 User-Role/User-Email 을 실었다 — User-Id 만 믿는다";
         } else {
@@ -317,10 +315,10 @@ public class InternalCallerFilter extends OncePerRequestFilter {
         String key = "identity " + who + " " + matchedPath(request)
                 .replaceAll("/\\d+(?=/|$)", "/{id}");
         if (PROBE_VALUE.equals(request.getHeader(PROBE_HEADER))) {
-            // ops/37 의 "인증서 없이 관리자 헤더" 대조 호출 — 경고로 남기면 다음 점검이 그것을 센다. ／ [JA] ops/37 の対照呼び出し。
+            // ops/37 의 "인증서 없이 관리자 헤더" 대조 호출 — 경고로 남기면 다음 점검이 그것을 센다. [JA] ops/37 の対照呼び出し。
             log.info("[mTLS probe] 인증서 없이 신원 헤더를 붙인 대조 호출 {} {}", request.getMethod(), request.getRequestURI());
         } else if (seenIdentity.size() < MAX_SEEN_CALLERS && seenIdentity.add(key)) {
-            // 헤더 값(사용자 id · 이메일 · 역할)은 남기지 않는다 — 누가 어디로 보냈는지만. ／ [JA] ヘッダーの値は残さない。
+            // 헤더 값(사용자 id · 이메일 · 역할)은 남기지 않는다 — 누가 어디로 보냈는지만. [JA] ヘッダーの値は残さない。
             log.warn("[mTLS identity] {} — caller={} {} {} ({})", why, who, request.getMethod(), request.getRequestURI(),
                     identityMode == Mode.ENFORCE ? "버린다" : "observe — 그대로 넘긴다");
         }
@@ -330,20 +328,20 @@ public class InternalCallerFilter extends OncePerRequestFilter {
     /**
      * 규칙과 대조할 경로 — 컨트롤러 매칭이 보는 것과 같게: 퍼센트 디코딩, 세그먼트의 {@code ;…} 제거, {@code //} 정리.
      *
-     * <p>🔒 예전에는 {@code getRequestURI()}(디코딩 전 원시 값)를 앞부분만 비교했다. 그런데 Spring MVC 는 디코딩하고 {@code ;…} 를
-     * 떼고 매칭한다 — {@code /api/order/intern%61l/orders/…} · {@code /api/order/internal;x/orders/…} 는 규칙
-     * ({@code /api/order/internal/orders=delivery-service})과 앞부분이 맞지 않아 "규칙 없음 = 허용 주체면 된다" 로 통과했고,
-     * 컨트롤러에는 그대로 닿아 delivery 전용 API 를 다른 서비스 인증서로 부를 수 있었다.
+     * <p>🔒 {@code getRequestURI()}(디코딩 전 원시 값)로 앞부분만 비교하면 안 된다. Spring MVC 는 디코딩하고 {@code ;…} 를
+     * 떼고 매칭하므로 {@code /api/order/intern%61l/orders/…} · {@code /api/order/internal;x/orders/…} 가 규칙
+     * ({@code /api/order/internal/orders=delivery-service})과 앞부분이 맞지 않아 "규칙 없음 = 허용 주체면 된다" 로 통과하고,
+     * 컨트롤러에는 그대로 닿아 delivery 전용 API 를 다른 서비스 인증서로 부를 수 있다.
      *
      * <p>[JA] ルールと照合するパス — コントローラーのマッチングが見るものと同じく、パーセントデコード・セグメントの {@code ;…} 除去・
-     * {@code //} 整理。以前は生の {@code getRequestURI()} を前方一致で比べており、エンコードや {@code ;} でルールを迂回できた。
+     * {@code //} 整理。生の {@code getRequestURI()} の前方一致では、エンコードや {@code ;} でルールを迂回できる。
      */
     static String matchedPath(HttpServletRequest request) {
         String path = PATHS.getPathWithinApplication(request);
         return path == null ? "" : path;
     }
 
-    /** 디코딩 · {@code ;} 제거 · {@code //} 정리를 하는 Spring 의 기본 설정. ／ [JA] Spring の既定設定。 */
+    /** 디코딩 · {@code ;} 제거 · {@code //} 정리를 하는 Spring 의 기본 설정. [JA] Spring の既定設定。 */
     private static final org.springframework.web.util.UrlPathHelper PATHS = new org.springframework.web.util.UrlPathHelper();
 
     /** 내부 CA 로 서명된 유효한 클라이언트 인증서면 그 CN(없으면 주체 전체), 아니면 null. */

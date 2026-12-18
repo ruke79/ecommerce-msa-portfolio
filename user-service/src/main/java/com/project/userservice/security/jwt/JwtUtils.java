@@ -49,9 +49,9 @@ public class JwtUtils {
 
   /**
    * 서명 키 링(docs/68 §17) — {@code JWT_SIGNING_KEYS}("kid=비밀,...") · {@code JWT_ACTIVE_KID} · {@code JWT_ACCEPT_LEGACY}.
-   * 비워 두면 예전처럼 {@code JWT_SECRET_KEY} 하나(kid "legacy")로 서명 · 검증한다. 교체 절차는 ops/46.
+   * 비워 두면 {@code JWT_SECRET_KEY} 하나(kid "legacy")로 서명 · 검증한다. 교체 절차는 ops/46.
    */
-  // [JA] 署名鍵リング。空なら従来どおり JWT_SECRET_KEY 一つ(kid "legacy")で署名・検証する。交換手順は ops/46。
+  // [JA] 署名鍵リング。空なら JWT_SECRET_KEY 一つ(kid "legacy")で署名・検証する。交換手順は ops/46。
   @Value("${spring.app.jwtSigningKeys:}")
   private String jwtSigningKeys = "";
 
@@ -83,13 +83,9 @@ public class JwtUtils {
   private String jwtRefreshCookie;
 
   /**
-   * ⚠️ 주입받는다. 예전에는 {@code RedisSessionManager.getInstance()} 로 정적 싱글턴을
-   * 가져왔는데, 그 구현이 인메모리 HashMap 이라 <b>레플리카마다 다른 기억</b>을 갖고 있었다
-   * (그 클래스 주석 참조). 이제 Redis 를 쓰므로 스프링 빈으로 받는다.
+   * ⚠️ 주입받는다 — Redis 를 쓰는 스프링 빈이라 레플리카가 같은 기억을 본다(정적 싱글턴 · 인메모리로 두지 않는다).
    *
-   * <p>[JA] ⚠️ インジェクションで受け取る。以前は {@code RedisSessionManager.getInstance()} で静的シングルトンを
-   * 取得していたが、その実装がインメモリ HashMap だったため<b>レプリカごとに異なる記憶</b>を持っていた
-   * (そのクラスのコメント参照)。今は Redis を使うので Spring Bean として受け取る。
+   * <p>[JA] ⚠️ インジェクションで受け取る — Redis を使う Spring Bean なのでレプリカが同じ記憶を見る(静的シングルトン · インメモリにしない)。
    */
   private final RedisSessionManager redisSessionMgr;
 
@@ -166,22 +162,16 @@ public class JwtUtils {
   /**
    * 안정적인 숫자 사용자 id 를 담는 클레임 이름.
    *
-   * <p><b>왜 필요한가.</b> 예전에는 토큰의 subject(이메일)만 있었고, 게이트웨이는 그것을
-   * {@code User-Id} 헤더로 하위 서비스에 넘겼다. 그런데 delivery-service·notification-service
-   * 는 사용자를 <b>숫자 id</b> 로 저장한다. 그래서 이름은 User-Id 인데 값은 이메일 문자열인
-   * 상태였고, 그 헤더를 {@code Long} 으로 받는 컨트롤러는 타입 변환에 실패해 실제 게이트웨이를
-   * 거친 요청에 <b>전부 400</b> 을 돌려줬다.
+   * <p><b>왜 필요한가.</b> 게이트웨이는 이 값을 {@code User-Id} 헤더로 하위 서비스에 넘긴다 — 하위 서비스는 사용자를
+   * <b>숫자 id</b> 로 저장하고 그 헤더를 {@code Long} 으로 받는다(subject 의 이메일을 넘기면 타입 변환에 실패해 400).
    *
    * <p>이메일을 식별자로 쓰는 것 자체도 문제다. 이메일은 <b>바뀔 수 있는 값</b>이라 사용자가
    * 이메일을 변경하면 과거 데이터와의 연결이 끊긴다. 소유권 판정의 기준은 불변 id 여야 한다.
    *
    * <p>[JA] 安定した数値のユーザー id を入れるクレーム名。
    *
-   * <p><b>なぜ必要か。</b> 以前はトークンの subject(メールアドレス)しか無く、ゲートウェイはそれを
-   * {@code User-Id} ヘッダーとして下流サービスに渡していた。ところが delivery-service・notification-service
-   * はユーザーを<b>数値 id</b> で保存している。そのため名前は User-Id なのに値はメールアドレス文字列という
-   * 状態で、そのヘッダーを {@code Long} で受けるコントローラは型変換に失敗し、実際にゲートウェイを
-   * 経由したリクエストに<b>すべて 400</b> を返していた。
+   * <p><b>なぜ必要か。</b> ゲートウェイはこの値を {@code User-Id} ヘッダーとして下流サービスに渡す — 下流サービスは
+   * ユーザーを<b>数値 id</b> で保存し、そのヘッダーを {@code Long} で受ける(subject のメールアドレスを渡すと型変換に失敗し 400)。
    *
    * <p>メールアドレスを識別子として使うこと自体も問題である。メールアドレスは<b>変わり得る値</b>なので、ユーザーが
    * メールアドレスを変更すると過去データとの紐付けが切れる。所有権判定の基準は不変の id でなければならない。
@@ -191,24 +181,21 @@ public class JwtUtils {
   /**
    * 🔒 토큰 종류 클레임 — {@code access} · {@code refresh}.
    *
-   * <p>🐛 예전에는 둘이 <b>같은 키·같은 클레임</b>으로 서명돼 구분할 수 없었다. 게이트웨이는 서명과 만료만 봤으므로 14일짜리
-   * 리프레시 토큰을 {@code Authorization: Bearer} 에 넣으면 액세스 토큰으로 통과했다 — 그리고 로그아웃은 리프레시를 Redis 에서
-   * 지울 뿐이라 <b>로그아웃한 뒤에도 14일 동안</b> 그 토큰으로 API 를 부를 수 있었다. 리프레시 쿠키는 경로 {@code /} 라 모든
-   * 요청에 실려 다니므로, 한 번 새면 그 창이 그대로 열려 있었다.
+   * <p>둘은 같은 키로 서명되므로 이 클레임으로만 구분된다 — 구분하지 않으면 14일짜리 리프레시 토큰을
+   * {@code Authorization: Bearer} 에 넣어 액세스 토큰으로 쓸 수 있고, 로그아웃은 리프레시를 Redis 에서 지울 뿐이라
+   * <b>로그아웃한 뒤에도 14일 동안</b> API 를 부를 수 있다(리프레시 쿠키는 경로 {@code /} 라 모든 요청에 실린다).
    *
-   * <p>이제 게이트웨이·user-service·chat-service 는 {@code access} 인 토큰만 신원으로 받고, 리프레시 경로는 {@code access} 를
+   * <p>게이트웨이·user-service·chat-service 는 {@code access} 인 토큰만 신원으로 받고, 리프레시 경로는 {@code access} 를
    * 거절한다. 이 클레임이 없는 옛 액세스 토큰은 배포 뒤 한 번 401 을 받는다 — 화면은 401 이면 리프레시로 새 토큰을 받는다.
    * 옛 리프레시 토큰(클레임 없음)은 리프레시 경로에서만 계속 통한다(최대 14일, 그 뒤로 자연히 사라진다).
    *
    * <p>[JA] 🔒 トークン種別クレーム — {@code access} ・ {@code refresh}。
    *
-   * <p>🐛 以前は両者が<b>同じ鍵・同じクレーム</b>で署名されていて区別できなかった。ゲートウェイは署名と有効期限しか
-   * 見ていなかったので、14日有効のリフレッシュトークンを {@code Authorization: Bearer} に入れるとアクセストークンとして
-   * 通ってしまった — しかもログアウトはリフレッシュトークンを Redis から消すだけなので、<b>ログアウト後も14日間</b>
-   * そのトークンで API を呼べた。リフレッシュ Cookie はパスが {@code /} ですべてのリクエストに付いて回るため、
-   * 一度漏れるとその窓がそのまま開きっぱなしだった。
+   * <p>両者は同じ鍵で署名されるので、このクレームでだけ区別される — 区別しないと14日有効のリフレッシュトークンを
+   * {@code Authorization: Bearer} に入れてアクセストークンとして使え、ログアウトはリフレッシュトークンを Redis から消すだけなので
+   * <b>ログアウト後も14日間</b> API を呼べてしまう(リフレッシュ Cookie はパス {@code /} ですべてのリクエストに付く)。
    *
-   * <p>今はゲートウェイ・user-service・chat-service は {@code access} のトークンだけを身元として受け入れ、リフレッシュ経路は
+   * <p>ゲートウェイ・user-service・chat-service は {@code access} のトークンだけを身元として受け入れ、リフレッシュ経路は
    * {@code access} を拒否する。このクレームの無い古いアクセストークンはデプロイ後に一度 401 を受ける — 画面は 401 なら
    * リフレッシュで新しいトークンを取得する。古いリフレッシュトークン(クレーム無し)はリフレッシュ経路でのみ引き続き
    * 通用する(最大14日、その後は自然に消える)。
@@ -377,15 +364,13 @@ public class JwtUtils {
   /**
    * 검증된 토큰의 subject(이메일).
    *
-   * <p>🐛 예전에는 {@code ExpiredJwtException} 을 잡아 <b>만료된 토큰의 subject 도 돌려줬다.</b> 인증 필터가 이것만 불렀으므로
-   * user-service 는 만료된 액세스 토큰을 유효로 취급했다(만료 검사는 주석 처리돼 있었다). 이제 만료면 던진다 — 부르는 쪽은
+   * <p>만료면 던진다 — 만료된 토큰의 subject 를 돌려주면 그것만 부르는 곳이 만료된 액세스 토큰을 유효로 취급한다. 부르는 쪽은
    * 모두 먼저 {@link #validateJwtToken} 을 거친다.
    *
    * <p>[JA] 検証済みトークンの subject(メールアドレス)。
    *
-   * <p>🐛 以前は {@code ExpiredJwtException} を捕捉して<b>期限切れトークンの subject も返していた。</b> 認証フィルタは
-   * これだけを呼んでいたので、user-service は期限切れのアクセストークンを有効として扱っていた(期限チェックは
-   * コメントアウトされていた)。今は期限切れなら例外を投げる — 呼び出し側はすべて先に {@link #validateJwtToken} を通る。
+   * <p>期限切れなら例外を投げる — 期限切れトークンの subject を返すと、これだけを呼ぶ所が期限切れのアクセストークンを有効と扱う。
+   * 呼び出し側はすべて先に {@link #validateJwtToken} を通る。
    */
   public String getIdFromJwtToken(String token) {
     return Jwts.parser()
@@ -473,7 +458,7 @@ public class JwtUtils {
    * <p>비밀번호를 바꾼 시각과 견주어 <b>그보다 먼저 발급된 리프레시 토큰을 거절</b>하는 데
    * 쓴다. 리프레시 토큰은 Redis 에 sessionId 로만 저장돼 "이 사용자의 모든 세션" 을 뒤집어
    * 찾을 수 없고, {@code RedisSessionManager} 도 사용자마다 마지막 세션 하나만 기억해 모든 세션을
-   * 열거할 수 없다(처음 쓸 때는 인메모리 HashMap 이었다 — 지금은 Redis) — 발급 시각으로 거르면 DB 한 곳만 보면 된다.
+   * 열거할 수 없다 — 발급 시각으로 거르면 DB 한 곳만 보면 된다.
    *
    * <p>[JA] トークンが発行された時刻。
    *
@@ -561,19 +546,15 @@ public class JwtUtils {
 
   // Http only cookie + JWT
   //
-  // 🗑️ 예전에는 여기 ResponseCookie 로 쿠키를 만드는 메서드 다섯 개가 있었고 SameSite=None 이었다. 부르는 곳이 없었다 — 실제 쿠키는
-  //    전부 아래 createCookie 가 만든다. 코드를 읽는 사람이 "리프레시 쿠키가 SameSite=None" 이라고 오해하게만 했다.
-  // [JA] 🗑️ 以前はここに ResponseCookie で Cookie を作るメソッドが5つあり SameSite=None だった。呼び出し元はなかった — 実際の Cookie は
-  //    すべて下の createCookie が作る。読む人に「リフレッシュ Cookie は SameSite=None」と誤解させるだけだった。
+  // 쿠키는 전부 아래 createCookie 가 만든다.
+  // [JA] Cookie はすべて下の createCookie が作る。
 
   /**
-   * 🐛 예전에는 {@code int expiry} 였고 단위가 호출하는 쪽마다 달랐다 — 2FA 대기 쿠키는 초를, 리프레시 쿠키는
-   * {@code jwtRefreshExpirationMs}(밀리초)를 넘겼다. {@code Max-Age} 는 초라서 14일짜리 리프레시 쿠키가 약 38년짜리가
-   * 됐다(1,209,600,000초). 단위를 타입으로 못 박는다(docs/57 §2).
+   * 수명은 {@code Duration} 으로 받는다 — 단위를 타입으로 못 박는다({@code Max-Age} 는 초라서, 밀리초를 넘기면 14일짜리
+   * 쿠키가 약 38년짜리가 된다, docs/57 §2).
    *
-   * <p>[JA] 🐛 以前は {@code int expiry} で、単位が呼び出し側ごとに異なっていた — 2FA 待機 Cookie は秒を、リフレッシュ Cookie は
-   * {@code jwtRefreshExpirationMs}(ミリ秒)を渡していた。{@code Max-Age} は秒なので、14日のリフレッシュ Cookie が約38年の
-   * ものになっていた(1,209,600,000秒)。単位を型で固定する(docs/57 §2)。
+   * <p>[JA] 寿命は {@code Duration} で受ける — 単位を型で固定する({@code Max-Age} は秒なので、ミリ秒を渡すと14日の
+   * Cookie が約38年になる、docs/57 §2)。
    *
    * @param maxAge 쿠키 수명. {@link Duration#ZERO} 면 지운다
    *               [JA] Cookie の寿命。{@link Duration#ZERO} なら削除する
@@ -589,7 +570,7 @@ public class JwtUtils {
     //    2FA 확인, 로그아웃)은 모두 POST 라, 남의 사이트가 사용자 브라우저로 그것들을 대신 보내는 CSRF 가 여기서 막힌다.
     //    액세스 토큰은 쿠키가 아니라 Authorization 헤더로 다니므로 애초에 CSRF 대상이 아니다.
     //
-    //    🐛 예전에는 속성을 아예 적지 않았다. 브라우저마다 기본값이 다르다 — Chrome 은 Lax 로 보되 발급 후 2분 동안은 교차 사이트
+    //    속성을 명시한다. 브라우저마다 기본값이 다르다 — Chrome 은 Lax 로 보되 발급 후 2분 동안은 교차 사이트
     //    POST 에도 실어 보내고(Lax+POST), Safari·Firefox 는 None 으로 취급한다. 명시해야 모든 브라우저에서 같다.
     //
     //    Strict 가 아닌 이유: OAuth 제공자(구글·카카오·LINE)에서 돌아오는 것은 다른 사이트에서 시작한 최상위 GET 이동이다.
@@ -598,7 +579,7 @@ public class JwtUtils {
     // [JA] 🔒 SameSite=Lax — 他サイトから始まった POST・fetch には Cookie が載らない。Cookie で身元を運ぶ要求(リフレッシュのローテーション、
     //    2FA 確認、ログアウト)はすべて POST なので、他サイトがユーザーのブラウザで代わりに送る CSRF がここで止まる。
     //    アクセストークンは Cookie ではなく Authorization ヘッダーで運ぶので、そもそも CSRF の対象ではない。
-    //    🐛 以前は属性を書いていなかった。ブラウザごとに既定値が違う(Chrome は Lax 扱いだが発行後2分は他サイトの POST にも載せる、
+    //    属性を明示する。ブラウザごとに既定値が違う(Chrome は Lax 扱いだが発行後2分は他サイトの POST にも載せる、
     //    Safari・Firefox は None 扱い)。明示してすべてのブラウザで同じにする。
     //    Strict にしない理由: OAuth 提供者から戻るのは他サイト発のトップレベル GET 遷移で、Strict だと既存の Cookie が載らない。
     //    フロントと API が同じサイトにある前提 — 運用構成(nginx が同じホストでプロキシ)はそうなっている。

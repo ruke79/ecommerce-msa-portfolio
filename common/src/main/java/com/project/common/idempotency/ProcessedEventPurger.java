@@ -17,8 +17,7 @@ import org.slf4j.LoggerFactory;
 /**
  * 컨슈머 멱등 원장({@code <스키마>.processed_event}) 정리 — 보존 기간이 지난 행을 조금씩 지운다(docs/12 §2 "보존").
  *
- * <p><b>왜.</b> 원장은 처리한 이벤트마다 한 줄을 남기는데(coupon · catalog · cart), 마이그레이션 주석이 "주기적으로 정리해도 된다" 고만
- * 적었고 지우는 곳이 없어 영구히 쌓였다. 원장이 막는 것은 <b>같은 이벤트가 다시 오는 것</b>이고, 다시 올 수 있는 기간은 정해져 있다:
+ * <p><b>왜.</b> 원장은 처리한 이벤트마다 한 줄을 남기므로(coupon · catalog · cart), 지우지 않으면 영구히 쌓인다. 원장이 막는 것은 <b>같은 이벤트가 다시 오는 것</b>이고, 다시 올 수 있는 기간은 정해져 있다:
  * 원래 토픽 보존(7일), 그리고 DLT(14일)에서 원래 토픽으로 다시 보내면 거기서 또 7일. 그보다 오래된 행은 아무것도 막지 않는다.
  *
  * <p><b>안전장치.</b>
@@ -47,12 +46,16 @@ import org.slf4j.LoggerFactory;
  * </ul>
  * <p>[JA] 基準時刻は {@code clock} のローカル時間である — 台帳の {@code processed_at} は {@code LocalDateTime.now()}(JVM 既定のタイムゾーン)
  * または DB の {@code now()}(ドライバがセッションのタイムゾーンを JVM 既定に合わせる)で書かれる。
+ *
+ * <p>[JA] コンシューマ冪等台帳の掃除 — 保存期間を過ぎた行を少しずつ削除する。台帳が防ぐのは同じイベントの再到着で、その期間は決まっている
+ * (元トピック 7 日、DLT 14 日から元トピックへ戻すとさらに 7 日)。保存は 22 日未満にならず、batchSize 行ずつ文ごとにコミットし、一回は
+ * maxBatches 回で止まる。表名は {@code <スキーマ>.processed_event} の形だけを受け付ける(SQL にそのまま入るため)。
  */
 public final class ProcessedEventPurger {
 
     private static final Logger log = LoggerFactory.getLogger(ProcessedEventPurger.class);
 
-    /** DLT 보존 14일(ops/02) + 원래 토픽 보존 7일 + 하루. 이보다 짧으면 DLT 에서 되돌린 이벤트가 원장을 지나 두 번 반영될 수 있다. ／ [JA] DLT 保持 14 日(ops/02) + 元トピック保持 7 日 + 1 日。これより短いと DLT から戻したイベントが台帳を過ぎて二重に反映されうる。 */
+    /** DLT 보존 14일(ops/02) + 원래 토픽 보존 7일 + 하루. 이보다 짧으면 DLT 에서 되돌린 이벤트가 원장을 지나 두 번 반영될 수 있다. [JA] DLT 保持 14 日(ops/02) + 元トピック保持 7 日 + 1 日。これより短いと DLT から戻したイベントが台帳を過ぎて二重に反映されうる。 */
     public static final Duration MIN_RETENTION = Duration.ofDays(22);
 
     private static final Pattern TABLE = Pattern.compile("[a-z_]+\\.processed_event");
@@ -88,12 +91,12 @@ public final class ProcessedEventPurger {
         this.clock = clock;
     }
 
-    /** 실제로 쓰는 보존 기간(하한을 적용한 뒤). ／ [JA] 実際に使う保持期間(下限を適用した後)。 */
+    /** 실제로 쓰는 보존 기간(하한을 적용한 뒤). [JA] 実際に使う保持期間(下限を適用した後)。 */
     public Duration retention() {
         return retention;
     }
 
-    /** @return 지운 줄 수. ／ [JA] 削除した行数。 */
+    /** @return 지운 줄 수. [JA] 削除した行数。 */
     public long purge() throws SQLException {
         Timestamp cutoff = Timestamp.valueOf(LocalDateTime.now(clock).minus(retention));
         long total = 0;

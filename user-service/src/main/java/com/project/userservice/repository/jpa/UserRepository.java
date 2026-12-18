@@ -6,10 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.data.jpa.repository.Lock;
-import jakarta.persistence.LockModeType;
 
-import com.project.userservice.model.ShippingAddress;
 import com.project.userservice.model.User;
 
 import java.util.List;
@@ -18,19 +15,9 @@ import java.util.Optional;
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
     
-    // --- 비관적 잠금 적용 ---
-    // 사용자 정보를 수정하기 전에 락을 걸어 다른 트랜잭션의 접근을 막습니다.    
-    //@Lock(LockModeType.PESSIMISTIC_WRITE)
-    // [JA] --- 悲観ロックの適用 ---
-    //      ユーザー情報を修正する前にロックをかけて他のトランザクションのアクセスを防ぐ。
-    Optional<User> findByName(String name);  // 별명으로 검색 ／ [JA] ニックネームで検索
+    Optional<User> findByName(String name);  // 별명으로 검색 [JA] ニックネームで検索
     
-    // --- 낙관적 잠금 적용 ---
-    // 엔티티의 @Version 필드를 사용하여 동시성 충돌을 감지합니다.    
-    //@Lock(LockModeType.OPTIMISTIC)
-    // [JA] --- 楽観ロックの適用 ---
-    //      エンティティの @Version フィールドを使って同時実行の衝突を検知する。
-    Optional<User> findByUsername(String name);  // 실명으로 검색 ／ [JA] 実名で検索
+    Optional<User> findByUsername(String name);  // 실명으로 검색 [JA] 実名で検索
 
     Boolean existsByUsername(String username);
 
@@ -50,10 +37,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     void delete(User user);
 
-    // 🐛 지웠다: findAddressesByUserUserId — ON 조건 없는 엔티티 조인이라 모든 사용자의 주소를 돌려줄 수 있는 모양이었다(쓰는 곳 없음).
-    //    배송지는 ShippingAddressRepository 의 소유자 조건 쿼리로만 읽는다.
-    // [JA] 🐛 削除した: findAddressesByUserUserId — ON 条件のないエンティティ結合で、全ユーザーの住所を返しうる形だった(使用箇所なし)。
-    //      配送先は ShippingAddressRepository の所有者条件付きクエリでだけ読む。
+    // 배송지는 여기서 읽지 않는다 — ShippingAddressRepository 의 소유자 조건 쿼리로만 읽는다.
+    // [JA] 配送先はここで読まない — ShippingAddressRepository の所有者条件付きクエリでだけ読む。
 
     @Transactional
     @Modifying
@@ -92,9 +77,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
      *
      * <p>🔴 <b>더 새 회차가 찍은 행은 덮지 않는다</b>({@code tierComputedAt <= :computedAt}). 두 회차가 겹치면(임대가 만료된 뒤
      * 늦게 끝난 회차 등) 옛 회차가 새 회차의 등급 · 시각을 옛 값으로 되돌리고, 새 회차의 강등이 그 행을 "손대지 않은 행" 으로 읽어
-     * BASIC 으로 내렸다. 0 을 돌려주는 것은 정상이다 — 새 회차가 이미 매겼다.
+     * BASIC 으로 내린다. 0 을 돌려주는 것은 정상이다 — 새 회차가 이미 매겼다.
      */
-    // [JA] より新しい回が付けた行は上書きしない。古い回が新しい回の値を戻し、新しい回の降格がそれを BASIC に下げていた。
+    // [JA] より新しい回が付けた行は上書きしない。上書きすると古い回が新しい回の値を戻し、新しい回の降格がそれを BASIC に下げてしまう。
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update User u set u.tier = :tier, u.lifetimeOrderCount = :lifetimeOrderCount, "

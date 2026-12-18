@@ -43,12 +43,9 @@ import org.springframework.kafka.listener.DefaultErrorHandler;
 public class KafkaConsumerConfig {
 
     /**
-     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다.
-     * 예전에는 이 클래스마다 같은 여섯 줄을 복제했고, 값이 비어 있어도 그대로 넣어
-     * SSL 을 켜는 순간 빈 경로로 죽는 조합이었다.
-     *
-     * <p>[JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る。
-     * 以前はクラスごとに同じ 6 行を複製し、値が空でもそのまま入れていたため、SSL を有効にした瞬間に空のパスで落ちる組み合わせだった。
+     * Kafka 보안 프로퍼티(SSL/SASL)는 {@link KafkaSecuritySettings} 한 곳에서 만든다 — 빈 값은 넣지 않아
+     * SSL 을 켜도 빈 경로로 죽지 않는다.
+     * [JA] Kafka のセキュリティプロパティ(SSL/SASL)は {@link KafkaSecuritySettings} 一か所で作る — 空の値は入れないので SSL を有効にしても空のパスで落ちない。
      */
     @Autowired
     private Environment environment;
@@ -79,11 +76,11 @@ public class KafkaConsumerConfig {
         config.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         config.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
-        // 오프셋이 없을 때(새 리스너를 처음 배포 · 그룹 오프셋 만료)는 처음부터. 🐛 예전에는 latest 라 그 사이의 메시지 — 가입 확인 ·
-        // 비밀번호 재설정(outgoing-mail) · 보안 경고까지 — 가 조용히 사라졌다. 다시 읽어도 각 리스너의 멱등 키(sourceEventId ·
+        // 오프셋이 없을 때(새 리스너를 처음 배포 · 그룹 오프셋 만료)는 처음부터 — latest 면 그 사이의 메시지(가입 확인 ·
+        // 비밀번호 재설정(outgoing-mail) · 보안 경고까지)가 조용히 사라진다. 다시 읽어도 각 리스너의 멱등 키(sourceEventId ·
         // eventId)가 중복을 거른다. 지금 이 순간에만 의미 있는 접속 알림(user-presence)만 리스너에서 latest 로 둔다.
-        // [JA] オフセットがないときは最初から。以前は latest で、新しいリスナーの初回デプロイやオフセット失効の間のメッセージ(登録確認・
-        //      パスワード再設定・セキュリティ警告まで)が黙って消えていた。冪等キーが重複を除く。今だけ意味のある接続通知だけ latest。
+        // [JA] オフセットがないときは最初から — latest だと新しいリスナーの初回デプロイやオフセット失効の間のメッセージ(登録確認・
+        //      パスワード再設定・セキュリティ警告まで)が黙って消える。冪等キーが重複を除く。今だけ意味のある接続通知だけ latest。
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         config.putAll(securityProps());

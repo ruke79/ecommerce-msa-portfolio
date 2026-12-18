@@ -37,7 +37,7 @@ public class FileUtil {
      * 그런데 이 클래스의 기본값은 {@code "image"}(단수)라, 그대로 쓰면 키가
      * {@code image/…} 가 되어 <b>업로드는 성공하는데 브라우저에서 403</b> 이 된다.
      * 일괄 임포트가 올리는 이미지는 CSV 의 경로({@code images/food/Image_2.jpg})를
-     * 그대로 키로 쓰므로 정책에 맞고, 그래서 그쪽만 잘 보였다.
+     * 그대로 키로 쓰므로 정책에 맞는다.
      *
      * <p>기본값은 바꾸지 않는다 — 다른 호출부가 생겼을 때 조용히 경로가 달라지는 것보다,
      * 접두사를 필요로 하는 쪽이 명시하는 편이 낫다.
@@ -52,10 +52,8 @@ public class FileUtil {
         String original = file.getOriginalFilename();
         String extension = original == null ? null : StringUtils.getFilenameExtension(original);
 
-        // 예전에는 Objects.requireNonNull(getOriginalFilename()) 이었다. 파일명이 없는
-        // 업로드는 드물지만 가능하고, 그때 NullPointerException 이 500 으로 나갔다.
-        // [JA] 以前は Objects.requireNonNull(getOriginalFilename()) だった。ファイル名のないアップロードはまれだがありえて、
-        //      そのとき NullPointerException が 500 で出ていた。
+        // 파일명이 없는 업로드도 드물지만 가능하다 — NPE(500)가 아니라 지원하지 않는 파일로 거절한다.
+        // [JA] ファイル名のないアップロードも稀だがありうる — NPE(500)ではなく非対応ファイルとして拒否する。
         if (extension == null || !isValidFileType(extension)) {
             throw ErrorCode.throwUnSupportedFile();
         }
@@ -67,7 +65,7 @@ public class FileUtil {
         return prefix + filename + "." + extension.toLowerCase();
     }
 
-    /** 확장자 비교는 대소문자를 가리지 않는다 — 카메라가 {@code .JPG} 로 주는 경우가 흔하다. ／ [JA] 拡張子の比較は大文字小文字を区別しない — カメラが {@code .JPG} で出すことはよくある。 */
+    /** 확장자 비교는 대소문자를 가리지 않는다 — 카메라가 {@code .JPG} 로 주는 경우가 흔하다. [JA] 拡張子の比較は大文字小文字を区別しない — カメラが {@code .JPG} で出すことはよくある。 */
     private static boolean isValidFileType(String extension) {
         String normalized = extension.toLowerCase();
         return Arrays.stream(FileType.values())

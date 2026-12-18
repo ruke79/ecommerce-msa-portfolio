@@ -28,7 +28,7 @@ public class AvroJsonTextDeserializer implements Deserializer<String> {
 
     private final Map<String, BinaryMessageDecoder<? extends SpecificRecord>> byTopic;
 
-    /** 토픽 → 디코더. 기본은 {@link AvroDecoders#byTopic()} — 스키마가 있는 모든 토픽. ／ [JA] トピック → デコーダー。デフォルトは {@link AvroDecoders#byTopic()} — スキーマがあるすべてのトピック。 */
+    /** 토픽 → 디코더. 기본은 {@link AvroDecoders#byTopic()} — 스키마가 있는 모든 토픽. [JA] トピック → デコーダー。デフォルトは {@link AvroDecoders#byTopic()} — スキーマがあるすべてのトピック。 */
     public AvroJsonTextDeserializer() {
         this(AvroDecoders.byTopic());
     }

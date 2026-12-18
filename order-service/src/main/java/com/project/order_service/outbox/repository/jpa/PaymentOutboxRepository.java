@@ -25,7 +25,7 @@ public interface PaymentOutboxRepository extends CrudRepository<PaymentOutboxEve
     /**
      * 발행 대기 중인 아웃박스 이벤트를 <b>배타적으로 선점</b>한다.
      *
-     * <p>왜 필요한가: 예전에는 스케줄러가 {@code findByOutboxStatus(STARTED)} 로 그냥 조회했다.
+     * <p>왜 필요한가: {@code findByOutboxStatus(STARTED)} 로 그냥 조회하면
      * 레플리카가 하나일 때는 드러나지 않지만, <b>둘 이상이면 양쪽이 같은 행을 읽어 같은 이벤트를
      * 두 번 발행</b>한다. 결제 요청이 두 번 나가는 것이므로 돈이 걸린 문제다.
      *

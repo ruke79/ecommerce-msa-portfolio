@@ -67,7 +67,7 @@ import com.project.userservice.security.service.UserDetailsServiceImpl;
 @Testcontainers
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Transactional(propagation = Propagation.NOT_SUPPORTED)   // 생성기가 커밋한 행을 그대로 읽는다 ／ [JA] ジェネレーターがコミットした行をそのまま読む
+@Transactional(propagation = Propagation.NOT_SUPPORTED)   // 생성기가 커밋한 행을 그대로 읽는다 [JA] ジェネレーターがコミットした行をそのまま読む
 @DisplayName("데모 사용자 생성기 — 앱의 로그인 판정을 통과하는 계정 (docs/79)")
 class DemoUserGeneratorIntegrationTest {
 

@@ -59,16 +59,8 @@ public class UserController {
     
     // ── 내 프로필 ────────────────────────────────────────────────────────────
     //
-    // 🐛 지금까지 **프로필을 돌려주는 GET 이 없었다.** 이 컨트롤러의 엔드포인트는
-    //    /address · /save_address · /select · /delete · /payment · /changepm ·
-    //    /update-password 가 전부였다. 그래서 화면은 JWT 페이로드로 사용자 객체를
-    //    만들어 썼고(util/jwtUser.js), 거기에 없는 name·image 를 읽어 화면 곳곳에
-    //    undefined 가 찍혔다. `/profile` 본문은 아예 만들어진 적이 없다.
-    // [JA] ── 自分のプロフィール ──
-    //      🐛 これまで**プロフィールを返す GET がなかった。**このコントローラーのエンドポイントは
-    //      /address · /save_address · /select · /delete · /payment · /changepm · /update-password ですべてだった。
-    //      だから画面は JWT ペイロードでユーザーオブジェクトを作って使い(util/jwtUser.js)、そこにない name・image を
-    //      読んで画面のあちこちに undefined が出た。`/profile` の本文は一度も作られたことがない。
+    // 화면은 프로필(name · image)을 여기서 읽는다 — JWT 페이로드(util/jwtUser.js)에는 그 값이 없다.
+    // [JA] ── 自分のプロフィール ── 画面はプロフィール(name · image)をここで読む — JWT ペイロード(util/jwtUser.js)にはその値がない。
 
     /** 내 프로필. 신원은 게이트웨이가 검증한 토큰이 정한다. */
     // [JA] 自分のプロフィール。身元はゲートウェイが検証したトークンが決める。
@@ -309,11 +301,11 @@ public class UserController {
     }
 
     /**
-     * 기본 배송지로 정한다. 🐛 상태를 바꾸는데 GET 이었다 — 화면은 PUT 으로 부른다. 배포 중인 옛 화면을 위해 GET 도 한동안 받는다.
-     * 없거나 남의 주소면 404(예전에는 200 빈 본문).
+     * 기본 배송지로 정한다. 상태를 바꾸므로 화면은 PUT 으로 부른다 — 배포 중인 옛 화면을 위해 GET 도 한동안 받는다.
+     * 없거나 남의 주소면 404.
      *
-     * <p>[JA] 既定の配送先にする。🐛 状態を変えるのに GET だった — 画面は PUT で呼ぶ。デプロイ中の古い画面のため GET もしばらく受け付ける。
-     * 存在しないか他人の住所なら 404(以前は 200 で空の本文)。
+     * <p>[JA] 既定の配送先にする。状態を変えるので画面は PUT で呼ぶ — デプロイ中の古い画面のため GET もしばらく受ける。
+     * 存在しないか他人の住所なら 404。
      */
     @org.springframework.web.bind.annotation.RequestMapping(value = "/select/{addressId}",
             method = {org.springframework.web.bind.annotation.RequestMethod.PUT,
@@ -425,19 +417,12 @@ public class UserController {
     /**
      * 로그인 상태에서 비밀번호를 바꾼다.
      *
-     * <p>🐛 예전에는 <b>현재 비밀번호가 틀려도 {@code 200 "Password updated"}</b> 였다.
-     * 서비스가 조건문 안에서만 저장하고 else 없이 빠져나갔는데 반환형이 void 라, 여기서는
-     * 성공과 구분할 방법이 없었다. 이제 서비스가 예외를 던지고 그것이 400 이 된다.
+     * <p>현재 비밀번호가 틀리면 서비스가 예외를 던지고 그것이 400 이 된다.
      *
-     * <p>🐛 응답이 <b>맨 문자열</b>이라 화면의 {@code data.message} 가 언제나 undefined 였다
-     * — 바꾸는 데 성공해도 성공 문구가 빈칸으로 떴다. JSON 으로 바꾼다.
+     * <p>응답은 JSON({@code message}) — 화면이 {@code data.message} 를 읽는다(맨 문자열이면 문구가 빈칸으로 뜬다).
      *
-     * <p>[JA] ログイン状態でパスワードを変える。
-     * 🐛 以前は<b>現在のパスワードが誤っていても {@code 200 "Password updated"}</b> だった。
-     * サービスが条件文の中でだけ保存し else なしで抜けていたが戻り値が void なので、ここでは成功と区別する方法がなかった。
-     * 今はサービスが例外を投げ、それが 400 になる。
-     * 🐛 応答が<b>素の文字列</b>だったので画面の {@code data.message} は常に undefined だった
-     * — 変更に成功しても成功文言が空欄で出た。JSON に変える。
+     * <p>[JA] ログイン状態でパスワードを変える。現在のパスワードが違えばサービスが例外を投げ、それが 400 になる。
+     * 応答は JSON({@code message}) — 画面が {@code data.message} を読む(素の文字列だと文言が空欄で出る)。
      */
     @PutMapping("/update-password")
     public ResponseEntity<?> updatePassword(@RequestBody PasswordRequest request,
@@ -453,10 +438,9 @@ public class UserController {
             UserDetailsImpl user = (UserDetailsImpl) userDetails;
             userService.updatePassword(user.getId(), request.getCurrent_password(),
                     request.getNew_password());
-            // 🐛 예전: 응답은 "다른 기기에서는 다시 로그인" 이었지만 **이 기기도** 몇 분 뒤 튕겼다 — "비밀번호 변경 전에 발급된 리프레시 토큰은
-            //    거절" 이 지금 기기의 토큰에도 걸렸는데 새 토큰을 주지 않았다. 이제 모든 로그인을 끊고(다른 기기 · 채팅 · 알림 즉시) 이 기기에는
-            //    새 로그인 묶음을 쿠키로 준다(docs/68 §14).
-            // [JA] 以前は「他の端末では再ログイン」と返しつつ、この端末も数分後に弾かれた。今は全ログインを切り、この端末には新しいファミリーを渡す。
+            // 모든 로그인을 끊고(다른 기기 · 채팅 · 알림 즉시) 이 기기에는 새 로그인 묶음을 쿠키로 준다(docs/68 §14) — "비밀번호 변경
+            //    전에 발급된 리프레시 토큰은 거절" 이 이 기기의 토큰에도 걸리므로, 새 토큰을 주지 않으면 이 기기도 몇 분 뒤 튕긴다.
+            // [JA] 全ログインを切り、この端末には新しいファミリーを渡す — 渡さないとこの端末も数分後に弾かれる。
             refreshTokenService.revokeAll(user.getId());
             var fresh = refreshTokenService.createRefreshToken(user.getId());
             response.addCookie(jwtUtils.createCookie(com.project.userservice.constants.TokenType.REFRESH.getType(),

@@ -46,7 +46,7 @@ class CdcConnectorGuardrailTest {
         return cwd.getFileName().toString().equals("common") ? cwd.getParent() : cwd;
     }
 
-    /** 스케줄러가 쓰는 event_type → 토픽. PaymentOutboxScheduler / OrderOutboxScheduler 와 같아야 한다. ／ [JA] スケジューラーが使う event_type → トピック。PaymentOutboxScheduler / OrderOutboxScheduler と同じでなければならない。 */
+    /** 스케줄러가 쓰는 event_type → 토픽. PaymentOutboxScheduler / OrderOutboxScheduler 와 같아야 한다. [JA] スケジューラーが使う event_type → トピック。PaymentOutboxScheduler / OrderOutboxScheduler と同じでなければならない。 */
     private static final Map<String, String> SCHEDULER_TOPICS = Map.of(
             "payment-request", "order",
             "payment-response", "payment");

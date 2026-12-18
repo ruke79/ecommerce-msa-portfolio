@@ -21,7 +21,7 @@ package com.project.common.constants;
 public enum PaymentProvider {
     PAYPAL,
     STRIPE,
-    /** 포트원(구 아임포트) — 국내 PG·간편결제 어그리게이터. ／ [JA] ポートワン(旧アイムポート) — 韓国国内の PG · 簡易決済アグリゲーター。 */
+    /** 포트원(구 아임포트) — 국내 PG·간편결제 어그리게이터. [JA] ポートワン(旧アイムポート) — 韓国国内の PG · 簡易決済アグリゲーター。 */
     PORTONE,
     /**
      * 무통장입금 — 결제 API 가 아니라 <b>주문 상태 기계</b>다(docs/49 §11). "확인해 줄 상대" 는
@@ -33,7 +33,7 @@ public enum PaymentProvider {
      */
     BANK_TRANSFER;
 
-    /** 알 수 없는 값이면 null. 외부에서 들어온 문자열을 그대로 valueOf 하지 않기 위해서다. ／ [JA] 不明な値なら null。外部から来た文字列をそのまま valueOf しないためである。 */
+    /** 알 수 없는 값이면 null. 외부에서 들어온 문자열을 그대로 valueOf 하지 않기 위해서다. [JA] 不明な値なら null。外部から来た文字列をそのまま valueOf しないためである。 */
     public static PaymentProvider from(String value) {
         if (value == null || value.isBlank()) {
             return null;
