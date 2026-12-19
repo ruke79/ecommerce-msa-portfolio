@@ -1291,3 +1291,38 @@ groups:
         annotations:
           summary: "공용 Redis 의 Sentinel 이 둘 아래로 보입니다 — 지금 주가 죽으면 자동 전환이 되지 않습니다"
           description: "Sentinel 은 Ampere 둘 · 상태 노드 하나(정족수 2). kubectl -n redis get pod -l app=redis-sentinel -o wide · find-master 초기화 로그(표지 있는 주가 둘이면 멈춘다 — ./ops/75-redis-sentinel.sh status)."
+
+  # 결제 복식부기 원장의 매일 대사 · 균형 점검(order LedgerReconcileJob, docs/127 §7 P2). 게이지는 하루에 한 번 바뀌고 모든 파드가 같은 수
+  # → max, for 없음(값이 하루 내내 남는다). 첫 회차 전(기동 5분)에는 NaN — 울지 않는다. 고치기는 사람이 반대 분개로(원장은 쌓기만).
+  # [JA] 決済の複式簿記元帳の毎日の照合 · 均衡点検。ゲージは一日一回変わり全 Pod が同じ数 → max、for なし。訂正は人が反対仕訳で。
+  - name: ledger
+    rules:
+      - alert: LedgerUnbalanced
+        expr: max(order_ledger_unbalanced) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "결제 원장에 균형이 깨진 거래가 있습니다 ({{ $value }})"
+          description: "차변 ≠ 대변인 거래 · 줄 없는 거래 · 전체 합 다름의 수입니다. 트리거(V31)가 막는 일이라 트리거를 끄고(복제 역할 · 복원 도구) 넣은 행입니다. order 로그 \"원장 균형 점검\" → 관리자 API /api/order/admin/ledger/reconcile."
+          runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#ledgerunbalanced"
+
+      - alert: LedgerReconcileMismatch
+        expr: max(order_ledger_reconcile_mismatch) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "결제 원장과 주문 표의 돈이 다른 주문이 {{ $value }}건 있습니다"
+          description: "주문마다 total − refunded_amount = 입금 계정(1100-* · 1110) 잔액, 배송 완료면 선수금 0 이어야 합니다. order 로그 \"원장 대사\" 의 orderId · 금액 → /api/order/admin/ledger/orders/<id>. 정정은 반대 분개로(docs/127)."
+          runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#ledgerreconcilemismatch"
+
+      - alert: LedgerEntriesMissing
+        expr: max(order_ledger_reconcile_missing) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "돈이 오갔는데 원장이 없는 주문이 {{ $value }}건 있습니다"
+          description: "원장 이전 주문이면 채우기(LEDGER_BACKFILL_ENABLED, docs/127 §9-2)를 아직 하지 않은 것입니다. 채운 뒤에도 남으면 결제 제공자가 빈 주문이거나 돈 경로가 원장을 부르지 않았습니다(가드 B-125)."
+
+      - alert: LedgerReconcileStale
+        expr: time() - max(order_ledger_reconcile_last_success_seconds) > 26 * 3600
+        labels: { severity: warning }
+        annotations:
+          summary: "결제 원장 대사가 26시간 넘게 끝나지 않았습니다"
+          description: "대사가 실패하면 위 셋은 마지막 값에 머문다 — 조용해도 맞는다는 뜻이 아닙니다. order 로그 \"원장 대사 실패\" 의 예외 종류."

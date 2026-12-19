@@ -131,4 +131,27 @@ class LedgerRulesTest {
                 OrderRefund.builder().amount(BigDecimal.TEN).build(), false, "USD"))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    @DisplayName("🔴 채우기 — 매출 인식은 '배송 완료까지의 환불' 만 뺀다: 배송 뒤 반품 20 이 인식에서 또 빠지면 매출이 두 번 깎인다")
+    void recognitionUsesRefundsBeforeDelivery() {
+        Order o = order("95", "105", "5", PaymentProvider.PORTONE);
+        o.setRefundedAmount(new BigDecimal("50"));                       // 배송 전 30 + 배송 뒤 반품 20 [JA] 配送前 30 + 配送後の返品 20
+        LedgerTransaction tx = LedgerRules.recognize(o, new BigDecimal("30"), "USD");
+        assertThat(signed(tx).get("2100")).as("선수금에서 꺼내는 양 = 95 − 30").isEqualByComparingTo("65");
+        assertThat(signed(tx).get("4200")).isEqualByComparingTo("-5");
+        assertThat(LedgerRules.recognize(o, "USD")).as("실시간 판(누적 환불)은 지금 값을 쓴다 — 45")
+                .satisfies(t -> assertThat(signed(t).get("2100")).isEqualByComparingTo("45"));
+    }
+
+    @Test
+    @DisplayName("옛 환불(V9 이전 — 환불 행 없이 누적액만) — 주문마다 한 키, 배송 전이면 선수금 · 뒤면 매출 환입에서")
+    void legacyRefund() {
+        Order o = order("95", "105", "5", PaymentProvider.PAYPAL);
+        LedgerTransaction before = LedgerRules.legacyRefund(o, new BigDecimal("95"), false, "USD");
+        assertThat(before.sourceKey()).isEqualTo("refund:legacy:1");
+        assertThat(signed(before)).containsEntry("2100", new BigDecimal("95.00")).containsEntry("1100-PAYPAL", new BigDecimal("-95.00"));
+        assertThat(signed(LedgerRules.legacyRefund(o, new BigDecimal("20"), true, "USD"))).containsKey("4950");
+        assertThat(LedgerRules.legacyRefund(o, BigDecimal.ZERO, false, "USD")).isNull();
+    }
 }

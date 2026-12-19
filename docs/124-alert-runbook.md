@@ -2,7 +2,7 @@
 
 警報を受けた人が**最初に開く一箇所**。しきい値の決め方は [docs/99](99-alert-thresholds.md)、SLO とエラーバジェットは [docs/91](91-slo-and-capacity.md)、通知設定は [docs/22](22-alerting-and-backup-automation.md)、復旧手順は [docs/15](15-backup-and-dr.md)、デプロイと戻しは [docs/85](85-release-deploy-runbook.md) · [docs/96](96-ops-scripts-by-scenario.md) にある。このドキュメントは**その間**をつなぐ — 鳴った →(ここ)→ 直した。
 
-対象: `observability/alert-rules.yml` の **72 件**(critical 24 · warning 48)と `observability/loki-rules/`。規則を足す · 変えるときはこのドキュメントの該当行も一緒に直す(§8)。
+対象: `observability/alert-rules.yml` の **79 件**(critical 26 · warning 53)と `observability/loki-rules/`。規則を足す · 変えるときはこのドキュメントの該当行も一緒に直す(§8)。
 
 ---
 
@@ -10,7 +10,7 @@
 
 docs/99 §1-1 の原則 — **症状には人を起こし、原因にはチケットを切る** — を、この運用形態(1 人 · 単一ノード)に合わせた値。
 
-| | critical (22) | warning (46) |
+| | critical (26) | warning (53) |
 |---|---|---|
 | 意味 | 客が感じている、または金 · データが懸かっている | 原因側の信号。今は客に影響がない |
 | 通知 | 専用 Discord チャンネル、30 分ごとに再送 | 通常チャンネル、4 時間ごと |
@@ -104,7 +104,7 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 ---
 
-## 4. critical 24 — 警報ごとの手順
+## 4. critical 26 — 警報ごとの手順
 
 各節は 4 行: **意味 · 確認 · 対応 · 終わった条件**。警報の `description` にすでに書いてあることは繰り返さず、判断が分かれるところだけを書く。
 
@@ -164,7 +164,7 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 ### 金が懸かっている
 
-> 下の 5 件は**コードで自動復旧しない。**人がプロバイダのコンソールで処理して初めて終わる。処理の前に §7 の記録を先に開く(金銭処理は記録が残らなければならない)。
+> 下の 7 件は**コードで自動復旧しない。**人がプロバイダのコンソールで処理して初めて終わる。処理の前に §7 の記録を先に開く(金銭処理は記録が残らなければならない)。
 
 #### OrderPaymentForInactiveOrder
 
@@ -200,6 +200,21 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 - **確認** — order ログ `수동 환불 필요` / `수동 확인 필요`(docs/53)。
 - **対応** — 送金または手動返金。`unknown_order` ならなぜ見つからなかったかの方が重要 — 事後記録へ。
 - **終わった条件** — 返金 · 送金の完了 + 客への案内。
+
+
+#### LedgerUnbalanced
+
+- **意味** — 決済元帳に借方 ≠ 貸方の取引 · 行のない取引がある。V31 のトリガーが防ぐことなので、**誰かがトリガーを切って(レプリケーションロール · 復元ツール)入れた** — 客のお金はそのままだが、帳簿を信じられない。
+- **確認** — order ログ `원장 균형 점검` → 管理者 API `GET /api/order/admin/ledger/reconcile`(管理者トークン)の `balance`。最近の復元 · 手で入れた SQL があったか。
+- **対応** — 元帳は直さない · 消さない(ガード B-125)。欠けた側を埋める**反対仕訳**(REVERSAL)を手で積み、事後記録に残す(docs/127 §4)。
+- **終わった条件** — 次の照合(毎日 · または order 再起動の 5 分後)で 0。
+
+#### LedgerReconcileMismatch
+
+- **意味** — 注文表のお金(`total − refunded_amount`、配送完了なら前受金 0)と元帳のその注文の残高が違う。元帳を通らずに注文表だけが変わったお金の経路があるということ。
+- **確認** — order ログ `원장 대사` の orderId · 金額(先頭 20 件)→ `GET /api/order/admin/ledger/orders/<id>` でその注文の仕訳 → プロバイダのコンソールの実際の返金 · 決済。
+- **対応** — プロバイダ側が真実。元帳が誤りなら反対仕訳で、注文表が誤りならその経路を直す(B-125 のお金の経路の一覧に漏れたメソッドがないか)。客のお金が実際に少なく · 多く戻ったなら §4 の返金手順が先。
+- **終わった条件** — 次の照合で 0、原因の経路を事後記録に。
 
 ### メッセージが消えた
 
@@ -278,7 +293,7 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 ---
 
-## 5. warning 48 — グループごとの要旨
+## 5. warning 53 — グループごとの要旨
 
 warning は**チケット**。その日のうちに見て、客への影響が見えたら critical として扱う。
 
@@ -299,6 +314,7 @@ warning は**チケット**。その日のうちに見て、客への影響が�
 | `kafka-consumer` | KafkaConsumerLagHigh · KafkaPartitionUnderReplicated · KafkaBrokerMissing | コンシューマ遅延(docs/91 §3) · 3 台の複製不足(10 分) · ブローカーが 3 台未満(5 分) — `ops/78 status`(docs/126) |
 | `daily-load` | Missing · Aborted · Regression | 毎日の負荷試験(docs/106)。`Regression` は性能回帰の早期信号 |
 | `cache-tier` | CacheShardEvictFailures | 消せなかったキャッシュが寿命まで残る — **客に古い価格 · 在庫が見える可能性**。`./ops/76-cache-shards.sh status` → `flush`(docs/120 §6 · §12-3) |
+| `ledger` | LedgerEntriesMissing · LedgerReconcileStale | お金が動いたのに元帳がない — デプロイ後の埋め戻し前なら**埋め戻しをせよ**という意味(docs/127 §9-2)、埋めた後も残ればプロバイダが空の注文 · 元帳を呼ばないお金の経路。照合が 26 時間止まった — 上の三つが最後の値に留まる(ログ `원장 대사 실패`) |
 
 ---
 
@@ -344,5 +360,5 @@ critical が鳴ったら、直した後に 10 行を残す。書式はこの 6 �
 
 - **警報を足したら**このドキュメントに行を足す。critical なら §4 に 4 行(意味 · 確認 · 対応 · 終わった条件)、warning なら §5 の表に 1 行。`runbook_url` の注釈も一緒に付ける。
 - **月 1 回の衛生点検**(docs/99 §6) — 先月鳴った警報の一覧を見て、**対応せずに過ぎたもの**はしきい値を直すか消す。結果を docs/115 に 1 行で。
-- critical 24 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
-- warning 49 件のうち 21 件はまだ promtool テストが無い — 客が感じる側から付ける(ガードは critical だけを強制する)。
+- critical 26 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
+- warning 53 件のうち 21 件(2026-12-16 の数え)はまだ promtool テストが無い — 客が感じる側から付ける(ガードは critical だけを強制する)。

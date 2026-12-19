@@ -60,10 +60,19 @@ public final class LedgerRules {
                 LedgerLine.credit(cash, amount).charged(refund.getChargedAmount(), refund.getCurrency(), order.getFxRate())));
     }
 
-    /** 매출 인식(배송 완료). [JA] 売上認識(配送完了)。 */
+    /** 매출 인식(배송 완료) — 지금까지의 환불을 뺀 나머지. [JA] 売上認識(配送完了)— ここまでの返金を引いた残り。 */
     public static LedgerTransaction recognize(Order order, String storeCurrency) {
+        return recognize(order, order.getRefundedAmount(), storeCurrency);
+    }
+
+    /**
+     * 매출 인식 — {@code refundedBefore} 는 <b>배송 완료 시점까지</b>의 환불액. 실시간 분개는 그 순간의 누적 환불액이 곧 그 값이지만,
+     * 채우기(P1-1)는 배송 뒤 반품까지 끝난 주문을 다루므로 지금의 누적액을 쓰면 반품이 두 번 빠진다(인식에서 한 번 · 매출 환입에서 한 번).
+     * [JA] 売上認識 — refundedBefore は<b>配送完了時点まで</b>の返金額。埋め戻しは返品まで済んだ注文を扱うので、今の累計を使うと返品が二度引かれる。
+     */
+    public static LedgerTransaction recognize(Order order, BigDecimal refundedBefore, String storeCurrency) {
         BigDecimal total = amount(order.getTotal());
-        BigDecimal remaining = total.subtract(amount(order.getRefundedAmount()));
+        BigDecimal remaining = total.subtract(amount(refundedBefore));
         if (remaining.signum() <= 0) {
             return null;
         }
@@ -89,6 +98,26 @@ public final class LedgerRules {
             lines.add(LedgerLine.credit(LedgerAccounts.SHIPPING_REVENUE, shipping));
         }
         return new LedgerTransaction(recognitionKey(order.getOrderId()), "RECOGNIZE", order.getOrderId(), storeCurrency, lines);
+    }
+
+    /**
+     * 환불 행이 없는 옛 환불(V9 이전 — 누적 환불액만 남았다)의 차액 한 건. 키는 주문마다 하나({@code refund:legacy:<주문>}).
+     * [JA] 返金行のない古い返金(V9 以前 — 累計だけが残った)の差額一件。キーは注文ごとに一つ。
+     */
+    public static LedgerTransaction legacyRefund(Order order, BigDecimal amount, boolean recognized, String storeCurrency) {
+        BigDecimal value = amount(amount);
+        if (value.signum() <= 0) {
+            return null;
+        }
+        String debit = recognized ? LedgerAccounts.SALES_RETURNS : LedgerAccounts.DEFERRED_REVENUE;
+        String cash = LedgerAccounts.cash(order.getPaymentProvider());
+        return new LedgerTransaction(legacyRefundKey(requireId(order.getOrderId())), "REFUND", order.getOrderId(), storeCurrency, List.of(
+                LedgerLine.debit(debit, value),
+                LedgerLine.credit(cash, value)));
+    }
+
+    public static String legacyRefundKey(Long orderId) {
+        return "refund:legacy:" + requireId(orderId);
     }
 
     public static String paymentKey(Long orderId) {

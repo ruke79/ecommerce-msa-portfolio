@@ -1,0 +1,91 @@
+# promtool 단위 시험 — 결제 원장 대사(docs/127 §7 P2, order LedgerReconcileJob). 실행: SloRulesPromtoolTest(컨테이너) 또는
+#   docker run --rm -v "$PWD/observability:/o" --entrypoint promtool prom/prometheus:v2.53.0 test rules /o/tests/ledger-rules.test.yml
+# 지키는 것: 하나라도 있으면 울린다 · 0 이면 조용 · 첫 회차 전(NaN)은 조용 · 대사가 26시간 멈추면 운다(값이 오르면 조용).
+# [JA] promtool の単体テスト — 決済元帳の照合。一つでもあれば鳴る · 0 なら静か · 初回前(NaN)は静か · 26 時間止まれば鳴る。
+rule_files:
+- ../alert-rules.yml
+evaluation_interval: 1m
+tests:
+# 균형 · 어긋남 · 원장 없음 — 파드 둘이 같은 수, 첫 회차 전에는 NaN
+# [JA] 均衡 · ずれ · 元帳なし — Pod 二つが同じ数、初回前は NaN
+- interval: 1m
+  input_series:
+  - series: order_ledger_unbalanced{service="order-service",instance="o-1"}
+    values: NaN NaN 0x20 1x20
+  - series: order_ledger_unbalanced{service="order-service",instance="o-2"}
+    values: NaN NaN 0x20 1x20
+  - series: order_ledger_reconcile_mismatch{service="order-service",instance="o-1"}
+    values: NaN NaN 0x20 3x20
+  - series: order_ledger_reconcile_missing{service="order-service",instance="o-1"}
+    values: NaN NaN 120x20 0x20
+  alert_rule_test:
+  - eval_time: 1m
+    alertname: LedgerUnbalanced
+    exp_alerts: []
+  - eval_time: 1m
+    alertname: LedgerReconcileMismatch
+    exp_alerts: []
+  - eval_time: 1m
+    alertname: LedgerEntriesMissing
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: LedgerUnbalanced
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: LedgerReconcileMismatch
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: LedgerEntriesMissing
+    exp_alerts:
+    - exp_labels: { severity: warning }
+      exp_annotations:
+        summary: "돈이 오갔는데 원장이 없는 주문이 120건 있습니다"
+        description: "원장 이전 주문이면 채우기(LEDGER_BACKFILL_ENABLED, docs/127 §9-2)를 아직 하지 않은 것입니다. 채운 뒤에도 남으면 결제 제공자가 빈 주문이거나 돈 경로가 원장을 부르지 않았습니다(가드 B-125)."
+  - eval_time: 30m
+    alertname: LedgerUnbalanced
+    exp_alerts:
+    - exp_labels: { severity: critical }
+      exp_annotations:
+        summary: "결제 원장에 균형이 깨진 거래가 있습니다 (1)"
+        description: "차변 ≠ 대변인 거래 · 줄 없는 거래 · 전체 합 다름의 수입니다. 트리거(V31)가 막는 일이라 트리거를 끄고(복제 역할 · 복원 도구) 넣은 행입니다. order 로그 \"원장 균형 점검\" → 관리자 API /api/order/admin/ledger/reconcile."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#ledgerunbalanced"
+  - eval_time: 30m
+    alertname: LedgerReconcileMismatch
+    exp_alerts:
+    - exp_labels: { severity: critical }
+      exp_annotations:
+        summary: "결제 원장과 주문 표의 돈이 다른 주문이 3건 있습니다"
+        description: "주문마다 total − refunded_amount = 입금 계정(1100-* · 1110) 잔액, 배송 완료면 선수금 0 이어야 합니다. order 로그 \"원장 대사\" 의 orderId · 금액 → /api/order/admin/ledger/orders/<id>. 정정은 반대 분개로(docs/127)."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#ledgerreconcilemismatch"
+  - eval_time: 30m
+    alertname: LedgerEntriesMissing
+    exp_alerts: []
+
+# 대사가 날마다 끝나면(마지막 성공이 시각을 따라 오른다) 조용
+# [JA] 照合が毎日終われば(最終成功が時刻に沿って上がる)静か
+- interval: 1h
+  input_series:
+  - series: order_ledger_reconcile_last_success_seconds{service="order-service",instance="o-1"}
+    values: 0x23 86400x23 172800x3
+  alert_rule_test:
+  - eval_time: 47h
+    alertname: LedgerReconcileStale
+    exp_alerts: []
+
+# 기동 뒤 대사가 한 번도 끝나지 않으면 — 기동 시각(0)에 머물러 26시간 뒤 운다
+# [JA] 起動後に照合が一度も終わらなければ — 起動時刻(0)に留まり 26 時間後に鳴る
+- interval: 1h
+  input_series:
+  - series: order_ledger_reconcile_last_success_seconds{service="order-service",instance="o-1"}
+    values: 0x30
+  alert_rule_test:
+  - eval_time: 25h
+    alertname: LedgerReconcileStale
+    exp_alerts: []
+  - eval_time: 27h
+    alertname: LedgerReconcileStale
+    exp_alerts:
+    - exp_labels: { severity: warning }
+      exp_annotations:
+        summary: "결제 원장 대사가 26시간 넘게 끝나지 않았습니다"
+        description: "대사가 실패하면 위 셋은 마지막 값에 머문다 — 조용해도 맞는다는 뜻이 아닙니다. order 로그 \"원장 대사 실패\" 의 예외 종류."

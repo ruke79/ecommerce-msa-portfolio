@@ -93,6 +93,12 @@ class SloRulesPromtoolTest {
     }
 
     @Test
+    @DisplayName("🔴 promtool test rules — 결제 원장 대사(docs/127 P2): 균형 · 어긋남 · 원장 없음은 하나라도 있으면(첫 회차 전 NaN · 0 은 조용), 대사가 26시간 멈추면")
+    void ledgerAlertsFireOnlyWhenTheyShould() {
+        assertThat(promtool("test", "rules", "/o/tests/ledger-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
+    }
+
+    @Test
     @DisplayName("🔴 promtool test rules — 금전 · 메시지 소실(docs/124 §4): DLT 한 건 · 이중 결제 · 아웃박스 행 FAILED · 수동 환불 · 결제 대사 15분 · 사가 멈춤 10분 · 다음 달 파티션 1시간(자동 환불 · 조용한 토픽은 조용)")
     void paymentAlertsFireOnlyWhenTheyShould() {
         assertThat(promtool("test", "rules", "/o/tests/payment-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
