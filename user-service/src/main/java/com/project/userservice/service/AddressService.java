@@ -8,7 +8,6 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -216,7 +215,7 @@ public class AddressService {
         User user = userRepository.findByUsername(username).orElse(null);
         if (user == null) {
             log.warn("updateShippingAddress: 사용자를 찾을 수 없다");
-            throw new AccessDeniedException("본인의 배송지가 아닙니다.");
+            throw new java.util.NoSuchElementException(ADDRESS_NOT_FOUND);
         }
 
         Long targetId = parseAddressId(addressId);
@@ -229,7 +228,7 @@ public class AddressService {
                 .orElse(null);
         if (target == null) {
             log.warn("updateShippingAddress: 본인의 배송지가 아니거나 존재하지 않는다");
-            throw new AccessDeniedException("본인의 배송지가 아닙니다.");
+            throw new java.util.NoSuchElementException(ADDRESS_NOT_FOUND);
         }
 
         target.applyFrom(changes);
@@ -278,7 +277,7 @@ public class AddressService {
 
         if (target == null) {
             log.warn("deleteShippingAddress: 본인의 배송지가 아니거나 존재하지 않는다");
-            throw new AccessDeniedException("본인의 배송지가 아닙니다.");
+            throw new java.util.NoSuchElementException(ADDRESS_NOT_FOUND);
         }
 
         user.getShippingAddresses().remove(target);

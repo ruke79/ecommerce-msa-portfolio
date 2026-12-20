@@ -346,13 +346,13 @@ public class UserController {
         }
     }
 
-    /** 배송지 수정. 본인 것만 — 남의 것이면 403, 잘못된 id 면 400. 기본 배송지 여부는 바뀌지 않는다. */
-    // [JA] 配送先の修正。本人のものだけ — 他人のものなら 403、不正な id なら 400。既定の配送先かどうかは変わらない。
+    /** 배송지 수정. 본인 것만 — 없거나 남의 것이면 404, 잘못된 id 면 400. 기본 배송지 여부는 바뀌지 않는다. */
+    // [JA] 配送先の修正。本人のものだけ — ない · 他人のものなら 404、不正な id なら 400。既定の配送先かどうかは変わらない。
     @Operation(summary = "配送先を変更",
             description = "既定の配送先かどうかは変わらない。")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = AddressDto.class)))
     @ApiResponse(responseCode = "400", description = "入力の誤り")
-    @ApiResponse(responseCode = "403", description = "他人の配送先")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の配送先")
     @PutMapping("/address/{addressId}")
     ResponseEntity<?> updateShippingAddress(@PathVariable("addressId") String addressId,
             @jakarta.validation.Valid @RequestBody AddressRequest request,
@@ -364,8 +364,8 @@ public class UserController {
         try {
             return ResponseEntity.ok(addressService.updateShippingAddress(
                     userDetails.getUsername(), addressId, request.getAddress()));
-        } catch (org.springframework.security.access.AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new MessageResponse(ClientMessage.of(e)));
+        } catch (java.util.NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new MessageResponse(ClientMessage.of(e)));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(new MessageResponse(ClientMessage.of(e)));
         }
@@ -373,7 +373,7 @@ public class UserController {
 
     @Operation(summary = "配送先を削除")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content)
-    @ApiResponse(responseCode = "400", description = "存在しない、または他人の配送先")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の配送先")
     @DeleteMapping("/delete/{addressId}")
     ResponseEntity<?> deleteShippingAddresses(@PathVariable("addressId") String addressId,
     @AuthenticationPrincipal UserDetails userDetails) {
@@ -383,6 +383,9 @@ public class UserController {
                 String username = userDetails.getUsername();
                 addressService.deleteShippingAddress(username, addressId);            
                 return new ResponseEntity<>(null, HttpStatus.OK);
+            } catch (java.util.NoSuchElementException e) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(new MessageResponse(ClientMessage.of(e)));
             } catch (RuntimeException e) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                         .body(new MessageResponse(ClientMessage.of(e)));

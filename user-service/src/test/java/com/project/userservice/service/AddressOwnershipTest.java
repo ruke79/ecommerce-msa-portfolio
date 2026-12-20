@@ -15,7 +15,6 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.access.AccessDeniedException;
 
 import com.project.userservice.model.ShippingAddress;
 import com.project.userservice.model.User;
@@ -90,7 +89,7 @@ class AddressOwnershipTest {
 
         assertThatThrownBy(() ->
                 service.deleteShippingAddress("me@example.com", VICTIM_ADDRESS_ID.toString()))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOf(java.util.NoSuchElementException.class);
 
         // 무엇보다 **지우지 않았다**는 것이 핵심이다.
         // [JA] 何より**消さなかった**ことが核心である。
@@ -105,7 +104,7 @@ class AddressOwnershipTest {
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.deleteShippingAddress("me@example.com", "5"))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOf(java.util.NoSuchElementException.class);
 
         // 전체 테이블을 뒤지는 findById 로 되돌아가지 못하게 고정한다.
         // [JA] テーブル全体を探す findById に戻れないよう固定する。
@@ -162,7 +161,7 @@ class AddressOwnershipTest {
 
         assertThatThrownBy(() ->
                 service.updateShippingAddress("me@example.com", VICTIM_ADDRESS_ID.toString(), changes()))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOf(java.util.NoSuchElementException.class);
 
         verify(shippingAddressRepository, never()).save(any());
         verify(shippingAddressRepository, never()).findById(anyLong());

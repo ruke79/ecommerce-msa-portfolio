@@ -245,8 +245,7 @@
       "OrderItemQtyRequest" : {
         "properties" : {
           "orderProductId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "type" : "string"
           },
           "qty" : {
             "format" : "int32",

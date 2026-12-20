@@ -220,10 +220,10 @@ export const saveShippingAddress = async (address) => {
 };
 
 /**
- * 배송지 수정. 본인 것만 — 남의 것이면 서버가 403 이다. 기본 배송지 여부는 이 호출로
+ * 배송지 수정. 본인 것만 — 없거나 남의 것이면 서버가 404 다. 기본 배송지 여부는 이 호출로
  * 바뀌지 않는다(그건 selectShippingAddress 다).
  *
- * <p>[JA] 配送先の修正。本人のものだけ — 他人のものならサーバーが 403 を返す。既定の配送先かどうかはこの呼び出しでは
+ * <p>[JA] 配送先の修正。本人のものだけ — ない · 他人のものならサーバーが 404 を返す。既定の配送先かどうかはこの呼び出しでは
  * 変わらない(それは selectShippingAddress である)。
  */
 export const updateShippingAddress = async (addressId, address) => {
