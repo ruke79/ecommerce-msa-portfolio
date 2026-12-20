@@ -1,5 +1,9 @@
 package com.project.notification_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.List;
 import java.util.Map;
 
@@ -42,6 +46,9 @@ public class RestockSubscriptionController {
 
     private final RestockSubscriptionService restockService;
 
+    @Operation(summary = "申し込み済みの再入荷通知",
+            description = "この商品で、まだ通知していないもの。色のない商品は colorId が null。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "[{\"colorId\":1,\"size\":\"M\"}]")))
     @GetMapping
     public ResponseEntity<?> mine(@RequestHeader(value = "User-Id", required = false) Long userId,
             @RequestParam("productId") Long productId) {
@@ -59,6 +66,12 @@ public class RestockSubscriptionController {
         return ResponseEntity.ok(options);
     }
 
+    @Operation(summary = "再入荷通知を申し込む",
+            description = "本文は productId · size(必須)、colorId · productName · productSlug。")
+    @ApiResponse(responseCode = "200", description = "すでに申し込み済み", content = @Content(schema = @Schema(type = "object", example = "{\"subscribed\":true}")))
+    @ApiResponse(responseCode = "201", description = "申し込んだ", content = @Content(schema = @Schema(type = "object", example = "{\"subscribed\":true}")))
+    @ApiResponse(responseCode = "400", description = "productId または size がない")
+    @ApiResponse(responseCode = "429", description = "1 人 100 件の上限を超えた")
     @PostMapping
     public ResponseEntity<?> subscribe(@RequestHeader(value = "User-Id", required = false) Long userId,
             @RequestBody Map<String, Object> body) {
@@ -80,6 +93,9 @@ public class RestockSubscriptionController {
         };
     }
 
+    @Operation(summary = "再入荷通知を取り消す")
+    @ApiResponse(responseCode = "204", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "404", description = "申し込みがない", content = @Content)
     @DeleteMapping
     public ResponseEntity<Void> unsubscribe(@RequestHeader(value = "User-Id", required = false) Long userId,
             @RequestParam("productId") Long productId,

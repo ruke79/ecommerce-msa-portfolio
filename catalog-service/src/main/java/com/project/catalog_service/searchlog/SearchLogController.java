@@ -1,5 +1,8 @@
 package com.project.catalog_service.searchlog;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,6 +39,11 @@ public class SearchLogController {
     private final SearchLogIngest ingest;
     private final ObjectMapper json;
 
+    @Operation(summary = "検索語を記録する(ビーコン)",
+            description = "本文は {\"sessionId\":\"…\",\"events\":[{\"q\":\"…\",\"results\":12}]}。sessionId は英数字と _ - で 8 〜 64 文字、events は 1 〜 20 件。")
+    @ApiResponse(responseCode = "204", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "400", description = "形式の誤り", content = @Content)
+    @ApiResponse(responseCode = "413", description = "本文が大きすぎる", content = @Content)
     @PostMapping(PATH)
     public ResponseEntity<Void> record(@RequestBody(required = false) String body, HttpServletRequest request) {
         if (body == null || body.isBlank()) {

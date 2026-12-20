@@ -1,5 +1,9 @@
 package com.project.userservice.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
 
 import org.springframework.http.HttpStatus;
@@ -44,6 +48,8 @@ public class WithdrawalController {
 
     private final WithdrawalService withdrawalService;
 
+    @Operation(summary = "退会申請の状態")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.userservice.dto.WithdrawalStatusDto.class)))
     @GetMapping
     ResponseEntity<?> status(@AuthenticationPrincipal UserDetails userDetails) {
         Long userId = idOf(userDetails);
@@ -53,6 +59,12 @@ public class WithdrawalController {
         return ResponseEntity.ok(withdrawalService.status(userId));
     }
 
+    @Operation(summary = "退会を申請する",
+            description = "猶予期間のあとに処理する。申請済みなら何も変えずに今の状態を返す。password を省略できるのは最近ログインしたときだけ。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.userservice.dto.WithdrawalStatusDto.class)))
+    @ApiResponse(responseCode = "403", description = "パスワードの誤り、または最近ログインしていない")
+    @ApiResponse(responseCode = "404", description = "アカウントがない")
+    @ApiResponse(responseCode = "429", description = "パスワードの誤りが多すぎる")
     @PostMapping
     ResponseEntity<?> request(@Valid @RequestBody(required = false) WithdrawalRequest request,
             @AuthenticationPrincipal UserDetails userDetails,
@@ -84,6 +96,10 @@ public class WithdrawalController {
         }
     }
 
+    @Operation(summary = "退会申請を取り消す",
+            description = "申請していなくても 200。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.userservice.dto.WithdrawalStatusDto.class)))
+    @ApiResponse(responseCode = "404", description = "アカウントがない")
     @DeleteMapping
     ResponseEntity<?> cancel(@AuthenticationPrincipal UserDetails userDetails) {
         Long userId = idOf(userDetails);

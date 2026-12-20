@@ -1,6 +1,10 @@
 package com.project.userservice.controller;
 
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +28,9 @@ public class NotificationController {
     private final NotificationService notificationService;
 
     
+    @Operation(summary = "ログアウト通知のストリーム(SSE)",
+            description = "ほかの場所でログインしてこのセッションが切られると Logout が届く。Authorization: Bearer ヘッダーが要る(EventSource では送れないので fetch で読む)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/event-stream", schema = @Schema(type = "string")))
     @GetMapping(value = "/sse", produces = "text/event-stream; charset=utf-8")
     public SseEmitter streamNotifications(@AuthenticationPrincipal UserDetails userDetails, 
     HttpServletRequest request, HttpServletResponse response) {

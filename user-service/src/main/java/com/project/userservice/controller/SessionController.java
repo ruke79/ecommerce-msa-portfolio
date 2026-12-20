@@ -1,5 +1,9 @@
 package com.project.userservice.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.time.Duration;
 import java.util.Map;
 
@@ -45,6 +49,9 @@ public class SessionController {
     private final RefreshTokenService refreshTokenService;
     private final JwtUtils jwtUtils;
 
+    @Operation(summary = "すべての機器からログアウトする",
+            description = "この機器のログインも切り、REFRESH Cookie を消す。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"revoked\":3}")))
     @PostMapping("/revoke-all")
     public ResponseEntity<?> revokeAll(@AuthenticationPrincipal UserDetails userDetails, HttpServletResponse response) {
         if (userDetails == null) {

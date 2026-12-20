@@ -1,5 +1,6 @@
 package com.project.userservice.controller;
 
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -69,6 +70,9 @@ public class UserController {
 
     /** 내 프로필. 신원은 게이트웨이가 검증한 토큰이 정한다. */
     // [JA] 自分のプロフィール。身元はゲートウェイが検証したトークンが決める。
+    @Operation(summary = "自分のプロフィール")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = UserProfileDto.class)))
+    @ApiResponse(responseCode = "404", description = "アカウントがない")
     @GetMapping("/me")
     ResponseEntity<?> getMyProfile(@AuthenticationPrincipal UserDetails userDetails) {
         if (null == userDetails) {
@@ -101,6 +105,9 @@ public class UserController {
      * 🔒 身元はゲートウェイが検証したトークンが決める。ユーザー id をパラメータで受け取ると
      * 他人の端末一覧が見えてしまう — このリポジトリが何度も経験した形だ。
      */
+    @Operation(summary = "ログインした機器の一覧")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = com.project.userservice.dto.DeviceDto.class))))
+    @ApiResponse(responseCode = "404", description = "アカウントがない")
     @GetMapping("/devices")
     ResponseEntity<?> myDevices(@AuthenticationPrincipal UserDetails userDetails) {
         if (null == userDetails) {
@@ -130,6 +137,9 @@ public class UserController {
      * 画面設計は {@link com.project.userservice.dto.TierStatusDto} のコメントに書いた —
      * 要点は<b>「次の等級まであといくら」を出さない</b>ことだ。
      */
+    @Operation(summary = "会員ランク")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.userservice.dto.TierStatusDto.class)))
+    @ApiResponse(responseCode = "404", description = "アカウントがない")
     @GetMapping("/tier")
     ResponseEntity<?> myTier(@AuthenticationPrincipal UserDetails userDetails) {
         if (null == userDetails) {
@@ -158,6 +168,10 @@ public class UserController {
      * 画面の文言もそう書くべきだ。「ログアウトさせる」と読まれるとユーザーは対処したと信じて
      * それ以上何もしない — 本当に必要なのはパスワード変更だ。
      */
+    @Operation(summary = "機器を一覧から消す",
+            description = "次にその機器でログインすると、新しい機器として扱う。その機器のログインは切れない(切るには /sessions/revoke-all)。")
+    @ApiResponse(responseCode = "204", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の機器")
     @DeleteMapping("/devices/{deviceId}")
     ResponseEntity<?> forgetDevice(@PathVariable("deviceId") Long deviceId,
             @AuthenticationPrincipal UserDetails userDetails) {
@@ -175,6 +189,10 @@ public class UserController {
 
     /** 표시 이름 변경. 이메일·로그인 id 는 바꾸지 않는다(UserServiceImpl 주석 참조). */
     // [JA] 表示名の変更。メール・ログイン id は変えない(UserServiceImpl のコメント参照)。
+    @Operation(summary = "名前を変える")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = UserProfileDto.class)))
+    @ApiResponse(responseCode = "400", description = "入力の誤り")
+    @ApiResponse(responseCode = "404", description = "アカウントがない")
     @PutMapping("/me")
     ResponseEntity<?> updateMyProfile(@Valid @RequestBody ProfileUpdateRequest request,
             @AuthenticationPrincipal UserDetails userDetails) {
@@ -208,6 +226,11 @@ public class UserController {
      * かかっているので(ImageService のコメント)、接頭辞なしで上げると<b>アップロードは成功するのにブラウザでは 403</b> になる。
      * {@code FileUtil.getFilePath} が拡張子を検査する — 許可リストにない形式なら投げる。アップロード経路ではファイル形式を信じてはならないからだ。
      */
+    @Operation(summary = "プロフィール画像を変える",
+            description = "multipart の image。5MB まで。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = UserProfileDto.class)))
+    @ApiResponse(responseCode = "400", description = "画像がない、大きすぎる、または使えない形式")
+    @ApiResponse(responseCode = "502", description = "画像を保存できなかった(やり直せる)")
     @PostMapping("/me/image")
     ResponseEntity<?> uploadMyProfileImage(@RequestPart("image") MultipartFile image,
             @AuthenticationPrincipal UserDetails userDetails) {
@@ -247,6 +270,8 @@ public class UserController {
 
     /** 프로필 이미지 삭제 — 기본 아바타(이니셜)로 돌아간다. */
     // [JA] プロフィール画像の削除 — 既定のアバター(イニシャル)に戻る。
+    @Operation(summary = "プロフィール画像を消す")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = UserProfileDto.class)))
     @DeleteMapping("/me/image")
     ResponseEntity<?> deleteMyProfileImage(@AuthenticationPrincipal UserDetails userDetails) {
         if (null == userDetails) {
@@ -396,6 +421,10 @@ public class UserController {
     }
 
 
+    @Operation(summary = "既定の決済手段を読む",
+            description = "username · email · image · defaultPaymentMethod だけを埋めて返す。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = UserProfileDto.class)))
+    @ApiResponse(responseCode = "400", description = "読めなかった")
     @GetMapping("/payment")
     ResponseEntity<?> getUserInfoWithPayment(@AuthenticationPrincipal UserDetails userDetails) {
 
@@ -419,6 +448,10 @@ public class UserController {
 
     }
 
+    @Operation(summary = "既定の決済手段を変える",
+            description = "応答の本文は変更後の値。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "400", description = "入力の誤り")
     @PutMapping("/changepm")
     ResponseEntity<?> changePayment(@RequestParam("paymentMethod") String paymentMethod,
     @AuthenticationPrincipal UserDetails userDetails) {
@@ -450,6 +483,11 @@ public class UserController {
      * <p>[JA] ログイン状態でパスワードを変える。現在のパスワードが違えばサービスが例外を投げ、それが 400 になる。
      * 応答は JSON({@code message}) — 画面が {@code data.message} を読む(素の文字列だと文言が空欄で出る)。
      */
+    @Operation(summary = "パスワードを変える",
+            description = "成功するとほかの機器のログインをすべて切り、この機器には新しい REFRESH Cookie を渡す。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = MessageResponse.class)))
+    @ApiResponse(responseCode = "400", description = "いまのパスワードの誤り、または使えない新しいパスワード")
+    @ApiResponse(responseCode = "429", description = "いまのパスワードの誤りが多すぎる")
     @PutMapping("/update-password")
     public ResponseEntity<?> updatePassword(@RequestBody PasswordRequest request,
             @AuthenticationPrincipal UserDetails userDetails,

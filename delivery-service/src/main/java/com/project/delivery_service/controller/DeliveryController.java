@@ -1,5 +1,9 @@
 package com.project.delivery_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -70,6 +74,8 @@ public class DeliveryController {
 
     /** 내 배송 목록. 주문 목록 화면의 "배송 조회" 진입점. */
     // [JA] 自分の配送一覧。注文一覧画面の「配送照会」の入口。
+    @Operation(summary = "自分の配送一覧",
+            description = "新しい順に最大 50 件。")
     @GetMapping
     public ResponseEntity<List<DeliveryResponse>> list(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -85,6 +91,9 @@ public class DeliveryController {
 
     /** 주문 하나의 배송 상세 — 아마존식 타임라인 화면이 쓰는 엔드포인트. */
     // [JA] 注文一つの配送詳細 — Amazon 風タイムライン画面が使うエンドポイント。
+    @Operation(summary = "注文の配送状況")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiResponse(responseCode = "404", description = "配送がまだない、または他人の注文", content = @Content)
     @GetMapping("/order/{orderId}")
     public ResponseEntity<DeliveryResponse> byOrder(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -106,6 +115,11 @@ public class DeliveryController {
      * <p>[JA] 配送先変更 — 発送前のみ。
      * <p>409 を返す場合が重要だ: リクエストが間違っているのではなく<b>今はできない</b>ことなので 400 ではない。フロントはこの区別で「既に発送済みのため変更できません」を表示する。
      */
+    @Operation(summary = "配送先を変える(発送前)")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"changed\":true,\"previousAddress\":\"…\",\"newAddress\":\"…\"}")))
+    @ApiResponse(responseCode = "400", description = "入力の誤り")
+    @ApiResponse(responseCode = "404", description = "配送がまだない、または他人の注文", content = @Content)
+    @ApiResponse(responseCode = "409", description = "発送済みで変えられない — changed は false")
     @PatchMapping("/order/{orderId}/address")
     public ResponseEntity<Map<String, Object>> changeAddress(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -129,6 +143,10 @@ public class DeliveryController {
 
     /** 발송 전 배송 취소. 발송 후에는 반품 절차여서 여기서 처리하지 않는다. */
     // [JA] 発送前の配送取消。発送後は返品手続きなのでここでは処理しない。
+    @Operation(summary = "配送を取り消す(発送前)")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"cancelled\":true}")))
+    @ApiResponse(responseCode = "404", description = "配送がまだない、または他人の注文", content = @Content)
+    @ApiResponse(responseCode = "409", description = "発送済みで取り消せない — cancelled は false")
     @PostMapping("/order/{orderId}/cancel")
     public ResponseEntity<Map<String, Object>> cancel(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -213,6 +231,8 @@ public class DeliveryController {
 
     /** 지원 택배사 목록. 프론트의 송장 등록 화면과 조회 링크에 쓰인다. */
     // [JA] 対応宅配業者の一覧。フロントの送り状登録画面と照会リンクに使われる。
+    @Operation(summary = "配送会社の一覧")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "[{\"code\":\"…\",\"name\":\"…\",\"supportsTracking\":true}]")))
     @GetMapping("/carriers")
     public ResponseEntity<List<Map<String, Object>>> carriers() {
         return ResponseEntity.ok(deliveryService.activeCarriers().stream()

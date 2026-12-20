@@ -1,5 +1,8 @@
 package com.project.delivery_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +30,13 @@ public class CarrierWebhookController {
 
     private final SeventeenTrackWebhookService seventeenTrack;
 
+    @Operation(summary = "17TRACK の追跡通知を受ける",
+            description = "17TRACK のサーバーが呼ぶ(顧客は使わない)。sign ヘッダーの署名を確認する。知らない送り状や変化なしも 200。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "400", description = "本文の誤り", content = @Content)
+    @ApiResponse(responseCode = "401", description = "署名の誤り", content = @Content)
+    @ApiResponse(responseCode = "500", description = "処理に失敗した(再送される)", content = @Content)
+    @ApiResponse(responseCode = "503", description = "この環境では無効", content = @Content)
     @PostMapping("/17track")
     public ResponseEntity<Void> seventeenTrack(@RequestBody(required = false) String payload,
                                                @RequestHeader(value = "sign", required = false) String sign) {

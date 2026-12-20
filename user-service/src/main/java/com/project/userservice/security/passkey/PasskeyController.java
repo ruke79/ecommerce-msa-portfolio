@@ -1,5 +1,6 @@
 package com.project.userservice.security.passkey;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -62,6 +63,8 @@ public class PasskeyController {
     // ── 관리(로그인 필요) ────────────────────────────────────────────────
     // [JA] ── 管理(ログイン必須) ──
 
+    @Operation(summary = "登録済みのパスキー")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = PasskeyService.PasskeyView.class))))
     @GetMapping("/api/user/passkeys")
     ResponseEntity<?> list(@AuthenticationPrincipal UserDetails principal) {
         Long userId = idOf(principal);
@@ -79,6 +82,11 @@ public class PasskeyController {
      * パスキーを仕込むと、持ち主がパスワードを変えて全端末をログアウトさせてもそのパスキーで再び入ってくる。パスワード変更では
      * 消せない裏口である。
      */
+    @Operation(summary = "パスキーの登録を始める",
+            description = "navigator.credentials.create() に渡すオプションを返す。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"challenge\":\"…\",\"rp\":{\"id\":\"…\",\"name\":\"…\"},\"user\":{\"id\":\"…\"}}")))
+    @ApiResponse(responseCode = "400", description = "登録できない状態")
+    @ApiResponse(responseCode = "403", description = "最近ログインしていない(code = reauth_required) — ログインし直してから")
     @PostMapping("/api/user/passkeys/options")
     ResponseEntity<?> registrationOptions(@AuthenticationPrincipal UserDetails principal,
             @CookieValue(name = "REFRESH", required = false) String refresh) {   // = TokenType.REFRESH
@@ -99,6 +107,11 @@ public class PasskeyController {
 
     /** 등록 — 본문 {@code {"name": "...", "credential": PublicKeyCredential JSON}}. */
     // [JA] 登録 — 本文 {@code {"name": "...", "credential": PublicKeyCredential JSON}}。
+    @Operation(summary = "パスキーを登録する",
+            description = "本文は {\"credential\": create() の結果, \"name\":\"…\"}。")
+    @ApiResponse(responseCode = "201", description = "登録した", content = @Content(schema = @Schema(implementation = PasskeyService.PasskeyView.class)))
+    @ApiResponse(responseCode = "400", description = "確認できない登録")
+    @ApiResponse(responseCode = "403", description = "最近ログインしていない(code = reauth_required) — ログインし直してから")
     @PostMapping("/api/user/passkeys")
     ResponseEntity<?> register(@AuthenticationPrincipal UserDetails principal,
             @CookieValue(name = "REFRESH", required = false) String refresh,
@@ -127,6 +140,9 @@ public class PasskeyController {
         }
     }
 
+    @Operation(summary = "パスキーを消す")
+    @ApiResponse(responseCode = "204", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人のパスキー")
     @DeleteMapping("/api/user/passkeys/{passkeyId}")
     ResponseEntity<?> delete(@AuthenticationPrincipal UserDetails principal, @PathVariable("passkeyId") Long passkeyId) {
         Long id = idOf(principal);

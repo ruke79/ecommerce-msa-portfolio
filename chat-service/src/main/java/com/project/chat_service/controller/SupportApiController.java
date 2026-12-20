@@ -1,5 +1,9 @@
 package com.project.chat_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
@@ -45,6 +49,9 @@ public class SupportApiController {
 
     /** 열린 상담. 없으면 204 — 화면은 "문의하기" 를 보인다. */
     // [JA] 開いている相談。なければ 204 — 画面は「問い合わせる」を表示する。
+    @Operation(summary = "進行中の自分の相談")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = SupportThreadDto.class)))
+    @ApiResponse(responseCode = "204", description = "進行中の相談がない", content = @Content)
     @GetMapping("/threads/mine")
     public ResponseEntity<SupportThreadDto> current(HttpServletRequest request) {
         return supportService.current(userId(request))
@@ -58,6 +65,8 @@ public class SupportApiController {
      *
      * <p>[JA] 問い合わせる — 開いている相談があればそれを、なければ新しく開く。本文は任意({@code {"topic":"ORDER"}}) — 旧画面は本文なしで呼ぶので、なければ「その他」で開く。本文に身元はない。
      */
+    @Operation(summary = "相談を始める",
+            description = "進行中の相談があれば、新しく作らずそれを返す。topic は省略できる。")
     @PostMapping("/threads/mine")
     public SupportThreadDto open(@RequestBody(required = false) OpenRequest body, HttpServletRequest request) {
         return supportService.openOrGet(userId(request), SupportTopic.parse(body == null ? null : body.topic()));
@@ -65,6 +74,8 @@ public class SupportApiController {
 
     /** 지난 상담. */
     // [JA] 過去の相談。
+    @Operation(summary = "終わった相談の一覧",
+            description = "新しい順に最大 10 件。")
     @GetMapping("/threads/mine/history")
     public List<SupportThreadDto> history(HttpServletRequest request) {
         return supportService.history(userId(request));
@@ -73,17 +84,28 @@ public class SupportApiController {
     // ── 공통(고객 본인·상담원) ───────────────────────────────────────────
     // [JA] ── 共通(顧客本人・相談員) ──
 
+    @Operation(summary = "相談 1 件")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の相談")
     @GetMapping("/threads/{threadId}")
     public SupportThreadDto get(@PathVariable("threadId") Long threadId, HttpServletRequest request) {
         return supportService.get(threadId, userId(request), role(request));
     }
 
+    @Operation(summary = "相談のメッセージを読む",
+            description = "cursor は最初は省略(-1)、続きは受け取った中で最も古いメッセージの id。1 回に最大 21 件。")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の相談")
     @GetMapping("/threads/{threadId}/messages")
     public List<MessageDto> messages(@PathVariable("threadId") Long threadId,
             @RequestParam(name = "cursor", defaultValue = "-1") String cursor, HttpServletRequest request) {
         return supportService.messages(threadId, userId(request), role(request), cursor);
     }
 
+    @Operation(summary = "相談を終える",
+            description = "終わった相談に送っても 200(変化なし)。")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の相談")
     @PostMapping("/threads/{threadId}/close")
     public SupportThreadDto close(@PathVariable("threadId") Long threadId, HttpServletRequest request) {
         return supportService.close(threadId, userId(request), role(request));
@@ -91,6 +113,12 @@ public class SupportApiController {
 
     /** 만족도 — 고객 본인이 종료된 상담에 한 번(docs/58 §11). */
     // [JA] 満足度 — 顧客本人が終了した相談に一度(docs/58 §11)。
+    @Operation(summary = "相談を評価する",
+            description = "終わった相談を 1 回だけ。score は 1 〜 5、comment は 500 文字まで。")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiResponse(responseCode = "400", description = "点数または文字数の範囲外")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の相談")
+    @ApiResponse(responseCode = "409", description = "まだ終わっていない、または評価済み")
     @PostMapping("/threads/{threadId}/rating")
     public SupportThreadDto rate(@PathVariable("threadId") Long threadId, @RequestBody RatingRequest body,
             HttpServletRequest request) {

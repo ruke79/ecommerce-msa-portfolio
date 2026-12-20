@@ -79,6 +79,58 @@
         },
         "type" : "object"
       },
+      "EventCouponOffer" : {
+        "properties" : {
+          "audience" : {
+            "type" : "string"
+          },
+          "couponDiscount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "couponName" : {
+            "type" : "string"
+          },
+          "couponScope" : {
+            "type" : "string"
+          },
+          "couponTargets" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "couponValidDays" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "eventId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "EventDetailView" : {
+        "properties" : {
+          "event" : {
+            "$ref" : "#/components/schemas/EventView"
+          },
+          "products" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProductDto"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "EventView" : {
         "properties" : {
           "audience" : {
@@ -170,6 +222,28 @@
       },
       "NoticeSummary" : {
         "properties" : {
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "pinned" : {
+            "type" : "boolean"
+          },
+          "publishedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "NoticeView" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
           "id" : {
             "format" : "int64",
             "type" : "integer"
@@ -1073,6 +1147,7 @@
     },
     "/catalog-service/api/content/banners" : {
       "get" : {
+        "description" : "いまが表示期間のものだけ。",
         "operationId" : "banners",
         "responses" : {
           "200" : {
@@ -1099,6 +1174,7 @@
           }
         },
         "security" : [ ],
+        "summary" : "表示中のバナー",
         "tags" : [ "content-controller" ]
       }
     },
@@ -1130,6 +1206,7 @@
           }
         },
         "security" : [ ],
+        "summary" : "開催中の企画展",
         "tags" : [ "content-controller" ]
       }
     },
@@ -1149,11 +1226,21 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "type" : "object"
+                  "$ref" : "#/components/schemas/EventDetailView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または公開していない"
           },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
@@ -1166,11 +1253,13 @@
           }
         },
         "security" : [ ],
+        "summary" : "企画展の詳細と対象商品",
         "tags" : [ "content-controller" ]
       }
     },
     "/catalog-service/api/content/events/{slug}/coupon-offer" : {
       "get" : {
+        "description" : "受け取りは coupon-service で行う。",
         "operationId" : "eventCouponOffer",
         "parameters" : [ {
           "in" : "path",
@@ -1185,11 +1274,21 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "type" : "object"
+                  "$ref" : "#/components/schemas/EventCouponOffer"
                 }
               }
             },
             "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "企画展がない、または受け取れるクーポンがない"
           },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
@@ -1202,11 +1301,13 @@
           }
         },
         "security" : [ ],
+        "summary" : "企画展で受け取れるクーポン",
         "tags" : [ "content-controller" ]
       }
     },
     "/catalog-service/api/content/home" : {
       "get" : {
+        "description" : "表示中の区画と商品。在庫は決済前の予約を引いた値。",
         "operationId" : "home",
         "responses" : {
           "200" : {
@@ -1230,11 +1331,13 @@
           }
         },
         "security" : [ ],
+        "summary" : "トップページの構成",
         "tags" : [ "content-controller" ]
       }
     },
     "/catalog-service/api/content/notices" : {
       "get" : {
+        "description" : "公開済みのものだけ。page は 0 始まり。",
         "operationId" : "notices",
         "parameters" : [ {
           "in" : "query",
@@ -1277,6 +1380,7 @@
           }
         },
         "security" : [ ],
+        "summary" : "お知らせ一覧",
         "tags" : [ "content-controller" ]
       }
     },
@@ -1297,11 +1401,21 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "type" : "object"
+                  "$ref" : "#/components/schemas/NoticeView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または未公開"
           },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
@@ -1314,6 +1428,7 @@
           }
         },
         "security" : [ ],
+        "summary" : "お知らせ 1 件",
         "tags" : [ "content-controller" ]
       }
     },
@@ -1598,6 +1713,7 @@
     },
     "/catalog-service/api/search-log" : {
       "post" : {
+        "description" : "本文は {\"sessionId\":\"…\",\"events\":[{\"q\":\"…\",\"results\":12}]}。sessionId は英数字と _ - で 8 〜 64 文字、events は 1 〜 20 件。",
         "operationId" : "record",
         "requestBody" : {
           "content" : {
@@ -1609,14 +1725,21 @@
           }
         },
         "responses" : {
-          "200" : {
+          "204" : {
             "description" : "OK"
+          },
+          "400" : {
+            "description" : "形式の誤り"
+          },
+          "413" : {
+            "description" : "本文が大きすぎる"
           },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
           }
         },
         "security" : [ ],
+        "summary" : "検索語を記録する(ビーコン)",
         "tags" : [ "search-log-controller" ]
       }
     },

@@ -1,5 +1,9 @@
 package com.project.notification_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
@@ -57,6 +61,8 @@ public class NotificationController {
     private final VerificationService verificationService;
     private final BroadcastService broadcastService;
 
+    @Operation(summary = "通知の一覧",
+            description = "個人あての通知と全体のお知らせを新しい順に混ぜて返す。全体のお知らせは別の id 体系なので、既読と削除は /broadcasts を使う。")
     @GetMapping
     public ResponseEntity<List<NotificationResponse>> list(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -109,6 +115,9 @@ public class NotificationController {
 
     /** 배지 숫자. 화면 진입마다 불리므로 가볍게 유지한다. */
     // [JA] バッジの数字。画面に入るたびに呼ばれるので軽く保つ。
+    @Operation(summary = "未読の件数",
+            description = "個人あてと全体のお知らせの合計。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"count\":3}")))
     @GetMapping("/unread-count")
     public ResponseEntity<Map<String, Long>> unreadCount(
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -121,6 +130,9 @@ public class NotificationController {
         return ResponseEntity.ok(Map.of("count", count));
     }
 
+    @Operation(summary = "通知を既読にする")
+    @ApiResponse(responseCode = "204", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の通知", content = @Content)
     @PatchMapping("/{id}/read")
     public ResponseEntity<Void> markRead(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -135,6 +147,9 @@ public class NotificationController {
                 : ResponseEntity.notFound().build();
     }
 
+    @Operation(summary = "すべて既読にする",
+            description = "個人あてと全体のお知らせの両方。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"updated\":3}")))
     @PatchMapping("/read-all")
     public ResponseEntity<Map<String, Integer>> markAllRead(
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -149,6 +164,9 @@ public class NotificationController {
         return ResponseEntity.ok(Map.of("updated", updated));
     }
 
+    @Operation(summary = "通知を削除")
+    @ApiResponse(responseCode = "204", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の通知", content = @Content)
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -177,6 +195,9 @@ public class NotificationController {
     //      パスを分けた理由: id だけでは区別できない。二つのテーブルがそれぞれ TSID を使うので、
     //      一つのパスで受けると偶然同じ id の他人の個人通知に触れうる。
 
+    @Operation(summary = "全体のお知らせを既読にする")
+    @ApiResponse(responseCode = "204", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "404", description = "存在しないお知らせ", content = @Content)
     @PatchMapping("/broadcasts/{id}/read")
     public ResponseEntity<Void> markBroadcastRead(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -191,6 +212,10 @@ public class NotificationController {
 
     /** 내 목록에서만 치운다 — 공지 자체는 남는다(한 사람의 삭제가 남의 화면을 바꾸면 안 된다). */
     // [JA] 自分の一覧からだけ片付ける — お知らせ自体は残る(一人の削除が他人の画面を変えてはならない)。
+    @Operation(summary = "全体のお知らせを自分の一覧から消す",
+            description = "ほかの人の一覧には影響しない。")
+    @ApiResponse(responseCode = "204", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "404", description = "存在しないお知らせ", content = @Content)
     @DeleteMapping("/broadcasts/{id}")
     public ResponseEntity<Void> dismissBroadcast(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -206,6 +231,8 @@ public class NotificationController {
     // ── 알림 설정 ────────────────────────────────────────────────────────────
     // [JA] ── 通知設定 ──
 
+    @Operation(summary = "通知の受信設定",
+            description = "電話番号とメールは一部を伏せて返す。")
     @GetMapping("/preferences")
     public ResponseEntity<PreferenceResponse> preferences(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -217,6 +244,10 @@ public class NotificationController {
                 PreferenceResponse.from(notificationService.preferenceOf(userId, userEmail)));
     }
 
+    @Operation(summary = "通知の受信設定を変える",
+            description = "本文は変えるものだけ(smsEnabled · emailEnabled)。2 段階認証はここでは変えられない。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = PreferenceResponse.class)))
+    @ApiResponse(responseCode = "400", description = "ここでは変えられない設定")
     @PatchMapping("/preferences")
     public ResponseEntity<?> updatePreferences(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -250,6 +281,11 @@ public class NotificationController {
      * レート制限に掛かると 429 と共に再試行可能な時刻を返す。この制限はユーザーの便宜ではなく
      * <b>他人の番号に SMS 爆弾を送るのを防ぐためのもの</b>である — 料金は我々が払う。
      */
+    @Operation(summary = "電話番号の確認コードを送る",
+            description = "region は国コード 2 文字(省略できる)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"phone\":\"…\",\"expiresInMinutes\":3}")))
+    @ApiResponse(responseCode = "400", description = "番号の誤り、または送れない番号")
+    @ApiResponse(responseCode = "429", description = "送りすぎ(Retry-After 付き)")
     @PostMapping("/phone/verification")
     public ResponseEntity<Map<String, Object>> requestCode(
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -275,6 +311,10 @@ public class NotificationController {
 
     /** 인증번호를 확인하고, 로그인 사용자면 번호를 등록한다. */
     // [JA] 認証番号を確認し、ログインユーザーなら番号を登録する。
+    @Operation(summary = "電話番号の確認コードを確かめる",
+            description = "ログイン中なら、確認した番号を通知設定に保存して preference を返す。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"verified\":true}")))
+    @ApiResponse(responseCode = "400", description = "コードの誤り、または期限切れ — attemptsLeft は残り回数")
     @PostMapping("/phone/verification/confirm")
     public ResponseEntity<Map<String, Object>> confirmCode(
             @RequestHeader(value = "User-Id", required = false) Long userId,

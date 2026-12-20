@@ -1,5 +1,10 @@
 package com.project.userservice.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
 
 import java.io.IOException;
@@ -66,6 +71,10 @@ public class ReviewController {
      * ({@code likedByMe})が一緒に返り、未ログインならその値はすべて false。この値がないとフロントがボタンを空の状態でしか
      * 描けず、リロードのたびにまた押せるように見える。
      */
+    @Operation(summary = "商品のレビュー一覧(旧)",
+            description = "件数が多いときは /reviews/{productId}/page を使う。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.userservice.security.response.ReviewsResponse.class)))
+    @ApiResponse(responseCode = "400", description = "読めなかった")
     @GetMapping("/reviews/{productId}")
     ResponseEntity<?> getReviews(@PathVariable("productId") Long productId,
             @AuthenticationPrincipal UserDetails userDetails) {
@@ -96,6 +105,10 @@ public class ReviewController {
      * 총수 · 평균 · 별점 분포 · 내 리뷰를 함께 싣는다. 로그인하지 않아도 볼 수 있다(그때 {@code mine} 은 null).
      */
     // [JA] レビュー一覧の一ページ — 新しい順、size はサーバーが切る。総数 · 平均 · 分布 · 自分のレビューも載せる。
+    @Operation(summary = "商品のレビュー一覧(ページ)",
+            description = "新しい順。page は 0 始まり、size は 1 〜 50。average と starCounts は全レビューの集計、mine はログイン中の人のレビュー(なければ null)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.userservice.security.response.ReviewPageResponse.class)))
+    @ApiResponse(responseCode = "400", description = "読めなかった")
     @GetMapping("/reviews/{productId}/page")
     ResponseEntity<?> getReviewPage(@PathVariable("productId") Long productId,
             @RequestParam(name = "page", defaultValue = "0") int page,
@@ -130,6 +143,10 @@ public class ReviewController {
      * ログインは必須だ。いいねは(レビュー, ユーザー)の組で保存されるので匿名には保存する身元がなく、
      * 身元なしで許すと一人が無限に押せる。
      */
+    @Operation(summary = "レビューの「いいね」を切り替える",
+            description = "押すたびに付ける · 外すが入れ替わる。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.userservice.dto.ReviewLikeDto.class)))
+    @ApiResponse(responseCode = "404", description = "存在しないレビュー")
     @PostMapping("/like/{reviewId}")
     ResponseEntity<?> toggleLike(@PathVariable("reviewId") Long reviewId,
             @AuthenticationPrincipal UserDetails userDetails) {
@@ -150,6 +167,12 @@ public class ReviewController {
 
 
 
+    @Operation(summary = "レビューを書く",
+            description = "multipart。review は JSON、image は省略できる。商品を受け取った人だけが書ける。すでに書いていれば更新し、image を省くと前の画像を残す。応答は商品のレビュー一覧。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = com.project.userservice.dto.ReviewDto.class))))
+    @ApiResponse(responseCode = "400", description = "入力の誤り(本文 · 星 · 色など)")
+    @ApiResponse(responseCode = "403", description = "この商品を受け取っていない")
+    @ApiResponse(responseCode = "503", description = "受け取りの確認ができない(やり直せる)")
     @PostMapping("/add/{productId}")
     ResponseEntity<?> addReview(@PathVariable("productId") Long id, @RequestPart("review") ReviewRequest request, 
     @RequestPart(value="image", required=false) List<MultipartFile> images,    @AuthenticationPrincipal UserDetails userDetails) throws IOException  {
@@ -185,6 +208,11 @@ public class ReviewController {
         }
 
         
+        @Operation(summary = "自分のレビューを消す",
+                description = "応答は商品のレビュー一覧。")
+        @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = com.project.userservice.dto.ReviewDto.class))))
+        @ApiResponse(responseCode = "400", description = "消せなかった")
+        @ApiResponse(responseCode = "404", description = "自分のレビューがない")
         @DeleteMapping("/delete/{productId}") 
         ResponseEntity<?> deleteReview( @PathVariable("productId") Long productId,
         @AuthenticationPrincipal UserDetails userDetails

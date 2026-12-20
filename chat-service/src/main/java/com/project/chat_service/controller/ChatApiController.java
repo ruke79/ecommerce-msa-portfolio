@@ -1,5 +1,8 @@
 package com.project.chat_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,6 +48,9 @@ public class ChatApiController {
         private final TokenHandler tokenHandler;
     private final ChatService chatService;
 
+      @Operation(summary = "チャットルームを作る")
+      @ApiResponse(responseCode = "200", description = "OK")
+      @ApiResponse(responseCode = "400", description = "名前が空、または長すぎる")
       @PostMapping("/room")
     @ResponseBody
     public ChatRoomDto CreateChatRoom(@RequestBody ChatRoomRequest chatroomReqest, HttpServletRequest request, HttpServletResponse response) throws Exception {
@@ -59,6 +65,7 @@ public class ChatApiController {
         return dto;
     }
     
+    @Operation(summary = "チャットルーム一覧")
     @GetMapping("/rooms")
     @ResponseBody
     public List<ChatRoomDto> room(){
@@ -76,6 +83,10 @@ public class ChatApiController {
         return all;
     }
 
+     @Operation(summary = "ルームのメッセージを読む",
+             description = "cursor は最初は -1、続きは受け取った中で最も古いメッセージの id。1 回に最大 21 件。送信は STOMP(/chat/message)。")
+     @ApiResponse(responseCode = "200", description = "OK")
+     @ApiResponse(responseCode = "404", description = "相談のルーム(/support を使う)", content = @Content)
      @GetMapping("/room/{roomId}")
     public ResponseEntity<List<MessageDto>> getRoomMessages(@PathVariable("roomId") String roomId,
                 @RequestParam(name = "cursor") String cursor,

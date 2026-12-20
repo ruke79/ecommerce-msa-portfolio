@@ -1,5 +1,9 @@
 package com.project.catalog_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
 
 import java.util.List;
@@ -68,6 +72,8 @@ public class ContentController {
      * 내려간다(HomeSectionService).
      * [JA] トップ画面の構成 — セクションとその商品まで一度に。何をどの順で見せるかはサーバーのセクション定義が決め、商品はセクションごとに分かれて返る(HomeSectionService)。
      */
+    @Operation(summary = "トップページの構成",
+            description = "表示中の区画と商品。在庫は決済前の予約を引いた値。")
     @GetMapping("/home")
     public HomeView home() {
         HomeView home = homeView.get();
@@ -84,11 +90,15 @@ public class ContentController {
                 .toList());
     }
 
+    @Operation(summary = "表示中のバナー",
+            description = "いまが表示期間のものだけ。")
     @GetMapping("/banners")
     public List<BannerView> banners() {
         return bannerService.visible();
     }
 
+    @Operation(summary = "お知らせ一覧",
+            description = "公開済みのものだけ。page は 0 始まり。")
     @GetMapping("/notices")
     public PagedNotices notices(@RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "10") int size) {
@@ -97,6 +107,9 @@ public class ContentController {
         return noticeService.published(page, size);
     }
 
+    @Operation(summary = "お知らせ 1 件")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.catalog_service.dto.ContentDtos.NoticeView.class)))
+    @ApiResponse(responseCode = "404", description = "存在しない、または未公開")
     @GetMapping("/notices/{id}")
     public ResponseEntity<?> notice(@PathVariable("id") Long id) {
         try {
@@ -111,6 +124,7 @@ public class ContentController {
 
     /** 지금 진행 중인 기획전. 초안과 예약분은 나오지 않는다. */
     // [JA] 今進行中の企画展。下書きと予約分は出ない。
+    @Operation(summary = "開催中の企画展")
     @GetMapping("/events")
     public List<EventView> events() {
         return eventService.active().stream().map(EventView::of).toList();
@@ -131,6 +145,9 @@ public class ContentController {
      *      進行中でなければ 404 である。403 だと「その slug に企画展は一応ある」が漏れ、
      *      準備中の企画展の名前を前もって知ることができる。
      */
+    @Operation(summary = "企画展の詳細と対象商品")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.catalog_service.dto.EventDtos.EventDetailView.class)))
+    @ApiResponse(responseCode = "404", description = "存在しない、または公開していない")
     @GetMapping("/events/{slug}")
     public ResponseEntity<?> event(@PathVariable("slug") String slug) {
         try {
@@ -164,6 +181,10 @@ public class ContentController {
      *      しないようにする。同じ規則が 2 か所にあるといつかずれ、そのとき既に終了した企画展の
      *      クーポンが出続ける。
      */
+    @Operation(summary = "企画展で受け取れるクーポン",
+            description = "受け取りは coupon-service で行う。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.catalog_service.dto.EventDtos.EventCouponOffer.class)))
+    @ApiResponse(responseCode = "404", description = "企画展がない、または受け取れるクーポンがない")
     @GetMapping("/events/{slug}/coupon-offer")
     public ResponseEntity<?> eventCouponOffer(@PathVariable("slug") String slug) {
         try {

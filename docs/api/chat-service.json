@@ -233,6 +233,16 @@
             },
             "description" : "OK"
           },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChatRoomDto"
+                }
+              }
+            },
+            "description" : "名前が空、または長すぎる"
+          },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
           },
@@ -251,11 +261,13 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "チャットルームを作る",
         "tags" : [ "chat-api-controller" ]
       }
     },
     "/chat-service/api/chat/room/{roomId}" : {
       "get" : {
+        "description" : "cursor は最初は -1、続きは受け取った中で最も古いメッセージの id。1 回に最大 21 件。送信は STOMP(/chat/message)。",
         "operationId" : "getRoomMessages",
         "parameters" : [ {
           "in" : "path",
@@ -289,6 +301,9 @@
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
           },
+          "404" : {
+            "description" : "相談のルーム(/support を使う)"
+          },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
           },
@@ -304,6 +319,7 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "ルームのメッセージを読む",
         "tags" : [ "chat-api-controller" ]
       }
     },
@@ -342,6 +358,7 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "チャットルーム一覧",
         "tags" : [ "chat-api-controller" ]
       }
     },
@@ -358,6 +375,9 @@
               }
             },
             "description" : "OK"
+          },
+          "204" : {
+            "description" : "進行中の相談がない"
           },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
@@ -377,9 +397,11 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "進行中の自分の相談",
         "tags" : [ "support-api-controller" ]
       },
       "post" : {
+        "description" : "進行中の相談があれば、新しく作らずそれを返す。topic は省略できる。",
         "operationId" : "open",
         "requestBody" : {
           "content" : {
@@ -419,11 +441,13 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "相談を始める",
         "tags" : [ "support-api-controller" ]
       }
     },
     "/chat-service/api/chat/support/threads/mine/history" : {
       "get" : {
+        "description" : "新しい順に最大 10 件。",
         "operationId" : "history",
         "responses" : {
           "200" : {
@@ -457,6 +481,7 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "終わった相談の一覧",
         "tags" : [ "support-api-controller" ]
       }
     },
@@ -486,6 +511,16 @@
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
           },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の相談"
+          },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
           },
@@ -501,11 +536,13 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "相談 1 件",
         "tags" : [ "support-api-controller" ]
       }
     },
     "/chat-service/api/chat/support/threads/{threadId}/close" : {
       "post" : {
+        "description" : "終わった相談に送っても 200(変化なし)。",
         "operationId" : "close",
         "parameters" : [ {
           "in" : "path",
@@ -530,6 +567,16 @@
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
           },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の相談"
+          },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
           },
@@ -545,11 +592,13 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "相談を終える",
         "tags" : [ "support-api-controller" ]
       }
     },
     "/chat-service/api/chat/support/threads/{threadId}/messages" : {
       "get" : {
+        "description" : "cursor は最初は省略(-1)、続きは受け取った中で最も古いメッセージの id。1 回に最大 21 件。",
         "operationId" : "messages",
         "parameters" : [ {
           "in" : "path",
@@ -585,6 +634,19 @@
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
           },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MessageDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の相談"
+          },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
           },
@@ -600,11 +662,13 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "相談のメッセージを読む",
         "tags" : [ "support-api-controller" ]
       }
     },
     "/chat-service/api/chat/support/threads/{threadId}/rating" : {
       "post" : {
+        "description" : "終わった相談を 1 回だけ。score は 1 〜 5、comment は 500 文字まで。",
         "operationId" : "rate",
         "parameters" : [ {
           "in" : "path",
@@ -636,8 +700,38 @@
             },
             "description" : "OK"
           },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "点数または文字数の範囲外"
+          },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の相談"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "まだ終わっていない、または評価済み"
           },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
@@ -654,6 +748,7 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "相談を評価する",
         "tags" : [ "support-api-controller" ]
       }
     }

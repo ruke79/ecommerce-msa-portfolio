@@ -1,6 +1,10 @@
 package com.project.userservice.controller;
 
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +35,10 @@ public class WishlistController {
     private final WishItemService wishListService;
 
 
+    @Operation(summary = "ほしい物リストに入れる",
+            description = "すでに入っていても 200 で、message が違う。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.common.response.GenericResponse.class)))
+    @ApiResponse(responseCode = "400", description = "追加できなかった")
     @PutMapping("/wishlist")
     ResponseEntity<?> addWishList(@RequestBody WishListRequest request, 
     @AuthenticationPrincipal UserDetails userDetails) {

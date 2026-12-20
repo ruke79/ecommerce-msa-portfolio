@@ -140,21 +140,12 @@ class OpenApiSpecGuardTest {
                 .allSatisfy(l -> assertThat(l).containsPattern("swagger-ui-dist@\\d+\\.\\d+\\.\\d+/").contains("integrity=\"sha384-"));
     }
 
-    /** 손님 경로 — 로그인 · 상품 검색 · 장바구니 · 쿠폰 · 주문 · 결제 · 배송지. 여기 든 것은 설명과 응답 모양을 적는다(docs/128 §4).
-     *  [JA] 顧客向けの経路 — ログイン · 商品検索 · カート · クーポン · 注文 · 決済 · 配送先。説明と応答の形を書く(docs/128 §4)。 */
-    private static final Pattern GUEST = Pattern.compile("^/(cart-service|coupon-service|order-service|saga-projection|autocomplete-service"
-            + "|catalog-service/api/(search$|products?/|category/|stock$|colors?/|cart/|\\{)"
-            + "|user-service/api/(auth/public/|auth/logout$|token/|user/profile/(address|save_address|select|delete)))");
-
     @Test
-    @DisplayName("🔴 손님 경로의 엔드포인트는 모두 설명(summary)이 있고 응답이 빈 object 가 아니다 — 로그인 · 로그아웃(필터)도 있다")
-    void guestPathsAreDescribed() throws IOException {
+    @DisplayName("🔴 모든 엔드포인트에 설명(summary)이 있고 응답이 빈 object 가 아니다 — 로그인 · 로그아웃(필터)도 있다")
+    void everyEndpointIsDescribed() throws IOException {
         List<String> missing = new ArrayList<>();
         int[] seen = {0};
         specs().forEach((service, spec) -> spec.path("paths").fields().forEachRemaining(p -> {
-            if (!GUEST.matcher(p.getKey()).find()) {
-                return;
-            }
             p.getValue().fields().forEachRemaining(op -> {
                 seen[0]++;
                 String name = op.getKey() + " " + p.getKey();
@@ -169,7 +160,7 @@ class OpenApiSpecGuardTest {
                 }));
             });
         }));
-        assertThat(seen[0]).as("손님 경로를 거의 못 찾았다 — 정규식이 깨졌다").isGreaterThan(60);
+        assertThat(seen[0]).as("엔드포인트를 거의 못 찾았다").isGreaterThan(130);
         assertThat(missing).as("@Operation · @ApiResponse 를 적는다").isEmpty();
         assertThat(paths(specs().get("user-service"))).contains("/user-service/api/auth/public/signin", "/user-service/api/auth/logout");
     }

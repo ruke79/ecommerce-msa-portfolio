@@ -283,6 +283,7 @@
   "paths" : {
     "/delivery-service/api/deliveries" : {
       "get" : {
+        "description" : "新しい順に最大 50 件。",
         "operationId" : "list",
         "parameters" : [ {
           "in" : "query",
@@ -326,11 +327,13 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "自分の配送一覧",
         "tags" : [ "delivery-controller" ]
       }
     },
     "/delivery-service/api/deliveries/carrier-webhook/17track" : {
       "post" : {
+        "description" : "17TRACK のサーバーが呼ぶ(顧客は使わない)。sign ヘッダーの署名を確認する。知らない送り状や変化なしも 200。",
         "operationId" : "seventeenTrack",
         "parameters" : [ {
           "in" : "header",
@@ -353,17 +356,27 @@
           "200" : {
             "description" : "OK"
           },
+          "400" : {
+            "description" : "本文の誤り"
+          },
+          "401" : {
+            "description" : "署名の誤り"
+          },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
           },
+          "500" : {
+            "description" : "処理に失敗した(再送される)"
+          },
           "503" : {
-            "$ref" : "#/components/responses/Unavailable"
+            "description" : "この環境では無効"
           },
           "504" : {
             "$ref" : "#/components/responses/Timeout"
           }
         },
         "security" : [ ],
+        "summary" : "17TRACK の追跡通知を受ける",
         "tags" : [ "carrier-webhook-controller" ]
       }
     },
@@ -375,11 +388,12 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "items" : {
-                    "additionalProperties" : { },
-                    "type" : "object"
-                  },
-                  "type" : "array"
+                  "example" : [ {
+                    "code" : "…",
+                    "name" : "…",
+                    "supportsTracking" : true
+                  } ],
+                  "type" : "object"
                 }
               }
             },
@@ -403,6 +417,7 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "配送会社の一覧",
         "tags" : [ "delivery-controller" ]
       }
     },
@@ -432,6 +447,9 @@
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
           },
+          "404" : {
+            "description" : "配送がまだない、または他人の注文"
+          },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
           },
@@ -447,6 +465,7 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "注文の配送状況",
         "tags" : [ "delivery-controller" ]
       }
     },
@@ -477,15 +496,44 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "additionalProperties" : { },
+                  "example" : {
+                    "changed" : true,
+                    "newAddress" : "…",
+                    "previousAddress" : "…"
+                  },
                   "type" : "object"
                 }
               }
             },
             "description" : "OK"
           },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "入力の誤り"
+          },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "description" : "配送がまだない、または他人の注文"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "発送済みで変えられない — changed は false"
           },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
@@ -502,6 +550,7 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "配送先を変える(発送前)",
         "tags" : [ "delivery-controller" ]
       }
     },
@@ -522,7 +571,9 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "additionalProperties" : { },
+                  "example" : {
+                    "cancelled" : true
+                  },
                   "type" : "object"
                 }
               }
@@ -531,6 +582,20 @@
           },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "description" : "配送がまだない、または他人の注文"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "発送済みで取り消せない — cancelled は false"
           },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
@@ -547,6 +612,7 @@
         }, {
           "accessCookie" : [ ]
         } ],
+        "summary" : "配送を取り消す(発送前)",
         "tags" : [ "delivery-controller" ]
       }
     }

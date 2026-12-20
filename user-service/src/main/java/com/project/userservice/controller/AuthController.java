@@ -1,5 +1,6 @@
 package com.project.userservice.controller;
 
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -554,6 +555,10 @@ public class AuthController {
         return ResponseEntity.ok(sameAnswer);
     }
 
+    @Operation(summary = "ログイン中のアカウント",
+            description = "権限(roles)とアカウントの状態を含む。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = UserProfileDto.class)))
+    @ApiResponse(responseCode = "404", description = "アカウントがない", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @GetMapping("/user")
     public ResponseEntity<?> getUserDetails(@AuthenticationPrincipal UserDetails userDetails) {
         User user = userService.findByUsername(userDetails.getUsername());
@@ -849,6 +854,8 @@ public class AuthController {
     }    
 
 
+    @Operation(summary = "ログイン中のユーザー名")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @GetMapping("/username")
     public String currentUserName(@AuthenticationPrincipal UserDetails userDetails) {
         return (userDetails != null) ? userDetails.getUsername() : "";
@@ -964,6 +971,11 @@ public class AuthController {
     }
 
     // 2FA Authentication
+    @Operation(summary = "認証アプリの 2 段階認証を始める",
+            description = "応答の本文は QR コードの URL。verify-2fa でコードを確かめるまで有効にならない。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "403", description = "最近ログインしていない(reauth_required) — ログインし直してから", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "409", description = "すでに有効", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @PostMapping("/enable-2fa")
     public ResponseEntity<String> enable2FA(
             @org.springframework.web.bind.annotation.CookieValue(name = "REFRESH", required = false) String refresh) {
@@ -987,6 +999,12 @@ public class AuthController {
      * 틀린 시도는 세어 막고, 바뀌면 주인에게 알린다.
      */
     // [JA] 無効化には現在のコードが必要 — 残ったセッション一つで 2FA を切られないように。
+    @Operation(summary = "認証アプリの 2 段階認証を切る",
+            description = "code は認証アプリの 6 桁。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "401", description = "コードの誤り", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "409", description = "有効になっていない", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "429", description = "試行が多すぎる", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @PostMapping("/disable-2fa")
     public ResponseEntity<String> disable2FA(@RequestParam int code) {
         Long userId = authUtil.loggedInUserId();
@@ -1008,6 +1026,11 @@ public class AuthController {
      * 받아 가 2단계 인증을 건너뛰지 못하게 — 켜기와 같은 창). 2단계 인증이 하나도 켜져 있지 않으면 409.
      * [JA] リカバリーコードを新しく作る — 古いコードは全て無効、原文はこの応答だけ。直近のログインが必要。2FA がなければ 409。
      */
+    @Operation(summary = "リカバリーコードを作り直す",
+            description = "前のコードは使えなくなる。コードはこの応答でしか見られない。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"codes\":[\"…\"]}")))
+    @ApiResponse(responseCode = "403", description = "最近ログインしていない(reauth_required) — ログインし直してから", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "409", description = "2 段階認証が無効(code = two_factor_off)")
     @PostMapping("/2fa/recovery-codes")
     public ResponseEntity<?> regenerateRecoveryCodes(
             @org.springframework.web.bind.annotation.CookieValue(name = "REFRESH", required = false) String refresh) {
@@ -1024,6 +1047,13 @@ public class AuthController {
                 .body(Map.of("codes", recoveryCodes.regenerate(user)));
     }
 
+    @Operation(summary = "認証アプリの 2 段階認証を有効にする",
+            description = "enable-2fa のあと、認証アプリの 6 桁を確かめる。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "401", description = "コードの誤り", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "403", description = "最近ログインしていない(reauth_required) — ログインし直してから", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "409", description = "すでに有効", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "429", description = "試行が多すぎる", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @PostMapping("/verify-2fa")
     public ResponseEntity<String> verify2FA(@RequestParam int code,
             @org.springframework.web.bind.annotation.CookieValue(name = "REFRESH", required = false) String refresh) {
@@ -1056,6 +1086,13 @@ public class AuthController {
      * SMS 코드를 받는다 — 꺼져 있으면 켜기 위해(지금 등록된 번호로, 최근 로그인 필요), 켜져 있으면 끄기 확인용(켤 때의 번호로).
      * [JA] SMS コードを受ける — 無効なら有効化のため(今の登録番号、直近ログイン必要)、有効なら無効化の確認用(有効化時の番号)。
      */
+    @Operation(summary = "SMS の 2 段階認証コードを送る",
+            description = "有効にするとき(最近のログインが要る)と切るときの両方で使う。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"maskedPhone\":\"…\",\"ttlMinutes\":3}")))
+    @ApiResponse(responseCode = "403", description = "最近ログインしていない(reauth_required) — ログインし直してから", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "409", description = "確認済みの電話番号がない(no_phone)、または有効にしたときと番号が違う(phone_changed)")
+    @ApiResponse(responseCode = "429", description = "送りすぎ(Retry-After 付き)")
+    @ApiResponse(responseCode = "503", description = "送れなかった(やり直せる)")
     @PostMapping("/sms-2fa/code")
     public ResponseEntity<?> sendSmsTwoFactorCode(
             @org.springframework.web.bind.annotation.CookieValue(name = "REFRESH", required = false) String refresh) {
@@ -1076,6 +1113,14 @@ public class AuthController {
 
     /** SMS 수단을 켠다 — 지금 등록 번호로 받은 코드 + 최근 로그인. 켜지면 주인에게 알린다. */
     // [JA] SMS 手段を有効にする — 今の登録番号で受けたコード + 直近のログイン。
+    @Operation(summary = "SMS の 2 段階認証を有効にする",
+            description = "code は sms-2fa/code で届いたもの。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "401", description = "コードの誤り", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "403", description = "最近ログインしていない(reauth_required) — ログインし直してから", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "409", description = "すでに有効(2FA already enabled)、確認済みの番号がない(no_phone)、または番号が変わった(phone_changed)", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "429", description = "試行が多すぎる", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "503", description = "一時的に確かめられない", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @PostMapping("/sms-2fa/enable")
     public ResponseEntity<String> enableSmsTwoFactor(@RequestParam String code,
             @org.springframework.web.bind.annotation.CookieValue(name = "REFRESH", required = false) String refresh) {
@@ -1087,6 +1132,13 @@ public class AuthController {
 
     /** SMS 수단을 끈다 — 켤 때의 번호로 받은 지금 코드가 맞아야 한다(docs/68 §14 와 같은 생각). */
     // [JA] SMS 手段を無効にする — 有効化時の番号で受けた今のコードが必要。
+    @Operation(summary = "SMS の 2 段階認証を切る",
+            description = "code は sms-2fa/code で届いたもの。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "401", description = "コードの誤り", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "409", description = "有効になっていない、または番号が変わった(phone_changed)", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "429", description = "試行が多すぎる", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "503", description = "一時的に確かめられない", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @PostMapping("/sms-2fa/disable")
     public ResponseEntity<String> disableSmsTwoFactor(@RequestParam String code) {
         Long userId = authUtil.loggedInUserId();
@@ -1095,6 +1147,9 @@ public class AuthController {
         return twoFactorResponse(result, "SMS 2FA disabled");
     }
 
+    @Operation(summary = "2 段階認証の状態")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"is2faEnabled\":true,\"smsEnabled\":false,\"recoveryCodesRemaining\":8}")))
+    @ApiResponse(responseCode = "404", description = "アカウントがない", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @GetMapping("/user/2fa-status")
     public ResponseEntity<?> get2FAStatus() {
         User user = authUtil.loggedInUser();
