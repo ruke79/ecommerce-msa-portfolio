@@ -2,6 +2,8 @@
 
 日本語
 
+> 🕰️ **2026-12-20 週次点検**: 下の二行(設計 · 「マニフェストはまだない」)はその時点 — 2 ~ 5 段階(重ね合わせ `k8s-overlays/redis-sentinel` · `ops/75` · アラート群 `redis-ha` 三つ)は 2026-12-16 に入り、**本番は 2026-12-17 に Sentinel へ切り替わった**(主 `redis-ha-a-0` · レプリカ `redis-ha-s-0`(状態ノード) · Sentinel 三つ、`k8s/10-configmap.yaml` の `SPRING_DATA_REDIS_SENTINEL_*` 三つの値)。残りは game-day · 古い Redis の整理 — §10 の表。
+>
 > 🕰️ **2026-12-13 週次点検**: 下の「コード · マニフェストなし」は設計当時 — 1 段階のコード(`common` `RedisEndpoints` · `RedisSentinelWatchdog` · ガード B-123 `RedisEndpointGuardTest`)は同じ日に入り、本番版 `a3a3133de1c7`(2026-12-12 ~23:03 UTC)にある(Sentinel 設定なし — 単一のまま)。マニフェスト(`k8s-overlays/redis-sentinel` · `ops/75`)はまだない — §10。
 >
 > 2026-12-13 · 状態 📝 設計(コード · マニフェストなし)。決定は docs/93 §0-4(2026-12-12 — Cluster ではなく Sentinel、対象は `redis` 一つ)、背景は [docs/89 §2-2](89-scale-out-migration-plan.md) · [docs/91 §7](91-slo-and-capacity.md) ④(月 0.999 の条件)。

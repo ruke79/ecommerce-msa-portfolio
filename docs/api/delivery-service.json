@@ -1,0 +1,557 @@
+{
+  "components" : {
+    "responses" : {
+      "Timeout" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスの応答がタイムアウトした"
+      },
+      "TooManyRequests" : {
+        "description" : "流入制限(利用者または IP ごと)を超えた — 本文なし"
+      },
+      "Unauthorized" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "アクセストークンがない · 期限切れ · 無効 — ゲートウェイが返す。リフレッシュして再試行する"
+      },
+      "Unavailable" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスが応答しない(サーキットブレーカー開を含む) — 時間をおいて再試行する"
+      }
+    },
+    "schemas" : {
+      "AddressChangeRequest" : {
+        "properties" : {
+          "addressLine1" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "addressLine2" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "city" : {
+            "maxLength" : 80,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "country" : {
+            "maxLength" : 2,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "deliveryMemo" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "postalCode" : {
+            "maxLength" : 12,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "reason" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "recipientName" : {
+            "maxLength" : 80,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "recipientPhone" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "state" : {
+            "maxLength" : 80,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "addressLine1" ],
+        "type" : "object"
+      },
+      "AddressView" : {
+        "properties" : {
+          "city" : {
+            "type" : "string"
+          },
+          "country" : {
+            "type" : "string"
+          },
+          "line1" : {
+            "type" : "string"
+          },
+          "line2" : {
+            "type" : "string"
+          },
+          "memo" : {
+            "type" : "string"
+          },
+          "postalCode" : {
+            "type" : "string"
+          },
+          "recipientName" : {
+            "type" : "string"
+          },
+          "recipientPhone" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DeliveryResponse" : {
+        "properties" : {
+          "address" : {
+            "$ref" : "#/components/schemas/AddressView"
+          },
+          "canCancel" : {
+            "type" : "boolean"
+          },
+          "canChangeAddress" : {
+            "type" : "boolean"
+          },
+          "deliveryId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "estimatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "orderId" : {
+            "type" : "string"
+          },
+          "reorderedFromOrderId" : {
+            "type" : "string"
+          },
+          "shipments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ShipmentView"
+            },
+            "type" : "array"
+          },
+          "stage" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "EventView" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "location" : {
+            "type" : "string"
+          },
+          "occurredAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "stage" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ItemView" : {
+        "properties" : {
+          "imageUrl" : {
+            "type" : "string"
+          },
+          "productId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "productName" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "skuCode" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ShipmentView" : {
+        "properties" : {
+          "carrierCode" : {
+            "type" : "string"
+          },
+          "carrierName" : {
+            "type" : "string"
+          },
+          "deliveredAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "estimatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "events" : {
+            "items" : {
+              "$ref" : "#/components/schemas/EventView"
+            },
+            "type" : "array"
+          },
+          "international" : {
+            "type" : "boolean"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ItemView"
+            },
+            "type" : "array"
+          },
+          "sequenceNo" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "shipmentId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "stage" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "trackingNumber" : {
+            "type" : "string"
+          },
+          "trackingUrl" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "accessCookie" : {
+        "in" : "cookie",
+        "name" : "ACCESS",
+        "type" : "apiKey"
+      },
+      "bearerAuth" : {
+        "bearerFormat" : "JWT",
+        "scheme" : "bearer",
+        "type" : "http"
+      }
+    }
+  },
+  "info" : {
+    "title" : "Delivery API",
+    "version" : "1"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/delivery-service/api/deliveries" : {
+      "get" : {
+        "operationId" : "list",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DeliveryResponse"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "delivery-controller" ]
+      }
+    },
+    "/delivery-service/api/deliveries/carrier-webhook/17track" : {
+      "post" : {
+        "operationId" : "seventeenTrack",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "sign",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ ],
+        "tags" : [ "carrier-webhook-controller" ]
+      }
+    },
+    "/delivery-service/api/deliveries/carriers" : {
+      "get" : {
+        "operationId" : "carriers",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "delivery-controller" ]
+      }
+    },
+    "/delivery-service/api/deliveries/order/{orderId}" : {
+      "get" : {
+        "operationId" : "byOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeliveryResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "delivery-controller" ]
+      }
+    },
+    "/delivery-service/api/deliveries/order/{orderId}/address" : {
+      "patch" : {
+        "operationId" : "changeAddress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddressChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "delivery-controller" ]
+      }
+    },
+    "/delivery-service/api/deliveries/order/{orderId}/cancel" : {
+      "post" : {
+        "operationId" : "cancel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "delivery-controller" ]
+      }
+    }
+  },
+  "servers" : [ {
+    "url" : "/"
+  } ]
+}

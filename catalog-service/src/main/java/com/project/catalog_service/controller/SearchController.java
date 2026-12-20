@@ -1,5 +1,9 @@
 package com.project.catalog_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.List;
 import java.util.Map;
 
@@ -69,6 +73,10 @@ public class SearchController {
         indexingExecutor.shutdownNow();
     }
 
+    @Operation(summary = "商品検索",
+            description = "キーワード · カテゴリー · 価格帯 · 属性で絞り込む。1 ページ目だけ includeFilters=true(既定)でフィルターメニューを受け取り、続きは false にする。実際に使った検索エンジンは応答ヘッダー X-Search-Engine。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.catalog_service.dto.SearchResultDto.class)))
+    @ApiResponse(responseCode = "503", description = "検索が時間内に終わらない、または混雑(Retry-After 付き)", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @GetMapping("/search")
     // 503(격벽 · 질의 시간 초과)의 손님 시리즈를 기동 때 0 으로 — 사고 안에서 처음 생긴 시리즈는 첫 값이 SLI 에서 빠진다(docs/118 §2-5).
     // [JA] 503 の顧客系列を起動時に 0 で — 事故の中で生まれた系列は最初の値が SLI から抜ける。

@@ -1,5 +1,10 @@
 package com.project.userservice.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
 
 
@@ -120,6 +125,10 @@ public class AuthController {
     }
     
   
+    @Operation(summary = "会員登録(旧)",
+            description = "確認メールを送らない古い経路。新しい画面は /public/register を使う。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = MessageResponse.class)))
+    @ApiResponse(responseCode = "400", description = "使用中のユーザー名 · メール、または入力の誤り")
     @PostMapping("/public/signup")
     public ResponseEntity<?> registerUser(@Valid @RequestBody SignupRequest signUpRequest) {
        
@@ -148,6 +157,8 @@ public class AuthController {
      * ボタンをハードコードすると client-id のないプロバイダのボタンが描かれ、押して初めて
      * エラーになる。サーバーが知っているもの(Secret に資格情報があるもの)だけを公開する。
      */
+    @Operation(summary = "使えるソーシャルログイン")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = String.class))))
     @org.springframework.web.bind.annotation.GetMapping("/public/oauth2/providers")
     public ResponseEntity<java.util.List<String>> oauth2Providers() {
         return ResponseEntity.ok(customClientRegistrationRepository.enabledProviders());
@@ -189,6 +200,10 @@ public class AuthController {
      * 소셜을 방금 통과한 사람)에게만 답한다 — 번호는 싣지 않는다(SMS 를 보낼 때 마스킹해서 준다).
      * [JA] ログイン二段階画面が見せる手段 — 待機 Cookie の持ち主が有効にしたもの。試行は数えない。番号は載せない。
      */
+    @Operation(summary = "使える 2 段階認証の手段",
+            description = "パスワードは通ったがコードの確認が残っているブラウザーだけ(Cookie で判定)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"totp\":true,\"sms\":false}")))
+    @ApiResponse(responseCode = "401", description = "確認待ちのログインがない、または期限切れ")
     @GetMapping("/public/2fa/methods")
     public ResponseEntity<?> pendingTwoFactorMethods(HttpServletRequest request) {
         Long userId = pendingTwoFactor.peekUserId(pendingCookie(request)).orElse(null);
@@ -208,6 +223,13 @@ public class AuthController {
      * 번호 · 계정 · 전체 일일 한도는 notification 이 따로 센다.
      * [JA] ログイン二段階目 — SMS でコードを受ける。登録番号へのみ。待機トークン一つで 3 回まで。
      */
+    @Operation(summary = "2 段階認証コードを SMS で送る",
+            description = "確認待ちのログインの、登録済みの電話番号へ送る。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"maskedPhone\":\"…\"}")))
+    @ApiResponse(responseCode = "401", description = "確認待ちのログインがない、または期限切れ")
+    @ApiResponse(responseCode = "409", description = "電話番号がない、または変更された")
+    @ApiResponse(responseCode = "429", description = "送信回数の上限")
+    @ApiResponse(responseCode = "503", description = "SMS を送れない")
     @PostMapping({"/public/2fa/sms", "/public/oauth2/2fa/sms"})
     public ResponseEntity<?> sendPendingTwoFactorSms(HttpServletRequest request) {
         final String expired = "인증 시간이 지났습니다. 로그인을 다시 시작해 주세요.";
@@ -241,6 +263,14 @@ public class AuthController {
         };
     }
 
+    @Operation(summary = "2 段階認証コードを確認",
+            description = "通るとログインが完了し、REFRESH Cookie を発行する。続けて /api/token/refresh でアクセストークンを受け取る。method は totp · sms · recovery。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\"}")))
+    @ApiResponse(responseCode = "400", description = "知らない認証手段")
+    @ApiResponse(responseCode = "401", description = "コードの誤り、または期限切れ")
+    @ApiResponse(responseCode = "409", description = "電話番号が変更された")
+    @ApiResponse(responseCode = "429", description = "試行回数の上限")
+    @ApiResponse(responseCode = "503", description = "一時的に確認できない")
     @PostMapping({"/public/verify-2fa", "/public/oauth2/verify-2fa"})
     public ResponseEntity<?> verifyPendingTwoFactor(@RequestParam String code,
             @RequestParam(name = "method", defaultValue = "totp") String method,
@@ -330,6 +360,10 @@ public class AuthController {
      * 틀린 코드는 대기 값마다 5번까지다. 만료 · 위조 · 시도 초과는 구분해 알려 주지 않는다 — 어차피 처음부터 다시 하면 된다.
      */
     // [JA] リスクベースログインのメール確認。通過したらそのとき端末を記録し(新しい端末の通知を含む) REFRESH Cookie を渡す。
+    @Operation(summary = "初めての端末のログイン確認",
+            description = "メールで受け取ったコードを確認する。通ると REFRESH Cookie を発行する。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\"}")))
+    @ApiResponse(responseCode = "401", description = "コードの誤り、または期限切れ")
     @PostMapping("/public/verify-login-check")
     public ResponseEntity<?> verifyLoginCheck(@RequestParam String code,
             HttpServletRequest request, jakarta.servlet.http.HttpServletResponse response) {
@@ -413,6 +447,11 @@ public class AuthController {
      * 応答で知らせるとそれが新たな漏洩になる。だから両方の場合に同じ文言を返し、再送の案内を併せて付ける。
      * ログイン失敗の経路は逆だ — そこではパスワードを当てたあとでだけアカウント状態を知らせる({@code CustomAuthenticationProvider})。
      */
+    @Operation(summary = "会員登録",
+            description = "確認メールを送る。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.common.response.GenericResponse.class)))
+    @ApiResponse(responseCode = "400", description = "入力の誤り、または漏えいが知られているパスワード")
+    @ApiResponse(responseCode = "409", description = "登録済みのメール、または使用中のユーザー名")
     @PostMapping("/public/register")
     public ResponseEntity<?> registerUserAccount(@Valid @RequestBody SignupRequest accountDto,
             final HttpServletRequest request) throws JsonProcessingException {
@@ -474,6 +513,9 @@ public class AuthController {
      * ゲートウェイの認証前パスのレート制限(毎分 60 回)がこのエンドポイントにもかかるので、
      * 他人のアドレスにメールを繰り返し送ることも併せて制限される。
      */
+    @Operation(summary = "確認メールを再送",
+            description = "登録の有無に関係なく同じ応答を返す(メールの存在を漏らさない)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\"}")))
     @PostMapping("/public/resend-verification")
     public ResponseEntity<?> resendVerificationEmail(@RequestBody Map<String, String> body,
             final HttpServletRequest request) {
@@ -824,6 +866,9 @@ public class AuthController {
      * 🔒 <b>どの場合も同じ 200 を返す。</b>応答が違えば応答コードがそのまま登録の有無になる
      * ({@code resend-verification} も全ケースで同じ応答)。スタックはロガーにだけ残す。
      */
+    @Operation(summary = "パスワード再設定メールを送る",
+            description = "登録の有無に関係なく同じ応答を返す(メールの存在を漏らさない)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\"}")))
     @PostMapping("/public/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody Map<String, String> body) {
 
@@ -861,6 +906,10 @@ public class AuthController {
      * 奪える資格情報だが、クエリ文字列は nginx アクセスログ・プロキシ・ブラウザ履歴にそのまま残る。
      * リンク(GET)で来るのは仕方ないが、それを実際に使うこのリクエストまで同じ場所に置く理由はない。
      */
+    @Operation(summary = "パスワードを再設定",
+            description = "メールのリンクのトークンで行う。成功するとすべての端末でログアウトになる。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = MessageResponse.class)))
+    @ApiResponse(responseCode = "400", description = "リンクが無効 · 期限切れ、または使えないパスワード")
     @PostMapping("/public/reset-password")
     public ResponseEntity<?> resetPassword(@RequestBody Map<String, String> body) {
 

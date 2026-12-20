@@ -304,6 +304,7 @@ warning は**チケット**。その日のうちに見て、客への影響が�
 | `jvm-health` | JvmHeapNearLimit · JvmGcOverheadHigh · JvmHeapAfterGcHigh | メモリ。docs/92 の測定シナリオと `ops/60-jvm-facts.sh` · `ops/61-gc-baseline.sh` |
 | `stock-shortage`(決済 · 注文) | StockShortageOccurred · OrderStockHoldUnavailable · ExternalRefundNeedsReview · UpstreamCircuitOpen · CouponDoubleUse · DeliveryStatusPublishFailed | 金が懸かるものは §4 に上げてある。ここに残るのは**人が金額 · 品目を合わせる**もの — ログの orderId で注文を探し差額を決める |
 | `stock-shortage`(検索) | CatalogSearchIndexFailing · IndexStalled · EsFallback · TimedOut | フォールバックで回れば客は遅いが開ける。ES の状態とインデックスジョブ |
+| `stock-shortage`(チャット) | ChatMessagePublishFailed · ChatFanoutPublishFailed | Kafka へ送れなかったメッセージは保存 · 配信されていない · Redis ファンアウトの失敗は保存済みで、他の Pod の購読者だけがリアルタイムを逃した。chat-service のログ「채팅 메시지 발행 실패」 · 「STOMP 팬아웃 발행 실패」 → ブローカー · Redis の状態 |
 | `auth-security` | RefreshTokenReuseDetected | トークンが複製されたという意味。ファミリーは既に切断済み(docs/68)。**1 件でも**人が見る |
 | `saga-projection` | SagaProjectionSkippedRecords | 飛ばしたレコード。読みモデルだけに影響 |
 | `outbox-health` | PublishLagging · BacklogMetricsMissing · PartitionRunwayShort · RetentionStalled · JobStale · MetricsMissing · RowsLandingInDefaultPartition | アウトボックスが滞る · パーティション運用が止まった。月が変わる前に処理する |
@@ -314,6 +315,7 @@ warning は**チケット**。その日のうちに見て、客への影響が�
 | `kafka-consumer` | KafkaConsumerLagHigh · KafkaPartitionUnderReplicated · KafkaBrokerMissing | コンシューマ遅延(docs/91 §3) · 3 台の複製不足(10 分) · ブローカーが 3 台未満(5 分) — `ops/78 status`(docs/126) |
 | `daily-load` | Missing · Aborted · Regression | 毎日の負荷試験(docs/106)。`Regression` は性能回帰の早期信号 |
 | `cache-tier` | CacheShardEvictFailures | 消せなかったキャッシュが寿命まで残る — **客に古い価格 · 在庫が見える可能性**。`./ops/76-cache-shards.sh status` → `flush`(docs/120 §6 · §12-3) |
+| `redis-ha` | RedisMasterChanged · RedisReplicaDown · RedisSentinelQuorumLost | 共用 Redis の Sentinel(docs/119)。主が変わった → 古い主がなぜ止まったか · 主が状態ノードなら整備前に `ops/75 failback` · レプリカがない(主を失うと行き先がない) · Sentinel が二つ未満(自動切り替えできない) — `./ops/75-redis-sentinel.sh status` |
 | `ledger` | LedgerEntriesMissing · LedgerReconcileStale | お金が動いたのに元帳がない — デプロイ後の埋め戻し前なら**埋め戻しをせよ**という意味(docs/127 §9-2)、埋めた後も残ればプロバイダが空の注文 · 元帳を呼ばないお金の経路。照合が 26 時間止まった — 上の三つが最後の値に留まる(ログ `원장 대사 실패`) |
 
 ---

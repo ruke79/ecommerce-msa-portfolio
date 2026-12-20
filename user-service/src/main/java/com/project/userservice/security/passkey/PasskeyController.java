@@ -1,5 +1,9 @@
 package com.project.userservice.security.passkey;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.time.Duration;
 import java.util.Map;
 
@@ -143,6 +147,9 @@ public class PasskeyController {
 
     /** 로그인 옵션 — challenge 를 PENDING_PASSKEY(HttpOnly) 쿠키로 이 브라우저에 묶는다. */
     // [JA] ログインオプション — challenge を PENDING_PASSKEY(HttpOnly)Cookie でこのブラウザに結び付ける。
+    @Operation(summary = "パスキーログインを始める",
+            description = "navigator.credentials.get() に渡すオプションを返し、このブラウザーの Cookie に結び付ける。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"challenge\":\"…\",\"rpId\":\"…\",\"userVerification\":\"required\"}")))
     @PostMapping("/api/auth/public/passkey/options")
     ResponseEntity<?> loginOptions(HttpServletResponse response) {
         var issued = passkeyService.authenticationOptions();
@@ -160,6 +167,10 @@ public class PasskeyController {
      * 通過すればパスワードログインの終わりと同じである: 端末の記録(新しい端末の通知)・REFRESH Cookie。2FA(TOTP)とリスクベースの
      * 確認(§19)は通らない — 端末の所有 + ユーザー確認(UV)がすでに 2 段階であり、フィッシング・スタッフィングが通じない手段である。
      */
+    @Operation(summary = "パスキーでログイン",
+            description = "本文は navigator.credentials.get() の結果の JSON。通ると REFRESH Cookie を発行する。2 段階認証は求めない。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\"}")))
+    @ApiResponse(responseCode = "401", description = "確認できないパスキー、または使えないアカウント(理由は区別しない)")
     @PostMapping("/api/auth/public/passkey/login")
     ResponseEntity<?> login(@RequestBody String credentialJson,
             @CookieValue(name = PasskeyService.COOKIE, required = false) String pending,

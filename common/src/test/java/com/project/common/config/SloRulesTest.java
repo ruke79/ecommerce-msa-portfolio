@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -490,7 +491,14 @@ class SloRulesTest {
                 tests.append(Files.readString(f, StandardCharsets.UTF_8)).append('\n');
             }
         }
-        String runbook = Files.readString(repoRoot().resolve("docs/124-alert-runbook.ko.md"), StandardCharsets.UTF_8);
+        // 한국어판이 없는 저장소(포트폴리오)에서도 돈다 — 있는 판은 모두 본다
+        // [JA] 韓国語版のないリポジトリ(ポートフォリオ)でも動く — ある版はすべて確かめる
+        List<String> runbooks = new ArrayList<>(List.of(
+                Files.readString(repoRoot().resolve("docs/124-alert-runbook.md"), StandardCharsets.UTF_8)));
+        Path korean = repoRoot().resolve("docs/124-alert-runbook.ko.md");
+        if (Files.exists(korean)) {
+            runbooks.add(Files.readString(korean, StandardCharsets.UTF_8));
+        }
 
         for (Map.Entry<String, String> e : criticals.entrySet()) {
             String alert = e.getKey();
@@ -501,10 +509,10 @@ class SloRulesTest {
             String url = e.getValue();
             assertThat(url).as("critical " + alert + " 의 runbook_url — 울린 사람이 열 곳이 있어야 한다").isNotNull();
             String anchor = url.substring(url.indexOf('#') + 1);
-            assertThat(runbook).as("docs/124 에 " + alert + " 의 자리(앵커 #" + anchor + ")가 있어야 한다")
-                    .satisfiesAnyOf(
+            assertThat(runbooks).as("docs/124 에 " + alert + " 의 자리(앵커 #" + anchor + ")가 있어야 한다")
+                    .allSatisfy(runbook -> assertThat(runbook).satisfiesAnyOf(
                             r -> assertThat(r).contains("#### " + alert),
-                            r -> assertThat(r).contains("<a id=\"" + anchor + "\">"));
+                            r -> assertThat(r).contains("<a id=\"" + anchor + "\">")));
         }
     }
 

@@ -1,5 +1,9 @@
 package com.project.userservice.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -40,11 +44,18 @@ public class DemoLoginController {
     private final RefreshTokenService refreshTokenService;
 
     /** 화면이 버튼을 보일지 — 켜져 있는가만. [JA] 画面がボタンを出すか — 有効かだけ。 */
+    @Operation(summary = "デモログインが使えるか")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"enabled\":true}")))
     @GetMapping("/demo-login")
     public java.util.Map<String, Boolean> demoLoginStatus() {
         return java.util.Map.of("enabled", demo.enabled());
     }
 
+    @Operation(summary = "デモアカウントでログイン",
+            description = "アクセストークンは応答ヘッダー ACCESS、リフレッシュトークンは REFRESH Cookie で返す。")
+    @ApiResponse(responseCode = "200", description = "OK")
+    @ApiResponse(responseCode = "404", description = "この環境では無効", content = @Content)
+    @ApiResponse(responseCode = "503", description = "空いているデモアカウントがない", content = @Content)
     @PostMapping("/demo-login")
     public ResponseEntity<LoginResponse> demoLogin(HttpServletResponse response) {
         if (!demo.enabled()) {

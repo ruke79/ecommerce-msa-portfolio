@@ -4,6 +4,8 @@
 
 作成 2026-12-13 · 改訂 2026-12-13(ユーザー — キャッシュを複数ノードに分け、後で増やすことに備える) · 補強 2026-12-13(『Designing Data-Intensive Applications』第 2 版 7 章シャーディングと照合 — §12) · 状態 📝 計画(コードなし)
 
+> 🕰️ **2026-12-20 週次点検**: 「コードなし」は作成当時 — C0 · C1 のコードは 2026-12-13 に入り(`common` `CacheShardRing` · `CacheShards` · cart `CartCacheStore` · ガード B-124 · `k8s/90` の `cache-redis-0` · `ops/76`)、**C1 は本番で有効**(2026-12-15 — `k8s-overlays/local/cache-shards.yaml` の `CACHE_REDIS_SHARDS`、既定の `k8s/10` は空のまま)。§7 の表の「C0 本番の棚卸し ⬜」 · 「C1 本番 ⬜」もその時点 — 記録は §8。残り: C2(`cache-redis-1` はまだマニフェストにない) · シャードの上限(§9 ②)。
+
 ## 0. 一行
 
 Redis を **二つの層** に分ける。

@@ -3,6 +3,8 @@
 > 🌐 日本語
 
 作成 2026-12-17（ユーザー — 「主 DB が一つだが DB を分けられるノードが三つあるので、分散 DB へ移る計画」） · 状態 📝 計画（決定待ち · コードなし）
+
+> 🕰️ **2026-12-20 週次点検**: 「決定待ち」は作成当時 — §8 ① CloudNativePG · ② `ANY 1` + 非同期継続は 2026-12-18 に決め、③ · ④ は保留(§8)。P0 の実習再現は完了(2026-12-19、§10-1)。コード · マニフェストはまだない(CloudNativePG の重ね合わせなし) — 次は P1 実習。
 先行文書: [docs/09 §5](09-postgresql-partitioning-sharding.md)（シャーディングの段階） · [docs/89 §2-3 · §2-4](89-scale-out-migration-plan.md) · [docs/114](114-db-node-separation-plan.md)（DB ノードへ移した） · [docs/121](121-node-placement-plan.md)（状態ノードの配置 — §6 ⑤ がこの文書へ回した「自動昇格」） · [docs/91 §7](91-slo-and-capacity.md)（SLO）
 
 ## 0. 一行

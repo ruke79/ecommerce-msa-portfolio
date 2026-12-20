@@ -1,5 +1,10 @@
 package com.project.catalog_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
 
 import java.io.IOException;
@@ -79,6 +84,9 @@ public class ProductController {
         return ProductImportSupport.launch(productImportService, reset);
     }
 
+    @Operation(summary = "トップページの商品",
+            description = "サブカテゴリーごとに最大 4 件。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = ProductDto.class))))
     @GetMapping(value = "/product/frontpage")
     ResponseEntity<?> loadProductsinFrontPage() {
 
@@ -95,6 +103,9 @@ public class ProductController {
     }
 
     
+    @Operation(summary = "商品一覧",
+            description = "サブカテゴリーごとに最大 20 件。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = ProductDto.class))))
     @GetMapping(value = "/product/products")
     ResponseEntity<?> getProducts() {
 
@@ -112,6 +123,10 @@ public class ProductController {
 
     
 
+    @Operation(summary = "カテゴリーの商品一覧(カーソル)",
+            description = "category はカテゴリー名。cursorId は最後に受け取った商品 id で、最初は -1。pageSize には上限がある。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = ProductDto.class))))
+    @ApiResponse(responseCode = "400", description = "入力の誤り")
     @GetMapping(value = "/product/products/page")
     ResponseEntity<?> getProducts(@RequestParam("category") String category, @RequestParam("cursorId") String cursorId, @RequestParam("pageSize") int pageSize) {
 
@@ -131,6 +146,9 @@ public class ProductController {
 
     }
 
+    @Operation(summary = "商品 1 件(id)")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = ProductDto.class)))
+    @ApiResponse(responseCode = "400", description = "id の誤り、または存在しない商品")
     @GetMapping("/{productId}")
     ResponseEntity<?> getParentProduct(@PathVariable("productId") String productId) {
 
@@ -162,6 +180,9 @@ public class ProductController {
      *      置き換える。見つからない id は一覧から抜けるだけで失敗ではない — 部分成功を 200 で返し、
      *      呼び出し元が id で突き合わせる。空の一覧や上限超過は 400 である。
      */
+    @Operation(summary = "商品の一括取得")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = ProductDto.class))))
+    @ApiResponse(responseCode = "400", description = "ids が空、または上限を超えた")
     @GetMapping("/products/info")
     public ResponseEntity<?> getProductsInfo(@RequestParam("ids") List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
@@ -174,6 +195,10 @@ public class ProductController {
         return ResponseEntity.ok(productService.getProductsByIds(ids));
     }
 
+    @Operation(summary = "商品詳細(slug)",
+            description = "slug の代わりに商品 id も受け付ける。在庫は決済前の予約を引いた値。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = ProductDto.class)))
+    @ApiResponse(responseCode = "400", description = "存在しない商品")
     @GetMapping("/product/{slug}")
     public ResponseEntity<?> getProductInfo(@PathVariable(value="slug", required = true) String slug
             ) {
@@ -192,6 +217,11 @@ public class ProductController {
         }
     }
 
+    @Operation(summary = "カートに入れる行の情報",
+            description = "style は商品の SKU(色)の順番、size はサイズの順番(どちらも 0 始まり)。結果をそのまま cart-service の PUT /items に渡す。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = ProductInfoDto.class)))
+    @ApiResponse(responseCode = "400", description = "入力の誤り")
+    @ApiResponse(responseCode = "409", description = "売り切れ、または存在しない商品 · 色 · サイズ")
     @GetMapping("/cart/{product_id}")
     public ResponseEntity<?> getCartProductInfo(@PathVariable(value="product_id", required = true) String product_id,
             @RequestParam("style") int style, @RequestParam("size") int size)
@@ -232,6 +262,10 @@ public class ProductController {
      *      ないので POST は {@code AdminWriteInterceptor} に阻まれる。応答は {@code Map<key, ProductInfoDto>}
      *      で、見つからない項目はマップから抜けるだけで 200 である。空の一覧・上限超過・形式エラーは 400。
      */
+    @Operation(summary = "カートに入れる行の情報(一括)",
+            description = "items は「商品 id:style:size」(例 1:0:0)。応答のキーは要求した items の値で、見つからない項目は入らない。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", additionalPropertiesSchema = ProductInfoDto.class)))
+    @ApiResponse(responseCode = "400", description = "items が空、形式の誤り、または上限を超えた")
     @GetMapping("/cart/info")
     public ResponseEntity<?> getCartProductsInfo(@RequestParam("items") List<String> items) {
         if (items == null || items.isEmpty()) {
@@ -268,6 +302,11 @@ public class ProductController {
      *      存在しないオプションはマップから抜ける。形式エラー・上限超過は 400、在庫を読めなければ <b>503</b> — 空のマップ(=すべてなし)と区別されてこそ
      *      画面が持っている値を消さない。
      */
+    @Operation(summary = "在庫の一括照会",
+            description = "応答のキーは要求した items の値。onHold は他の人が決済中に押さえている数。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", additionalPropertiesSchema = com.project.catalog_service.service.StockAvailability.OptionStock.class)))
+    @ApiResponse(responseCode = "400", description = "items が空、形式の誤り、または上限を超えた")
+    @ApiResponse(responseCode = "503", description = "一時的に照会できない")
     @GetMapping("/stock")
     public ResponseEntity<?> getStock(@RequestParam("items") List<String> items) {
         if (items == null || items.isEmpty()) {
@@ -295,6 +334,9 @@ public class ProductController {
      * <p>[JA] 色の複数件を一度に — {@code GET /api/colors/info?ids=1&ids=2}。注文商品・カート
      *      項目ごとに {@code /api/color/{id}} を呼んでいたものの代替である。見つからない id は抜けるだけで 200。
      */
+    @Operation(summary = "商品カラーの一括取得")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = ProductColorDto.class))))
+    @ApiResponse(responseCode = "400", description = "ids が空、または上限を超えた")
     @GetMapping("/colors/info")
     public ResponseEntity<?> getColorsInfo(@RequestParam("ids") List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
@@ -307,6 +349,9 @@ public class ProductController {
         return ResponseEntity.ok(productService.getColorsByIds(ids));
     }
 
+    @Operation(summary = "商品カラー 1 件")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = ProductColorDto.class)))
+    @ApiResponse(responseCode = "400", description = "存在しない色")
     @GetMapping("/color/{colorId}")
     public ResponseEntity<?> getColorInfo(@PathVariable("colorId") String colorId) {
 

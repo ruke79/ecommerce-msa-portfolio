@@ -3,6 +3,8 @@
 > 🌐 日本語
 
 作成 2026-12-17（ユーザー — 「Kafka 3 の設計文書から」、本番反映はバルクヘッド · 天井測定の後） · 状態 📝 設計（§6 決定済み 2026-12-17 · コードなし）
+
+> 🕰️ **2026-12-20 週次点検**: 「コードなし」は作成当時 — 同じ日から重ね合わせ `k8s-overlays/kafka-ha`(+ ミラー `kafka-ha-mirror.yaml`) · `ops/78`(status · topics · apply-manifest · cutover-check · tail · mirror-start · mirror-stop · retire-…) · `ops/02` の RF 3 · min ISR 2 · アラート `KafkaUnreachable` · `KafkaPartitionUnderReplicated` · `KafkaBrokerMissing` が入り、実習 P0 · P1(P1-1 ~ P1-4)は完了(§5)。本番はまだブローカー一つ — 切り替えは §4-5 のランブックでユーザーが窓で。
 先行文書: [docs/89 §2-1](89-scale-out-migration-plan.md)（ブローカー 3 · RF 3 — 方法の骨組み） · [docs/121 §5 · §6 ③ · §7 順番 7 · §8](121-node-placement-plan.md)（置き場所 · 順序 · 変わる所） · [docs/119](119-redis-sentinel-design.md)（同じ形の先行作業 — オーバーレイ · 段階スクリプト · 実習リハーサル） · [docs/86 §3-1](86-self-hosted-datacenter.md) · [docs/12](12-dlq-rollout-idempotency-alerts.md)（DLT）
 
 ## 0. 一行

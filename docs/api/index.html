@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ecommerce-msa API</title>
+<!-- docs/128 — 명세(JSON)는 코드에서 생성한다(손으로 고치지 않는다). 보기 전용: '실행' 버튼은 끈다(supportedSubmitMethods). -->
+<!-- [JA] 仕様(JSON)はコードから生成する。閲覧専用 — 実行ボタンは無効。見るには: python3 -m http.server -d docs/api 8000 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.32.2/swagger-ui.css" integrity="sha384-F7uqyyVZgBbuOv+8gNy6ZGJB8Rf12CczPWm130Pxrau0cyZlj1Dl18cDOWpQSrGh" crossorigin="anonymous">
+<style>body { margin: 0 } .note { font: 14px/1.6 sans-serif; padding: 12px 20px }</style>
+</head>
+<body>
+<div id="ui"><p class="note">読み込み中 — ファイルを直接開いた場合は <code>python3 -m http.server -d docs/api 8000</code> を実行し、http://localhost:8000 を開いてください。</p></div>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.32.2/swagger-ui-bundle.js" integrity="sha384-phexB4pLDnmX1PhMxW3Ojwp92jIrirblcgNHltMum/KEQzYuBelzyulhx5ALflmy" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.32.2/swagger-ui-standalone-preset.js" integrity="sha384-49fpFaVrAWI/qdgl9Vv5E/4NXxRUiJX5vGuLws1NUpTWGtEqzWEx8gHTw2UTehFK" crossorigin="anonymous"></script>
+<script>
+const services = [
+  "user-service", "catalog-service", "autocomplete-service", "cart-service", "coupon-service",
+  "order-service", "saga-projection", "delivery-service", "notification-service", "chat-service"
+];
+if (location.protocol !== "file:") {
+  SwaggerUIBundle({
+    urls: services.map(name => ({ name, url: name + ".json" })),
+    dom_id: "#ui",
+    deepLinking: true,
+    validatorUrl: null,
+    supportedSubmitMethods: [],
+    docExpansion: "list",
+    presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+    layout: "StandaloneLayout"
+  });
+}
+</script>
+</body>
+</html>

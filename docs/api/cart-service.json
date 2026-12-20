@@ -1,0 +1,793 @@
+{
+  "components" : {
+    "responses" : {
+      "Timeout" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスの応答がタイムアウトした"
+      },
+      "TooManyRequests" : {
+        "description" : "流入制限(利用者または IP ごと)を超えた — 本文なし"
+      },
+      "Unauthorized" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "アクセストークンがない · 期限切れ · 無効 — ゲートウェイが返す。リフレッシュして再試行する"
+      },
+      "Unavailable" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスが応答しない(サーキットブレーカー開を含む) — 時間をおいて再試行する"
+      }
+    },
+    "schemas" : {
+      "CartDto" : {
+        "properties" : {
+          "cartTotal" : {
+            "type" : "number"
+          },
+          "products" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CartProductDto"
+            },
+            "type" : "array"
+          },
+          "totalAfterDiscount" : {
+            "type" : "number"
+          },
+          "userId" : {
+            "type" : "string"
+          },
+          "userImage" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CartProductDto" : {
+        "properties" : {
+          "color" : {
+            "$ref" : "#/components/schemas/ProductColorDto"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "image" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "price" : {
+            "type" : "number"
+          },
+          "productId" : {
+            "type" : "string"
+          },
+          "qty" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "shipping" : {
+            "type" : "number"
+          },
+          "size" : {
+            "type" : "string"
+          },
+          "skuCode" : {
+            "type" : "string"
+          },
+          "style" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "CartRequest" : {
+        "properties" : {
+          "products" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProductInfoDto"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [ "products" ],
+        "type" : "object"
+      },
+      "CartResponse" : {
+        "properties" : {
+          "cartId" : {
+            "type" : "string"
+          },
+          "cartTotal" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "MessageResponse" : {
+        "properties" : {
+          "message" : {
+            "description" : "利用者に見せる文言(要求の言語)",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductColorDto" : {
+        "properties" : {
+          "color" : {
+            "type" : "string"
+          },
+          "colorImage" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductDetailsDto" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductInfoDto" : {
+        "properties" : {
+          "brand" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "color" : {
+            "$ref" : "#/components/schemas/ProductColorDto"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "details" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProductDetailsDto"
+            },
+            "type" : "array"
+          },
+          "discount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "get_uid" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "images" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "onHold" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "price" : {
+            "type" : "string"
+          },
+          "priceBefore" : {
+            "type" : "string"
+          },
+          "qty" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "quantity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "questions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProductQADto"
+            },
+            "type" : "array"
+          },
+          "shipping" : {
+            "type" : "string"
+          },
+          "size" : {
+            "type" : "string"
+          },
+          "sku" : {
+            "type" : "string"
+          },
+          "skuCode" : {
+            "type" : "string"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "style" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "subCategories" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductInfoRequest" : {
+        "properties" : {
+          "products" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProductInfoDto"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductQADto" : {
+        "properties" : {
+          "answer" : {
+            "type" : "string"
+          },
+          "question" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "accessCookie" : {
+        "in" : "cookie",
+        "name" : "ACCESS",
+        "type" : "apiKey"
+      },
+      "bearerAuth" : {
+        "bearerFormat" : "JWT",
+        "scheme" : "bearer",
+        "type" : "http"
+      }
+    }
+  },
+  "info" : {
+    "title" : "Cart API",
+    "version" : "1"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/cart-service/api/cart/checkout" : {
+      "get" : {
+        "description" : "選んだ行だけを、今の価格で返す。",
+        "operationId" : "getCart",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CartDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的な失敗"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "注文画面のカート",
+        "tags" : [ "cart-controller" ]
+      }
+    },
+    "/cart-service/api/cart/items" : {
+      "delete" : {
+        "description" : "応答は変更後のカート全体。",
+        "operationId" : "removeItem",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "productId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "colorId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : "",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ProductInfoDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的な失敗"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "カートから削除",
+        "tags" : [ "cart-controller" ]
+      },
+      "patch" : {
+        "description" : "0 以下なら行を削除する。応答は変更後のカート全体。",
+        "operationId" : "setItemQty",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "productId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "colorId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : "",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "qty",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ProductInfoDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "数量の範囲外"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的な失敗"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "数量を変える",
+        "tags" : [ "cart-controller" ]
+      },
+      "put" : {
+        "description" : "同じ行(商品 · 色 · サイズ)があれば数量をこの値にする。応答は変更後のカート全体。",
+        "operationId" : "putItem",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProductInfoDto"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ProductInfoDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "数量の範囲外、または存在しない商品 · 色 · サイズ"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的な失敗"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "カートに入れる",
+        "tags" : [ "cart-controller" ]
+      }
+    },
+    "/cart-service/api/cart/loadcart" : {
+      "get" : {
+        "operationId" : "loadCart",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ProductInfoDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的に読めない — 空のカートとは区別する"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "カートを読む",
+        "tags" : [ "cart-controller" ]
+      }
+    },
+    "/cart-service/api/cart/savecart" : {
+      "post" : {
+        "description" : "本人のカートを本文の内容で置き換える。金額はサーバーが決める。",
+        "operationId" : "saveCart",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CartRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CartResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "数量の範囲外、または存在しない商品 · 色 · サイズ"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "商品の照会に失敗した(やり直せる)"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "カート全体を保存",
+        "tags" : [ "cart-controller" ]
+      }
+    },
+    "/cart-service/api/cart/updatecart" : {
+      "put" : {
+        "description" : "送った行を今の価格 · 在庫で計算し直して返す(保存はしない)。",
+        "operationId" : "updateCart",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProductInfoRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ProductInfoDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "行数の上限を超えた、または入力の誤り"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的な失敗"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "行の価格 · 在庫を今の値に更新",
+        "tags" : [ "cart-controller" ]
+      }
+    },
+    "/cart-service/api/cart/{cartProductId}" : {
+      "get" : {
+        "operationId" : "getProductId",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "cartProductId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "description" : "行がない、または商品 id を持たない古い行"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "カート行の商品 id",
+        "tags" : [ "cart-controller" ]
+      }
+    }
+  },
+  "servers" : [ {
+    "url" : "/"
+  } ]
+}

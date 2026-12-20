@@ -1,5 +1,10 @@
 package com.project.catalog_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
  
 import org.hibernate.mapping.Set;
@@ -106,6 +111,8 @@ public class CategoryController {
     }
 
        
+    @Operation(summary = "カテゴリー一覧")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = CategoryResponse.class))))
     @GetMapping("/categories")
     ResponseEntity<?> getCategories() {
 
@@ -136,6 +143,9 @@ public class CategoryController {
      * [JA] 全サブカテゴリ一覧。⚠️ 結果が空でも 400 を返さない — 空なら 200 []。一覧照会で 0 件はエラーではなく、400 はクライアントが直すものがない。
      * [JA] しかも 400 は新規インストールを閉じ込める — 管理画面がこの API で 400 を受けると一覧を読めず、一つもないので一つも作れない鶏と卵になる。隣の /categories と同じく空は 200 []。
      */
+    @Operation(summary = "全サブカテゴリー一覧",
+            description = "0 件は 200 と空配列(エラーではない)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = SubCategoryResponse.class))))
     @GetMapping("/product/allsubcategories")
     ResponseEntity<?> loadAllSubcategories() {
 
@@ -163,6 +173,10 @@ public class CategoryController {
         }
     }
 
+    @Operation(summary = "カテゴリーのサブカテゴリー一覧",
+            description = "category はカテゴリー id。0 件は 200 と空配列。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = SubCategoryResponse.class))))
+    @ApiResponse(responseCode = "400", description = "入力の誤り")
     @GetMapping("/product/subcategories")
     ResponseEntity<?> getSubcategories(@RequestParam("category") String category) {
 

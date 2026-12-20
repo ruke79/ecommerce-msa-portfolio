@@ -49,6 +49,9 @@ dependencies {
 	//implementation group: 'com.google.code.gson', name: 'gson', version: '2.11.0'
 	implementation group: 'com.amazonaws', name: 'aws-java-sdk-s3', version: '1.12.797'
 
+	// API 명세 시험(OpenApiSpec, docs/128)
+	// [JA] API 仕様のテスト(OpenApiSpec, docs/128)
+	testImplementation(testFixtures(project(':common')))
 	implementation project(':common')
 
 	

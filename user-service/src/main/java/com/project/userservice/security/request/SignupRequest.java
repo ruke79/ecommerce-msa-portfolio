@@ -29,6 +29,7 @@ public class SignupRequest {
 
     @Setter
     @Getter
+    @io.swagger.v3.oas.annotations.media.Schema(description = "無視される — 登録の権限は常に一般ユーザー")
     private Set<String> role;
 
     @NotBlank

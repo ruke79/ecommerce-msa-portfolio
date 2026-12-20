@@ -15,7 +15,13 @@ dependencies {
 	implementation 'io.lettuce:lettuce-core'
 	implementation 'com.github.ben-manes.caffeine:caffeine'
 
+	// API 명세 시험(OpenApiSpec, docs/128)
+	// [JA] API 仕様のテスト(OpenApiSpec, docs/128)
+	testImplementation(testFixtures(project(':common')))
 	implementation project(':common')
+	// API 명세의 설명(@Operation, docs/128) — 애너테이션만. springdoc(명세를 내는 쪽)은 시험에만 있다.
+	// [JA] API 仕様の説明(@Operation) — アノテーションだけ。
+	compileOnly 'io.swagger.core.v3:swagger-annotations-jakarta:2.2.47'
 
 	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 

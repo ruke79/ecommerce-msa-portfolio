@@ -129,11 +129,11 @@ Spring Cloud ベースのマイクロサービス EC サイトです。**実際�
 | 運用 | k3s 6 ノード — OCI Ampere（arm64 · サーバー · アプリ · Kafka · Redis プライマリ · Sentinel 2 つ）· DB ノード（PostgreSQL 主 DB — 2026-12-08 から）· 同じ VCN のデータノード（PostgreSQL スタンバイ）· 状態ノード（2026-12-13 参加 — 2026-12-17 から Redis レプリカ · Sentinel 1 つ、キャッシュシャード · Kafka 用）· アプリノード（HPA 実験のときだけ）· 自宅のリモートノード（frontend だけ、k3s 内蔵 WireGuard）· **インバウンドポート 0**（Cloudflare Tunnel）· サービス間 **mTLS**（サービスごとの証明書、cert-manager で自動更新） |
 | セキュリティ | サービス間 mTLS · 身元ヘッダー enforce · **アクセストークンの即時失効**（ログアウト · パスワード変更の直後から 401）· 二段階認証（TOTP · SMS）とリカバリーコード · actuator は**管理ポートに分離** · 外向き接続の NetworkPolicy · 本番 Secret は **SOPS の暗号文**でリポジトリに |
 | 可観測性 | **SLO 5 つ**（可用性 · レイテンシ）と 14 日のエラーバジェット警報 · サイト外からの監視 · トレースから作る RED ダッシュボード · GC · コンシューマー遅延の指標 · critical 警報 26 個のランブック（[docs/124](docs/124-alert-runbook.md)） |
-| テスト | バックエンド **3,464 件** · フロントエンド **1,167 件** · 設定ガードレール **B-1 〜 B-73 · B-75 · B-76 · B-77 · B-78 · B-80 〜 B-108 · B-110 ~ B-125**（元に戻して失敗することを確認した回帰ガード） |
+| テスト | バックエンド **3,480 件** · フロントエンド **1,167 件** · 設定ガードレール **B-1 〜 B-73 · B-75 · B-76 · B-77 · B-78 · B-80 〜 B-108 · B-110 ~ B-126**（元に戻して失敗することを確認した回帰ガード） |
 | デプロイ | GitHub Actions — コミット SHA タグのイメージを**一度だけ**ビルド（amd64・arm64）→ 統合・受け入れテスト → **承認** → 本番ノードのランナーがデプロイ。スモーク失敗時は**自動ロールバック** |
 | 決済 | PayPal · Stripe · PortOne V1/V2 · 銀行振込 · バーチャル口座、部分返金 |
 | 多言語 | 韓国語 · 日本語（画面の文言 1,091 箇所、サーバー応答の文言 約 290 件） |
-| ドキュメント | 設計・障害分析 **112 本**（[docs/](docs/README.md)）· 設計仕様 **4 本**（ユースケース · クラス · 業務プロセス · シーケンス/状態 — [docs/design/](docs/design/01-use-cases.md)）· 運用スクリプト **66 本**（[ops/](ops/README.md)） |
+| ドキュメント | 設計・障害分析 **113 本**（[docs/](docs/README.md)）· 設計仕様 **4 本**（ユースケース · クラス · 業務プロセス · シーケンス/状態 — [docs/design/](docs/design/01-use-cases.md)）· 運用スクリプト **66 本**（[ops/](ops/README.md)） |
 
 ---
 
@@ -240,7 +240,7 @@ flowchart TB
   - MySQL Dialect で PostgreSQL の DDL を生成していた。
   - 元の作者の PC のパス（`file:E:/…`）がハードコードされていた。
   - パーティションキーのタイムゾーンが `Asia/Seoul` に固定されていた。
-- **解決:** すべて直し、**設定ガードレールテスト**を作りました。いまは B-125 まであり、どれも元に戻して失敗することを確認しています。
+- **解決:** すべて直し、**設定ガードレールテスト**を作りました。いまは B-126 まであり、どれも元に戻して失敗することを確認しています。
 - **いちばん多かった欠陥は「設定済みに見えて、実は効いていない」ものでした。**
   - Feign のタイムアウトが、Spring Cloud 4 で変わったプレフィックスのせいで**適用されておらず**、デフォルト（接続 10 秒 · 読み取り 60 秒）で動いていた。
   - アラートの受信先がプレースホルダーのままで、アラートがどこにも届いていなかった。
@@ -328,11 +328,11 @@ flowchart TB
 
 ## テストと品質の仕組み
 
-- **バックエンド 3,464 件** — 単体テストと実 JPA テスト（H2）です。CI の統合ステージでは、Testcontainers（PostgreSQL · Kafka · Redis など）と Saga の E2E がさらに走ります。
+- **バックエンド 3,480 件** — 単体テストと実 JPA テスト（H2）です。CI の統合ステージでは、Testcontainers（PostgreSQL · Kafka · Redis など）と Saga の E2E がさらに走ります。
 - **フロントエンド 1,167 件** — 画面の動作テストのほかに、コードの構造を検査するガードがあります。
   - 画面にハードコードされた文言がないか（構文木で探します）
   - import パスが webpack と jest で同じように解決されるか
-- **設定ガードレール（B-1 〜 B-73 · B-75 · B-76 · B-77 · B-78 · B-80 〜 B-108 · B-110 〜 B-125）** — 設定ファイルとコードを読み、「起動して初めてわかる欠陥」をビルドの段階で捕まえます。例:
+- **設定ガードレール（B-1 〜 B-73 · B-75 · B-76 · B-77 · B-78 · B-80 〜 B-108 · B-110 〜 B-126）** — 設定ファイルとコードを読み、「起動して初めてわかる欠陥」をビルドの段階で捕まえます。例:
   - 戻せないマイグレーションなのに `ROLLBACK-UNSAFE` の宣言がない
   - Feign が呼ぶ内部パスが mTLS の許可ルールにない
   - 証明書の更新後にサービスを再起動させるアノテーションが抜けている
@@ -433,14 +433,15 @@ flowchart TB
 1. [**docs/62 — 技術事例集**](docs/62-engineering-casebook.md): 重要な事例 23 件を、問題 · 対応 · 限界 · 改善点と、参考にしたオライリーの本でまとめました。
 2. [**docs/54 — 改善点と実務の基準**](docs/54-improvements-vs-practice.md): 領域ごとに何が足りず、いまどうなっているか。それと教訓 10 項目。
 3. [**docs/00 — 前後の総合索引**](docs/00-before-after.md): 引き継いだ時点から何をどう直したかの履歴索引です（2026-07 時点の数値を含みます）。
-4. 関心のあるテーマ — 決済 [35](docs/35-payment-verification.md)・[49](docs/49-payment-providers.md) ·
+4. [**docs/128 — API 仕様（OpenAPI）**](docs/128-api-documentation.md): 10 サービス · 144 エンドポイントの仕様をコードから生成します（ずれるとテストが失敗）。仕様の JSON と閲覧ページは `docs/api/` にあります。
+5. 関心のあるテーマ — 決済 [35](docs/35-payment-verification.md)・[49](docs/49-payment-providers.md) ·
    在庫 [59](docs/59-stock-reservation.md) · デプロイ [36](docs/36-deployment-pipeline.md)・[55](docs/55-zero-downtime-migrations.md) ·
    セキュリティ [27](docs/27-security-review.md)・[30](docs/30-git-history-secret-exposure.md) ·
    可観測性 [11](docs/11-observability-and-kafka-reliability.md)・[51](docs/51-logging.md)・[63](docs/63-opentelemetry.md) ·
    負荷測定 [83](docs/83-load-test.md) · 本番リリース [85](docs/85-release-deploy-runbook.md) ·
    SLO · 容量 [91](docs/91-slo-and-capacity.md) · セキュリティの残り [57](docs/57-remaining-priorities.md) · 運用スクリプト（状況別）[96](docs/96-ops-scripts-by-scenario.md)
-5. 全体の一覧 — [docs/README.md](docs/README.md)
-6. **コードを読むなら** — コードのコメントは韓国語で書かれていますが、**すべての韓国語コメントの直後に
+6. 全体の一覧 — [docs/README.md](docs/README.md)
+7. **コードを読むなら** — コードのコメントは韓国語で書かれていますが、**すべての韓国語コメントの直後に
    `[JA]` で始まる日本語訳を付けています**（Java · JS · シェル · YAML · Dockerfile すべて）。入口としては、アウトボックスと Kafka 越しのトレース
    （`common/.../outbox/OutboxTraceContext.java`）、サービス間 mTLS の判定（`common/.../security/InternalCallerFilter.java`）、
    決済 Saga（`order-service/.../saga/OrderSaga.java`）、Webhook 署名検証（`.../payment/stripe/StripeWebhookVerifier.java`）、

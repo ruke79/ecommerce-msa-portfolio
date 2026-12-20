@@ -1,0 +1,2789 @@
+{
+  "components" : {
+    "responses" : {
+      "Timeout" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスの応答がタイムアウトした"
+      },
+      "TooManyRequests" : {
+        "description" : "流入制限(利用者または IP ごと)を超えた — 本文なし"
+      },
+      "Unauthorized" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "アクセストークンがない · 期限切れ · 無効 — ゲートウェイが返す。リフレッシュして再試行する"
+      },
+      "Unavailable" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスが応答しない(サーキットブレーカー開を含む) — 時間をおいて再試行する"
+      }
+    },
+    "schemas" : {
+      "AddressDto" : {
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "address1" : {
+            "maxLength" : 2147483647,
+            "minLength" : 2,
+            "type" : "string"
+          },
+          "address2" : {
+            "type" : "string"
+          },
+          "city" : {
+            "maxLength" : 2147483647,
+            "minLength" : 2,
+            "type" : "string"
+          },
+          "country" : {
+            "type" : "string"
+          },
+          "firstname" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lastname" : {
+            "type" : "string"
+          },
+          "phoneNumber" : {
+            "type" : "string"
+          },
+          "state" : {
+            "maxLength" : 2147483647,
+            "minLength" : 2,
+            "type" : "string"
+          },
+          "zipCode" : {
+            "maxLength" : 2147483647,
+            "minLength" : 2,
+            "type" : "string"
+          }
+        },
+        "required" : [ "address1", "city", "state", "zipCode" ],
+        "type" : "object"
+      },
+      "AddressRequest" : {
+        "properties" : {
+          "address" : {
+            "$ref" : "#/components/schemas/AddressDto"
+          }
+        },
+        "required" : [ "address" ],
+        "type" : "object"
+      },
+      "GenericResponse" : {
+        "properties" : {
+          "error" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "JsonNode" : { },
+      "LoginRequest" : {
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "password" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LoginResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "passwordAdvice" : {
+            "type" : "string"
+          },
+          "roles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "MessageResponse" : {
+        "properties" : {
+          "message" : {
+            "description" : "利用者に見せる文言(要求の言語)",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PasswordRequest" : {
+        "properties" : {
+          "current_password" : {
+            "type" : "string"
+          },
+          "new_password" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProfileUpdateRequest" : {
+        "properties" : {
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "ReviewRequest" : {
+        "properties" : {
+          "fit" : {
+            "type" : "string"
+          },
+          "images" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "productId" : {
+            "type" : "string"
+          },
+          "rating" : {
+            "format" : "float",
+            "type" : "number"
+          },
+          "review" : {
+            "type" : "string"
+          },
+          "size" : {
+            "type" : "string"
+          },
+          "style" : {
+            "$ref" : "#/components/schemas/ReviewStyleDto"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewStyleDto" : {
+        "properties" : {
+          "color" : {
+            "type" : "string"
+          },
+          "image" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SignupRequest" : {
+        "properties" : {
+          "email" : {
+            "format" : "email",
+            "maxLength" : 50,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 20,
+            "minLength" : 3,
+            "type" : "string"
+          },
+          "password" : {
+            "maxLength" : 40,
+            "minLength" : 6,
+            "type" : "string"
+          },
+          "role" : {
+            "description" : "無視される — 登録の権限は常に一般ユーザー",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "username" : {
+            "maxLength" : 20,
+            "minLength" : 3,
+            "type" : "string"
+          }
+        },
+        "required" : [ "email", "password", "username" ],
+        "type" : "object"
+      },
+      "SseEmitter" : {
+        "properties" : {
+          "timeout" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "WishListRequest" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "style" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WithdrawalRequest" : {
+        "properties" : {
+          "password" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "accessCookie" : {
+        "in" : "cookie",
+        "name" : "ACCESS",
+        "type" : "apiKey"
+      },
+      "bearerAuth" : {
+        "bearerFormat" : "JWT",
+        "scheme" : "bearer",
+        "type" : "http"
+      }
+    }
+  },
+  "info" : {
+    "title" : "User API",
+    "version" : "1"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/user-service/api/auth/2fa/recovery-codes" : {
+      "post" : {
+        "operationId" : "regenerateRecoveryCodes",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/disable-2fa" : {
+      "post" : {
+        "operationId" : "disable2FA",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/enable-2fa" : {
+      "post" : {
+        "operationId" : "enable2FA",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/logout" : {
+      "post" : {
+        "description" : "REFRESH Cookie のログインを終わらせ、Cookie を消す。",
+        "operationId" : "logout",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "ログアウト",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/2fa/methods" : {
+      "get" : {
+        "description" : "パスワードは通ったがコードの確認が残っているブラウザーだけ(Cookie で判定)。",
+        "operationId" : "pendingTwoFactorMethods",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "sms" : false,
+                    "totp" : true
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "確認待ちのログインがない、または期限切れ"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "使える 2 段階認証の手段",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/2fa/sms" : {
+      "post" : {
+        "description" : "確認待ちのログインの、登録済みの電話番号へ送る。",
+        "operationId" : "sendPendingTwoFactorSms",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "maskedPhone" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "確認待ちのログインがない、または期限切れ"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "電話番号がない、または変更された"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "送信回数の上限"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "SMS を送れない"
+          }
+        },
+        "security" : [ ],
+        "summary" : "2 段階認証コードを SMS で送る",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/demo-login" : {
+      "get" : {
+        "operationId" : "demoLoginStatus",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "enabled" : true
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "デモログインが使えるか",
+        "tags" : [ "demo-login-controller" ]
+      },
+      "post" : {
+        "description" : "アクセストークンは応答ヘッダー ACCESS、リフレッシュトークンは REFRESH Cookie で返す。",
+        "operationId" : "demoLogin",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "description" : "この環境では無効"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "description" : "空いているデモアカウントがない"
+          }
+        },
+        "security" : [ ],
+        "summary" : "デモアカウントでログイン",
+        "tags" : [ "demo-login-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/forgot-password" : {
+      "post" : {
+        "description" : "登録の有無に関係なく同じ応答を返す(メールの存在を漏らさない)。",
+        "operationId" : "forgotPassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "additionalProperties" : {
+                  "type" : "string"
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "パスワード再設定メールを送る",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/oauth2/2fa/sms" : {
+      "post" : {
+        "description" : "確認待ちのログインの、登録済みの電話番号へ送る。",
+        "operationId" : "sendPendingTwoFactorSms2",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "maskedPhone" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "確認待ちのログインがない、または期限切れ"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "電話番号がない、または変更された"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "送信回数の上限"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "SMS を送れない"
+          }
+        },
+        "security" : [ ],
+        "summary" : "2 段階認証コードを SMS で送る",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/oauth2/providers" : {
+      "get" : {
+        "operationId" : "oauth2Providers",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "使えるソーシャルログイン",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/oauth2/verify-2fa" : {
+      "post" : {
+        "description" : "通るとログインが完了し、REFRESH Cookie を発行する。続けて /api/token/refresh でアクセストークンを受け取る。method は totp · sms · recovery。",
+        "operationId" : "verifyPendingTwoFactor",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "method",
+          "required" : false,
+          "schema" : {
+            "default" : "totp",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "知らない認証手段"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "コードの誤り、または期限切れ"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "電話番号が変更された"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "試行回数の上限"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的に確認できない"
+          }
+        },
+        "security" : [ ],
+        "summary" : "2 段階認証コードを確認",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/passkey/login" : {
+      "post" : {
+        "description" : "本文は navigator.credentials.get() の結果の JSON。通ると REFRESH Cookie を発行する。2 段階認証は求めない。",
+        "operationId" : "login",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "PENDING_PASSKEY",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "確認できないパスキー、または使えないアカウント(理由は区別しない)"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "パスキーでログイン",
+        "tags" : [ "passkey-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/passkey/options" : {
+      "post" : {
+        "description" : "navigator.credentials.get() に渡すオプションを返し、このブラウザーの Cookie に結び付ける。",
+        "operationId" : "loginOptions",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "challenge" : "…",
+                    "rpId" : "…",
+                    "userVerification" : "required"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "パスキーログインを始める",
+        "tags" : [ "passkey-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/register" : {
+      "post" : {
+        "description" : "確認メールを送る。",
+        "operationId" : "registerUserAccount",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GenericResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "入力の誤り、または漏えいが知られているパスワード"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "登録済みのメール、または使用中のユーザー名"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "会員登録",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/resend-verification" : {
+      "post" : {
+        "description" : "登録の有無に関係なく同じ応答を返す(メールの存在を漏らさない)。",
+        "operationId" : "resendVerificationEmail",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "additionalProperties" : {
+                  "type" : "string"
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "確認メールを再送",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/reset-password" : {
+      "post" : {
+        "description" : "メールのリンクのトークンで行う。成功するとすべての端末でログアウトになる。",
+        "operationId" : "resetPassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "additionalProperties" : {
+                  "type" : "string"
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "リンクが無効 · 期限切れ、または使えないパスワード"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "パスワードを再設定",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/signin" : {
+      "post" : {
+        "description" : "アクセストークンは応答ヘッダー ACCESS、リフレッシュトークンは REFRESH Cookie で返す。code が two_factor_required · login_check_required のときはまだログインしておらず、コードの確認が要る。ほかのセッションを切ったときは multi_login。",
+        "operationId" : "signin",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "本文の形式の誤り"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "メールまたはパスワードの誤り、一時ロック、メール未確認(code = email_not_verified)"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的な失敗"
+          }
+        },
+        "security" : [ ],
+        "summary" : "ログイン",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/signup" : {
+      "post" : {
+        "description" : "確認メールを送らない古い経路。新しい画面は /public/register を使う。",
+        "operationId" : "registerUser",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "使用中のユーザー名 · メール、または入力の誤り"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "会員登録(旧)",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/verify-2fa" : {
+      "post" : {
+        "description" : "通るとログインが完了し、REFRESH Cookie を発行する。続けて /api/token/refresh でアクセストークンを受け取る。method は totp · sms · recovery。",
+        "operationId" : "verifyPendingTwoFactor2",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "method",
+          "required" : false,
+          "schema" : {
+            "default" : "totp",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "知らない認証手段"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "コードの誤り、または期限切れ"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "電話番号が変更された"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "試行回数の上限"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的に確認できない"
+          }
+        },
+        "security" : [ ],
+        "summary" : "2 段階認証コードを確認",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/public/verify-login-check" : {
+      "post" : {
+        "description" : "メールで受け取ったコードを確認する。通ると REFRESH Cookie を発行する。",
+        "operationId" : "verifyLoginCheck",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "コードの誤り、または期限切れ"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "初めての端末のログイン確認",
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/sms-2fa/code" : {
+      "post" : {
+        "operationId" : "sendSmsTwoFactorCode",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/sms-2fa/disable" : {
+      "post" : {
+        "operationId" : "disableSmsTwoFactor",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/sms-2fa/enable" : {
+      "post" : {
+        "operationId" : "enableSmsTwoFactor",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/user" : {
+      "get" : {
+        "operationId" : "getUserDetails",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/user/2fa-status" : {
+      "get" : {
+        "operationId" : "get2FAStatus",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/username" : {
+      "get" : {
+        "operationId" : "currentUserName",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/auth/verify-2fa" : {
+      "post" : {
+        "operationId" : "verify2FA",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/user-service/api/review/add/{productId}" : {
+      "post" : {
+        "operationId" : "addReview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "productId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "image" : {
+                    "items" : {
+                      "format" : "binary",
+                      "type" : "string"
+                    },
+                    "type" : "array"
+                  },
+                  "review" : {
+                    "$ref" : "#/components/schemas/ReviewRequest"
+                  }
+                },
+                "required" : [ "review" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ { }, {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "review-controller" ]
+      }
+    },
+    "/user-service/api/review/delete/{productId}" : {
+      "delete" : {
+        "operationId" : "deleteReview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "productId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ { }, {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "review-controller" ]
+      }
+    },
+    "/user-service/api/review/like/{reviewId}" : {
+      "post" : {
+        "operationId" : "toggleLike",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "reviewId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ { }, {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "review-controller" ]
+      }
+    },
+    "/user-service/api/review/reviews/{productId}" : {
+      "get" : {
+        "operationId" : "getReviews",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "productId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ { }, {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "review-controller" ]
+      }
+    },
+    "/user-service/api/review/reviews/{productId}/page" : {
+      "get" : {
+        "operationId" : "getReviewPage",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "productId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 10,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ { }, {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "review-controller" ]
+      }
+    },
+    "/user-service/api/sse" : {
+      "get" : {
+        "operationId" : "streamNotifications",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SseEmitter"
+                }
+              },
+              "text/event-stream;charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SseEmitter"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "notification-controller" ]
+      }
+    },
+    "/user-service/api/token/refresh" : {
+      "get" : {
+        "description" : "REFRESH Cookie で呼ぶ。新しいアクセストークンは応答ヘッダー ACCESS に入り、REFRESH Cookie も新しくなる(古いものは使えない)。",
+        "operationId" : "refreshtoken",
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "204" : {
+            "description" : "REFRESH Cookie がない(未ログイン)"
+          },
+          "400" : {
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "無効 · 期限切れのリフレッシュトークン、または停止中のアカウント"
+          },
+          "401" : {
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "パスワード変更前に発行されたトークン"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ ],
+        "summary" : "アクセストークンを受け取る · 更新する",
+        "tags" : [ "refresh-token-controller" ]
+      }
+    },
+    "/user-service/api/user/passkeys" : {
+      "get" : {
+        "operationId" : "list",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "passkey-controller" ]
+      },
+      "post" : {
+        "operationId" : "register",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "passkey-controller" ]
+      }
+    },
+    "/user-service/api/user/passkeys/options" : {
+      "post" : {
+        "operationId" : "registrationOptions",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "passkey-controller" ]
+      }
+    },
+    "/user-service/api/user/passkeys/{passkeyId}" : {
+      "delete" : {
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "passkeyId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "passkey-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/address" : {
+      "get" : {
+        "operationId" : "getUserAddresses",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/AddressDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "一時的に読めない"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "配送先一覧",
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/address/{addressId}" : {
+      "put" : {
+        "description" : "既定の配送先かどうかは変わらない。",
+        "operationId" : "updateShippingAddress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "addressId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddressRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "入力の誤り"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "他人の配送先"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "配送先を変更",
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/changepm" : {
+      "put" : {
+        "operationId" : "changePayment",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "paymentMethod",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/delete/{addressId}" : {
+      "delete" : {
+        "operationId" : "deleteShippingAddresses",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "addressId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の配送先"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "配送先を削除",
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/devices" : {
+      "get" : {
+        "operationId" : "myDevices",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/devices/{deviceId}" : {
+      "delete" : {
+        "operationId" : "forgetDevice",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "deviceId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/me" : {
+      "get" : {
+        "operationId" : "getMyProfile",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateMyProfile",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProfileUpdateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/me/image" : {
+      "delete" : {
+        "operationId" : "deleteMyProfileImage",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      },
+      "post" : {
+        "operationId" : "uploadMyProfileImage",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "properties" : {
+                  "image" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "image" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/payment" : {
+      "get" : {
+        "operationId" : "getUserInfoWithPayment",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/save_address" : {
+      "post" : {
+        "operationId" : "saveShippingAddress",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddressRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "入力の誤り"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "配送先を追加",
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/select/{addressId}" : {
+      "get" : {
+        "description" : "PUT を使う。GET は古い画面のために残してある。",
+        "operationId" : "selectShippingAddress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "addressId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の配送先"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "既定の配送先にする",
+        "tags" : [ "user-controller" ]
+      },
+      "put" : {
+        "description" : "PUT を使う。GET は古い画面のために残してある。",
+        "operationId" : "selectShippingAddress2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "addressId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の配送先"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "既定の配送先にする",
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/sessions/revoke-all" : {
+      "post" : {
+        "operationId" : "revokeAll",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "session-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/tier" : {
+      "get" : {
+        "operationId" : "myTier",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/profile/update-password" : {
+      "put" : {
+        "operationId" : "updatePassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/user-service/api/user/wishlist" : {
+      "put" : {
+        "operationId" : "addWishList",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WishListRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "wishlist-controller" ]
+      }
+    },
+    "/user-service/api/user/withdrawal" : {
+      "delete" : {
+        "operationId" : "cancel",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "withdrawal-controller" ]
+      },
+      "get" : {
+        "operationId" : "status",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "withdrawal-controller" ]
+      },
+      "post" : {
+        "operationId" : "request",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WithdrawalRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "withdrawal-controller" ]
+      }
+    }
+  },
+  "servers" : [ {
+    "url" : "/"
+  } ]
+}

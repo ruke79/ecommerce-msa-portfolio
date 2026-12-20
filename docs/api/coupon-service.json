@@ -1,0 +1,252 @@
+{
+  "components" : {
+    "responses" : {
+      "Timeout" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスの応答がタイムアウトした"
+      },
+      "TooManyRequests" : {
+        "description" : "流入制限(利用者または IP ごと)を超えた — 本文なし"
+      },
+      "Unauthorized" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "アクセストークンがない · 期限切れ · 無効 — ゲートウェイが返す。リフレッシュして再試行する"
+      },
+      "Unavailable" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスが応答しない(サーキットブレーカー開を含む) — 時間をおいて再試行する"
+      }
+    },
+    "schemas" : {
+      "CouponApplyRequest" : {
+        "properties" : {
+          "couponName" : {
+            "type" : "string"
+          },
+          "totalPrice" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "CouponResponse" : {
+        "properties" : {
+          "discount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "discountAmount" : {
+            "type" : "number"
+          },
+          "eligibleItemCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "eligibleSubtotal" : {
+            "type" : "number"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "totalAfterDiscount" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "MessageResponse" : {
+        "properties" : {
+          "message" : {
+            "description" : "利用者に見せる文言(要求の言語)",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "accessCookie" : {
+        "in" : "cookie",
+        "name" : "ACCESS",
+        "type" : "apiKey"
+      },
+      "bearerAuth" : {
+        "bearerFormat" : "JWT",
+        "scheme" : "bearer",
+        "type" : "http"
+      }
+    }
+  },
+  "info" : {
+    "title" : "Coupon API",
+    "version" : "1"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/coupon-service/api/coupon/applycoupon" : {
+      "post" : {
+        "description" : "本人のカートに当てた割引額を返し、使えるクーポンならカートの合計にも反映する(非同期)。使えないときも 200 で、理由は message。",
+        "operationId" : "applyCoupon",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CouponApplyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CouponResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "クーポンをカートに適用",
+        "tags" : [ "coupon-controller" ]
+      }
+    },
+    "/coupon-service/api/coupon/coupons" : {
+      "get" : {
+        "operationId" : "getNotUsedCoupons",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "未使用クーポンの名前一覧",
+        "tags" : [ "coupon-controller" ]
+      }
+    },
+    "/coupon-service/api/coupon/events/{slug}/claim" : {
+      "post" : {
+        "operationId" : "claimEventCoupon",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "slug",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…",
+                    "status" : "ISSUED"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "受け取れない — status は ALREADY_OWNED(受領済み) · NOT_ELIGIBLE(対象外) · UNAVAILABLE"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "イベントのクーポンを受け取る",
+        "tags" : [ "coupon-controller" ]
+      }
+    }
+  },
+  "servers" : [ {
+    "url" : "/"
+  } ]
+}

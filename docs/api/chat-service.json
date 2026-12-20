@@ -1,0 +1,664 @@
+{
+  "components" : {
+    "responses" : {
+      "Timeout" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスの応答がタイムアウトした"
+      },
+      "TooManyRequests" : {
+        "description" : "流入制限(利用者または IP ごと)を超えた — 本文なし"
+      },
+      "Unauthorized" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "アクセストークンがない · 期限切れ · 無効 — ゲートウェイが返す。リフレッシュして再試行する"
+      },
+      "Unavailable" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスが応答しない(サーキットブレーカー開を含む) — 時間をおいて再試行する"
+      }
+    },
+    "schemas" : {
+      "ChatRoomDto" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "roomId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ChatRoomRequest" : {
+        "properties" : {
+          "roomName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MessageDto" : {
+        "properties" : {
+          "content" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "imageUrl" : {
+            "type" : "string"
+          },
+          "nickname" : {
+            "type" : "string"
+          },
+          "readCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "roomId" : {
+            "type" : "string"
+          },
+          "senderId" : {
+            "type" : "string"
+          },
+          "type" : {
+            "enum" : [ "TEXT_ENTER", "TEXT_TALK", "TEXT_LEAVE", "IMAGE" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OpenRequest" : {
+        "properties" : {
+          "topic" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RatingRequest" : {
+        "properties" : {
+          "comment" : {
+            "type" : "string"
+          },
+          "score" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SupportThreadDto" : {
+        "properties" : {
+          "agentId" : {
+            "type" : "string"
+          },
+          "agentName" : {
+            "type" : "string"
+          },
+          "assignedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "awaitingReply" : {
+            "type" : "boolean"
+          },
+          "closedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "customerId" : {
+            "type" : "string"
+          },
+          "customerName" : {
+            "type" : "string"
+          },
+          "customerPastThreads" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "internalNote" : {
+            "type" : "string"
+          },
+          "lastMessageAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "lastMessagePreview" : {
+            "type" : "string"
+          },
+          "noteUpdatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "queuePosition" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ratedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "rating" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "ratingComment" : {
+            "type" : "string"
+          },
+          "roomId" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "WAITING", "ACTIVE", "CLOSED" ],
+            "type" : "string"
+          },
+          "threadId" : {
+            "type" : "string"
+          },
+          "topic" : {
+            "enum" : [ "ORDER", "DELIVERY", "PAYMENT", "PRODUCT", "ACCOUNT", "OTHER" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "accessCookie" : {
+        "in" : "cookie",
+        "name" : "ACCESS",
+        "type" : "apiKey"
+      },
+      "bearerAuth" : {
+        "bearerFormat" : "JWT",
+        "scheme" : "bearer",
+        "type" : "http"
+      }
+    }
+  },
+  "info" : {
+    "title" : "Chat API",
+    "version" : "1"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/chat-service/api/chat/room" : {
+      "post" : {
+        "operationId" : "CreateChatRoom",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChatRoomRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChatRoomDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "chat-api-controller" ]
+      }
+    },
+    "/chat-service/api/chat/room/{roomId}" : {
+      "get" : {
+        "operationId" : "getRoomMessages",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "roomId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MessageDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "chat-api-controller" ]
+      }
+    },
+    "/chat-service/api/chat/rooms" : {
+      "get" : {
+        "operationId" : "room",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ChatRoomDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "chat-api-controller" ]
+      }
+    },
+    "/chat-service/api/chat/support/threads/mine" : {
+      "get" : {
+        "operationId" : "current",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "support-api-controller" ]
+      },
+      "post" : {
+        "operationId" : "open",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OpenRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "support-api-controller" ]
+      }
+    },
+    "/chat-service/api/chat/support/threads/mine/history" : {
+      "get" : {
+        "operationId" : "history",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/SupportThreadDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "support-api-controller" ]
+      }
+    },
+    "/chat-service/api/chat/support/threads/{threadId}" : {
+      "get" : {
+        "operationId" : "get",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "threadId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "support-api-controller" ]
+      }
+    },
+    "/chat-service/api/chat/support/threads/{threadId}/close" : {
+      "post" : {
+        "operationId" : "close",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "threadId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "support-api-controller" ]
+      }
+    },
+    "/chat-service/api/chat/support/threads/{threadId}/messages" : {
+      "get" : {
+        "operationId" : "messages",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "threadId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "default" : "-1",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MessageDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "support-api-controller" ]
+      }
+    },
+    "/chat-service/api/chat/support/threads/{threadId}/rating" : {
+      "post" : {
+        "operationId" : "rate",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "threadId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RatingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupportThreadDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "tags" : [ "support-api-controller" ]
+      }
+    }
+  },
+  "servers" : [ {
+    "url" : "/"
+  } ]
+}

@@ -1,5 +1,10 @@
 package com.project.coupon_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -89,6 +94,9 @@ public class CouponController {
      * [JA] クーポン適用。誰のクーポンかはゲートウェイが検証した {@code User-Id} ヘッダ(トークンの uid)が決める。本文の {@code userEmail} は無視する。
      * [JA] 本文のメールでユーザーを探すと、ログインさえしていれば他人のメールを入れて未使用クーポンの有無・割引額を知り、その人の id でクーポン使用イベントまで発行させられる — OWASP API 1 位 BOLA の形そのもの。
      */
+    @Operation(summary = "クーポンをカートに適用",
+            description = "本人のカートに当てた割引額を返し、使えるクーポンならカートの合計にも反映する(非同期)。使えないときも 200 で、理由は message。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CouponResponse.class)))
     @PostMapping("/applycoupon")
     ResponseEntity<?> applyCoupon(@RequestBody CouponApplyRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -196,6 +204,9 @@ public class CouponController {
      * <p>条件(顧客グループ・有効期間・適用範囲)は catalog に問い合わせる。ここで企画展の状態を再判定しない — 同じ規則が二か所にあればいつかずれ、そのとき既に終了した企画展のクーポンが出続ける。
      * <p><b>「既に受け取った」は 200 だ。</b>ユーザーにとっては成功と変わらない — ボタンを二度押したか別タブで既に受け取ったもので、エラーを出すと何が悪いのか探させてしまう。実際に受け取れない場合(対象外・企画展終了)だけ 4xx。
      */
+    @Operation(summary = "イベントのクーポンを受け取る")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"status\":\"ISSUED\",\"message\":\"…\"}")))
+    @ApiResponse(responseCode = "409", description = "受け取れない — status は ALREADY_OWNED(受領済み) · NOT_ELIGIBLE(対象外) · UNAVAILABLE")
     @PostMapping("/events/{slug}/claim")
     ResponseEntity<?> claimEventCoupon(@PathVariable("slug") String slug,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -220,6 +231,8 @@ public class CouponController {
      * [JA] 身元はゲートウェイが検証したトークンからだけ来る({@code User-Id} ヘッダ = トークンの uid — クライアントが送った同名ヘッダはゲートウェイが消す)。
      * [JA] {@code ?email=} のようなパラメータを受けると<b>他人のクーポン一覧</b>が見える。
      */
+    @Operation(summary = "未使用クーポンの名前一覧")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = String.class))))
     @GetMapping("/coupons")
     ResponseEntity<?> getNotUsedCoupons(
             @RequestHeader(value = "User-Id", required = false) Long userId) {

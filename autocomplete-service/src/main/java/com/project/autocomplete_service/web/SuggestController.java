@@ -1,5 +1,6 @@
 package com.project.autocomplete_service.web;
 
+import io.swagger.v3.oas.annotations.Operation;
 import java.time.Duration;
 
 import org.springframework.http.CacheControl;
@@ -31,6 +32,8 @@ public class SuggestController {
         this.service = service;
     }
 
+    @Operation(summary = "検索語の自動補完",
+            description = "入力中の文字から候補を返す。エンジンに届かないときも 200 と空の候補を返す。")
     @GetMapping("/api/suggest")
     public ResponseEntity<SuggestService.Result> suggest(@RequestParam(name = "q", required = false) String q,
             @RequestParam(name = "limit", defaultValue = "10") int limit,

@@ -1,5 +1,10 @@
 package com.project.userservice.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
 
 import java.io.IOException;
@@ -259,6 +264,9 @@ public class UserController {
     // [JA] プロフィール画像の最大サイズ。
     static final long MAX_PROFILE_IMAGE_BYTES = 5L * 1024 * 1024;
 
+    @Operation(summary = "配送先一覧")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = AddressDto.class))))
+    @ApiResponse(responseCode = "400", description = "一時的に読めない")
     @GetMapping("/address")
     ResponseEntity<?> getUserAddresses(@AuthenticationPrincipal UserDetails userDetails) {
 
@@ -280,6 +288,9 @@ public class UserController {
 
     }
 
+    @Operation(summary = "配送先を追加")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = AddressDto.class)))
+    @ApiResponse(responseCode = "400", description = "入力の誤り")
     @PostMapping("/save_address")
     ResponseEntity<?> saveShippingAddress(@jakarta.validation.Valid @RequestBody AddressRequest request,
     @AuthenticationPrincipal UserDetails userDetails) {
@@ -307,6 +318,10 @@ public class UserController {
      * <p>[JA] 既定の配送先にする。状態を変えるので画面は PUT で呼ぶ — デプロイ中の古い画面のため GET もしばらく受ける。
      * 存在しないか他人の住所なら 404。
      */
+    @Operation(summary = "既定の配送先にする",
+            description = "PUT を使う。GET は古い画面のために残してある。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.userservice.dto.AddressDto.class)))
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の配送先")
     @org.springframework.web.bind.annotation.RequestMapping(value = "/select/{addressId}",
             method = {org.springframework.web.bind.annotation.RequestMethod.PUT,
                     org.springframework.web.bind.annotation.RequestMethod.GET})
@@ -333,6 +348,11 @@ public class UserController {
 
     /** 배송지 수정. 본인 것만 — 남의 것이면 403, 잘못된 id 면 400. 기본 배송지 여부는 바뀌지 않는다. */
     // [JA] 配送先の修正。本人のものだけ — 他人のものなら 403、不正な id なら 400。既定の配送先かどうかは変わらない。
+    @Operation(summary = "配送先を変更",
+            description = "既定の配送先かどうかは変わらない。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = AddressDto.class)))
+    @ApiResponse(responseCode = "400", description = "入力の誤り")
+    @ApiResponse(responseCode = "403", description = "他人の配送先")
     @PutMapping("/address/{addressId}")
     ResponseEntity<?> updateShippingAddress(@PathVariable("addressId") String addressId,
             @jakarta.validation.Valid @RequestBody AddressRequest request,
@@ -351,6 +371,9 @@ public class UserController {
         }
     }
 
+    @Operation(summary = "配送先を削除")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "400", description = "存在しない、または他人の配送先")
     @DeleteMapping("/delete/{addressId}")
     ResponseEntity<?> deleteShippingAddresses(@PathVariable("addressId") String addressId,
     @AuthenticationPrincipal UserDetails userDetails) {

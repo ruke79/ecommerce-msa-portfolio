@@ -1,5 +1,9 @@
 package com.project.userservice.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.io.IOException;
 import java.util.Date;
 
@@ -70,6 +74,12 @@ public class RefreshTokenController {
      * 期限切れ・偽造の Cookie は 400 のままだ(フロントが文言で区別する)。ただしその Cookie を<b>消す</b> —
      * 消さないと期限切れ後に初めて来る訪問者が毎回のロードで 400 を受ける。消せば次のロードから 204 になる。
      */
+    @Operation(summary = "アクセストークンを受け取る · 更新する",
+            description = "REFRESH Cookie で呼ぶ。新しいアクセストークンは応答ヘッダー ACCESS に入り、REFRESH Cookie も新しくなる(古いものは使えない)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "204", description = "REFRESH Cookie がない(未ログイン)", content = @Content)
+    @ApiResponse(responseCode = "400", description = "無効 · 期限切れのリフレッシュトークン、または停止中のアカウント", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "401", description = "パスワード変更前に発行されたトークン", content = @Content(mediaType = "text/plain", schema = @Schema(type = "string")))
     @GetMapping("/token/refresh")
     public ResponseEntity<?> refreshtoken(HttpServletRequest request, HttpServletResponse response) throws IOException {
 

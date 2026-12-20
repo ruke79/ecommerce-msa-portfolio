@@ -1,5 +1,9 @@
 package com.project.saga_projection.query;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
@@ -38,6 +42,11 @@ public class SagaQueryController {
      *               주문의 customerId 와 다르면 404(남의 자원은 403 이 아니라 404).
      *     [JA] ゲートウェイ(JwtAuthorization)が検証後に入れる身元。なければ 401 — ゲートウェイを経ていない呼び出しだ。注文の customerId と違えば 404(他人の資源は 403 ではなく 404)。
      */
+    @Operation(summary = "注文の進行状況",
+            description = "状態変更イベントをたたんだ読み取りモデル。注文の正は order-service の注文詳細。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = OrderSagaView.class)))
+    @ApiResponse(responseCode = "404", description = "イベントがまだない、または他人の注文")
+    @ApiResponse(responseCode = "503", description = "準備中(Retry-After 付き)")
     @GetMapping("/{orderId}")
     public ResponseEntity<?> get(@PathVariable long orderId,
             @RequestHeader(value = "User-Id", required = false) Long userId) {

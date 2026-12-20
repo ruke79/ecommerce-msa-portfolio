@@ -1,0 +1,1579 @@
+{
+  "components" : {
+    "responses" : {
+      "Timeout" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスの応答がタイムアウトした"
+      },
+      "TooManyRequests" : {
+        "description" : "流入制限(利用者または IP ごと)を超えた — 本文なし"
+      },
+      "Unauthorized" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "アクセストークンがない · 期限切れ · 無効 — ゲートウェイが返す。リフレッシュして再試行する"
+      },
+      "Unavailable" : {
+        "content" : {
+          "text/plain" : {
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        },
+        "description" : "サービスが応答しない(サーキットブレーカー開を含む) — 時間をおいて再試行する"
+      }
+    },
+    "schemas" : {
+      "BankTransferRequest" : {
+        "properties" : {
+          "depositReference" : {
+            "type" : "string"
+          },
+          "depositorName" : {
+            "type" : "string"
+          },
+          "trackingId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CartProductDto" : {
+        "properties" : {
+          "color" : {
+            "$ref" : "#/components/schemas/ProductColorDto"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "image" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "price" : {
+            "type" : "number"
+          },
+          "productId" : {
+            "type" : "string"
+          },
+          "qty" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "shipping" : {
+            "type" : "number"
+          },
+          "size" : {
+            "type" : "string"
+          },
+          "skuCode" : {
+            "type" : "string"
+          },
+          "style" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "MessageResponse" : {
+        "properties" : {
+          "message" : {
+            "description" : "利用者に見せる文言(要求の言語)",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OrderAddressDto" : {
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "address1" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "address2" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "city" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "country" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "firstname" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lastname" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "phoneNumber" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "state" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "zipCode" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "address1", "city", "state", "zipCode" ],
+        "type" : "object"
+      },
+      "OrderDto" : {
+        "properties" : {
+          "autoCompleted" : {
+            "type" : "boolean"
+          },
+          "awaitingReturn" : {
+            "type" : "boolean"
+          },
+          "chargedAmount" : {
+            "type" : "number"
+          },
+          "completedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "couponApplied" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "deliveredCreatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "depositDeadline" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "depositorName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "orderStatus" : {
+            "type" : "string"
+          },
+          "paid" : {
+            "type" : "boolean"
+          },
+          "paidCreatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "paymentMethod" : {
+            "type" : "string"
+          },
+          "paymentStatus" : {
+            "type" : "string"
+          },
+          "products" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OrderedProductDto"
+            },
+            "type" : "array"
+          },
+          "refundedAmount" : {
+            "type" : "number"
+          },
+          "returnReceivedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "shippingAddress" : {
+            "$ref" : "#/components/schemas/OrderAddressDto"
+          },
+          "shippingPrice" : {
+            "type" : "number"
+          },
+          "stockHoldUntil" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "number"
+          },
+          "totalBeforeDiscount" : {
+            "type" : "number"
+          },
+          "trackingId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OrderItemQtyRequest" : {
+        "properties" : {
+          "orderProductId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "qty" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OrderRequest" : {
+        "properties" : {
+          "couponApplied" : {
+            "type" : "string"
+          },
+          "paymentMethod" : {
+            "type" : "string"
+          },
+          "products" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CartProductDto"
+            },
+            "type" : "array"
+          },
+          "shippingAddress" : {
+            "$ref" : "#/components/schemas/OrderAddressDto"
+          }
+        },
+        "type" : "object"
+      },
+      "OrderedProductDto" : {
+        "properties" : {
+          "color" : {
+            "$ref" : "#/components/schemas/ProductColorDto"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "image" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "price" : {
+            "type" : "number"
+          },
+          "qty" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "refundedQty" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "returnedQty" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "type" : "string"
+          },
+          "skuCode" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PaypalPaymentRequest" : {
+        "properties" : {
+          "amounts" : {
+            "type" : "number"
+          },
+          "couponName" : {
+            "type" : "string"
+          },
+          "createdTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "orderId" : {
+            "type" : "string"
+          },
+          "orderStatus" : {
+            "type" : "string"
+          },
+          "paymentStatus" : {
+            "type" : "string"
+          },
+          "paypalOrderId" : {
+            "type" : "string"
+          },
+          "providerPaymentId" : {
+            "type" : "string"
+          },
+          "trackingId" : {
+            "type" : "string"
+          },
+          "userEmail" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProductColorDto" : {
+        "properties" : {
+          "color" : {
+            "type" : "string"
+          },
+          "colorImage" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RefundRequest" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OrderItemQtyRequest"
+            },
+            "type" : "array"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "trackingId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "accessCookie" : {
+        "in" : "cookie",
+        "name" : "ACCESS",
+        "type" : "apiKey"
+      },
+      "bearerAuth" : {
+        "bearerFormat" : "JWT",
+        "scheme" : "bearer",
+        "type" : "http"
+      }
+    }
+  },
+  "info" : {
+    "title" : "Order API",
+    "version" : "1"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/order-service/api/order/create" : {
+      "post" : {
+        "description" : "品目と金額は本人のカートからサーバーが決める(本文の金額は使わない)。同じ Idempotency-Key の再送は、作成済みの注文を返す。作成直後の注文は決済前の状態。",
+        "operationId" : "createOrder",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OrderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "orderId" : "718203948576120832"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "直せる失敗 — 在庫不足 · 空のカート · 配送先の誤り · 使えないクーポン"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "予期しない失敗"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "カート · 商品 · クーポンのサービスが応答しない(やり直せる)"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "注文を作る",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/orders" : {
+      "get" : {
+        "description" : "件数が多いときは /orders/page を使う。",
+        "operationId" : "getOrders",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "filter",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/OrderDto"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "自分の注文一覧(全件)",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/orders/page" : {
+      "get" : {
+        "description" : "最初は cursor を省略する。nextCursor が -1 なら最後。⚠️ nextCursor は 2^53 を超える数値で、JavaScript では末尾の桁が丸められる — 代わりに contents の最後の id(文字列)を cursor に渡す。",
+        "operationId" : "getOrdersPage",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "filter",
+          "required" : false,
+          "schema" : {
+            "default" : "",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 10,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "contents" : [ {
+                      "id" : "718203948576120832"
+                    } ],
+                    "nextCursor" : 718203948576120832
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "知らない注文状態"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "自分の注文一覧(カーソル)",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/bank-transfer/cancel" : {
+      "post" : {
+        "operationId" : "cancelBankTransfer",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BankTransferRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…",
+                    "orderStatus" : "CANCELED"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "取り消せない状態、または他人の注文"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "入金前に取り消す",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/bank-transfer/start" : {
+      "post" : {
+        "description" : "注文を入金待ちにし、口座 · 金額 · 期限を返す。",
+        "operationId" : "startBankTransfer",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BankTransferRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "account" : "…",
+                    "amount" : "12000",
+                    "bank" : "…",
+                    "currency" : "JPY",
+                    "depositDeadline" : "2026-12-25T00:00:00",
+                    "depositorName" : "…",
+                    "holder" : "…",
+                    "orderStatus" : "UNPAID",
+                    "provider" : "BANK_TRANSFER",
+                    "trackingId" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "始められない状態、在庫不足、または入金待ち注文の上限"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "予期しない失敗"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "銀行振込の案内を受け取る",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/bank-transfer/{trackingId}" : {
+      "get" : {
+        "operationId" : "bankTransferNotice",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "trackingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "account" : "…",
+                    "amount" : "12000",
+                    "bank" : "…",
+                    "currency" : "JPY",
+                    "depositDeadline" : "2026-12-25T00:00:00",
+                    "depositorName" : "…",
+                    "holder" : "…",
+                    "orderStatus" : "UNPAID",
+                    "provider" : "BANK_TRANSFER",
+                    "trackingId" : "…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の注文"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "銀行振込の案内をもう一度見る",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/paypal" : {
+      "post" : {
+        "description" : "ブラウザーの報告は信じず、サーバーが PayPal に状態と金額を照会してから反映する。",
+        "operationId" : "persistPaypalPayment",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaypalPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "確認できない決済、または金額の不一致"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "PayPal 決済を反映する",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/paypal/cancel" : {
+      "post" : {
+        "description" : "承認せずに PayPal の画面を閉じたとき。",
+        "operationId" : "cancelPaypalPayment",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaypalPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "取り消せない状態、または他人の注文"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "PayPal 決済を取り消す",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/paypal/webhook" : {
+      "post" : {
+        "description" : "決済会社が呼ぶ。署名を確認してから処理する。",
+        "operationId" : "paypalWebhook",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "400" : {
+            "description" : "署名または本文の誤り(再送しても同じ)"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "description" : "一時的な失敗(再送してほしい)"
+          },
+          "503" : {
+            "description" : "この環境では無効"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ ],
+        "summary" : "PayPal のウェブフック",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/portone/confirm" : {
+      "post" : {
+        "description" : "仮想口座のときは orderStatus が UNPAID(入金待ち)。",
+        "operationId" : "confirmPortOnePayment",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaypalPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…",
+                    "orderStatus" : "PAID"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "確認できない決済、または金額の不一致"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "この環境では PortOne が無効"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "PortOne 決済を反映する",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/portone/webhook" : {
+      "post" : {
+        "description" : "決済会社が呼ぶ。本文は手がかりとしてだけ使い、状態と金額は PortOne に照会する。",
+        "operationId" : "portOneWebhook",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "webhook-id",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "webhook-timestamp",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "webhook-signature",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "400" : {
+            "description" : "受け付けられない通知(再送しても同じ)"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "description" : "一時的な失敗(再送してほしい)"
+          },
+          "503" : {
+            "description" : "この環境では無効"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ ],
+        "summary" : "PortOne のウェブフック",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/stock-hold/{trackingId}" : {
+      "post" : {
+        "description" : "決済画面を開く直前に呼ぶ。Payment-Attempt は画面(タブ)ごとの決済試行キー。",
+        "operationId" : "renewStockHold",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "trackingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Payment-Attempt",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "renewed" : true,
+                    "stockHoldUntil" : "2026-12-20T10:15:00"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "在庫不足、または別の画面で決済中"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の注文"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "決済の直前に在庫を押さえ直す",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/stripe/confirm" : {
+      "post" : {
+        "description" : "Stripe から戻ったときに呼ぶ。ウェブフックと重なってもよい(冪等)。",
+        "operationId" : "confirmStripePayment",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaypalPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "確認できない決済、または金額の不一致"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "この環境では Stripe が無効"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "Stripe 決済を反映する",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/stripe/session" : {
+      "post" : {
+        "description" : "応答の url へ移動する。金額はサーバーが決める。",
+        "operationId" : "createStripeSession",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaypalPaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "sessionId" : "cs_…",
+                    "url" : "https://checkout.stripe.com/…"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "決済を始められない状態"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "予期しない失敗"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "この環境では Stripe が無効"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "Stripe の決済ページを開く",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/payment/stripe/webhook" : {
+      "post" : {
+        "description" : "決済会社が呼ぶ。Stripe-Signature を確認してから処理する。",
+        "operationId" : "stripeWebhook",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Stripe-Signature",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "400" : {
+            "description" : "署名または本文の誤り(再送しても同じ)"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "description" : "一時的な失敗(再送してほしい)"
+          },
+          "503" : {
+            "description" : "この環境では無効"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ ],
+        "summary" : "Stripe のウェブフック",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/refund" : {
+      "post" : {
+        "description" : "items を省略すると注文全体。返金額はサーバーが決める。",
+        "operationId" : "refund",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefundRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "message" : "…",
+                    "orderStatus" : "REFUNDED",
+                    "refundId" : "…",
+                    "refundedAmount" : 12000
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "返金できない状態(決済前など)、または他人の注文"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "決済会社の呼び出しに失敗した"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "返金を申し込む",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/{orderId}" : {
+      "get" : {
+        "operationId" : "getOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderDto"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "注文番号の形式の誤り"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の注文(区別しない)"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "注文詳細",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/order-service/api/order/{orderId}/confirm" : {
+      "post" : {
+        "description" : "配達済みの注文だけ。確定済みの注文に送っても 200(冪等)。",
+        "operationId" : "confirmPurchase",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "example" : {
+                    "autoCompleted" : false,
+                    "completedAt" : "2026-12-20T10:00:00",
+                    "message" : "…",
+                    "orderStatus" : "COMPLETED"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "確定できない状態"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "存在しない、または他人の注文"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/Unavailable"
+          },
+          "504" : {
+            "$ref" : "#/components/responses/Timeout"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        }, {
+          "accessCookie" : [ ]
+        } ],
+        "summary" : "購入を確定する",
+        "tags" : [ "order-controller" ]
+      }
+    }
+  },
+  "servers" : [ {
+    "url" : "/"
+  } ]
+}

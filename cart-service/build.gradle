@@ -22,6 +22,9 @@ dependencies {
 	implementation 'org.springframework.kafka:spring-kafka'
 
 
+	// API 명세 시험(OpenApiSpec, docs/128)
+	// [JA] API 仕様のテスト(OpenApiSpec, docs/128)
+	testImplementation(testFixtures(project(':common')))
 	implementation project(':common')
 
 	

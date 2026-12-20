@@ -131,11 +131,11 @@ I write up what I measured, and where I had been measuring it wrong — [Zenn](h
 | Operations | 6-node k3s — OCI Ampere (arm64 · server · apps · Kafka · Redis primary · two Sentinels) · a DB node (PostgreSQL primary — since 2026-12-08) · a data node in the same VCN (PostgreSQL standby) · a state node (joined 2026-12-13 — Redis replica · one Sentinel since 2026-12-17, room for a cache shard · Kafka) · an app node (HPA trials only) · a remote node at home (frontend only, k3s built-in WireGuard) · **zero inbound ports** (Cloudflare Tunnel) · service-to-service **mTLS** (per-service certificates, auto-renewed by cert-manager) |
 | Security | Service-to-service mTLS · identity headers enforced · **immediate access-token revocation** (401 right after logout or password change) · two-factor authentication (TOTP · SMS) with recovery codes · actuator **on a separate management port** · egress NetworkPolicy · production Secrets stored in the repo as **SOPS ciphertext** |
 | Observability | **5 SLOs** (availability · latency) with 14-day error-budget alerts · monitoring from outside the site · RED dashboard built from traces · GC and consumer-lag metrics · runbooks for the 26 critical alerts ([docs/124](docs/124-alert-runbook.md)) |
-| Tests | Backend **3,464 tests** · Frontend **1,167 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-125** (regression guards, each confirmed to fail when the fix is reverted) |
+| Tests | Backend **3,480 tests** · Frontend **1,167 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-126** (regression guards, each confirmed to fail when the fix is reverted) |
 | Deployment | GitHub Actions — images tagged with the commit SHA are built **once** (amd64 · arm64) → integration and acceptance tests → **approval** → a runner on the production node deploys. **Automatic rollback** on smoke-test failure |
 | Payments | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts, partial refunds |
 | i18n | Korean · Japanese (1,091 UI strings, about 290 server response messages) |
-| Documentation | design and incident write-ups **112** ([docs/](docs/README.md)) · design specifications **4** (use cases · classes · business processes · sequence/state — [docs/design/](docs/design/01-use-cases.md)) · operations scripts **66** ([ops/](ops/README.md)) |
+| Documentation | design and incident write-ups **113** ([docs/](docs/README.md)) · design specifications **4** (use cases · classes · business processes · sequence/state — [docs/design/](docs/design/01-use-cases.md)) · operations scripts **66** ([ops/](ops/README.md)) |
 
 ---
 
@@ -242,7 +242,7 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
   - PostgreSQL DDL was generated with the MySQL dialect.
   - A path on the original author's PC (`file:E:/…`) was hard-coded.
   - The partition key's time zone was pinned to `Asia/Seoul`.
-- **Fix:** Fixed them all and built **configuration guardrail tests**. They now go up to B-125, and each one is confirmed to fail when the fix is reverted.
+- **Fix:** Fixed them all and built **configuration guardrail tests**. They now go up to B-126, and each one is confirmed to fail when the fix is reverted.
 - **The most common defect was "looks configured, but actually has no effect."**
   - Feign timeouts were **not applied** because of a prefix that changed in Spring Cloud 4, so the defaults (10 s connect · 60 s read) were in effect.
   - Alert receivers were still placeholders, so alerts went nowhere.
@@ -330,11 +330,11 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 ## Testing and quality mechanisms
 
-- **Backend 3,464 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
+- **Backend 3,480 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
 - **Frontend 1,167 tests** — besides UI behavior tests, there are guards that inspect code structure.
   - No hard-coded strings in the UI (searched via the syntax tree)
   - Import paths resolve the same way in webpack and jest
-- **Configuration guardrails (B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-125)** — read configuration files and code to catch "defects you only discover at startup" at build time. Examples:
+- **Configuration guardrails (B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-126)** — read configuration files and code to catch "defects you only discover at startup" at build time. Examples:
   - An irreversible migration without a `ROLLBACK-UNSAFE` declaration
   - An internal path called by Feign that is missing from the mTLS allow rules
   - A missing annotation that restarts a service after its certificate is renewed
@@ -435,14 +435,15 @@ The full list and the evidence for closed items are in [docs/54 §10](docs/54-im
 1. [**docs/62 — Engineering casebook**](docs/62-engineering-casebook.md): 23 key cases, each with problem · response · limits · improvements and the O'Reilly books used as references.
 2. [**docs/54 — Improvements vs. industry practice**](docs/54-improvements-vs-practice.md): what was lacking in each area and where it stands now, plus 10 lessons learned.
 3. [**docs/00 — Before/after master index**](docs/00-before-after.md): a history index of what was fixed and how since the hand-over (it includes figures as of 2026-07).
-4. Topics of interest — payments [35](docs/35-payment-verification.md) · [49](docs/49-payment-providers.md) ·
+4. [**docs/128 — API specification (OpenAPI)**](docs/128-api-documentation.md): the specs of 10 services and 144 endpoints are generated from the code (a test fails when they drift). The JSON files and a viewer page are in `docs/api/`.
+5. Topics of interest — payments [35](docs/35-payment-verification.md) · [49](docs/49-payment-providers.md) ·
    stock [59](docs/59-stock-reservation.md) · deployment [36](docs/36-deployment-pipeline.md) · [55](docs/55-zero-downtime-migrations.md) ·
    security [27](docs/27-security-review.md) · [30](docs/30-git-history-secret-exposure.md) ·
    observability [11](docs/11-observability-and-kafka-reliability.md) · [51](docs/51-logging.md) · [63](docs/63-opentelemetry.md) ·
    load testing [83](docs/83-load-test.md) · production releases [85](docs/85-release-deploy-runbook.md) ·
    SLO · capacity [91](docs/91-slo-and-capacity.md) · remaining security work [57](docs/57-remaining-priorities.md) · operations scripts (by scenario) [96](docs/96-ops-scripts-by-scenario.md)
-5. Full list — [docs/README.md](docs/README.md)
-6. **If you read the code** — code comments are written in Korean, but **every Korean comment is immediately followed by
+6. Full list — [docs/README.md](docs/README.md)
+7. **If you read the code** — code comments are written in Korean, but **every Korean comment is immediately followed by
    a Japanese translation starting with `[JA]`** (Java · JS · shell · YAML · Dockerfile alike). Recommended entry points: tracing across the outbox and Kafka
    (`common/.../outbox/OutboxTraceContext.java`), the service-to-service mTLS decision (`common/.../security/InternalCallerFilter.java`),
    the payment Saga (`order-service/.../saga/OrderSaga.java`), webhook signature verification (`.../payment/stripe/StripeWebhookVerifier.java`),

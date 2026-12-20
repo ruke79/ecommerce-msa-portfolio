@@ -18,6 +18,9 @@ dependencies {
 	//      JavaMailSender Bean が作られ、そうでなければ MailConfig がロギング送信器を使う。
 	implementation 'org.springframework.boot:spring-boot-starter-mail'
 
+	// API 명세 시험(OpenApiSpec, docs/128)
+	// [JA] API 仕様のテスト(OpenApiSpec, docs/128)
+	testImplementation(testFixtures(project(':common')))
 	implementation project(':common')
 
 	// 전화번호 파싱·검증·정규화 (Apache-2.0, 무료).

@@ -228,7 +228,10 @@ tasks.matching { it.name == 'test' && it.project.name == 'user-service' }.config
 //     시험 소스의 경로 글자와 맞춰 본다(새 경로를 읽는 시험이 생기면 거기서 드러난다)
 // [JA] ビルドキャッシュ — テストが読むリポジトリのファイルは入力として宣言する。宣言しないとそのファイルだけ変わったコミットで
 //      テストがキャッシュ結果で「通過」する。common · e2e-tests はキャッシュしない。
-def repoPathsReadByTests = ['k8s', 'k8s-overlays', 'ops/tools', 'ops/pg-mock', 'ops/carrier-mock', 'frontend/src', 'common/src/main/resources']
+def repoPathsReadByTests = ['k8s', 'k8s-overlays', 'ops/tools', 'ops/pg-mock', 'ops/carrier-mock', 'frontend/src', 'common/src/main/resources',
+                           // API 명세(docs/128) — OpenApiSpec 이 커밋된 명세 · 게이트웨이 라우트를 읽는다
+                           // [JA] API 仕様 — OpenApiSpec がコミット済みの仕様 · ゲートウェイのルートを読む
+                           'docs/api', 'gateway-server/src/main/resources']
 // ⚠️ 이 자리는 이미 subprojects { } 안이다 — 여기서 subprojects { } 를 또 쓰면 '하위 모듈의 하위'(없음)에만 걸려 아무 일도 하지 않는다
 //    (2026-11-25 첫 판이 그랬다: k8s/10-configmap.yaml 을 바꿔도 config-server 시험이 FROM-CACHE). 지금 모듈(sub)에 바로 건다.
 // [JA] ここはすでに subprojects { } の中 — ここでまた subprojects { } を書くと「下位モジュールの下位」(ない)にだけ掛かり何もしない(2026-11-25 の初版がそうだった)。今のモジュール(sub)に直接掛ける。
@@ -303,6 +306,14 @@ tasks.named('test') {
 			// [JA] スキーマ(名前空間)の作成文まで含める — 空の DB ではこれがないと
 			//      'schema "product" does not exist' で最初の CREATE TABLE から失敗する。
 			systemProperty 'spring.jpa.properties.hibernate.hbm2ddl.create_namespaces', 'true'
+		}
+
+		// API 명세 다시 만들기(docs/128) — ./gradlew :<모듈>:test --tests '*OpenApiSpecTest' -PupdateApiDocs
+		// [JA] API 仕様の作り直し — モジュールごとに実行する(そのテストのないモジュールは失敗する)
+		if (project.hasProperty('updateApiDocs')) {
+			systemProperty 'updateApiDocs', 'true'
+			outputs.upToDateWhen { false }
+			outputs.cacheIf { false }
 		}
 
 		// Testcontainers 가 이미지를 받을 곳. 기본은 Docker Hub 이지만 레지스트리가 막힌 환경이

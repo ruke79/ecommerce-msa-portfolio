@@ -127,6 +127,12 @@ dependencies {
 	testFixturesApi 'io.micrometer:micrometer-tracing-bridge-otel'
 	testFixturesApi 'io.opentelemetry:opentelemetry-sdk'
 	testFixturesApi 'io.opentelemetry:opentelemetry-sdk-testing'
+	// API 명세 뽑기(OpenApiSpec, docs/128) — 컨트롤러만 세우고 springdoc 으로 읽는다. 시험 클래스패스에만 있다(운영 jar 와 무관).
+	// [JA] API 仕様の生成 — コントローラーだけを立て springdoc で読む。テストのクラスパスだけにある(本番の jar とは無関係)。
+	// [JA] API 仕様の生成 — テストのクラスパスにだけ載る(本番の jar とは無関係)。
+	testFixturesApi 'org.springdoc:springdoc-openapi-starter-webmvc-api:2.8.17'
+	testFixturesImplementation 'org.springframework.boot:spring-boot-starter-web'
+	testFixturesImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
 	// 파티션 잡의 실제 PostgreSQL 검증(OutboxPartitionMaintainerPostgresTest — containers 태그, CI 통합 단계).
 	// [JA] パーティションジョブの実 PostgreSQL 検証(OutboxPartitionMaintainerPostgresTest — containers タグ、CI 統合段階)。

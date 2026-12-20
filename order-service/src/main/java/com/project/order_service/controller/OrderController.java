@@ -1,5 +1,10 @@
 package com.project.order_service.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
 
 import java.util.HashMap;
@@ -99,6 +104,12 @@ public class OrderController {
      * [JA] 上流失敗 · サーキットブレーカー開 — 503。その他の例外 — 500 + 一般文言 + スタックトレースのログ(cart-service の停止を 400 と答えない)。
      * [JA] 例外メッセージをそのまま出さないのは、大抵内部事情だから。どの分岐でもログを残す。
      */
+    @Operation(summary = "注文を作る",
+            description = "品目と金額は本人のカートからサーバーが決める(本文の金額は使わない)。同じ Idempotency-Key の再送は、作成済みの注文を返す。作成直後の注文は決済前の状態。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"orderId\":\"718203948576120832\"}")))
+    @ApiResponse(responseCode = "400", description = "直せる失敗 — 在庫不足 · 空のカート · 配送先の誤り · 使えないクーポン")
+    @ApiResponse(responseCode = "500", description = "予期しない失敗")
+    @ApiResponse(responseCode = "503", description = "カート · 商品 · クーポンのサービスが応答しない(やり直せる)")
     @PostMapping("/create")
     // 500 · 503(아래 catch 가 돌려준다)의 손님 시리즈를 기동 때 0 으로 — SLO order-create 가 첫 오류부터 센다(docs/118 §2-5).
     // [JA] 500 · 503 の顧客系列を起動時に 0 で — SLO order-create が最初のエラーから数える。
@@ -178,6 +189,10 @@ public class OrderController {
      * 신뢰하지 않는다.
      * [JA] 注文詳細。身元は<b>ゲートウェイが検証したトークン</b>からだけ({@code User-Id} ヘッダ)— 偽れない。所有権を検査しないと注文番号を走査して全顧客の注文・住所・電話・金額を読める。クエリパラメータ email は信用しない。
      */
+    @Operation(summary = "注文詳細")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = OrderDto.class)))
+    @ApiResponse(responseCode = "400", description = "注文番号の形式の誤り")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の注文(区別しない)")
     @GetMapping("/{orderId}")
     ResponseEntity<?> getOrder(@PathVariable("orderId") String orderId,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -220,6 +235,9 @@ public class OrderController {
      * 볼 수 있다. 이메일만 알면 되므로 사실상 전체 주문 조회다.
      * [JA] 自分の注文一覧。身元は {@code User-Id} ヘッダからだけ — {@code ?email=} を受けると他人のメールでその人の注文一覧が見え、事実上の全注文照会になる。
      */
+    @Operation(summary = "自分の注文一覧(全件)",
+            description = "件数が多いときは /orders/page を使う。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = OrderDto.class))))
     @GetMapping("/orders")
     public ResponseEntity<?> getOrders(@RequestParam(value="filter", required = false) String filter,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -257,11 +275,16 @@ public class OrderController {
      *
      *
      *
+     *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 생략하거나 0.
      *     [JA] 最後に受け取った注文 id。最初のページは省略するか 0。
      * @param filter 비어 있으면 상태로 거르지 않는다(화면의 "All Orders").
      *     [JA] 空なら状態で絞らない(画面の "All Orders")。
      */
+    @Operation(summary = "自分の注文一覧(カーソル)",
+            description = "最初は cursor を省略する。nextCursor が -1 なら最後。⚠️ nextCursor は 2^53 を超える数値で、JavaScript では末尾の桁が丸められる — 代わりに contents の最後の id(文字列)を cursor に渡す。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"contents\":[{\"id\":\"718203948576120832\"}],\"nextCursor\":718203948576120832}")))
+    @ApiResponse(responseCode = "400", description = "知らない注文状態")
     @GetMapping("/orders/page")
     public ResponseEntity<?> getOrdersPage(
             @RequestParam(value = "filter", required = false, defaultValue = "") String filter,
@@ -312,6 +335,10 @@ public class OrderController {
      * [JA] 決済の<b>取消</b> — PayPal 画面を承認なしで閉じた場合。取消は決済と別の入口から入る: 決済エンドポイントは本文の paymentStatus を<b>わざと読まない</b>(docs/35)。
      * [JA] 同じ入口だと決済扱いでキャプチャ検証に掛かり、承認すらない注文は PayPal で CREATED なので常に 400 になる。操作が違えば入口も違うべき。
      */
+    @Operation(summary = "PayPal 決済を取り消す",
+            description = "承認せずに PayPal の画面を閉じたとき。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = MessageResponse.class)))
+    @ApiResponse(responseCode = "400", description = "取り消せない状態、または他人の注文")
     @PostMapping("/payment/paypal/cancel")
     public ResponseEntity<?> cancelPaypalPayment(@RequestBody PaypalPaymentRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -384,6 +411,11 @@ public class OrderController {
         }
     }
 
+    @Operation(summary = "返金を申し込む",
+            description = "items を省略すると注文全体。返金額はサーバーが決める。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\",\"orderStatus\":\"REFUNDED\",\"refundId\":\"…\",\"refundedAmount\":12000}")))
+    @ApiResponse(responseCode = "400", description = "返金できない状態(決済前など)、または他人の注文")
+    @ApiResponse(responseCode = "500", description = "決済会社の呼び出しに失敗した")
     @PostMapping("/refund")
     public ResponseEntity<?> refund(@RequestBody com.project.common.dto.request.RefundRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -438,6 +470,11 @@ public class OrderController {
      * 本文はない。どの注文かはパス、誰かはゲートウェイがトークンから抜き出して入れた {@code User-Id} だけだ。他人の注文なら 404
      * — 403 は「その注文が存在する」ことを教えてしまう({@code GET /{orderId}} と同じ規則)。すでに確定した注文なら 200 でそのまま返す(冪等)。
      */
+    @Operation(summary = "購入を確定する",
+            description = "配達済みの注文だけ。確定済みの注文に送っても 200(冪等)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\",\"orderStatus\":\"COMPLETED\",\"completedAt\":\"2026-12-20T10:00:00\",\"autoCompleted\":false}")))
+    @ApiResponse(responseCode = "400", description = "確定できない状態")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の注文")
     @PostMapping("/{orderId}/confirm")
     public ResponseEntity<?> confirmPurchase(@PathVariable("orderId") String orderId,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -514,6 +551,11 @@ public class OrderController {
      * <p>[JA] 決済画面を開く直前 — 在庫の仮押さえを新たに取る(docs/59 §8)。足りなければ 400 と理由("재고가 부족해 결제를 시작하지 못했습니다…")、
      * 取れたか仮押さえできない状況(fail-open)なら 200。🔒 注文者だけ(でなければ 404)。
      */
+    @Operation(summary = "決済の直前に在庫を押さえ直す",
+            description = "決済画面を開く直前に呼ぶ。Payment-Attempt は画面(タブ)ごとの決済試行キー。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"renewed\":true,\"stockHoldUntil\":\"2026-12-20T10:15:00\"}")))
+    @ApiResponse(responseCode = "400", description = "在庫不足、または別の画面で決済中")
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の注文")
     @PostMapping("/payment/stock-hold/{trackingId}")
     public ResponseEntity<?> renewStockHold(@PathVariable("trackingId") String trackingId,
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -542,6 +584,11 @@ public class OrderController {
 
     /** 입금 안내 받기 — NOT_PROCESSED → UNPAID. 응답이 계좌·금액·기한이다. */
     // [JA] 入金案内を受け取る — NOT_PROCESSED → UNPAID。応答が口座・金額・期限だ。
+    @Operation(summary = "銀行振込の案内を受け取る",
+            description = "注文を入金待ちにし、口座 · 金額 · 期限を返す。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"trackingId\":\"…\",\"orderStatus\":\"UNPAID\",\"provider\":\"BANK_TRANSFER\",\"bank\":\"…\",\"account\":\"…\",\"holder\":\"…\",\"amount\":\"12000\",\"currency\":\"JPY\",\"depositorName\":\"…\",\"depositDeadline\":\"2026-12-25T00:00:00\"}")))
+    @ApiResponse(responseCode = "400", description = "始められない状態、在庫不足、または入金待ち注文の上限")
+    @ApiResponse(responseCode = "500", description = "予期しない失敗")
     @PostMapping("/payment/bank-transfer/start")
     public ResponseEntity<?> startBankTransfer(
             @RequestBody com.project.common.dto.request.BankTransferRequest request,
@@ -566,6 +613,9 @@ public class OrderController {
 
     /** 입금 안내 다시 보기 — 입금 대기 주문의 계좌·금액·기한. 🔒 주문자만. */
     // [JA] 入金案内の再表示 — 入金待ちの注文の口座・金額・期限。🔒 注文者だけ。
+    @Operation(summary = "銀行振込の案内をもう一度見る")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"trackingId\":\"…\",\"orderStatus\":\"UNPAID\",\"provider\":\"BANK_TRANSFER\",\"bank\":\"…\",\"account\":\"…\",\"holder\":\"…\",\"amount\":\"12000\",\"currency\":\"JPY\",\"depositorName\":\"…\",\"depositDeadline\":\"2026-12-25T00:00:00\"}")))
+    @ApiResponse(responseCode = "404", description = "存在しない、または他人の注文")
     @GetMapping("/payment/bank-transfer/{trackingId}")
     public ResponseEntity<?> bankTransferNotice(@PathVariable("trackingId") String trackingId,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -581,6 +631,9 @@ public class OrderController {
 
     /** 입금 전 취소 — 고객 스스로, 또는 관리자. 돈이 오지 않았으니 환불이 아니라 취소다. */
     // [JA] 入金前の取消 — 顧客自身、または管理者。お金が来ていないので返金ではなく取消だ。
+    @Operation(summary = "入金前に取り消す")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\",\"orderStatus\":\"CANCELED\"}")))
+    @ApiResponse(responseCode = "400", description = "取り消せない状態、または他人の注文")
     @PostMapping("/payment/bank-transfer/cancel")
     public ResponseEntity<?> cancelBankTransfer(
             @RequestBody com.project.common.dto.request.BankTransferRequest request,
@@ -638,6 +691,10 @@ public class OrderController {
         }
     }
 
+    @Operation(summary = "PayPal 決済を反映する",
+            description = "ブラウザーの報告は信じず、サーバーが PayPal に状態と金額を照会してから反映する。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = MessageResponse.class)))
+    @ApiResponse(responseCode = "400", description = "確認できない決済、または金額の不一致")
     @PostMapping("/payment/paypal")
     public ResponseEntity<?> persistPaypalPayment(@RequestBody PaypalPaymentRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -674,6 +731,12 @@ public class OrderController {
      * <p>[JA] Stripe の決済ページを開く。
      * ブラウザは応答の {@code url} に移動するだけだ。<b>金額はサーバーが決める</b> — リクエスト本文にはどの注文か以外は何もない。
      */
+    @Operation(summary = "Stripe の決済ページを開く",
+            description = "応答の url へ移動する。金額はサーバーが決める。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"url\":\"https://checkout.stripe.com/…\",\"sessionId\":\"cs_…\"}")))
+    @ApiResponse(responseCode = "400", description = "決済を始められない状態")
+    @ApiResponse(responseCode = "500", description = "予期しない失敗")
+    @ApiResponse(responseCode = "503", description = "この環境では Stripe が無効")
     @PostMapping("/payment/stripe/session")
     public ResponseEntity<?> createStripeSession(@RequestBody PaypalPaymentRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -721,6 +784,11 @@ public class OrderController {
      * ブラウザが報告するのはセッション id 1 つだけで、それすら信じない — サーバーがそのセッションを Stripe に照会し金額まで照合する。
      * Webhook と <b>重なって届くのが正常</b> だ。反映は冪等だ。
      */
+    @Operation(summary = "Stripe 決済を反映する",
+            description = "Stripe から戻ったときに呼ぶ。ウェブフックと重なってもよい(冪等)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = MessageResponse.class)))
+    @ApiResponse(responseCode = "400", description = "確認できない決済、または金額の不一致")
+    @ApiResponse(responseCode = "503", description = "この環境では Stripe が無効")
     @PostMapping("/payment/stripe/confirm")
     public ResponseEntity<?> confirmStripePayment(@RequestBody PaypalPaymentRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -756,6 +824,11 @@ public class OrderController {
      * PortOne は <b>ブラウザが決済画面を開く</b>(Stripe Checkout と違いサーバーがセッションを作らない)。そのため開始エンドポイントがなく
      * 確認だけがある — PayPal と同じ形だ。
      */
+    @Operation(summary = "PortOne 決済を反映する",
+            description = "仮想口座のときは orderStatus が UNPAID(入金待ち)。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\",\"orderStatus\":\"PAID\"}")))
+    @ApiResponse(responseCode = "400", description = "確認できない決済、または金額の不一致")
+    @ApiResponse(responseCode = "503", description = "この環境では PortOne が無効")
     @PostMapping("/payment/portone/confirm")
     public ResponseEntity<?> confirmPortOnePayment(@RequestBody PaypalPaymentRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId) {
@@ -813,6 +886,12 @@ public class OrderController {
      * <p>[JA] PortOne の Webhook。V2 は Standard Webhooks のヘッダー 3 つで署名を送る — V1 にはない。
      * ヘッダーがなくても受け入れ、署名検証の有無はサービスがバージョンに応じて決める。
      */
+    @Operation(summary = "PortOne のウェブフック",
+            description = "決済会社が呼ぶ。本文は手がかりとしてだけ使い、状態と金額は PortOne に照会する。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "400", description = "受け付けられない通知(再送しても同じ)", content = @Content)
+    @ApiResponse(responseCode = "500", description = "一時的な失敗(再送してほしい)", content = @Content)
+    @ApiResponse(responseCode = "503", description = "この環境では無効", content = @Content)
     @PostMapping("/payment/portone/webhook")
     public ResponseEntity<?> portOneWebhook(@RequestBody String payload,
             @RequestHeader(value = "webhook-id", required = false) String webhookId,
@@ -871,6 +950,12 @@ public class OrderController {
      * (PayPal 이 다시 보낸다). 본문은 String — 서명 확인에 받은 그대로 넘긴다.
      * [JA] PayPal のウェブフック。webhook-id が空なら 503、署名 · 本文の誤りは 400、こちらの一時的失敗は 500(PayPal が再送)。
      */
+    @Operation(summary = "PayPal のウェブフック",
+            description = "決済会社が呼ぶ。署名を確認してから処理する。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "400", description = "署名または本文の誤り(再送しても同じ)", content = @Content)
+    @ApiResponse(responseCode = "500", description = "一時的な失敗(再送してほしい)", content = @Content)
+    @ApiResponse(responseCode = "503", description = "この環境では無効", content = @Content)
     @PostMapping("/payment/paypal/webhook")
     public ResponseEntity<?> paypalWebhook(@RequestBody String payload,
             @RequestHeader org.springframework.http.HttpHeaders headers) {
@@ -896,6 +981,12 @@ public class OrderController {
         }
     }
 
+    @Operation(summary = "Stripe のウェブフック",
+            description = "決済会社が呼ぶ。Stripe-Signature を確認してから処理する。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content)
+    @ApiResponse(responseCode = "400", description = "署名または本文の誤り(再送しても同じ)", content = @Content)
+    @ApiResponse(responseCode = "500", description = "一時的な失敗(再送してほしい)", content = @Content)
+    @ApiResponse(responseCode = "503", description = "この環境では無効", content = @Content)
     @PostMapping("/payment/stripe/webhook")
     public ResponseEntity<?> stripeWebhook(@RequestBody String payload,
             @RequestHeader(value = "Stripe-Signature", required = false) String signature) {
