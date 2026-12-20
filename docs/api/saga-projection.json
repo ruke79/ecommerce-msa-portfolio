@@ -54,19 +54,16 @@
             "type" : "string"
           },
           "customerId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "type" : "string"
           },
           "orderId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "type" : "string"
           },
           "orderStatus" : {
             "type" : "string"
           },
           "paymentId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "type" : "string"
           },
           "paymentStatus" : {
             "type" : "string"

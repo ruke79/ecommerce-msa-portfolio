@@ -57,13 +57,13 @@ public class SagaQueryController {
         return switch (r.answer()) {
             case FOUND -> ResponseEntity.ok(r.view());
             case NOT_FOUND -> ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of("orderId", orderId, "message", "이 주문의 사가 이벤트를 본 적이 없다"));
+                    .body(Map.of("orderId", String.valueOf(orderId), "message", "이 주문의 사가 이벤트를 본 적이 없다"));
             case NOT_READY -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .header("Retry-After", "2")
-                    .body(Map.of("orderId", orderId, "message", "프로젝션이 아직 준비되지 않았다(기동·리밸런스·복구 중)"));
+                    .body(Map.of("orderId", String.valueOf(orderId), "message", "프로젝션이 아직 준비되지 않았다(기동·리밸런스·복구 중)"));
             case NOT_HERE -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .header("Retry-After", "2")
-                    .body(Map.of("orderId", orderId, "activeHost", r.activeHost(),
+                    .body(Map.of("orderId", String.valueOf(orderId), "activeHost", r.activeHost(),
                             "message", "이 인스턴스에 상태 사본이 없다 — 레플리카 수가 standby+1 을 넘는다"));
         };
     }

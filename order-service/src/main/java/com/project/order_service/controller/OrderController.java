@@ -282,8 +282,8 @@ public class OrderController {
      *     [JA] 空なら状態で絞らない(画面の "All Orders")。
      */
     @Operation(summary = "自分の注文一覧(カーソル)",
-            description = "最初は cursor を省略する。nextCursor が -1 なら最後。⚠️ nextCursor は 2^53 を超える数値で、JavaScript では末尾の桁が丸められる — 代わりに contents の最後の id(文字列)を cursor に渡す。")
-    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"contents\":[{\"id\":\"718203948576120832\"}],\"nextCursor\":718203948576120832}")))
+            description = "最初は cursor を省略する。nextCursor(文字列)をそのまま次の cursor に渡す。\"-1\" なら最後。")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"contents\":[{\"id\":\"718203948576120832\"}],\"nextCursor\":\"718203948576120832\"}")))
     @ApiResponse(responseCode = "400", description = "知らない注文状態")
     @GetMapping("/orders/page")
     public ResponseEntity<?> getOrdersPage(
@@ -303,16 +303,16 @@ public class OrderController {
 
             // 다음 커서는 이번 묶음의 마지막 주문 id 다. 덜 받았으면 끝이다.
             // [JA] 次のカーソルは今回のまとまりの最後の注文 id だ。少なく受け取ったなら終わりだ。
-            Long nextCursor = null;
+            // 문자열로 준다 — TSID 는 2^53 을 넘어 숫자로 주면 JS 가 끝자리를 반올림하고, 다음 묶음에 앞 주문이 겹친다.
+            // [JA] 文字列で返す — TSID は 2^53 を超え、数値だと JS が末尾を丸めて次のページに前の注文が重なる。
+            String nextCursor = "-1";   // 더 없음(카탈로그 쪽과 같은 규칙) ／ [JA] これ以上ない
             if (!contents.isEmpty() && contents.size() >= Math.min(size, OrderDataService.MAX_ORDER_PAGE_SIZE)) {
-                nextCursor = Long.parseLong(contents.get(contents.size() - 1).getId());
+                nextCursor = contents.get(contents.size() - 1).getId();
             }
 
             return ResponseEntity.ok(Map.of(
                     "contents", contents,
-                    // Map.of 는 null 을 담지 못한다. 없음은 -1 로 나타낸다(카탈로그 쪽과 같은 규칙).
-                    // [JA] Map.of は null を入れられない。なしは -1 で表す(カタログ側と同じ規則)。
-                    "nextCursor", nextCursor == null ? -1L : nextCursor));
+                    "nextCursor", nextCursor));
 
         } catch (IllegalStateException e) {
             // OrderStatus.getStatus 가 모르는 상태 문자열에 던진다. 잘못된 요청이지

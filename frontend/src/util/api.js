@@ -280,7 +280,8 @@ export const getOrders = async (filter) => {
  * 주문이 **null 로 목록에 섞여** 왔다 — "Paid" 를 골라도 행 수는 그대로이고 대부분이 빈
  * 줄이었다(화면이 `order?.id` 로 물음표를 붙여 가며 그리던 이유).
  *
- * @returns {{contents: Array, nextCursor: number}} nextCursor 가 -1 이면 마지막 묶음이다.
+ * @returns {{contents: Array, nextCursor: string}} nextCursor 가 "-1" 이면 마지막 묶음이다. 숫자로 바꾸지 않는다(2^53 초과).
+ *     [JA] nextCursor が "-1" なら最後のまとまり。数値に変換しない(2^53 を超える)。
  *
  * <p>[JA] 注文一覧 — カーソルページング。
  *

@@ -535,7 +535,7 @@
     },
     "/order-service/api/order/orders/page" : {
       "get" : {
-        "description" : "最初は cursor を省略する。nextCursor が -1 なら最後。⚠️ nextCursor は 2^53 を超える数値で、JavaScript では末尾の桁が丸められる — 代わりに contents の最後の id(文字列)を cursor に渡す。",
+        "description" : "最初は cursor を省略する。nextCursor(文字列)をそのまま次の cursor に渡す。\"-1\" なら最後。",
         "operationId" : "getOrdersPage",
         "parameters" : [ {
           "in" : "query",
@@ -572,7 +572,7 @@
                     "contents" : [ {
                       "id" : "718203948576120832"
                     } ],
-                    "nextCursor" : 718203948576120832
+                    "nextCursor" : "718203948576120832"
                   },
                   "type" : "object"
                 }

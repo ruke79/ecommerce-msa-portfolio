@@ -3,6 +3,8 @@ package com.project.saga_projection.query;
 import java.time.Instant;
 import java.util.List;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.project.common.avro.OrderSagaState;
 import com.project.common.avro.OrderTimeline;
 import com.project.common.avro.OrderTimelineEntry;
@@ -19,20 +21,23 @@ import com.project.common.avro.OrderTimelineEntry;
  * @param timeline    발생 순서. 비어 있을 수 있다
  * @param stale       이 인스턴스가 활성 태스크가 아니라 대기 복제본에서 답했다 — 변경 로그만큼 늦을 수 있다
  *
+ * <p>id 셋은 문자열로 낸다 — TSID 는 2^53 을 넘어 숫자로 내면 JS 가 끝자리를 반올림한다.
+ *
  * <p>[JA] {@code GET /api/saga/{orderId}} の応答 — 決済サーガの状態と注文進行タイムライン(docs/76)を合わせたもの。Avro 生成クラスを
  * そのまま JSON で出すと {@code schema} · {@code specificData} のような内部フィールドが漏れるので、普通のレコードに移す。
  * どちらか一方だけのこともある — サーガ状態だけ(古い注文、状態イベント導入前)またはタイムラインだけ(決済要求がまだ出ていない
  * 直後)。ない方は null · 空リストである。
  * phase: 決済サーガの段階、サーガ状態がなければ null。orderStatus: 現在の注文状態(タイムラインの最後)、タイムラインがなければ null。
  * timeline: 発生順、空のこともある。stale: このインスタンスがアクティブタスクではなく待機レプリカから答えた — 変更ログの分だけ遅れ得る。
+ * id 三つは文字列で出す — TSID は 2^53 を超え、数値だと JS が末尾を丸める。
  */
 public record OrderSagaView(
-        long orderId,
+        @JsonSerialize(using = ToStringSerializer.class) long orderId,
         String phase,
-        Long customerId,
+        @JsonSerialize(using = ToStringSerializer.class) Long customerId,
         String amounts,
         String couponName,
-        Long paymentId,
+        @JsonSerialize(using = ToStringSerializer.class) Long paymentId,
         String paymentStatus,
         Instant requestedAt,
         Instant respondedAt,
