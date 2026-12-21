@@ -1,0 +1,82 @@
+# docs/125 P1 — 멤버 셋(DB · 상태 · 데이터 노드에 하나씩) · 동기 정족수 ANY 1 · 복제가 둘 다 없으면 비동기로 계속.
+# 처음에는 지금의 실습 주 DB(postgres.postgres.svc)를 따라가는 '복제 클러스터' 로 만든다(P3 연습) → 승격해 주로.
+#
+# 이미지: 지금 주 DB 와 같은 postgres:16-alpine(같은 다이제스트). 데이터베이스가 모두 libc en_US.utf8 이고
+# musl 과 glibc 는 그 정렬이 다르다 — CNPG 기본 이미지(debian)로 물리 복제하면 문자열 인덱스 순서가 어긋난다(§10-2).
+# alpine 의 postgres 사용자는 uid · gid 70 이다(CNPG 기본 26 이면 getpwuid 가 실패한다).
+# [JA] docs/125 P1 — メンバー 3 つ · 同期 ANY 1 · 複製が両方ないときは非同期で継続。最初は現行の主 DB を追う複製クラスタ(P3 の練習)。
+#      イメージは現行と同じ postgres:16-alpine — 全 DB が libc en_US.utf8 で musl と glibc は並びが違う(§10-2)。uid · gid は 70。
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: pg-ha
+spec:
+  instances: 3
+  imageName: mirror.gcr.io/postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+  postgresUID: 70
+  postgresGID: 70
+  primaryUpdateStrategy: supervised
+  # 승격 판단을 서두르지 않는다 — 기본값 그대로 두고 P1 에서 잰다.
+  # [JA] 昇格の判断を急がない — 既定値のまま P1 で測る。
+  storage: { size: 60Gi, storageClass: local-path }
+  # docs/125 §4 — CNPG 는 멤버가 모두 같은 크기. 가장 작은 노드에 맞춰 상한 6Gi · shared_buffers 2GB.
+  # [JA] CNPG はメンバーがすべて同じ大きさ。最も小さいノードに合わせて上限 6Gi · shared_buffers 2GB。
+  resources:
+    requests: { cpu: 500m, memory: 2Gi }
+    limits: { memory: 6Gi }
+  postgresql:
+    parameters:
+      # 지금 주 DB 이상이어야 복제가 뜬다(P0 의 함정 — §10-1 ①)
+      # [JA] 今の主 DB 以上でないと複製が起動しない(P0 の落とし穴 — §10-1 ①)
+      max_connections: "300"
+      max_locks_per_transaction: "64"
+      max_prepared_transactions: "0"
+      shared_buffers: 2GB
+      effective_cache_size: 4GB
+      timezone: UTC
+      log_timezone: UTC
+      archive_timeout: 5min
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+    pg_hba:
+      # 앱 파드(파드 대역)에서 비밀번호로 — 지금 주 DB 와 같은 규칙
+      # [JA] アプリのポッド(ポッド帯域)からパスワードで — 今の主 DB と同じ規則
+      - host all all 10.42.0.0/16 scram-sha-256
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - { key: ecommerce.io/role, operator: In, values: [db, state, data] }
+    tolerations:
+      - { key: ecommerce.io/db, operator: Equal, value: "true", effect: NoSchedule }
+      - { key: ecommerce.io/state, operator: Equal, value: "true", effect: NoSchedule }
+      - { key: ecommerce.io/data, operator: Equal, value: "true", effect: NoSchedule }
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: { barmanObjectName: s3-store }
+  # 전환(P4 연습)은 이 값을 false 로 patch 한다 — 절차 · 함정은 docs/130 §2(원본에 streaming_replica 역할 + pg_rewind 함수 넷,
+  # 끝낸 뒤 archive_mode always → on 재시작 때문에 supervised 전환 한 번, 주가 다른 멤버로 옮겨졌는지 확인).
+  # [JA] 切り替えはこれを false に patch — 手順と落とし穴は docs/130 §2。
+  replica:
+    enabled: true
+    source: src
+  bootstrap:
+    pg_basebackup:
+      source: src
+  externalClusters:
+    - name: src
+      connectionParameters:
+        host: postgres.postgres.svc.cluster.local
+        user: replicator
+        dbname: postgres
+        sslmode: require
+        application_name: cnpg-replica
+      password: { name: src-replicator, key: password }

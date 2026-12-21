@@ -127,7 +127,7 @@ spec:
 4. C1 データなら Outbox/Saga の状態の整合性を確認（注文・決済状態の不一致を点検）。
 
 ### DR-2. プライマリノード障害
-→ バックアップではなく**レプリケーションの failover** の領域: `ops/promote-replica.sh`（docs/13 §2）。
+→ バックアップではなく**レプリケーションの failover** の領域 — 手順は **[docs/130](130-postgres-ha-runbook.md)**（今の本番: `ops/65-pg-standby.sh promote` + 昇格後の WAL アーカイブ確認 · 高可用性クラスタへ移した後: 自動）。~~`ops/promote-replica.sh`（docs/13 §2）~~ は昔の docker 時代の `postgres-replica` 用 — 使わない（2026-12-22）。
 
 ### DR-3. リージョン/クラスター全体の喪失
 1. 新規環境のプロビジョニング — [`k8s/`](../k8s/README.md) マニフェストでアプリケーション層を再構築。

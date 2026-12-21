@@ -206,14 +206,14 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 - **意味** — 決済元帳に借方 ≠ 貸方の取引 · 行のない取引がある。V31 のトリガーが防ぐことなので、**誰かがトリガーを切って(レプリケーションロール · 復元ツール)入れた** — 客のお金はそのままだが、帳簿を信じられない。
 - **確認** — order ログ `원장 균형 점검` → 管理者 API `GET /api/order/admin/ledger/reconcile`(管理者トークン)の `balance`。最近の復元 · 手で入れた SQL があったか。
-- **対応** — 元帳は直さない · 消さない(ガード B-125)。欠けた側を埋める**反対仕訳**(REVERSAL)を手で積み、事後記録に残す(docs/127 §4)。
+- **対応** — 元帳は直さない · 消さない(ガード B-125)。不均衡な取引は反対仕訳も不均衡なのでトリガーが拒否する — 足りない側だけを埋める仕訳を `ops/sql/ledger/post.sql` で(プレビュー → 適用)。手順 · 相手勘定は **[docs/129 §2](129-ledger-runbook.md)**。
 - **終わった条件** — 次の照合(毎日 · または order 再起動の 5 分後)で 0。
 
 #### LedgerReconcileMismatch
 
 - **意味** — 注文表のお金(`total − refunded_amount`、配送完了なら前受金 0)と元帳のその注文の残高が違う。元帳を通らずに注文表だけが変わったお金の経路があるということ。
 - **確認** — order ログ `원장 대사` の orderId · 金額(先頭 20 件)→ `GET /api/order/admin/ledger/orders/<id>` でその注文の仕訳 → プロバイダのコンソールの実際の返金 · 決済。
-- **対応** — プロバイダ側が真実。元帳が誤りなら反対仕訳で、注文表が誤りならその経路を直す(B-125 のお金の経路の一覧に漏れたメソッドがないか)。客のお金が実際に少なく · 多く戻ったなら §4 の返金手順が先。
+- **対応** — プロバイダ側が真実(判定表 · SQL は **[docs/129 §2](129-ledger-runbook.md)**)。元帳が誤りなら反対仕訳(`ops/sql/ledger/reverse.sql`)で、注文表が誤りならその経路を直す(B-125 のお金の経路の一覧に漏れたメソッドがないか)。客のお金が実際に少なく · 多く戻ったなら §4 の返金手順が先。
 - **終わった条件** — 次の照合で 0、原因の経路を事後記録に。
 
 ### メッセージが消えた
@@ -316,7 +316,7 @@ warning は**チケット**。その日のうちに見て、客への影響が�
 | `daily-load` | Missing · Aborted · Regression | 毎日の負荷試験(docs/106)。`Regression` は性能回帰の早期信号 |
 | `cache-tier` | CacheShardEvictFailures | 消せなかったキャッシュが寿命まで残る — **客に古い価格 · 在庫が見える可能性**。`./ops/76-cache-shards.sh status` → `flush`(docs/120 §6 · §12-3) |
 | `redis-ha` | RedisMasterChanged · RedisReplicaDown · RedisSentinelQuorumLost | 共用 Redis の Sentinel(docs/119)。主が変わった → 古い主がなぜ止まったか · 主が状態ノードなら整備前に `ops/75 failback` · レプリカがない(主を失うと行き先がない) · Sentinel が二つ未満(自動切り替えできない) — `./ops/75-redis-sentinel.sh status` |
-| `ledger` | LedgerEntriesMissing · LedgerReconcileStale | お金が動いたのに元帳がない — デプロイ後の埋め戻し前なら**埋め戻しをせよ**という意味(docs/127 §9-2)、埋めた後も残ればプロバイダが空の注文 · 元帳を呼ばないお金の経路。照合が 26 時間止まった — 上の三つが最後の値に留まる(ログ `원장 대사 실패`) |
+| `ledger` | LedgerEntriesMissing · LedgerReconcileStale | お金が動いたのに元帳がない — デプロイ後の埋め戻し前なら**埋め戻しをせよ**という意味([docs/129 §1](129-ledger-runbook.md))、埋めた後も残ればプロバイダが空の注文 · 元帳を呼ばないお金の経路。照合が 26 時間止まった — 上の三つが最後の値に留まる(ログ `원장 대사 실패`) |
 
 ---
 

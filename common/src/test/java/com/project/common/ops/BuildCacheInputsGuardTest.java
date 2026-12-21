@@ -46,7 +46,9 @@ class BuildCacheInputsGuardTest {
 
     /** build.gradle 의 {@code def repoPathsReadByTests = [...]}. [JA] build.gradle の {@code def repoPathsReadByTests = [...]}。 */
     private static List<String> declared() throws IOException {
-        Matcher m = Pattern.compile("def repoPathsReadByTests = \\[([^\\]]*)\\]").matcher(buildGradle());
+        // 줄 주석을 먼저 지운다 — 목록 안 주석의 '[JA]' 의 닫는 대괄호에서 목록이 끊겨 그 뒤 경로(docs/api …)가 빠졌었다(2026-12-22)
+        // [JA] 行コメントを先に消す — リスト内コメントの「[JA]」の閉じ括弧でリストが切れ、その後ろのパスが抜けていた
+        Matcher m = Pattern.compile("def repoPathsReadByTests = \\[([^\\]]*)\\]").matcher(buildGradle().replaceAll("//[^\n]*", ""));
         assertThat(m.find()).as("build.gradle 의 repoPathsReadByTests").isTrue();
         List<String> paths = new ArrayList<>();
         Matcher q = Pattern.compile("'([^']+)'").matcher(m.group(1));

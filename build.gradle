@@ -231,7 +231,10 @@ tasks.matching { it.name == 'test' && it.project.name == 'user-service' }.config
 def repoPathsReadByTests = ['k8s', 'k8s-overlays', 'ops/tools', 'ops/pg-mock', 'ops/carrier-mock', 'frontend/src', 'common/src/main/resources',
                            // API 명세(docs/128) — OpenApiSpec 이 커밋된 명세 · 게이트웨이 라우트를 읽는다
                            // [JA] API 仕様 — OpenApiSpec がコミット済みの仕様 · ゲートウェイのルートを読む
-                           'docs/api', 'gateway-server/src/main/resources']
+                           'docs/api', 'gateway-server/src/main/resources',
+                           // 원장 런북 SQL(docs/129) — LedgerRunbookSql 시험이 앱의 대사 질의와 대조하고 컨테이너에서 돌린다
+                           // [JA] 元帳ランブックの SQL — LedgerRunbookSql のテストがアプリの照合質疑と突き合わせ、コンテナで実行する
+                           'ops/sql']
 // ⚠️ 이 자리는 이미 subprojects { } 안이다 — 여기서 subprojects { } 를 또 쓰면 '하위 모듈의 하위'(없음)에만 걸려 아무 일도 하지 않는다
 //    (2026-11-25 첫 판이 그랬다: k8s/10-configmap.yaml 을 바꿔도 config-server 시험이 FROM-CACHE). 지금 모듈(sub)에 바로 건다.
 // [JA] ここはすでに subprojects { } の中 — ここでまた subprojects { } を書くと「下位モジュールの下位」(ない)にだけ掛かり何もしない(2026-11-25 の初版がそうだった)。今のモジュール(sub)に直接掛ける。

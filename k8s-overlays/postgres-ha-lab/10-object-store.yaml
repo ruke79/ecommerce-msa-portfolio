@@ -1,0 +1,53 @@
+# 실습 전용 S3 호환 저장소 — CNPG 백업(base · WAL)을 노드 밖에 둔다는 docs/125 §5 를 실습에서 대신한다.
+# 운영은 OCI Object Storage(§8 ④ — 미정). MinIO 는 공개 이미지가 끊겨 SeaweedFS 로.
+# [JA] 実習専用の S3 互換ストレージ — 本番は OCI Object Storage(docs/125 §8 ④)。MinIO は公開イメージが止まったため SeaweedFS。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pg-ha
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: s3-data
+  namespace: pg-ha
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 30Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3
+  namespace: pg-ha
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: s3 } }
+  template:
+    metadata: { labels: { app: s3 } }
+    spec:
+      # 앱 노드에 — DB 멤버 셋과 다른 기계여야 '노드 밖' 이 된다. local-path PVC 는 처음 뜬 노드에 묶이므로 그 뒤로는 그 노드에만 뜬다.
+      # [JA] アプリノードへ — DB メンバーと別の機械で「ノードの外」になる。local-path の PVC は最初のノードに固定される。
+      nodeSelector: { ecommerce.io/role: app }
+      containers:
+        - name: s3
+          image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+          args: ["server", "-dir=/data", "-filer", "-s3", "-s3.port=8333", "-s3.config=/etc/s3/config.json", "-master.volumeSizeLimitMB=1024", "-volume.max=0"]
+          ports: [{ containerPort: 8333 }]
+          resources: { requests: { cpu: 50m, memory: 256Mi }, limits: { memory: 1Gi } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /etc/s3, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: s3-data } }
+        - { name: config, secret: { secretName: s3-config } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+  namespace: pg-ha
+spec:
+  selector: { app: s3 }
+  ports: [{ port: 8333, targetPort: 8333 }]

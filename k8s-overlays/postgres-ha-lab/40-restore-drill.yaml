@@ -1,0 +1,42 @@
+# docs/125 P1 · docs/130 §4 — 복원 훈련: 오브젝트 저장소의 base backup + WAL 로 새 이름의 클러스터 하나(멤버 하나)를 만든다.
+# 원래 클러스터(pg)는 건드리지 않는다. 같은 네임스페이스여야 한다(ObjectStore 는 네임스페이스 안의 리소스).
+# 끝나면 행 수 · 마지막 시각을 원래 클러스터와 견주고, 지우는 것은 사람이 한다(kubectl delete — 이 파일은 만들기만).
+# 데이터 약 40GB — 디스크 여유가 가장 큰 데이터 역할 노드에(멤버 pg-3 와 같은 노드라 테인트 허용 · 반친화 없음).
+# [JA] 復元訓練 — オブジェクトストレージのベースバックアップ + WAL から新しい名前のクラスタ(メンバー一つ)を作る。元の pg には触れない。
+#      同じ名前空間が必要(ObjectStore は名前空間内)。削除は人が行う。データ約 40GB — ディスクの余裕が大きいデータノードへ。
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg-restore
+  namespace: pg-ha
+spec:
+  instances: 1
+  imageName: mirror.gcr.io/postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+  postgresUID: 70
+  postgresGID: 70
+  storage: { size: 50Gi, storageClass: local-path }
+  resources:
+    requests: { cpu: 500m, memory: 2Gi }
+    limits: { memory: 4Gi }
+  postgresql:
+    parameters:
+      # 원래와 같게 — 작으면 WAL 재생이 'insufficient parameter settings' 로 멈춘다(docs/125 §10-1)
+      # [JA] 元と同じに — 小さいと WAL 再生が「insufficient parameter settings」で止まる
+      max_connections: "300"
+      max_locks_per_transaction: "64"
+      max_prepared_transactions: "0"
+      shared_buffers: 1GB
+  affinity:
+    nodeSelector: { ecommerce.io/role: data }
+    tolerations:
+      - { key: ecommerce.io/data, operator: Exists, effect: NoSchedule }
+  bootstrap:
+    recovery:
+      source: origin
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: s3-store
+          serverName: pg
