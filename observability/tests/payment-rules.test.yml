@@ -110,11 +110,16 @@ tests:
         summary: "결제는 됐는데 결제 전으로 남은 주문이 2건 있습니다"
         description: "order-service 로그의 \"결제 대사\" 에 orderId 가 있습니다. payment-request 아웃박스 · pay-service · payment.DLT 를 확인하세요."
         runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#orderpaymentunconfirmed"
-# saga-projection 이 모르는 스키마에서 멈춤 — 롤링 배포면 몇 분 안에 새 파드가 잇는다(10분을 채워야 울린다)
-# [JA] 知らないスキーマで停止 — ローリングなら数分で新しい Pod が引き継ぐ(10 分続いて初めて鳴る)
+# saga-projection 이 모르는 스키마에서 멈춤 — 롤링 배포면 몇 분 안에 새 파드가 잇는다(10분을 채워야 울린다).
+# 멈춘 파드의 계수기는 1 에서 더 오르지 않는다(클라이언트를 내려 다시 읽지 않는다 — 2026-12-22 실습, docs/131 §3).
+# 그 파드가 남아 있는 동안 계속 울리고, 파드를 바꾸면(계열이 끊기면) 꺼진다.
+# [JA] 知らないスキーマで停止 — ローリングなら数分で新しい Pod が引き継ぐ(10 分続いて初めて鳴る)。
+# [JA] 止まった Pod のカウンターは 1 から上がらない — その Pod が残る間は鳴り続け、Pod を替える(系列が途切れる)と消える。
 - interval: 1m
   input_series:
   - series: saga_projection_deserialization_failures_total{service="saga-projection",instance="s-1",topic="order-status",action="halted"}
+    values: 0x10 1x30
+  - series: saga_projection_deserialization_failures_total{service="saga-projection",instance="s-2",topic="order-status",action="halted"}
     values: 0x10 1x30
   alert_rule_test:
   - eval_time: 16m
@@ -125,17 +130,28 @@ tests:
     exp_alerts:
     - exp_labels:
         service: saga-projection
-        instance: s-1
         topic: order-status
-        action: halted
         severity: critical
       exp_annotations:
         summary: "saga-projection 이 모르는 스키마의 레코드에서 멈췄습니다 (order-status)"
-        description: "처리 스레드가 멈춰 사가 조회가 갱신되지 않습니다. 배포 중이 아니라면 order-status 의 프로듀서가 쓴 스키마를 소비자가 모릅니다 — 이력/다음 스키마 등록을 확인하세요(docs/55 §4·§5). 로그에 토픽·파티션·오프셋이 있습니다."
+        description: "처리 스레드가 멈춰 사가 조회가 갱신되지 않습니다(모든 파드가 같은 레코드에서 멈춥니다 — 스스로 풀리지 않습니다). 배포 중이 아니라면 order-status 의 프로듀서가 쓴 스키마를 소비자가 모릅니다 — 이력/다음 스키마 등록을 확인하세요(docs/55 §4·§5). 로그에 토픽·파티션·오프셋이 있습니다. 건너뛰는 절차는 docs/131 §3."
         runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#sagaprojectionhalted"
-  # 한 번 멈추고 더 늘지 않으면 15분 창이 지나며 조용해진다 — 계속 멈춰 있으면 계수기가 계속 오른다(리스너가 같은 레코드를 다시 읽는다)
-  # [JA] 一度だけで増えなくなれば 15 分の窓が過ぎて静かになる — 止まり続けていればカウンターは上がり続ける
+  # 계수기가 1 에서 멈춘 채 20분 — 예전 increase(15m) 규칙은 여기서 꺼졌다(프로젝션은 여전히 멈춰 있는데)
+  # [JA] カウンターが 1 のまま 20 分 — 以前の increase(15m) の規則はここで消えていた
   - eval_time: 30m
+    alertname: SagaProjectionHalted
+    exp_alerts:
+    - exp_labels:
+        service: saga-projection
+        topic: order-status
+        severity: critical
+      exp_annotations:
+        summary: "saga-projection 이 모르는 스키마의 레코드에서 멈췄습니다 (order-status)"
+        description: "처리 스레드가 멈춰 사가 조회가 갱신되지 않습니다(모든 파드가 같은 레코드에서 멈춥니다 — 스스로 풀리지 않습니다). 배포 중이 아니라면 order-status 의 프로듀서가 쓴 스키마를 소비자가 모릅니다 — 이력/다음 스키마 등록을 확인하세요(docs/55 §4·§5). 로그에 토픽·파티션·오프셋이 있습니다. 건너뛰는 절차는 docs/131 §3."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#sagaprojectionhalted"
+  # 파드를 바꿨다 — 계열이 끊기고 5분 뒤(staleness) 꺼진다
+  # [JA] Pod を替えた — 系列が途切れ 5 分後(staleness)に消える
+  - eval_time: 48m
     alertname: SagaProjectionHalted
     exp_alerts: []
 # 다음 달 파티션 — 한 시간을 채워야 울린다(잡이 바로 만들면 조용). 2개월치가 남은 동안은 조용

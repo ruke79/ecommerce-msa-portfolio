@@ -347,17 +347,21 @@ groups:
   - name: saga-projection
     rules:
       - alert: SagaProjectionHalted
-        # 모르는 작성 스키마 — 롤링 배포 중이면 새 파드가 몇 분 안에 이어받는다. 10분이 넘도록 다시 오르면
+        # 모르는 작성 스키마 — 롤링 배포 중이면 새 파드가 몇 분 안에 이어받는다. 10분이 넘도록 멈춘 파드가 남아 있으면
         # 배포가 아니라 스키마 진화 규칙 위반이다(프로듀서가 아무 소비자도 모르는 스키마로 썼다).
-        # [JA] 未知の書き込みスキーマ — ローリング配備中なら新しい Pod が数分以内に引き継ぐ。10
-        #      分を超えてまた上がるなら配備ではなくスキーマ進化規則の違反だ(プロデューサーがどのコンシューマも知らない
-        #      スキーマで書いた)。
-        expr: increase(saga_projection_deserialization_failures_total{action="halted"}[15m]) > 0
+        # [JA] 未知の書き込みスキーマ — ローリング配備中なら新しい Pod が数分以内に引き継ぐ。10 分を超えて止まった Pod が
+        #      残っているなら配備ではなくスキーマ進化規則の違反だ(プロデューサーがどのコンシューマも知らないスキーマで書いた)。
+        # increase() 가 아니라 계수기 자체를 본다 — 멈춘 파드는 클라이언트를 내려 같은 레코드를 다시 읽지 않아 계수기가
+        # 파드마다 1 에서 멈춘다(2026-12-22 실습, docs/131 §3). increase(15m) 였을 때는 10분 뒤 울리고 5분 뒤 저절로 꺼졌다 —
+        # 프로젝션은 계속 멈춰 있는데. 파드를 바꿔야(재시작 · 롤아웃) 계수기가 0 으로 돌아가 꺼진다.
+        # [JA] increase() ではなくカウンターそのものを見る — 止まった Pod はクライアントを落として同じレコードを読み直さず、
+        # [JA] カウンターは Pod ごとに 1 で止まる(2026-12-22 ラボ)。increase(15m) では 10 分後に鳴り 5 分後に勝手に消えた。
+        expr: max by (service, topic) (saga_projection_deserialization_failures_total{action="halted"}) > 0
         for: 10m
         labels: { severity: critical }
         annotations:
           summary: "saga-projection 이 모르는 스키마의 레코드에서 멈췄습니다 ({{ $labels.topic }})"
-          description: "처리 스레드가 멈춰 사가 조회가 갱신되지 않습니다. 배포 중이 아니라면 {{ $labels.topic }} 의 프로듀서가 쓴 스키마를 소비자가 모릅니다 — 이력/다음 스키마 등록을 확인하세요(docs/55 §4·§5). 로그에 토픽·파티션·오프셋이 있습니다."
+          description: "처리 스레드가 멈춰 사가 조회가 갱신되지 않습니다(모든 파드가 같은 레코드에서 멈춥니다 — 스스로 풀리지 않습니다). 배포 중이 아니라면 {{ $labels.topic }} 의 프로듀서가 쓴 스키마를 소비자가 모릅니다 — 이력/다음 스키마 등록을 확인하세요(docs/55 §4·§5). 로그에 토픽·파티션·오프셋이 있습니다. 건너뛰는 절차는 docs/131 §3."
           runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#sagaprojectionhalted"
 
       - alert: SagaProjectionSkippedRecords
@@ -365,7 +369,7 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "saga-projection 이 읽을 수 없는 레코드를 건너뛰었습니다 ({{ $labels.topic }})"
-          description: "그 주문의 사가 상태가 빠졌을 수 있습니다. 로그의 좌표(토픽·파티션·오프셋)로 원본을 확인하고, 필요하면 프로젝션을 입력 토픽에서 다시 접습니다(애플리케이션 리셋, docs/55 §8)."
+          description: "그 주문의 사가 상태가 빠졌을 수 있습니다. 로그의 좌표(토픽·파티션·오프셋)로 원본을 확인합니다. 애플리케이션 리셋으로 다시 접지 않습니다 — 입력 토픽은 7일만 남아 그보다 오래된 주문의 상태가 사라집니다(docs/131 §4)."
 
   # 아웃박스 월 파티션(cart · order · pay · user) — common OutboxPartitionAutoConfiguration 이 6시간마다 앞으로 3달치를
   # 만든다(docs/09 §4.6). 잡이 조용히 멈추면 달이 바뀌는 순간 행이 DEFAULT 파티션으로 간다 — 에러는 나지 않는다.
