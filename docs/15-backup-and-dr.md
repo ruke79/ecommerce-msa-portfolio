@@ -130,6 +130,8 @@ spec:
 → バックアップではなく**レプリケーションの failover** の領域 — 手順は **[docs/130](130-postgres-ha-runbook.md)**（今の本番: `ops/65-pg-standby.sh promote` + 昇格後の WAL アーカイブ確認 · 高可用性クラスタへ移した後: 自動）。~~`ops/promote-replica.sh`（docs/13 §2）~~ は昔の docker 時代の `postgres-replica` 用 — 使わない（2026-12-22）。
 
 ### DR-3. リージョン/クラスター全体の喪失
+> 🕰️ 2026-12-22: クラスタのデータストア(k3s サーバーの state.db + トークン)は `ops/79-k3s-datastore.sh` でバックアップ · 復元する — ラボで復元し、オブジェクト · PV のノードとの結び付きが同じことを確かめた。サーバー 1 台を失った場合(ノードのディスクは残る)は最初から作らず、データストアを戻す — **[docs/132 §3 · §4](132-node-maintenance-and-loss-runbook.md)**。
+
 1. 新規環境のプロビジョニング — [`k8s/`](../k8s/README.md) マニフェストでアプリケーション層を再構築。
 2. PostgreSQL: オブジェクトストレージの base backup + WAL で復元（**ここが RTO の大部分**）。
 3. MongoDB の復元、Kafka トピックの再作成（`ops/02-create-dlt-topics.sh`）。

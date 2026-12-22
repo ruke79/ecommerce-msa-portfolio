@@ -152,6 +152,7 @@ ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh   # postgres-backup 03:00 · 
 | `08-backup-postgres.sh` | クラスター外の PostgreSQL か、手で 1 回 — `ACTION=check` で replication 接続の許可から |
 | `09-restore-drill.sh` | そのバックアップが本当に戻るか — 事故を起こして戻してみる |
 | `10-backup-mongo.sh` | MongoDB(本番は Atlas の `chat`)のバックアップ + 復元検証 |
+| `79-k3s-datastore.sh` | **k3s サーバーのデータストア**(state.db + サーバートークン) — サーバーで `backup`(止めない SQLite オンラインバックアップ · 7 個) · `check <ファイル>` · `restore-steps`。束は本番の秘密すべてなので、ノードの外へは age で暗号化して([docs/132 §3-2](132-node-maintenance-and-loss-runbook.md)) |
 | `promote-replica.sh` | プライマリ障害時のレプリカ昇格(元に戻せない、`CONFIRM=yes`) — `04-deploy-postgres-ha.sh` で HA を組んだ場合のみ |
 
 背景 · 実測は [docs/22 §2](22-alerting-and-backup-automation.md) · [docs/15](15-backup-and-dr.md)。
@@ -226,6 +227,7 @@ ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh   # postgres-backup 03:00 · 
 | 起動失敗 — Flyway | `./ops/32-db-migration.sh drift` · `info <サービス>` | `repair`(確認あり) |
 | 再起動後の DB · Redis 認証失敗 | `./ops/27-check-secret-drift.sh` | §6 |
 | サービス間呼び出しが 403 | `./ops/37-check-mtls.sh` | 身元のマウント · 再起動 · `--only` で再発行 |
+| ノードが `NotReady` · 保守で空けたい | [docs/132](132-node-maintenance-and-loss-runbook.md) §1 · §2 — 縛られた Pod(ローカル PV)から | k3s サーバーを失ったら `./ops/79-k3s-datastore.sh restore-steps`(§4) |
 | プライマリ DB が落ちた(HA 構成) | `promote-replica.sh`(旧プライマリの停止を確認してから `CONFIRM=yes`) | 出力される後続チェックリスト |
 | SSE(通知ストリーム)が nginx の後ろで切れる | `./ops/18-test-nginx-sse.sh` | フロント nginx の版 · ヘッダー(B-114) |
 
@@ -358,6 +360,7 @@ CATALOG_URL=https://<catalog>:8081 ES_URL=https://<es>:9200 ./ops/03-enable-es-s
 | 59 | rotate-store-password | §6 |
 | 60 · 61 | jvm-facts · gc-baseline | §9-4 |
 | 62 | secrets-sops | §6-4 |
+| 79 | k3s-datastore | §5 · §8 |
 | — | promote-replica | §5 · §8 |
 | tools | `k6-job.sh` §9-3 · `generate-*.py`(44 · 48 · 54 が呼ぶ) · `DltReplay.java`(56 が呼ぶ) · `gen-erd.py` · `hbm2flyway.py`(文書 · 移行ツール) | |
 
