@@ -282,9 +282,13 @@ R3 のデプロイ日が決まった後、pay V6 の適用時刻を見る 14 日
     パーティション・オフセット）と例外の種類だけをログに残す（値は残さない）。
   - DLT は置かなかった — 元データは入力トピックにそのまま残っており（保持期間の間）、プロジェクションは入力トピックから畳み直して再構成
     できる（`kafka-streams-application-reset`）。`order.DLT` は pay のものなので、混ぜると再処理が pay に再び流れてしまう。
+    🕰️ 2026-12-22: **畳み直しはできない** — 入力トピックは 7 日しか残らず(ラボで `order` · `payment` は 0 件)、リセットするとそれより
+    古い注文の状態が消え、飛ばしたレコードにまた当たってまた止まる。状態の真実は変更ログ — [docs/131 §4](131-kafka-message-runbook.md)。
   - カウンター `saga_projection_deserialization_failures_total{topic, action=skipped|halted}` とアラート 2 つ
     （`SagaProjectionHalted` が 10 分継続で critical、`SagaProjectionSkippedRecords` warning）。Prometheus が saga-projection を
     収集していなかったので、対象も追加した。
+    🕰️ 2026-12-22: `SagaProjectionHalted` は `increase(15m)` だったので 10 分後に鳴り 5 分後に勝手に消えた — 止まった Pod は読み直さず
+    カウンターが 1 で止まる。今はカウンターそのものを見る。飛ばす手順は [docs/131 §3](131-kafka-message-runbook.md)(ラボ 2 回)。
   - テスト（TopologyTestDriver、本番の設定そのまま）: 壊れたレコードの後ろの注文が引き続き畳まれカウンターが上がる、未知のスキーマなら
     止まる、ハンドラーがなければ壊れたレコード 1 つで止まる（以前の動作）。
 - **スキーマレジストリ** — §4・§5 の手作業（旧い書き込みスキーマ、次のスキーマ、履歴ファイル）を互換性ルールが肩代わりする。規模が
