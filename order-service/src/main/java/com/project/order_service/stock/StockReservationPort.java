@@ -2,6 +2,7 @@ package com.project.order_service.stock;
 
 import com.project.common.dto.stock.StockReservationRequest;
 import com.project.common.dto.stock.StockReservationResult;
+import com.project.common.grpc.NotUpstreamCall;
 
 /**
  * catalog 의 재고 예약을 부르는 입구 — 전송(HTTP · gRPC)을 {@link OrderStockHold} 에서 떼어 낸다(docs/66).
@@ -23,6 +24,7 @@ public interface StockReservationPort {
     void release(Long orderId);
 
     /** 지표 · 로그의 전송 이름. */
-    // [JA] メトリクス・ログ用の転送名。
+    // [JA] 指標 · ログに出す伝送の名前。
+    @NotUpstreamCall
     String transport();
 }

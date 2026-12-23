@@ -1,6 +1,7 @@
 package com.project.order_service.coupon;
 
 import com.project.common.dto.CartDto;
+import com.project.common.grpc.NotUpstreamCall;
 import com.project.order_service.client.CouponServiceClient;
 
 /**
@@ -24,5 +25,6 @@ public interface CouponQuotePort {
 
     /** 지금 쓰는 전송(로그 · 시험용). */
     // [JA] 今使っている伝送(ログ · テスト用)。
+    @NotUpstreamCall
     String transport();
 }

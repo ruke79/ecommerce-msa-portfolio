@@ -68,8 +68,25 @@ public final class UpstreamCircuitBreakers {
         return config(Duration.ofSeconds(30));
     }
 
+    /**
+     * Feign 판정에 다른 판정을 하나 더한 설정 — gRPC 전송처럼 Feign 예외가 아닌 실패를 세야 할 때
+     * ({@code com.project.common.grpc.GrpcUpstreamFailures::isUpstreamFailure}, docs/66 §11-7 ①).
+     *
+     * <p>판정을 여기에 직접 적지 않고 받는다 — 이 클래스는 Feign 을 쓰는 모듈이면 모두 읽으므로, gRPC 타입을 적으면
+     * gRPC 가 없는 모듈에서 {@code NoClassDefFoundError} 가 난다.
+     */
+    // [JA] Feign の判定にもう一つ判定を足した設定 — gRPC 伝送のように Feign 例外でない失敗を数えるとき。判定をここに
+    //      直接書かず受け取る(このクラスは Feign を使う全モジュールが読むため)。
+    public static CircuitBreakerConfig defaultConfig(Predicate<Throwable> alsoRecord) {
+        return config(Duration.ofSeconds(30), alsoRecord);
+    }
+
     static CircuitBreakerConfig config(Duration openFor) {
-        Predicate<Throwable> record = UpstreamCircuitBreakers::isUpstreamFailure;
+        return config(openFor, t -> false);
+    }
+
+    static CircuitBreakerConfig config(Duration openFor, Predicate<Throwable> alsoRecord) {
+        Predicate<Throwable> record = t -> isUpstreamFailure(t) || alsoRecord.test(t);
         return CircuitBreakerConfig.custom()
                 .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
                 .slidingWindowSize(20)
@@ -99,11 +116,27 @@ public final class UpstreamCircuitBreakers {
      * 클라이언트 인터페이스의 모든 메서드를 같은 스레드에서 브레이커로 감싼 프록시 — 원래 예외를 그대로 던진다.
      * [JA] クライアントのすべてのメソッドを同じスレッドでブレーカーに通すプロキシ — 元の例外をそのまま投げる。
      */
-    @SuppressWarnings("unchecked")
     public static <T> T wrap(Class<T> type, T target, CircuitBreaker cb) {
+        return wrap(type, target, cb, method -> true);
+    }
+
+    /**
+     * 브레이커를 지나갈 메서드를 고른다 — 상대에 닿지 않는 메서드(전송 이름 같은 메타데이터)는 열린 동안에도 그냥 답해야 한다
+     * ({@code com.project.common.grpc.NotUpstreamCall}).
+     * [JA] ブレーカーを通すメソッドを選ぶ — 相手に届かないメソッドは開いている間もそのまま答えるべき。
+     */
+    @SuppressWarnings("unchecked")
+    public static <T> T wrap(Class<T> type, T target, CircuitBreaker cb, Predicate<Method> throughBreaker) {
         return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, (proxy, method, args) -> {
             if (method.getDeclaringClass() == Object.class) {
                 return objectMethod(proxy, target, method, args);
+            }
+            if (!throughBreaker.test(method)) {
+                try {
+                    return method.invoke(target, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
             }
             return cb.executeCheckedSupplier(() -> {
                 try {

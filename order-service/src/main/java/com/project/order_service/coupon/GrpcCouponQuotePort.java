@@ -27,12 +27,14 @@ import lombok.extern.slf4j.Slf4j;
  * 남긴다(어느 쪽 문제인지 가르는 단서: UNAUTHENTICATED · PERMISSION_DENIED 면 인증서 · 경로 규칙, UNAVAILABLE 이면 연결,
  * DEADLINE_EXCEEDED 면 coupon 이 느림, INVALID_ARGUMENT 면 보낸 값).
  *
- * <p>⚠️ 이 경로에는 서킷 브레이커가 없다(HTTP 경로의 {@code order-coupon}) — docs/66 §11 의 한계. coupon 이 아픈 동안 주문마다
- * 기한 3초를 기다린다(열린 브레이커라면 바로 거절한다).
+ * <p>서킷 브레이커는 이 클래스 <b>밖</b>에 있다 — {@code CouponQuoteTransportConfig} 가 이 포트를 {@code order-coupon-grpc}
+ * 브레이커로 감싼다({@code GrpcUpstreamFailures.withBreaker}, docs/66 §11-7 ①). coupon 이 UNAVAILABLE · DEADLINE_EXCEEDED ·
+ * INTERNAL 을 되풀이하면 열리고, 열린 동안은 기한 3초를 기다리지 않고 {@code CallNotPermittedException} 으로 바로 거절한다
+ * (주문 거절이라는 결과는 같고, 기다림만 사라진다). UNAUTHENTICATED · PERMISSION_DENIED · INVALID_ARGUMENT 는 세지 않는다.
  */
 // [JA] gRPC — クーポン見積。呼び出しごとに期限(既定 3 秒)をかけ、期限はサーバーへ伝播する。失敗は StatusRuntimeException の
-//      まま投げ、OrderPricing が HTTP の失敗と同じく「クーポンを確認できない → 注文を拒否」と読む。この経路には
-//      サーキットブレーカーがない(docs/66 §11 の限界)。
+//      まま投げ、OrderPricing が HTTP の失敗と同じく「クーポンを確認できない → 注文を拒否」と読む。サーキットブレーカーは
+//      このクラスの外(CouponQuoteTransportConfig が order-coupon-grpc で包む) — 開いている間は 3 秒待たずに即拒否。
 @Slf4j
 public class GrpcCouponQuotePort implements CouponQuotePort {
 

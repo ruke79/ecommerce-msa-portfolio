@@ -63,6 +63,7 @@ class GrpcCouponQuotePortTest {
     }
 
     /** 주문이 읽은 장바구니 — 끝자리가 살아 있어야 하는 금액으로 만든다(19.99 × 3 + 0.50). */
+    // [JA] 注文が読んだカート — 端数が残るべき金額で作る(19.99 × 3 + 0.50)。
     private static CartDto cart() {
         return CartDto.builder()
                 .cartTotal(new BigDecimal("59.97"))
@@ -74,6 +75,7 @@ class GrpcCouponQuotePortTest {
     }
 
     /** coupon 흉내(gRPC) — 받은 요청을 주면 줄 응답을 정한다. HTTP 흉내와 같은 함수를 쓴다(동등성 비교). */
+    // [JA] coupon の模擬(gRPC) — 受け取ったリクエストから返す応答を決める。HTTP の模擬と同じ関数を使う(同等性の比較)。
     private GrpcCouponQuotePort grpcCoupon(Function<QuoteRequest, QuoteResponse> coupon, long deadlineMillis)
             throws Exception {
         String name = InProcessServerBuilder.generateName();
@@ -114,6 +116,7 @@ class GrpcCouponQuotePortTest {
         assertThat(overGrpc).isEqualTo(overHttp);
         assertThat(overGrpc.applied()).isTrue();
         // 🔴 끝자리 — 6.00 이 6 으로 줄어들면 주문 총액이 1원씩 어긋난다(문자열로 나르는 까닭)
+        // [JA] 🔴 端数 — 6.00 が 6 に縮むと注文総額がずれる(文字列で運ぶ理由)
         assertThat(overGrpc.discountAmount().toPlainString()).isEqualTo("6.00");
         assertThat(overGrpc.totalAfterDiscount().toPlainString()).isEqualTo("53.97");
     }
@@ -136,6 +139,7 @@ class GrpcCouponQuotePortTest {
                         org.assertj.core.groups.Tuple.tuple("11", "0.01", 1));
 
         // 서버 쪽 변환을 지나도 계산이 읽는 값이 같다(coupon 의 CouponService.quote 가 받는 그 장바구니)
+        // [JA] サーバー側の変換を通しても計算が読む値は同じ(coupon の CouponService.quote が受け取るカート)
         CartDto rebuilt = CouponQuoteMapping.cartOf(request);
         assertThat(rebuilt.getCartTotal()).isEqualByComparingTo("59.97");
         assertThat(rebuilt.getProducts()).extracting(CartProductDto::getProductId).containsExactly("10", "11");
@@ -155,6 +159,7 @@ class GrpcCouponQuotePortTest {
         assertThat(overGrpc).isEqualTo(overHttp);
         assertThat(overGrpc.applied()).isFalse();
         // 금액 없음은 null 로 온다(빈 문자열이 0 으로 읽히면 "공짜" 가 된다)
+        // [JA] 金額なしは null で来る(空文字列が 0 と読まれると「無料」になる)
         assertThat(overGrpc.totalAfterDiscount()).isNull();
         assertThat(overGrpc.discountAmount()).isNull();
         assertThat(overGrpc.message()).isEqualTo("사용 기간이 지난 쿠폰입니다.");
@@ -174,6 +179,7 @@ class GrpcCouponQuotePortTest {
                     @Override
                     public void quote(QuoteRequest req, StreamObserver<QuoteResponse> out) {
                         // 느린 coupon — 응답하지 않고, 호출이 취소되는지만 본다
+                        // [JA] 遅い coupon — 応答せず、呼び出しが取り消されるかだけを見る
                         Context.current().addListener(ctx -> cancelled.countDown(), Runnable::run);
                     }
                 }).build().start();
@@ -183,7 +189,7 @@ class GrpcCouponQuotePortTest {
                 .isInstanceOfSatisfying(StatusRuntimeException.class,
                         e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.DEADLINE_EXCEEDED));
         // 취소 통지는 서버 스레드에서 온다 — 전체 실행 부하에서는 몇 초 늦는다(order 의 재고 예약 쪽 같은 시험이
-        // 2초 대기라 간헐 실패했다 '알려진 불안정'). 기다리는 시간을 늘려도 검사는 약해지지 않는다.
+        // 2초 대기라 간헐 실패했다(재고 예약 쪽의 '알려진 불안정' 과 같다). 기다리는 시간을 늘려도 검사는 약해지지 않는다.
         // [JA] キャンセル通知はサーバースレッドから来る — 全体実行の負荷では数秒遅れる。待ち時間を延ばしても検査は弱くならない。
         assertThat(cancelled.await(15, TimeUnit.SECONDS)).as("coupon 쪽 Context 가 기한으로 취소된다").isTrue();
     }
@@ -208,10 +214,21 @@ class GrpcCouponQuotePortTest {
         channel = InProcessChannelBuilder.forName("unused").build();
         when(channels.getObject()).thenReturn(channel);
 
-        assertThat(config.couponQuotePort(feign, "http", channels, 3000).transport()).isEqualTo("http");
-        assertThat(config.couponQuotePort(feign, " GRPC ", channels, 3000).transport()).isEqualTo("grpc");
-        assertThatThrownBy(() -> config.couponQuotePort(feign, "grcp", channels, 3000))
+        CouponQuotePort http = config.couponQuotePort(feign, "http", channels, 3000, null);
+        CouponQuotePort grpc = config.couponQuotePort(feign, " GRPC ", channels, 3000, null);
+        assertThat(http.transport()).isEqualTo("http");
+        assertThat(grpc.transport()).isEqualTo("grpc");
+        assertThatThrownBy(() -> config.couponQuotePort(feign, "grcp", channels, 3000, null))
                 .isInstanceOf(IllegalStateException.class);
         org.mockito.Mockito.verify(channels, org.mockito.Mockito.times(1)).getObject();   // http 면 채널을 만들지 않는다
+        // [JA] http ならチャネルを作らない
+
+        // gRPC 경로는 서킷 브레이커 프록시 뒤에 있다(docs/66 §11-7 ① — order-coupon-grpc). http 는 Feign 클라이언트가
+        // 이미 브레이커 뒤라 다시 감싸지 않는다.
+        // [JA] gRPC の経路はサーキットブレーカーのプロキシの後ろにある。http は Feign クライアントが既にブレーカーの
+        //      後ろなので二重に包まない。
+        assertThat(java.lang.reflect.Proxy.isProxyClass(grpc.getClass()))
+                .as("gRPC 포트가 브레이커로 감싸이지 않았다 — coupon 가 아픈 동안 주문마다 기한만큼 기다린다").isTrue();
+        assertThat(http).isInstanceOf(FeignCouponQuotePort.class);
     }
 }

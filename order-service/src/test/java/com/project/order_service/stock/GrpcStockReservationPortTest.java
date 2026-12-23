@@ -199,10 +199,21 @@ class GrpcStockReservationPortTest {
         channel = InProcessChannelBuilder.forName("unused").build();
         when(channels.getObject()).thenReturn(channel);
 
-        assertThat(config.stockReservationPort(feign, "http", channels, 3000).transport()).isEqualTo("http");
-        assertThat(config.stockReservationPort(feign, " GRPC ", channels, 3000).transport()).isEqualTo("grpc");
-        assertThatThrownBy(() -> config.stockReservationPort(feign, "grcp", channels, 3000))
+        StockReservationPort http = config.stockReservationPort(feign, "http", channels, 3000, null);
+        StockReservationPort grpc = config.stockReservationPort(feign, " GRPC ", channels, 3000, null);
+        assertThat(http.transport()).isEqualTo("http");
+        assertThat(grpc.transport()).isEqualTo("grpc");
+        assertThatThrownBy(() -> config.stockReservationPort(feign, "grcp", channels, 3000, null))
                 .isInstanceOf(IllegalStateException.class);
-        org.mockito.Mockito.verify(channels, org.mockito.Mockito.times(1)).getObject();   // http 면 채널을 만들지 않는다 [JA] http ならチャネルを作らない
+        org.mockito.Mockito.verify(channels, org.mockito.Mockito.times(1)).getObject();   // http 면 채널을 만들지 않는다
+        // [JA] http ならチャネルを作らない
+
+        // gRPC 경로는 서킷 브레이커 프록시 뒤에 있다(docs/66 §11-7 ① — order-catalog-grpc). http 는 Feign 클라이언트가
+        // 이미 브레이커 뒤라 다시 감싸지 않는다.
+        // [JA] gRPC の経路はサーキットブレーカーのプロキシの後ろにある。http は Feign クライアントが既にブレーカーの
+        //      後ろなので二重に包まない。
+        assertThat(java.lang.reflect.Proxy.isProxyClass(grpc.getClass()))
+                .as("gRPC 포트가 브레이커로 감싸이지 않았다 — catalog 가 아픈 동안 주문마다 기한만큼 기다린다").isTrue();
+        assertThat(http).isInstanceOf(FeignStockReservationPort.class);
     }
 }

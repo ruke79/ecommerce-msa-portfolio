@@ -3,6 +3,7 @@ package com.project.order_service.coupon;
 import java.util.Locale;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -10,10 +11,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 
 import com.project.common.grpc.GrpcTls;
+import com.project.common.grpc.GrpcUpstreamFailures;
 import com.project.order_service.client.CouponServiceClient;
 
 import io.grpc.ManagedChannel;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.grpc.ObservationGrpcClientInterceptor;
 import io.micrometer.observation.ObservationRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -40,12 +43,14 @@ public class CouponQuoteTransportConfig {
     public CouponQuotePort couponQuotePort(CouponServiceClient coupon,
             @Value("${coupon.rpc.transport:http}") String transport,
             @Qualifier("couponQuoteChannel") ObjectProvider<ManagedChannel> channel,
-            @Value("${coupon.grpc.deadline-ms:3000}") long deadlineMillis) {
+            @Value("${coupon.grpc.deadline-ms:3000}") long deadlineMillis,
+            @Autowired(required = false) MeterRegistry meters) {
         String t = transport == null ? "http" : transport.trim().toLowerCase(Locale.ROOT);
         switch (t) {
             case "grpc" -> {
                 log.info("쿠폰 견적 전송: grpc (기한 {}ms)", deadlineMillis);
-                return new GrpcCouponQuotePort(channel.getObject(), deadlineMillis);
+                return GrpcUpstreamFailures.withBreaker(CouponQuotePort.class,
+                        new GrpcCouponQuotePort(channel.getObject(), deadlineMillis), "order-coupon-grpc", meters);
             }
             case "http" -> {
                 log.info("쿠폰 견적 전송: http");

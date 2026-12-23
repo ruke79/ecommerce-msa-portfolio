@@ -5,10 +5,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.project.common.grpc.GrpcTls;
+import com.project.common.grpc.GrpcUpstreamFailures;
 import com.project.order_service.client.CatalogServiceClient;
 
 import io.grpc.ManagedChannel;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.grpc.ObservationGrpcClientInterceptor;
 import io.micrometer.observation.ObservationRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +20,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>되돌리기는 설정 하나다: ConfigMap 의 값을 http 로 바꾸고 {@code ops/28 --config-only}. 두 전송은 같은 catalog 서비스 메서드에
  * 닿으므로 진행 중인 예약의 의미는 바뀌지 않는다.
+ *
+ * <p>gRPC 경로도 서킷 브레이커 뒤에 있다({@code order-catalog-grpc} — HTTP 의 {@code order-catalog} 와 이름이 다르다,
+ * docs/66 §11-7 ①). catalog 가 아프면 열린 동안 기한 3초를 기다리지 않고 바로 "예약 없이 진행" 으로 넘어간다.
  *
  * <p>gRPC 채널은 grpc 일 때만 만든다(http 면 Netty 스레드도 열지 않는다). 채널은 오래 쓰는 객체다 — 호출마다 만들지 않고, HTTP/2
  * 연결 하나 위에 호출을 다중화한다. 컨텍스트가 닫히면 {@code shutdown} 으로 닫는다.
@@ -35,12 +40,14 @@ public class StockReservationTransportConfig {
             // [JA] 修飾子は必須 — クーポン見積チャネルができてから ManagedChannel の Bean はふたつある。
             @org.springframework.beans.factory.annotation.Qualifier("stockReservationChannel")
             org.springframework.beans.factory.ObjectProvider<ManagedChannel> channel,
-            @Value("${stock.grpc.deadline-ms:3000}") long deadlineMillis) {
+            @Value("${stock.grpc.deadline-ms:3000}") long deadlineMillis,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) MeterRegistry meters) {
         String t = transport == null ? "http" : transport.trim().toLowerCase(java.util.Locale.ROOT);
         switch (t) {
             case "grpc" -> {
                 log.info("재고 예약 전송: grpc (기한 {}ms)", deadlineMillis);
-                return new GrpcStockReservationPort(channel.getObject(), deadlineMillis);
+                return GrpcUpstreamFailures.withBreaker(StockReservationPort.class,
+                        new GrpcStockReservationPort(channel.getObject(), deadlineMillis), "order-catalog-grpc", meters);
             }
             case "http" -> {
                 log.info("재고 예약 전송: http");

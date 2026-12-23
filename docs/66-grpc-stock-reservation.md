@@ -267,12 +267,51 @@ COUPON_GRPC_DEADLINE_MS: "3000"
 
 ### 11-7. 限界(切り替え前に決めること)
 
-- 🔴 **サーキットブレーカーがない。** HTTP の経路は `order-coupon` ブレーカーの後ろにある(`UpstreamCircuitBreakerConfig`) —
-  coupon が不調なら、開いている間は待たずにすぐ拒否する。gRPC の経路にはない:
-  `UpstreamCircuitBreakers.isUpstreamFailure` が Feign の例外とソケットの例外しか知らず、`StatusRuntimeException` を知らないためだ。
-  そのまま切り替えると、coupon が不調な間は**注文ごとに期限の 3 秒**待つ。選べる道: ① 判定に gRPC のステータスを足す
-  (common の共用 — catalog 側も一緒に良くなる) ② ポートをブレーカーで包む ③ 切り替えない。
+- ✅ **サーキットブレーカー — やった(2026-12-23、① + ②)**。① 判定を共用で足し(`common/.../grpc/GrpcUpstreamFailures`)
+  ② 二つの gRPC ポートをその判定で包んだ — クーポン見積 `order-coupon-grpc` · 在庫予約 `order-catalog-grpc`(本番ではすでに
+  grpc なので同じ穴が開いていた)。詳しくは下の §11-8。
 - 🔴 **ロードバランシング** — §10 と同じ問題だが、**coupon は今 2 個 + HPA(最大 3)**だ。HTTP/2 の接続が最初に繋がった Pod に
   固定され、見積が一つの Pod に寄り、HPA は分散されない負荷で増える。headless Service + `round_robin`(またはメッシュ)を先に
   やる必要がある。そのときサーバー証明書の dnsNames にその名前を足す(B-121)。
 - **計測はまだ** — 切り替え後に Jaeger · Prometheus で HTTP と比べてここに書く。
+
+### 11-8. サーキットブレーカー(2026-12-23)
+
+HTTP の経路は最初から `order-coupon` ブレーカーの後ろにあったが、gRPC の経路はそうではなかった — 判定
+(`UpstreamCircuitBreakers.isUpstreamFailure`)が Feign · ソケットの例外しか知らず、`StatusRuntimeException` を知らなかったためだ。
+**在庫予約は本番ですでに gRPC なので(`STOCK_RPC_TRANSPORT=grpc`)同じ穴が開いていた** — そこで二つまとめて直した。
+
+**① 判定をどこに置くか** — `UpstreamCircuitBreakers` の中ではなく `common/.../grpc/GrpcUpstreamFailures` に置いた。そのクラスは
+Feign を使うモジュールならすべて読む(cart · order · catalog)。そこに `io.grpc` 型を書くと、gRPC がランタイムのクラスパスに
+ないモジュールで**ブレーカーが失敗を数えようとした瞬間**に `NoClassDefFoundError` になる。そこで gRPC を使うモジュールだけが
+読むパッケージに置き、`UpstreamCircuitBreakers.defaultConfig(Predicate)` で二つの判定を `or` で束ねる。
+
+| | ステータスコード |
+|---|---|
+| 数える(相手が不調) | `UNAVAILABLE`(接続失敗 · Pod なし) · `DEADLINE_EXCEEDED`(遅い) · `RESOURCE_EXHAUSTED`(= 429) · `INTERNAL`(サーバー例外 = 500) · `UNKNOWN` · `DATA_LOSS` |
+| 数えない(正常な拒否) | `INVALID_ARGUMENT` · `NOT_FOUND` · `PERMISSION_DENIED` · `UNAUTHENTICATED` · `FAILED_PRECONDITION` · `ABORTED` · `OUT_OF_RANGE` · `ALREADY_EXISTS` · `UNIMPLEMENTED`(古い Pod — HTTP の 404 の位置) · `CANCELLED` |
+
+HTTP 側の規則(5xx · 429 · 接続失敗 · タイムアウトだけを数える)をステータスコードに移したものだ。証明書 · 経路規則が違って
+`UNAUTHENTICATED` が続くときは、ブレーカーが開いても良くならない — すべての呼び出しが同じように拒否されるだけで、待ちがない。
+
+**② 包む場所** — ポートを作る場所(`CouponQuoteTransportConfig` · `StockReservationTransportConfig`)で
+`GrpcUpstreamFailures.withBreaker(...)` で包む。ポートのクラスの中ではなく外なのは、伝送スイッチが http ならブレーカーも
+要らず(そのときは Feign クライアントがすでにブレーカーの後ろ — 二重に数えない)、名前をその場で決めるからだ。
+
+**名前は HTTP と別に** — `order-coupon` ↔ `order-coupon-grpc`、`order-catalog` ↔ `order-catalog-grpc`。同名だと状態指標
+`upstream.circuit.state` の同じタグに二つ登録され、**先に作った側(HTTP)しか見えない**(Micrometer は同じ id なら先のものを返す)。
+アラート `UpstreamCircuitOpen` は `max by (service, name)` なので名前を選ばず、新しい名前でもそのまま鳴る。
+
+**⚠️ メタデータのメソッドはブレーカーを通さない** — プロキシはインターフェースの**すべての**メソッドを包む。`transport()` まで
+包むと、開いている間にそれを呼ぶ側が `CallNotPermittedException` を受け取るが、`OrderStockHold` は**失敗を記録する catch の中で**
+`transport()` を呼ぶ — そこで落ちると本当の失敗が隠れ、「予約なしで進む」はずだった道が切れる。そこで
+`@NotUpstreamCall`(アノテーション — メソッド名の文字列で除くと、名前を変えたときに黙って再び包まれる)を付けたメソッドは
+そのまま通る。
+
+**開いたあと何が変わるか** — 結果は同じで(クーポン見積の失敗 → 注文を拒否、在庫予約の失敗 → 予約なしで進む)**待ちが消える**:
+期限 3 秒 × 注文ごと → 即時。条件は Feign と同じ(直近 20 回のうち 10 回以上 · 失敗率 50% → 30 秒開く → 半開き 3 回)。
+
+**テスト 7 件**(`GrpcUpstreamFailuresTest`) — コードごとの判定 · 原因の連鎖 · 繰り返す UNAVAILABLE で開く(開いたあとは相手を
+呼びもしない) · INVALID_ARGUMENT では開かない · Feign の判定も生きている · 状態指標 · メタデータの通過。伝送スイッチの
+テスト二つに「gRPC のポートはプロキシの後ろ」を足した。ミューテーション 7 件で確認(コードを抜く · コードを足す ·
+連鎖を切る · フィルタを抜く · 包みを抜く二つ · 足した判定を無視)。
