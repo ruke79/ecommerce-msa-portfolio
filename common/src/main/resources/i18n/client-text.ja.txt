@@ -309,3 +309,14 @@ outbox.partitions.retention-months 는 0(끔) 또는 {} 이상: {}
 
 {}: @PrecreateErrorSeries 는 5xx 만 — {}
 = -
+
+# common/src/main/java/com/project/common/grpc/GrpcServerLifecycle.java (docs/66) — 운영자용 기동 오류(IllegalStateException 은 클라이언트에 나가지 않는다)
+{} gRPC 서버를 열지 못했다(포트?) — {}
+= -
+
+{} gRPC 서버 설정 오류(TLS 키스토어 · CA?) — {}
+= -
+
+# common/src/main/java/com/project/common/grpc/CouponQuoteMapping.java (docs/66 §11) — gRPC 의 INVALID_ARGUMENT 설명(내부 호출자인 order 만 본다, 손님에게 나가지 않는다)
+금액이 숫자가 아니다
+= -

@@ -23,6 +23,7 @@ import com.project.common.dto.CartDto;
 import com.project.common.dto.CartProductDto;
 import com.project.common.dto.order.request.OrderRequest;
 import com.project.order_service.client.CouponServiceClient;
+import com.project.order_service.coupon.FeignCouponQuotePort;
 import com.project.order_service.domain.exception.OrderDomainException;
 
 /**
@@ -47,7 +48,7 @@ import com.project.order_service.domain.exception.OrderDomainException;
 class OrderPricingTest {
 
     private final CouponServiceClient couponServiceClient = mock(CouponServiceClient.class);
-    private final OrderPricing service = new OrderPricing(couponServiceClient);
+    private final OrderPricing service = new OrderPricing(new FeignCouponQuotePort(couponServiceClient));
 
     private static CartDto cart(String total) {
         return CartDto.builder()

@@ -116,7 +116,7 @@ class StockReservationGrpcServerTest {
         lifecycle = config.stockGrpcServer(config.stockReservationGrpcService(reservations),
                 new FilterRegistrationBean<>(policy), observations, 0, keyStore, TestPki.PASSWORD, caPath, "enforce");
         lifecycle.start();
-        return ((StockGrpcServerConfig.GrpcServerLifecycle) lifecycle).port();
+        return ((com.project.common.grpc.GrpcServerLifecycle) lifecycle).port();
     }
 
     private StockReservationGrpc.StockReservationBlockingStub client(int port, String identity,

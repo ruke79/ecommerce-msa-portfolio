@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import com.project.common.dto.CartDto;
 import com.project.order_service.client.CouponServiceClient;
+import com.project.order_service.coupon.CouponQuotePort;
 import com.project.order_service.domain.exception.OrderDomainException;
 
 import lombok.RequiredArgsConstructor;
@@ -30,7 +31,12 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class OrderPricing {
 
-    private final CouponServiceClient couponServiceClient;
+    /**
+     * 쿠폰 견적을 부르는 입구 — 전송(HTTP · gRPC)은 설정이 고른다(COUPON_RPC_TRANSPORT, docs/66 §11). 여기서는 전송을 모른다:
+     * 실패는 어느 쪽이든 똑같이 "쿠폰을 확인하지 못했다 → 주문 거절" 이다.
+     * [JA] クーポン見積を呼ぶ入口 — 伝送は設定が選ぶ。ここでは伝送を知らない。
+     */
+    private final CouponQuotePort couponQuote;
 
     /**
      * 주문 금액을 <b>서버가</b> 정한다 (docs/40 #10).
@@ -119,8 +125,8 @@ public class OrderPricing {
         CouponServiceClient.Quote quote;
         try {
             // 품목을 만든 그 장바구니로 계산하게 한다 — coupon 이 다시 읽으면 그 사이 바뀐 장바구니의 금액이 청구됐다(CP1).
-            // [JA] 品目を作ったそのカートで計算させる — coupon が読み直すと、その間に変わったカートの金額が請求されていた(CP1)。
-            quote = couponServiceClient.quote(userId, couponName, cart);
+            // [JA] 品目を作ったそのカートで計算させる — coupon が読み直すと、その間に変わったカートの金額が請求された(CP1)。
+            quote = couponQuote.quote(userId, couponName, cart);
         } catch (RuntimeException e) {
             log.warn("주문 생성: 쿠폰 견적을 받지 못했다 — 주문을 거절한다. {}", e.toString());
             throw new OrderDomainException(

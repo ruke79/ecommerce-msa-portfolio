@@ -28,6 +28,10 @@ spec:
           image: REGISTRY_PLACEHOLDER/ecommerce-msa/coupon-service:1.0.0
           ports:
             - containerPort: 8183
+            # 쿠폰 견적 gRPC(docs/66 §11) — order-service 만 부른다(mTLS + INTERNAL_AUTH_PATH_RULES). 게이트웨이 · Ingress 로 내보내지 않는다.
+            # [JA] クーポン見積 gRPC — order-service だけが呼ぶ。ゲートウェイ · Ingress へは出さない。
+            - name: grpc
+              containerPort: 9095
             # 관리 포트(actuator) — 프로브 · 지표 에이전트만. 앱 포트에는 /actuator 가 없다(B-119, docs/57 §25).
             # [JA] 管理ポート(actuator) — プローブ · 指標エージェントだけ。アプリのポートには /actuator がない。
             - name: management
@@ -251,6 +255,11 @@ metadata:
 spec:
   selector:
     app: coupon-service
+  # 포트가 둘이면 이름이 필요하다(Service 규칙). [JA] ポートがふたつなら名前が要る(Service の規則)。
   ports:
-    - port: 8183
+    - name: http
+      port: 8183
       targetPort: 8183
+    - name: grpc
+      port: 9095
+      targetPort: 9095

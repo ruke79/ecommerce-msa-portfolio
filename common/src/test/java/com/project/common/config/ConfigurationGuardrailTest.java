@@ -3791,22 +3791,16 @@ class ConfigurationGuardrailTest {
      * <ol>
      *   <li>proto 의 서비스마다 {@code INTERNAL_AUTH_PATH_RULES} 에 "/패키지.서비스/" 규칙이 있다 — 없으면 규칙이 enforce 되는 순간
      *       그 서비스를 아무 내부 서비스나 부를 수 있다(가장 긴 앞부분 규칙이 없으면 허용 주체만 본다).</li>
-     *   <li>catalog 가 여는 gRPC 포트(StockGrpcServerConfig 의 기본값)가 Deployment 의 containerPort 와 Service 포트에 있다.</li>
-     *   <li>order 가 부르는 대상(STOCK_GRPC_TARGET)이 그 Service 와 포트를 가리킨다.</li>
-     *   <li>전송 스위치(STOCK_RPC_TRANSPORT)가 http · grpc 중 하나다 — 그 밖의 값이면 order 가 뜨지 않는다.</li>
+     *   <li>서버가 여는 gRPC 포트(설정 클래스의 기본값)가 Deployment 의 containerPort 와 Service 포트에 있다.</li>
+     *   <li>order 가 부르는 대상(STOCK_GRPC_TARGET · COUPON_GRPC_TARGET)이 그 Service 와 포트를 가리킨다.</li>
+     *   <li>전송 스위치(STOCK_RPC_TRANSPORT · COUPON_RPC_TRANSPORT)가 http · grpc 중 하나다 — 그 밖의 값이면 order 가 뜨지 않는다.</li>
+     *   <li>쿠폰 견적 proto 가 나르는 장바구니 필드 — 장바구니 DTO 에 필드가 늘면 울린다(gRPC 경로만 다른 금액으로 계산하지 않게).</li>
      * </ol>
-     * <p>[JA] B-73: gRPC は 4 つの端が合って初めてつながる(docs/66) — 一つでもずれると<b>テストは全部緑のまま</b>運用でだけ切れる
-     * (単体テストは in-process · 任意ポートで動く)。
-     * <ol>
-     *   <li>proto のサービスごとに {@code INTERNAL_AUTH_PATH_RULES} に "/パッケージ.サービス/" ルールがある — なければルールが enforce された瞬間、
-     *       そのサービスをどの内部サービスでも呼べてしまう(最長前方一致ルールがなければ許可主体だけを見る)。</li>
-     *   <li>catalog が開く gRPC ポート(StockGrpcServerConfig のデフォルト)が Deployment の containerPort と Service のポートにある。</li>
-     *   <li>order が呼ぶ対象(STOCK_GRPC_TARGET)がその Service とポートを指す。</li>
-     *   <li>転送スイッチ(STOCK_RPC_TRANSPORT)が http · grpc のいずれかだ — それ以外の値だと order が起動しない。</li>
-     * </ol>
+     *
+     * <p>②③④ 는 서버마다 돈다 — 재고 예약(catalog) · 쿠폰 견적(coupon, docs/66 §11).
      */
     @Test
-    @DisplayName("B-73: gRPC — proto 서비스마다 경로 규칙, 서버 포트 = 매니페스트 포트 = 호출 대상, 전송 스위치 값")
+    @DisplayName("B-73: gRPC — proto 서비스마다 경로 규칙, 서버 포트 = 매니페스트 포트 = 호출 대상, 전송 스위치 값, 견적 proto 의 장바구니 필드")
     void grpcEndsMeet() throws IOException {
         String cm = Files.readString(repoRoot().resolve("k8s/10-configmap.yaml"), StandardCharsets.UTF_8);
         List<String> offenders = new ArrayList<>();
@@ -3837,37 +3831,77 @@ class ConfigurationGuardrailTest {
         }
         assertThat(services).as("proto 서비스를 하나도 못 찾았다면 이 검사가 낡은 것이다").isPositive();
 
-        // ② 서버 포트 ↔ 매니페스트
-        // [JA] ② サーバーポート ↔ マニフェスト
-        String config = Files.readString(repoRoot().resolve(
-                "catalog-service/src/main/java/com/project/catalog_service/grpc/StockGrpcServerConfig.java"), StandardCharsets.UTF_8);
-        Matcher portDefault = Pattern.compile("stock\\.grpc\\.server\\.port:(\\d+)").matcher(config);
-        assertThat(portDefault.find()).as("StockGrpcServerConfig 의 포트 기본값을 못 찾았다").isTrue();
-        String port = portDefault.group(1);
-        String manifest = Files.readString(repoRoot().resolve("k8s/41-catalog-service.yaml"), StandardCharsets.UTF_8);
-        if (!Pattern.compile("containerPort:\\s*" + port + "\\b").matcher(manifest).find()) {
-            offenders.add("k8s/41 Deployment 에 containerPort " + port + " 가 없다");
-        }
-        if (!Pattern.compile("-\\s*name:\\s*grpc\\s+port:\\s*" + port + "\\s+targetPort:\\s*" + port).matcher(manifest).find()) {
-            offenders.add("k8s/41 Service 에 grpc 포트 " + port + " 가 없다");
+        // ②③④ 서버마다 — 포트 기본값 ↔ 매니페스트(Deployment · Service) ↔ 호출 대상 ↔ 전송 스위치
+        // [JA] ②③④ はサーバーごと — ポートの既定値 ↔ マニフェスト ↔ 呼び出し先 ↔ 伝送スイッチ
+        record GrpcEnd(String what, String config, String portProperty, String manifest, String service,
+                String targetKey, String transportKey) { }
+        List<GrpcEnd> ends = List.of(
+                new GrpcEnd("재고 예약",
+                        "catalog-service/src/main/java/com/project/catalog_service/grpc/StockGrpcServerConfig.java",
+                        "stock.grpc.server.port", "k8s/41-catalog-service.yaml", "catalog-service",
+                        "STOCK_GRPC_TARGET", "STOCK_RPC_TRANSPORT"),
+                new GrpcEnd("쿠폰 견적",
+                        "coupon-service/src/main/java/com/project/coupon_service/grpc/CouponQuoteGrpcServerConfig.java",
+                        "coupon.grpc.server.port", "k8s/45-coupon-service.yaml", "coupon-service",
+                        "COUPON_GRPC_TARGET", "COUPON_RPC_TRANSPORT"));
+
+        for (GrpcEnd end : ends) {
+            String config = Files.readString(repoRoot().resolve(end.config()), StandardCharsets.UTF_8);
+            Matcher portDefault = Pattern.compile(Pattern.quote(end.portProperty()) + ":(\\d+)").matcher(config);
+            assertThat(portDefault.find()).as(end.config() + " 의 포트 기본값(" + end.portProperty() + ")을 못 찾았다").isTrue();
+            String port = portDefault.group(1);
+
+            String manifest = Files.readString(repoRoot().resolve(end.manifest()), StandardCharsets.UTF_8);
+            if (!Pattern.compile("containerPort:\\s*" + port + "\\b").matcher(manifest).find()) {
+                offenders.add(end.manifest() + " Deployment 에 containerPort " + port + " 가 없다 (" + end.what() + ")");
+            }
+            if (!Pattern.compile("-\\s*name:\\s*grpc\\s+port:\\s*" + port + "\\s+targetPort:\\s*" + port).matcher(manifest).find()) {
+                offenders.add(end.manifest() + " Service 에 grpc 포트 " + port + " 가 없다 (" + end.what() + ")");
+            }
+
+            Matcher target = Pattern.compile(end.targetKey() + ":\\s*\"([^\"]*)\"").matcher(cm);
+            if (!target.find() || !target.group(1).equals("dns:///" + end.service() + ".ecommerce.svc.cluster.local:" + port)) {
+                offenders.add(end.targetKey() + " 이 " + end.service() + " Service 의 " + port + " 를 가리키지 않는다"
+                        + " — 서버 인증서의 dnsNames(k8s/96)와 호스트 이름도 맞아야 한다");
+            }
+
+            Matcher transport = Pattern.compile(end.transportKey() + ":\\s*\"([^\"]*)\"").matcher(cm);
+            if (!transport.find() || !Set.of("http", "grpc").contains(transport.group(1))) {
+                offenders.add(end.transportKey() + " 는 http · grpc 중 하나여야 한다(그 밖이면 order 가 뜨지 않는다)");
+            }
         }
 
-        // ③ 호출 대상
-        // [JA] ③ 呼び出し対象
-        Matcher target = Pattern.compile("STOCK_GRPC_TARGET:\\s*\"([^\"]*)\"").matcher(cm);
-        if (!target.find() || !target.group(1).equals("dns:///catalog-service.ecommerce.svc.cluster.local:" + port)) {
-            offenders.add("STOCK_GRPC_TARGET 이 catalog-service Service 의 " + port + " 를 가리키지 않는다"
-                    + " — 서버 인증서의 dnsNames(k8s/96)와 호스트 이름도 맞아야 한다");
+        // [JA] ⑤ クーポン見積の proto はカートから**計算が読むものだけ**を運ぶ。カートの DTO にフィールドが増えるとここが鳴る —
+        //      新しいフィールドを計算が読み始めたのに proto が知らなければ、gRPC の経路だけが静かに別の金額で計算する。
+        // ⑤ 쿠폰 견적의 proto 는 장바구니에서 **계산이 읽는 것만** 나른다(docs/66 §11). 장바구니 DTO 에 필드가 늘면 여기가 울린다 —
+        //    새 필드를 계산이 읽기 시작했는데 proto 가 모르면, gRPC 경로만 조용히 다른 금액으로 계산한다(HTTP 는 본문째 보낸다).
+        //    늘어난 필드가 계산에 쓰이지 않으면 이 목록에 더하고, 쓰이면 proto · CouponQuoteMapping 에도 더한다.
+        Set<String> cartFields = Set.of("userId", "userImage", "products", "cartTotal", "totalAfterDiscount");
+        Set<String> lineFields = Set.of("id", "productId", "name", "image", "size", "skuCode", "qty", "color", "price",
+                "shipping", "style");
+        if (!fieldNames("common/src/main/java/com/project/common/dto/CartDto.java").equals(cartFields)) {
+            offenders.add("CartDto 의 필드가 바뀌었다 — 쿠폰 견적 proto(common/src/main/proto/coupon_quote.proto)가 "
+                    + "계산에 필요한 것을 다 나르는지 보고 이 목록을 고친다");
         }
-
-        // ④ 전송 스위치
-        // [JA] ④ 転送スイッチ
-        Matcher transport = Pattern.compile("STOCK_RPC_TRANSPORT:\\s*\"([^\"]*)\"").matcher(cm);
-        if (!transport.find() || !Set.of("http", "grpc").contains(transport.group(1))) {
-            offenders.add("STOCK_RPC_TRANSPORT 는 http · grpc 중 하나여야 한다(그 밖이면 order 가 뜨지 않는다)");
+        if (!fieldNames("common/src/main/java/com/project/common/dto/CartProductDto.java").equals(lineFields)) {
+            offenders.add("CartProductDto 의 필드가 바뀌었다 — 쿠폰 견적 proto 의 Line 이 계산에 필요한 것을 다 나르는지 보고 "
+                    + "이 목록을 고친다");
         }
 
         assertThat(offenders).isEmpty();
+    }
+
+    /** 자바 파일의 {@code private} 필드 이름들 — 주석 · 애너테이션은 건너뛴다. */
+    // [JA] Java ファイルの private フィールド名 — コメント · アノテーションは飛ばす。
+    private Set<String> fieldNames(String path) throws IOException {
+        String text = Files.readString(repoRoot().resolve(path), StandardCharsets.UTF_8);
+        Set<String> names = new java.util.HashSet<>();
+        Matcher m = Pattern.compile("^\\s*private\\s+(?:final\\s+)?[\\w.<>\\[\\]]+\\s+(\\w+)\\s*(?:=[^;]*)?;",
+                Pattern.MULTILINE).matcher(text);
+        while (m.find()) {
+            names.add(m.group(1));
+        }
+        return names;
     }
 
     /**

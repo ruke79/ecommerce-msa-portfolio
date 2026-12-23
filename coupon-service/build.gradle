@@ -36,6 +36,16 @@ dependencies {
 	
 	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 		
+	// 쿠폰 견적 gRPC 서버(docs/66 §11). 계약 · 생성 스텁은 common 에 있고(compileOnly), 런타임은 쓰는 서비스가 얹는다.
+	// grpc-netty-shaded — Netty 를 자기 안에 숨겨 가진다(Spring 의 Netty · Reactor 와 버전이 부딪히지 않게).
+	// [JA] クーポン見積 gRPC サーバー。契約 · 生成スタブは common にあり、ランタイムは使うサービスが載せる。
+	implementation platform("io.grpc:grpc-bom:${grpcVersion}")
+	implementation 'io.grpc:grpc-netty-shaded'
+	implementation 'io.grpc:grpc-protobuf'
+	implementation 'io.grpc:grpc-stub'
+	implementation "com.google.protobuf:protobuf-java:${protobufVersion}"
+	testImplementation 'io.grpc:grpc-inprocess'
+
 	testImplementation 'org.springframework.kafka:spring-kafka-test'
 	
 }

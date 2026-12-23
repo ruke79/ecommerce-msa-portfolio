@@ -31,6 +31,9 @@ public class StockReservationTransportConfig {
     @Bean
     public StockReservationPort stockReservationPort(CatalogServiceClient catalog,
             @Value("${stock.rpc.transport:http}") String transport,
+            // 한정자 필수 — 쿠폰 견적 채널(couponQuoteChannel)이 생긴 뒤로 ManagedChannel 빈이 둘이다(docs/66 §11).
+            // [JA] 修飾子は必須 — クーポン見積チャネルができてから ManagedChannel の Bean はふたつある。
+            @org.springframework.beans.factory.annotation.Qualifier("stockReservationChannel")
             org.springframework.beans.factory.ObjectProvider<ManagedChannel> channel,
             @Value("${stock.grpc.deadline-ms:3000}") long deadlineMillis) {
         String t = transport == null ? "http" : transport.trim().toLowerCase(java.util.Locale.ROOT);

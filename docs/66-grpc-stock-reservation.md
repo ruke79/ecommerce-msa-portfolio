@@ -160,4 +160,119 @@ gRPC は 4 つの端が合わないとつながらない。1 つでもずれる�
 - **プローブ。**k8s のプローブは 8081(actuator)しか見ない。gRPC サーバーが起動しなかった場合(§4 の enforce + TLS なし)はログにしか現れない — gRPC health サービス(`grpc.health.v1`)や actuator のメトリクスを付けられる。
 - **証明書の更新。**サーバーの SslContext は起動時に一度作る。cert-manager が証明書を更新すると Reloader が Pod を再起動するので(k8s/41 のコメント)今は正しい — 再起動なしで替えるには、キーマネージャーをファイル監視にする必要がある。
 - **測定はまだ。**切り替え後に Jaeger · Prometheus で p50/p95 を HTTP と比べてここに書く。
-- **次の候補** — order → coupon の見積もり(`/api/coupon/internal/quote`): 金額がかかる内部呼び出しで、契約が小さい。今回の部品(判定 · TLS · 変換パターン · ガード)をそのまま使える。
+- **次の候補** — order → coupon の見積もり(`/api/coupon/internal/quote`): 金額がかかる内部呼び出しで、契約が小さい。今回の部品(判定 · TLS · 変換パターン · ガード)をそのまま使える。 → 🕰️ **2026-12-23 に実施した(§11)**。
+
+## 11. 二つ目の適用 — クーポン見積(order → coupon)
+
+> 作成日: 2026-12-23 · 状態: ✅ コード(伝送の既定値は http — 運用の切り替えはしていない)
+
+§10 の「次の候補」をそのまま実施した。今回の部品(判定 · TLS · 変換パターン · ライフサイクル · ガード)は**新しく作らずに**使った —
+`GrpcTls` · `InternalCallerGrpcInterceptor` はそのまま、サーバーのライフサイクルは catalog の入れ子クラスから
+`common/.../grpc/GrpcServerLifecycle` へ出して両方で共用する。
+
+### 11-1. なぜこの呼び出しか
+
+- **金額のかかった内部呼び出し** — 割引後の総額がそのまま注文総額になり、決済検証は決済額とその値を照合する(docs/40 #10)。
+  契約をスキーマで固定する値打ちが最も大きい場所だ。
+- **コマンド一つ** — `Quote`。契約が小さい。
+- **期限に意味がある** — 決済画面の手前であり、対象の制約があるクーポンでは coupon が catalog へカテゴリをもう一度問い合わせる。
+  order が諦めた見積のためにその往復を足さない。
+- **「適用されなかった」と「失敗」は違う** — 期間切れ · 対象商品なし · 他の注文が決済中は**結果**(理由をお客様に見せる)、
+  届かないのは**失敗**(注文を拒否する)。在庫の「不足 ≠ エラー」と同じ形だ。
+
+クーポンの**使用処理**(`/applycoupon` · `payment-claim`)は移していない — 見積だけだ。
+
+### 11-2. 契約
+
+`common/src/main/proto/coupon_quote.proto` — `ecommerce.coupon.v1.CouponQuote/Quote`。
+
+| | 在庫予約と同じ | 違う | 
+|---|---|---|
+| フィールド番号 | 変えない · 消したものは `reserved` | — |
+| 失敗ではない結果 | 不足 = `held=false` | **適用されず = `message` が空でない** |
+| 金額 | (なし) | **文字列**(`BigDecimal.toPlainString()`) — Avro の金額と同じ規則(`PaymentRequest.avsc`) |
+| null | id 0 → null | 金額の空文字列 → null · `product_id` の空文字列 → null |
+
+**金額を文字列で運ぶ理由。** proto3 に十進数がない。`double` で送ると `6.00` が往復で `6.0000000000000001` になったり `6` に
+縮んだりする — その値が注文総額であり、決済検証は決済額と総額が同じかだけを見るので、末尾が揺れると決済が止まる(不一致)か
+誤った金額が請求される。`sint64` で「銭単位」にする道もあるが、通貨ごとに小数桁が違う(docs/85 多通貨)ためスキーマに桁を固定する
+ことになる。文字列なら桁を固定せず損失もない — Avro 側で既に使っている規則なので、同じ規則に合わせた。
+
+**カートは計算が読むものだけを運ぶ** — 合計 · 行の `product_id` · `price` · `qty`。名前 · 画像 · サイズ · SKU · 色 · 送料 ·
+スタイルは `CouponService.computeQuote` が読まない(送料は割引の対象外 — `CouponCalculator`)。
+HTTP は本文ごと送るので、計算が新しいフィールドを読み始めると**gRPC の経路だけが静かに別の金額**になる — そのため、カートの DTO に
+フィールドが増えるとガード B-73 ⑤ が鳴る(§11-5)。
+
+### 11-3. 構成
+
+```
+order-service                                 coupon-service
+┌──────────────────────────┐                 ┌───────────────────────────────────────┐
+│ OrderPricing             │                 │ :8183 Tomcat  InternalCallerFilter ─┐  │
+│   └ CouponQuotePort      │                 │                 └ CouponController   │
+│       ├ Feign  (http) ───┼── HTTPS :8183 ▶ │                        │             │  │
+│       └ Grpc   (grpc) ───┼── h2 mTLS :9095▶│ :9095 Netty                          │  │
+│           期限 3s · 追跡  │                 │   Observation → InternalCallerGrpcInterceptor
+└──────────────────────────┘                 │     └ CouponQuoteGrpcService          │  │
+                                             │              ▼              ▼        │  │
+                                             │        CouponService.quote(…) ◀──────┘  │
+                                             └───────────────────────────────────────┘
+```
+
+| コード | 役割 |
+|---|---|
+| `common/src/main/proto/coupon_quote.proto` | 契約 |
+| `common/.../grpc/CouponQuoteMapping` | DTO ↔ proto 変換(サーバー · クライアント共用 — 金額と null の解釈が一か所) |
+| `common/.../grpc/GrpcServerLifecycle` | サーバーのライフサイクル(開く · 進行中の呼び出しを待って閉じる) — **catalog と共用** |
+| `coupon/.../grpc/CouponQuoteGrpcServerConfig` · `CouponQuoteGrpcService` | サーバーの組み立て · 入口 |
+| `order/.../coupon/CouponQuotePort` · `FeignCouponQuotePort` · `GrpcCouponQuotePort` · `CouponQuoteTransportConfig` | 伝送の抽象化 · スイッチ |
+
+`OrderPricing` は伝送を知らない — 失敗はどちらでも「クーポンを確認できなかった → 注文を拒否」だ(金額を決められないのに注文を作らない)。
+
+| 状況 | gRPC | (HTTP では) |
+|---|---|---|
+| 適用されず(期間 · 対象なし · 他の注文が決済中) | OK + `message` | 200 + `message` |
+| ユーザー id なし · クーポン名なし · 金額が数値でない | `INVALID_ARGUMENT` | (該当なし — 本文がそのまま行く) |
+| 証明書なし(enforce) · 経路規則違反 | `UNAUTHENTICATED` · `PERMISSION_DENIED` | 403 |
+| その他のサーバー失敗 | `INTERNAL`(メッセージなし) | 500 |
+| 期限超過 · 接続失敗 | `DEADLINE_EXCEEDED` · `UNAVAILABLE` | 読み取り制限 · 接続エラー |
+
+### 11-4. 設定
+
+```yaml
+COUPON_RPC_TRANSPORT: "http"      # http(既定) | grpc — それ以外の値なら order が起動しない
+COUPON_GRPC_TARGET: "dns:///coupon-service.ecommerce.svc.cluster.local:9095"
+COUPON_GRPC_DEADLINE_MS: "3000"
+```
+
+切り替え · 戻しの手順は §6 と同じ(値を直して `ops/28 --config-only`)。経路規則に
+`/ecommerce.coupon.v1.CouponQuote/=order-service` を追加し、coupon のマニフェスト(`k8s/45`)に `grpc` ポート 9095 を
+コンテナと Service の両方へ追加した。サーバー証明書(`k8s/96` `tls-id-coupon-service`)の dnsNames は既に
+`coupon-service.ecommerce.svc.cluster.local` を持っているのでそのまま合う。
+
+### 11-5. ガード B-73 の拡張
+
+②③④(ポート ↔ マニフェスト ↔ 呼び出し先 ↔ スイッチ)は**サーバーごと**に回るようになった — 在庫予約(catalog) · クーポン見積(coupon)。
+①(proto のサービスごとの経路規則)はもともと `common/src/main/proto` を丸ごと走査するので、新しい proto が自動的に引っかかった。
+⑤ を新しく付けた: `CartDto` · `CartProductDto` のフィールド一覧が変わると鳴る — 新しいフィールドを見積計算が読み始めたのに proto が
+知らなければ、gRPC の経路だけが別の金額で計算するからだ(§11-2)。
+
+### 11-6. 検証
+
+| テスト | 何を |
+|---|---|
+| `CouponQuoteMappingTest`(common, 5) | **金額が末尾まで往復する**(小数二桁 · `6.00` · 大きい数 — 指数表記の禁止) · 金額なしは null(0 ではない) · 数値でなければ拒否 · カートなし · 空の値 |
+| `CouponQuoteGrpcServerTest`(coupon, 6) | 本番と同じ組み立て(**実際の Netty · mTLS**) — 同じサービスメソッド · 適用されずは結果 · エラーの対応付け(内部メッセージなし) · 経路規則 · 諦められた呼び出しでは計算を始めない · TLS がなければ未起動 |
+| `GrpcCouponQuotePortTest`(order, 6) | **HTTP ↔ gRPC の同等性**(適用 · 拒否、末尾まで) · coupon が受け取るカート · **期限の伝播** · ステータスコード · スイッチ |
+
+### 11-7. 限界(切り替え前に決めること)
+
+- 🔴 **サーキットブレーカーがない。** HTTP の経路は `order-coupon` ブレーカーの後ろにある(`UpstreamCircuitBreakerConfig`) —
+  coupon が不調なら、開いている間は待たずにすぐ拒否する。gRPC の経路にはない:
+  `UpstreamCircuitBreakers.isUpstreamFailure` が Feign の例外とソケットの例外しか知らず、`StatusRuntimeException` を知らないためだ。
+  そのまま切り替えると、coupon が不調な間は**注文ごとに期限の 3 秒**待つ。選べる道: ① 判定に gRPC のステータスを足す
+  (common の共用 — catalog 側も一緒に良くなる) ② ポートをブレーカーで包む ③ 切り替えない。
+- 🔴 **ロードバランシング** — §10 と同じ問題だが、**coupon は今 2 個 + HPA(最大 3)**だ。HTTP/2 の接続が最初に繋がった Pod に
+  固定され、見積が一つの Pod に寄り、HPA は分散されない負荷で増える。headless Service + `round_robin`(またはメッシュ)を先に
+  やる必要がある。そのときサーバー証明書の dnsNames にその名前を足す(B-121)。
+- **計測はまだ** — 切り替え後に Jaeger · Prometheus で HTTP と比べてここに書く。

@@ -148,7 +148,7 @@ data:
   #   B-73 이 gRPC 서비스 ↔ 규칙을 대조한다. 되돌리기: observe 로 바꾸고 ./ops/28-deploy.sh <env> --config-only + 백엔드 재시작.
   # [JA] サービスごとの身元(CN=サービス名 — ops/38 が発行、k8s/40~49 が /app/identity にマウント)で「どのサービスか」まで見る。
   INTERNAL_AUTH_ALLOWED_SUBJECTS: "user-service,catalog-service,cart-service,order-service,pay-service,coupon-service,chat-service,notification-service,delivery-service,saga-projection,autocomplete-service"
-  INTERNAL_AUTH_PATH_RULES: "/api/internal/autocomplete/terms=autocomplete-service;/api/order/internal/purchase-stats=user-service;/api/order/internal/purchased=user-service;/api/order/internal/orders=delivery-service;/api/coupon/internal/quote=order-service;/api/coupon/internal/payment-claim=order-service;/api/internal/stock/reservations=order-service;/ecommerce.stock.v1.StockReservation/=order-service;/api/product/rating=user-service;/api/internal/product/ratings=user-service;/api/auth/user/emails=order-service;/api/auth/user/name=order-service;/api/auth/user/segments=coupon-service;/api/auth/user/id=coupon-service|order-service|chat-service;/api/auth/user/email/=none;/api/auth/user/profile/=none;/api/notifications/internal/two-factor=user-service;/api/notifications/internal/demo-reset=user-service;/api/auth/user/demo-accounts=cart-service"
+  INTERNAL_AUTH_PATH_RULES: "/api/internal/autocomplete/terms=autocomplete-service;/api/order/internal/purchase-stats=user-service;/api/order/internal/purchased=user-service;/api/order/internal/orders=delivery-service;/api/coupon/internal/quote=order-service;/ecommerce.coupon.v1.CouponQuote/=order-service;/api/coupon/internal/payment-claim=order-service;/api/internal/stock/reservations=order-service;/ecommerce.stock.v1.StockReservation/=order-service;/api/product/rating=user-service;/api/internal/product/ratings=user-service;/api/auth/user/emails=order-service;/api/auth/user/name=order-service;/api/auth/user/segments=coupon-service;/api/auth/user/id=coupon-service|order-service|chat-service;/api/auth/user/email/=none;/api/auth/user/profile/=none;/api/notifications/internal/two-factor=user-service;/api/notifications/internal/demo-reset=user-service;/api/auth/user/demo-accounts=cart-service"
   INTERNAL_AUTH_RULES_MODE: "enforce"
   # 자동완성(docs/105 §14) — ES 엔진을 쓰는가. 운영(OCI)은 ES 가 없어 false(Trie 만), 실습은 오버레이가 true.
   # 켜면 플래그 autocomplete.engine(k8s/15)의 비율로 나눈다. [JA] 自動補完の ES エンジンを使うか。本番は ES がないので false。
@@ -203,6 +203,20 @@ data:
   # 호출마다 거는 기한(ms) — 서버로 전파된다. Feign 읽기 제한(5초)보다 짧게: 결제 화면 앞에서 오래 붙잡지 않는다.
   # [JA] 呼び出しごとに掛ける期限(ms) — サーバーへ伝播する。Feign の読み取り制限(5 秒)より短く: 決済画面の手前で長く引き止めない。
   STOCK_GRPC_DEADLINE_MS: "3000"
+
+  # ---- 쿠폰 견적 전송 (gRPC, docs/66 §11) ----
+  # [JA] クーポン見積の伝送(gRPC)
+  # http(기본) — 지금까지의 Feign 경로(/api/coupon/internal/quote). grpc — coupon 의 9095(mTLS, 같은 경로 규칙).
+  # 바꾸는 법 · 되돌리는 법은 재고 예약과 같다(이 값을 고치고 ./ops/28-deploy.sh <env> <ver> --config-only).
+  # 두 전송은 coupon 의 같은 서비스 메서드에 닿으므로 깎이는 금액 · 거절 사유가 바뀌지 않는다.
+  # 그 밖의 값은 order 기동 실패(오타가 조용히 http 가 되지 않게).
+  # ⚠️ grpc 로 바꾸기 전에: coupon 파드가 하나여야 한다(HTTP/2 연결 고정 — docs/66 §10) · HTTP 경로에 있는 서킷 브레이커
+  #    (order-coupon)가 이 경로에는 없다(docs/66 §11 한계).
+  COUPON_RPC_TRANSPORT: "http"
+  COUPON_GRPC_TARGET: "dns:///coupon-service.ecommerce.svc.cluster.local:9095"
+  # 호출마다 거는 기한(ms) — 서버로 전파된다. 제약 있는 쿠폰은 coupon 이 catalog 로 카테고리를 한 번 더 묻는다.
+  # [JA] 呼び出しごとにかける期限(ms) — サーバーへ伝播する。対象の制約があるクーポンでは coupon が catalog にカテゴリをもう一度問い合わせる。
+  COUPON_GRPC_DEADLINE_MS: "3000"
 
   # ---- API 명세(springdoc) — 클러스터에서는 끈다 (docs/57 §12) ----
   # 게이트웨이가 /<서비스>/v3/api-docs·swagger-ui 를 404 로 막지만(InternalEndpointBlockFilter), 서비스 안에서도 끄는 것이

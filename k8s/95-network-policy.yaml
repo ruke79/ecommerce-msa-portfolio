@@ -82,7 +82,7 @@ spec:
         - { protocol: TCP, port: 8191 }   # autocomplete-service
         - { protocol: TCP, port: 8761 }   # eureka-server
         - { protocol: TCP, port: 8888 }   # config-server
-        - { protocol: TCP, port: 9095 }   # catalog-service gRPC(재고 예약) ／ [JA] catalog-service gRPC(在庫予約)
+        - { protocol: TCP, port: 9095 }   # 내부 gRPC — catalog(재고 예약) · coupon(쿠폰 견적, docs/66 §11)
 ---
 # 관리 포트(actuator) — 지표 에이전트만(k8s-overlays/external · demo 의 metrics-agent). kubelet 프로브 · kubectl port-forward 는
 # 노드에서 오므로 정책과 무관하게 열린다(kube-router). [JA] 管理ポート — 指標エージェントだけ。

@@ -606,6 +606,10 @@ scope 가 {} 인 쿠폰은 대상(targets)이 하나 이상 있어야 합니다.
 stock.rpc.transport 는 http · grpc 중 하나여야 한다: {}
 = -
 
+# order-service/src/main/java/com/project/order_service/coupon/CouponQuoteTransportConfig.java (docs/66 §11) — 같은 자리의 쿠폰 견적 판
+coupon.rpc.transport 는 http · grpc 중 하나여야 한다: {}
+= -
+
 # ── 운영자용: 주문 상태 이벤트(docs/76) — OrderDomainException · IllegalStateException 은 로그로만 남고 클라이언트에 나가지 않는다 ──
 주문 상태 이벤트를 직렬화하지 못했다: orderId={}
 = -

@@ -1,7 +1,5 @@
 package com.project.catalog_service.grpc;
 
-import java.io.IOException;
-import java.util.concurrent.TimeUnit;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.project.catalog_service.service.StockReservationService;
+import com.project.common.grpc.GrpcServerLifecycle;
 import com.project.common.grpc.GrpcTls;
 import com.project.common.security.InternalCallerFilter;
 import com.project.common.security.InternalCallerGrpcInterceptor;
@@ -63,7 +62,7 @@ public class StockGrpcServerConfig {
             @Value("${stock.grpc.tls.key-store-password:${javax.net.ssl.keyStorePassword:}}") String keyStorePassword,
             @Value("${internal-auth.ca-cert:${LOCAL_CACERT_PATH:}}") String ca,
             @Value("${internal-auth.mode:off}") String mode) {
-        return new GrpcServerLifecycle(() -> {
+        return new GrpcServerLifecycle("재고 예약", () -> {
             boolean tls = GrpcTls.configured(keyStore, ca);
             if (!tls && !"off".equalsIgnoreCase(mode.trim())) {
                 log.error("재고 예약 gRPC 서버를 띄우지 않는다 — internal-auth.mode={} 인데 TLS 키스토어/CA 가 없다(keyStore={}, ca={}). "
@@ -83,72 +82,5 @@ public class StockGrpcServerConfig {
             log.info("재고 예약 gRPC 서버: port={} tls={} mode={}", server.getPort(), tls, mode);
             return server;
         });
-    }
-
-    /** 서버를 만드는 일 — 실패하면 기동을 멈춘다(포트 충돌 · 키스토어 비밀번호 틀림은 조용히 넘길 일이 아니다). */
-    // [JA] サーバーを作る処理 — 失敗したら起動を止める(ポート衝突・キーストアのパスワード誤りは黙って見過ごすことではない)。
-    @FunctionalInterface
-    interface ServerFactory {
-        Server start() throws Exception;
-    }
-
-    /**
-     * 스프링 수명에 서버를 묶는다 — 컨텍스트가 뜰 때 열고, 닫힐 때 <b>진행 중인 호출을 기다렸다가</b>(최대 10초) 닫는다.
-     * Tomcat 의 graceful shutdown 과 같은 단계(SmartLifecycle)에서 멈추므로, 배포 중 롤링 교체에 예약 호출이 끊기지 않는다.
-     *
-     * <p>[JA] Spring のライフサイクルにサーバーを結び付ける — コンテキストが上がるときに開き、閉じるときは進行中の呼び出しを待ってから(最大 10 秒)閉じる。
-     * Tomcat の graceful shutdown と同じ段階(SmartLifecycle)で止まるので、デプロイ中のローリング入れ替えで予約呼び出しが切れない。
-     */
-    static final class GrpcServerLifecycle implements SmartLifecycle {
-
-        private final ServerFactory factory;
-        private volatile Server server;
-        private volatile boolean running;
-
-        GrpcServerLifecycle(ServerFactory factory) {
-            this.factory = factory;
-        }
-
-        @Override
-        public void start() {
-            try {
-                server = factory.start();
-            } catch (IOException e) {
-                throw new IllegalStateException("재고 예약 gRPC 서버를 열지 못했다(포트?) — " + e.getMessage(), e);
-            } catch (Exception e) {
-                throw new IllegalStateException("재고 예약 gRPC 서버 설정 오류(TLS 키스토어 · CA?) — " + e.getClass().getSimpleName(), e);
-            }
-            running = true;
-        }
-
-        @Override
-        public void stop() {
-            running = false;
-            Server s = server;
-            if (s == null) {
-                return;
-            }
-            s.shutdown();
-            try {
-                if (!s.awaitTermination(10, TimeUnit.SECONDS)) {
-                    s.shutdownNow();
-                }
-            } catch (InterruptedException e) {
-                s.shutdownNow();
-                Thread.currentThread().interrupt();
-            }
-        }
-
-        @Override
-        public boolean isRunning() {
-            return running;
-        }
-
-        /** 실제로 열린 포트(테스트 — 0 으로 열었을 때). 서버를 띄우지 않았으면 -1. */
-        // [JA] 実際に開いたポート(テスト — 0 で開いたとき)。サーバーを起動していなければ -1。
-        int port() {
-            Server s = server;
-            return s == null ? -1 : s.getPort();
-        }
     }
 }

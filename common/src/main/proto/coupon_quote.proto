@@ -1,0 +1,67 @@
+// 쿠폰 견적 — order-service → coupon-service 의 내부 RPC (docs/40 #10 · docs/66 §11).
+//
+// 같은 일을 하는 HTTP 경로(/api/coupon/internal/quote)가 그대로 있다. order-service 는 설정
+// COUPON_RPC_TRANSPORT(http | grpc)로 둘 중 하나를 고른다 — 문제가 생기면 설정만 되돌린다.
+//
+// 계약의 규칙은 stock_reservation.proto 와 같다(필드 번호 고정 · 지운 필드는 reserved · 새 필드는 새 번호).
+// 다른 점 둘:
+//   · **금액은 문자열**(BigDecimal.toPlainString()) — Avro 의 금액과 같은 규칙이다(PaymentRequest.avsc:
+//     "decimal 논리 타입 대신 문자열인 이유: 자릿수를 스키마에 고정하지 않고도 손실이 없다"). double 로 보내면
+//     0.1 을 더하는 순간 1원이 어긋난다. 빈 문자열 = 없음(HTTP 의 null).
+//   · **"적용되지 않았다" 는 오류가 아니라 결과다**(message 가 비어 있지 않다). 기간이 지난 쿠폰 · 대상 상품 없음 ·
+//     다른 주문이 결제 중은 모두 OK + 사유다. 상태 코드는 호출 자체의 실패에만 쓴다.
+//
+// 서버의 호출자 판정은 HTTP 와 같은 규칙(INTERNAL_AUTH_PATH_RULES)을 쓴다 — 경로가
+// "/ecommerce.coupon.v1.CouponQuote/Quote" 라서 앞부분 규칙이 그대로 맞는다(가드 B-73 ①).
+// [JA] クーポン見積 — order-service → coupon-service の内部 RPC。金額は文字列(BigDecimal.toPlainString())で、
+//      「適用されなかった」はエラーではなく結果(message に理由)。呼び出し元判定は HTTP と同じ規則。
+syntax = "proto3";
+
+package ecommerce.coupon.v1;
+
+option java_multiple_files = true;
+option java_package = "com.project.common.grpc.coupon.v1";
+option java_outer_classname = "CouponQuoteProto";
+
+service CouponQuote {
+  // 이 쿠폰이 이 장바구니에서 얼마를 깎는지. 쿠폰을 쓰지는 않는다(견적이지 사용 처리가 아니다).
+  // [JA] このクーポンがこのカートでいくら割り引くか。クーポンを使用済みにはしない(見積であって使用処理ではない)。
+  rpc Quote(QuoteRequest) returns (QuoteResponse);
+}
+
+message QuoteRequest {
+  // 누구의 견적인가 — 게이트웨이가 검증한 신원(docs/48 §6-⑥). 본문의 이메일로 묻지 않는다.
+  // [JA] 誰の見積か — ゲートウェイが検証した身元。本文のメールアドレスでは問い合わせない。
+  int64 user_id = 1;
+  string coupon_name = 2;
+  // 주문이 읽은 그 장바구니 — coupon 은 이것으로 계산한다(CP1: coupon 이 다시 읽으면 그 사이 바뀐 금액이 청구된다).
+  // [JA] 注文が読んだそのカート — coupon はこれで計算する(CP1: coupon が読み直すと、その間に変わった金額が請求される)。
+  Cart cart = 3;
+}
+
+// 견적 계산이 장바구니에서 읽는 것만 나른다(CouponService.computeQuote — cartTotal · 줄의 productId · price · qty).
+// [JA] 見積計算がカートから読むものだけを運ぶ(CouponService.computeQuote — cartTotal · 行の productId · price · qty)。
+// 이름 · 이미지 · 사이즈 · SKU · 색상 · 배송비 · 스타일은 계산에 쓰이지 않아 넣지 않았다 —
+// 장바구니 DTO 에 필드가 늘면 가드 B-73 ⑤ 가 여기를 다시 보게 한다.
+message Cart {
+  string total = 1;          // BigDecimal.toPlainString() — 할인 기준 금액(cart-service 가 카탈로그 가격으로 계산해 저장한 값)
+  // [JA] total は BigDecimal.toPlainString() — 割引の基準金額(cart-service がカタログ価格で計算して保存した値)
+  repeated Line lines = 2;
+}
+
+message Line {
+  string product_id = 1;     // CartProductDto.productId — 문자열 그대로(카테고리 조회의 키)
+  // [JA] product_id は CartProductDto.productId — 文字列のまま(カテゴリ照会の鍵)
+  string price = 2;          // BigDecimal.toPlainString()
+  int32 qty = 3;
+}
+
+message QuoteResponse {
+  string total_after_discount = 1;   // 빈 문자열 = 없음 — 그때는 order 가 (기준 금액 − 할인액)으로 계산한다
+  // [JA] total_after_discount の空文字列 = なし — そのときは order が(基準金額 − 割引額)で計算する
+  string discount_amount = 2;        // 실제로 깎인 금액
+  // [JA] discount_amount は実際に割り引かれた金額
+  // 비어 있으면 적용됐다는 뜻. 비어 있지 않으면 **적용되지 않았고** 그것이 사용자에게 보일 사유다.
+  // [JA] 空なら適用されたという意味。空でなければ**適用されておらず**、それが利用者に見せる理由だ。
+  string message = 3;
+}
