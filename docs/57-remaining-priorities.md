@@ -978,6 +978,8 @@ Spring Boot は循環を拒否する。サポート機能が今回初めて本�
 
 **四半期の交換チェックリスト**（`rotation` の ⏰ から）:
 
+> 🕰️ 2026-12-23: キーごとの使うサービス · 途切れ · 替えてはいけないキーが漏れたときの対応はランブック **[docs/134](134-secret-rotation-runbook.md)** にまとめた(ops/46 · ops/36 の実習、ops/36 が redis-ha · cache-redis を漏らしていたのを修正)。
+
 | キー | 変え方 | 読み直すところ |
 |---|---|---|
 | `LOCAL_DB_PASSWORD` | DB で `ALTER ROLE product PASSWORD …` → `decrypt` → 修正 → `encrypt` → `apply` | DB を使うバックエンドをすべて再起動 — 変える間、古い接続はそのまま、新しい接続だけ新しい値 |

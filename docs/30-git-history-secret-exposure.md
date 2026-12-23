@@ -84,6 +84,8 @@ https://github.com/ruke79/ecommerce-msa/blob/<SHA>/backend/src/main/resources/ap
 | 6 | **JWT 署名キー** | 新しいキーを発行して `JWT_SECRET_KEY` を更新・再デプロイ | **既存のトークンがすべて無効**になる。全員が再ログイン |
 | 7 | **DB パスワード** | [`ops/01-rotate-db-password.sh`](../ops/README.md) | ランブックはすでにある |
 
+> 🕰️ 2026-12-23: 6 行目(JWT)は当時の方法。今は `ops/46-rotate-jwt-key.sh` で**誰もログアウトさせずに**署名キーを替える(キーリング、実習 2026-12-23)。そして `JWT_SECRET_KEY` の値は**替えない** — 復旧コード · TOTP 暗号化の根なので、替えるとそれらが壊れる。漏れたときはリングに切り替えてから legacy を退役させる — [docs/134](134-secret-rotation-runbook.md) §4。
+
 失効が終わるまで §4 を始めないこと。
 
 ---

@@ -235,11 +235,12 @@ grep -m1 -o 'Using [A-Za-z0-9 ]*' gc-x2/<回>/*.log                           # 
 |---|---|
 | 0. 準備 | kubectl のコンテキスト · エージェントの `K3S_URL` が実習サーバーか(§1)。`./ops/60-jvm-facts.sh` で Serial · 1 コア · 本番と同じヒープか — 違えば合わせてから。同じ日に他の実習(docs/122 R4 の再測定など)を走らせない — 互いの CPU を汚す |
 | 1. ログ | `./ops/53-load-k6.sh jvm load cart-service order-service user-service catalog-service gateway-server gclog=1 cclog=1` — gc.log に停止ごとの `User · Sys · Real`、codecache.log に閾値の行(debug) |
-| 2. 標本 | `NODES="<ノード…>" NODE_EXEC="<ノードでコマンドを回す前置き>" ops/tools/jvm-cpu-sampler.sh ~/x16/<日付>` を最後まで付けておく — Pod ごとに cgroup の `cpu.stat` を 1 秒 · 二つのログを流し受け(ロールアウトが Pod を消しても残る) · ノードの `/proc/stat`(steal を含む) · `pods.tsv`(Pod → ノード) |
+| 2. 標本 | `NODES="$(kubectl get nodes -l ecommerce.io/role=app -o jsonpath='{.items[*].metadata.name}')" NODE_EXEC="<ノードでコマンドを回す前置き>" ops/tools/jvm-cpu-sampler.sh ~/x16/<日付>` を最後まで付けておく — Pod ごとに cgroup の `cpu.stat` を 1 秒 · 二つのログを流し受け(ロールアウトが Pod を消しても残る) · ノードの `/proc/stat`(steal を含む) · `pods.tsv`(Pod → ノード) |
 | 3. 寝かせる | 6 時間以上触らない — 本番の「6 時間以上動いた Pod」の条件。負荷は本番のように低く一定に(Pod あたり毎分数要求 — 本番は 4 〜 5)。この間の停止が平常の基準 |
 | 4. 波 | 測る五つ以外のサービス(pay · coupon · notification · delivery · chat · saga-projection · autocomplete)を `kubectl -n ecommerce rollout restart` で一度に → 10 分 → もう一度(12-17 朝の 06:05 · 06:15 のように)。波の組と寝かせ(1 〜 2 時間)を**交互に 5 回以上**(§4-1)。波の時刻を `~/x16/<日付>/waves.txt` に書く |
 | 5. 判定(事前に決める) | `python3 ops/tools/gc-cpu-report.py ~/x16/<日付>` — **Q1**: 波の 2 分以内の停止が「CPU 飢餓」(Real ≥ 2 × (User + Sys) · Real ≥ 50ms)で、スロットル ms · ノードの忙しさが一緒に上がり、平常時の停止は「GC の仕事」か。**Q2**: 波の 2 分以内の CodeCache GC 数 ÷ 平常時の同じ長さの窓の期待数、直前の閾値の行(threshold · aggressive と使用率)。どちらも基準に届かなければ「結論なし」(同じ、ではない) |
 | 6. 緩和(原因が掴めた後だけ) | 一つずつ: ロールアウトの間隔 · 順序(`ops/28`) · `-XX:ReservedCodeCacheSize` · CPU 上限。再現しなければやらない。終わったら `./ops/53-load-k6.sh jvm default <サービス…>` |
+| 7. 繰り返し · 中止 · 片付け(2026-12-23) | **波の一組**(4 の二回 — 時刻を書いて待つ): `W="pay-service coupon-service notification-service delivery-service chat-service saga-projection autocomplete-service"; wave(){ date -u +%FT%TZ >> ~/x16/<日付>/waves.txt; for s in $W; do kubectl -n ecommerce rollout restart deploy/$s; done; }; wave; sleep 600; wave` — 次の組は熟成(1 ~ 2 時間)の後、組ごとに `kubectl -n ecommerce get pods \| grep -v Running` が空か見てから。**中止**: 標本器は Ctrl+C(または `kill -INT <pid>`) — 終了処理が標本の接続(`kubectl exec` · ノードのコマンド)を切る(`kill -9` はその処理を飛ばす)。遠隔のループが残ったかは下の `pgrep` で。途中でやめてもそれまでのフォルダで 5 の判定が回る。**片付け**: `./ops/53-load-k6.sh jvm default cart-service order-service user-service catalog-service gateway-server` → `./ops/53-load-k6.sh jvm status` が空か · ノードに残ったループがないか ノードで `pgrep -af /proc/stat` · 結果フォルダ `~/x16/<日付>` は判定 · 記録の後に消してよい(元ログなので大きい) |
 
 期間は一日(準備 · 寝かせ 6 時間 · 波 5 回)。標本器は読み取りだけで、本番クラスター(公開アドレスが本番)では exec 一つせずに拒否する(テスト `JvmCpuSamplerScriptTest`)。
 

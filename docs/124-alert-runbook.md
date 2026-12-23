@@ -259,8 +259,16 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 #### PostgresWalArchivingFailing
 
 - **意味** — `archive_command` が失敗中。**2 つが同時に悪くなる** — pg_wal が溜まってディスクが埋まれば DB が止まり、PITR の復旧区間が切れる。夜間例外。
-- **確認** — まずディスクの空き(`df -h`)、次に archive 失敗の理由(権限 · 宛先パス · 保管マシンへの接続)。
-- **対応** — アーカイブ先を直す。ディスクが逼迫していれば空ける方が**先**(古いバックアップ · ログ)。
+- **確認** — まずディスクの空き(`df -h`)、次に archive 失敗の理由(権限 · 宛先パス · 保管マシンへの接続)。コマンド(🕰️ 2026-12-23 追記):
+  ```bash
+  PSQL="kubectl -n postgres exec deploy/postgres -c postgres -- psql -X -U postgres -At"   # 昇格後なら deploy/postgres-standby
+  $PSQL -c "select failed_count, last_failed_wal, last_failed_time from pg_stat_archiver"
+  $PSQL -c "select pg_size_pretty(sum(size)) from pg_ls_waldir()"
+  kubectl -n postgres logs deploy/postgres -c postgres --since=30m | grep -i 'archive command failed' | tail -3   # 失敗の理由
+  ./ops/29-enable-pitr-in-cluster.sh                                  # 点検だけ — 保管パスに PVC が付いているか · 整理 CronJob が同じ PVC を見ているか
+  ```
+  よくある原因三つ: **昇格後**、保管 PVC が旧主にだけ付いている(docs/130 §1-1) · 整理 CronJob が別の PVC を見ていて保管 PVC が満杯(`ACTION=prune ./ops/29…`, 2026-12-08) · 保管 PVC 自体がない。
+- **対応** — アーカイブ先を直す。ディスクが逼迫していれば空ける方が**先**(古いバックアップ · ログ)。`pg_wal` がディスクを埋める寸前なら、保管を一時的に止める道(PITR の鎖が切れる代償)が **[docs/130 §1-1](130-postgres-ha-runbook.md)** の ⓐ — 実習で 1,952MB → 96MB。直したあとは新しい base backup(`ops/08` またはバックアップ CronJob)で鎖を始め直す。
 - **終わった条件** — `pg_stat_archiver` の失敗数がこれ以上増えない + ディスクの空きが回復。
 
 #### PostgresBackupStale
@@ -269,6 +277,13 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 - **確認** — `kubectl -n ecommerce get cronjob` とそのジョブのログ(docs/15 §2、docs/22 §3)。⚠️ `kubectl apply` だけではマニフェストの `suspend: true` で再び止まる — `ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh` でのみ適用する。
 - **対応** — ジョブを直し、**待たずに一度回す**。成功を目で見る。
 - **終わった条件** — 新しいバックアップファイル + 指標の更新。四半期ごとに `./ops/09-restore-drill.sh` で復元まで確認。
+
+#### RestoreDrillStale
+
+- **意味** — 週次の復元訓練(`restore-drill`、月 05:00 UTC)が 8 日以上通っていない。バックアップファイルはあっても**復元できるかは誰も知らない**(2026-12-23 追加 — それ以前は訓練が失敗しても Job が Failed で残るだけだった)。
+- **確認** — `kubectl -n ecommerce get cronjob restore-drill`(SUSPEND が True なら止まっている — 有効にするのは `ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh`) · `kubectl -n ecommerce get pods -l app=restore-drill` · 失敗ポッドのログ(`kubectl -n ecommerce logs <そのポッド>` — 失敗ポッドは原因を見るために残す)。
+- **対応** — ログ最後の `>>>` 行が止まったところ: 「バックアップディレクトリがありません」(バックアップ PVC · バックアップ自体 — `PostgresBackupStale` も見る) · 「テーブルがありません」(空のバックアップ — バックアップから) · 起動失敗(メモリ · ディスク)。直したら待たずに一回: `kubectl -n ecommerce create job --from=cronjob/restore-drill restore-drill-manual-$(date +%s)`。
+- **終わった条件** — ログの最後に「복원 훈련 통과」(復元訓練通過) · 指標 `ecommerce_restore_drill_last_success_timestamp` の更新 · 警報が消える。定期点検の暦は [docs/135](135-ops-hygiene-calendar.md)。
 
 #### PgStandbySlotLost
 
@@ -280,8 +295,12 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 #### OutboxPartitionMissingNextMonth
 
 - **意味** — 翌月のパーティションがない。月が変わるとすべてのアウトボックス行が DEFAULT へ行く。
-- **確認** — ジョブがなぜ作れなかったか — DB 権限 · 接続(`OutboxPartitionJobStale` と併せて見る)。
-- **対応** — 原因を先に直す。ジョブが次の実行で DEFAULT → 新パーティションへ付け替える。
+- **確認** — ジョブがなぜ作れなかったか — DB 権限 · 接続(`OutboxPartitionJobStale` と併せて見る)。ジョブは order · pay · cart · user · delivery の中で回る(起動 30 秒後、その後 6 時間ごと)。🕰️ 2026-12-23 追記:
+  ```bash
+  kubectl -n ecommerce logs deploy/<サービス> --since=7h | grep -E 'OutboxPartition(Maintainer|Job)' | tail -5
+  #   正常(ログは韓国語): "아웃박스 파티션 점검. table=orders.payment_outbox_event, 미리 만든 달=3, 생성=[], DEFAULT 행=0"
+  ```
+- **対応** — 原因を先に直す。それから待たずに**そのサービスを再起動**する(`kubectl -n ecommerce rollout restart deploy/<サービス>`) — 30 秒後にジョブが回り、DEFAULT に入ったその月の行を新しいパーティションへ移して付ける(一つのトランザクション、レプリカが複数でも一回 — advisory lock)。上のログの `생성=[…]`(作成)にその月が見えればよい。
 - **終わった条件** — `outbox_partition_months_ahead` ≥ 1、`OutboxRowsLandingInDefaultPartition` が出ない。
 
 #### AlertDeliveryFailing

@@ -5,7 +5,7 @@
 この文書は **「いまこういう作業をしなければならない」** から出発して、どのスクリプトをどの順で呼ぶかをまとめます。
 各スクリプトの細かいオプションはファイル冒頭のコメント(`sed -n 2,60p ops/<ファイル>`)が基準です。
 
-> 状態: 2026-11-19 時点のリポジトリのスクリプト(01 ~ 61 · `promote-replica.sh` · `tools/`)をまとめました。
+> 状態: 2026-11-19 時点のリポジトリのスクリプト(01 ~ 61 · `promote-replica.sh` · `tools/`)をまとめました。🕰️ 2026-12-23: その後に入った 63 ~ 78 は §15、`promote-replica.sh` は今の本番の道ではない(§5 · §8)。
 > 運用の記録(いつ何を適用したか)は [docs/85](85-release-deploy-runbook.md) と各文書にあります。
 
 ## 0. まず — すべてのスクリプトに共通する約束
@@ -34,11 +34,11 @@
 | 開発中にいくつかのサービスだけすぐ上げる | 31 · 33 | §3-4 |
 | DB マイグレーションを確認 · 直す | 32 · 15 | §4 |
 | バックアップ · 復元を整える · 確かめる | 29 · 08 · 09 · 10 | §5 |
-| パスワード · 鍵 · 証明書を替える | 01 · 36 · 46 · 59 · 07 · 38 · 39 · 27 → 62(暗号文の更新) | §6 |
+| パスワード · 鍵 · 証明書を替える | 01 · 36 · 46 · 59 · 07 · 38 · 39 · 27 → 62(暗号文の更新) | §6 · キーごとに [docs/134](134-secret-rotation-runbook.md) |
 | 本番 Secret を暗号化してリポジトリに置く · 適用する | 62 | §6-4 |
 | 秘密が git に漏れたらしい | 20 → 34 → (失効 · 再発行) → 21 / 22 | §6-3 |
 | セキュリティ境界が実際に塞いでいるか見る | 11 · 35 · 37 · 27 | §7 |
-| 障害 — 何が壊れたかを探す | 05 · 41 · 56 · 32 · 27 · promote-replica | §8 |
+| 障害 — 何が壊れたかを探す | 05 · 41 · 56 · 32 · 27 · 65(主 DB の昇格) | §8 |
 | 負荷 · 容量 · JVM を測る | 44 · 48 · 54 → 53 → 57 · 58 · 60 · 61 · `tools/k6-job.sh` | §9 |
 | ローカルでデプロイをリハーサルする | 12 · 13 · 14 · 18 · 19 | §11 |
 | 検索を Elasticsearch へ | 03 · 53 `search` | §12 |
@@ -153,7 +153,7 @@ ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh   # postgres-backup 03:00 · 
 | `09-restore-drill.sh` | そのバックアップが本当に戻るか — 事故を起こして戻してみる |
 | `10-backup-mongo.sh` | MongoDB(本番は Atlas の `chat`)のバックアップ + 復元検証 |
 | `79-k3s-datastore.sh` | **k3s サーバーのデータストア**(state.db + サーバートークン) — サーバーで `backup`(止めない SQLite オンラインバックアップ · 7 個) · `check <ファイル>` · `restore-steps`。束は本番の秘密すべてなので、ノードの外へは age で暗号化して([docs/132 §3-2](132-node-maintenance-and-loss-runbook.md)) |
-| `promote-replica.sh` | プライマリ障害時のレプリカ昇格(元に戻せない、`CONFIRM=yes`) — `04-deploy-postgres-ha.sh` で HA を組んだ場合のみ |
+| `promote-replica.sh` | 🕰️ **今の本番には当てはまらない** — `04-deploy-postgres-ha.sh` の docker compose 複製(`postgres-replica`)用。本番(k3s スタンバイ)で主を失ったら `./ops/65-pg-standby.sh promote`([docs/130](130-postgres-ha-runbook.md) §1) |
 
 背景 · 実測は [docs/22 §2](22-alerting-and-backup-automation.md) · [docs/15](15-backup-and-dr.md)。
 
@@ -228,7 +228,7 @@ ACTION=cronjobs ./ops/29-enable-pitr-in-cluster.sh   # postgres-backup 03:00 · 
 | 再起動後の DB · Redis 認証失敗 | `./ops/27-check-secret-drift.sh` | §6 |
 | サービス間呼び出しが 403 | `./ops/37-check-mtls.sh` | 身元のマウント · 再起動 · `--only` で再発行 |
 | ノードが `NotReady` · 保守で空けたい | [docs/132](132-node-maintenance-and-loss-runbook.md) §1 · §2 — 縛られた Pod(ローカル PV)から | k3s サーバーを失ったら `./ops/79-k3s-datastore.sh restore-steps`(§4) |
-| プライマリ DB が落ちた(HA 構成) | `promote-replica.sh`(旧プライマリの停止を確認してから `CONFIRM=yes`) | 出力される後続チェックリスト |
+| プライマリ DB が落ちた | `./ops/65-pg-standby.sh promote`(主が Ready なら拒否) — [docs/130](130-postgres-ha-runbook.md) §1(昇格後の WAL 保管失敗の落とし穴を含む)。`promote-replica.sh` は compose 複製用(§5) | 昇格後に新しい base backup · 新しいスタンバイ |
 | SSE(通知ストリーム)が nginx の後ろで切れる | `./ops/18-test-nginx-sse.sh` | フロント nginx の版 · ヘッダー(B-114) |
 
 ## 9. 負荷 · 容量 · JVM の測定
@@ -360,7 +360,8 @@ CATALOG_URL=https://<catalog>:8081 ES_URL=https://<es>:9200 ./ops/03-enable-es-s
 | 59 | rotate-store-password | §6 |
 | 60 · 61 | jvm-facts · gc-baseline | §9-4 |
 | 62 | secrets-sops | §6-4 |
+| 63 ~ 78 | (§15 の表) | §15 |
 | 79 | k3s-datastore | §5 · §8 |
-| — | promote-replica | §5 · §8 |
+| — | promote-replica | §5(compose 複製用 — 本番は 65) |
 | tools | `k6-job.sh` §9-3 · `generate-*.py`(44 · 48 · 54 が呼ぶ) · `DltReplay.java`(56 が呼ぶ) · `gen-erd.py` · `hbm2flyway.py`(文書 · 移行ツール) | |
 

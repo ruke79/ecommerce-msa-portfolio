@@ -620,6 +620,18 @@ groups:
   # 1분 타이머(ops/65 monitor-install)가 primary 에 묻고 node-exporter textfile 로 낸다(pg_standby.prom). 슬롯이 없으면(스탠바이를 일부러 뺐으면)
   # pg_standby_configured 가 0 이라 아래 경보는 울리지 않는다 — 지표가 낡은 것만은 늘 본다(타이머 · kubectl 이 멈춘 것도 감시가 죽은 것이다).
   # [JA] スタンバイが切れてもアプリは無事で誰も気づかない — 本番ノードの 1 分タイマーが primary に聞いて textfile で出す。スロットがなければ鳴らない。
+      - alert: RestoreDrillStale
+        # 주간 복원 훈련(k8s/85 restore-drill, 월 05:00 UTC)이 8일 넘게 통과하지 않았다 — 백업이 "돈다"와 "복구된다"는 다르다.
+        # 그 전에는 훈련이 실패해도 Job 이 Failed 로 남을 뿐 아무도 알려 주지 않았다(2026-12-23). 지표가 없으면(훈련을 켜지 않았다) 울리지 않는다.
+        # [JA] 週次の復元訓練が 8 日以上通っていない — バックアップが「回る」と「復元できる」は違う。以前は失敗しても誰も知らせなかった。指標がなければ鳴らない。
+        expr: time() - ecommerce_restore_drill_last_success_timestamp > 691200
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "주간 복원 훈련이 8일 넘게 통과하지 않았습니다"
+          description: "마지막 통과 이후 {{ $value | humanizeDuration }} 경과. 백업이 실제로 복원되는지 아무도 확인하지 못한 상태입니다 — kubectl -n ecommerce get pods -l app=restore-drill 과 그 파드 로그(docs/135 §1-3)."
+          runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#restoredrillstale"
+
   - name: postgres-standby
     rules:
       - alert: PgStandbyMetricsStale

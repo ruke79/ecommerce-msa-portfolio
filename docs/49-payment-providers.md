@@ -1,5 +1,7 @@
 # 49. 決済手段を増やせるように — ポート、そして Stripe · PortOne
 
+> 🕰️ 2026-12-23: この文書の `kubectl apply -f k8s/20-secret.yaml` は、本番 Secret を SOPS 暗号文に移す(2026-11-19)前の手順。今はキーを替えて `EXPECT_CHANGED="<キー>" ./ops/62-secrets-sops.sh apply` で適用する — 平文の apply はクラスタにだけあるキーを消しうる。キーごとの順序は **[docs/134](134-secret-rotation-runbook.md) §1 · §2**。
+
 韓国では PayPal のライブ決済がブロックされていて、決済以降の過程を確認できないというところから始まった。
 決済手段をもう1つ付けようとしたところ、**付ける場所がなかった。**
 
@@ -237,6 +239,7 @@ Stripe と違い、送信者を証明する署名がない。誰でも呼び出�
 3. 2つの値を `k8s/20-secret.yaml` に入れ、configmap の `STRIPE_ENABLED` を `"true"` に:
    ```bash
    kubectl apply -f k8s/20-secret.yaml
+   # 🕰️ 2026-12-23: 今は上の行の代わりに ops/62 apply — docs/134 §1
    # 🔴 `kubectl apply -k k8s-overlays/local` を直接打たないこと — そのオーバーレイの newTag が
    #    全サービスを古いバージョンに戻してしまう。--config-only は今動いているイメージを維持する。
    ./ops/28-deploy.sh local --config-only --restart order-service
@@ -421,6 +424,7 @@ V7 が `total · total_before_discount · shipping_price · tax_price` の4つ�
    #   PORTONE_ENABLED: "true"
    #   PORTONE_VERSION: "v2"          (PORTONE_CURRENCY はデフォルト KRW)
    kubectl apply -f k8s/20-secret.yaml
+   # 🕰️ 2026-12-23: 今は上の行の代わりに ops/62 apply — docs/134 §1
    ./ops/28-deploy.sh local --config-only --restart order-service   # apply -k を直接打つと古いタグに戻ってしまう
    kubectl -n ecommerce logs deploy/order-service | grep -i 포트원
    #   "포트원 V2 결제 활성화 (endpoint=https://api.portone.io apiSecret=NN자)"
@@ -490,6 +494,7 @@ Stripe と違って値が **4つ** あり、そのうち2つは **フロント�
    ```bash
    # k8s/20-secret.yaml に PORTONE_API_KEY / PORTONE_API_SECRET、configmap に PORTONE_ENABLED: "true"
    kubectl apply -f k8s/20-secret.yaml
+   # 🕰️ 2026-12-23: 今は上の行の代わりに ops/62 apply — docs/134 §1
    ./ops/28-deploy.sh local --config-only --restart order-service   # apply -k を直接打つと古いタグに戻ってしまう
    kubectl -n ecommerce logs deploy/order-service | grep -i 포트원
    #   "포트원 결제 활성화 (endpoint=https://api.iamport.kr apiKey=1234…)"

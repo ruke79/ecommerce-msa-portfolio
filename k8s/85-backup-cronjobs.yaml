@@ -432,6 +432,20 @@ spec:
           labels: { app: restore-drill }
         spec:
           restartPolicy: Never
+          # 통과하면 마지막 성공 시각을 노드의 지표 파일에 — 경보 RestoreDrillStale(2026-12-23). 그 전에는 훈련이 실패해도
+          # 아무도 알려 주지 않았다(Job 실패를 보는 경보가 없다 — kube-state-metrics 를 두지 않았다). 권한은 postgres-backup 과 같은 이유.
+          # [JA] 通過したら最後の成功時刻をノードの指標ファイルへ — 警報 RestoreDrillStale。以前は訓練が失敗しても誰も知らせなかった。
+          initContainers:
+            - name: prepare-metrics
+              image: postgres:16-alpine
+              securityContext:
+                runAsUser: 0
+              command: ["/bin/sh", "-c", "touch /metrics/restore_drill.prom && chown 999:999 /metrics/restore_drill.prom"]
+              volumeMounts:
+                - { name: metrics, mountPath: /metrics }
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits:   { cpu: 100m, memory: 64Mi }
           containers:
             - name: drill
               image: postgres:16-alpine
@@ -499,11 +513,25 @@ spec:
                   done
                   [ "$total" -gt 0 ] || { echo "복원본의 어느 데이터베이스에도 테이블이 없습니다 — 백업이 비어 있습니다"; exit 1; }
                   echo ">>> 복원 훈련 통과 ($LATEST, 사용자 테이블 $total 개)"
+                  # 지표를 못 써도 훈련은 통과로 끝낸다 — 경보가 늦게 울릴 뿐, 다시 돌릴 이유는 아니다
+                  # [JA] 指標を書けなくても訓練は通過で終える — 警報が遅れて鳴るだけ
+                  if ! cat > /metrics/restore_drill.prom <<EOF
+                  # HELP ecommerce_restore_drill_last_success_timestamp 마지막으로 복원 훈련이 통과한 시각
+                  # TYPE ecommerce_restore_drill_last_success_timestamp gauge
+                  ecommerce_restore_drill_last_success_timestamp $(date -u +%s)
+                  # HELP ecommerce_restore_drill_tables 그 복원본에서 읽은 사용자 테이블 수
+                  # TYPE ecommerce_restore_drill_tables gauge
+                  ecommerce_restore_drill_tables $total
+                  EOF
+                  then
+                      echo "!! 훈련은 통과했지만 지표를 쓰지 못했습니다(/metrics) — RestoreDrillStale 이 울릴 수 있습니다"
+                  fi
               env:
                 - name: PGUSER
                   value: postgres
               volumeMounts:
                 - { name: backup, mountPath: /backup, readOnly: true }
+                - { name: metrics, mountPath: /metrics }
               securityContext:
                 runAsUser: 999
               resources:
@@ -512,3 +540,5 @@ spec:
           volumes:
             - name: backup
               persistentVolumeClaim: { claimName: backup-storage }
+            - name: metrics
+              hostPath: { path: /var/lib/node_exporter, type: DirectoryOrCreate }
