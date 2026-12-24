@@ -1,0 +1,63 @@
+# WAF 시범 — OWASP CRS 공식 이미지(ModSecurity v3 + Core Rule Set, nginx)를 gateway-server 앞의 별도 프록시로(docs/137 P6). 실습 전용.
+# Traefik 은 건드리지 않는다 — Traefik 2.11 은 WASM 플러그인(Coraza)을 못 싣는다(3.0 부터). 손님 경로(Ingress)도 그대로이고,
+# 시범 트래픽만 이 프록시를 지난다(ops/tools/waf-trial.sh 가 port-forward 로 보낸다).
+# 감지만(DetectionOnly) — 막지 않고 감사 로그(JSON, stdout)에 규칙 ID 를 남긴다. 파라노이아: 차단 1 · 감지 2(CRS 런북).
+# 걷어 내기: ops/tools/waf-trial.sh remove — 남겨 두면 다른 실습(부하 시험)의 숫자가 바뀐다(P6).
+# [JA] WAF の試行 — OWASP CRS 公式イメージを gateway-server の前の別プロキシとして(実習専用)。Traefik · Ingress は触らない。
+#      検知だけ(DetectionOnly)、監査ログ(JSON)にルール ID を残す。片付け: ops/tools/waf-trial.sh remove
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: waf-crs
+  namespace: ecommerce
+  labels: { app: waf-crs, ecommerce.io/trial: waf }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: waf-crs }
+  template:
+    metadata:
+      labels: { app: waf-crs, ecommerce.io/trial: waf }
+    spec:
+      containers:
+        - name: waf
+          # 판 고정(LTS 줄) — CRS 4.25 · nginx. 올릴 때는 이 시범을 다시 돌려 오탐 목록을 다시 본다.
+          # [JA] 版を固定(LTS の系列) — 上げるときはこの試行を回し直して誤検知の一覧を見直す
+          image: owasp/modsecurity-crs:4.25.3-nginx-202612220412-lts
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            # gateway-server 는 TLS(8000) — 클러스터 안 자체 서명이라 검증하지 않는다(Traefik 과 같다)
+            # [JA] gateway-server は TLS — クラスタ内の自己署名なので検証しない(Traefik と同じ)
+            - { name: BACKEND, value: "https://gateway-server.ecommerce.svc.cluster.local:8000" }
+            - { name: PROXY_SSL_VERIFY, value: "off" }
+            - { name: PORT, value: "8080" }
+            - { name: MODSEC_RULE_ENGINE, value: "DetectionOnly" }
+            - { name: BLOCKING_PARANOIA, value: "1" }
+            - { name: DETECTION_PARANOIA, value: "2" }
+            - { name: ANOMALY_INBOUND, value: "5" }
+            - { name: ANOMALY_OUTBOUND, value: "4" }
+            - { name: MODSEC_AUDIT_ENGINE, value: "RelevantOnly" }
+            - { name: MODSEC_AUDIT_LOG, value: "/dev/stdout" }
+            - { name: MODSEC_AUDIT_LOG_FORMAT, value: "JSON" }
+            # 본문은 감사 로그에 남기지 않는다(A · B · H 만 — 머리 · 판정). 결제 · 로그인 본문이 로그에 실리지 않게.
+            # [JA] 本文は監査ログに残さない(ヘッダ · 判定だけ)
+            - { name: MODSEC_AUDIT_LOG_PARTS, value: "ABHZ" }
+            - { name: MODSEC_REQ_BODY_LIMIT, value: "13107200" }
+            - { name: ALLOWED_METHODS, value: "GET HEAD POST OPTIONS PUT PATCH DELETE" }
+            - { name: ALLOWED_REQUEST_CONTENT_TYPE, value: "|application/x-www-form-urlencoded| |multipart/form-data| |application/json| |text/plain| |application/cbor|" }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          readinessProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: waf-crs
+  namespace: ecommerce
+  labels: { app: waf-crs, ecommerce.io/trial: waf }
+spec:
+  selector: { app: waf-crs }
+  ports: [{ name: http, port: 8080, targetPort: 8080 }]

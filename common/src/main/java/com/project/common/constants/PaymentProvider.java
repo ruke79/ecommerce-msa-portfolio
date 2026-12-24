@@ -31,7 +31,12 @@ public enum PaymentProvider {
      * <p>[JA] 銀行振込 — 決済 API ではなく<b>注文の状態機械</b>である(docs/49 §11)。「確認してくれる相手」は銀行ではなく<b>入金を確認した管理者</b>で、
      * 返金も管理者が口座へ送金した記録である。決済手段 id は {@code cash} である({@link #from} がここへ振り分ける)。
      */
-    BANK_TRANSFER;
+    BANK_TRANSFER,
+    /**
+     * 합성 고객 여정(docs/133 §5-2)의 결제 — 바깥 제공자가 없고 돈이 움직이지 않는다. 합성 주문({@code orders.synthetic})에만 붙는다.
+     * [JA] 合成顧客の旅の決済 — 外部の提供者がなくお金は動かない。合成注文にだけ付く。
+     */
+    SYNTHETIC;
 
     /** 알 수 없는 값이면 null. 외부에서 들어온 문자열을 그대로 valueOf 하지 않기 위해서다. [JA] 不明な値なら null。外部から来た文字列をそのまま valueOf しないためである。 */
     public static PaymentProvider from(String value) {

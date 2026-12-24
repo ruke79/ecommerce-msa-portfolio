@@ -86,7 +86,12 @@ sleep 30; ./ops/46-rotate-jwt-key.sh status            # ✅ が出るまで(下
 - **二回目(13 分 25 秒)**: 四つの Redis すべてが Secret の新しい値で `OK PONG`。ところが今度は**お客様の検索が 42 秒間 404 · 503** — eureka-server の再起動の約 26 秒後から。eureka が一つだけなので再起動直後は登録が空になり、それを取得した gateway が経路を失った(サービスが再登録して 67 秒で回復)。一回目はたまたま避けた。
 - **修正**: Redis を使わないもの(eureka-server · config-server · frontend · metrics-agent · carrier-mock)は再起動しない(`SKIP_DEPLOYS`、空にすれば全部)。再起動は 17 → 12 個。
 - **三回目(12 分 34 秒)**: 再起動 12 個、検索の途切れは最後の Redis 再起動の瞬間の 2 回(1,546 回中)だけ · 四つの Redis すべて新しい値で OK。
-- ⚠️ **本番(Sentinel)ではまだ試していない** — 実習の `redis-ha-a` · `redis-ha-s` は Sentinel が 0 個なので(`ops/75 status` の fresh — 切り替え前の段階、両方が空の主)切り替えが起きなかった。本番で `ops/36` は `redis-ha-a` → `redis-ha-s` の順に再起動するので**主が二回替わりうる**(主を再起動 → Sentinel が s-0 を昇格 → s-0 を再起動 → また a-0、一回に書き込み約 7 秒 — docs/119 §10 の切り替え時間)。途切れを一回に減らすには `--keep-old` で回してから手で: 複製ポッドを再起動 → `SENTINEL FAILOVER ecommerce`(0.8 秒) → 旧主を再起動 → Sentinel を再起動 → `--finish`。 本番で切り替え後に旧 `redis` が複製として残っていれば、それも再起動される — 先に [docs/136](136-state-layer-finish-runbook.md) §3 を。
+- **四回目 — Sentinel(2026-12-25、実習を切り替え後の状態にして)**: 直す前に考えていた「主の二重切り替え」より大きな問題が先に見えた。
+  - 🐛 **アプリが Sentinel につながれないところだった** — アプリは Sentinel にも同じパスワードで聞く(`SPRING_DATA_REDIS_SENTINEL_PASSWORD`)。旧版は Sentinel に新しい値を足さず、③ で再起動したサービスが新しい値で聞いて拒まれるところだった(Sentinel は最後に再起動)。**修正**: ① で Sentinel 三つにも `ACL SETUSER default >新しい値` · `SENTINEL SET ecommerce auth-pass` · `SENTINEL CONFIG SET sentinel-pass`(Redis 7.4 で確認) — 一つでもだめなら Secret を替えない。結果: ③ の 12 個の再起動後、アプリ 7 個の Redis エラー **0**。
+  - **主の二重切り替えの修正**: Sentinel が主を知れば ④ を 複製の再起動 → 複製がつながったか → `SENTINEL FAILOVER` → 旧主の再起動 → Sentinel を一つずつ。実習: 主の切り替え **一回**(a-0 → s-0、二つの Redis の役割を 1 秒ごとに見た記録)、④ 39 秒、アプリのエラー 0、`ops/27` 通過。最後に主は s-0 — 戻すなら静かな時間に `ops/75 failback`。
+  - 🐛 再起動直後の複製を Sentinel が **10 秒ほど** 受けず、最初の FAILOVER が `NOGOODSLAVE` で拒まれた → 受けるまで聞き直す(`FAILOVER_WAIT`、既定 90 秒)。拒まれたまま止まれば主は再起動しない — `--finish` で続ける(実習ではそうして終えた)。
+  - 🐛 切り替え後に複製として残った旧 `redis` を再起動すると **古いデータの主(old-master)** になった(docs/136 §3 の予測どおり) → Sentinel モードでは旧 `redis` を再起動しない(旧 · 新の値を両方受けたまま引退を待つ)。本番の旧 `redis` はもう 0 レプリカなので対象外。
+  - テスト `RedisPasswordRotationScriptTest` 10(Sentinel の三つ +3)。
 
 ### 3-3. 資格情報が実際に通るか — `ops/27` (✅)
 
@@ -109,6 +114,7 @@ sleep 30; ./ops/46-rotate-jwt-key.sh status            # ✅ が出るまで(下
 - `TOTP_ENCRYPTION_KEY` · `SMS_CODE_PEPPER` を「定期交換」で替える · `JWT_SECRET_KEY` の値を消す · 替える(§4)。
 - `ops/46 retire --force` を普段に — そのキーでログインしたユーザー全員が即ログアウトする。漏れたときだけ。
 - 古い `ops/36`(2026-12-23 より前の版) — `redis-ha` · `cache-redis` があるクラスタでは、それらの Redis を旧値のまま残す。
+- 2026-12-25 より前の版の `ops/36` を **Sentinel に切り替えたクラスタ(今の本番)** で — Sentinel に新しい値を入れないので ③ で再起動したサービスが主を見つけられない(§3-2 の四回目)。本番で回す前に本番のチェックアウトをこの版以上に。
 - 値を会話 · コミット · コマンドライン引数 · `echo` で。確認は長さ · 指紋で。
 
 ## 6. 実習の記録(2026-12-23)

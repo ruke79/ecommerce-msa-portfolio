@@ -95,9 +95,24 @@ public class PaymentRequestAvroMapping
         return PaymentRequest.getEncoder();
     }
 
+    private static final BinaryMessageEncoder<PaymentRequest> PREVIOUS =
+            AvroSchemaHistory.previousEncoder(PaymentRequest.class, AvroSchemaHistory.PAYMENT_REQUEST_PREVIOUS);
+
+    /**
+     * 합성 결제(v5 의 새 enum 값)만 v5 로 쓰고 나머지는 v4 로 쓴다 — 배포 도중 옛 pay-service 가 진짜 결제를 읽지 못하면 그 결제가
+     * DLT 로 가고 주문이 확정되지 않는다. 합성 결제는 스위치를 켠 뒤(배포가 끝난 뒤)에만 생긴다.
+     * [JA] 合成決済(v5 の新しい enum 値)だけ v5 で書き、残りは v4 で書く — デプロイ中の古い pay-service が本物の決済を読めないと DLT へ行く。
+     */
+    @Override
+    public BinaryMessageEncoder<PaymentRequest> encoderFor(PaymentRequest record) {
+        boolean needsV5 = record.getPaymentProvider() == com.project.common.avro.PaymentProvider.SYNTHETIC
+                || record.getPaymentType() == com.project.common.avro.PaymentType.SYNTHETIC;
+        return needsV5 ? encoder() : PREVIOUS;
+    }
+
     @Override
     public BinaryMessageDecoder<PaymentRequest> decoder() {
-        // v1(authorizationToken 있음)·v2(제공자 중립 필드 없음)·v3(paypalOrderId 있음)로 쓴 레코드도 읽는다 — 앞
+        // v1(authorizationToken 있음)·v2(제공자 중립 필드 없음)·v3(paypalOrderId 있음)·v4(SYNTHETIC 없음)로 쓴 레코드도 읽는다 — 앞
         // 릴리스들의 order 가 쓴 것이 토픽·DLT 보존 기간 동안 남는다(AvroSchemaHistory).
         // [JA] v1(authorizationToken あり) · v2(プロバイダー中立フィールドなし) · v3(paypalOrderId あり)で書いたレコードも読む —
         //      前のリリースの order が書いたものがトピック · DLT の保持期間の間残る(AvroSchemaHistory)。

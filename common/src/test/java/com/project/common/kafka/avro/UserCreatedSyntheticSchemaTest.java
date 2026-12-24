@@ -62,6 +62,35 @@ class UserCreatedSyntheticSchemaTest {
         assertThat(dto.isSynthetic()).isFalse();
     }
 
+    /**
+     * 🔴 스키마를 바꾸면 지문이 달라져, 배포 도중 옛 소비자(coupon 등)는 새 user-service 가 쓴 가입을 읽지 못한다(가입 쿠폰이 DLT 로).
+     * 보통 가입은 한 릴리스 동안 v2 로 쓴다 — 바이트가 앞 릴리스와 같다. 합성 가입만 v3.
+     * [JA] スキーマを変えると指紋が変わり、デプロイ中の古い消費者は新しい user-service の登録を読めない。通常の登録は一リリースの間 v2 で書く。
+     */
+    @Test
+    @DisplayName("🔴 보통 가입의 바이트는 앞 릴리스(v2)가 쓰던 것과 같다 · 합성 가입만 v3 지문이다")
+    void ordinarySignupsKeepTheV2Bytes() throws Exception {
+        Schema v2 = history("avro-history/UserCreatedRequest-v2.avsc");
+        AvroDtoSerializer<UserCreatedRequest> out = new AvroDtoSerializer<>(new UserCreatedRequestAvroMapping());
+        GenericRecord r = new GenericData.Record(v2);
+        r.put("userId", 7L);
+        r.put("nickname", "n");
+        r.put("username", "u");
+        ByteBuffer b = new BinaryMessageEncoder<GenericRecord>(GenericData.get(), v2).encode(r);
+        byte[] before = new byte[b.remaining()];
+        b.get(before);
+
+        byte[] regular = out.serialize("user-created", UserCreatedRequest.builder().userId(7L).nickname("n").username("u").build());
+        byte[] synthetic = out.serialize("user-created",
+                UserCreatedRequest.builder().userId(7L).nickname("n").username("u").synthetic(true).build());
+
+        assertThat(regular).isEqualTo(before);
+        long v3 = SchemaNormalization.parsingFingerprint64(com.project.common.avro.UserCreatedRequest.getClassSchema());
+        assertThat(ByteBuffer.wrap(synthetic, 2, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong()).isEqualTo(v3);
+        assertThat(ByteBuffer.wrap(regular, 2, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong())
+                .isEqualTo(SchemaNormalization.parsingFingerprint64(v2));
+    }
+
     @Test
     @DisplayName("옛 JSON(표시 없음 · CDC · e2e)도 false 로 읽힌다")
     void legacyJsonIsNotSynthetic() {

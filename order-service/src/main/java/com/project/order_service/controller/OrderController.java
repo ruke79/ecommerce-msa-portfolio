@@ -280,6 +280,7 @@ public class OrderController {
      *
      *
      *
+     *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 생략하거나 0.
      *     [JA] 最後に受け取った注文 id。最初のページは省略するか 0。
      * @param filter 비어 있으면 상태로 거르지 않는다(화면의 "All Orders").
@@ -724,6 +725,36 @@ public class OrderController {
 
         }
 
+    }
+
+    /**
+     * 합성 고객 여정의 결제 확인(docs/133 §5-2) — 바깥 제공자가 없고 돈이 움직이지 않는다. 결제 참조는 서버가 만든다.
+     *
+     * <p>합성 손님({@code User-Synthetic} — 게이트웨이가 검증한 토큰에서만 온다)이 아니면 404 다: 진짜 손님에게는 없는 경로다.
+     * 주문이 합성 주문인지 · 요청자의 것인지는 {@code recordPayment} 의 공통 규칙이 본다.
+     * [JA] 合成顧客の旅の決済確認 — 外部の提供者がなくお金は動かない。合成顧客でなければ 404(本物の顧客には無い経路)。
+     */
+    @PostMapping("/payment/synthetic/confirm")
+    public ResponseEntity<?> confirmSyntheticPayment(@RequestBody PaypalPaymentRequest request,
+            @RequestHeader(value = "User-Id", required = false) Long userId,
+            @RequestHeader(value = com.project.common.synthetic.SyntheticJourney.USER_HEADER, required = false) String synthetic) {
+
+        if (!com.project.common.synthetic.SyntheticJourney.isSyntheticCaller(synthetic)) {
+            return ResponseEntity.notFound().build();
+        }
+        if (userId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(new MessageResponse("로그인이 필요합니다."));
+        }
+        try {
+            orderService.recordPayment(request.getTrackingId(), PaymentProvider.SYNTHETIC,
+                    com.project.order_service.payment.synthetic.SyntheticPayments.referenceFor(request.getTrackingId()), userId);
+            return new ResponseEntity<>(new MessageResponse("payment completed"), HttpStatus.OK);
+        } catch (RuntimeException e) {
+            log.warn("합성 결제 반영 실패: {}", e.getMessage());
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(new MessageResponse(StatusMessages.PAYMENT_TRANSACTION_FAILED + ": " + ClientMessage.of(e)));
+        }
     }
 
     /**

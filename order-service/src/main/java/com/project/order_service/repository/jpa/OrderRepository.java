@@ -118,6 +118,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     /**
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 페이지 단위로 조회합니다.
      *
      * <p>[JA] 顧客 ID で注文一覧をページ単位で照会する。
@@ -133,6 +134,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     // --- 커서 기반 조회 메서드 (Cursor-based Pagination) ---
     // [JA] --- カーソルベースの照会メソッド (Cursor-based Pagination) ---
+    /**
     /**
     /**
     /**
@@ -235,6 +237,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             where o.orderStatus in :paidStatuses
               and o.customerId is not null
               and o.customerId > :afterCustomerId
+              and o.synthetic = false
             group by o.customerId
             order by o.customerId asc
             """)

@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import org.apache.avro.Schema;
@@ -50,7 +51,19 @@ class PaymentRequestSchemaEvolutionTest {
 
     private static final Schema V2 = AvroSchemaHistory.schema("avro-history/PaymentRequest-v2.avsc");
     private static final Schema V3 = AvroSchemaHistory.schema("avro-history/PaymentRequest-v3.avsc");
-    private static final Schema V4 = com.project.common.avro.PaymentRequest.getClassSchema();
+    private static final Schema V4 = AvroSchemaHistory.schema("avro-history/PaymentRequest-v4.avsc");
+    private static final Schema V5 = com.project.common.avro.PaymentRequest.getClassSchema();
+
+    private static PaymentRequest syntheticPayment() {
+        return PaymentRequest.builder()
+                .orderId(124L).customerId(9001L).trackingId("trk-124")
+                .amounts(new BigDecimal("95.00"))
+                .orderStatus(OrderStatus.NOT_PROCESSED).paymentType(PaymentType.SYNTHETIC)
+                .paymentStatus(PaymentStatus.COMPLETED)
+                .paymentProvider(PaymentProvider.SYNTHETIC).providerPaymentId("synthetic-trk-124")
+                .createdAt(LocalDateTime.of(2026, 12, 24, 0, 0))
+                .build();
+    }
 
     private static PaymentRequest stripePayment() {
         return PaymentRequest.builder()
@@ -141,6 +154,76 @@ class PaymentRequestSchemaEvolutionTest {
 
         assertThatThrownBy(() -> new BinaryMessageDecoder<GenericRecord>(GenericData.get(), V3).decode(v4))
                 .isInstanceOf(MissingSchemaException.class);
+    }
+
+    // ---------------------------------------------------------------- v5(SYNTHETIC) — 보통 결제는 한 릴리스 동안 v4 로 ／ [JA] 通常の決済は 1 リリースの間 v4 で
+
+    /**
+     * 🔴 스키마를 바꾸면 지문이 달라져, 배포 도중 옛 pay-service 는 새 order 가 쓴 결제를 하나도 읽지 못한다(DLT — 주문이 확정되지 않는다).
+     * 그래서 보통 결제의 바이트는 앞 릴리스가 쓰던 것과 한 바이트도 다르지 않아야 한다.
+     * [JA] スキーマを変えると指紋が変わり、デプロイ中の古い pay-service は新しい order の決済を読めない。通常の決済のバイトは前のリリースと同じでなければならない。
+     */
+    @Test
+    @DisplayName("🔴 보통 결제의 바이트는 앞 릴리스(v4)가 쓰던 것과 같다 — 옛 pay-service 가 그대로 읽는다")
+    void ordinaryPaymentsKeepTheV4Bytes() throws Exception {
+        byte[] now = write(stripePayment());
+        byte[] before = encodeWith(V4, Map.of("orderId", 123L, "customerId", 7L, "trackingId", "trk-123", "amounts", "59.98",
+                "orderStatus", "NOT_PROCESSED", "paymentType", "STRIPE", "paymentStatus", "COMPLETED",
+                "paymentProvider", "STRIPE", "providerPaymentId", "cs_123",
+                "createdAt", LocalDateTime.of(2026, 9, 25, 0, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()));
+
+        assertThat(now).isEqualTo(before);
+
+        // 앞 릴리스의 소비자 — 생성 클래스가 v4 이고 저장소에는 v1 ~ v3 뿐이다(v5 를 모른다). ／ [JA] 前のリリースの消費者 — 生成クラスが v4 で v5 を知らない
+        BinaryMessageDecoder<GenericRecord> previous = new BinaryMessageDecoder<>(GenericData.get(), V4);
+        previous.addSchema(V3);
+        GenericRecord r = previous.decode(now);
+        assertThat(r.get("paymentProvider").toString()).isEqualTo("STRIPE");
+        assertThat(r.get("providerPaymentId").toString()).isEqualTo("cs_123");
+    }
+
+    @Test
+    @DisplayName("🔴 합성 결제만 v5 로 쓴다 — 제공자 · 수단이 SYNTHETIC 으로 왕복한다")
+    void syntheticPaymentsAreWrittenAsV5() {
+        byte[] bytes = write(syntheticPayment());
+
+        assertThat(fingerprintOf(bytes)).isEqualTo(SchemaNormalization.parsingFingerprint64(V5));
+        PaymentRequest back = read(bytes);
+        assertThat(back.getPaymentProvider()).isEqualTo(PaymentProvider.SYNTHETIC);
+        assertThat(back.getPaymentType()).isEqualTo(PaymentType.SYNTHETIC);
+        assertThat(back.getProviderPaymentId()).isEqualTo("synthetic-trk-124");
+        assertThat(back.getAmounts()).isEqualByComparingTo("95.00");
+    }
+
+    /** 합성 결제는 스위치(SYNTHETIC_JOURNEY_ENABLED)를 켠 뒤에만 생긴다 — 켜는 것은 모든 파드가 새 이미지가 된 뒤다(docs/133 §7-3). ／ [JA] 合成決済はスイッチを入れた後にだけ生じる — 入れるのは全ポッドが新しいイメージになった後 */
+    @Test
+    @DisplayName("앞 릴리스의 소비자는 합성 결제(v5)를 읽지 못한다 — 그래서 스위치는 배포가 끝난 뒤에 켠다")
+    void aV4OnlyConsumerCannotReadSyntheticPayments() {
+        byte[] v5 = write(syntheticPayment());
+
+        assertThatThrownBy(() -> new BinaryMessageDecoder<GenericRecord>(GenericData.get(), V4).decode(v5))
+                .isInstanceOf(MissingSchemaException.class);
+    }
+
+    /** '지금 클래스를 앞 스키마로 쓴다' 가 맞으려면 필드 위치와 enum 순번이 같아야 한다 — 끝에만 더했다. ／ [JA] 今のクラスを前のスキーマで書くにはフィールド位置と enum の順番が同じでなければならない — 末尾にだけ足した */
+    @Test
+    @DisplayName("v5 는 v4 의 두 enum 끝에 SYNTHETIC 만 더했다 — 필드와 위치는 그대로")
+    void v5OnlyAppendsSyntheticSymbols() {
+        assertThat(V5.getFields().stream().map(Schema.Field::name))
+                .containsExactlyElementsOf(V4.getFields().stream().map(Schema.Field::name).toList());
+        for (String name : List.of("paymentType", "paymentProvider")) {
+            List<String> before = V4.getField(name).schema().getTypes().get(1).getEnumSymbols();
+            List<String> after = V5.getField(name).schema().getTypes().get(1).getEnumSymbols();
+            List<String> expected = new java.util.ArrayList<>(before);
+            expected.add("SYNTHETIC");
+            assertThat(after).as(name).containsExactlyElementsOf(expected);
+        }
+        for (Schema.Field f : V5.getFields()) {
+            if (!f.name().equals("paymentType") && !f.name().equals("paymentProvider")) {
+                assertThat(SchemaNormalization.toParsingForm(f.schema())).as(f.name())
+                        .isEqualTo(SchemaNormalization.toParsingForm(V4.getField(f.name()).schema()));
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 옛 레코드(토픽·DLT 보존 기간 동안)

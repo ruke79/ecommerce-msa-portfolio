@@ -1,0 +1,44 @@
+# Dependency-Check の CI ゲートの基準一覧(ops/dependency-check/gate.py · docs/137 P1) — 知っているが今は直せない CVSS 7 以上。
+# 行: パッケージ|CVE|期限(YYYY-MM-DD)|理由。期限が過ぎると CI が失敗する — 見直して期限を決め直すか直す。
+# 誤検知 · 該当なしはここではなく suppression.xml に(レポートから外れる)。2026-12-24 の点検(直した後に回し直した結果)から作った。
+
+jar:spring-core|CVE-2026-47884|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-47885|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-47886|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-47888|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-47889|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-47890|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-47891|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-47892|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-47893|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-59282|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-59283|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+jar:spring-core|CVE-2026-59313|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-commons|CVE-2026-59284|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-config-client|CVE-2026-47836|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-config-client|CVE-2026-47837|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-config-client|CVE-2026-47894|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-config-server|CVE-2026-47836|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-config-server|CVE-2026-47837|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-config-server|CVE-2026-47894|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-context|CVE-2026-59284|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-gateway-server|CVE-2026-47879|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-starter-loadbalancer|CVE-2026-59284|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+maven:org.springframework.cloud/spring-cloud-starter|CVE-2026-59284|2027-03-31|公開版がない — Spring Boot 4 へのバージョンアップ(docs/104)で直す
+npm:body-parser|GHSA-27r3-jxmh-p828|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:cross-spawn|GHSA-w3gc-668g-rf8f|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:domutils|GHSA-42h4-gpjh-8xhf|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:domutils|GHSA-67qx-9g9r-35qr|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:html-minifier-terser|CVE-2022-37620|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:http-proxy-middleware|GHSA-hvp5-3mrg-q5hg|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:uuid|GHSA-w5hq-g745-h8pq|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:webpack-dev-server|CVE-2026-112085|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:websocket-driver|GHSA-7487-9gcw-9w8w|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:websocket-driver|GHSA-9g4r-f5gq-qjrr|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:websocket-driver|GHSA-c4gv-fww2-jp3r|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:websocket-driver|GHSA-j7r2-xppq-m353|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:websocket-driver|GHSA-mxfr-rg9v-vp3c|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:websocket-driver|GHSA-pgmr-8h6h-x8vv|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:websocket-driver|GHSA-v36f-rjg3-3v46|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:websocket-driver|GHSA-v674-7268-hvqh|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)
+npm:ws|GHSA-37g9-w4hg-h9qr|2027-06-30|webpack 開発サーバー · ビルドだけで使う、本番バンドルにない(docs/137 P1)

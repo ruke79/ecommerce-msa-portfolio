@@ -2,7 +2,7 @@
   "type": "record",
   "name": "PaymentRequest",
   "namespace": "com.project.common.avro",
-  "doc": "v4(paypalOrderId 제거 — 참조는 providerPaymentId 하나, docs/49 §3 C2). v3(제공자 중립 필드 추가)·v2(authorizationToken 제거)·v1 은 avro-history/. order → pay 결제 요청. 토픽 order. DTO com.project.common.message.dto.request.PaymentRequest 와 1:1 — 변환은 PaymentRequestAvroMapping. 필드를 더할 때는 끝에 붙이고 한 릴리스 동안 옛 작성 스키마로 쓴다. 뺄 때는 다음 스키마를 디코더에 먼저 넣고 한 릴리스 뒤에 바꾼다.",
+  "doc": "v5(두 enum 에 SYNTHETIC — 합성 고객 여정의 결제, docs/133 §5-2; 그 밖의 레코드는 한 릴리스 동안 v4 로 쓴다 — PaymentRequestAvroMapping.encoderFor). v4(paypalOrderId 제거 — 참조는 providerPaymentId 하나, docs/49 §3 C2). v3(제공자 중립 필드 추가)·v2(authorizationToken 제거)·v1 은 avro-history/. order → pay 결제 요청. 토픽 order. DTO com.project.common.message.dto.request.PaymentRequest 와 1:1 — 변환은 PaymentRequestAvroMapping. 필드를 더할 때는 끝에 붙이고 한 릴리스 동안 옛 작성 스키마로 쓴다. 뺄 때는 다음 스키마를 디코더에 먼저 넣고 한 릴리스 뒤에 바꾼다.",
   "fields": [
     {
       "name": "orderId",
@@ -79,7 +79,8 @@
             "STRIPE",
             "PORTONE",
             "CREDIT_CARD",
-            "CASH"
+            "CASH",
+            "SYNTHETIC"
           ],
           "default": "PAYPAL"
         }
@@ -128,7 +129,8 @@
             "PAYPAL",
             "STRIPE",
             "PORTONE",
-            "BANK_TRANSFER"
+            "BANK_TRANSFER",
+            "SYNTHETIC"
           ]
         }
       ],

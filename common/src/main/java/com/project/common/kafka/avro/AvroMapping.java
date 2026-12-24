@@ -32,6 +32,20 @@ public interface AvroMapping<D, R extends SpecificRecord> {
     BinaryMessageEncoder<R> encoder();
 
     /**
+     * 이 레코드를 쓸 인코더 — 기본은 {@link #encoder()}(지금 스키마).
+     *
+     * <p>스키마를 바꾸면 지문이 달라져, 배포 도중 <b>옛 소비자 파드</b>는 새 작성자가 쓴 레코드를 하나도 읽지 못한다(모르는 지문 →
+     * 역직렬화 실패 → DLT). 그래서 새 스키마가 꼭 필요한 레코드(새 필드에 기본값 아닌 값 · 새 enum 값)만 새 스키마로 쓰고, 나머지는
+     * 한 릴리스 동안 앞 스키마로 쓴다 — 옛 소비자가 읽는 바이트가 바뀌지 않는다. 다음 릴리스에서 이 갈래를 지운다.
+     *
+     * <p>[JA] このレコードを書くエンコーダー — 既定は今のスキーマ。スキーマを変えると指紋が変わり、デプロイ中の古い消費者は新しい
+     * 書き手のレコードを一つも読めない(DLT)。新スキーマが必要なレコードだけ新スキーマで書き、残りは一リリースの間、前のスキーマで書く。
+     */
+    default BinaryMessageEncoder<R> encoderFor(R record) {
+        return encoder();
+    }
+
+    /**
      * 생성 클래스의 {@code getDecoder()} 또는 {@code createDecoder(SchemaStore)}. 기본 디코더는 자기
      * 스키마의 지문만 안다. 옛 스키마로 쓰인 레코드를 읽으려면 {@code SchemaStore} 에 옛 스키마를
      * 등록한 디코더를 돌려주면 된다 — 진화의 핵심이다.

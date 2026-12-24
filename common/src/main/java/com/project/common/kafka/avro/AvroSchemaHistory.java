@@ -93,6 +93,27 @@ public final class AvroSchemaHistory {
      */
     public static final String[] PAYMENT_REQUEST = {
             "avro-history/PaymentRequest-v1.avsc", "avro-history/PaymentRequest-v2.avsc",
-            "avro-history/PaymentRequest-v3.avsc" };
+            "avro-history/PaymentRequest-v3.avsc", "avro-history/PaymentRequest-v4.avsc" };
+
+    /**
+     * 한 릴리스 동안 보통 레코드를 쓰는 앞 스키마({@link AvroMapping#encoderFor}) — v5 는 두 enum 끝에 SYNTHETIC 만 더했다(docs/133 §5-2).
+     * [JA] 一リリースの間、通常のレコードを書く前のスキーマ。
+     */
+    public static final String PAYMENT_REQUEST_PREVIOUS = "avro-history/PaymentRequest-v4.avsc";
+    /** user-created 의 앞 스키마 — v3 는 끝에 synthetic 만 더했다. [JA] user-created の前のスキーマ。 */
+    public static final String USER_CREATED_PREVIOUS = "avro-history/UserCreatedRequest-v2.avsc";
+
+    /**
+     * 지금 클래스의 레코드를 <b>앞 스키마로</b> 쓰는 인코더. 앞 스키마가 지금 스키마의 앞부분일 때만 맞는다(필드는 끝에만 더했고
+     * enum 값도 끝에만 더했다) — 필드 위치 · enum 순번으로 쓰기 때문이다. 시험이 바이트를 앞 스키마의 일반 인코더와 대조한다.
+     * [JA] 今のクラスのレコードを前のスキーマで書くエンコーダー。前のスキーマが今のスキーマの前半であるときだけ正しい。
+     */
+    public static <R extends org.apache.avro.specific.SpecificRecord> org.apache.avro.message.BinaryMessageEncoder<R> previousEncoder(
+            Class<R> type, String resource) {
+        // 생성 클래스의 모델을 쓴다 — 논리 타입 변환(timestamp-millis ↔ Instant)이 거기 있다.
+        // [JA] 生成クラスのモデルを使う — 論理型の変換がそこにある。
+        return new org.apache.avro.message.BinaryMessageEncoder<>(
+                org.apache.avro.specific.SpecificData.getForClass(type), schema(resource));
+    }
     public static final String[] PRODUCT_UPDATE = { "avro-history/ProductUpdateRequest-v1.avsc" };
 }

@@ -182,4 +182,23 @@ class OrderCreateAddressValidationTest {
                 .andExpect(status().isOk());
         verify(orderService).createOrder(any(), eq(7L), isNull(), eq(false));
     }
+
+    @Test
+    @DisplayName("🔴 합성 결제 확인은 합성 손님(User-Synthetic: true)에게만 있는 경로다 — 그 밖에는 404 · 결제 참조는 서버가 만든다(docs/133 §5-2)")
+    void syntheticPaymentConfirmIsOnlyForSyntheticCallers() throws Exception {
+        String body = "{\"trackingId\":\"trk-9\",\"providerPaymentId\":\"cs_from_body\"}";
+
+        mvc.perform(post("/api/order/payment/synthetic/confirm").header("User-Id", "7")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/order/payment/synthetic/confirm").header("User-Id", "7").header("User-Synthetic", "yes")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNotFound());
+        verify(orderService, org.mockito.Mockito.never()).recordPayment(any(), any(), any(), any());
+
+        mvc.perform(post("/api/order/payment/synthetic/confirm").header("User-Id", "7").header("User-Synthetic", "true")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        verify(orderService).recordPayment("trk-9", com.project.common.constants.PaymentProvider.SYNTHETIC, "synthetic-trk-9", 7L);
+
+        mvc.perform(post("/api/order/payment/synthetic/confirm").header("User-Synthetic", "true")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isUnauthorized());
+    }
 }

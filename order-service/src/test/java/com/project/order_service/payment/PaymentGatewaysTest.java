@@ -115,7 +115,8 @@ class PaymentGatewaysTest {
                 gateway(PaymentProvider.PAYPAL),
                 gateway(PaymentProvider.STRIPE),
                 gateway(PaymentProvider.PORTONE),
-                gateway(PaymentProvider.BANK_TRANSFER)));
+                gateway(PaymentProvider.BANK_TRANSFER),
+                gateway(PaymentProvider.SYNTHETIC)));
 
         for (PaymentProvider provider : PaymentProvider.values()) {
             assertThat(gateways.require(provider).provider()).isEqualTo(provider);

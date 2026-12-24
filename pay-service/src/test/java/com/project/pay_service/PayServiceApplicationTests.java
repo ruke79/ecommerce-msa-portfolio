@@ -99,4 +99,23 @@ class PayServiceApplicationTests {
 			}
 		}
 	}
+
+	/** 합성 고객 여정의 결제(docs/133 §5-2) — enum 에 값을 더하고 제약을 그대로 두면 첫 저장에서 죽는다(V3 과 같은 사고). ／ [JA] 合成顧客ジャーニーの決済 — enum に値を足して制約をそのままにすると最初の保存で落ちる(V3 と同じ事故) */
+	@Test
+	@DisplayName("🔴 결제수단 CHECK 가 enum 의 모든 값을 받는다(V8 — SYNTHETIC) · 모르는 값은 여전히 거절한다")
+	void paymentTypeCheckAcceptsEveryEnumValue() throws Exception {
+		try (var conn = java.sql.DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+				var st = conn.createStatement()) {
+			String def;
+			try (var rs = st.executeQuery("SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+					+ " WHERE conrelid = 'pay.payment'::regclass AND conname = 'payment_payment_type_check'")) {
+				assertThat(rs.next()).isTrue();
+				def = rs.getString(1);
+			}
+			for (com.project.common.constants.PaymentType type : com.project.common.constants.PaymentType.values()) {
+				assertThat(def).as(type.name()).contains("'" + type.name() + "'");
+			}
+			assertThat(def).doesNotContain("BITCOIN");
+		}
+	}
 }

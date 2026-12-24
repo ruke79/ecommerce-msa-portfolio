@@ -28,10 +28,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * <p>확인하는 것: redis 네임스페이스에서 redis-auth 를 읽는 Redis <b>전부</b>(옛 redis · redis-ha 의 파드마다 · cache-redis)가
  * Secret 의 새 값을 받는다 — 2026-12-23 실습에서 옛 redis 만 바뀌고 나머지는 새 값을 거절했다(WRONGPASS) · 데이터 Redis 를
  * 센티널보다 먼저 재시작 · 복제 수 0 · 다른 Secret 을 읽는 것은 건드리지 않음 · 하나라도 실패하면 Secret 을 바꾸지 않음 ·
- * 🔒 새 값이 출력에 나오지 않는다.
+ * 🔒 새 값이 출력에 나오지 않는다. Sentinel 도 새 값(auth-pass · sentinel-pass 포함) · Sentinel 이 주를 알면 복제 → 전환 → 옛 주.
  *
  * [JA] redis-auth を読む Redis すべてが新しい値を受ける、データの Redis をセンチネルより先に再起動、レプリカ 0 と別の Secret は
- * 触らない、一つでも失敗すれば Secret を替えない、新しい値を出力しない。
+ * 触らない、一つでも失敗すれば Secret を替えない、新しい値を出力しない。Sentinel も新しい値、主を知れば複製 → 切り替え → 旧主。
  */
 @DisplayName("ops/36 · Redis 비밀번호 교체")
 class RedisPasswordRotationScriptTest {
@@ -96,6 +96,20 @@ class RedisPasswordRotationScriptTest {
             "    pod = a[2]; inp = sys.stdin.read(); cmd = a[-1]",
             "    if pod in json.loads(os.environ.get('FAKE_ACL_FAIL', '[]')): print('ERR fake'); sys.exit(0)",
             "    if pod not in redis: sys.exit('no pod ' + pod)",
+            "    mf = os.path.join(st, 'master.txt')",
+            // Sentinel 의 명령 — 주(master.txt) · auth-pass · 전환 · 복제 상태 ／ [JA] Sentinel のコマンド — 主 · auth-pass · 切り替え · 複製の状態
+            "    if inp.startswith('SENTINEL get-master-addr-by-name'):",
+            "        if os.path.exists(mf): print(open(mf).read().strip() + '\\r\\n6379\\r')",
+            "        sys.exit(0)",
+            "    if inp.startswith('SENTINEL SET'):",
+            "        log('sentinel-pass.log', pod); print('OK\\nOK'); sys.exit(0)",
+            "    if inp.startswith('SENTINEL FAILOVER'):",
+            // FAKE_NOGOOD 번은 막 재시작한 복제를 받지 않는다(실습 2026-12-25) ／ [JA] 再起動直後の複製を受けない回数
+            "        nf = os.path.join(st, 'nogood.txt'); n = int(open(nf).read()) if os.path.exists(nf) else int(os.environ.get('FAKE_NOGOOD', '0'))",
+            "        if n > 0: open(nf, 'w').write(str(n - 1)); print('NOGOODSLAVE No suitable replica to promote'); sys.exit(0)",
+            "        log('restarted.log', 'redis FAILOVER'); open(mf, 'w').write(os.environ.get('FAKE_FAILOVER_TO', 'redis-ha-s-0.redis-ha.redis.svc.cluster.local')); print('OK'); sys.exit(0)",
+            "    if inp.startswith('INFO replication'):",
+            "        print('role:slave\\r\\nmaster_link_status:up\\r'); sys.exit(0)",
             "    if '$(cat)' in cmd:",
             "        print('PONG' if inp in redis[pod] else 'WRONGPASS invalid username-password pair')",
             "    elif inp.startswith('ACL SETUSER default >'):",
@@ -151,10 +165,14 @@ class RedisPasswordRotationScriptTest {
         json.writeValue(state.resolve("pods.json").toFile(), Map.of(
                 "deployment/redis", List.of("deploy/redis"),
                 "deployment/cache-redis-0", List.of("deploy/cache-redis-0"),
-                "statefulset/redis-ha-a", List.of("redis-ha-a-0", "redis-ha-a-1")));
+                "statefulset/redis-ha-a", List.of("redis-ha-a-0", "redis-ha-a-1"),
+                "statefulset/redis-ha-s", List.of("redis-ha-s-0"),
+                "statefulset/redis-sentinel", List.of("redis-sentinel-0", "redis-sentinel-1", "redis-sentinel-2")));
         json.writeValue(state.resolve("redis.json").toFile(), Map.of(
                 "deploy/redis", List.of(OLD), "deploy/cache-redis-0", List.of(OLD),
-                "redis-ha-a-0", List.of(OLD), "redis-ha-a-1", List.of(OLD), "deploy/other-redis", List.of("x")));
+                "redis-ha-a-0", List.of(OLD), "redis-ha-a-1", List.of(OLD), "redis-ha-s-0", List.of(OLD),
+                "redis-sentinel-0", List.of(OLD), "redis-sentinel-1", List.of(OLD), "redis-sentinel-2", List.of(OLD),
+                "deploy/other-redis", List.of("x")));
     }
 
     private Run run(Map<String, String> env, String... args) throws Exception {
@@ -257,6 +275,65 @@ class RedisPasswordRotationScriptTest {
             assertThat(redis().get(pod).toString()).as(pod).contains(OLD).contains(next);
         }
         assertThat(r.out()).contains("rollout restart statefulset/redis-ha-a").contains("rollout restart deployment/cache-redis-0");
+    }
+
+    @Test
+    @DisplayName("Sentinel 도 새 값을 받는다 — 앱이 ③ 뒤 새 값으로 묻는다. auth-pass · sentinel-pass 도 새 값으로, Sentinel 마다")
+    void sentinelsTakeTheNewPassword() throws Exception {
+        Run r = run(Map.of());
+
+        assertThat(r.code()).as(r.out()).isZero();
+        String next = secret("redis/redis-auth", "password");
+        JsonNode redis = redis();
+        for (String pod : List.of("redis-sentinel-0", "redis-sentinel-1", "redis-sentinel-2")) {
+            assertThat(redis.get(pod).toString()).as(pod).contains(next).doesNotContain(OLD);
+        }
+        assertThat(Files.readAllLines(state.resolve("sentinel-pass.log")))
+                .containsExactly("redis-sentinel-0", "redis-sentinel-1", "redis-sentinel-2");
+        // Secret 을 바꾸기 전에 — calls.log 에서 Sentinel 의 SET 이 patch 보다 먼저 ／ [JA] Secret を替える前に
+        String calls = Files.readString(state.resolve("calls.log"));
+        assertThat(calls.indexOf("redis-sentinel-2 -c sentinel")).isLessThan(calls.indexOf("patch secret"));
+        assertThat(r.out()).doesNotContain(next).doesNotContain(OLD);
+    }
+
+    @Test
+    @DisplayName("Sentinel 이 주를 알면 — 복제 → SENTINEL FAILOVER → 옛 주 → Sentinel. 주는 한 번만 넘어간다(docs/134 §3-2)")
+    void sentinelHaRestartsReplicaFirstAndFailsOverOnce() throws Exception {
+        Files.writeString(state.resolve("targets.txt"), String.join("\n",
+                "Deployment/cache-redis-0 1 redis=redis-auth,;",
+                "Deployment/redis 1 redis=redis-auth,;",
+                "StatefulSet/redis-ha-a 1 redis=redis-auth,;exporter=redis-auth,;",
+                "StatefulSet/redis-ha-s 1 redis=redis-auth,;exporter=redis-auth,;",
+                "StatefulSet/redis-sentinel 3 sentinel=redis-auth,;",
+                ""));
+        Files.writeString(state.resolve("master.txt"), "redis-ha-a-0.redis-ha.redis.svc.cluster.local");
+
+        Run dry = run(Map.of(), "--dry-run");
+        assertThat(dry.out()).as(dry.out()).contains("SENTINEL FAILOVER(주 redis-ha-a-0 를 넘김)");
+
+        // 🐛 실습(2026-12-25): 막 재시작한 복제를 Sentinel 이 몇 초 동안 받지 않아 FAILOVER 가 NOGOODSLAVE — 다시 묻는다
+        // [JA] 🐛 実習: 再起動直後の複製を Sentinel が数秒受けず FAILOVER が NOGOODSLAVE — 聞き直す
+        Run r = run(Map.of("FAKE_NOGOOD", "1"));
+
+        assertThat(r.code()).as(r.out()).isZero();
+        List<String> redisRestarts = restarted().stream().filter(l -> l.startsWith("redis ")).map(l -> l.substring(6)).toList();
+        // 🐛 같은 실습: 전환 뒤 옛 redis 를 재시작하자 낡은 데이터의 주(old-master)가 됐다 — Sentinel 모드에서는 건너뛴다
+        // [JA] 切り替え後の旧 redis は再起動しない(old-master になった)
+        assertThat(redisRestarts).containsExactly("deployment/cache-redis-0", "statefulset/redis-ha-s", "FAILOVER",
+                "statefulset/redis-ha-a", "statefulset/redis-sentinel");
+        assertThat(r.out()).contains("주 → redis-ha-s-0").contains("ops/75-redis-sentinel.sh failback")
+                .contains("Sentinel 이 복제를 받아 주기까지 2초").contains("옛 redis(deployment/redis)는 재시작하지 않았다");
+    }
+
+    @Test
+    @DisplayName("Sentinel 하나라도 새 값을 받지 못하면 Secret 을 바꾸지 않는다")
+    void sentinelFailureChangesNothing() throws Exception {
+        Run r = run(Map.of("FAKE_ACL_FAIL", "[\"redis-sentinel-1\"]"));
+
+        assertThat(r.code()).isNotZero();
+        assertThat(r.out()).contains("redis-sentinel-1").contains("Secret 은 그대로");
+        assertThat(secret("redis/redis-auth", "password")).isEqualTo(OLD);
+        assertThat(restarted()).isEmpty();
     }
 
     @Test

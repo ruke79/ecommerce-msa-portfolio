@@ -146,6 +146,10 @@ public class OrderService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Order createOrder(OrderRequest request, Long customerId, String createKey, boolean synthetic) {
+        // 합성 손님은 합성 결제만 · 진짜 손님은 합성 결제를 고를 수 없다(docs/133 §5-2) — 청구 통화 · 금액이 고른 수단으로 정해지므로 만들기 전에 본다.
+        // [JA] 合成顧客は合成決済だけ · 本物の顧客は合成決済を選べない — 請求通貨 · 金額が選んだ手段で決まるので作る前に見る。
+        com.project.order_service.payment.synthetic.SyntheticPayments.requireMatchingMethod(
+                request == null ? null : request.getPaymentMethod(), synthetic);
         String key = usableCreateKey(createKey);
         if (key != null) {
             Order existing = cahcedOrderService.findByCreateKey(customerId, key);
@@ -306,6 +310,7 @@ public class OrderService {
      *
      *
      *
+     *
      * @return {@code stockHoldUntil}(잡았으면) 을 담은 맵. 주문이 없거나 남의 것이면 null
      *        [JA] {@code stockHoldUntil}(確保した場合)を入れたマップ。注文がない・他人のものなら null
      * @throws OrderDomainException 모자라다 — 문구는 주문 생성 때와 같은 모양("결제를 시작하지 못했습니다")
@@ -444,6 +449,7 @@ public class OrderService {
     /**
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      *
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで取得する(段階的ロード)。
@@ -467,6 +473,7 @@ public class OrderService {
    
     // 결제 완료 처리 메서드    
     // [JA] 決済完了処理メソッド
+    /**
     /**
     /**
     /**

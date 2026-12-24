@@ -47,6 +47,7 @@ public class AvroDtoSerializer<D> implements Serializer<D> {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private ByteBuffer encode(D dto) throws IOException {
         AvroMapping raw = mapping;
-        return raw.encoder().encode(raw.toRecord(dto));
+        SpecificRecord record = raw.toRecord(dto);
+        return raw.encoderFor(record).encode(record);
     }
 }

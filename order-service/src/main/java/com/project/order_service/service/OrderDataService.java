@@ -192,6 +192,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 null 또는 0.
      *               [JA] 最後に受け取った注文 id。最初のページは null または 0。
      * @param filter 비어 있으면 상태로 거르지 않는다(화면의 "All Orders").
@@ -423,6 +424,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @return 지웠으면 true
      *         [JA] 消したら true
      */
@@ -531,6 +533,7 @@ public class OrderDataService {
      * 別の手続きであって、この経路の仕事ではない。
      * 冪等である — 既に取消された注文にまた来ても静かに成功する。ユーザーが二回閉じる
      * ことはよくあり、その時エラーを出すと正常に取消された注文が失敗に見える。
+     *
      *
      *
      *
@@ -668,6 +671,11 @@ public class OrderDataService {
             // [JA] 404 と同じ文言である — 403 は「その注文は存在する」を知らせてしまう。
             throw new PaymentVerificationException("주문을 찾을 수 없습니다: trackingId=" + trackingId);
         }
+
+        // 🔒 합성 결제는 합성 주문에만 · 합성 주문은 합성 결제만(docs/133 §5-2) — 합성 게이트웨이는 늘 성공하므로, 여기서 막지 않으면
+        //    진짜 주문이 돈 없이 결제된다. 제공자를 부르기 전과 잠근 뒤 두 번 본다(이 메서드가 두 번 불린다).
+        // [JA] 合成決済は合成注文にだけ · 合成注文は合成決済だけ — 合成ゲートウェイは常に成功するので、ここで止めないと本物の注文が支払いなしに決済される。
+        com.project.order_service.payment.synthetic.SyntheticPayments.requireMatch(order, provider);
 
         boolean alreadyRecorded = provider == order.getPaymentProvider()
                 && providerPaymentId.equals(order.getProviderPaymentId());
@@ -857,6 +865,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param admin 게이트웨이의 {@code User-Role} 로 판정한 값. 본문에서 오지 않는다
      *              [JA] ゲートウェイの {@code User-Role} で判定した値。本文からは来ない
      * @param items 환불할 품목·수량. 비어 있으면 아직 환불되지 않은 전부
@@ -935,6 +944,9 @@ public class OrderDataService {
      * 開き直して終わりを延ばす。終わりが過ぎた試行は引き継ぐ。キーがなければ(古い画面)試行は記録しない。
      * すでに決済が付いた注文(決済記録の後、サガが PAID に変える前を含む)はキーに関係なく拒否する。
      * 例外 PaymentVerificationException: すでに決済済み · 別の画面が決済中。
+     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
+     *
+     *
      * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
      *
      *
@@ -1350,6 +1362,9 @@ public class OrderDataService {
             log.warn("다른 고객의 주문에 입금 안내 시도를 차단: orderId={}", order.getOrderId());
             throw new PaymentVerificationException("주문을 찾을 수 없습니다: trackingId=" + trackingId);
         }
+        // 합성 주문은 무통장 입금을 쓰지 않는다(docs/133 §5-2) — 관리자의 입금 확인이 여정에 섞인다.
+        // [JA] 合成注文は銀行振込を使わない — 管理者の入金確認が旅に混ざる。
+        com.project.order_service.payment.synthetic.SyntheticPayments.requireMatch(order, PaymentProvider.BANK_TRANSFER);
         if (!"cash".equalsIgnoreCase(order.getPaymentMethod())) {
             throw new PaymentVerificationException("무통장입금으로 주문한 건이 아닙니다: paymentMethod=" + order.getPaymentMethod());
         }
@@ -1404,6 +1419,8 @@ public class OrderDataService {
         // 🔒 결제 기록과 줄 세운다 — 겹치면 잠근 채 다시 읽어 아래 검사가 지금 값을 본다.
         // [JA] 🔒 決済記録と順番に並べる — 重なればロックしたまま読み直し、下の検査がいまの値を見る。
         lockFresh(order);
+        // 합성 주문에 입금 확인을 붙이지 않는다(docs/133 §5-2). [JA] 合成注文に入金確認を付けない。
+        com.project.order_service.payment.synthetic.SyntheticPayments.requireMatch(order, PaymentProvider.BANK_TRANSFER);
         if (order.getPaymentProvider() == PaymentProvider.BANK_TRANSFER && order.getProviderPaymentId() != null) {
             log.info("이미 입금이 확인된 주문입니다 — 중복 요청을 무시합니다. orderId={}", order.getOrderId());
             return order;
@@ -1475,6 +1492,7 @@ public class OrderDataService {
      * 決済参照なら冪等で、別の参照(顧客が再発行を受けた)なら新しい口座に替える。金額・通貨は
      * 注文の請求額と照合する: 1 ウォンの仮想口座を付けておいて入金しても決済確認でどのみち
      * 拒絶されるが、顧客に誤った案内を見せないためにここで先に防ぐ。
+     *
      *
      *
      *
@@ -1623,6 +1641,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param items 품목·수량. 비어 있으면 아직 돌아오지 않은 전부
      *              [JA] 品目・数量。空ならまだ戻っていないもの全部
      * @return 입고가 기록된 주문
@@ -1723,6 +1742,7 @@ public class OrderDataService {
      * 呼び出し側が管理者であることを<b>既に確認していなければならない</b>(コントローラの {@code User-Role})。
      * このメソッドは所有権を見ない — それが管理者一覧の定義である。
      * 顧客メールは一度にまとめて付ける。注文ごとに顧客を別々に読むとページあたり N+1 である。
+     *
      *
      *
      *
@@ -1848,6 +1868,9 @@ public class OrderDataService {
         }
         if (provider == PaymentProvider.BANK_TRANSFER) {
             return PaymentType.CASH;
+        }
+        if (provider == PaymentProvider.SYNTHETIC) {
+            return PaymentType.SYNTHETIC;
         }
         return PaymentType.PAYPAL;
     }

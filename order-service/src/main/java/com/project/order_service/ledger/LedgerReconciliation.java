@@ -97,17 +97,26 @@ public class LedgerReconciliation {
         return jdbc.queryForObject(q, (rs, i) -> new Counts(rs.getLong(1), rs.getLong(2)));
     }
 
-    /** 관리자 조회 — 계정마다 잔액(계정의 정상 쪽이 양수 — 자산 · 비용은 차변, 부채 · 수익은 대변). [JA] 管理者照会 — 勘定ごとの残高(正常側が正)。 */
+    /**
+     * 관리자 조회 — 계정마다 잔액(계정의 정상 쪽이 양수 — 자산 · 비용은 차변, 부채 · 수익은 대변).
+     * {@code synthetic_balance} 는 그 가운데 합성 고객 여정 주문({@code orders.synthetic})의 몫이다 — 매출 · 선수금 계정은 제공자 구분이
+     * 없어, 손님 매출은 {@code balance − synthetic_balance} 로 읽는다(docs/133 §5-2).
+     * [JA] 管理者照会 — 勘定ごとの残高(正常側が正)。synthetic_balance はそのうち合成顧客の旅の注文の分 — 顧客の売上は balance − synthetic_balance。
+     */
     public List<Map<String, Object>> accountBalances() {
         return jdbc.queryForList("""
                 SELECT a.code, a.name, a.kind, a.normal_side,
                        coalesce(sum(CASE WHEN e.side = a.normal_side THEN e.amount ELSE -e.amount END), 0) AS balance,
+                       coalesce(sum(CASE WHEN e.side = a.normal_side THEN e.amount ELSE -e.amount END)
+                                FILTER (WHERE o.synthetic), 0) AS synthetic_balance,
                        count(e.entry_id) AS entries
-                  FROM orders.ledger_account a LEFT JOIN orders.ledger_entry e ON e.account_code = a.code
+                  FROM orders.ledger_account a
+                  LEFT JOIN orders.ledger_entry e ON e.account_code = a.code
+                  LEFT JOIN orders.ledger_transaction t ON t.transaction_id = e.transaction_id
+                  LEFT JOIN orders.orders o ON o.order_id = t.order_id
                  GROUP BY a.code, a.name, a.kind, a.normal_side ORDER BY a.code""");
     }
 
-    /** 관리자 조회 — 한 주문의 거래 · 줄(시간 순). [JA] 管理者照会 — 一注文の取引 · 行(時刻順)。 */
     public List<Map<String, Object>> orderEntries(long orderId) {
         return jdbc.queryForList("""
                 SELECT t.transaction_id, t.source_key, t.kind, t.currency, t.occurred_at, e.account_code, e.side, e.amount

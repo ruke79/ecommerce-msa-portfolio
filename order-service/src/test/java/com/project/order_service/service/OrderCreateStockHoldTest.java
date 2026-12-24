@@ -207,7 +207,9 @@ class OrderCreateStockHoldTest {
             return new OrderStockHold.Outcome(OrderStockHold.Kind.HELD, null, List.of());
         });
 
-        Order result = service.createOrder(new OrderRequest(), 7L, null, true);
+        OrderRequest request = new OrderRequest();
+        request.setPaymentMethod("synthetic");
+        Order result = service.createOrder(request, 7L, null, true);
 
         verify(cache).markSynthetic(77L);
         assertThat(result.isSynthetic()).isTrue();
@@ -222,5 +224,23 @@ class OrderCreateStockHoldTest {
 
         verify(cache, never()).markSynthetic(anyLong());
         assertThat(result.isSynthetic()).isFalse();
+    }
+
+    @Test
+    @DisplayName("🔴 진짜 손님이 합성 결제를 고르면 주문을 만들지 않는다 — 장바구니도 읽지 않는다(합성 손님이 진짜 결제를 골라도)")
+    void paymentMethodMustMatchTheCaller() {
+        OrderRequest synthetic = new OrderRequest();
+        synthetic.setPaymentMethod("synthetic");
+        OrderRequest paypal = new OrderRequest();
+        paypal.setPaymentMethod("paypal");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.createOrder(synthetic, 7L, null, false))
+                .isInstanceOf(com.project.order_service.domain.exception.OrderDomainException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.createOrder(paypal, 7L, null, true))
+                .isInstanceOf(com.project.order_service.domain.exception.OrderDomainException.class);
+
+        verify(cartServiceClient, never()).getCart(anyLong());
+        verify(cache, never()).createOrder(any(), any(), any(), anyLong());
+        verify(cache, never()).markSynthetic(anyLong());
     }
 }

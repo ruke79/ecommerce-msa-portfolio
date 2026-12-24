@@ -1,0 +1,8 @@
+# DefectDojo をこのホストだけで — Web のポートを 127.0.0.1 にだけ開く(原本の compose はすべてのアドレスに開く)。ops/81 が原本の上に重ねる。
+services:
+  nginx:
+    ports: !override
+      - target: 8080
+        published: ${DD_PORT:-8080}
+        host_ip: 127.0.0.1
+        protocol: tcp

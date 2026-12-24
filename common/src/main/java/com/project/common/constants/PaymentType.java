@@ -10,5 +10,7 @@ package com.project.common.constants;
  * 「誰に決済を確認しに行くか」は {@link PaymentProvider} である — 今は 1:1 に見えるが同じ値ではない。カード決済を Stripe で受けることも PayPal で受けることもできる。
  */
 public enum PaymentType {
-    PAYPAL, STRIPE, PORTONE, CREDIT_CARD, CASH
+    PAYPAL, STRIPE, PORTONE, CREDIT_CARD, CASH,
+    /** 합성 고객 여정(docs/133 §5-2). [JA] 合成顧客の旅。 */
+    SYNTHETIC
 }
