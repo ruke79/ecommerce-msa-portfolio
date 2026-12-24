@@ -1,6 +1,7 @@
 package com.project.order_service.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -53,7 +54,7 @@ class OrderCreateAddressValidationTest {
 
         Order created = mock(Order.class);
         when(created.getOrderId()).thenReturn(42L);
-        when(orderService.createOrder(any(), anyLong(), any())).thenReturn(created);
+        when(orderService.createOrder(any(), anyLong(), any(), anyBoolean())).thenReturn(created);
     }
 
     /** 화면(AddShipping.jsx)이 만드는 모양의 정상 주소. */
@@ -88,15 +89,15 @@ class OrderCreateAddressValidationTest {
     @DisplayName("🔴 상류(cart · catalog · coupon)가 아프거나 서킷 브레이커가 열리면 503 — 우리 버그(그 밖의 예외)만 500(docs/101 §4)")
     void upstreamFailureIs503() throws Exception {
         org.mockito.Mockito.doThrow(new com.project.common.exception.UpstreamCallException("CartServiceClient#getCart", 503))
-                .when(orderService).createOrder(any(), anyLong(), any());
+                .when(orderService).createOrder(any(), anyLong(), any(), anyBoolean());
         create(address()).andExpect(status().isServiceUnavailable());
 
         org.mockito.Mockito.doThrow(io.github.resilience4j.circuitbreaker.CallNotPermittedException.createCallNotPermittedException(
                         io.github.resilience4j.circuitbreaker.CircuitBreaker.ofDefaults("order-catalog")))
-                .when(orderService).createOrder(any(), anyLong(), any());
+                .when(orderService).createOrder(any(), anyLong(), any(), anyBoolean());
         create(address()).andExpect(status().isServiceUnavailable());
 
-        org.mockito.Mockito.doThrow(new IllegalStateException("bug")).when(orderService).createOrder(any(), anyLong(), any());
+        org.mockito.Mockito.doThrow(new IllegalStateException("bug")).when(orderService).createOrder(any(), anyLong(), any(), anyBoolean());
         create(address()).andExpect(status().isInternalServerError());
     }
 
@@ -120,7 +121,7 @@ class OrderCreateAddressValidationTest {
             a.put(field, field.equals("city") ? "   " : null);
             create(a).andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("요청 값이 올바르지 않습니다."));
         }
-        verify(orderService, never()).createOrder(any(), anyLong(), any());
+        verify(orderService, never()).createOrder(any(), anyLong(), any(), anyBoolean());
     }
 
     @Test
@@ -130,7 +131,7 @@ class OrderCreateAddressValidationTest {
         a.put("firstname", "");
         a.put("lastname", null);
         create(a).andExpect(status().isBadRequest());
-        verify(orderService, never()).createOrder(any(), anyLong(), any());
+        verify(orderService, never()).createOrder(any(), anyLong(), any(), anyBoolean());
     }
 
     @Test
@@ -139,14 +140,14 @@ class OrderCreateAddressValidationTest {
         Map<String, Object> a = address();
         a.put("address2", "가".repeat(256));
         create(a).andExpect(status().isBadRequest());
-        verify(orderService, never()).createOrder(any(), anyLong(), any());
+        verify(orderService, never()).createOrder(any(), anyLong(), any(), anyBoolean());
     }
 
     @Test
     @DisplayName("배송지가 아예 없으면 검증이 아니라 서비스가 '배송지를 선택해 주세요.' 로 거절한다(그 문구를 지킨다)")
     void missingAddressIsLeftToTheService() throws Exception {
         create(null);
-        verify(orderService).createOrder(any(), anyLong(), any());
+        verify(orderService).createOrder(any(), anyLong(), any(), anyBoolean());
     }
 
     @Test
@@ -158,9 +159,27 @@ class OrderCreateAddressValidationTest {
         mvc.perform(post("/api/order/create").header("User-Id", "7").header("Idempotency-Key", "a1b2c3d4-try-1")
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
                 .andExpect(status().isOk());
-        verify(orderService).createOrder(any(), eq(7L), eq("a1b2c3d4-try-1"));
+        verify(orderService).createOrder(any(), eq(7L), eq("a1b2c3d4-try-1"), eq(false));
 
         create(address()).andExpect(status().isOk());
-        verify(orderService).createOrder(any(), eq(7L), isNull());
+        verify(orderService).createOrder(any(), eq(7L), isNull(), eq(false));
+    }
+
+    @Test
+    @DisplayName("🔴 합성 표지는 게이트웨이 헤더(User-Synthetic: true)에서만 — 본문의 값 · 다른 헤더 값은 진짜 주문이다(docs/133 §5-4)")
+    void syntheticMarkerComesOnlyFromTheGatewayHeader() throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("shippingAddress", address());
+        body.put("paymentMethod", "paypal");
+        body.put("synthetic", true);
+        mvc.perform(post("/api/order/create").header("User-Id", "7").header("User-Synthetic", "true")
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(status().isOk());
+        verify(orderService).createOrder(any(), eq(7L), isNull(), eq(true));
+
+        mvc.perform(post("/api/order/create").header("User-Id", "7").header("User-Synthetic", "yes")
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(status().isOk());
+        verify(orderService).createOrder(any(), eq(7L), isNull(), eq(false));
     }
 }

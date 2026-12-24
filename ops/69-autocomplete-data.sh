@@ -114,7 +114,7 @@ prepare() {
     # カテゴリごとに同じ順序のハッシュで選ぶ — 同じ DB ならやり直しても同じ標本(乗算ハッシュ · 商品 id)
     q "\copy (SELECT product_id, category_id, name, brand FROM (SELECT product_id, category_id, name, brand,
               row_number() OVER (PARTITION BY category_id ORDER BY (product_id * 2654435761) % 4294967296) rn
-              FROM product.product WHERE status <> 'DELETED') t WHERE rn <= $PER_CATEGORY_MAX ORDER BY category_id, rn) TO STDOUT" \
+              FROM product.product WHERE status <> 'DELETED' AND NOT synthetic) t WHERE rn <= $PER_CATEGORY_MAX ORDER BY category_id, rn) TO STDOUT" \
         > "$WORK/sample.tsv" || die "標本を抽出できませんでした"
     q "SELECT category_id || '|' || category_name FROM product.category ORDER BY 1" > "$WORK/categories.tsv"
     ok "標本 $(wc -l < "$WORK/sample.tsv") 行 · カテゴリ $(wc -l < "$WORK/categories.tsv") 個"
@@ -502,7 +502,7 @@ names() {
         || die "product.product.name_ko · name_ja がありません — catalog V27 を含むイメージを先にデプロイする(docs/105 §16)"
     start_guard
     mkdir -p "$WORK"
-    q "\copy (SELECT product_id, category_id, name, coalesce(brand, '') FROM product.product WHERE status <> 'DELETED' ORDER BY product_id) TO STDOUT" \
+    q "\copy (SELECT product_id, category_id, name, coalesce(brand, '') FROM product.product WHERE status <> 'DELETED' AND NOT synthetic ORDER BY product_id) TO STDOUT" \
         > "$WORK/products-all.tsv" || die "商品を書き出せませんでした"
     q "SELECT category_id || '|' || category_name FROM product.category ORDER BY 1" > "$WORK/categories.tsv"
     tool_i18n names --products "$WORK/products-all.tsv" --categories "$WORK/categories.tsv" --out "$WORK/names.tsv"

@@ -153,7 +153,7 @@ public class StockReservationService {
         List<StockReservationResult.Shortage> shortages = new ArrayList<>();
         for (Map.Entry<Option, Integer> e : wanted.entrySet()) {
             Option o = e.getKey();
-            int available = availableFor(o, orderId, now);
+            int available = availableFor(o, orderId, now, request.isSynthetic());
             if (available < e.getValue()) {
                 shortages.add(StockReservationResult.Shortage.builder()
                         .productId(o.productId()).colorId(o.colorId()).size(o.size())
@@ -246,9 +246,18 @@ public class StockReservationService {
 
     /** SKU 를 잠그고 이 주문이 쓸 수 있는 수 — 실물 − 남의 살아 있는 예약. */
     // [JA] SKU をロックしてこの注文が使える数 — 実在庫 − 他人の生きている仮押さえ。
-    private int availableFor(Option o, Long orderId, Instant now) {
+    private int availableFor(Option o, Long orderId, Instant now, boolean syntheticOrder) {
         Optional<ProductSku> sku = skus.findForStockUpdate(o.productId(), o.size(), o.colorId());
         if (sku.isEmpty()) {
+            return 0;
+        }
+        // 합성 주문은 합성 상품만 · 합성 상품은 합성 주문만(docs/133 §5-4) — 어긋나면 재고가 없는 것으로 답한다(주문은 품절로 끝난다).
+        // 합성 주문이 진짜 상품을 잡으면 진짜 손님이 품절을 보고, 진짜 손님이 합성 상품을 사면 시험용 상품이 매출이 된다.
+        // 상품을 읽지 못하면 진짜 상품으로 본다 — 합성 주문은 잡지 못한다.
+        // [JA] 合成注文は合成商品だけ · 合成商品は合成注文だけ — 食い違えば在庫なしと答える。商品が読めなければ本物として扱う。
+        boolean syntheticProduct = sku.get().getProduct() != null && sku.get().getProduct().isSynthetic();
+        if (syntheticProduct != syntheticOrder) {
+            log.info("재고 예약 거절 — 합성 표지가 어긋난다: orderId={} productId={} syntheticOrder={}", orderId, o.productId(), syntheticOrder);
             return 0;
         }
         // 관리자가 품절로 내린 상품은 수량이 남아 있어도 팔지 않는다 — 담기 전에 담아 둔 장바구니로 주문하는 길을 막는다.

@@ -37,7 +37,8 @@ public final class StockReservationMapping {
     public static ReserveRequest toProto(StockReservationRequest dto) {
         ReserveRequest.Builder b = ReserveRequest.newBuilder()
                 .setOrderId(zeroIfNull(dto.getOrderId()))
-                .setTtlSeconds(dto.getTtlSeconds());
+                .setTtlSeconds(dto.getTtlSeconds())
+                .setSynthetic(dto.isSynthetic());
         if (dto.getLines() != null) {
             for (StockReservationRequest.Line l : dto.getLines()) {
                 b.addLines(Line.newBuilder()
@@ -54,6 +55,7 @@ public final class StockReservationMapping {
         return StockReservationRequest.builder()
                 .orderId(nullIfZero(proto.getOrderId()))
                 .ttlSeconds(proto.getTtlSeconds())
+                .synthetic(proto.getSynthetic())
                 .lines(proto.getLinesList().stream()
                         .map(l -> StockReservationRequest.Line.builder()
                                 .productId(nullIfZero(l.getProductId()))

@@ -182,6 +182,14 @@ public class Order extends BaseEntity {
     @Column(name = "stock_hold_until")
     private LocalDateTime stockHoldUntil;
 
+    /**
+     * 합성 고객 여정의 주문(V32, docs/133 §5-4) — 주문을 만들 때 게이트웨이의 {@code User-Synthetic} 으로 정해지고 바뀌지 않는다.
+     * 재고 예약이 이 값을 catalog 로 넘긴다(합성 주문은 합성 상품만).
+     * [JA] 合成顧客の旅の注文 — 作成時にゲートウェイの User-Synthetic で決まり、変わらない。
+     */
+    @Column(nullable = false)
+    private boolean synthetic;
+
     @Column(length = 50)
     private String depositorName;
 

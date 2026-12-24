@@ -79,13 +79,13 @@ public class SearchDocumentLoader {
     @SuppressWarnings("unchecked")
     public List<Long> nextIds(long after, int limit) {
         List<Object> rows = em.createNativeQuery("SELECT product_id FROM product.product WHERE product_id > :after"
-                + " AND status <> 'DELETED' ORDER BY product_id LIMIT :n")
+                + " AND status <> 'DELETED' AND synthetic = false ORDER BY product_id LIMIT :n")
                 .setParameter("after", after).setParameter("n", limit).getResultList();
         return rows.stream().map(r -> ((Number) r).longValue()).toList();
     }
 
     public long liveCount() {
-        return ((Number) em.createNativeQuery("SELECT count(*) FROM product.product WHERE status <> 'DELETED'")
+        return ((Number) em.createNativeQuery("SELECT count(*) FROM product.product WHERE status <> 'DELETED' AND synthetic = false")
                 .getSingleResult()).longValue();
     }
 }

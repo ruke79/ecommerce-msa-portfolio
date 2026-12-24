@@ -116,12 +116,26 @@ public class OrderStockHold {
     /** 주문의 모든 줄을 {@code ttl} 동안 잡는다. 이미 잡혀 있으면 수량·만료를 새로 쓴다(연장). */
     // [JA] 注文のすべての行を {@code ttl} の間押さえる。すでに押さえてあれば数量・期限を上書きする(延長)。
     public Outcome hold(Order order, Duration ttl) {
+        Outcome outcome = holdOnce(order, ttl);
+        // 합성 주문은 예약 없이 가지 않는다(docs/133 §5-4) — '합성 주문은 합성 상품만' 을 가르는 곳이 catalog 의 예약이라, 닿지 못했거나
+        // 기능이 꺼져 있으면 그 판정 없이 진짜 상품의 주문이 결제로 간다. 진짜 주문은 그대로(닿지 못하면 예약 없이 간다 — docs/59).
+        // [JA] 合成注文は予約なしでは進めない — 判定するのは catalog の仮押さえなので、到達できない · 無効のときは拒否として扱う。
+        if (order.isSynthetic() && (outcome.kind() == Kind.UNAVAILABLE || outcome.kind() == Kind.DISABLED)) {
+            count("synthetic-unverified");
+            log.warn("합성 주문의 재고 예약을 확인하지 못했다 — 예약 없이 보내지 않는다. orderId={} kind={}", order.getOrderId(), outcome.kind());
+            return new Outcome(Kind.REJECTED, null, List.of());
+        }
+        return outcome;
+    }
+
+    private Outcome holdOnce(Order order, Duration ttl) {
         if (!enabled) {
             return new Outcome(Kind.DISABLED, null, List.of());
         }
         StockReservationRequest request = StockReservationRequest.builder()
                 .orderId(order.getOrderId())
                 .ttlSeconds(ttl.toSeconds())
+                .synthetic(order.isSynthetic())
                 .lines(order.getOrderedProducts().stream()
                         .map(p -> StockReservationRequest.Line.builder()
                                 .productId(p.getProductId()).colorId(p.getColorId())

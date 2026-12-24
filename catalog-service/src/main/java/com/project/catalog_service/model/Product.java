@@ -52,7 +52,16 @@ import lombok.experimental.SuperBuilder;
 //      数十の派生クエリを一つずつ直す代わりにここ一行で塞ぐ。
 //      代償: DELETED 行は JPA で読めないため、アプリケーションからは復旧できない(意図的 — V8 マイグレーションのコメント参照。復旧は SQL でのみ行う)。
 @org.hibernate.annotations.SQLRestriction("status <> 'DELETED'")
+// 합성 상품(docs/133 §5-4)은 **질의로 읽는 모든 곳에서** 빠진다 — 목록 · 검색 · slug 상세 · findAllById. 늘 켜진 필터라 새 목록
+// 질의도 따로 손대지 않고 숨긴다. id 로 하나를 읽는 것(findById — 상세 · 재고 · 관리)은 그대로 읽는다(applyToLoadByKey 기본값).
+// 네이티브 질의에는 걸리지 않는다 — 그쪽은 synthetic = false 를 직접 쓴다(가드 SyntheticProductGuardTest).
+// [JA] 合成商品はクエリで読むすべての場所から外れる(常時有効のフィルター)。id で一件読む findById はそのまま読める。
+//      ネイティブクエリには効かないので、そちらは synthetic = false を直接書く。
+@org.hibernate.annotations.FilterDef(name = Product.REAL_ONLY_FILTER, defaultCondition = "synthetic = false", autoEnabled = true)
+@org.hibernate.annotations.Filter(name = Product.REAL_ONLY_FILTER)
 public class Product extends BaseEntity {
+
+    public static final String REAL_ONLY_FILTER = "realProductsOnly";
 
     
 
@@ -203,6 +212,15 @@ public class Product extends BaseEntity {
 
     @Builder.Default 
     private float rating = 0F;
+
+    /**
+     * 합성 상품(V36, docs/133 §5-4) — 매일 합성 고객 여정만 산다. 목록 · 검색에 나오지 않고 진짜 손님은 살 수 없다.
+     * 값은 관리 경로({@code ProductService.markSynthetic})로만 바뀐다.
+     * [JA] 合成商品 — 合成顧客だけが買える。一覧 · 検索に出ず、本物の顧客は買えない。
+     */
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean synthetic = false;
 
     private BigDecimal shipping;
 }

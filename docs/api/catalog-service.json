@@ -814,6 +814,13 @@
             },
             "type" : "array"
           }
+        }, {
+          "in" : "header",
+          "name" : "User-Synthetic",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -1625,6 +1632,13 @@
               "type" : "integer"
             },
             "type" : "array"
+          }
+        }, {
+          "in" : "header",
+          "name" : "User-Synthetic",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {

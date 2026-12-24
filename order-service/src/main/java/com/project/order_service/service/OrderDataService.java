@@ -191,6 +191,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 null 또는 0.
      *               [JA] 最後に受け取った注文 id。最初のページは null または 0。
      * @param filter 비어 있으면 상태로 거르지 않는다(화면의 "All Orders").
@@ -421,6 +422,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @return 지웠으면 true
      *         [JA] 消したら true
      */
@@ -435,6 +437,13 @@ public class OrderDataService {
         boolean deleted = orderRepository.deleteUnplaced(orderId) == 1;
         log.info("재고 부족으로 주문을 버렸다: orderId={} deleted={}", orderId, deleted);
         return deleted;
+    }
+
+    /** 합성 고객 여정의 주문으로 표시한다(V32, docs/133 §5-4) — 만든 직후 · 재고를 잡기 전에. */
+    // [JA] 合成顧客の旅の注文として印を付ける — 作成直後 · 在庫を押さえる前に。
+    @Transactional
+    public void markSynthetic(Long orderId) {
+        orderRepository.findById(orderId).ifPresent(o -> o.setSynthetic(true));
     }
 
     /** 재고 예약의 만료 시각을 적는다(docs/59) — 결제 화면이 안내한다. */
@@ -522,6 +531,7 @@ public class OrderDataService {
      * 別の手続きであって、この経路の仕事ではない。
      * 冪等である — 既に取消された注文にまた来ても静かに成功する。ユーザーが二回閉じる
      * ことはよくあり、その時エラーを出すと正常に取消された注文が失敗に見える。
+     *
      *
      *
      *
@@ -846,6 +856,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param admin 게이트웨이의 {@code User-Role} 로 판정한 값. 본문에서 오지 않는다
      *              [JA] ゲートウェイの {@code User-Role} で判定した値。本文からは来ない
      * @param items 환불할 품목·수량. 비어 있으면 아직 환불되지 않은 전부
@@ -924,6 +935,9 @@ public class OrderDataService {
      * 開き直して終わりを延ばす。終わりが過ぎた試行は引き継ぐ。キーがなければ(古い画面)試行は記録しない。
      * すでに決済が付いた注文(決済記録の後、サガが PAID に変える前を含む)はキーに関係なく拒否する。
      * 例外 PaymentVerificationException: すでに決済済み · 別の画面が決済中。
+     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
+     *
+     *
      * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
      *
      *
@@ -1465,6 +1479,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param requesterId 브라우저 복귀면 요청자(주문자여야 한다). 웹훅이면 {@code null} —
      *                       그때는 결제 참조가 포트원에서 이 주문을 가리킨다는 것이 근거다
      *                    [JA] ブラウザの復帰なら要求者(注文者でなければならない)。Webhook なら {@code null} —
@@ -1607,6 +1622,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param items 품목·수량. 비어 있으면 아직 돌아오지 않은 전부
      *              [JA] 品目・数量。空ならまだ戻っていないもの全部
      * @return 입고가 기록된 주문
@@ -1707,6 +1723,7 @@ public class OrderDataService {
      * 呼び出し側が管理者であることを<b>既に確認していなければならない</b>(コントローラの {@code User-Role})。
      * このメソッドは所有権を見ない — それが管理者一覧の定義である。
      * 顧客メールは一度にまとめて付ける。注文ごとに顧客を別々に読むとページあたり N+1 である。
+     *
      *
      *
      *

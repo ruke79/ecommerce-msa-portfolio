@@ -114,4 +114,24 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          */
         @Query(value = "select distinct b.brand from product.category a inner join product.product b on a.category_id = b.category_id", nativeQuery = true)
         public List<String> findAllDistinctBrands();
+
+        /**
+         * 이 가운데 합성 상품(docs/133 §5-4)의 id — 엔티티의 필터가 질의에서 합성 상품을 빼므로 네이티브로 고른다.
+         * 합성 손님의 장바구니 조회만 쓴다({@code ProductService.productsFor}).
+         * [JA] この中の合成商品の id — エンティティのフィルターがクエリから外すのでネイティブで選ぶ。
+         */
+        @Query(value = "select p.product_id from product.product p where p.product_id in (:ids) and p.synthetic "
+                        + "and p.status <> 'DELETED'", nativeQuery = true)
+        List<Long> findSyntheticIds(@Param("ids") java.util.Collection<Long> ids);
+
+        /**
+         * 합성 상품의 모든 사이즈 수량을 {@code quantity} 로 맞춘다 — 매일 합성 여정이 사 간 만큼을 되채운다. 진짜 상품은 건드리지 않는다.
+         * [JA] 合成商品の全サイズの数量を quantity に揃える — 本物の商品には触れない。
+         */
+        @Modifying
+        @Query(value = "update product.product_size s set quantity = :quantity from product.product_sku k "
+                        + "join product.product p on p.product_id = k.product_id "
+                        + "where k.skuproduct_id = s.skuproduct_id and p.synthetic and p.status <> 'DELETED' "
+                        + "and s.quantity <> :quantity", nativeQuery = true)
+        int restockSynthetic(@Param("quantity") int quantity);
 }

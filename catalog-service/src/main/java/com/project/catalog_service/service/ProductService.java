@@ -349,10 +349,20 @@ public class ProductService  {
      */
     @Transactional(readOnly = true)
     public List<ProductDto> getProductsByIds(Collection<Long> productIds) {
+        return getProductsByIds(productIds, false);
+    }
+
+    /**
+     * @param syntheticCaller 합성 고객 여정의 요청인가(게이트웨이의 {@code User-Synthetic}) — 합성 손님에게는 합성 상품만,
+     *                        그 밖에는 진짜 상품만 돌려준다(docs/133 §5-4).
+     *                        [JA] 合成顧客の要求か — 合成顧客には合成商品だけ、それ以外には本物の商品だけを返す。
+     */
+    @Transactional(readOnly = true)
+    public List<ProductDto> getProductsByIds(Collection<Long> productIds, boolean syntheticCaller) {
         if (productIds == null || productIds.isEmpty()) {
             return List.of();
         }
-        return productRepository.findAllById(productIds).stream()
+        return productsFor(productIds, syntheticCaller).stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
@@ -767,6 +777,52 @@ public class ProductService  {
         return ProductMapper.toDto(saved);
     }
 
+    /** 합성 상품의 재고를 채울 때의 수량 상한 — 장바구니 한 줄의 상한과 같다. [JA] 合成商品の在庫を補充するときの数量の上限 — カート一行の上限と同じ。 */
+    public static final int MAX_SYNTHETIC_STOCK = 1000;
+
+    /**
+     * 합성 상품 표지를 달거나 뗀다(V36, docs/133 §5-4) — 단 상품은 목록 · 검색 · 색인에서 빠지고 합성 손님만 살 수 있다.
+     *
+     * <p>한 번이라도 팔린 상품에는 달지 않는다 — 진짜 손님이 산 상품이 목록에서 사라지고, 그 주문의 재구매 · 리뷰 길이 끊긴다.
+     * 합성 상품은 새로 만든 상품에 단다.
+     * [JA] 合成商品の印を付ける/外す。一度でも売れた商品には付けない(本物の顧客が買った商品が一覧から消える)。
+     */
+    @org.springframework.cache.annotation.CacheEvict(
+            value = { "products", "product", "search_cache", "products_by_category" }, allEntries = true)
+    @Transactional
+    public ProductDto markSynthetic(Long productId, boolean synthetic) {
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new IllegalArgumentException("상품이 없습니다: id=" + productId));
+        if (synthetic && !product.isSynthetic()
+                && product.getSkus().stream().anyMatch(sku -> sku.getSold() > 0)) {
+            throw new IllegalArgumentException("팔린 적이 있는 상품은 합성 상품으로 바꿀 수 없습니다: id=" + productId);
+        }
+        product.setSynthetic(synthetic);
+        Product saved = productRepository.save(product);
+        // 릴레이는 질의로 상품을 읽는다 — 합성 상품은 필터에 걸려 읽히지 않으므로 문서를 지운다(삭제와 같은 길).
+        // [JA] リレーはクエリで商品を読む — 合成商品はフィルターで読めないので文書を消す(削除と同じ経路)。
+        reindex(productId);
+        log.info("합성 상품 표지 변경: productId={} synthetic={}", productId, synthetic);
+        return ProductMapper.toDto(saved);
+    }
+
+    /**
+     * 합성 상품의 재고를 채운다 — 진짜 상품은 건드리지 않는다(질의가 synthetic 인 상품만 고른다).
+     * [JA] 合成商品の在庫を補充する — 本物の商品には触れない(クエリは synthetic の商品だけを選ぶ)。
+     *
+     * @return 수량이 바뀐 사이즈 행 수
+     */
+    @org.springframework.cache.annotation.CacheEvict(value = { "products", "product" }, allEntries = true)
+    @Transactional
+    public int restockSynthetic(int quantity) {
+        if (quantity < 1 || quantity > MAX_SYNTHETIC_STOCK) {
+            throw new IllegalArgumentException("quantity 는 1 ~ " + MAX_SYNTHETIC_STOCK + " 이어야 합니다: " + quantity);
+        }
+        int rows = productRepository.restockSynthetic(quantity);
+        log.info("합성 상품 재고 채움: quantity={} rows={}", quantity, rows);
+        return rows;
+    }
+
     /** 이 상품을 검색 색인 대기열에 — 삭제된 상품이면 릴레이가 문서를 지운다. ES 가 없는 배포는 아무 일도 하지 않는다. */
     // [JA] この商品を検索索引キューへ — 削除された商品ならリレーが文書を消す。ES のない配備は何もしない。
     private void reindex(Long productId) {
@@ -1082,6 +1138,28 @@ public class ProductService  {
      */
     @Transactional(readOnly = true)
     public Map<String, ProductInfoDto> getCartProductsInfo(List<CartProductInfoRequest.Item> items) {
+        return getCartProductsInfo(items, false);
+    }
+
+    /**
+     * 손님이 담을 수 있는 상품 — 진짜 손님은 진짜 상품만(엔티티 필터가 합성 상품을 뺀다), 합성 손님은 합성 상품만(docs/133 §5-4).
+     * 어긋난 상품은 '없는 상품' 과 같은 길로 빠진다 — 장바구니에 담기지 않으니 주문도 되지 않는다(주문은 장바구니에서만 만든다).
+     * [JA] 顧客が入れられる商品 — 本物の顧客は本物の商品だけ、合成顧客は合成商品だけ。食い違う商品は「無い商品」と同じ経路で外れる。
+     */
+    List<Product> productsFor(Collection<Long> ids, boolean syntheticCaller) {
+        if (!syntheticCaller) {
+            return productRepository.findAllById(ids);
+        }
+        List<Product> out = new ArrayList<>();
+        for (Long id : productRepository.findSyntheticIds(ids)) {
+            productRepository.findById(id).ifPresent(out::add);
+        }
+        return out;
+    }
+
+    /** @param syntheticCaller 합성 고객 여정의 요청인가 — {@link #productsFor}. [JA] 合成顧客の要求か。 */
+    @Transactional(readOnly = true)
+    public Map<String, ProductInfoDto> getCartProductsInfo(List<CartProductInfoRequest.Item> items, boolean syntheticCaller) {
         if (items == null || items.isEmpty()) {
             return Map.of();
         }
@@ -1092,7 +1170,7 @@ public class ProductService  {
             }
         }
         Map<Long, Product> products = new HashMap<>();
-        for (Product product : productRepository.findAllById(ids)) {
+        for (Product product : productsFor(ids, syntheticCaller)) {
             products.put(product.getProductId(), product);
         }
 

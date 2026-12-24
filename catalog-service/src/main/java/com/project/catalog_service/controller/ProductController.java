@@ -1,5 +1,6 @@
 package com.project.catalog_service.controller;
 
+import com.project.common.synthetic.SyntheticJourney;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
@@ -184,7 +186,10 @@ public class ProductController {
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = ProductDto.class))))
     @ApiResponse(responseCode = "400", description = "ids が空、または上限を超えた")
     @GetMapping("/products/info")
-    public ResponseEntity<?> getProductsInfo(@RequestParam("ids") List<Long> ids) {
+    public ResponseEntity<?> getProductsInfo(@RequestParam("ids") List<Long> ids,
+            // 합성 고객 여정(docs/133 §5-4) — 게이트웨이가 검증된 토큰에만 싣고, cart-service 가 손님 요청의 값을 그대로 넘긴다.
+            // [JA] 合成顧客の旅 — ゲートウェイが検証済みトークンにだけ載せ、cart-service が顧客の要求の値をそのまま渡す。
+            @RequestHeader(value = SyntheticJourney.USER_HEADER, required = false) String synthetic) {
         if (ids == null || ids.isEmpty()) {
             return ResponseEntity.badRequest().body(new MessageResponse("ids is empty"));
         }
@@ -192,7 +197,7 @@ public class ProductController {
             return ResponseEntity.badRequest()
                     .body(new MessageResponse("too many ids: " + ids.size() + " > " + MAX_BATCH_IDS));
         }
-        return ResponseEntity.ok(productService.getProductsByIds(ids));
+        return ResponseEntity.ok(productService.getProductsByIds(ids, SyntheticJourney.isSyntheticCaller(synthetic)));
     }
 
     @Operation(summary = "商品詳細(slug)",
@@ -207,6 +212,8 @@ public class ProductController {
             // slug 로 못 찾았고 숫자면 상품 id 로 본다 — 장바구니·체크아웃·주문 품목은 slug 를 모르고 상품 id 만 안다.
             // [JA] slug で見つからず数字なら商品 id とみなす — カート・チェックアウト・注文品目は slug を知らず商品 id だけを知る。
             if (dto.isEmpty() && slug.chars().allMatch(Character::isDigit) && !slug.isEmpty() && slug.length() < 19) {
+                // 합성 상품(docs/133 §5-4)은 이 길로 열리지 않는다 — 질의로 읽어 필터가 뺀다. id 로 여는 상세는 /api/{productId}.
+                // [JA] 合成商品はこの経路では開かない(クエリで読むのでフィルターが外す)。id の詳細は /api/{productId}。
                 dto = productService.getProductsByIds(List.of(Long.parseLong(slug)));
             }
 
@@ -267,7 +274,9 @@ public class ProductController {
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", additionalPropertiesSchema = ProductInfoDto.class)))
     @ApiResponse(responseCode = "400", description = "items が空、形式の誤り、または上限を超えた")
     @GetMapping("/cart/info")
-    public ResponseEntity<?> getCartProductsInfo(@RequestParam("items") List<String> items) {
+    public ResponseEntity<?> getCartProductsInfo(@RequestParam("items") List<String> items,
+            // 합성 손님은 합성 상품만 · 진짜 손님은 진짜 상품만 담는다(docs/133 §5-4). [JA] 合成顧客は合成商品だけ、本物の顧客は本物の商品だけ。
+            @RequestHeader(value = SyntheticJourney.USER_HEADER, required = false) String synthetic) {
         if (items == null || items.isEmpty()) {
             return ResponseEntity.badRequest().body(new MessageResponse("items is empty"));
         }
@@ -285,7 +294,7 @@ public class ProductController {
         }
         // 트랜잭션(getCartProductsInfo) 이 끝난 뒤에 뺀다 — StockAvailability 참조.
         // [JA] トランザクション(getCartProductsInfo)が終わった後に引く — StockAvailability 参照。
-        return ResponseEntity.ok(stockAvailability.apply(productService.getCartProductsInfo(parsed)));
+        return ResponseEntity.ok(stockAvailability.apply(productService.getCartProductsInfo(parsed, SyntheticJourney.isSyntheticCaller(synthetic))));
     }
 
     /**
@@ -426,6 +435,31 @@ public class ProductController {
             @org.springframework.web.bind.annotation.RequestParam String status) {
         try {
             return ResponseEntity.ok(productService.updateStatus(productId, status));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new MessageResponse(ClientMessage.of(e)));
+        }
+    }
+
+    /**
+     * 합성 상품 표지(docs/133 §5-4) — 단 상품은 목록 · 검색에서 빠지고 합성 고객 여정만 살 수 있다. 팔린 적이 있는 상품에는 달 수 없다.
+     * [JA] 合成商品の印 — 付けた商品は一覧 · 検索から外れ、合成顧客の旅だけが買える。
+     */
+    @org.springframework.web.bind.annotation.PatchMapping("/product/{productId}/synthetic")
+    ResponseEntity<?> markSynthetic(
+            @org.springframework.web.bind.annotation.PathVariable Long productId,
+            @org.springframework.web.bind.annotation.RequestParam boolean value) {
+        try {
+            return ResponseEntity.ok(productService.markSynthetic(productId, value));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new MessageResponse(ClientMessage.of(e)));
+        }
+    }
+
+    /** 합성 상품의 재고를 손으로 채운다 — 매일은 {@code SyntheticRestockJob} 이 한다. 진짜 상품은 건드리지 않는다. [JA] 合成商品の在庫を手動で補充する — 毎日は SyntheticRestockJob が行う。本物の商品には触れない。 */
+    @PostMapping("/product/synthetic/restock")
+    ResponseEntity<?> restockSynthetic(@org.springframework.web.bind.annotation.RequestParam int quantity) {
+        try {
+            return ResponseEntity.ok(java.util.Map.of("rows", productService.restockSynthetic(quantity)));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new MessageResponse(ClientMessage.of(e)));
         }

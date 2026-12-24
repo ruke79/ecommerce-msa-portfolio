@@ -195,4 +195,32 @@ class OrderCreateStockHoldTest {
         assertThat(OrderService.usableCreateKey("bad key with spaces")).isNull();
         assertThat(OrderService.usableCreateKey(null)).isNull();
     }
+
+    // ── 합성 고객 여정(docs/133 §5-4) ──────────────────────────────────────────
+    // [JA] 合成顧客の旅(docs/133 §5-4)
+
+    @Test
+    @DisplayName("🔴 합성 손님의 주문은 재고를 잡기 전에 합성으로 표시된다 — 예약이 그 표지를 catalog 로 싣는다")
+    void syntheticCallerMarksTheOrderBeforeHolding() {
+        when(stockHold.hold(eq(created), any())).thenAnswer(i -> {
+            assertThat(((Order) i.getArgument(0)).isSynthetic()).as("예약 시점에 이미 표시돼 있다").isTrue();
+            return new OrderStockHold.Outcome(OrderStockHold.Kind.HELD, null, List.of());
+        });
+
+        Order result = service.createOrder(new OrderRequest(), 7L, null, true);
+
+        verify(cache).markSynthetic(77L);
+        assertThat(result.isSynthetic()).isTrue();
+    }
+
+    @Test
+    @DisplayName("진짜 손님의 주문은 표시하지 않는다")
+    void realCallerLeavesTheOrderUnmarked() {
+        when(stockHold.hold(eq(created), any())).thenReturn(new OrderStockHold.Outcome(OrderStockHold.Kind.HELD, null, List.of()));
+
+        Order result = service.createOrder(new OrderRequest(), 7L);
+
+        verify(cache, never()).markSynthetic(anyLong());
+        assertThat(result.isSynthetic()).isFalse();
+    }
 }

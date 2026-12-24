@@ -136,12 +136,14 @@ class SyntheticOrderPollutionIntegrationTest {
     }
 
     @Test
-    @DisplayName("P0 ⑧ 주문 표에는 합성을 가를 열이 없다 — 집계마다 뺄 방법이 없다")
-    void ordersTableHasNoSyntheticMarker() {
-        Integer markers = jdbc.queryForObject("SELECT count(*) FROM information_schema.columns"
-                + " WHERE table_schema = 'orders' AND table_name = 'orders'"
-                + " AND (column_name ILIKE '%synthetic%' OR column_name ILIKE '%test%' OR column_name ILIKE '%demo%')",
-                Integer.class);
-        assertThat(markers).isZero();
+    @DisplayName("⑧ 주문 표에 합성 표지(V32 synthetic)가 있다 — NOT NULL · 기본 false 라 열을 모르는 옛 이미지의 주문은 진짜 주문이다")
+    void ordersTableHasTheSyntheticMarker() {
+        // P0 에서는 이 열이 없어 집계마다 뺄 방법이 없었다(0 열) — P1-3 에서 뒤집었다. 집계가 이 열을 읽는 것은 P1-4.
+        // [JA] P0 ではこの列が無かった(0 列) — P1-3 で反転した。集計がこの列を読むのは P1-4。
+        java.util.Map<String, Object> column = jdbc.queryForMap("SELECT is_nullable, column_default, data_type FROM information_schema.columns"
+                + " WHERE table_schema = 'orders' AND table_name = 'orders' AND column_name = 'synthetic'");
+        assertThat(column.get("is_nullable")).isEqualTo("NO");
+        assertThat(column.get("column_default")).isEqualTo("false");
+        assertThat(column.get("data_type")).isEqualTo("boolean");
     }
 }

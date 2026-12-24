@@ -149,7 +149,7 @@ class ProductControllerTest {
                 ProductDto.builder().id("2").name("B").build());
         // 요청은 1,2,999 인데 999 는 없다 — 그래도 200 이고 둘만 돌아온다.
         // [JA] リクエストは 1,2,999 だが 999 は存在しない — それでも 200 で二つだけ返る。
-        when(productService.getProductsByIds(List.of(1L, 2L, 999L))).thenReturn(found);
+        when(productService.getProductsByIds(List.of(1L, 2L, 999L), false)).thenReturn(found);
 
         mockMvc.perform(get("/api/products/info").param("ids", "1", "2", "999"))
                 .andExpect(status().isOk())
@@ -182,7 +182,7 @@ class ProductControllerTest {
                 items.size() == 3
                         && items.get(0).getProductId() == 1L && items.get(0).getStyle() == 0 && items.get(0).getSize() == 0
                         && items.get(1).getProductId() == 2L && items.get(1).getStyle() == 1
-                        && items.get(2).getProductId() == 3L)))
+                        && items.get(2).getProductId() == 3L), org.mockito.ArgumentMatchers.eq(false)))
                 .thenReturn(found);
 
         // GET 인 이유: AdminWriteInterceptor 가 POST 에 User-Id 를 요구하는데 서비스 간 호출에는 없다.
@@ -225,9 +225,8 @@ class ProductControllerTest {
     void getProductsInfo_isNotShadowedBySingleIdRoute() throws Exception {
         // 두 세그먼트라 {productId} 한 세그먼트 패턴과 겹치지 않아야 한다. 겹치면 "products" 를
         // Long 으로 파싱하다 400 이 난다 — 그 경우를 단건 400 과 구분하기 위해 서비스 호출로 확인한다.
-        // [JA] 二セグメントなので {productId} の一セグメントのパターンと重なってはならない。重なると "products" を Long として解析して 400 になる
-        //      — その場合を単件の 400 と区別するため、サービス呼び出しで確かめる。
-        when(productService.getProductsByIds(List.of(7L))).thenReturn(List.of());
+        // [JA] 二セグメントなので {productId} の一セグメントのパターンと重なってはならない。重なると "products" を Long として解析して 400 になる。
+        when(productService.getProductsByIds(List.of(7L), false)).thenReturn(List.of());
         mockMvc.perform(get("/api/products/info").param("ids", "7"))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
@@ -343,7 +342,7 @@ class ProductControllerTest {
                 .color(ProductColorDto.builder().id("5").build()).build();
         ProductInfoDto b = ProductInfoDto.builder().id("2").size("L").quantity(2)
                 .color(ProductColorDto.builder().id("6").build()).build();
-        when(productService.getCartProductsInfo(org.mockito.ArgumentMatchers.anyList()))
+        when(productService.getCartProductsInfo(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.eq(false)))
                 .thenReturn(new java.util.LinkedHashMap<>(java.util.Map.of("1:0:0", a, "2:0:0", b)));
         when(stockReservations.sumHeldByProducts(org.mockito.ArgumentMatchers.anyCollection(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(List.<Object[]>of(new Object[] {1L, 5L, "M", 1L}));
@@ -514,5 +513,27 @@ class ProductControllerTest {
                 .andExpect(status().isOk());
 
         org.mockito.Mockito.verify(productService).getProductsByCategory("food", -1L, ProductService.MAX_PUBLIC_PAGE_SIZE);
+    }
+
+    // ── 합성 고객 여정(docs/133 §5-4) ──────────────────────────────────────────
+    // [JA] 合成顧客の旅(docs/133 §5-4)
+
+    @Test
+    @DisplayName("🔴 담기 조회 · 상품 묶음 조회는 User-Synthetic: true 일 때만 합성 손님으로 묻는다 — 쿼리 파라미터로는 바꿀 수 없다")
+    void syntheticCallerComesOnlyFromTheHeader() throws Exception {
+        when(productService.getCartProductsInfo(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(new java.util.LinkedHashMap<>());
+        when(productService.getProductsByIds(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(List.of());
+
+        mockMvc.perform(get("/api/cart/info").param("items", "1:0:0").header("User-Synthetic", "true")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(productService).getCartProductsInfo(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.eq(true));
+        mockMvc.perform(get("/api/products/info").param("ids", "1").header("User-Synthetic", "true")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(productService).getProductsByIds(List.of(1L), true);
+
+        mockMvc.perform(get("/api/cart/info").param("items", "1:0:0").param("synthetic", "true")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(productService).getCartProductsInfo(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.eq(false));
+        mockMvc.perform(get("/api/products/info").param("ids", "1").param("synthetic", "true")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(productService).getProductsByIds(List.of(1L), false);
     }
 }

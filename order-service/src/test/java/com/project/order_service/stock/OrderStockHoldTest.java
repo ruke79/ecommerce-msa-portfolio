@@ -161,4 +161,59 @@ class OrderStockHoldTest {
         assertThat(c.getId().getConventionName(io.micrometer.core.instrument.config.NamingConvention.snakeCase))
                 .as("경보식 이름의 바탕").isEqualTo("order_stock_hold");
     }
+
+    // ── 합성 고객 여정(docs/133 §5-4) ──────────────────────────────────────────
+    // [JA] 合成顧客の旅(docs/133 §5-4)
+
+    private static Order syntheticOrder() {
+        Order o = order();
+        o.setSynthetic(true);
+        return o;
+    }
+
+    @Test
+    @DisplayName("예약 요청은 주문의 합성 표지를 싣는다 — 진짜 주문은 false, 합성 주문은 true")
+    void requestCarriesTheOrderMarker() {
+        when(catalog.reserveStock(any())).thenReturn(StockReservationResult.builder().held(true).build());
+
+        hold.hold(order(), Duration.ofMinutes(30));
+        hold.hold(syntheticOrder(), Duration.ofMinutes(30));
+
+        ArgumentCaptor<StockReservationRequest> req = ArgumentCaptor.forClass(StockReservationRequest.class);
+        verify(catalog, org.mockito.Mockito.times(2)).reserveStock(req.capture());
+        assertThat(req.getAllValues()).extracting(StockReservationRequest::isSynthetic).containsExactly(false, true);
+    }
+
+    @Test
+    @DisplayName("🔴 합성 주문은 catalog 에 닿지 못하면 가지 않는다(REJECTED) — 진짜 상품인지 가를 곳이 예약뿐이다")
+    void syntheticOrderNeverProceedsUnverified() {
+        when(catalog.reserveStock(any())).thenThrow(new RuntimeException("connect timed out"));
+
+        OrderStockHold.Outcome out = hold.hold(syntheticOrder(), Duration.ofMinutes(30));
+
+        assertThat(out.isRejected()).isTrue();
+        assertThat(count("synthetic-unverified")).isEqualTo(1);
+        // 진짜 주문은 예전 그대로 — 닿지 못하면 예약 없이 간다
+        // [JA] 本物の注文は従来どおり — 到達できなければ予約なしで進む
+        assertThat(hold.hold(order(), Duration.ofMinutes(30)).kind()).isEqualTo(OrderStockHold.Kind.UNAVAILABLE);
+    }
+
+    @Test
+    @DisplayName("🔴 예약 기능이 꺼져 있어도 합성 주문은 가지 않는다 — 진짜 주문은 DISABLED 그대로")
+    void syntheticOrderRejectedWhenHoldDisabled() {
+        OrderStockHold off = new OrderStockHold(new FeignStockReservationPort(catalog), meters, false, 30);
+
+        assertThat(off.hold(syntheticOrder(), Duration.ofMinutes(30)).isRejected()).isTrue();
+        assertThat(off.hold(order(), Duration.ofMinutes(30)).kind()).isEqualTo(OrderStockHold.Kind.DISABLED);
+    }
+
+    @Test
+    @DisplayName("합성 주문도 잡히면 HELD · 모자라면 SHORT — 닿은 결과는 바꾸지 않는다")
+    void syntheticOrderKeepsRealOutcomes() {
+        when(catalog.reserveStock(any())).thenReturn(StockReservationResult.builder().held(true).build());
+        assertThat(hold.hold(syntheticOrder(), Duration.ofMinutes(30)).isHeld()).isTrue();
+
+        when(catalog.reserveStock(any())).thenReturn(StockReservationResult.builder().held(false).shortages(List.of()).build());
+        assertThat(hold.hold(syntheticOrder(), Duration.ofMinutes(30)).isShort()).isTrue();
+    }
 }

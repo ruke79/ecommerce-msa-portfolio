@@ -136,6 +136,16 @@ public class OrderService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Order createOrder(OrderRequest request, Long customerId, String createKey) {
+        return createOrder(request, customerId, createKey, false);
+    }
+
+    /**
+     * @param synthetic 합성 고객 여정의 주문인가(게이트웨이의 {@code User-Synthetic}, docs/133 §5-4) — 주문에 적어 두고 재고 예약에
+     *                  싣는다. catalog 가 합성 주문에는 합성 상품만 잡아 준다. 합성 주문은 예약 없이 가지 않는다(OrderStockHold).
+     *                  [JA] 合成顧客の旅の注文か — 注文に書き留め、在庫の仮押さえに載せる。合成注文は予約なしでは進めない。
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Order createOrder(OrderRequest request, Long customerId, String createKey, boolean synthetic) {
         String key = usableCreateKey(createKey);
         if (key != null) {
             Order existing = cahcedOrderService.findByCreateKey(customerId, key);
@@ -183,6 +193,14 @@ public class OrderService {
             }
             log.info("같은 멱등 키의 주문이 동시에 만들어졌다 — 앞선 주문을 돌려준다. orderId={}", existing.getOrderId());
             return existing;
+        }
+
+        // 합성 주문 표지 — 재고를 잡기 전에 적는다. 적기 전에 죽으면 표지 없는 주문이 남지만, 그 주문은 합성 상품을 잡지 못해
+        // (진짜 주문은 합성 상품을 못 산다) 결제로 가지 못한다.
+        // [JA] 合成注文の印 — 在庫を押さえる前に書く。書く前に落ちても、印のない注文は合成商品を押さえられず決済へ進めない。
+        if (synthetic && !created.isSynthetic()) {
+            cahcedOrderService.markSynthetic(created.getOrderId());
+            created.setSynthetic(true);
         }
 
         // ⑤ 재고를 잡는다(docs/59) — 주문 id 가 예약의 키라 저장한 뒤다. 모자라면 방금 만든 주문을 버리고 이유를 돌려준다
@@ -282,6 +300,7 @@ public class OrderService {
      *
      * <p>クーポンがあればこの注文に確保する({@link OrderCouponClaim})—
      * 同じクーポンで別の注文が決済中なら投げる(fail-closed)。
+     *
      *
      *
      *
@@ -424,6 +443,7 @@ public class OrderService {
     /**
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      *
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで取得する(段階的ロード)。
@@ -447,6 +467,7 @@ public class OrderService {
    
     // 결제 완료 처리 메서드    
     // [JA] 決済完了処理メソッド
+    /**
     /**
     /**
     /**

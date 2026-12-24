@@ -122,7 +122,9 @@ public class OrderController {
             // [JA] 冪等キー — 同じ決済試行の再要求なら作成済みの注文を返す(V26)
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             // 공개 데모 계정 — 게이트웨이가 검증된 데모 토큰에만 싣는다(docs/100). [JA] 公開デモアカウント — ゲートウェイがデモトークンにだけ載せる。
-            @RequestHeader(value = "User-Demo", required = false) String demo) {
+            @RequestHeader(value = "User-Demo", required = false) String demo,
+            // 합성 고객 여정 — 게이트웨이가 검증된 합성 토큰에만 싣는다(docs/133 §5-4). [JA] 合成顧客の旅 — ゲートウェイが合成トークンにだけ載せる。
+            @RequestHeader(value = com.project.common.synthetic.SyntheticJourney.USER_HEADER, required = false) String synthetic) {
 
         // 🔒 주문자는 **게이트웨이가 검증한 토큰**에서만 온다.
         //
@@ -148,7 +150,8 @@ public class OrderController {
             if (demoOrderLimit != null) {
                 demoOrderLimit.check(demo, userId, idempotencyKey);
             }
-            Order newOrder = orderService.createOrder(request, userId, idempotencyKey);
+            Order newOrder = orderService.createOrder(request, userId, idempotencyKey,
+                    com.project.common.synthetic.SyntheticJourney.isSyntheticCaller(synthetic));
 
             Map<String, String> data = new HashMap<>();
             data.put("orderId", Long.toString(newOrder.getOrderId()));
@@ -270,6 +273,7 @@ public class OrderController {
      * 詳しくは {@code OrderDataService.getOrdersPage} のコメントにある。
      * こちらは状態を SQL で絞りカーソルで区切って渡す。画面はスクロールするたびに次のまとまりを受け取る。
      * {@code /orders} は消していない — 他の呼び出し元があるか確認できておらず、画面を移した後に整理する方が安全だ。
+     *
      *
      *
      *

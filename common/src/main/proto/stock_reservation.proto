@@ -40,6 +40,9 @@ message ReserveRequest {
   int64 order_id = 1;
   int64 ttl_seconds = 2;
   repeated Line lines = 3;
+  // 합성 고객 여정의 주문(docs/133 §5-4) — 합성 주문은 합성 상품만, 합성 상품은 합성 주문만 잡는다. 없으면 false(옛 클라이언트).
+  // [JA] 合成顧客の注文 — 合成注文は合成商品だけ、合成商品は合成注文だけ確保できる。無ければ false。
+  bool synthetic = 4;
 }
 
 // 재고의 식별은 (상품, 색상, 사이즈 이름)이다 — 사이즈 SKU(docs/65)는 기록이지 키가 아니다.

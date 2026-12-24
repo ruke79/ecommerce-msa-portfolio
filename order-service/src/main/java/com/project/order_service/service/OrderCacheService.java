@@ -151,6 +151,7 @@ public class OrderCacheService {
         // [JA] --- 段階的ロード(カーソルベースのページング)メソッド追加 ---
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで照会する (段階的ロード)。
      * @param customerId 조회할 고객의 ID
@@ -171,8 +172,10 @@ public class OrderCacheService {
     // [JA] 決済完了処理のメソッド
     /**
     /**
+    /**
      * 확인된 결제를 반영한다 — 제공자와 무관하게. 규칙은 OrderDataService 가 갖는다.
      * [JA] 確認済みの決済を反映する — 決済代行会社に関係なく。ルールは OrderDataService が持つ。
+     *
      *
      *
      */
@@ -202,6 +205,11 @@ public class OrderCacheService {
     // [JA] 決済開始 — この注文の決済画面を一つに(V27)。画面に見える値ではないのでキャッシュを空にしない。
     public void startPaymentAttempt(String trackingId, String attempt, java.time.Duration window) {
         orderDataService.startPaymentAttempt(trackingId, attempt, window);
+    }
+
+    /** 합성 고객 여정의 주문 표지(V32). 화면에 보이는 값이 아니라 캐시를 비우지 않는다. [JA] 合成顧客の旅の注文の印(V32)。画面に出る値ではないのでキャッシュを消さない。 */
+    public void markSynthetic(Long orderId) {
+        orderDataService.markSynthetic(orderId);
     }
 
     /** 재고 예약의 만료 시각(docs/59). [JA] 在庫引当の期限時刻(docs/59)。 */
