@@ -103,7 +103,7 @@ This is not there yet.
 | | Before → After |
 |---|---|
 | Anyone logged in could **complete an order without paying** | An authorization hole. Fixed, with a test that fails if the fix is reverted |
-| With 10M products, **search collapsed and took the home page down with it** | Failures over an 8-hour mixed load: **2.94% → 0.0003%** (lab). The daily production read test also passed on 2026-12-04: **0 errors / 10,801, p99 27ms** |
+| With 10M products, **search collapsed and took the home page down with it** | Failures over an 8-hour mixed load: **from a peak of 4.64% to 0.0003%** (lab). The daily production read test also passed on 2026-12-04: **0 errors / 10,801, p99 27ms** |
 | 43 load runs. More servers and a bigger pool changed nothing | Only cutting CPU per request worked. Successful requests **3.10M → 4.05M (+31%)** |
 
 **3. Why I decided it that way** — [docs/62 engineering casebook](docs/62-engineering-casebook.md) (23 cases) ·

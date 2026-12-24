@@ -68,7 +68,7 @@ The API specification (10 services, 144 endpoints, generated from code — a tes
 
 | Number | Source |
 |---|---|
-| 8-hour mixed load: failures 2.94% → 0.0003% (lab) | [docs/83](docs/83-load-test.md) |
+| 8-hour mixed load: failures from a peak of 4.64% to 0.0003% (lab) | [docs/83](docs/83-load-test.md) |
 | Cutting CPU per request: +31% successful requests | [docs/83](docs/83-load-test.md) · [docs/62](docs/62-engineering-casebook.md) |
 | Daily read-only test in production: 0 errors / 10,801, p99 27 ms (2026-12-04) | [docs/106](docs/106-daily-prod-traffic-test.md) |
 | HPA trial: read ceiling 94.5 → 945.6 req/s | [docs/107](docs/107-hpa-trial-app-node.md) |

@@ -68,7 +68,7 @@ API 仕様（10 サービス · 144 エンドポイント、コードから生�
 
 | 数字 | 出どころ |
 |---|---|
-| 8 時間の混在負荷で失敗 2.94% → 0.0003%（ラボ） | [docs/83](docs/83-load-test.md) |
+| 8 時間の混在負荷で失敗 最大 4.64% → 0.0003%（ラボ） | [docs/83](docs/83-load-test.md) |
 | 1 リクエストの CPU を削って成功リクエスト +31% | [docs/83](docs/83-load-test.md) · [docs/62](docs/62-engineering-casebook.md) |
 | 本番の毎日の読み取り試験 エラー 0 / 10,801 · p99 27ms（2026-12-04） | [docs/106](docs/106-daily-prod-traffic-test.md) |
 | HPA 実験で読み取り天井 94.5 → 945.6 req/s | [docs/107](docs/107-hpa-trial-app-node.md) |
