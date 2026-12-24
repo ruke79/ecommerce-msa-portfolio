@@ -1,4 +1,4 @@
-# 面接官の方へ — 確かめられる形で 1 枚に
+# 5 分で確かめる — 主張と、それを確かめる場所を 1 枚に
 
 **日本語** | [English](INTERVIEW-GUIDE.en.md)
 
@@ -80,7 +80,7 @@ API 仕様（10 サービス · 144 エンドポイント、コードから生�
 
 - **客の経路の大半はまだ OCI Ampere 1 台**です。主 DB は別ノードに移しましたが、昇格は手動です（[docs/91 §7](docs/91-slo-and-capacity.md)）
 - **実際にお金が動くのは銀行振込だけ**。Stripe · PayPal はテストモードです
-- **セキュリティ点検はコードを読むレビューまで**。DAST · CVE スキャンは計画段階です（[docs/137](docs/137-owasp-security-test-plan.md)）
+- **動いているシステムへの動的点検（DAST）はまだ計画段階**です。依存ライブラリの既知の脆弱性（CVE）点検は 2026-12-24 に初回を実施し、直せるものは版を上げました。Spring 系など、公開版ではまだ直せないものが残っています（[docs/137](docs/137-owasp-security-test-plan.md)）
 - 全体の一覧は [docs/54 §10](docs/54-improvements-vs-practice.md)
 
 ---

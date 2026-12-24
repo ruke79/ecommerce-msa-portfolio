@@ -1,4 +1,4 @@
-# For interviewers — one page you can check
+# Check it in 5 minutes — claims and where to verify them, on one page
 
 [日本語](INTERVIEW-GUIDE.md) | **English**
 
@@ -80,7 +80,7 @@ The API specification (10 services, 144 endpoints, generated from code — a tes
 
 - **Most of the customer path still runs on one OCI Ampere machine.** The primary DB moved to its own node, but promotion is manual ([docs/91 §7](docs/91-slo-and-capacity.md))
 - **Only bank transfer moves real money.** Stripe and PayPal are in test mode
-- **The security review is a code-reading review so far.** DAST and CVE scanning are planned ([docs/137](docs/137-owasp-security-test-plan.md))
+- **Dynamic testing of the running system (DAST) is still only planned.** The first scan of dependencies for known vulnerabilities (CVEs) ran on 2026-12-24 and what could be fixed was upgraded; some, such as the Spring family, have no fix in a public release yet ([docs/137](docs/137-owasp-security-test-plan.md))
 - The full list is in [docs/54 §10](docs/54-improvements-vs-practice.md)
 
 ---

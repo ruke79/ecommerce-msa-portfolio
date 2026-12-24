@@ -7,7 +7,7 @@ Spring Cloud ベースのマイクロサービス EC サイトです。**実際�
 
 🌐 **本番サイト** — https://www.ysyproject.com （k3s 6 ノード：OCI 5 台〔アプリ · 主 DB · DB スタンバイ · Redis レプリカ · HPA 実験用〕＋ 自宅 1 台〔frontend〕 · Cloudflare Tunnel）
 
-🧭 **面接官の方へ** — 主張と、それを確かめる場所（本番での確認コマンド · コード · テスト）だけを 1 枚に: [INTERVIEW-GUIDE.md](INTERVIEW-GUIDE.md)
+🧭 **5 分で確かめる** — 主張と、それを確かめる場所（本番での確認コマンド · コード · テスト）だけを 1 枚に: [INTERVIEW-GUIDE.md](INTERVIEW-GUIDE.md)
 
 ---
 
