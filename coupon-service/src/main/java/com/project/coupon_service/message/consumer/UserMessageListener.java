@@ -35,6 +35,13 @@ public class UserMessageListener {
      */
     void userCreated(UserCreatedRequest createdUser) {
 
+        // 합성 고객(매일 여정 — docs/133 §5-3)에게는 가입 쿠폰을 주지 않는다 — 발급 수 · 쿠폰 집계가 손님만 세게.
+        // [JA] 合成顧客には加入クーポンを出さない — 発行数 · クーポン集計が客だけを数えるように。
+        if (createdUser.isSynthetic()) {
+            log.debug("합성 고객 — 가입 쿠폰을 건너뛴다. userId={}", createdUser.getUserId());
+            return;
+        }
+
         if (!welcomeCoupon.isEnabled()) {
             log.debug("가입 쿠폰이 꺼져 있다 — 발급하지 않는다. userId={}", createdUser.getUserId());
             return;

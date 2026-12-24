@@ -64,8 +64,10 @@ public final class AvroSchemaHistory {
     public static final String[] CHAT_MESSAGE = {
             "avro-history/ChatMessage-v1.avsc", "avro-history/ChatMessage-v2.avsc" };
 
-    /** user-created 토픽의 옛 스키마 — v1 은 email 이 있었다. [JA] user-created トピックの古いスキーマ — v1 は email があった。 */
-    public static final String[] USER_CREATED = { "avro-history/UserCreatedRequest-v1.avsc" };
+    /** user-created 토픽의 옛 스키마 — v1 은 email 이 있었다. v2 는 synthetic(합성 고객 표시, docs/133)이 없었다. */
+    // [JA] user-created トピックの旧スキーマ — v1 には email があった。v2 には synthetic(合成顧客の印)がなかった。
+    public static final String[] USER_CREATED = { "avro-history/UserCreatedRequest-v1.avsc",
+            "avro-history/UserCreatedRequest-v2.avsc" };
 
     /** cart-empty·cart-rollback·coupon-use 의 옛 스키마 — v1 은 사용자 액세스 토큰(authorizationToken)을 실었다. [JA] cart-empty · cart-rollback · coupon-use の古いスキーマ — v1 は利用者のアクセストークン(authorizationToken)を載せていた。 */
     public static final String[] CART_EMPTY = { "avro-history/CartEmptyRequest-v1.avsc", "avro-history/CartEmptyRequest-v2.avsc" };

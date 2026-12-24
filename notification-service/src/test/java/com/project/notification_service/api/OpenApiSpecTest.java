@@ -13,6 +13,8 @@ class OpenApiSpecTest {
     @DisplayName("🔴 커밋된 명세가 지금 코드와 같다 — 다르면 -PupdateApiDocs 로 다시 만든다")
     void committedSpecMatchesTheCode() throws Exception {
         OpenApiSpec.of("notification-service", "Notification API", "com.project.notification_service")
+                // 합성 우편함 — 매일 여정 실행기만(열쇠, docs/133 §5-3). [JA] 合成メールボックス — 実行器だけ。
+                .staff("GET /api/notifications/public/synthetic-mailbox")
                 .verify();
     }
 }

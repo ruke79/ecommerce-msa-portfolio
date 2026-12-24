@@ -75,6 +75,11 @@ public class SegmentService {
         if (user == null) {
             return List.of();
         }
+        // 합성 고객(매일 여정 — docs/133 §5-3)은 어떤 고객군에도 들지 않는다 — 캠페인 쿠폰 · 이벤트가 합성 계정에 가지 않게.
+        // [JA] 合成顧客はどの顧客層にも入らない — キャンペーンクーポン · イベントが合成アカウントへ行かないように。
+        if (user.isSynthetic()) {
+            return List.of();
+        }
 
         List<AudienceSegment> segments = new ArrayList<>();
 

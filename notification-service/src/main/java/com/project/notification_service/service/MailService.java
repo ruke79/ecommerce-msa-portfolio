@@ -42,10 +42,20 @@ public class MailService {
     private final NotificationPreferenceRepository preferenceRepository;
     private final ObjectMapper objectMapper;
 
+    /** 합성 우편함 — 세터(생성자를 쓰는 시험이 많다). 없으면 꺼진 우편함. [JA] 合成メールボックス — セッター。なければ切れたもの。 */
+    private com.project.notification_service.synthetic.SyntheticMailbox syntheticMailbox =
+            com.project.notification_service.synthetic.SyntheticMailbox.disabled();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSyntheticMailbox(com.project.notification_service.synthetic.SyntheticMailbox syntheticMailbox) {
+        this.syntheticMailbox = syntheticMailbox;
+    }
+
     /**
      * 메일을 큐에 넣는다. 같은 {@code sourceEventId} 로는 한 번만 들어간다.
      *
      * <p>[JA] メールをキューに入れる。同じ {@code sourceEventId} では一度だけ入る。
+     *
      *
      *
      * @return 새로 들어갔으면 그 행, 이미 있거나 보내지 않기로 했으면 비어 있음
@@ -71,8 +81,9 @@ public class MailService {
         }
 
         // 받을 수 없는 도메인(.invalid — 합성 고객 · 데모 · 탈퇴 익명화)은 SMTP 로 보내지 않는다 — 반송만 쌓인다(docs/133 §5-3).
-        // [JA] 受け取れないドメイン(.invalid)は SMTP に送らない — 返送だけが積もる。
-        if (EmailAddresses.isUndeliverable(toEmail)) {
+        // 합성 우편함이 받는 주소(스위치 켜짐 · synthetic.invalid)만 큐에 넣는다 — 발송기가 SMTP 대신 우편함에 둔다.
+        // [JA] 受け取れないドメイン(.invalid)は SMTP に送らない。合成メールボックスが受けるアドレスだけキューに入れ、送信器がメールボックスへ置く。
+        if (EmailAddresses.isUndeliverable(toEmail) && !syntheticMailbox.accepts(toEmail)) {
             log.debug("받을 수 없는 도메인이라 보내지 않습니다: kind={} to={}", kind, EmailAddresses.mask(toEmail));
             return Optional.empty();
         }

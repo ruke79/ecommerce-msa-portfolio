@@ -21,14 +21,14 @@ public class UserCreatedRequestAvroMapping implements AvroMapping<com.project.co
     public com.project.common.avro.UserCreatedRequest toRecord(com.project.common.message.dto.request.UserCreatedRequest d) {
         return com.project.common.avro.UserCreatedRequest.newBuilder()
                 .setUserId(d.getUserId()).setImage(d.getImage()).setUsername(d.getUsername())
-                .setNickname(d.getNickname()).build();
+                .setNickname(d.getNickname()).setSynthetic(d.isSynthetic()).build();
     }
 
     @Override
     public com.project.common.message.dto.request.UserCreatedRequest toDto(com.project.common.avro.UserCreatedRequest r) {
         return com.project.common.message.dto.request.UserCreatedRequest.builder()
                 .userId(r.getUserId()).image(r.getImage()).username(r.getUsername())
-                .nickname(r.getNickname()).build();
+                .nickname(r.getNickname()).synthetic(r.getSynthetic()).build();
     }
 
     @Override
@@ -38,8 +38,8 @@ public class UserCreatedRequestAvroMapping implements AvroMapping<com.project.co
 
     @Override
     public BinaryMessageDecoder<com.project.common.avro.UserCreatedRequest> decoder() {
-        // v1(email 있음)으로 쓴 레코드도 읽는다 — 배포 도중 옛 user-service 가 쓴 것(AvroSchemaHistory).
-        // [JA] v1(email あり)で書いたレコードも読む — デプロイ途中に古い user-service が書いたもの(AvroSchemaHistory)。
+        // v1(email 있음) · v2(synthetic 없음 — false 로 읽힌다)로 쓴 레코드도 읽는다 — 배포 도중 옛 user-service 가 쓴 것(AvroSchemaHistory).
+        // [JA] v1(email あり) · v2(synthetic なし — false として読む)で書かれたレコードも読む — 配備途中の古い user-service が書いたもの。
         return com.project.common.avro.UserCreatedRequest.createDecoder(
                 AvroSchemaHistory.store(AvroSchemaHistory.USER_CREATED));
     }

@@ -115,7 +115,7 @@ class CouponApplyOwnershipTest {
     void otherUserEndpointsReadUserId() throws Exception {
         for (Method m : new Method[] {
                 CouponController.class.getDeclaredMethod("getNotUsedCoupons", Long.class),
-                CouponController.class.getDeclaredMethod("claimEventCoupon", String.class, Long.class) }) {
+                CouponController.class.getDeclaredMethod("claimEventCoupon", String.class, Long.class, String.class) }) {
             RequestHeader h = java.util.Arrays.stream(m.getParameters())
                     .map(p -> p.getAnnotation(RequestHeader.class)).filter(java.util.Objects::nonNull)
                     .findFirst().orElseThrow();

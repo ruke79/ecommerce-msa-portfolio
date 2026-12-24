@@ -215,4 +215,19 @@ class RouteMatchingTest {
         RouteDefinition delivery = all.stream().filter(r -> r.getId().equals("delivery-service")).findFirst().orElseThrow();
         assertThat(delivery.getFilters().stream().map(f -> f.getName())).contains("JwtAuthorization");
     }
+
+    @Test
+    @DisplayName("🔴 합성 우편함 읽기(GET)만 공개 라우트 — JWT 없음, 열쇠는 notification 이 본다 · 다른 알림 경로 · 같은 경로의 POST 는 JWT")
+    void syntheticMailboxIsTheOnlyPublicNotificationRoute() throws Exception {
+        List<RouteDefinition> all = routes();
+        String path = "/notification-service/api/notifications/public/synthetic-mailbox";
+        assertThat(resolve(all, HttpMethod.GET, path)).isEqualTo("notification-service-synthetic-mailbox");
+        assertThat(resolve(all, HttpMethod.POST, path)).isEqualTo("notification-service");
+        assertThat(resolve(all, HttpMethod.GET, "/notification-service/api/notifications/public/other")).isEqualTo("notification-service");
+        assertThat(resolve(all, HttpMethod.GET, "/notification-service/api/notifications")).isEqualTo("notification-service");
+        RouteDefinition box = all.stream().filter(r -> r.getId().equals("notification-service-synthetic-mailbox")).findFirst().orElseThrow();
+        assertThat(box.getFilters().stream().map(f -> f.getName())).doesNotContain("JwtAuthorization").contains("RemoveRequestHeader");
+        RouteDefinition rest = all.stream().filter(r -> r.getId().equals("notification-service")).findFirst().orElseThrow();
+        assertThat(rest.getFilters().stream().map(f -> f.getName())).contains("JwtAuthorization");
+    }
 }

@@ -296,6 +296,14 @@
       "post" : {
         "description" : "region は国コード 2 文字(省略できる)。",
         "operationId" : "requestCode",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "User-Synthetic",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {

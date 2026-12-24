@@ -100,6 +100,8 @@ public class UserOutboxHelper {
                 // [JA] メールはない(docs/48 §6-⑥) — DTO · Avro(v2) とも。消費者二つのうち coupon は id だけを使い、chat は身元を
                 //      uid で見る。使わない個人情報を複数の DB に広げない(データ最小化)。
                 .nickname(user.getName())
+                // 합성 고객 표시 — coupon 이 가입 쿠폰을 건너뛴다(docs/133 §5-3). [JA] 合成顧客の印 — coupon が加入クーポンを飛ばす。
+                .synthetic(user.isSynthetic())
                 .build();
 
         String payload;

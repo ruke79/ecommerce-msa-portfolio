@@ -23,4 +23,10 @@ public class UserCreatedRequest implements Serializable{
     private String image;
     private String username; 
     private String nickname; 
+
+    /**
+     * 합성 고객(매일 여정 — docs/133)인가. 받는 쪽은 가입 쿠폰을 발급하지 않는다. 옛 레코드 · JSON 에는 없다 — false.
+     * [JA] 合成顧客か。受け側は加入クーポンを発行しない。古いレコード · JSON にはない — false。
+     */
+    private boolean synthetic;
 }

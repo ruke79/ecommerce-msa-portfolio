@@ -64,6 +64,15 @@ public class MailDispatcher {
     private final MailService mailService;
     private final MailSender mailSender;
 
+    /** 합성 우편함 — 세터(생성자를 쓰는 시험이 많다). 없으면 꺼진 우편함. [JA] 合成メールボックス — セッター。なければ切れたもの。 */
+    private com.project.notification_service.synthetic.SyntheticMailbox syntheticMailbox =
+            com.project.notification_service.synthetic.SyntheticMailbox.disabled();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSyntheticMailbox(com.project.notification_service.synthetic.SyntheticMailbox syntheticMailbox) {
+        this.syntheticMailbox = syntheticMailbox;
+    }
+
     @Value("${notification.mail.batch-size:50}")
     private int batchSize;
 
@@ -111,10 +120,10 @@ public class MailDispatcher {
     // [JA] 終わったメール行の保管日数 — 問い合わせ対応(「なぜメールが来ないか」)には十分長く、
     //      アドレスを無期限には置かないように。30 日未満には下がらない。
     @Value("${notification.mail.retention-days:180}")
+    private int retentionDays = 180;
+
     /** .invalid 행을 닫을 때의 사유 — SMTP 응답이 아니다. [JA] .invalid の行を閉じる理由 — SMTP の応答ではない。 */
     static final String UNDELIVERABLE_DETAIL = "undeliverable-domain";
-
-    private int retentionDays = 180;
 
     @Transactional
     @Scheduled(fixedDelayString = "${notification.mail.dispatch-interval-ms:5000}",
@@ -143,11 +152,41 @@ public class MailDispatcher {
         }
     }
 
+    /** 합성 우편함에 둔 행의 사유. [JA] 合成メールボックスに置いた行の理由。 */
+    static final String SYNTHETIC_MAILBOX_DETAIL = "synthetic-mailbox";
+
+    /**
+     * 합성 우편함에 둔다 — Redis 가 실패하면 SMTP 의 일시 실패처럼 재시도로 돌린다(배치는 계속 — 메일 서버 문제가 아니다).
+     * [JA] 合成メールボックスに置く — Redis が失敗したら SMTP の一時失敗と同じく再試行へ(バッチは続ける — メールサーバーの問題ではない)。
+     */
+    private boolean deliverToSyntheticMailbox(MailMessage message) {
+        MailTemplates.Rendered rendered = MailTemplates.render(
+                resolveRegion(message), message.getKind(), mailService.readParams(message));
+        try {
+            syntheticMailbox.deliver(message.getToEmail(), rendered.subject(), rendered.text());
+        } catch (RuntimeException e) {
+            log.warn("합성 우편함에 두지 못했다 — 다시 시도: mailId={} cause={}", message.getMailId(), e.getClass().getSimpleName());
+            message.scheduleRetry(SYNTHETIC_MAILBOX_DETAIL, retryBackoffMs, retryBackoffMaxMs);
+            if (!message.canRetry(maxAttempts)) {
+                message.giveUp("재시도 상한 초과");
+            }
+            return true;
+        }
+        // SENT 로 닫는다 — recordAttempt 가 종료 상태에서 params(링크)를 지운다. [JA] SENT で閉じる — 終了状態で params を消す。
+        message.recordAttempt(MailStatus.SENT, SYNTHETIC_MAILBOX_DETAIL);
+        return true;
+    }
+
     /** @return 상태가 확정됐으면 true, 일시적 실패라 배치를 멈춰야 하면 false */
     // [JA] @return 状態が確定したら true、一時失敗でバッチを止めるべきなら false
     private boolean sendOne(MailMessage message) {
         // 이중 방어 — 큐에 넣을 때 거르기 전에 들어간 행(.invalid)도 SMTP 를 부르지 않고 닫는다(docs/133 §5-3).
         // [JA] 二重の防御 — キュー投入時の除外より前に入った行(.invalid)も SMTP を呼ばずに閉じる。
+        // 합성 계정(스위치 켜짐 · synthetic.invalid) — SMTP 대신 합성 우편함에(docs/133 §5-3). 같은 틀로 그려 인증 링크가 진짜와 같다.
+        // [JA] 合成アカウント — SMTP の代わりに合成メールボックスへ。同じテンプレートで描くので認証リンクが本物と同じ。
+        if (syntheticMailbox.accepts(message.getToEmail())) {
+            return deliverToSyntheticMailbox(message);
+        }
         if (EmailAddresses.isUndeliverable(message.getToEmail())) {
             message.recordAttempt(MailStatus.FAILED, UNDELIVERABLE_DETAIL);
             return true;

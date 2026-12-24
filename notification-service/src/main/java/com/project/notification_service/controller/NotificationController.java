@@ -57,6 +57,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class NotificationController {
 
+    /** 합성 계정의 휴대폰 인증 거절 문구. [JA] 合成アカウントの携帯認証の拒否文言。 */
+    static final String SYNTHETIC_SMS_REJECTED = "합성 계정은 휴대폰 인증을 쓰지 않습니다";
+
     private final NotificationService notificationService;
     private final VerificationService verificationService;
     private final BroadcastService broadcastService;
@@ -289,7 +292,14 @@ public class NotificationController {
     @PostMapping("/phone/verification")
     public ResponseEntity<Map<String, Object>> requestCode(
             @RequestHeader(value = "User-Id", required = false) Long userId,
+            @RequestHeader(value = com.project.common.synthetic.SyntheticJourney.USER_HEADER, required = false) String synthetic,
             @Valid @RequestBody VerifyPhoneRequest request) {
+
+        // 합성 계정(게이트웨이가 검증된 클레임에서 쓴 머리)은 SMS 를 보내지 않는다 — 솔라피는 건당 비용이고 번호는 진짜 사람의 것이다(docs/133 §5-3).
+        // [JA] 合成アカウントには SMS を送らない — ソラピは件数課金で、番号は本物の人のものだ。
+        if (com.project.common.synthetic.SyntheticJourney.isSyntheticCaller(synthetic)) {
+            return ResponseEntity.badRequest().body(Map.of("message", SYNTHETIC_SMS_REJECTED));
+        }
 
         IssueResult result = verificationService.issue(
                 request.phone(), PhoneNumbers.regionFrom(request.region()), userId);

@@ -209,14 +209,18 @@ public class CouponController {
     @ApiResponse(responseCode = "409", description = "受け取れない — status は ALREADY_OWNED(受領済み) · NOT_ELIGIBLE(対象外) · UNAVAILABLE")
     @PostMapping("/events/{slug}/claim")
     ResponseEntity<?> claimEventCoupon(@PathVariable("slug") String slug,
-            @RequestHeader(value = "User-Id", required = false) Long userId) {
+            @RequestHeader(value = "User-Id", required = false) Long userId,
+            @RequestHeader(value = com.project.common.synthetic.SyntheticJourney.USER_HEADER, required = false) String synthetic) {
 
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(new MessageResponse("로그인이 필요합니다."));
         }
-
-        CouponService.ClaimResult result = couponService.claimEventCoupon(slug, userId);
+        // 합성 고객(게이트웨이가 검증된 클레임에서 쓴 머리)은 기획전 쿠폰을 받지 않는다 — 고객군 ALL 은 세그먼트를 묻지 않아서
+        // 세그먼트에서 빼는 것만으로는 막히지 않는다(docs/133 §5-3). [JA] 合成顧客はイベントクーポンを受け取らない — ALL は顧客層を問わない。
+        CouponService.ClaimResult result = com.project.common.synthetic.SyntheticJourney.isSyntheticCaller(synthetic)
+                ? CouponService.ClaimResult.notEligible("이 쿠폰의 대상이 아닙니다.")
+                : couponService.claimEventCoupon(slug, userId);
 
         return ResponseEntity
                 .status(result.ok() ? HttpStatus.OK : HttpStatus.CONFLICT)
