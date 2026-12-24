@@ -99,4 +99,4 @@
 ## 7. 残り
 
 - ~~`ops/75` が旧 redis も見る~~ ✅ 2026-12-24 — 段階 **old-master**(切り替え後に旧 redis が単独の主): status が知らせ `rollback` は拒み、`reattach-old` が今の主の複製につなぎ直す。試験 `RedisSentinelScriptTest`(三つ追加) · 実習(再起動 → old-master → rollback 拒否 → reattach-old → cutover → rollback、実習アプリの READONLY 窓 24 秒)。
-- `ops/36` が Sentinel 運用で主を二回替える問題(docs/134 §3-2) — 複製を先に · `SENTINEL FAILOVER` · 旧主の順序をスクリプトに。
+- ✅ `ops/36` が Sentinel 運用で主を二回替える問題(docs/134 §3-2) — 修正(2026-12-25): 複製を先に · `SENTINEL FAILOVER` · 旧主の順、Sentinel にも新しい値、旧 `redis` は再起動しない。実習で主の切り替え一回 · アプリのエラー 0。
