@@ -5,7 +5,7 @@
 A microservice e-commerce site built on Spring Cloud. **It runs in production.**
 Rather than a log of features built, the focus is on recording **how broken things were found, why they were fixed the way they were, and how recurrence was prevented**.
 
-🌐 **Production site** — https://www.ysyproject.com (OCI Ampere arm64 · k3s · Cloudflare Tunnel)
+🌐 **Production site** — https://www.ysyproject.com (6-node k3s: 5 on OCI — apps · primary DB · DB standby · Redis replica · HPA trials — plus 1 at home for the frontend · Cloudflare Tunnel)
 
 🧭 **For interviewers** — claims and where to check them (commands to run against production, code, tests) on one page: [INTERVIEW-GUIDE.en.md](INTERVIEW-GUIDE.en.md)
 
