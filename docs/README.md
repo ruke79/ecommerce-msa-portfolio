@@ -16,14 +16,14 @@
 | 15 分 | 上に加えて [00 Before/After 総合索引](00-before-after.md) → [54 改善の総まとめと実務基準](54-improvements-vs-practice.md) |
 | テーマ別 | 下の表から関心のある領域を選びます |
 | 運用者 | [33 デプロイ Runbook](33-deploy-runbook.md) → [36 デプロイパイプライン](36-deployment-pipeline.md) → [34 受け入れチェックリスト](34-acceptance-checklist.md) → [96 運用スクリプト — シナリオ別](96-ops-scripts-by-scenario.md) · [運用スクリプト一覧](../ops/README.md) |
-| 設計から | [D-01 ユースケース](design/01-use-cases.md) → [D-02 クラス図](design/02-class-diagrams.md) → [D-03 業務プロセス](design/03-business-processes.md) → [D-04 シーケンス · 状態](design/04-sequence-and-state.md) |
+| 設計から | [D-01 ユースケース](design/01-use-cases.md) → [D-02 クラス図](design/02-class-diagrams.md) → [D-03 業務プロセス](design/03-business-processes.md) → [D-04 シーケンス · 状態](design/04-sequence-and-state.md) → [D-05 リレーションの決定](design/05-relationship-decisions.md) |
 | 開発者 | [61 新サービス追加チェックリスト](61-adding-a-service.md) → [17 テスト戦略](17-testing.md) → [55 無停止マイグレーション](55-zero-downtime-migrations.md) |
 
 ---
 
 ## 0. 設計仕様
 
-ソフトウェア工学の標準成果物（ユースケース · クラス · 業務フロー · シーケンス · 状態）を **今のコードから** 読み取り、Mermaid で描きました。下の番号付きドキュメントが「なぜ · どう直したか」なら、この 4 本は「今なにがどうなっているか」です。番号は `docs/design/` の中で別に数えます。
+ソフトウェア工学の標準成果物（ユースケース · クラス · 業務フロー · シーケンス · 状態 · DB リレーションの決定）を **今のコードから** 読み取り、Mermaid で描きました。下の番号付きドキュメントが「なぜ · どう直したか」なら、この 5 本は「今なにがどうなっているか」です。番号は `docs/design/` の中で別に数えます。
 
 | # | ドキュメント | 内容 | 状態 |
 |---|---|---|---|
@@ -31,6 +31,7 @@
 | D-02 | [クラス図](design/02-class-diagrams.md) | サービス地図（集約ルート · サービス間の id 参照）· サービスごとのエンティティ · 列挙型 · ドメインメソッド · 主要コンポーネント（テーブル水準は [69 ERD](69-erd.md)） | ✅ |
 | D-03 | [業務プロセス](design/03-business-processes.md) | 注文 → 決済 → 在庫 → 配送 → 購入確定、決済手段別、在庫引当 · 欠品キャンセル、返品 · 返金、会員登録 · メール認証、ログイン · セッション失効、補償の表 | ✅ |
 | D-04 | [シーケンス · 状態図](design/04-sequence-and-state.md) | 注文作成 · 決済 Saga · パスワード再設定のシーケンス、注文 · 在庫引当 · 配送の箱 · クーポン · 問い合わせ · 決済 · アウトボックス · メールの状態 | ✅ |
+| D-05 | [DB リレーションの決定](design/05-relationship-decisions.md) | 関係を決める順序(図) · サービス境界と id 参照 · 1:1 · 1:N · N:M を選んだ理由(OrderAddress V25 · ProductSku → Color · ProductSubcategory · CouponTarget) · スナップショット列 · ロック · 一意性 · 冪等 · マッピング規則(テーブル水準は [69 ERD](69-erd.md)) | ✅ |
 
 ## 1. 概要 · 総まとめ
 

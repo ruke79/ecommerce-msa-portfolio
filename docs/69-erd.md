@@ -85,7 +85,7 @@ erDiagram
     }
     PAYMENT {
         bigint payment_id PK
-        bigint order_id UK
+        bigint order_id UK "(order_id, tracking_id) の複合一意"
         bigint customer_id
     }
     USERS ||--o{ REVIEW : "user_id"
@@ -94,7 +94,7 @@ erDiagram
     PRODUCT_SKU ||--o{ PRODUCT_SIZE : "skuproduct_id"
     CART ||--o{ CART_PRODUCT : "cart_id"
     ORDERS ||--o{ ORDER_PRODUCT : "order_id"
-    USERS ||..o{ CART : "user_id"
+    USERS ||..o| CART : "user_id (uq_cart_user)"
     USERS ||..o{ ORDERS : "customer_id"
     USERS ||..o{ PAYMENT : "customer_id"
     PRODUCT ||..o{ REVIEW : "product_id"
@@ -110,6 +110,8 @@ erDiagram
 - サービスごとに DB が別(database-per-service)。他サービスの行を FK で結ばず、**id だけ**を持つ。
 - `order_product.sku_code` は catalog の `product_size.sku_code` を注文時点でコピーした値 — 元が変わっても注文記録はそのまま(docs/65)。
 - `stock_reservation` は catalog DB にあるが order の `order_id` を持つ — 決済前に在庫を確保しておく表(docs/59)。
+- カートはユーザーごとに 1 つ — `cart.user_id` に UNIQUE `uq_cart_user`(cart V5)。サービスをまたぐ id の値だが、一意性はかける。
+- 関係ごとになぜその形なのか(1:1 · N:1 · 連結エンティティ · スナップショット列 · ロック)は [D-05 DB リレーションの決定](design/05-relationship-decisions.md)。
 
 ## 2. サービス別(自動生成)
 

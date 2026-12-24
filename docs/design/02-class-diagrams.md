@@ -2,7 +2,7 @@
 
 > 作成日: 2026-11-29 · 状態: ✅ · 根拠: 各サービス `src/main` の JPA エンティティ · Mongo ドキュメント · 列挙型(コードから読み取った — 手で推測した関係はない)
 >
-> 関連: [01 ユースケース](01-use-cases.md) · [03 業務プロセス](03-business-processes.md) · [04 シーケンス · 状態](04-sequence-and-state.md) · [69 ERD — 実際のスキーマ](../69-erd.md)
+> 関連: [01 ユースケース](01-use-cases.md) · [03 業務プロセス](03-business-processes.md) · [04 シーケンス · 状態](04-sequence-and-state.md) · [69 ERD — 実際のスキーマ](../69-erd.md) · [05 DB リレーションの決定](05-relationship-decisions.md)
 
 ## 0. 読み方
 
