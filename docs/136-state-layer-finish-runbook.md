@@ -10,7 +10,7 @@
 | 何 | 本番 | 実習 |
 |---|---|---|
 | 商品検索エンジン | PostgreSQL(`SEARCH_ENGINE=postgres`、ES なし) — コードはいつでも切り替え可能(docs/112 §13) | `SEARCH_ENGINE=es` |
-| 共用 Redis | **Sentinel へ切り替え済み**(2026-12-17 — 主 `redis-ha-a-0` · 複製 `redis-ha-s-0` · Sentinel 3)。旧 `redis` はまだある | `ops/75 status` = **fresh**(切り替え前 — `redis-ha` の二つは空の主、Sentinel 0、アプリは旧 `redis` に 133 接続) |
+| 共用 Redis | **Sentinel へ切り替え済み**(2026-12-17 — 主 `redis-ha-a-0` · 複製 `redis-ha-s-0` · Sentinel 3)。旧 `redis` は **0 レプリカ**(2026-12-24 — §3 ①、見守り ② は 12-31 まで) | `ops/75 status` = **fresh**(切り替え前 — `redis-ha` の二つは空の主、Sentinel 0、アプリは旧 `redis` に 133 接続) |
 | キャッシュシャード | **C1 有効**(2026-12-15 — シャード `cache-redis-0` 一つ、`k8s-overlays/local/cache-shards.yaml`) | 同じ |
 | レビュー | シードしていない | 400 万 |
 
@@ -44,8 +44,8 @@
 | 段階 | コマンド(本番ノード、ユーザー) | 確認 |
 |---|---|---|
 | ⓪ 前提 | `./ops/75-redis-sentinel.sh status` | 段階 **切り替え済み** · 旧 redis のアプリ接続 **0**(あればそのサービスのイメージが Redisson ヘルパー以前 — docs/119 §10 の 2 回目)。段階が **old-master** なら旧 redis が再起動して単独の主(§3-1) — 引退させるのでそのまま ① へ進んでよい(戻しの窓を残すなら先に `./ops/75-redis-sentinel.sh reattach-old`) |
-| ① 0 に(戻せる) | `kubectl -n redis scale deploy/redis --replicas=0` | `ops/75 status` が同じ主 · 複製 1 · Sentinel 3 · 警報が静か。`ops/36` は 0 レプリカを飛ばすようになる(dry-run の対象一覧) |
-| ② 一週間見守る | — | アプリログの `redis.redis.svc` 接続エラー 0(`kubectl -n ecommerce logs … \| grep -c 'redis.redis.svc'`) · 毎日のトラフィック試験に回帰なし |
+| ① 0 に(戻せる) | `kubectl -n redis scale deploy/redis --replicas=0` | `ops/75 status` が同じ主 · 複製 1 · Sentinel 3 · 警報が静か。`ops/36` は 0 レプリカを飛ばすようになる(dry-run の対象一覧)。✅ **本番 2026-12-24** — status は切り替え済み · 「旧 redis: 届かない」 · s-0 のリンク up · Sentinel 3 つが同じ主、`ops/36 --dry-run` の ① · ④ から `deploy/redis` が外れた。Sentinel の「複製 2」は止まった旧 redis を覚えているだけ(害なし — `RedisReplicaDown` は正常な複製の数を見る) — ④ の後に `SENTINEL RESET ecommerce` で消す。0 にする前の段階(old-master だったか)は見ていない |
+| ② 一週間見守る(本番 〜2026-12-31) | — | アプリログの `redis.redis.svc` 接続エラー 0(`kubectl -n ecommerce logs … \| grep -c 'redis.redis.svc'`) · 毎日のトラフィック試験に回帰なし |
 | ③ ツールの既定値を変える(リポジトリにコミット) | 下の表 | ガード · テスト |
 | ④ マニフェストから外す(リポジトリにコミット → ユーザーが適用) | k8s/90 の `redis` Deployment · Service · PVC `redis-data`(PVC は最後 — 消した後は戻すデータがない) | `ops/75` の `OLD` を使う動作(seed · rollback)が「なし」と知らせて止まるか |
 
