@@ -2,7 +2,7 @@
 
 > 🌐 日本語
 
-作成 2026-12-23(ユーザー — 「AI Agent を使って … 毎日 会員登録/退会、商品検索、購入、支払いから、取消(支払い段階、配送段階(不可も含む))、レビュー書きの段階を実行」→「docs/133 設計から」) · 状態 📝 設計 · §9 の七つをすべて推奨案で決定(2026-12-23) — 実装なし、次は P0 の実習での再現
+作成 2026-12-23(ユーザー — 「AI Agent を使って … 毎日 会員登録/退会、商品検索、購入、支払いから、取消(支払い段階、配送段階(不可も含む))、レビュー書きの段階を実行」→「docs/133 設計から」) · 状態 📝 設計 · §9 の七つをすべて推奨案で決定(2026-12-23) · **P0 再現 完了(2026-12-24 — コンテナ試験、§7-1 · §7-2)** — 次は P1 の表示 · 遮断
 先行文書: [docs/106](106-daily-prod-traffic-test.md)(毎日の読み取り負荷 — この文書はその **書き込み版**) · [docs/100](100-demo-accounts.md)(デモアカウント — アカウント表示 · クレーム · ゲートウェイヘッダーの先例) · [docs/118](118-synthetic-traffic-separation.md)(合成リクエストの分離 — ヘッダー `X-Synthetic`) · [docs/127](127-double-entry-ledger-plan.md)(元帳 — 合成注文も仕訳する) · [docs/108](108-delivery-traffic-test.md)(模擬配送業者 `SIMULATED`) · [docs/49](49-payment-providers.md)(返金ルール)
 
 ## 0. 一行
@@ -143,6 +143,49 @@
 | **P3 実習リハーサル** | P0 と同じ実行で汚れ 0 を確認 · 3 日連続(日をまたぐ注文 — レビュー · 結末 E まで) | 汚れ 0 · 期待結果 100% |
 | **P4 本番** | 小さな数(登録 1 · 購入 1 · レビュー 0)で手動実行 → 3 日後に範囲全体 → タイマー | 1 週間アラートなし |
 | **P5 エージェント(任意)** | 失敗した日の要約(§4 ①) · 週 1 回の画面点検(§4 ②) | ユーザーの判断 |
+
+### 7-1. P0 の結果 — コンテナ試験で再現(2026-12-24)
+
+実習クラスターの代わりに **コンテナ試験** で行った(ユーザーの決定 — クラウドセッションからは実習の kubeconfig を読めなかった)。試験は **今の(塞がれていない)挙動** を期待値として書く — P1 で塞いだら期待値を反転し、そのまま「戻すと失敗する試験」として使う。変異確認: `EmailAddresses.isValid` が `.invalid` を拒否するように変えると、コンパイル 0 · ⑤ 失敗 → 元に復旧。
+
+| # | 汚れ | 数値 | 試験 |
+|---|---|---|---|
+| ① | キーなしで `…@synthetic.invalid` が登録の検証を通る | `@Email` だけ — 違反 0 | user `SyntheticSignupPollutionTest` |
+| ② | `.invalid` の登録でも確認メールのアウトボックス行を書く | 登録 1 → メール行 1 | 同じ試験 |
+| ③ | 合成アカウントが普通の客と同じ | `sign_up_method='email'` · ROLE_USER | 同じ試験 |
+| ④ | `.invalid` を「送れるアドレス」と判定 | `synthetic.invalid` · 退会匿名化の `deleted.invalid` どちらも真 | notification `SyntheticMailPollutionTest` |
+| ⑤ | 一日の上限 50 人の確認メールがすべて送信器(本番は SMTP)へ | 50 / 50 通 · すべて SENT — 返送 50 | 同じ試験 |
+| ⑥ | 合成注文が本物の売上勘定に | 純売上 4100: 100 → **200** · PG 未収金 `1100-PORTONE` 190(95 × 2) | order `SyntheticOrderPollutionIntegrationTest`(コンテナ) |
+| ⑦ | 購入集計(ランク · PURCHASED セグメントの入力)が合成客を購入者として数える | 顧客 2 / 2 | 同じ試験 |
+| ⑧ | 注文表に合成 · 試験 · デモの列がない | 0 列 | 同じ試験 |
+| ⑨ | 合成レビューが本物の商品の評価を — **`sign_up_method='synthetic'` の印があっても** | 本物四つの 5.0 → 1 点四つで **3.0** · 分布 1 点 4 · 5 点 4 | user `SyntheticReviewPollutionTest`(コンテナ) |
+| ⑩ | 合成注文が本物の商品の最後の在庫を確保する | 在庫 2 → 合成が 2 確保 → 本物の客の 1 個の注文が品切れ | catalog `SyntheticStockPollutionTest` |
+| ⑪ | catalog は誰が買ったか知らない | 予約要求(HTTP DTO · gRPC `ReserveRequest`) · 減算イベント `ProductUpdateRequest` に客のフィールド 0 · `Product` に合成 · 非表示の列 0 | 同じ試験 |
+
+**読み取ったこと — 印だけでは塞がらない(⑨)**: 評価のクエリは書き手を見ない。アカウントに印を付けても集計ごとに結合 · 条件を足す必要があり、一つでも漏れれば漏れる。だから §5-4 の「合成客は合成商品だけ」が本当の遮断である — レビュー · 在庫 · 販売数 · 評価がすべて合成商品にだけ積もる。集計からの除外(§5-7)は商品 id で除けないもの(登録数 · セグメント · 売上)だけに。
+
+### 7-2. 集めて読む場所の一覧(§5-7 — 2026-12-24 コード全数)
+
+| サービス | 場所 | 計算 | 除く値 | P1 で |
+|---|---|---|---|---|
+| user | `SegmentService`(:59 · 67 · 70 · 74) · `/user/segments` | NEW · EXISTING · PURCHASED · ランクの顧客群 | `sign_up_method` | 合成アカウントはセグメントから外す(§5-3) |
+| user | `CustomerTierScheduler` → `CustomerTierService` · `UserRepository.updateTier` · `demoteStale` | ランク · 累計注文数 | `sign_up_method` | 合成はランク計算の外 |
+| user | `ReviewRepository.countByRating` · `averageRatingByProduct` → `ReviewService.publishRating` · `ReviewRatingReconciler` | 評価の分布 · 平均 → catalog | 商品 id(合成商品) | 合成商品だけなので本物の商品はそのまま |
+| user | `ReviewLikeRepository`(:45) | レビューのいいね数 | `user_id` → `sign_up_method` | ジャーニーにいいねはない — しない |
+| order | `aggregatePurchases` · `/internal/purchase-stats` | 顧客ごとの購入集計(ランクの入力) | `payment_provider` | `SYNTHETIC` を外す |
+| order | `UnconfirmedPaymentWatch`(:46) | 未確認決済のゲージ(警報) | `payment_provider` | `SYNTHETIC` はすぐ確定なので積もらないことを試験で |
+| order | `LedgerReconciliation` · `/admin/ledger/accounts` · `LedgerReconcileJob` | 勘定残高 · 照合ゲージ | PG 未収金だけプロバイダー別(`1100-SYNTHETIC`) — 売上 4100 · 4200 はプロバイダーの区別なし | 売上報告は注文との結合で `SYNTHETIC` を外す · 照合は合成も閉じなければならない |
+| catalog | `RatingBatchService` · `/api/product/rating` | `product.rating` の反映 | 商品 id | 元(user)が合成商品だけ |
+| catalog | `ProductService.updateSoldValue`(product-update) | SKU の販売数 `sold` | 商品 id だけ | 合成商品だけ |
+| catalog | `SearchDocuments` · `SearchService` · `EsProductQuery` | ES の `sold` · `rating` · 評価フィルタ | 商品 id | 合成商品は索引しない(§5-4) |
+| catalog | `SearchLogIngest` → `SearchLogStore.totals` · `top` · `popular` → オートコンプリート | 検索数 · 上位検索語 · オートコンプリート候補 | **なし** — 出所の列なし · `X-Synthetic` を読まない | 合成ジャーニーの検索はビーコンを送らない、または `X-Synthetic` があれば書かない(P1 に追加) |
+| coupon | `UserMessageListener`(user-created) | 登録クーポンの発行 | イベントにない | 合成アカウントは user-created に印 · クーポン発行を飛ばす(P1 に追加) |
+| coupon | `CouponService.claimEventCoupon` | 企画クーポンの顧客群 | user のセグメント | セグメントから外れれば一緒に外れる |
+| frontend | `browse.jsx` `sortProducts` | 人気 · 評価 · 販売数の順 | 商品 id | 合成商品は一覧にない |
+
+確認したがないもの: 管理者の統計ダッシュボード · 注文数 · 売上 · 登録数の Prometheus 業務カウンター · おすすめ · saga-projection の複数注文の集計(注文一つ単位の状態だけ)。デモアカウント(docs/100)も **集計から外す場所がない** — 先例は管理者の返金画面の「デモ」表示(`@demo.invalid`)一つ。退会の匿名化はメールを `@deleted.invalid` で上書きするので、**退会した合成アカウントはメールのドメインで区別できない** — 基準は `sign_up_method`(匿名化が触らない)。
+
+P0 で新たに出た P1 の仕事: 検索ログ · 登録クーポン(上の表の「追加」二つ)。
 
 ## 8. 試験(ガード)
 
