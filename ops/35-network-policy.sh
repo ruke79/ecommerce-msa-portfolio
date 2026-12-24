@@ -36,13 +36,27 @@ EGRESS_GROUPS="internal public mail mongo metrics cloudflared backup"
 IMAGE="${PROBE_IMAGE:-mirror.gcr.io/library/busybox:1.36}"
 TIMEOUT=3
 
+# 共用 Redis のアドレス — Sentinel 三つに今の主を聞き、誰も答えなければ(切り替え前 · 実習 fresh)旧 redis(docs/136 §3 ③ —
+# 旧 redis は 2026-12-24 に 0 レプリカ、マニフェストから外れるとその名前はない)。接続の確認なので主でなくてもよいが、いつもある方を選ぶ。
+shared_redis_host() {
+    local s h
+    for s in redis-sentinel-a-0 redis-sentinel-a-1 redis-sentinel-s-0; do
+        h="$(kubectl -n redis exec "$s" -c sentinel -- sh -c \
+            'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 26379 SENTINEL get-master-addr-by-name ecommerce' </dev/null 2>/dev/null \
+            | tr -d '\r' | sed -n 1p)" || h=""
+        case "$h" in redis-ha-?-0.*) echo "$h"; return 0 ;; esac
+    done
+    echo "redis.redis.svc.cluster.local"
+}
+REDIS_PROBE="${REDIS_PROBE:-$(shared_redis_host):6379}"
+
 ALLOWED_FROM_ECOMMERCE=(
   "gateway-server.ecommerce.svc.cluster.local:8000"
   "user-service.ecommerce.svc.cluster.local:8080"
   "catalog-service.ecommerce.svc.cluster.local:8081"
   "order-service.ecommerce.svc.cluster.local:8084"
   "postgres.postgres.svc.cluster.local:5432"
-  "redis.redis.svc.cluster.local:6379"
+  "$REDIS_PROBE"
   "kafka.kafka.svc.cluster.local:9092"
   "mongodb.mongodb.svc.cluster.local:27017"
   "elasticsearch.elasticsearch.svc.cluster.local:9200"
@@ -51,7 +65,7 @@ BLOCKED_FROM_DEFAULT=(
   "user-service.ecommerce.svc.cluster.local:8080"
   "order-service.ecommerce.svc.cluster.local:8084"
   "postgres.postgres.svc.cluster.local:5432"
-  "redis.redis.svc.cluster.local:6379"
+  "$REDIS_PROBE"
 )
 
 # 一つの名前空間から対象に TCP 接続を試み "対象 OK|FAIL" の行を返す。Pod は終わったら消す。
@@ -296,7 +310,7 @@ egress_targets() {   # $1 = internal | public
             "gateway-server.ecommerce.svc.cluster.local:8000"
             "user-service.ecommerce.svc.cluster.local:8080"
             "postgres.postgres.svc.cluster.local:5432"
-            "redis.redis.svc.cluster.local:6379"
+            "$REDIS_PROBE"
             "kafka.kafka.svc.cluster.local:9092"
             "$node:4318" )
     # ふさがれるべきもの: クラウドメタデータ、ノードの kubelet(10250 — 常に起動している)
@@ -328,7 +342,7 @@ egress_targets() {   # $1 = internal | public
                     "user-service.ecommerce.svc.cluster.local:8080" ) ;;
         backup)   # postgres-backup・restore-drill — postgres だけ
             ALLOW=( "dns:postgres.postgres.svc.cluster.local" "postgres.postgres.svc.cluster.local:5432" )
-            BLOCK=( "169.254.169.254:80" "$node:10250" "1.1.1.1:443" "redis.redis.svc.cluster.local:6379"
+            BLOCK=( "169.254.169.254:80" "$node:10250" "1.1.1.1:443" "$REDIS_PROBE"
                     "gateway-server.ecommerce.svc.cluster.local:8000" ) ;;
     esac
 }

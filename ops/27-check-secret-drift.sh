@@ -158,7 +158,19 @@ if want redis; then
     if ! kubectl -n redis get secret redis-auth >/dev/null 2>&1; then
         skip "redis-auth Secret がありません (マネージド Redis を使う構成なら正常)"
     else
-        ENVJSON="[$(secret_env APP_PW "$REDIS_APP_KEY"),{\"name\":\"REDIS_HOST\",\"value\":\"${REDIS_HOST:-redis.redis.svc.cluster.local}\"}]"
+        # 共用 Redis の今の主 — Sentinel 三つに順に聞き、誰も答えなければ(切り替え前 · 実習 fresh)旧 redis(docs/136 §3 ③ —
+        # 旧 redis は 2026-12-24 に 0 レプリカなのでそのアドレスでは「届かない」になる)。REDIS_HOST を渡せばそのまま。
+        if [ -z "${REDIS_HOST:-}" ]; then
+            for s in redis-sentinel-a-0 redis-sentinel-a-1 redis-sentinel-s-0; do
+                h="$(kubectl -n redis exec "$s" -c sentinel -- sh -c \
+                    'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 26379 SENTINEL get-master-addr-by-name ecommerce' </dev/null 2>/dev/null \
+                    | tr -d '\r' | sed -n 1p)" || h=""
+                case "$h" in redis-ha-?-0.*) REDIS_HOST="$h"; break ;; esac
+            done
+            REDIS_HOST="${REDIS_HOST:-redis.redis.svc.cluster.local}"
+        fi
+        note "対象 $REDIS_HOST"
+        ENVJSON="[$(secret_env APP_PW "$REDIS_APP_KEY"),{\"name\":\"REDIS_HOST\",\"value\":\"$REDIS_HOST\"}]"
         OUT=$(run_probe redisdrift-check redis:7-alpine \
             'REDISCLI_AUTH="$APP_PW" redis-cli -h "$REDIS_HOST" ping 2>&1' \
             "$ENVJSON")
@@ -173,11 +185,12 @@ if want redis; then
                 note "  kubectl -n redis create secret generic redis-auth \\"
                 note "    --from-literal=password=\"\$LOCAL_DB_PASSWORD\" \\"
                 note "    --dry-run=client -o yaml | kubectl apply -f -"
-                note "  kubectl -n redis rollout restart deploy/redis" ;;
+                note "  次に Redis を再起動 — Sentinel なら複製を先に · 主は最後(./ops/75-redis-sentinel.sh status で主を見る、docs/134 §3-2)、"
+                note "  旧い単一の redis なら kubectl -n redis rollout restart deploy/redis" ;;
             *"Connection refused"*|*"Could not connect"*)
                 bad "Redis に届きませんでした — ポッドがない可能性があります"
                 note "⚠️ Service は残っているので名前解決と ClusterIP は正常です。"
-                note "  kubectl -n redis get endpoints redis    # <none> ならポッドがありません" ;;
+                note "  kubectl -n redis get pods    # 対象($REDIS_HOST)のポッドが Running か" ;;
             *)
                 bad "判断できない失敗です"
                 printf '%s\n' "$OUT" | head -3 | sed 's/^/      /' ;;

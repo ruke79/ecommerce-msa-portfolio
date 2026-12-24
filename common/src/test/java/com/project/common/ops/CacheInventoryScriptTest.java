@@ -42,6 +42,9 @@ class CacheInventoryScriptTest {
         Files.writeString(f, """
                 #!/bin/sh
                 log="%s"
+                # Sentinel 에게 지금 주를 묻는 것 — FAKE_MASTER 가 있으면 그 이름으로 답한다 / [JA] Sentinel への今の主の問い合わせ
+                case "$*" in *"SENTINEL get-master-addr-by-name"*) [ -n "${FAKE_MASTER:-}" ] && printf '%%s\\r\\n6379\\r\\n' "$FAKE_MASTER"; exit 0 ;; esac
+                echo "EXEC $*" >> "$log"
                 while [ "$#" -gt 0 ] && [ "$1" != rcli ]; do shift; done
                 [ "$1" = rcli ] && shift
                 echo "ARGS $*" >> "$log"
@@ -100,6 +103,21 @@ class CacheInventoryScriptTest {
         assertThat(r.out().indexOf("search_cache")).isLessThan(r.out().indexOf("product_cache"));
         String log = Files.readString(tmp.resolve("kubectl.log"));
         assertThat(log).doesNotContainPattern("(?i)\\bKEYS\\b").contains("ARGS --scan --count 1000 -i 0.01");
+    }
+
+    @Test
+    @DisplayName("🔴 공용 Redis 는 Sentinel 이 아는 지금 주(redis 컨테이너) — Sentinel 이 없으면 옛 redis(docs/136 §3 ③)")
+    void sharedRedisIsSentinelMaster() throws Exception {
+        fakeKubectl();
+        Run r = run(Map.of("FAKE_MASTER", "redis-ha-s-0.redis-ha.redis.svc.cluster.local"), "inventory");
+        assertThat(r.code()).as(r.out()).isZero();
+        String log = Files.readString(tmp.resolve("kubectl.log"));
+        assertThat(log).contains("EXEC -n redis exec -i pod/redis-ha-s-0 -c redis -- ").doesNotContain("deploy/redis");
+
+        Files.delete(tmp.resolve("kubectl.log"));
+        Run old = run(Map.of(), "inventory");
+        assertThat(old.code()).as(old.out()).isZero();
+        assertThat(Files.readString(tmp.resolve("kubectl.log"))).contains("EXEC -n redis exec -i deploy/redis -- ").doesNotContain("redis-ha");
     }
 
     @Test

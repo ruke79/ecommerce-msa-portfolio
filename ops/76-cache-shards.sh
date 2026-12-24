@@ -24,7 +24,9 @@
 # 🔒 キー名は出さない(ユーザー id を含むキーがある) — 接頭辞と数だけ。パスワードはポッド内の環境変数だけ(外に出ない)。
 set -euo pipefail
 REDIS_NS="${REDIS_NAMESPACE:-redis}"
-REDIS_TARGET="${REDIS_TARGET:-deploy/redis}"
+# 共用 Redis — 空なら Sentinel に今の主を聞く(旧 redis は 2026-12-24 に 0 レプリカ — docs/136 §3 ③)
+REDIS_TARGET="${REDIS_TARGET:-}"
+REDIS_CONTAINER="${REDIS_CONTAINER:-}"
 SAMPLE="${SAMPLE:-30}"
 APP_NS="${APP_NAMESPACE:-ecommerce}"
 RING_PY="${RING_PY:-$(cd "$(dirname "$0")" && pwd)/tools/cache_shard_ring.py}"
@@ -32,8 +34,24 @@ RING_PY="${RING_PY:-$(cd "$(dirname "$0")" && pwd)/tools/cache_shard_ring.py}"
 die()  { echo "ERROR: $*" >&2; exit 1; }
 info() { echo ">>> $*"; }
 
+# 共用 Redis の今の主 — Sentinel 三つに順に聞き(主が s-0 に移っていることがある)、誰も答えなければ(切り替え前 · 実習 fresh)
+# 旧 redis。書き込み(flush · CONFIG SET)があるので複製へ行ってはいけない。一度決めたら聞き直さない。
+resolve_redis_target() {
+    [ -n "$REDIS_TARGET" ] && return 0
+    local s h
+    for s in redis-sentinel-a-0 redis-sentinel-a-1 redis-sentinel-s-0; do
+        h="$(kubectl -n "$REDIS_NS" exec "$s" -c sentinel -- sh -c \
+            'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 26379 SENTINEL get-master-addr-by-name ecommerce' </dev/null 2>/dev/null \
+            | tr -d '\r' | sed -n 1p)" || h=""
+        case "$h" in redis-ha-?-0.*) REDIS_TARGET="pod/${h%%.*}"; REDIS_CONTAINER=redis; return 0 ;; esac
+    done
+    REDIS_TARGET=deploy/redis
+}
 # ポッド内の redis-cli — 引数はそのまま、コマンドは stdin でも受ける
-rcli() { kubectl -n "$REDIS_NS" exec -i "$REDIS_TARGET" -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"' rcli "$@"; }
+rcli() {
+    kubectl -n "$REDIS_NS" exec -i "$REDIS_TARGET" ${REDIS_CONTAINER:+-c "$REDIS_CONTAINER"} -- \
+        sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"' rcli "$@"
+}
 # キャッシュシャード一つの redis-cli — シャード id = Deployment 名
 rcli_at() { local id="$1"; shift; kubectl -n "$REDIS_NS" exec -i "deploy/$id" -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"' rcli "$@"; }
 
@@ -209,6 +227,7 @@ cmd_repro() {
     need_ring
     local sub="${1:-}" used max orig policy new headroom id
     repro_lab_or_die
+    resolve_redis_target
     case "$sub" in
         prepare)
             headroom="${2:-4}"
@@ -332,6 +351,10 @@ print(f"  {'合計(キー値の推定)':<28} {sum(r[2] for r in rows):>8} {total
 EOF
     echo "  ※ キャッシュ層へ行くもの(docs/120 §1): Spring キャッシュ名(search_cache · products · *_cache …) · カートキャッシュ。残りは状態層。"
 }
+
+# 共用 Redis を使う動作だけ今の主を決める(一度 — サブシェルで聞き直さないように)
+# repro は本番の確認(repro_lab_or_die)を通ってから決める — 本番では Redis に何も送らない(CacheReproScriptTest)
+case "${1:-}" in inventory|flush) resolve_redis_target ;; esac
 
 case "${1:-}" in
     inventory) shift; cmd_inventory "$@" ;;

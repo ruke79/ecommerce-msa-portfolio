@@ -35,7 +35,7 @@ import base64, glob, json, os, re, secrets, subprocess, sys
 from collections import defaultdict
 
 PG_NS, PG_DEPLOY = "postgres", "deploy/postgres"
-REDIS_NS, REDIS_DEPLOY = "redis", "deploy/redis"
+REDIS_NS = "redis"
 
 PAIR = re.compile(r'"([^"]*password[^"]*)"\s*:\s*"([^"]*)"', re.IGNORECASE)
 
@@ -73,6 +73,19 @@ print()
 # ── ② Secret·ローカルファイルに同じ値があるか ────────────────────────────────────────
 def kubectl(args, stdin=None):
     return subprocess.run(["kubectl", *args], input=stdin, capture_output=True, text=True)
+
+# 共用 Redis の今の主 — Sentinel 三つに順に聞く。誰も答えなければ(切り替え前 · 実習 fresh)旧 redis(docs/136 §3 ③ —
+# 旧 redis は 2026-12-24 に 0 レプリカ)。認証の確認は複製でもできるが、パスワード交換(ops/36)が先に届く主を見る。
+def redis_target():
+    for s in ("redis-sentinel-a-0", "redis-sentinel-a-1", "redis-sentinel-s-0"):
+        out = kubectl(["-n", REDIS_NS, "exec", s, "-c", "sentinel", "--", "sh", "-c",
+                       'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 26379 SENTINEL get-master-addr-by-name ecommerce'], stdin="")
+        host = (out.stdout.splitlines() or [""])[0].strip() if out.returncode == 0 else ""
+        if re.match(r"^redis-ha-[a-z]-0\.", host):
+            return ["pod/" + host.split(".")[0], "-c", "redis"]
+    return ["deploy/redis"]
+
+REDIS_TARGET = None
 
 res = kubectl(["get", "secrets", "-A", "-o", "json"])
 if res.returncode != 0:
@@ -118,7 +131,10 @@ def pg_login(user, value=None):
 def redis_login(value=None):
     script = ('REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping 2>&1' if value is None
               else 'REDISCLI_AUTH="$(cat)" redis-cli ping 2>&1')
-    out = kubectl(["-n", REDIS_NS, "exec", "-i", REDIS_DEPLOY, "--", "sh", "-c", script], stdin="" if value is None else value)
+    global REDIS_TARGET
+    if REDIS_TARGET is None:
+        REDIS_TARGET = redis_target()
+    out = kubectl(["-n", REDIS_NS, "exec", "-i", *REDIS_TARGET, "--", "sh", "-c", script], stdin="" if value is None else value)
     text = (out.stdout + out.stderr).upper()
     if "PONG" in text:
         return True

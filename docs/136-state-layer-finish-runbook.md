@@ -46,17 +46,17 @@
 | ⓪ 前提 | `./ops/75-redis-sentinel.sh status` | 段階 **切り替え済み** · 旧 redis のアプリ接続 **0**(あればそのサービスのイメージが Redisson ヘルパー以前 — docs/119 §10 の 2 回目)。段階が **old-master** なら旧 redis が再起動して単独の主(§3-1) — 引退させるのでそのまま ① へ進んでよい(戻しの窓を残すなら先に `./ops/75-redis-sentinel.sh reattach-old`) |
 | ① 0 に(戻せる) | `kubectl -n redis scale deploy/redis --replicas=0` | `ops/75 status` が同じ主 · 複製 1 · Sentinel 3 · 警報が静か。`ops/36` は 0 レプリカを飛ばすようになる(dry-run の対象一覧)。✅ **本番 2026-12-24** — status は切り替え済み · 「旧 redis: 届かない」 · s-0 のリンク up · Sentinel 3 つが同じ主、`ops/36 --dry-run` の ① · ④ から `deploy/redis` が外れた。Sentinel の「複製 2」は止まった旧 redis を覚えているだけ(害なし — `RedisReplicaDown` は正常な複製の数を見る) — ④ の後に `SENTINEL RESET ecommerce` で消す。0 にする前の段階(old-master だったか)は見ていない |
 | ② 一週間見守る(本番 〜2026-12-31) | — | アプリログの `redis.redis.svc` 接続エラー 0(`kubectl -n ecommerce logs … \| grep -c 'redis.redis.svc'`) · 毎日のトラフィック試験に回帰なし |
-| ③ ツールの既定値を変える(リポジトリにコミット) | 下の表 | ガード · テスト |
+| ③ ツールの既定値を変える(リポジトリにコミット) | 下の表 | ガード · テスト — ✅ 2026-12-24(ops/27 · 34 · 35 · 76、テスト `CacheInventoryScriptTest` +1 · 実習で Sentinel あり · なし) |
 | ④ マニフェストから外す(リポジトリにコミット → ユーザーが適用) | k8s/90 の `redis` Deployment · Service · PVC `redis-data`(PVC は最後 — 消した後は戻すデータがない) | `ops/75` の `OLD` を使う動作(seed · rollback)が「なし」と知らせて止まるか |
 
 ③ で直すもの(2026-12-23 全数 — `grep -rn 'deploy/redis\|redis\.redis\.svc' ops k8s k8s-overlays`):
 
 | どこ | 今 | 変えるもの |
 |---|---|---|
-| `ops/27-check-secret-drift.sh` | 既定 `REDIS_HOST=redis.redis.svc…` · 案内に `rollout restart deploy/redis` | 新しい主(Sentinel に聞くか `redis-ha-a-0.redis-ha…`) — それまでは `REDIS_HOST=` で上書き |
-| `ops/34-verify-leaked-passwords.sh` | `deploy/redis` 固定 | 新しい主のポッド |
-| `ops/35-network-policy.sh` | 許可 · 遮断の確認一覧に `redis.redis.svc…:6379` | 新しい主 · 複製 · Sentinel(26379) |
-| `ops/76-cache-shards.sh` | `REDIS_TARGET=deploy/redis`(共用 Redis の在庫 · `flush` の無効時の経路) | 新しい主 — それまでは `REDIS_TARGET=pod/redis-ha-a-0` |
+| `ops/27-check-secret-drift.sh` | 既定 `REDIS_HOST=redis.redis.svc…` · 案内に `rollout restart deploy/redis` | 新しい主(Sentinel に聞くか `redis-ha-a-0.redis-ha…`) — それまでは `REDIS_HOST=` で上書き — ✅ 2026-12-24 — Sentinel 三つに今の主を聞き、なければ旧 redis(上書き変数はそのまま) |
+| `ops/34-verify-leaked-passwords.sh` | `deploy/redis` 固定 | 新しい主のポッド — ✅ 2026-12-24 — Sentinel 三つに今の主を聞き、なければ旧 redis(上書き変数はそのまま) |
+| `ops/35-network-policy.sh` | 許可 · 遮断の確認一覧に `redis.redis.svc…:6379` | 新しい主 · 複製 · Sentinel(26379) — ✅ 2026-12-24 — Sentinel 三つに今の主を聞き、なければ旧 redis(上書き変数はそのまま) |
+| `ops/76-cache-shards.sh` | `REDIS_TARGET=deploy/redis`(共用 Redis の在庫 · `flush` の無効時の経路) | 新しい主 — それまでは `REDIS_TARGET=pod/redis-ha-a-0` — ✅ 2026-12-24 — Sentinel 三つに今の主を聞き、なければ旧 redis(上書き変数はそのまま) |
 | `k8s/10-configmap.yaml` | `SPRING_DATA_REDIS_HOST: redis.redis.svc…` | そのまま — Sentinel の値があればアプリはこの値を使わない(`RedisEndpoints` · `RedissonEndpoints`、ガード B-123)。消すと Sentinel の値が抜けた日に `localhost` へ行く。④ の後はこの値の指す先がないというコメントだけ |
 | `ops/36-rotate-redis-password.sh` | — | 直すものなし(`redis-auth` を読むものを探す) |
 
