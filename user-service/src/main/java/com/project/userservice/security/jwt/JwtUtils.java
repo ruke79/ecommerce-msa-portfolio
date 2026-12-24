@@ -203,6 +203,8 @@ public class JwtUtils {
   public static final String TOKEN_TYPE_CLAIM = "tokenType";
   /** 공개 데모 계정 표시(게이트웨이 DemoAccessPolicy 와 같은 이름). [JA] 公開デモアカウントの表示。 */
   public static final String DEMO_CLAIM = "demo";
+  /** 매일 합성 고객 여정의 계정 표시(게이트웨이가 {@code User-Synthetic} 로 하위에 넘긴다 — docs/133 §5-1). [JA] 毎日の合成顧客ジャーニーのアカウント表示。 */
+  public static final String SYNTHETIC_CLAIM = "synthetic";
   public static final String ACCESS = "access";
   public static final String REFRESH = "refresh";
 
@@ -225,6 +227,11 @@ public class JwtUtils {
     // [JA] 公開デモアカウント — ゲートウェイがこの表示で書き込みを止める。更新(リフレッシュ)もこのメソッドなので表示が続く。
     if (user.isDemo()) {
       builder.claim(DEMO_CLAIM, true);
+    }
+    // 합성 고객 — 게이트웨이가 검증된 이 클레임에서만 User-Synthetic 을 붙인다(합성 결제 · 합성 상품의 근거, docs/133 §5-1).
+    // [JA] 合成顧客 — ゲートウェイが検証済みのこのクレームからだけ User-Synthetic を付ける(合成決済 · 合成商品の根拠)。
+    if (user.isSynthetic()) {
+      builder.claim(SYNTHETIC_CLAIM, true);
     }
     return builder
         .issuedAt(new Date(System.currentTimeMillis()))

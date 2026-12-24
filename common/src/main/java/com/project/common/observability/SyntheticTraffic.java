@@ -33,7 +33,9 @@ public final class SyntheticTraffic {
      * [JA] 合成として数えるヘッダー値。新しい道具はここと文書に一緒に足す。ops はシェルスクリプトの curl。
      */
     public static final Set<String> ALLOWED = Set.of(
-            "k6", "daily-load", "limit-run", "search-eval", "site-probe", "search-canary", "ops");
+            "k6", "daily-load", "limit-run", "search-eval", "site-probe", "search-canary", "ops",
+            // 매일 합성 고객 여정(docs/133 §5-1 — ops/80). [JA] 毎日の合成顧客ジャーニー。
+            "daily-journey");
 
     private SyntheticTraffic() {
     }

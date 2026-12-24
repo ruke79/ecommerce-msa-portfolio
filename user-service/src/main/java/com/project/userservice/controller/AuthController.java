@@ -124,16 +124,30 @@ public class AuthController {
         this.authUtil = authUtil;
         this.totpService = totpService;        
     }
+
+    /**
+     * 합성 고객 가입 정책(docs/133 §5-1) — 슬라이스 시험처럼 빈이 없는 곳에서는 꺼진 정책(열쇠 없는 .invalid 는 여전히 거절).
+     * [JA] 合成顧客の登録ポリシー — Bean の無い所では切れたポリシー(キーなしの .invalid はそれでも拒否)。
+     */
+    private com.project.userservice.security.synthetic.SyntheticSignupPolicy syntheticSignupPolicy = com.project.userservice.security.synthetic.SyntheticSignupPolicy.disabled();
+
+    @Autowired(required = false)
+    void setSyntheticSignupPolicy(com.project.userservice.security.synthetic.SyntheticSignupPolicy policy) {
+        this.syntheticSignupPolicy = policy;
+    }
     
   
     @Operation(summary = "会員登録(旧)",
             description = "確認メールを送らない古い経路。新しい画面は /public/register を使う。")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = MessageResponse.class)))
-    @ApiResponse(responseCode = "400", description = "使用中のユーザー名 · メール、または入力の誤り")
+    @ApiResponse(responseCode = "400", description = "使用中のユーザー名 · メール、受け取れないメールアドレス(.invalid)、または入力の誤り")
     @PostMapping("/public/signup")
     public ResponseEntity<?> registerUser(@Valid @RequestBody SignupRequest signUpRequest) {
-       
-       
+        // 옛 경로는 합성 가입을 받지 않는다 — 받을 수 없는 주소만 거절(docs/133 §5-1).
+        // [JA] 古い経路は合成登録を受けない — 受け取れないアドレスだけ拒否。
+        if (syntheticSignupPolicy.decide(signUpRequest.getEmail(), null) != com.project.userservice.security.synthetic.SyntheticSignupPolicy.Decision.CUSTOMER) {
+            return ResponseEntity.badRequest().body(new MessageResponse(StatusMessages.EMAIL_UNDELIVERABLE));
+        }
         if (userRepository.existsByUsername(signUpRequest.getUsername())) {
             return ResponseEntity.badRequest().body(new MessageResponse(StatusMessages.USERNAME_IN_USE));
         }
@@ -451,12 +465,18 @@ public class AuthController {
     @Operation(summary = "会員登録",
             description = "確認メールを送る。")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = com.project.common.response.GenericResponse.class)))
-    @ApiResponse(responseCode = "400", description = "入力の誤り、または漏えいが知られているパスワード")
+    @ApiResponse(responseCode = "400", description = "入力の誤り、受け取れないメールアドレス(.invalid)、または漏えいが知られているパスワード")
     @ApiResponse(responseCode = "409", description = "登録済みのメール、または使用中のユーザー名")
     @PostMapping("/public/register")
     public ResponseEntity<?> registerUserAccount(@Valid @RequestBody SignupRequest accountDto,
             final HttpServletRequest request) throws JsonProcessingException {
-
+            // 합성 고객은 비밀 열쇠로만(docs/133 §5-1) · 열쇠 없는 .invalid 는 400 — 반송될 확인 메일을 만들지 않는다.
+            // [JA] 合成顧客は秘密のキーでだけ · キーなしの .invalid は 400 — 返送される確認メールを作らない。
+            var decision = syntheticSignupPolicy.decide(accountDto.getEmail(), request.getHeader(com.project.userservice.security.synthetic.SyntheticSignupPolicy.KEY_HEADER));
+            if (decision == com.project.userservice.security.synthetic.SyntheticSignupPolicy.Decision.REJECT) {
+                return ResponseEntity.badRequest().body(new GenericResponse(StatusMessages.EMAIL_UNDELIVERABLE));
+            }
+            boolean synthetic = decision == com.project.userservice.security.synthetic.SyntheticSignupPolicy.Decision.SYNTHETIC;
             try {
 
                 User user = userService.findByEmail(accountDto.getEmail());
@@ -477,7 +497,9 @@ public class AuthController {
 
                 // 계정과 확인 메일 행을 한 트랜잭션에 — 메일은 아웃박스 릴레이가 보낸다(docs/93 ③ 2단계).
                 // [JA] アカウントと確認メールの行を一つのトランザクションで — メールはアウトボックスのリレーが送る。
-                user = userService.registerNewUserAccountWithConfirmationMail(accountDto, request.getLocale());
+                user = synthetic
+                        ? userService.registerNewUserAccountWithConfirmationMail(accountDto, request.getLocale(), true)
+                        : userService.registerNewUserAccountWithConfirmationMail(accountDto, request.getLocale());
 
                 return new ResponseEntity<>(new GenericResponse(StatusMessages.USER_REGISTRATION_SUCCESS), HttpStatus.OK);
                 }

@@ -148,6 +148,19 @@ public class User extends BaseEntity{
         return DEMO_SIGN_UP_METHOD.equals(signUpMethod);
     }
 
+    /** 매일 합성 고객 여정의 {@code signUpMethod} — 합성 열쇠가 맞는 가입에서만 생긴다(docs/133 §5-1). [JA] 毎日の合成顧客ジャーニーの signUpMethod — 合成キーが合う登録でだけ生まれる。 */
+    public static final String SYNTHETIC_SIGN_UP_METHOD = "synthetic";
+
+    /**
+     * 합성 고객(매일 여정 실행기)인가 — 토큰에 {@code synthetic} 클레임이 실리고, 집계 · 세그먼트에서 빠진다.
+     * 탈퇴 익명화는 이메일만 덮고 이 값은 남기므로, 탈퇴한 합성 계정도 이것으로 가른다(docs/133 §7-2).
+     * [JA] 合成顧客か — トークンに synthetic クレームが載り、集計 · セグメントから外れる。退会の匿名化はメールだけ上書きしてこの値は残す。
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isSynthetic() {
+        return SYNTHETIC_SIGN_UP_METHOD.equals(signUpMethod);
+    }
+
     /**
      * 비밀번호가 마지막으로 바뀐 시각 (V10). <b>null 이면 한 번도 바꾼 적 없음</b>이고,
      * 그때는 아무 토큰도 거절하지 않는다.

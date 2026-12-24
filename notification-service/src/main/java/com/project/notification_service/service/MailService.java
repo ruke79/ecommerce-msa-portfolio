@@ -47,6 +47,7 @@ public class MailService {
      *
      * <p>[JA] メールをキューに入れる。同じ {@code sourceEventId} では一度だけ入る。
      *
+     *
      * @return 새로 들어갔으면 그 행, 이미 있거나 보내지 않기로 했으면 비어 있음
      *         [JA] 新しく入ったらその行、すでにあるか送らないと決めたら空
      */
@@ -66,6 +67,13 @@ public class MailService {
         if (!EmailAddresses.isValid(toEmail)) {
             log.warn("보낼 수 없는 주소라 건너뜁니다: kind={} to={}",
                     kind, EmailAddresses.mask(toEmail));
+            return Optional.empty();
+        }
+
+        // 받을 수 없는 도메인(.invalid — 합성 고객 · 데모 · 탈퇴 익명화)은 SMTP 로 보내지 않는다 — 반송만 쌓인다(docs/133 §5-3).
+        // [JA] 受け取れないドメイン(.invalid)は SMTP に送らない — 返送だけが積もる。
+        if (EmailAddresses.isUndeliverable(toEmail)) {
+            log.debug("받을 수 없는 도메인이라 보내지 않습니다: kind={} to={}", kind, EmailAddresses.mask(toEmail));
             return Optional.empty();
         }
 

@@ -48,6 +48,10 @@ public final class StatusMessages {
     public static final String USERNAME_IN_USE = "이미 사용 중인 이름입니다.";
     public static final String EMAIL_IN_USE = "이미 사용 중인 이메일입니다.";
 
+    /** 받을 수 없는 주소(.invalid 등)로는 가입하지 않는다 — 확인 메일이 반송된다(docs/133 §5-1). */
+    // [JA] 受け取れないアドレス(.invalid など)では登録しない — 確認メールが返送される。
+    public static final String EMAIL_UNDELIVERABLE = "메일을 받을 수 있는 이메일 주소를 입력해 주세요.";
+
     public static final String PASSWORD_UPDATED = "비밀번호를 변경했습니다.";
         
     public static final String CATEGORY_IS_EXISTED = "이미 있는 카테고리입니다.";

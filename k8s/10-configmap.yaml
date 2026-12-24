@@ -328,6 +328,11 @@ data:
   BANK_TRANSFER_BANK: ""
   BANK_TRANSFER_ACCOUNT: ""
   BANK_TRANSFER_HOLDER: ""
+  # ── 매일 합성 고객 여정 (docs/133 §5-1) ── 끄면(기본) 합성 열쇠도 거절 — 합성 결제 · 우편함 · 모의 송장도 모두 꺼진다.
+  # 켜려면 Secret 의 SYNTHETIC_JOURNEY_KEY(32자 이상)가 먼저 있어야 한다 — 짧거나 비면 켜도 열쇠를 받지 않는다.
+  # [JA] 毎日の合成顧客ジャーニー — 無効(既定)なら合成キーも拒否し、合成決済 · メールボックス · 模擬送り状もすべて止まる。
+  #      有効にするには先に Secret の SYNTHETIC_JOURNEY_KEY(32 文字以上)が要る — 短いか空なら有効にしてもキーを受け付けない。
+  SYNTHETIC_JOURNEY_ENABLED: "false"
   BANK_TRANSFER_DEADLINE_HOURS: "48"
   BANK_TRANSFER_CURRENCY: "KRW"
   # ── 구매 확정 (docs/25 §12) ── DELIVERED → COMPLETED. 손님이 누르거나, 배달 완료 뒤 DAYS 가

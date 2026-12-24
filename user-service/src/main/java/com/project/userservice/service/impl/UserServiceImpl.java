@@ -753,9 +753,14 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public User registerNewUserAccountWithConfirmationMail(SignupRequest request, java.util.Locale locale) {
+        return registerNewUserAccountWithConfirmationMail(request, locale, false);
+    }
+
+    @Override
+    public User registerNewUserAccountWithConfirmationMail(SignupRequest request, java.util.Locale locale, boolean synthetic) {
         breachedPasswordChecker.assertAcceptable(request.getPassword());
         return tx.execute(status -> {
-            User saved = createAccount(request);
+            User saved = createAccount(request, synthetic);
             userOutboxHelper.recordRegistrationMail(saved, locale);
             return saved;
         });
@@ -768,6 +773,10 @@ public class UserServiceImpl implements UserService {
     }
 
     private User createAccount(SignupRequest request) {
+        return createAccount(request, false);
+    }
+
+    private User createAccount(SignupRequest request, boolean synthetic) {
         // Create new user's account
         User user = new User(request.getUsername(),
                 request.getEmail(),
@@ -807,7 +816,9 @@ public class UserServiceImpl implements UserService {
         user.setCredentialsExpiryDate(LocalDate.now().plusYears(1));
         user.setAccountExpiryDate(LocalDate.now().plusYears(1));
         user.setTwoFactorEnabled(false);
-        user.setSignUpMethod("email");
+        // 합성 고객은 열쇠를 확인한 가입에서만(docs/133 §5-1) — 집계 · 세그먼트가 이 값으로 뺀다.
+        // [JA] 合成顧客はキーを確かめた登録でだけ — 集計 · セグメントがこの値で外す。
+        user.setSignUpMethod(synthetic ? User.SYNTHETIC_SIGN_UP_METHOD : "email");
 
         // ⚠️ User 엔티티의 enabled 기본값은 true 다 — 여기서 정하지 않으면 메일 인증이 아무것도 막지 않는다
         //    (verifyRegistration → setEnabled(true) 가 의미를 가지려면 그 전에 false 여야 한다).

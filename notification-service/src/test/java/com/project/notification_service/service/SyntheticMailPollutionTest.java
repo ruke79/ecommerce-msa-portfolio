@@ -31,17 +31,18 @@ import com.project.notification_service.repository.MailMessageRepository;
 import com.project.notification_service.repository.NotificationPreferenceRepository;
 
 /**
- * docs/133 §7 P0 — 합성 고객의 {@code .invalid} 주소로 가는 메일이 <b>지금은 SMTP 까지 간다</b>.
- * [JA] docs/133 §7 P0 — 合成顧客の .invalid 宛メールは今は SMTP まで届く。
+ * docs/133 §5-3 — {@code .invalid} 주소(합성 · 데모 · 탈퇴 익명화)로 가는 메일은 SMTP 로 가지 않는다.
+ * [JA] docs/133 §5-3 — .invalid 宛(合成 · デモ · 退会匿名化)のメールは SMTP へ行かない。
+ *
+ * <p>P0(§7-1 ④ · ⑤)에서는 '50통이 모두 발송기로 간다' 를 적었다 — P1 에서 기대값을 뒤집었다.
+ * [JA] P0 では「50 通がすべて送信器へ行く」を書いていた — P1 で期待値を反転した。
  *
  * <p>운영 발송기는 {@code SmtpMailSender} 다. 배달될 수 없는 주소로 매일 수십 통을 보내면 하드 바운스 비율이
  * 오르고, 발신 도메인 평판이 떨어져 진짜 손님의 확인 메일이 스팸함으로 간다({@code EmailAddresses} 머리말).
- * P1 에서 {@code .invalid} 를 SMTP 앞에서 거르면(합성 우편함으로) 이 시험의 기대값을 뒤집는다.
- * [JA] P1 で .invalid を SMTP の手前で除外したら(合成メールボックスへ)期待値を反転する。
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-@DisplayName("docs/133 P0 — 합성 메일 오염 재현")
+@DisplayName("docs/133 P1 — .invalid 메일은 SMTP 로 가지 않는다")
 class SyntheticMailPollutionTest {
 
     @Mock private MailMessageRepository mailMessageRepository;
@@ -87,24 +88,45 @@ class SyntheticMailPollutionTest {
     }
 
     @Test
-    @DisplayName("P0 ④ .invalid 는 '보낼 수 있는 주소' 로 판정된다")
-    void invalidDomainIsConsideredSendable() {
+    @DisplayName("🔴 ④ .invalid 는 형식은 맞지만(리스너가 DLT 로 보내지 않게) 배달되지 않는 주소로 판정된다")
+    void invalidDomainIsUndeliverable() {
         assertThat(EmailAddresses.isValid("journey-20261224-01@synthetic.invalid")).isTrue();
-        assertThat(EmailAddresses.isValid("tag@deleted.invalid")).isTrue();
+        assertThat(EmailAddresses.isUndeliverable("journey-20261224-01@synthetic.invalid")).isTrue();
+        assertThat(EmailAddresses.isUndeliverable("tag@deleted.invalid")).isTrue();
+        assertThat(EmailAddresses.isUndeliverable("Demo1@DEMO.INVALID.")).isTrue();
+        assertThat(EmailAddresses.isUndeliverable("alice@example.com")).isFalse();
+        assertThat(EmailAddresses.isUndeliverable("alice@invalid-example.com")).as("이름에 invalid 가 든 진짜 도메인").isFalse();
     }
 
     @Test
-    @DisplayName("P0 ⑤ 하루 상한 50명이 가입하면 50통이 모두 발송기(운영은 SMTP)로 간다")
-    void syntheticConfirmMailsReachTheSender() {
-        MailMessage[] batch = new MailMessage[50];
-        for (int i = 0; i < batch.length; i++) {
+    @DisplayName("🔴 ⑤ 이미 큐에 든 .invalid 50통도 발송기(운영은 SMTP)를 부르지 않고 닫는다 — 진짜 주소는 그대로 보낸다")
+    void undeliverableRowsNeverReachTheSender() {
+        MailMessage[] batch = new MailMessage[51];
+        for (int i = 0; i < 50; i++) {
             batch[i] = confirmMail("journey-20261224-%02d@synthetic.invalid".formatted(i + 1));
         }
+        batch[50] = confirmMail("alice@example.com");
         when(mailMessageRepository.claimForSend(anyList(), anyInt(), any(), any())).thenReturn(List.of(batch));
 
         dispatcher.dispatch();
 
-        assertThat(sender.recipients).hasSize(50).allMatch(to -> to.endsWith(".invalid"));
-        assertThat(batch).allMatch(m -> m.getStatus() == MailStatus.SENT);
+        assertThat(sender.recipients).containsExactly("alice@example.com");
+        assertThat(java.util.Arrays.copyOf(batch, 50)).allMatch(m -> m.getStatus() == MailStatus.FAILED);
+        assertThat(batch[50].getStatus()).isEqualTo(MailStatus.SENT);
+    }
+
+    @Test
+    @DisplayName("🔴 .invalid 는 큐에 넣지 않는다 — 행이 없으면 SMTP 도 없다 · 진짜 주소는 들어간다")
+    void undeliverableIsNotEnqueued() {
+        MailService service = new MailService(mailMessageRepository, preferenceRepository, new ObjectMapper());
+        when(mailMessageRepository.findBySourceEventId(any())).thenReturn(Optional.empty());
+        when(mailMessageRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.enqueue("evt-s", "journey-01@synthetic.invalid", 9001L, MailKind.REGISTRATION_CONFIRM,
+                java.util.Map.of(), "ko")).isEmpty();
+        org.mockito.Mockito.verify(mailMessageRepository, org.mockito.Mockito.never()).saveAndFlush(any());
+
+        assertThat(service.enqueue("evt-r", "alice@example.com", 7L, MailKind.REGISTRATION_CONFIRM,
+                java.util.Map.of(), "ko")).isPresent();
     }
 }

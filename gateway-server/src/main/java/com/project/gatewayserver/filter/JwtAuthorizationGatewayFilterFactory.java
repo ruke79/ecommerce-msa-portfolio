@@ -48,6 +48,10 @@ public class JwtAuthorizationGatewayFilterFactory
 
     static final String TOKEN_TYPE_CLAIM = "tokenType";
     static final String ACCESS = "access";
+    /** user-service {@code JwtUtils.SYNTHETIC_CLAIM} 과 같은 이름(docs/133 §5-1). [JA] JwtUtils.SYNTHETIC_CLAIM と同じ名前。 */
+    static final String SYNTHETIC_CLAIM = "synthetic";
+    /** 합성 고객 표시 — 게이트웨이만 쓴다(IdentityHeaderScrubFilter 가 바깥 값을 지운다). [JA] 合成顧客の表示 — ゲートウェイだけが書く。 */
+    public static final String SYNTHETIC_HEADER = "User-Synthetic";
 
     @Value("${spring.app.jwtSecret}")
     private String secretKey;
@@ -198,6 +202,7 @@ public class JwtAuthorizationGatewayFilterFactory
                         h.remove("User-Email");
                         h.remove("User-Role");
                         h.remove("User-Demo");
+                        h.remove(SYNTHETIC_HEADER);
                     })
                     .header("User-Id", String.valueOf(uid));
             if (email != null) {
@@ -210,6 +215,11 @@ public class JwtAuthorizationGatewayFilterFactory
             // [JA] 公開デモアカウント — 下位サービスがデモだけの上限(決済前の注文数など)をかける。検証済みクレームからだけ。
             if (Boolean.TRUE.equals(claims.get(DemoAccessPolicy.DEMO_CLAIM, Boolean.class))) {
                 mutated.header("User-Demo", "true");
+            }
+            // 매일 합성 고객 여정(docs/133 §5-1) — 합성 결제 · 합성 상품 · 모의 송장의 근거라 검증된 클레임에서만. 바깥 값은 위에서 지웠다.
+            // [JA] 毎日の合成顧客ジャーニー — 合成決済 · 合成商品 · 模擬送り状の根拠なので検証済みクレームからだけ。外の値は上で消した。
+            if (Boolean.TRUE.equals(claims.get(SYNTHETIC_CLAIM, Boolean.class))) {
+                mutated.header(SYNTHETIC_HEADER, "true");
             }
             ServerWebExchange forwarded = exchange.mutate().request(mutated.build()).build();
             return sessionStillValid(uid, claims).flatMap(valid -> {

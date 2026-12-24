@@ -2,7 +2,7 @@
 
 > 🌐 日本語
 
-作成 2026-12-23(ユーザー — 「AI Agent を使って … 毎日 会員登録/退会、商品検索、購入、支払いから、取消(支払い段階、配送段階(不可も含む))、レビュー書きの段階を実行」→「docs/133 設計から」) · 状態 📝 設計 · §9 の七つをすべて推奨案で決定(2026-12-23) · **P0 再現 完了(2026-12-24 — コンテナ試験、§7-1 · §7-2)** — 次は P1 の表示 · 遮断
+作成 2026-12-23(ユーザー — 「AI Agent を使って … 毎日 会員登録/退会、商品検索、購入、支払いから、取消(支払い段階、配送段階(不可も含む))、レビュー書きの段階を実行」→「docs/133 設計から」) · 状態 📝 設計 · §9 の七つをすべて推奨案で決定(2026-12-23) · **P0 再現 完了(2026-12-24 — コンテナ試験、§7-1 · §7-2)** · **P1-1 身元 · メール 完了(2026-12-24、§7-3)** — 次は P1-2 メールボックス
 先行文書: [docs/106](106-daily-prod-traffic-test.md)(毎日の読み取り負荷 — この文書はその **書き込み版**) · [docs/100](100-demo-accounts.md)(デモアカウント — アカウント表示 · クレーム · ゲートウェイヘッダーの先例) · [docs/118](118-synthetic-traffic-separation.md)(合成リクエストの分離 — ヘッダー `X-Synthetic`) · [docs/127](127-double-entry-ledger-plan.md)(元帳 — 合成注文も仕訳する) · [docs/108](108-delivery-traffic-test.md)(模擬配送業者 `SIMULATED`) · [docs/49](49-payment-providers.md)(返金ルール)
 
 ## 0. 一行
@@ -186,6 +186,28 @@
 確認したがないもの: 管理者の統計ダッシュボード · 注文数 · 売上 · 登録数の Prometheus 業務カウンター · おすすめ · saga-projection の複数注文の集計(注文一つ単位の状態だけ)。デモアカウント(docs/100)も **集計から外す場所がない** — 先例は管理者の返金画面の「デモ」表示(`@demo.invalid`)一つ。退会の匿名化はメールを `@deleted.invalid` で上書きするので、**退会した合成アカウントはメールのドメインで区別できない** — 基準は `sign_up_method`(匿名化が触らない)。
 
 P0 で新たに出た P1 の仕事: 検索ログ · 登録クーポン(上の表の「追加」二つ)。
+
+### 7-3. P1 の進行
+
+P1 は切れ端ごとにコミットする — 一つ終わったら、その切れ端の P0 再現試験の期待値を反転して「戻すと失敗する試験」として置く。
+
+| 切れ端 | 何を | 状態 |
+|---|---|---|
+| **P1-1 身元 · メール** | §5-1 キー · クレーム · ゲートウェイのヘッダー · スイッチ · 指標の名前、§5-3 の `.invalid` フィルタ | ✅ 2026-12-24 |
+| P1-2 メールボックス | §5-3 合成メールボックス(Redis · 内部読み取り) · SMS フィルタ · セグメントから外す · 登録クーポンを飛ばす | |
+| P1-3 商品 · 注文の規則 | §5-4 商品の列 `synthetic` · 一覧 · 検索 · オートコンプリートで隠す · 「合成客は合成商品だけ」 · 在庫の補充 | |
+| P1-4 決済 | §5-2 `SYNTHETIC` プロバイダー · 元帳 `1100-SYNTHETIC` · 購入集計から外す | |
+| P1-5 配送 · 検索ログ · ガード | §5-5 模擬送り状の自動 · 検索ビーコン · B-127 | |
+
+**P1-1 (2026-12-24)** — こう塞ぐ:
+
+- user `SyntheticSignupPolicy`: キー(`X-Synthetic-Key` = `SYNTHETIC_JOURNEY_KEY`、32 文字以上 · 固定時間の比較) + スイッチ(`SYNTHETIC_JOURNEY_ENABLED`、既定 `false`) + ドメイン `synthetic.invalid` の三つがすべて合うときだけ合成登録(`sign_up_method='synthetic'`)。キーなしの `.invalid` は 400(`/public/register` · 古い `/public/signup` の両方) · キーで本物のアドレスに合成の印を付けられない · 普通のアドレスはそのまま。
+- トークンのクレーム `synthetic=true`(合成アカウントだけ) → ゲートウェイが検証済みのクレームからだけ `User-Synthetic: true` · 外から来た値は `JwtAuthorization` · `IdentityHeaderScrubFilter` の二か所で消す。
+- notification: `EmailAddresses.isUndeliverable`(`.invalid` — 合成 · デモ · 退会匿名化)はキューに入れず、既に入った行も送信器を呼ばずに `FAILED`(`undeliverable-domain`)で閉じる。形式検査(`isValid`)と分けた理由: 形式の誤りはリスナーが DLT へ送るが、このアドレスは正常な状態である。
+- 指標: `X-Synthetic: daily-journey` を許可リストに(docs/118 §2-2)。
+- 設定: k8s/10 `SYNTHETIC_JOURNEY_ENABLED: "false"` · 例の Secret `SYNTHETIC_JOURNEY_KEY: ""`(本番の暗号文には有効にするときに入れる)。
+
+P0 の期待値の反転: §7-1 ① ~ ⑤ — キーなしの `.invalid` 登録は 400 · アカウント · メール行 0 · 合成は `synthetic` で表示 · `.invalid` 50 通のうち送信器 0(本物のアドレス 1 通はそのまま)。試験 user `SyntheticSignupPollutionTest` 9 · notification `SyntheticMailPollutionTest` 3 · gateway `SyntheticHeaderTest` 2。**変異 13 すべて検出**(登録拒否二つ · ポリシーのスイッチ · ドメイン · 反対方向 · 印 · クレーム · ゲートウェイ三つ · メールのキュー · 送信 · ドメイン判定の拡大 — すべてコンパイル 0 · 試験失敗 · 復旧確認)。
 
 ## 8. 試験(ガード)
 

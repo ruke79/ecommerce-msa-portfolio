@@ -54,6 +54,30 @@ public final class EmailAddresses {
     private EmailAddresses() {
     }
 
+    /**
+     * 형식은 맞지만 <b>어디에도 배달되지 않는</b> 주소인가 — RFC 2606 의 {@code .invalid} 도메인.
+     * 합성 고객(docs/133 §5-3) · 공개 데모 · 탈퇴 익명화({@code @deleted.invalid}) 주소가 여기에 든다.
+     * SMTP 로 보내면 반송만 쌓이므로 큐에도 넣지 않는다. {@link #isValid} 와 따로 둔 까닭: 형식 오류는 보내는 쪽 결함이라
+     * 리스너가 DLT 로 보내지만, 이 주소는 정상 상태다(DLT 를 시끄럽게 하지 않는다).
+     * [JA] 形式は正しいがどこにも配達されないアドレスか — RFC 2606 の .invalid ドメイン。SMTP に送ると返送だけが積もるので
+     *      キューにも入れない。isValid と分けた理由: 形式の誤りは送り手の欠陥で DLT へ行くが、このアドレスは正常な状態。
+     */
+    public static boolean isUndeliverable(String email) {
+        if (email == null) {
+            return false;
+        }
+        String trimmed = email.trim().toLowerCase(java.util.Locale.ROOT);
+        int at = trimmed.lastIndexOf('@');
+        if (at < 0) {
+            return false;
+        }
+        String domain = trimmed.substring(at + 1);
+        if (domain.endsWith(".")) {
+            domain = domain.substring(0, domain.length() - 1);
+        }
+        return domain.equals("invalid") || domain.endsWith(".invalid");
+    }
+
     /** 보낼 수 있는 형태인가. */
     // [JA] 送れる形か。
     public static boolean isValid(String email) {

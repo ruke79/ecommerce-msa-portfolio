@@ -31,7 +31,7 @@
 ### 2-2. タグ — `traffic`
 
 - 付ける所: common のサーブレット観測規約(`ServerRequestObservationConvention` — Java サービスすべて、order-create もきれいになる)· ゲートウェイの `GatewayTagsProvider`。
-- 値は二つだけ: ヘッダーの値が許可リスト(`k6` · `daily-load` · `limit-run` · `search-eval` · `site-probe` · `search-canary` · `ops`)にあれば `synthetic`、なければ(ヘッダーなし · 他の値)`customer`。名前は指標に上げない(ログ · トレースで見る)。
+- 値は二つだけ: ヘッダーの値が許可リスト(`k6` · `daily-load` · `limit-run` · `search-eval` · `site-probe` · `search-canary` · `ops` · `daily-journey`)にあれば `synthetic`、なければ(ヘッダーなし · 他の値)`customer`。名前は指標に上げない(ログ · トレースで見る)。
 - 偽装: 客がヘッダーを真似ると **自分のリクエストだけ** が SLI から外れる — 他人のエラーを隠したりエラーを水増ししたりはできない。受け入れる(秘密を混ぜるのは必要になったら)。
 
 ### 2-3. 代わりのプローブ — `search-canary`

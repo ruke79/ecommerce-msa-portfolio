@@ -111,6 +111,9 @@ public class MailDispatcher {
     // [JA] 終わったメール行の保管日数 — 問い合わせ対応(「なぜメールが来ないか」)には十分長く、
     //      アドレスを無期限には置かないように。30 日未満には下がらない。
     @Value("${notification.mail.retention-days:180}")
+    /** .invalid 행을 닫을 때의 사유 — SMTP 응답이 아니다. [JA] .invalid の行を閉じる理由 — SMTP の応答ではない。 */
+    static final String UNDELIVERABLE_DETAIL = "undeliverable-domain";
+
     private int retentionDays = 180;
 
     @Transactional
@@ -143,6 +146,12 @@ public class MailDispatcher {
     /** @return 상태가 확정됐으면 true, 일시적 실패라 배치를 멈춰야 하면 false */
     // [JA] @return 状態が確定したら true、一時失敗でバッチを止めるべきなら false
     private boolean sendOne(MailMessage message) {
+        // 이중 방어 — 큐에 넣을 때 거르기 전에 들어간 행(.invalid)도 SMTP 를 부르지 않고 닫는다(docs/133 §5-3).
+        // [JA] 二重の防御 — キュー投入時の除外より前に入った行(.invalid)も SMTP を呼ばずに閉じる。
+        if (EmailAddresses.isUndeliverable(message.getToEmail())) {
+            message.recordAttempt(MailStatus.FAILED, UNDELIVERABLE_DETAIL);
+            return true;
+        }
         Region region = resolveRegion(message);
 
         MailTemplates.Rendered rendered =

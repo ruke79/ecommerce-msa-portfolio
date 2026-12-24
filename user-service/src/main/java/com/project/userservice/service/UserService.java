@@ -72,6 +72,17 @@ public interface UserService {
      */
     User registerNewUserAccountWithConfirmationMail(SignupRequest request, java.util.Locale locale);
 
+    /**
+     * 합성 고객 가입(docs/133 §5-1) — 부르는 쪽이 {@code SyntheticSignupPolicy} 로 열쇠를 확인한 뒤에만 {@code synthetic=true}.
+     * [JA] 合成顧客の登録 — 呼び出し側が SyntheticSignupPolicy でキーを確かめた後だけ synthetic=true。
+     */
+    default User registerNewUserAccountWithConfirmationMail(SignupRequest request, java.util.Locale locale, boolean synthetic) {
+        if (synthetic) {
+            throw new UnsupportedOperationException("synthetic signup is not supported by this implementation");
+        }
+        return registerNewUserAccountWithConfirmationMail(request, locale);
+    }
+
     /** 확인 메일 재발송 — 아웃박스에 적는다(보내기 · 재시도는 릴레이). [JA] 確認メールの再送 — アウトボックスに書く。 */
     void requestVerificationMail(User user, java.util.Locale locale);
 
@@ -99,6 +110,7 @@ public interface UserService {
 
     /** 로그인 중의 2FA 변경 결과(docs/68 §14). */
     // [JA] ログイン中の 2FA 変更結果(docs/68 §14)。
+    /*
     /*
     /*
     /*

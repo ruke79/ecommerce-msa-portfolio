@@ -1296,7 +1296,7 @@
                 }
               }
             },
-            "description" : "入力の誤り、または漏えいが知られているパスワード"
+            "description" : "入力の誤り、受け取れないメールアドレス(.invalid)、または漏えいが知られているパスワード"
           },
           "409" : {
             "content" : {
@@ -1501,7 +1501,7 @@
                 }
               }
             },
-            "description" : "使用中のユーザー名 · メール、または入力の誤り"
+            "description" : "使用中のユーザー名 · メール、受け取れないメールアドレス(.invalid)、または入力の誤り"
           },
           "429" : {
             "$ref" : "#/components/responses/TooManyRequests"
