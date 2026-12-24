@@ -236,7 +236,7 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 | 1 コード · ガード · コンテナ試験 | ✅ 2026-12-13 — `RedisEndpoints` · 監視 · B-123 · 切り替え試験(停止 → 書き込み 4.2 秒)、本番反映 2026-12-12 ~23:03 UTC `a3a3133de1c7`(Sentinel 設定なし — 単一のまま) |
 | 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。アプリ切り替えリハーサル 2 回(2026-12-17 — 1 回目: cart · chat が旧アドレスに残った → Redisson ヘルパー · 2 回目: 七つすべて新しい主 · 主の停止 ~7 秒 · 5xx 0、§10-2)。**本番 ✅ 2026-12-17**: `ops/35 egress-apply` · apply-manifest · seed → cutover(~06:2x UTC — その前 05:5x に一度意図せず cutover → rollback) → k8s/10 の三つの値(`6d69f904d`) · `--config-only` で七つ再起動 → 本番イメージに Redisson 修正が無く旧 redis のアプリ接続 83 → `ops/28 local 256015e98f3d`(06:44 UTC)の後 **8**。主 `redis-ha-a-0` · レプリカ `redis-ha-s-0` · Sentinel 三つ。残り: 接続 8 の持ち主 · 旧 redis の引退 |
 | 6 game-day | ⬜ |
-| 7 古い Redis の整理 | ⬜ 本番 · 🧪 実習で検証 2026-12-24 — 古い redis を再起動すると警報なしで古い二つ目の主になる · ① 0 には安全 · 戻すときは複製につなぎ直す([docs/136](136-state-layer-finish-runbook.md) §3-1) |
+| 7 古い Redis の整理 | ⬜ 本番 · 🧪 実習で検証 2026-12-24 — 古い redis を再起動すると警報なしで古い二つ目の主になる · ① 0 には安全 · 戻すときは複製につなぎ直す — `ops/75` の段階 old-master · `reattach-old`([docs/136](136-state-layer-finish-runbook.md) §3-1) |
 
 ### 10-1. 実習リハーサル(2026-12-16、実習クラスタ)
 

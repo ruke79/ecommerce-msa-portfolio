@@ -11,9 +11,12 @@
 #   ./ops/75-redis-sentinel.sh cutover         # 窓でだけ: 旧 redis の書き込み停止 → a-0 が追いつく → a-0 主 · 印 → 旧 redis を a-0 の複製に
 #   ./ops/75-redis-sentinel.sh rollback        # cutover 後の戻し: Sentinel 0 → 旧 redis を主に · 印を消す → 二つの Redis を旧の複製に
 #   ./ops/75-redis-sentinel.sh failback        # 主が状態ノード(s-0)のとき Ampere(a-0)へ戻す — SENTINEL FAILOVER(静かな時間、§3-3)
+#   ./ops/75-redis-sentinel.sh reattach-old    # 切り替え後に単独の主として立ち直った旧 redis を今の主の複製に(候補外し) — その古いデータは捨てる
 #
 # 段階(status が知らせる): なし(apply 前) → 新規(二つの Redis が空の主) → seed 済み(a-0 が旧 redis を追う) → 切り替え済み(印のある主が一つ)
 #   — 分断(印のある主が二つ)なら何も変えずに止まる。
+#   — old-master(切り替え後に旧 redis が単独の主): 旧 redis が再起動すると複製設定(ランタイムの値)を失い、古いデータの主として立つ。Sentinel は
+#     新しいポッドを知らず警報も鳴らない(2026-12-24 実習、docs/136 §3-1)。rollback は拒む — reattach-old でつなぎ直してから。
 # 切り替え印: 新しい主に書くキー `redis-ha:cutover`(値 = 切り替え時刻)。複製で広がり、Sentinel · Redis の起動スクリプトは印のある主だけを受ける
 #   (切り替え前の空の主 · 旧 redis を追う a-0 を監視しないように、マニフェスト redis-ha-scripts)。
 # アプリ側の切り替えはこのスクリプトはしない — cutover が最後に ConfigMap の値と ops/28 のコマンドを知らせる(B-123: 空の SENTINEL 値は禁止なので
@@ -90,7 +93,7 @@ lock() {
     flock -n 9 || die "別の ops/75 が動いている($LOCK_FILE)"
 }
 
-# 段階: none · fresh · seeded · cutover · split
+# 段階: none · fresh · seeded · cutover · old-master · split
 stage() {
     pod_up "$A" && pod_up "$S" || { echo none; return; }
     local ra rs ma=0 ms=0
@@ -98,7 +101,11 @@ stage() {
     [ "$(field role <<< "$ra")" = master ] && has_mark "$A" && ma=1
     [ "$(field role <<< "$rs")" = master ] && has_mark "$S" && ms=1
     if [ "$ma" = 1 ] && [ "$ms" = 1 ]; then echo split; return; fi
-    if [ "$ma" = 1 ] || [ "$ms" = 1 ]; then echo cutover; return; fi
+    if [ "$ma" = 1 ] || [ "$ms" = 1 ]; then
+        # 切り替え後の旧 redis は複製のはず — 0 レプリカ(届かない)なら見るものはない
+        if [ "$(field role <<< "$(repl_old)")" = master ]; then echo old-master; return; fi
+        echo cutover; return
+    fi
     if [ "$(field master_host <<< "$ra")" = "$OLD_HOST" ]; then echo seeded; return; fi
     echo fresh
 }
@@ -128,6 +135,7 @@ cmd_status() {
         fresh)   echo "  二つの Redis が空の主として立っている — 次: seed" ;;
         seeded)  echo "  a-0 が旧 redis を追っている — キー数 · オフセットが揃ったら窓で cutover" ;;
         cutover) echo "  切り替え済み — 主: $(current_master)。アプリの接続がすべて Sentinel 経由になれば旧 redis の接続 0" ;;
+        old-master) warn "切り替え後なのに旧 redis が単独の主 — 再起動で複製設定を失った(古いデータ · 昇格候補外しも解けた)。Sentinel は知らず警報もない。旧アドレスで書くツール · rollback がその古いデータを使う → ./ops/75-redis-sentinel.sh reattach-old で今の主の複製につなぐか、引退中なら kubectl -n $NS scale $OLD --replicas=0 (docs/136 §3)" ;;
         split)   warn "印のある主が二つ — 切り替え直後の数秒なら Sentinel がすぐ旧主を下げる(もう一度 status)。${SETTLE}秒過ぎても二つなら分断 — どちらの書き込みを生かすか人が決める(変更系は止まる)" ;;
     esac
     r="$(repl_old)"
@@ -273,6 +281,7 @@ EOF
 cmd_rollback() {
     local st
     st="$(settled_stage)"
+    [ "$st" != old-master ] || die "旧 redis が単独の主(古いデータ) — このまま戻すと切り替え後の書き込みを失う。先に ./ops/75-redis-sentinel.sh reattach-old"
     [ "$st" = cutover ] || die "段階が $st — rollback は切り替え後にだけ"
     warn "新しい主のデータを旧 redis が引き継ぐ(旧は今、新しい主の複製) — アプリの ConfigMap も戻す必要がある"
     confirm "旧 redis へ戻す"
@@ -292,7 +301,8 @@ cmd_rollback() {
 
 cmd_failback() {
     local m i
-    [ "$(settled_stage)" = cutover ] || die "切り替え後にだけ(段階 $(stage))"
+    # 旧 redis に触れないので old-master でもよい
+    case "$(settled_stage)" in cutover|old-master) ;; *) die "切り替え後だけ(段階 $(stage))" ;; esac
     m="$(current_master)"
     [ "$m" = "$S" ] || { ok "主はすでに $m — 戻すものはない"; return 0; }
     # 切り替え直後なら a-0 はまだ再同期中 — SETTLE 秒まで待つ
@@ -314,6 +324,34 @@ cmd_failback() {
     ok "戻した — 主 $A · $S はその複製"
 }
 
+# 切り替え後に単独の主として立ち直った旧 redis を今の主の複製に — cutover ③ と同じ三行(masterauth · 候補外し · REPLICAOF)。
+# 旧 redis の古いデータは捨てる(全同期で今の主のデータを受ける)。2026-12-24 の実習で手でやったことをコマンドに。
+cmd_reattach_old() {
+    local st m mh i
+    st="$(settled_stage)"
+    case "$st" in
+        old-master) ;;
+        cutover) ok "旧 redis はすでに複製(または 0 レプリカ) — やることはない"; return 0 ;;
+        *) die "段階が $st — reattach-old は切り替え後だけ" ;;
+    esac
+    m="$(current_master)"
+    [ -n "$m" ] || die "今の主が分からない — status"
+    mh="$m.redis-ha.$DOMAIN"
+    warn "旧 redis のデータ(再起動直前の写し)を捨てて $m のデータを受ける — 旧アドレスでその間に書いたものがあれば消える"
+    confirm "旧 redis → $m の複製"
+    lock
+    kc exec "$OLD" -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli CONFIG SET masterauth "$REDIS_PASSWORD"' >/dev/null \
+        || die "旧 redis に masterauth を入れられなかった — 何も変えていない"
+    rc_old CONFIG SET replica-priority 0 >/dev/null
+    rc_old REPLICAOF "$mh" 6379 >/dev/null
+    i=0
+    until [ "$(field master_link_status <<< "$(repl_old)")" = up ]; do
+        i=$((i + 1)); [ "$i" -le "$SYNC_WAIT" ] || die "${SYNC_WAIT} 秒以内に旧 redis が $m につながらなかった — status · 旧 redis のログ(masterauth · ネットワークポリシー)"
+        sleep 1
+    done
+    ok "旧 redis → $m の複製(候補外し) — 段階 $(stage)"
+}
+
 case "$ACTION" in
     status)          cmd_status ;;
     render)          cmd_render ;;
@@ -323,6 +361,7 @@ case "$ACTION" in
     cutover)         cmd_cutover ;;
     rollback)        cmd_rollback ;;
     failback)        cmd_failback ;;
-    help|-h|--help)  sed -n '2,29p' "$0" ;;
-    *) die "不明な動作: $ACTION (status · render · diff · apply-manifest · seed · cutover · rollback · failback)" ;;
+    reattach-old)    cmd_reattach_old ;;
+    help|-h|--help)  sed -n '2,30p' "$0" ;;
+    *) die "不明な動作: $ACTION (status · render · diff · apply-manifest · seed · cutover · rollback · failback · reattach-old)" ;;
 esac

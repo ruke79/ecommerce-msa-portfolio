@@ -43,7 +43,7 @@
 
 | 段階 | コマンド(本番ノード、ユーザー) | 確認 |
 |---|---|---|
-| ⓪ 前提 | `./ops/75-redis-sentinel.sh status` | 段階 **切り替え済み** · 旧 redis のアプリ接続 **0**(あればそのサービスのイメージが Redisson ヘルパー以前 — docs/119 §10 の 2 回目) |
+| ⓪ 前提 | `./ops/75-redis-sentinel.sh status` | 段階 **切り替え済み** · 旧 redis のアプリ接続 **0**(あればそのサービスのイメージが Redisson ヘルパー以前 — docs/119 §10 の 2 回目)。段階が **old-master** なら旧 redis が再起動して単独の主(§3-1) — 引退させるのでそのまま ① へ進んでよい(戻しの窓を残すなら先に `./ops/75-redis-sentinel.sh reattach-old`) |
 | ① 0 に(戻せる) | `kubectl -n redis scale deploy/redis --replicas=0` | `ops/75 status` が同じ主 · 複製 1 · Sentinel 3 · 警報が静か。`ops/36` は 0 レプリカを飛ばすようになる(dry-run の対象一覧) |
 | ② 一週間見守る | — | アプリログの `redis.redis.svc` 接続エラー 0(`kubectl -n ecommerce logs … \| grep -c 'redis.redis.svc'`) · 毎日のトラフィック試験に回帰なし |
 | ③ ツールの既定値を変える(リポジトリにコミット) | 下の表 | ガード · テスト |
@@ -94,9 +94,9 @@
 ## 6. 実習の状態 · 戻し
 
 - 実習の Sentinel は **fresh** のままにしておく — 本番と同じにするなら `ops/75 seed` → `cutover` → ConfigMap の値三つ + `ops/28 demo --config-only --restart <七つ>`(docs/119 §10 の 2 回目の順序)。戻しは `ops/75 rollback` + ConfigMap を戻して再起動。
-- 実習で §3 を先に試すとき: 上の切り替え → §3 ① → `ops/75 status` · アプリのプローブ → `ops/36` の dry-run で旧 `redis` が外れるか → 戻しは `scale --replicas=1` → ⚠️ **旧 redis を新しい主の複製につなぎ直す**(ポッド内で `CONFIG SET masterauth "$REDIS_PASSWORD"` · `CONFIG SET replica-priority 0` · `REPLICAOF redis-ha-a-0.redis-ha.redis.svc.cluster.local 6379` → `master_link_status:up`) → `ops/75 rollback` → ConfigMap を戻して再起動。つながないと再起動した旧 redis の古いデータに戻る(§3-1)。
+- 実習で §3 を先に試すとき: 上の切り替え → §3 ① → `ops/75 status` · アプリのプローブ → `ops/36` の dry-run で旧 `redis` が外れるか → 戻しは `scale --replicas=1` → ⚠️ **旧 redis を新しい主の複製につなぎ直す** `./ops/75-redis-sentinel.sh reattach-old`(masterauth · 候補外し · 今の主へ `REPLICAOF` → リンク up まで — この状態なら status は **old-master**、rollback は拒む) → `ops/75 rollback` → ConfigMap を戻して再起動。つながないと再起動した旧 redis の古いデータに戻る(§3-1)。
 
 ## 7. 残り
 
-- `ops/75 status` が旧 redis も見る — 切り替え後に旧 redis が `role:master` なら(マーカーの有無にかかわらず)「分岐」と知らせ、変更系のコマンドを止める。`rollback` は旧 redis が複製でなければ拒み、つなぎ直すコマンドを知らせる(§3-1 の静かな二つ目の主)。
+- ~~`ops/75` が旧 redis も見る~~ ✅ 2026-12-24 — 段階 **old-master**(切り替え後に旧 redis が単独の主): status が知らせ `rollback` は拒み、`reattach-old` が今の主の複製につなぎ直す。試験 `RedisSentinelScriptTest`(三つ追加) · 実習(再起動 → old-master → rollback 拒否 → reattach-old → cutover → rollback、実習アプリの READONLY 窓 24 秒)。
 - `ops/36` が Sentinel 運用で主を二回替える問題(docs/134 §3-2) — 複製を先に · `SENTINEL FAILOVER` · 旧主の順序をスクリプトに。

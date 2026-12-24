@@ -39,9 +39,8 @@ class RedisSentinelScriptTest {
     /**
      * 상태 파일(없으면 기본값): old_role(master) · old_host · old_off(100) · old_prio(100) · a_role(master) · a_host · a_off · a_mark ·
      * s_role(master) · s_host · s_mark · s_demote(failover 뒤 s 가 복제가 되기까지 INFO 횟수) · split_for(그 횟수만큼 s 를 표지 있는 주로) ·
-     * sent_a(2) · sent_s(1). 바꾸는 명령은 order.log 에 한 줄씩.
-     * [JA] 状態ファイル(なければ既定値) — 旧 redis · a-0 · s-0 の役割 · 追従先 · オフセット · 印、Sentinel の数、failover 後に s が複製になるまでの
-     *      INFO 回数、一時的な「主が二つ」の回数。変更系のコマンドは order.log に一行ずつ。
+     * sent_a(2) · sent_s(1) · old_gone(있으면 옛 redis 0 레플리카). 바꾸는 명령은 order.log 에 한 줄씩.
+     * [JA] 状態ファイル(なければ既定値) — old_gone があれば旧 redis は 0 レプリカ。変更系のコマンドは order.log に一行ずつ。
      */
     private static final String FAKE_KUBECTL = """
             #!/usr/bin/env bash
@@ -61,6 +60,8 @@ class RedisSentinelScriptTest {
               echo "master_repl_offset:$4"; echo "connected_slaves:1"
             }
             cmd="${a#* rc }"
+            # 옛 redis 가 0 레플리카 — exec 가 실패한다 / [JA] 旧 redis が 0 レプリカ — exec が失敗する
+            case "$a" in *"exec deploy/redis "*) [ -e "$FAKE/old_gone" ] && { echo "error: no running pods" >&2; exit 1; } ;; esac
             case "$a" in
               *"get pod redis-sentinel-"*)
                 case "$a" in *"redis-sentinel-a-"*) n="$(v sent_a 2)" ;; *) n="$(v sent_s 1)" ;; esac
@@ -256,6 +257,50 @@ class RedisSentinelScriptTest {
         Run stop = run("rollback");
         assertThat(stop.code()).isNotZero();
         assertThat(stop.out()).contains("段階が split");
+        assertThat(file("order.log")).isEmpty();
+    }
+
+    /** 전환 뒤 옛 redis 가 재시작돼 혼자 주로 뜬 모양(2026-12-24 실습 — 복제 설정은 런타임 값이라 사라진다). ／ [JA] 切り替え後に旧 redis が再起動して単独の主になった形(複製設定はランタイムの値なので消える)。 */
+    private void oldRestartedAsMaster() throws Exception {
+        cutOver();
+        state("old_role", "master", "old_host", "", "old_prio", "100");
+    }
+
+    @Test
+    @DisplayName("🔴 전환 뒤 옛 redis 가 혼자 주면 status 가 old-master 로 알리고, rollback 은 아무것도 바꾸지 않고 거절한다(낡은 데이터로 되돌리지 않는다)")
+    void oldMasterAfterCutoverBlocksRollback() throws Exception {
+        oldRestartedAsMaster();
+        Run st = run("status");
+        assertThat(st.out()).contains("단계: old-master").contains("reattach-old");
+        Run r = run("rollback");
+        assertThat(r.code()).isNotZero();
+        assertThat(r.out()).contains("reattach-old");
+        assertThat(file("order.log")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("🔴 reattach-old — masterauth → 후보 제외 → 지금 주의 복제, 그 뒤 단계는 cutover 이고 rollback 이 다시 된다")
+    void reattachOldMakesItReplicaAgain() throws Exception {
+        oldRestartedAsMaster();
+        Run r = run("reattach-old");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(file("order.log")).isEqualTo(String.join("\n", "old-masterauth", "old-priority-0", "old-replica-of-a", ""));
+        assertThat(run("status").out()).contains("단계: cutover");
+        Files.delete(fake.resolve("order.log"));
+        Run back = run("rollback");
+        assertThat(back.code()).as(back.out()).isZero();
+    }
+
+    @Test
+    @DisplayName("옛 redis 가 0 레플리카(은퇴 ①)면 단계는 cutover 그대로 · reattach-old 는 할 것 없음")
+    void oldScaledToZeroIsPlainCutover() throws Exception {
+        cutOver();
+        state("old_gone", "1");
+        Run st = run("status");
+        assertThat(st.out()).contains("단계: cutover").contains("옛 redis: 닿지 않음");
+        Run r = run("reattach-old");
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).contains("할 것 없음");
         assertThat(file("order.log")).isEmpty();
     }
 
