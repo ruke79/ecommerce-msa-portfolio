@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OWASP Dependency-Check の抑制リスト(docs/137 P1)。項目ごとに理由と確認日を残す。
+  「誤検知」は名前の似た別製品の CVE が付いたもの、「該当なし」はそのコード経路を使わないもの、
+  「受容」は until の日まで受け入れ、その日に見直すもの。Spring Framework · Cloud の CVE は
+  公開版の修正がなくても抑制しない — Boot 4(docs/104)で解消するまで報告に出しておく。
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+
+  <suppress>
+    <notes>誤検知(2026-12-24): reactor-netty 1.2.x 自身の版を Netty 4.x の CPE と比べた。実際の Netty は別の jar として検査される。
+    </notes>
+    <filePath regex="true">.*/reactor-netty-[^/]*\.jar$</filePath>
+    <cpe>cpe:/a:netty:netty</cpe>
+  </suppress>
+
+  <suppress>
+    <notes>誤検知(2026-12-24): grpc-netty-shaded 1.84.0 の版を Netty の CPE と比べた。同梱の Netty は 4.2.16(META-INF の versions.properties)— NVD の修正版 4.2.13 より新しい。gRPC を上げるときに見直す。
+    </notes>
+    <filePath regex="true">.*/grpc-netty-shaded-[^/]*\.jar$</filePath>
+    <cpe>cpe:/a:netty:netty</cpe>
+  </suppress>
+
+  <suppress>
+    <notes>誤検知(2026-12-24): CVE-2018-1258 は Spring Framework 5.0.5 と Spring Security を併用するときだけ該当する。このリポジトリは Framework 6.2。
+    </notes>
+    <filePath regex="true">.*/spring-security-[^/]*\.jar$</filePath>
+    <cve>CVE-2018-1258</cve>
+  </suppress>
+
+  <suppress>
+    <notes>誤検知(2026-12-24): MongoDB サーバーの CVE(修正版はサーバー 7.0.x)が Java ドライバ · bson に付いた。
+    </notes>
+    <filePath regex="true">.*/(mongodb-driver-[^/]*|bson-[^/]*)\.jar$</filePath>
+    <cpe>cpe:/a:mongodb:mongodb</cpe>
+  </suppress>
+
+  <suppress>
+    <notes>誤検知(2026-12-24): Prometheus サーバー(remote read エンドポイント)の CVE が Micrometer · Prometheus のクライアントライブラリに付いた。
+    </notes>
+    <filePath regex="true">.*/(micrometer-registry-prometheus|prometheus-metrics)-[^/]*\.jar$</filePath>
+    <cpe>cpe:/a:prometheus:prometheus</cpe>
+  </suppress>
+
+  <suppress>
+    <notes>誤検知(2026-12-24): Elasticsearch サーバーの CVE が Java クライアント(elasticsearch-java)に付いた。本番の検索はまだ PostgreSQL(docs/112)。
+    </notes>
+    <filePath regex="true">.*/elasticsearch-java-[^/]*\.jar$</filePath>
+    <cpe>cpe:/a:elastic:elasticsearch</cpe>
+  </suppress>
+
+  <suppress>
+    <notes>該当なし(2026-12-24): CVE-2026-53914 は Kotlin のビルドキャッシュのメタデータの逆シリアル化 — コンパイラツールの問題で、実行時の kotlin-stdlib とは関係ない。
+    </notes>
+    <filePath regex="true">.*/kotlin-stdlib[^/]*\.jar$</filePath>
+    <cve>CVE-2026-53914</cve>
+  </suppress>
+
+  <suppress>
+    <notes>該当なし(2026-12-24): CVE-2026-0994 は Python の json_format.ParseDict の問題。protobuf-java とは関係ない。
+    </notes>
+    <filePath regex="true">.*/protobuf-java-[^/]*\.jar$</filePath>
+    <cve>CVE-2026-0994</cve>
+  </suppress>
+
+  <suppress>
+    <notes>該当なし(2026-12-24): CVE-2026-71290 は非同期 HttpClient だけでホスト名検証が抜ける。eureka · config クライアントは同期(classic)クライアントを使い、コードに非同期クライアントはない。
+    </notes>
+    <filePath regex="true">.*/httpclient5-[^/]*\.jar$</filePath>
+    <cve>CVE-2026-71290</cve>
+  </suppress>
+
+  <suppress until="2027-03-31Z">
+    <notes>受容(2026-12-24 → 2027-03-31): httpcore5 5.3.6 の応答パーサの DoS 2 件。相手は内部の eureka · config サーバーだけで、httpclient5 5.5 が core 5.3 に縛られていて単独では上げられない。Boot 4 · httpclient5 5.6 に移るときに一緒に解消する。
+    </notes>
+    <filePath regex="true">.*/httpcore5[^/]*\.jar$</filePath>
+    <cve>CVE-2026-54399</cve>
+    <cve>CVE-2026-54428</cve>
+  </suppress>
+
+  <suppress>
+    <notes>該当なし(2026-12-24): 配布 jar には log4j-api · log4j-to-slf4j だけで log4j-core はない(ログは logback)。3 件は core の Log4j1XmlLayout · SSL アペンダ · MapMessage JSON レイアウトの問題。log4j-core が入ったらこの項目を消す。
+    </notes>
+    <filePath regex="true">.*/log4j-(api|to-slf4j)-[^/]*\.jar$</filePath>
+    <cve>CVE-2026-34477</cve>
+    <cve>CVE-2026-34479</cve>
+    <cve>CVE-2026-49844</cve>
+  </suppress>
+
+</suppressions>

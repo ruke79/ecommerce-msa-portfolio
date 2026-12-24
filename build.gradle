@@ -76,6 +76,14 @@ subprojects {
         //      protobuf は grpc-protobuf が要求するバージョンに合わせる(grpc 1.84 → protobuf-java 3.25.x)。
         set('grpcVersion', '1.84.0')
         set('protobufVersion', '3.25.9')
+        // OWASP 의존성 점검(docs/137 P1, 2026-12-24) — Boot 3.5.16 BOM 이 고정한 버전에 알려진 CVE 가 있어
+        // 같은 계열의 최신 패치로 덮어쓴다. Boot 를 올려 BOM 이 이 버전 이상을 고르면 이 줄들을 지운다.
+        // [JA] OWASP 依存関係チェック(docs/137 P1)— Boot 3.5.16 の BOM が固定する版に既知の CVE があるため、
+        // [JA] 同じ系列の最新パッチで上書きする。Boot を上げて BOM がこれ以上を選ぶようになったら消す。
+        set('tomcat.version', '10.1.63')          // CVE 19건(9.8 포함) — 10.1.58 에서 고침 / [JA] 10.1.58 で修正
+        set('netty.version', '4.1.142.Final')     // CVE 27건 — 4.1.137 에서 고침 / [JA] 4.1.137 で修正
+        set('postgresql.version', '42.7.15')      // CVE-2026-54291 channel binding 강등 / [JA] チャネルバインディングの格下げ
+        set('freemarker.version', '2.3.35')       // CVE-2026-84939 경로 순회(eureka 대시보드) / [JA] パストラバーサル
     }
 
 	dependencies {

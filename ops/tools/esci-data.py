@@ -9,6 +9,10 @@
             0 〜 3個(85% は 0)。出力は COPY 用 TSV 二つ。
   seed      オートコンプリート辞書 — ESCI の実際の検索語(us · jp)のうち**このカタログの単語だけでできたもの**と
             カタログ自体の単語(名詞 · '形容詞 名詞' · 小分類 · 大分類 · ブランド)。出力は TSV(term, locale, weight, source)。
+  evalset   検索品質の評価セット — 検索語は ESCI(人が打った言葉)、正解はカタログの**生成規則から**導く
+            (名詞 · 形容詞 · ブランド)。seed と違い、商品名にそのまま含まれるかで絞らない — 絞ると
+            0 件率が構造的に 0 になる。出力は TSV(docs/103 §4)。
+  parse     検索語 → 名詞 · 形容詞 · ブランド(evalset の正解の導き方をそのまま見せる — テスト用)。
 
 なぜこう選ぶか:
   - 実習 · 本番の商品は生成データ(ops/tools/generate-catalog-data.py)なので名前が「ブランド 形容詞 名詞 モデル」だ。
@@ -550,6 +554,125 @@ def cmd_normalize(_a):
             for c in n))
 
 
+# ── evalset — 検索品質の評価セット ───────────────────────────────────────────────
+
+
+def _phrase_in(q: str, phrase: str) -> bool:
+    """語の境界で含まれるか — 'earbuds' は 'wireless earbuds' には合い、'earbudsx' には合わない。"""
+    return bool(phrase) and f" {phrase} " in f" {q} "
+
+
+def parse_query(tax: Taxonomy, q: str, brands=()):
+    """検索語 → (名詞, 形容詞, ブランド)。3 つともなければ評価セットから外す。
+
+    ⚠️ 正解の集合は**生成規則から**導く — 今の検索(`search_key(名前) LIKE '%検索語%'`)で
+    正解を取ると、今の検索を今の検索で測る循環論法になる(docs/103 §4)。
+    長いものから合わせる(名詞 'rain jacket' を 'jacket' より先に)。"""
+    noun = next((n for n in tax.nouns if _phrase_in(q, normalize(n) or "")), None)
+    adjs = sorted({a for d in tax.depts.values() for a in d["adjectives"]}, key=len, reverse=True)
+    adj = next((x for x in adjs if _phrase_in(q, normalize(x) or "")), None)
+    brand = next((b for b in sorted(brands, key=len, reverse=True) if _phrase_in(q, normalize(b) or "")), None)
+    return noun, adj, brand
+
+
+def cmd_evalset(a):
+    """検索品質の評価セット — 出力は TSV(term, locale, esci_judged, in_name_grams, noun, adj, brand, n_exact, n_substitute)。
+
+    関連度は ESCI と同じ形の等級にする(点数は測る側で):
+      exact(E)       検索語が言う名詞 · 形容詞 · ブランドをすべて満たす商品
+      substitute(S)  名詞は同じで形容詞 · ブランドが違う商品 — 同じ種類の別のもの
+      それ以外        関連なし
+
+    n_exact · n_substitute は**標本の中の数**(正解の集合が空でないかを見る用途)。カタログ全体の正解は
+    測る側が noun · adj · brand で DB に問い合わせる — 標本の大きさに評価が引きずられないように。
+
+    ★ `seed` と違い、`name_grams`(商品名にそのまま含まれる語の並び)で**絞らない**。絞ると LIKE 検索が
+    必ず 1 件以上を返し、0 件率が構造的に 0 になる。代わりに `in_name_grams` で印を付けておく —
+    0 の行がまさに「正解はあるのに今の検索は 0 件」の検索語だ(同義語 · 語順 · 正規化が直すところ)。"""
+    gen = load_generator()
+    tax = Taxonomy(gen)
+    log = lambda m: print(m, file=sys.stderr, flush=True)  # noqa: E731
+    # ① ESCI の検索語と判定数
+    judged = collections.Counter()
+    seen = set()
+    path = Path(a.esci) / "shopping_queries_dataset" / "shopping_queries_dataset_examples.parquet"
+    for r in parquet_lite.read_rows(path, ["query", "product_locale", "esci_label"]):
+        loc = {"us": "en", "jp": "ja"}.get(r["product_locale"])
+        if not loc:
+            continue
+        q = normalize(r["query"])
+        if not q:
+            continue
+        seen.add((loc, q))
+        if r["esci_label"] in ("E", "S"):
+            judged[(loc, q)] += 1
+    # ② 標本の商品 — 名詞ごとの(形容詞, ブランド)の数
+    cats = dict(line.rstrip("\n").split("|", 1) for line in open(a.categories, encoding="utf-8") if "|" in line)
+    per_noun = collections.defaultdict(collections.Counter)
+    by_brand, by_adj = collections.Counter(), collections.Counter()
+    brands = collections.Counter()
+    for line in open(a.sample, encoding="utf-8"):
+        pid, cid, name, brand = line.rstrip("\n").split("\t", 3)
+        brands[brand] += 1
+        by_brand[normalize(brand) or ""] += 1
+        adj, noun = tax.parse(cats.get(cid, ""), name, brand)
+        if adj:
+            by_adj[normalize(adj) or ""] += 1
+        if noun:
+            per_noun[normalize(noun) or ""][(normalize(adj) or "", normalize(brand) or "")] += 1
+    top_brands = [b for b, _n in brands.most_common(a.brands)]
+    grams = name_grams(tax, top_brands)
+    # ③ 検索語ごとに正解を導く
+    rows, reasons = [], collections.Counter()
+    for (loc, q) in sorted(seen):
+        if personal_data_shaped(q):
+            reasons["personal"] += 1
+            continue
+        if sum(c.isalnum() for c in q) < 3:
+            reasons["short"] += 1
+            continue
+        noun, adj, brand = parse_query(tax, q, top_brands)
+        if not (noun or adj or brand):
+            # 日本語の検索語はここですべて外れる — 商品名が英語だ(docs/105 §15)
+            reasons["no-taxonomy-match"] += 1
+            continue
+        nk, ak, bk = (normalize(x) or "" if x else "" for x in (noun, adj, brand))
+        if nk:
+            cands = per_noun.get(nk, collections.Counter())
+            total_noun = sum(cands.values())
+            n_exact = sum(c for (a2, b2), c in cands.items()
+                          if (not ak or a2 == ak) and (not bk or b2 == bk))
+            n_sub = total_noun - n_exact
+        else:                                  # 名詞のない検索語 — ブランドだけ · 形容詞だけ
+            n_exact = by_brand.get(bk, 0) if bk else by_adj.get(ak, 0)
+            n_sub = 0
+        if n_exact == 0:
+            reasons["no-product-in-sample"] += 1   # 標本にその組み合わせがない — 評価できない
+            continue
+        rows.append((q, loc, judged[(loc, q)], 1 if q in grams else 0, noun or "", adj or "", brand or "", n_exact, n_sub))
+        if a.max_terms and len(rows) >= a.max_terms:
+            break
+    rows.sort(key=lambda r: (r[1], -r[2], r[0]))
+    with open(a.out, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write("\t".join(copy_escape(str(x)) for x in r) + "\n")
+    outside = sum(1 for r in rows if r[3] == 0)
+    log(f"  ESCI の検索語 {len(seen):,} → 評価セット {len(rows):,} · 捨てた {dict(reasons)}")
+    log(f"  そのうち商品名にそのまま含まれない検索語 {outside:,}"
+        f"({outside * 100 // max(1, len(rows))}%) — 今の名前検索はこれらの行に 0 件を返す")
+    log(f"  → {a.out}")
+
+
+def cmd_parse(a):
+    """標準入力の行ごとに '名詞<TAB>形容詞<TAB>ブランド'(なければ空欄)。common の SearchEvalSetTest が期待値と比べる。"""
+    tax = Taxonomy(load_generator())
+    brands = [b for b in (a.brands or "").split(",") if b]
+    for line in sys.stdin.read().split("\n")[:-1]:
+        q = normalize(line)
+        n, adj, b = parse_query(tax, q, brands) if q else (None, None, None)
+        print("\t".join(x or "" for x in (n, adj, b)))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -572,9 +695,19 @@ def main():
     dt.add_argument("--total", type=int, default=0, help="標本の先頭から何個(0 = すべて)")
     dt.add_argument("--out", required=True)
     dt.add_argument("--qa-out", required=True)
+    e = sub.add_parser("evalset", help="検索品質の評価セット — 検索語は ESCI、正解はカタログの生成規則(docs/103 §4)")
+    e.add_argument("--esci", required=True)
+    e.add_argument("--sample", required=True, help="product_id<TAB>category_id<TAB>name<TAB>brand")
+    e.add_argument("--categories", required=True, help="category_id|category_name (psql -At)")
+    e.add_argument("--brands", type=int, default=2000, help="標本で多いブランドの上位いくつを検索語の解釈に使うか")
+    e.add_argument("--max-terms", type=int, default=0, help="何行まで(0 = すべて)")
+    e.add_argument("--out", required=True)
+    pr = sub.add_parser("parse", help="標準入力の検索語ごとに '名詞<TAB>形容詞<TAB>ブランド'")
+    pr.add_argument("--brands", help="カンマ区切りのブランド名(なければブランドは解釈しない)")
     sub.add_parser("normalize", help="標準入力の行ごとに正規化(unicode_escape でやり取りする)")
     a = p.parse_args()
-    {"describe": cmd_describe, "seed": cmd_seed, "details": cmd_details, "normalize": cmd_normalize}[a.cmd](a)
+    {"describe": cmd_describe, "seed": cmd_seed, "details": cmd_details,
+     "evalset": cmd_evalset, "parse": cmd_parse, "normalize": cmd_normalize}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -111,7 +111,7 @@ docker run --rm -u "$(id -u):$(id -g)" \
   -v "$PWD":/src:ro -v "$DATA":/usr/share/dependency-check/data \
   -v "$PWD/build/odc-reports":/report -v "$HOME/.ecommerce-msa/odc.properties":/cfg/odc.properties:ro \
   owasp/dependency-check:latest \
-  -P /cfg/odc.properties --project ecommerce-msa \
+  -P /cfg/odc.properties --project ecommerce-msa --suppression /src/ops/dependency-check/suppression.xml \
   --scan '/src/*/build/libs/*.jar' --scan /src/frontend/package-lock.json \
   --format HTML --format JSON --format XML --out /report
 ```
@@ -119,12 +119,40 @@ docker run --rm -u "$(id -u):$(id -g)" \
 - 初回は NVD のデータを取るので 20 分以上かかることがあります。その後 7 日以内にもう一度実行すれば数秒で終わります(security-lab `DependencyCheck/RUNBOOK.md` §0)。
 - **分類の規則**。CVSS 7 以上を一つずつ、三つのどれかに決めます。
   - **修正**: バージョンを上げる。Spring Boot の BOM が決めたバージョンなら BOM を上げます。
-  - **抑制**: 誤検知か、そのコード経路を使わない場合。`security/dependency-check-suppression.xml` に理由と日付を残します。
+  - **抑制**: 誤検知か、そのコード経路を使わない場合。`ops/dependency-check/suppression.xml` に理由と日付を残します。
   - **受容**: 日付を決めて見直します。
 - 同じライブラリがすべてのサービスの jar に入っていると、同じ CVE がサービスの数だけ出ます。そのため JSON の報告書をパッケージ単位でまとめて数えます。
 - **CI のゲートにするとき**(利用者が決めた後): Gradle プラグイン `org.owasp.dependencycheck`(12.1.0 以上)をルートに置き、`dependencyCheckAggregate` を使います。
   - 最初は `failBuildOnCVSS = 11`(失敗させない)で報告書だけ出します。抑制ファイルが安定したら 9 → 7 に下げます。
   - NVD キーは CI の秘密の値で渡し、NVD のデータディレクトリはキャッシュします。一つのキーで複数のビルドが同時に動くと 403 を受けます。
+
+#### P1 初回チェックの結果 (2026-12-24)
+
+Dependency-Check 13.1.0、NVD キーあり(初回 29 分)。対象はサービスの jar 16 個と `frontend/package-lock.json`。Sonatype OSS Index はトークンがなく無効だった(NVD · npm audit のみ反映)。
+
+- **初回の結果**: 脆弱性のあるパッケージ 63 個、パッケージ · CVE の組み合わせ 434 件(CVSS 9 以上 55 · 7 以上 177)。多くは名前の似た別製品の CVE が付いた誤検知だった。
+- **修正**(ルート `build.gradle` の `ext` で BOM の版を上書き。Boot を上げて BOM がこれ以上を選ぶようになったら消す):
+
+| ライブラリ | 前 → 後 | 理由 |
+|---|---|---|
+| Tomcat(embed) | 10.1.55 → 10.1.63 | CVE 19 件(9.8 を含む)、10.1.58 で修正 |
+| Netty | 4.1.135 → 4.1.142 | CVE 27 件、4.1.137 で修正 |
+| PostgreSQL JDBC | 42.7.11 → 42.7.15 | CVE-2026-54291 チャネルバインディングの格下げ |
+| FreeMarker | 2.3.34 → 2.3.35 | CVE-2026-84939 パストラバーサル(eureka ダッシュボード) |
+| axios(frontend) | 1.20.0 → 1.23.0 | GHSA-6746-99mh-37fc |
+
+- **抑制 · 受容**(`ops/dependency-check/suppression.xml` — 項目ごとに理由 · 日付):
+  - 誤検知: reactor-netty · grpc-netty-shaded 自身の版を Netty の CPE と比べたもの(grpc 同梱の Netty は 4.2.16)、CVE-2018-1258(Framework 5.0.5 専用)、MongoDB · Prometheus · Elasticsearch の**サーバー**の CVE がクライアントライブラリに付いたもの。
+  - 該当なし: Kotlin のビルドキャッシュ(CVE-2026-53914)、Python の protobuf(CVE-2026-0994)、非同期 HttpClient 専用(CVE-2026-71290 — コードに非同期クライアントはない)。
+  - 該当なし: log4j-api · log4j-to-slf4j の CVE 3 件 — 配布 jar に log4j-core はない(ログは logback)。
+  - 受容(2027-03-31 まで): httpcore5 5.3.6 の応答パーサの DoS 2 件 — 相手は内部の eureka · config サーバーだけで、httpclient5 5.5 に縛られている。
+  - ルールは `filePath` で掛ける。Boot jar の内側の jar(`BOOT-INF/lib/…`)は packageUrl が空で、packageUrl のルールは一つも当たらなかった。
+- **公開版では直せないもの**: Spring Framework 6.2.19(→ 6.2.20) · Spring Cloud Config 4.3.4(→ 4.3.5) · Gateway 4.3.5(→ 4.3.6) · Commons 4.3.3(→ 4.3.4)。Maven Central の 3.5 / 2025.0 系列の最新公開版が今の版のまま(Boot 3.5.16 · Cloud 2025.0.3)。抑制せず報告に残し、Spring Boot 4 への移行([docs/104](104-spring-boot-4-upgrade-plan.md))で解消する。
+- **記録だけして残したもの**:
+  - react-router 6.30.6 — v6 の最新版で、直すには v7 へ上げる必要がある。該当するのは SSR(使っていない) · リダイレクト · ブラウザ側の CPU。
+  - swagger-ui webjar 5.32.2 に同梱の DOMPurify — クラスターでは springdoc を切っている(k8s/10、docs/57 §12)。webjar 5.36.0 は Boot 4 のときに一緒に上げる。
+- **npm の開発ツール側**(cross-spawn · websocket-driver · webpack-dev-server · ws · body-parser · http-proxy-middleware · html-minifier-terser · uuid · domutils): webpack の開発サーバー · ビルドだけで使い、本番のバンドルには入らない。優先度を下げてそのままにする。
+- **直したあとに再実行した結果**: パッケージ 63 → 41 個、組み合わせ 434 → 106 件(CVSS 9 以上 10 · 7 以上 46)、抑制 209 件。残る CVSS 7 以上は Spring 系 · npm の開発ツール · 上の 2 件だけ。バックエンドのテスト 3,744 件 · frontend のテスト 1,167 件が通り、frontend のビルドも通った。
 
 ### P2 SBOM 監視 (CycloneDX + Dependency-Track)
 
