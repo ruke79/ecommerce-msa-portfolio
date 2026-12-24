@@ -7,6 +7,8 @@ Spring Cloud ベースのマイクロサービス EC サイトです。**実際�
 
 🌐 **本番サイト** — https://www.ysyproject.com （OCI Ampere arm64 · k3s · Cloudflare Tunnel）
 
+🧭 **面接官の方へ** — 主張と、それを確かめる場所（本番での確認コマンド · コード · テスト）だけを 1 枚に: [INTERVIEW-GUIDE.md](INTERVIEW-GUIDE.md)
+
 ---
 
 ## なぜ作ったのか

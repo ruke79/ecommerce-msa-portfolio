@@ -7,6 +7,8 @@ Rather than a log of features built, the focus is on recording **how broken thin
 
 🌐 **Production site** — https://www.ysyproject.com (OCI Ampere arm64 · k3s · Cloudflare Tunnel)
 
+🧭 **For interviewers** — claims and where to check them (commands to run against production, code, tests) on one page: [INTERVIEW-GUIDE.en.md](INTERVIEW-GUIDE.en.md)
+
 ---
 
 ## Why I built this
