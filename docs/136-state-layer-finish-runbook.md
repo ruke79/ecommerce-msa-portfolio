@@ -2,7 +2,7 @@
 
 > 🌐 日本語
 
-作成 2026-12-23(ユーザー — 「文書を全部調べてランブックのないものを全部埋めて」) · 状態 📝 この文書は散らばった手順を一か所に集め、順序を決める · 新しい手順(§3 旧 Redis の整理)は ⚠️ 実習で未検証
+作成 2026-12-23(ユーザー — 「文書を全部調べてランブックのないものを全部埋めて」) · 状態 📝 この文書は散らばった手順を一か所に集め、順序を決める · 新しい手順(§3 旧 Redis の整理)は ✅ 実習で検証 2026-12-24(§3-1 — 推定を一つ直した)
 関連: ES — [docs/112](112-es-product-search-design.md) §13 · Sentinel — [docs/119](119-redis-sentinel-design.md) · キャッシュシャード — [docs/120](120-consistent-hashing-plan.md) · レビュー — [docs/122](122-review-seed-plan.md) · 秘密の交換 — [docs/134](134-secret-rotation-runbook.md) · 警報 — [docs/124](124-alert-runbook.md)
 
 ## 0. 今(2026-12-23)
@@ -37,7 +37,7 @@
 
 ## 3. 旧 Redis の整理(Sentinel 第 7 段階 — docs/119 §10 ⬜) ⚠️ 新しい手順
 
-**なぜ今問題か** — 本番の旧 `redis` は切り替えのとき `ops/75 cutover` が新しい主の複製にしておいた状態(昇格候補ではない `replica-priority 0`)。その設定は**ランタイムの値**だ — マニフェスト(k8s/90)は `masterauth` · `replicaof` なしで `--appendonly yes` で起動する。だからそのポッドが再起動すると(ノード整備 · `ops/36` のパスワード交換 — 今は `redis-auth` を読む Redis を**全部**再起動する) ⚠️ コードから読んだ推定では**マーカー(`redis-ha:cutover`)を持つ主がもう一つ**立つ。アプリは Sentinel 経由でつながるのでお客様への影響はないはずだが、`ops/75` は「分岐」で止まり、Sentinel が再起動するときの主探しもマーカーのある主が二つなら止まる(警報 `RedisSentinelQuorumLost`)。
+**なぜ今問題か** — 本番の旧 `redis` は切り替えのとき `ops/75 cutover` が新しい主の複製にしておいた状態(昇格候補ではない `replica-priority 0`)。その設定は**ランタイムの値**だ — マニフェスト(k8s/90)は `masterauth` · `replicaof` なしで `--appendonly yes` で起動する。だからそのポッドが再起動すると(ノード整備 · `ops/36` のパスワード交換 — 今は `redis-auth` を読む Redis を**全部**再起動する) **マーカー(`redis-ha:cutover`)を持つ主がもう一つ**立つ(実習で確認 2026-12-24、§3-1)。アプリは Sentinel 経由でつながるのでお客様への影響はない。⚠️ ところが**誰も気づかない** — `ops/75 status` と Sentinel の主探しは `redis-ha-a-0` · `s-0` だけを見るので「切り替え済み」のままで、Sentinel は旧ポッドの古い IP を `sdown` にするだけで新しいポッドを知らず、`RedisReplicaDown` は正常な複製(s-0)があるので鳴らない。その主は再起動直前の AOF の古いデータを書き込み可能なまま持ち、旧アドレスで書くもの(③ のツール · k8s/10 の `SPRING_DATA_REDIS_HOST` の代替値)とその状態での `ops/75 rollback` が古いデータを使う — rollback は再起動後の書き込みを失う。
 
 **戻しの窓を閉じる決定** — 旧 Redis をなくすと `ops/75 rollback`(旧いものを再び主に)がなくなる。切り替え(2026-12-17)後に `RedisMasterChanged` が人の操作以外で鳴っておらず、`ops/75 status` の「旧 redis のアプリ接続」が 0 なら、ユーザーが決める。
 
@@ -60,6 +60,19 @@
 | `k8s/10-configmap.yaml` | `SPRING_DATA_REDIS_HOST: redis.redis.svc…` | そのまま — Sentinel の値があればアプリはこの値を使わない(`RedisEndpoints` · `RedissonEndpoints`、ガード B-123)。消すと Sentinel の値が抜けた日に `localhost` へ行く。④ の後はこの値の指す先がないというコメントだけ |
 | `ops/36-rotate-redis-password.sh` | — | 直すものなし(`redis-auth` を読むものを探す) |
 
+### 3-1. 実習での検証(2026-12-24)
+
+実習を本番と同じに(`ops/75 seed` → `cutover` → ConfigMap の値三つ → 七つ再起動 202 秒 — 旧 redis のアプリ接続 0)してから:
+
+| 試験 | 結果 |
+|---|---|
+| 旧 redis の再起動(`rollout restart deploy/redis`、1 レプリカのまま) | 単独の**主** · マーカーあり · キー 4,210(再起動直前の写し) · `replica-priority 100`(候補外しが解ける)。2 分間 `ops/75 status` = **切り替え済み**(分岐ではない)、Sentinel のログは旧 IP の `+sdown slave` 一つだけ — **静かな二つ目の主** |
+| ① 0 に | `ops/75 status` は同じ主 · 複製 1 · Sentinel 三つ、`ops/36 --dry-run` の ① パスワード対象 · ④ 再起動対象から `deploy/redis` が外れる(1 のときは両方にある) |
+| アプリ | 七つのサービスの 15 分のログに `redis.redis.svc` · `READONLY` · 接続失敗 0、ゲートウェイ経由のカテゴリ取得 20 回すべて 200 |
+| 戻し | §6 の順序に一段抜けていた — `scale --replicas=1` で立った旧 redis は上のとおり古い主なので、そのまま `ops/75 rollback` するとその間の書き込みを失う。先に新しい主の複製につないだ(§6) → リンク 6 秒 → rollback → ConfigMap を戻して再起動 → seeded → 二つの Redis を `REPLICAOF NO ONE` で fresh |
+
+結論: ① は今やっても安全で、やる理由は推定より強い — 残しておくと再起動一回で何の警報もなく古い主ができる。
+
 ## 4. レビューのシード — 本番(docs/122 §7)
 
 前提: §2 ⑤ が終わり · docs/122 §6 の R4 修正がデプロイ済み。
@@ -81,9 +94,9 @@
 ## 6. 実習の状態 · 戻し
 
 - 実習の Sentinel は **fresh** のままにしておく — 本番と同じにするなら `ops/75 seed` → `cutover` → ConfigMap の値三つ + `ops/28 demo --config-only --restart <七つ>`(docs/119 §10 の 2 回目の順序)。戻しは `ops/75 rollback` + ConfigMap を戻して再起動。
-- 実習で §3 を先に試すとき: 上の切り替え → §3 ① → `ops/75 status` · アプリのプローブ → `ops/36` の dry-run で旧 `redis` が外れるか → 戻しは `scale --replicas=1` の後に `ops/75 rollback`。
+- 実習で §3 を先に試すとき: 上の切り替え → §3 ① → `ops/75 status` · アプリのプローブ → `ops/36` の dry-run で旧 `redis` が外れるか → 戻しは `scale --replicas=1` → ⚠️ **旧 redis を新しい主の複製につなぎ直す**(ポッド内で `CONFIG SET masterauth "$REDIS_PASSWORD"` · `CONFIG SET replica-priority 0` · `REPLICAOF redis-ha-a-0.redis-ha.redis.svc.cluster.local 6379` → `master_link_status:up`) → `ops/75 rollback` → ConfigMap を戻して再起動。つながないと再起動した旧 redis の古いデータに戻る(§3-1)。
 
 ## 7. 残り
 
-- §3 の実習での検証(特に「旧 redis の再起動 → マーカーのある主が二つ」の推定)。
+- `ops/75 status` が旧 redis も見る — 切り替え後に旧 redis が `role:master` なら(マーカーの有無にかかわらず)「分岐」と知らせ、変更系のコマンドを止める。`rollback` は旧 redis が複製でなければ拒み、つなぎ直すコマンドを知らせる(§3-1 の静かな二つ目の主)。
 - `ops/36` が Sentinel 運用で主を二回替える問題(docs/134 §3-2) — 複製を先に · `SENTINEL FAILOVER` · 旧主の順序をスクリプトに。

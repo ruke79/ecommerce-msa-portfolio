@@ -167,7 +167,7 @@ Spring Boot は `spring.data.redis.sentinel.master` · `.nodes` · `.password` �
 | 4 | **窓(静かな時間 · 計測 · DB 作業がないとき)**: ① `redis-ha-0` を `REPLICAOF NO ONE`(主へ)② 古い `redis` に `CONFIG SET masterauth <同じパスワード>` → `REPLICAOF redis-ha-0` — 古いアドレスで書くアプリは **`READONLY` エラー**を受ける(黙って分かれない)。古いポッドは引数に `masterauth` がなく、`CONFIG SET` がないと同期は失敗するが `READONLY` はそれでも出る — 目的は同期ではなく書き込みを止めること③ Sentinel に `SENTINEL MONITOR ecommerce redis-ha-0… 6379 2` ④ `ops/28 local --config-only --restart <user · cart · catalog · order · chat · notification · gateway>` — chat は全ポッドを一度に(ファンアウトのチャネルが分かれないように — docs/89 §2-2 ③) | ④ のローリング再起動の数分、まだ古いアドレスのポッドの書き込みがエラー(ログイン · カート追加の一部失敗) | ConfigMap を戻して同じ再起動 · 古い `redis` を `REPLICAOF NO ONE` |
 | 5 | 確認 — `ops/75 status`(アプリの接続がすべて新しい主 · 古い `redis` の接続 0 — **古い方のレプリケーション同期は判定に使わない**: `masterauth` を忘れても 4 の目的は果たせる)· `ops/28` スモーク · ログイン · チャット二窓 | — | 4 と同じ |
 | 6 | game-day 試験(§7)— 主を実際に落とす | 試験中の数十秒 | — |
-| 7 | 1 週間後に古い `redis` Deployment を 0 に · 2 週間後に削除(PVC `redis-data` はもう一か月残す) | なし | 1 に戻す |
+| 7 | 1 週間後に古い `redis` Deployment を 0 に · 2 週間後に削除(PVC `redis-data` はもう一か月残す) | なし | 1 に戻す → 新しい主の複製につなぎ直す(docs/136 §6) |
 
 - 4 の ② が要 — ローリング再起動の間に古いアドレスへ行くポッドが古い Redis に書くと、その書き込みは新しい主にない。古い方をレプリカに降ろせばその書き込みがエラーになって表に出る。
 - ops/28 のデプロイロック(`deploy-running.sh`)をそのまま使う — 他のデプロイと重ならない。
@@ -236,7 +236,7 @@ dkv(キーバリューストア設計の学習リポジトリ)の分断シナリ
 | 1 コード · ガード · コンテナ試験 | ✅ 2026-12-13 — `RedisEndpoints` · 監視 · B-123 · 切り替え試験(停止 → 書き込み 4.2 秒)、本番反映 2026-12-12 ~23:03 UTC `a3a3133de1c7`(Sentinel 設定なし — 単一のまま) |
 | 2 〜 5 マニフェスト · ops/75 · 切り替え | 🟡 2026-12-16 — 重ねがけ `k8s-overlays/redis-sentinel` · `ops/75`(status · seed · cutover · rollback · failback · diff · apply-manifest)· 警報三つ · 指標ジョブ · ガード `RedisSentinelManifestTest` · 試験 `RedisSentinelScriptTest` · promtool。実習リハーサル(アプリは旧アドレスのまま — §10-1)。アプリ切り替えリハーサル 2 回(2026-12-17 — 1 回目: cart · chat が旧アドレスに残った → Redisson ヘルパー · 2 回目: 七つすべて新しい主 · 主の停止 ~7 秒 · 5xx 0、§10-2)。**本番 ✅ 2026-12-17**: `ops/35 egress-apply` · apply-manifest · seed → cutover(~06:2x UTC — その前 05:5x に一度意図せず cutover → rollback) → k8s/10 の三つの値(`6d69f904d`) · `--config-only` で七つ再起動 → 本番イメージに Redisson 修正が無く旧 redis のアプリ接続 83 → `ops/28 local 256015e98f3d`(06:44 UTC)の後 **8**。主 `redis-ha-a-0` · レプリカ `redis-ha-s-0` · Sentinel 三つ。残り: 接続 8 の持ち主 · 旧 redis の引退 |
 | 6 game-day | ⬜ |
-| 7 古い Redis の整理 | ⬜ |
+| 7 古い Redis の整理 | ⬜ 本番 · 🧪 実習で検証 2026-12-24 — 古い redis を再起動すると警報なしで古い二つ目の主になる · ① 0 には安全 · 戻すときは複製につなぎ直す([docs/136](136-state-layer-finish-runbook.md) §3-1) |
 
 ### 10-1. 実習リハーサル(2026-12-16、実習クラスタ)
 
