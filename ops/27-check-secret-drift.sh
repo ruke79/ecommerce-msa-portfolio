@@ -171,8 +171,10 @@ if want redis; then
         fi
         note "対象 $REDIS_HOST"
         ENVJSON="[$(secret_env APP_PW "$REDIS_APP_KEY"),{\"name\":\"REDIS_HOST\",\"value\":\"$REDIS_HOST\"}]"
+        # 起動直後の点検 Pod は NetworkPolicy にアドレスが載る前で、最初の接続が拒否されうる（本番 2026-12-25 — Redis は正常なのに
+        # 'Connection refused'、数秒後の同じコマンドは通過）。拒否なら 3 秒おきに 5 回まで再試行する。
         OUT=$(run_probe redisdrift-check redis:7-alpine \
-            'REDISCLI_AUTH="$APP_PW" redis-cli -h "$REDIS_HOST" ping 2>&1' \
+            'for i in 1 2 3 4 5; do o=$(REDISCLI_AUTH="$APP_PW" redis-cli -h "$REDIS_HOST" ping 2>&1); case "$o" in *refused*|*"Could not connect"*) sleep 3 ;; *) break ;; esac; done; echo "$o"' \
             "$ENVJSON")
 
         case "$OUT" in
@@ -189,6 +191,7 @@ if want redis; then
                 note "  旧い単一の redis なら kubectl -n redis rollout restart deploy/redis" ;;
             *"Connection refused"*|*"Could not connect"*)
                 bad "Redis に届きませんでした — ポッドがない可能性があります"
+                note "原文: $(printf '%s' "$OUT" | tail -1)"
                 note "⚠️ Service は残っているので名前解決と ClusterIP は正常です。"
                 note "  kubectl -n redis get pods    # 対象($REDIS_HOST)のポッドが Running か" ;;
             *)

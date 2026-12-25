@@ -210,7 +210,11 @@ restart_redis() {
     for r in $OTHERS; do restart_one "$r"; done
     [ -z "$PLAN_SKIP_OLD" ] || echo "  旧 redis($PLAN_SKIP_OLD)は再起動しなかった — 旧 · 新のパスワードを両方受ける。引退(docs/136 §3)が終われば消える"
     if [ -n "$PLAN_MASTER" ]; then
-        echo "  主は今 $(sentinel_master) — Ampere(redis-ha-a-0)に戻すなら静かな時間に ./ops/75-redis-sentinel.sh failback"
+        now="$(sentinel_master)"
+        case "$now" in
+            redis-ha-a-0*) echo "  プライマリは今 $now — Ampere にある（戻すものなし）" ;;
+            *) echo "  プライマリは今 $now — Ampere(redis-ha-a-0) に戻すなら静かな時間に ./ops/75-redis-sentinel.sh failback" ;;
+        esac
     fi
 }
 
