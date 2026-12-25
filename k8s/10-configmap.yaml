@@ -199,7 +199,7 @@ data:
   #      戻し方も同じ — http に。2 つの転送は catalog の同じサービスメソッドに届くので、進行中の予約の意味は変わらない。
   #      それ以外の値は order の起動失敗(タイプミスが黙って http にならないように)。
   STOCK_RPC_TRANSPORT: "http"
-  STOCK_GRPC_TARGET: "dns:///catalog-service.ecommerce.svc.cluster.local:9095"
+  STOCK_GRPC_TARGET: "dns:///catalog-service-grpc.ecommerce.svc.cluster.local:9095"
   # 호출마다 거는 기한(ms) — 서버로 전파된다. Feign 읽기 제한(5초)보다 짧게: 결제 화면 앞에서 오래 붙잡지 않는다.
   # [JA] 呼び出しごとに掛ける期限(ms) — サーバーへ伝播する。Feign の読み取り制限(5 秒)より短く: 決済画面の手前で長く引き止めない。
   STOCK_GRPC_DEADLINE_MS: "3000"
@@ -213,7 +213,7 @@ data:
   # ⚠️ grpc 로 바꾸기 전에: coupon 파드가 하나여야 한다(HTTP/2 연결 고정 — docs/66 §10) · HTTP 경로에 있는 서킷 브레이커
   #    (order-coupon)가 이 경로에는 없다(docs/66 §11 한계).
   COUPON_RPC_TRANSPORT: "http"
-  COUPON_GRPC_TARGET: "dns:///coupon-service.ecommerce.svc.cluster.local:9095"
+  COUPON_GRPC_TARGET: "dns:///coupon-service-grpc.ecommerce.svc.cluster.local:9095"
   # 호출마다 거는 기한(ms) — 서버로 전파된다. 제약 있는 쿠폰은 coupon 이 catalog 로 카테고리를 한 번 더 묻는다.
   # [JA] 呼び出しごとにかける期限(ms) — サーバーへ伝播する。対象の制約があるクーポンでは coupon が catalog にカテゴリをもう一度問い合わせる。
   COUPON_GRPC_DEADLINE_MS: "3000"

@@ -263,3 +263,22 @@ spec:
     - name: grpc
       port: 9095
       targetPort: 9095
+---
+# 쿠폰 견적 gRPC 전용 headless Service — clusterIP 가 없어 DNS 가 **파드 주소들**을 돌려준다.
+# gRPC 는 HTTP/2 연결 하나를 오래 쓰므로 보통 Service 뒤에서는 처음 붙은 파드에 고정된다(docs/66 §11-9);
+# 클라이언트가 round_robin 으로 주소마다 연결을 연다. 인증서 검증은 이 이름으로 하므로 k8s/96 dnsNames 에도 있다.
+# [JA] gRPC 専用の headless Service — clusterIP が無いので DNS がポッドのアドレスを返す。
+#      クライアントは round_robin でアドレスごとに接続を開く。証明書の検証はこの名前で行うので k8s/96 にも要る。
+apiVersion: v1
+kind: Service
+metadata:
+  name: coupon-service-grpc
+  namespace: ecommerce
+spec:
+  clusterIP: None
+  selector:
+    app: coupon-service
+  ports:
+    - name: grpc
+      port: 9095
+      targetPort: 9095

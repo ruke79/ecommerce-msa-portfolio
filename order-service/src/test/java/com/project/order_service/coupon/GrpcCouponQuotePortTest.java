@@ -169,6 +169,8 @@ class GrpcCouponQuotePortTest {
      * 기한은 <b>서버로 전파된다</b> — coupon 은 order 가 포기한 호출을 안다(Context 취소). 제약 있는 쿠폰의 견적은 catalog 왕복을
      * 더하므로, 쓰이지 않을 계산을 시작하지 않는 것이 값이 있다. HTTP 의 읽기 제한은 클라이언트만 포기하고 서버는 끝까지 일한다.
      */
+    // [JA] 期限はサーバーへ伝わる — coupon は order が諦めた呼び出しを知る(Context の取り消し)。HTTP の読み取り制限は
+    //      クライアントだけが諦め、サーバーは最後まで働く。
     @Test
     @DisplayName("🔴 기한이 지나면 DEADLINE_EXCEEDED 로 던지고, coupon 쪽 호출도 취소된다(기한 전파)")
     void deadlinePropagates() throws Exception {
@@ -230,5 +232,19 @@ class GrpcCouponQuotePortTest {
         assertThat(java.lang.reflect.Proxy.isProxyClass(grpc.getClass()))
                 .as("gRPC 포트가 브레이커로 감싸이지 않았다 — coupon 가 아픈 동안 주문마다 기한만큼 기다린다").isTrue();
         assertThat(http).isInstanceOf(FeignCouponQuotePort.class);
+
+        // 이름 다시 풀기는 **grpc 일 때만** 만들어야 한다 — http 에서도 만들면 쓰지도 않을 채널을 깨우고 Netty 스레드가 뜬다
+        // (docs/66 §11-9). 조건이 사라지면 여기가 운다.
+        // [JA] 名前の引き直しは grpc のときだけ作る — http でも作ると使わないチャネルを起こし、Netty のスレッドが立つ。
+        var rediscover = CouponQuoteTransportConfig.class.getMethod("couponQuoteRediscover", ManagedChannel.class, long.class);
+        var onProperty = rediscover
+                .getAnnotation(org.springframework.boot.autoconfigure.condition.ConditionalOnProperty.class);
+        assertThat(onProperty).as("couponQuoteRediscover 에 @ConditionalOnProperty 가 없다").isNotNull();
+        assertThat(onProperty.name()).containsExactly("coupon.rpc.transport");
+        assertThat(onProperty.havingValue()).isEqualTo("grpc");
+
+        // 끈 값(0)이면 티커를 만들지 않는다 — 닫아도 아무 일이 없다.
+        // [JA] 0 ならティッカーを作らない。
+        config.couponQuoteRediscover(channel, 0).close();
     }
 }

@@ -215,5 +215,19 @@ class GrpcStockReservationPortTest {
         assertThat(java.lang.reflect.Proxy.isProxyClass(grpc.getClass()))
                 .as("gRPC 포트가 브레이커로 감싸이지 않았다 — catalog 가 아픈 동안 주문마다 기한만큼 기다린다").isTrue();
         assertThat(http).isInstanceOf(FeignStockReservationPort.class);
+
+        // 이름 다시 풀기는 **grpc 일 때만** 만들어야 한다 — http 에서도 만들면 쓰지도 않을 채널을 깨우고 Netty 스레드가 뜬다
+        // (docs/66 §11-9). 조건이 사라지면 여기가 운다.
+        // [JA] 名前の引き直しは grpc のときだけ作る — http でも作ると使わないチャネルを起こし、Netty のスレッドが立つ。
+        var rediscover = StockReservationTransportConfig.class.getMethod("stockReservationRediscover", ManagedChannel.class, long.class);
+        var onProperty = rediscover
+                .getAnnotation(org.springframework.boot.autoconfigure.condition.ConditionalOnProperty.class);
+        assertThat(onProperty).as("stockReservationRediscover 에 @ConditionalOnProperty 가 없다").isNotNull();
+        assertThat(onProperty.name()).containsExactly("stock.rpc.transport");
+        assertThat(onProperty.havingValue()).isEqualTo("grpc");
+
+        // 끈 값(0)이면 티커를 만들지 않는다 — 닫아도 아무 일이 없다.
+        // [JA] 0 ならティッカーを作らない。
+        config.stockReservationRediscover(channel, 0).close();
     }
 }

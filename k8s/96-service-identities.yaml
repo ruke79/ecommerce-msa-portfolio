@@ -115,6 +115,8 @@ spec:
   dnsNames:
     - catalog-service
     - catalog-service.ecommerce.svc.cluster.local
+    - catalog-service-grpc                                 # gRPC headless Service (docs/66 §11-9) ／ [JA] gRPC の headless Service
+    - catalog-service-grpc.ecommerce.svc.cluster.local
     - metrics.ecommerce.svc.cluster.local   # 지표 에이전트가 확인하는 이름(B-121) ／ [JA] メトリクスエージェントが確認する名前
   usages: [client auth, server auth, digital signature, key encipherment]
   duration: 2160h      # 90일 ／ [JA] 90 日
@@ -243,6 +245,8 @@ spec:
   dnsNames:
     - coupon-service
     - coupon-service.ecommerce.svc.cluster.local
+    - coupon-service-grpc                                 # gRPC headless Service (docs/66 §11-9) ／ [JA] gRPC の headless Service
+    - coupon-service-grpc.ecommerce.svc.cluster.local
     - metrics.ecommerce.svc.cluster.local   # 지표 에이전트가 확인하는 이름(B-121) ／ [JA] メトリクスエージェントが確認する名前
   usages: [client auth, server auth, digital signature, key encipherment]
   duration: 2160h      # 90일 ／ [JA] 90 日

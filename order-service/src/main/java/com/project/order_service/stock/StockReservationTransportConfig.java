@@ -1,9 +1,13 @@
 package com.project.order_service.stock;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import com.project.common.grpc.GrpcClientChannels;
 import com.project.common.grpc.GrpcTls;
 import com.project.common.grpc.GrpcUpstreamFailures;
 import com.project.order_service.client.CatalogServiceClient;
@@ -38,8 +42,7 @@ public class StockReservationTransportConfig {
             @Value("${stock.rpc.transport:http}") String transport,
             // 한정자 필수 — 쿠폰 견적 채널(couponQuoteChannel)이 생긴 뒤로 ManagedChannel 빈이 둘이다(docs/66 §11).
             // [JA] 修飾子は必須 — クーポン見積チャネルができてから ManagedChannel の Bean はふたつある。
-            @org.springframework.beans.factory.annotation.Qualifier("stockReservationChannel")
-            org.springframework.beans.factory.ObjectProvider<ManagedChannel> channel,
+            @Qualifier("stockReservationChannel") ObjectProvider<ManagedChannel> channel,
             @Value("${stock.grpc.deadline-ms:3000}") long deadlineMillis,
             @org.springframework.beans.factory.annotation.Autowired(required = false) MeterRegistry meters) {
         String t = transport == null ? "http" : transport.trim().toLowerCase(java.util.Locale.ROOT);
@@ -72,7 +75,7 @@ public class StockReservationTransportConfig {
             @Value("${stock.grpc.tls.key-store:${javax.net.ssl.keyStore:}}") String keyStore,
             @Value("${stock.grpc.tls.key-store-password:${javax.net.ssl.keyStorePassword:}}") String keyStorePassword,
             @Value("${internal-auth.ca-cert:${LOCAL_CACERT_PATH:}}") String ca) throws Exception {
-        NettyChannelBuilder builder = NettyChannelBuilder.forTarget(target)
+        NettyChannelBuilder builder = GrpcClientChannels.balanced(target)
                 .intercept(new ObservationGrpcClientInterceptor(observations));
         boolean tls = GrpcTls.configured(keyStore, ca);
         if (tls) {
@@ -84,7 +87,19 @@ public class StockReservationTransportConfig {
             log.warn("재고 예약 gRPC 채널이 평문이다 — TLS 키스토어/CA 가 없다(keyStore={}, ca={})", keyStore, ca);
             builder.usePlaintext();
         }
-        log.info("재고 예약 gRPC 채널: target={} tls={}", target, tls);
+        log.info("재고 예약 gRPC 채널: target={} tls={} 정책={}", target, tls, GrpcClientChannels.POLICY);
         return builder.build();
+    }
+
+    /**
+     * 이름 다시 풀기 — 전송이 grpc 일 때만 만든다. 없으면 HPA 가 늘린 파드가 트래픽을 받지 못한다
+     * ({@link GrpcClientChannels#rediscover} 의 설명).
+     */
+    // [JA] 名前の引き直し — 伝送が grpc のときだけ作る。無いと HPA が増やしたポッドはトラフィックを受け取らない。
+    @Bean(destroyMethod = "close")
+    @ConditionalOnProperty(name = "stock.rpc.transport", havingValue = "grpc")
+    public AutoCloseable stockReservationRediscover(@Qualifier("stockReservationChannel") ManagedChannel channel,
+            @Value("${stock.grpc.refresh-ms:60000}") long refreshMillis) {
+        return GrpcClientChannels.rediscover(channel, refreshMillis, "재고 예약");
     }
 }

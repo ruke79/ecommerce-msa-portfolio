@@ -3,6 +3,7 @@ package com.project.order_service.coupon;
 import java.util.Locale;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,6 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 
+import com.project.common.grpc.GrpcClientChannels;
 import com.project.common.grpc.GrpcTls;
 import com.project.common.grpc.GrpcUpstreamFailures;
 import com.project.order_service.client.CouponServiceClient;
@@ -72,7 +74,7 @@ public class CouponQuoteTransportConfig {
             @Value("${coupon.grpc.tls.key-store:${javax.net.ssl.keyStore:}}") String keyStore,
             @Value("${coupon.grpc.tls.key-store-password:${javax.net.ssl.keyStorePassword:}}") String keyStorePassword,
             @Value("${internal-auth.ca-cert:${LOCAL_CACERT_PATH:}}") String ca) throws Exception {
-        NettyChannelBuilder builder = NettyChannelBuilder.forTarget(target)
+        NettyChannelBuilder builder = GrpcClientChannels.balanced(target)
                 .intercept(new ObservationGrpcClientInterceptor(observations));
         boolean tls = GrpcTls.configured(keyStore, ca);
         if (tls) {
@@ -83,7 +85,19 @@ public class CouponQuoteTransportConfig {
             log.warn("쿠폰 견적 gRPC 채널이 평문이다 — TLS 키스토어/CA 가 없다(keyStore={}, ca={})", keyStore, ca);
             builder.usePlaintext();
         }
-        log.info("쿠폰 견적 gRPC 채널: target={} tls={}", target, tls);
+        log.info("쿠폰 견적 gRPC 채널: target={} tls={} 정책={}", target, tls, GrpcClientChannels.POLICY);
         return builder.build();
+    }
+
+    /**
+     * 이름 다시 풀기 — 전송이 grpc 일 때만 만든다. 없으면 HPA 가 늘린 파드가 트래픽을 받지 못한다
+     * ({@link GrpcClientChannels#rediscover} 의 설명).
+     */
+    // [JA] 名前の引き直し — 伝送が grpc のときだけ作る。無いと HPA が増やしたポッドはトラフィックを受け取らない。
+    @Bean(destroyMethod = "close")
+    @ConditionalOnProperty(name = "coupon.rpc.transport", havingValue = "grpc")
+    public AutoCloseable couponQuoteRediscover(@Qualifier("couponQuoteChannel") ManagedChannel channel,
+            @Value("${coupon.grpc.refresh-ms:60000}") long refreshMillis) {
+        return GrpcClientChannels.rediscover(channel, refreshMillis, "쿠폰 견적");
     }
 }

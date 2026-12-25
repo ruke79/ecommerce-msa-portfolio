@@ -3834,17 +3834,20 @@ class ConfigurationGuardrailTest {
         // ②③④ 서버마다 — 포트 기본값 ↔ 매니페스트(Deployment · Service) ↔ 호출 대상 ↔ 전송 스위치
         // [JA] ②③④ はサーバーごと — ポートの既定値 ↔ マニフェスト ↔ 呼び出し先 ↔ 伝送スイッチ
         record GrpcEnd(String what, String config, String portProperty, String manifest, String service,
-                String targetKey, String transportKey) { }
+                String targetKey, String transportKey, String transportConfig) { }
         List<GrpcEnd> ends = List.of(
                 new GrpcEnd("재고 예약",
                         "catalog-service/src/main/java/com/project/catalog_service/grpc/StockGrpcServerConfig.java",
                         "stock.grpc.server.port", "k8s/41-catalog-service.yaml", "catalog-service",
-                        "STOCK_GRPC_TARGET", "STOCK_RPC_TRANSPORT"),
+                        "STOCK_GRPC_TARGET", "STOCK_RPC_TRANSPORT",
+                        "order-service/src/main/java/com/project/order_service/stock/StockReservationTransportConfig.java"),
                 new GrpcEnd("쿠폰 견적",
                         "coupon-service/src/main/java/com/project/coupon_service/grpc/CouponQuoteGrpcServerConfig.java",
                         "coupon.grpc.server.port", "k8s/45-coupon-service.yaml", "coupon-service",
-                        "COUPON_GRPC_TARGET", "COUPON_RPC_TRANSPORT"));
+                        "COUPON_GRPC_TARGET", "COUPON_RPC_TRANSPORT",
+                        "order-service/src/main/java/com/project/order_service/coupon/CouponQuoteTransportConfig.java"));
 
+        String identities = Files.readString(repoRoot().resolve("k8s/96-service-identities.yaml"), StandardCharsets.UTF_8);
         for (GrpcEnd end : ends) {
             String config = Files.readString(repoRoot().resolve(end.config()), StandardCharsets.UTF_8);
             Matcher portDefault = Pattern.compile(Pattern.quote(end.portProperty()) + ":(\\d+)").matcher(config);
@@ -3859,10 +3862,38 @@ class ConfigurationGuardrailTest {
                 offenders.add(end.manifest() + " Service 에 grpc 포트 " + port + " 가 없다 (" + end.what() + ")");
             }
 
+            // 대상은 **headless** Service 다 — 보통 Service 면 HTTP/2 연결이 파드 하나에 고정된다(docs/66 §11-9, ⑥).
+            // [JA] 宛先は headless Service である — 普通の Service だと HTTP/2 の接続が Pod ひとつに固定される。
+            String headless = end.service() + "-grpc";
             Matcher target = Pattern.compile(end.targetKey() + ":\\s*\"([^\"]*)\"").matcher(cm);
-            if (!target.find() || !target.group(1).equals("dns:///" + end.service() + ".ecommerce.svc.cluster.local:" + port)) {
-                offenders.add(end.targetKey() + " 이 " + end.service() + " Service 의 " + port + " 를 가리키지 않는다"
+            if (!target.find() || !target.group(1).equals("dns:///" + headless + ".ecommerce.svc.cluster.local:" + port)) {
+                offenders.add(end.targetKey() + " 이 headless Service " + headless + " 의 " + port + " 를 가리키지 않는다"
                         + " — 서버 인증서의 dnsNames(k8s/96)와 호스트 이름도 맞아야 한다");
+            }
+
+            // ⑥ 로드 밸런싱 — headless Service(clusterIP: None) · 인증서 이름 · 클라이언트 정책 · 이름 다시 풀기가 함께 있어야 한다.
+            //    하나라도 빠지면 늘린 파드가 놀거나(정책 · 다시 풀기 없음) 호출이 인증서 검증에서 깨진다(이름 없음).
+            // [JA] ⑥ ロードバランシング — headless Service · 証明書の名前 · クライアントの方針 · 名前の引き直しが揃っていること。
+            //      ひとつでも欠けると増やした Pod が遊ぶか、呼び出しが証明書の検証で壊れる。
+            Matcher headlessSvc = Pattern.compile(
+                    "kind: Service\\s+metadata:\\s+name: " + Pattern.quote(headless) + "\\s+namespace: ecommerce\\s+spec:\\s+clusterIP: None")
+                    .matcher(manifest);
+            if (!headlessSvc.find()) {
+                offenders.add(end.manifest() + " 에 headless Service " + headless + "(clusterIP: None)가 없다 ("
+                        + end.what() + ") — 보통 Service 로는 부하가 나뉘지 않는다");
+            }
+            if (!identities.contains("- " + headless + ".ecommerce.svc.cluster.local")) {
+                offenders.add("k8s/96 의 " + end.service() + " 인증서 dnsNames 에 " + headless
+                        + ".ecommerce.svc.cluster.local 가 없다 — 인증서 검증은 파드 주소가 아니라 그 이름으로 한다");
+            }
+            String client = Files.readString(repoRoot().resolve(end.transportConfig()), StandardCharsets.UTF_8);
+            if (!client.contains("GrpcClientChannels.balanced(")) {
+                offenders.add(end.transportConfig() + " 가 GrpcClientChannels.balanced(…) 로 채널을 만들지 않는다 ("
+                        + end.what() + ") — 정책이 없으면 연결이 파드 하나에 고정된다");
+            }
+            if (!client.contains("GrpcClientChannels.rediscover(")) {
+                offenders.add(end.transportConfig() + " 에 이름 다시 풀기(GrpcClientChannels.rediscover)가 없다 ("
+                        + end.what() + ") — HPA 가 늘린 파드가 트래픽을 받지 못한다");
             }
 
             Matcher transport = Pattern.compile(end.transportKey() + ":\\s*\"([^\"]*)\"").matcher(cm);
