@@ -2,7 +2,7 @@
 
 > 🌐 日本語
 
-作成 2026-12-23(ユーザー — 「AI Agent を使って … 毎日 会員登録/退会、商品検索、購入、支払いから、取消(支払い段階、配送段階(不可も含む))、レビュー書きの段階を実行」→「docs/133 設計から」) · 状態 📝 設計 · §9 の七つをすべて推奨案で決定(2026-12-23) · **P0 再現 完了(2026-12-24 — コンテナ試験、§7-1 · §7-2)** · **P1-1 身元 · メール · P1-2 メールボックス · P1-3 商品 · 注文の規則 · P1-4 決済 完了(2026-12-24、§7-3)** — 次は P1-5 配送 · 検索ログ · ガード
+作成 2026-12-23(ユーザー — 「AI Agent を使って … 毎日 会員登録/退会、商品検索、購入、支払いから、取消(支払い段階、配送段階(不可も含む))、レビュー書きの段階を実行」→「docs/133 設計から」) · 状態 📝 設計 · §9 の七つをすべて推奨案で決定(2026-12-23) · **P0 再現 完了(2026-12-24 — コンテナ試験、§7-1 · §7-2)** · **P1-1 身元 · メール · P1-2 メールボックス · P1-3 商品 · 注文の規則 · P1-4 決済 完了(2026-12-24、§7-3)** · **P1-5 配送 · 検索ログ · ガード B-127 完了(2026-12-25) → P1 完了** — 次は P2 実行器
 先行文書: [docs/106](106-daily-prod-traffic-test.md)(毎日の読み取り負荷 — この文書はその **書き込み版**) · [docs/100](100-demo-accounts.md)(デモアカウント — アカウント表示 · クレーム · ゲートウェイヘッダーの先例) · [docs/118](118-synthetic-traffic-separation.md)(合成リクエストの分離 — ヘッダー `X-Synthetic`) · [docs/127](127-double-entry-ledger-plan.md)(元帳 — 合成注文も仕訳する) · [docs/108](108-delivery-traffic-test.md)(模擬配送業者 `SIMULATED`) · [docs/49](49-payment-providers.md)(返金ルール)
 
 ## 0. 一行
@@ -178,7 +178,7 @@
 | catalog | `RatingBatchService` · `/api/product/rating` | `product.rating` の反映 | 商品 id | 元(user)が合成商品だけ |
 | catalog | `ProductService.updateSoldValue`(product-update) | SKU の販売数 `sold` | 商品 id だけ | 合成商品だけ |
 | catalog | `SearchDocuments` · `SearchService` · `EsProductQuery` | ES の `sold` · `rating` · 評価フィルタ | 商品 id | 合成商品は索引しない(§5-4) |
-| catalog | `SearchLogIngest` → `SearchLogStore.totals` · `top` · `popular` → オートコンプリート | 検索数 · 上位検索語 · オートコンプリート候補 | **なし** — 出所の列なし · `X-Synthetic` を読まない | 合成ジャーニーの検索はビーコンを送らない、または `X-Synthetic` があれば書かない(P1 に追加) |
+| catalog | `SearchLogIngest` → `SearchLogStore.totals` · `top` · `popular` → オートコンプリート | 検索数 · 上位検索語 · オートコンプリート候補 | **なし** — 出所の列なし · `X-Synthetic` を読まない | 合成ジャーニーの検索はビーコンを送らない、または `X-Synthetic` があれば書かない(P1 に追加) → ✅ P1-5: 許可リストの値の `X-Synthetic` なら書かない |
 | coupon | `UserMessageListener`(user-created) | 登録クーポンの発行 | イベントにない | 合成アカウントは user-created に印 · クーポン発行を飛ばす(P1 に追加) |
 | coupon | `CouponService.claimEventCoupon` | 企画クーポンの顧客群 | user のセグメント | セグメントから外れれば一緒に外れる |
 | frontend | `browse.jsx` `sortProducts` | 人気 · 評価 · 販売数の順 | 商品 id | 合成商品は一覧にない |
@@ -197,7 +197,7 @@ P1 は切れ端ごとにコミットする — 一つ終わったら、その切
 | **P1-2 メールボックス** | §5-3 合成メールボックス(Redis · キーで読む) · SMS フィルタ · セグメントから外す · 登録 · イベントクーポンを飛ばす | ✅ 2026-12-24 |
 | **P1-3 商品 · 注文の規則** | §5-4 商品の列 `synthetic` · 一覧 · 検索 · サジェスト · 索引から隠す · 「合成の客は合成商品だけ」(カート · 仮押さえ · 予約なしでは進めない) · 注文の印 · 在庫の補充 | ✅ 2026-12-24 |
 | **P1-4 決済** | §5-2 `SYNTHETIC` プロバイダー · 元帳 `1100-SYNTHETIC` · 購入集計から外す · 決済 · 登録イベントのスキーマをレコードごとに選ぶ | ✅ 2026-12-24 |
-| P1-5 配送 · 検索ログ · ガード | §5-5 模擬送り状の自動 · 検索ビーコン · B-127 | |
+| **P1-5 配送 · 検索ログ · ガード** | §5-5 模擬送り状の自動 · 検索ビーコン · B-127 | ✅ 2026-12-25 |
 
 **P1-1 (2026-12-24)** — こう塞ぐ:
 
@@ -250,9 +250,21 @@ P0 の期待値の反転: §7-1 ⑧(注文表に印の列) · ⑩(合成注文�
 
 P0 の期待値の反転: §7-1 ⑥(合成注文は `1100-SYNTHETIC` · 報告に合成の分) · ⑦(購入集計に合成の客がいない)。試験 order `SyntheticPaymentTest` 11 · `OrderCreateStockHoldTest` +1 · `OrderCreateAddressValidationTest` +1 · `SyntheticOrderPollutionIntegrationTest`(コンテナ — ⑥⑦ を反転) · common `PaymentRequestSchemaEvolutionTest` +4 · `UserCreatedSyntheticSchemaTest` +1 · pay `PayServiceApplicationTests` +1(コンテナ)。変異 23(規則の両方向 · スイッチ · 参照の結び付け · 確認の経路 · スキーマ選択の両方向 · 集計 · 報告 · 勘定の行 · CHECK)はすべて検出。
 
+**P1-5 (2026-12-25)** — 配送 · 検索ログ · ガード:
+
+- **印が来る道**: 注文の印(`orders.synthetic`)を order の内部応答 `OrderShippingDto.synthetic` が載せ、delivery が配送を作るときに `delivery.delivery.synthetic`(delivery V7 — 追加のみ)へ写す。決済イベントに載ってきた値では立てない(イベントの住所で配送を作る道には印がない)。この値を知らない古い order の応答は本物の注文として読まれる — 混在して動くデプロイ中は合成注文の配送が送り状待ちで残るだけ(スイッチは全 Pod が新しいイメージになってから入れる — P1-4 と同じ順序)。
+- **自分で付ける**(`SyntheticDeliveryPolicy` · `DeliveryService.attachSimulatedTracking`): 旅のスイッチが入っていて配送が合成なら、作った直後に模擬の送り状を付ける。管理者が登録するときと同じ順序(作成 `PENDING` を先に知らせ、付けた後に注文全体の状態の変化を知らせる)なので、注文 · 通知が見るイベントは本番と同じ。番号は注文番号で決める — `SIM-<注文>-<箱>`、注文番号が 10 の倍数なら `SIMFAIL-`(配達失敗の後に完了 — §9 ⑥ の「ときどき」を十に一つに)。実行器に管理者権限を渡さない。
+- **両側の規則 — 模擬の宅配会社 ⇔ 合成の配送**(手で登録する送り状 `registerTracking`): 本番(開発スイッチ `DELIVERY_SIMULATED_ENABLED=false`)で本物の注文の配送に `SIMULATED` を登録すると 409 — 品物が出ていないのに配達完了 · 購入確定 · 売上認識まで進む。合成の配送に実際の宅配会社を登録しても 409 — 17TRACK に登録されて一日の上限を使う。開発 PC · 実習(開発スイッチが有効)は従来どおり誰にでも使える。
+- **アダプター · 一覧**: 模擬アダプターのビーンは開発スイッチ**または**旅のスイッチが有効なら立つ(本番でもポーラーが合成の送り状を進める — 一段階 6 時間)。送り状登録画面の宅配会社一覧(`GET /api/deliveries/carriers`)には開発スイッチが有効な場所でだけ `SIMULATED` が出る — 宅配会社の表の行を本番で無効にしておかなくてよい。名前の検索(自分の配送の宅配会社名)は絞らない。
+- **検索ログ**(§7-2 の「追加」): ビーコン `POST /api/search-log` はヘッダー `X-Synthetic` が許可リストの値(docs/118 — `daily-journey` · `k6` …)なら記録せず 204 — 捨てた件数だけカウンター `catalog.search_log.events{result="synthetic"}` に残す。形の検査は客と同じく先に行う(旅がビーコンの形も確かめる)。客がヘッダーを真似ても自分の検索が外れるだけ — ビーコンを送らないのと同じ。印を `User-Synthetic` ではなく `X-Synthetic` で見る理由: ビーコンのルートはログインなしで通り(JWT フィルターの前)身元ヘッダーがなく、ここで得られるのは特権ではなく「数えないこと」だから。
+- **ガード B-127 `SyntheticJourneyGuardTest`**(common、7): ① スイッチはコード · マニフェストのどこでも既定 `false`、鍵は Secret だけ ② `User-Synthetic` はゲートウェイが検証済みクレームからだけ書き、外の値は二か所で消す ③ サービスはそのヘッダーを作らない — 受けた値を渡す Feign 設定二つだけ ④ 鍵を読むのは登録ポリシー · メールボックスの二つ、比較は `SyntheticJourney.keyMatches` だけ ⑤ 合成決済の確認は合成の客以外 404 · 注文の印を立てるのは作成経路だけ ⑥ 模擬の送り状は規則を通る二か所だけ · 印は order の答えからだけ · 本番マニフェストの開発スイッチは無効 ⑦ 旅の検索は記録の前に外す。
+- 残したもの: 合成の配送の配達完了後の自動購入確定 · 売上認識は本物の注文と同じ道(元帳は `1100-SYNTHETIC` で分かれる — P1-4) · 紛失(`SIMEXC-`) · 国際(`SIMINTL-`)の筋書きは自動では混ぜない(管理者が合成の配送に手で付け直すことはできる) · 配送一覧 · 送り状待ち一覧(管理者)には合成の配送も出る(自分で付くので待ちには残らない)。
+
+試験 delivery `SyntheticDeliveryTest` 14 · `SplitShipmentTrackingJpaTest` +1(コンテナ — V7 · 実際の PostgreSQL に印と送り状) · order `OrderShippingInfoServiceTest` +1 · catalog `SearchLogControllerTest` +1 · `SearchLogIngestTest` +1 · common `SyntheticJourneyGuardTest` 7。変異 39(実装 26 · ガード 13 — 逆方向を含む)すべて検出。
+
 ## 8. 試験(ガード)
 
-- **B-127 `SyntheticJourneyGuardTest`**(common — 名前は実装時に): 合成の特権(合成決済 · メールボックス · 模擬送り状 · 在庫補充)はすべて `User-Synthetic`(ゲートウェイが検証済みクレームからだけ書く)または内部呼び出しからのみ · ゲートウェイは外からの `User-Synthetic` を消す · 登録の `synthetic` 表示はキー確認の後だけ · `SYNTHETIC` プロバイダーは合成の客だけ · 合成商品は合成の客だけ · マニフェストの `SYNTHETIC_JOURNEY_ENABLED` は既定 `false`。
+- **B-127 `SyntheticJourneyGuardTest`**(common — 実装済み 2026-12-25、§7-3 P1-5): 合成の特権(合成決済 · メールボックス · 模擬送り状 · 在庫補充)はすべて `User-Synthetic`(ゲートウェイが検証済みクレームからだけ書く)または内部呼び出しからのみ · ゲートウェイは外からの `User-Synthetic` を消す · 登録の `synthetic` 表示はキー確認の後だけ · `SYNTHETIC` プロバイダーは合成の客だけ · 合成商品は合成の客だけ · マニフェストの `SYNTHETIC_JOURNEY_ENABLED` は既定 `false`。
 - 単体 · コンテナ: キーなしの `.invalid` 登録 400 · 本物の客の `SYNTHETIC` 決済 403 · 本物の客の合成商品の注文を拒否 · 合成の客の本物の商品の注文を拒否 · `.invalid` 宛ての SMTP 0 · メールボックスの TTL · 模擬送り状は合成注文だけ · 合成商品が検索 · オートコンプリート · ホームにない · 合成注文の元帳の均衡。
 - 実行器: シードが同じなら計画が同じ · 範囲(§2)外の数が出ない · 制約(退会候補 · レビュー候補 · アカウント上限)で減らした数 · 拒否を期待した段階が 200 なら失敗と数える。
 

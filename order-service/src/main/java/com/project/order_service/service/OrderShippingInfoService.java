@@ -62,7 +62,8 @@ public class OrderShippingInfoService {
                 order.getCustomerId(),
                 order.getOrderStatus() == null ? null : order.getOrderStatus().name(),
                 address,
-                items);
+                items,
+                order.isSynthetic());
     }
 
     /** 보낼 수는 배정된 수다 — 재고가 모자라 배정되지 못한 수(docs/53)는 창고에 없다. */

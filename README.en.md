@@ -133,7 +133,7 @@ I write up what I measured, and where I had been measuring it wrong — [Zenn](h
 | Operations | 6-node k3s — OCI Ampere (arm64 · server · apps · Kafka · Redis primary · two Sentinels) · a DB node (PostgreSQL primary — since 2026-12-08) · a data node in the same VCN (PostgreSQL standby) · a state node (joined 2026-12-13 — Redis replica · one Sentinel since 2026-12-17, room for a cache shard · Kafka) · an app node (HPA trials only) · a remote node at home (frontend only, k3s built-in WireGuard) · **zero inbound ports** (Cloudflare Tunnel) · service-to-service **mTLS** (per-service certificates, auto-renewed by cert-manager) |
 | Security | Service-to-service mTLS · identity headers enforced · **immediate access-token revocation** (401 right after logout or password change) · two-factor authentication (TOTP · SMS) with recovery codes · actuator **on a separate management port** · egress NetworkPolicy · production Secrets stored in the repo as **SOPS ciphertext** |
 | Observability | **5 SLOs** (availability · latency) with 14-day error-budget alerts · monitoring from outside the site · RED dashboard built from traces · GC and consumer-lag metrics · runbooks for the 26 critical alerts ([docs/124](docs/124-alert-runbook.md)) |
-| Tests | Backend **3,611 tests** · Frontend **1,167 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-126** (regression guards, each confirmed to fail when the fix is reverted) |
+| Tests | Backend **3,635 tests** · Frontend **1,167 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-127** (regression guards, each confirmed to fail when the fix is reverted) |
 | Deployment | GitHub Actions — images tagged with the commit SHA are built **once** (amd64 · arm64) → integration and acceptance tests → **approval** → a runner on the production node deploys. **Automatic rollback** on smoke-test failure |
 | Payments | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts, partial refunds |
 | i18n | Korean · Japanese (1,091 UI strings, about 290 server response messages) |
@@ -245,7 +245,7 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
   - PostgreSQL DDL was generated with the MySQL dialect.
   - A path on the original author's PC (`file:E:/…`) was hard-coded.
   - The partition key's time zone was pinned to `Asia/Seoul`.
-- **Fix:** Fixed them all and built **configuration guardrail tests**. They now go up to B-126, and each one is confirmed to fail when the fix is reverted.
+- **Fix:** Fixed them all and built **configuration guardrail tests**. They now go up to B-127, and each one is confirmed to fail when the fix is reverted.
 - **The most common defect was "looks configured, but actually has no effect."**
   - Feign timeouts were **not applied** because of a prefix that changed in Spring Cloud 4, so the defaults (10 s connect · 60 s read) were in effect.
   - Alert receivers were still placeholders, so alerts went nowhere.
@@ -333,11 +333,11 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 ## Testing and quality mechanisms
 
-- **Backend 3,611 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
+- **Backend 3,635 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
 - **Frontend 1,167 tests** — besides UI behavior tests, there are guards that inspect code structure.
   - No hard-coded strings in the UI (searched via the syntax tree)
   - Import paths resolve the same way in webpack and jest
-- **Configuration guardrails (B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-126)** — read configuration files and code to catch "defects you only discover at startup" at build time. Examples:
+- **Configuration guardrails (B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-127)** — read configuration files and code to catch "defects you only discover at startup" at build time. Examples:
   - An irreversible migration without a `ROLLBACK-UNSAFE` declaration
   - An internal path called by Feign that is missing from the mTLS allow rules
   - A missing annotation that restarts a service after its certificate is renewed

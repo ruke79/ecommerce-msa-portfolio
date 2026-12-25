@@ -51,7 +51,7 @@ public class SearchLogIngest {
     static final Duration VOTE_WINDOW = Duration.ofMinutes(10);
 
     /** 계수기 {@code catalog_search_log_events_total{result=…}}. [JA] カウンターの結果ラベル。 */
-    public enum Result { ACCEPTED, DUPLICATE, INVALID, PERSONAL, UNAVAILABLE, PUBLISH_FAILED }
+    public enum Result { ACCEPTED, DUPLICATE, INVALID, PERSONAL, UNAVAILABLE, PUBLISH_FAILED, SYNTHETIC }
 
     /** 화면이 보낸 검색 하나 — 검색어와 화면이 본 결과 수. [JA] 画面が送った検索一件。 */
     public record Entry(String q, Integer results) {
@@ -98,6 +98,16 @@ public class SearchLogIngest {
             counters.get(r).increment();
         }
         return outcome;
+    }
+
+    /**
+     * 합성 요청(시험 · 탐침 · 매일 합성 고객 여정 — 머리 {@code X-Synthetic}, docs/118)의 비컨은 세지 않는다(docs/133 §7-2).
+     * 검색 수 · 상위 검색어 · 자동완성 후보는 손님의 검색으로만 만든다. 몇 건을 버렸는지만 계수기에 남긴다.
+     * 손님이 머리를 흉내 내면 자기 검색만 빠진다 — 비컨을 보내지 않는 것과 같다(남의 표를 지우거나 더하지 못한다).
+     * [JA] 合成リクエストのビーコンは数えない。検索数 · 上位の語 · サジェスト候補は客の検索だけで作る。捨てた件数だけカウンターに残す。
+     */
+    public void skipSynthetic(int entries) {
+        counters.get(Result.SYNTHETIC).increment(Math.max(0, entries));
     }
 
     private Result one(Entry e, String sessionId, String origin, Instant now, Set<String> seen) {

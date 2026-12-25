@@ -101,4 +101,19 @@ class SearchLogIngestTest {
                 .containsEntry(Result.PUBLISH_FAILED, 2);
         verify(kafka, times(2)).send(anyString(), anyString(), anyString());
     }
+
+    @Test
+    @DisplayName("합성 요청의 비컨은 버린 수만 센다(result=synthetic) — 아무것도 보내지 않고 표도 남기지 않는다")
+    void syntheticBeaconsAreOnlyCounted() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        SearchLogIngest counted = new SearchLogIngest(origins, mock(StringRedisTemplate.class), kafka, json, meters,
+                Clock.fixed(Instant.parse("2026-11-28T12:00:00Z"), ZoneOffset.UTC));
+
+        counted.skipSynthetic(3);
+
+        assertThat(meters.get("catalog.search_log.events").tag("result", "synthetic").counter().count()).isEqualTo(3.0);
+        assertThat(meters.get("catalog.search_log.events").tag("result", "accepted").counter().count()).isZero();
+        assertThat(sent).isEmpty();
+        assertThat(redisStore).isEmpty();
+    }
 }

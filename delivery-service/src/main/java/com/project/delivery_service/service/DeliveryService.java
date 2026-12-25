@@ -49,6 +49,17 @@ public class DeliveryService {
     @Value("${delivery.origin-country:KR}")
     private String originCountry;
 
+    /** 모의 택배사를 누구에게 쓰는가(docs/133 §5-5). 빈이 없으면(손으로 만든 시험) 규칙이 생기기 전의 동작이다. */
+    // [JA] 模擬の宅配会社を誰に使うか。ビーンが無ければ(手で作った試験)規則ができる前の動作。
+    private SyntheticDeliveryPolicy syntheticPolicy = SyntheticDeliveryPolicy.DEV_DEFAULT;
+
+    // required = false — 이 서비스를 목으로 세우는 컨텍스트 시험에도 주입이 걸린다. 앱에서는 늘 있다(@Component — 가드 B-127 이 본다).
+    // [JA] required = false — このサービスをモックで立てる試験にも注入が掛かる。アプリでは常にある(@Component — ガード B-127 が見る)。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSyntheticPolicy(SyntheticDeliveryPolicy syntheticPolicy) {
+        this.syntheticPolicy = syntheticPolicy;
+    }
+
     /**
      * 결제 완료 이벤트로 배송을 만든다.
      *
@@ -84,6 +95,9 @@ public class DeliveryService {
                 .country(command.country())
                 .deliveryMemo(command.deliveryMemo())
                 .build();
+        if (command.synthetic()) {
+            delivery.markSynthetic();
+        }
 
         // 상자를 하나 미리 만든다. 분할이 필요하면 송장 등록 시 늘어난다 — 상자가 하나뿐인
         // 흔한 경우를 특수 케이스로 두지 않는 편이 화면·로직 양쪽에서 단순하다.
@@ -100,6 +114,7 @@ public class DeliveryService {
             log.info("배송 생성: orderId={} deliveryId={} 국제={}",
                     saved.getOrderId(), saved.getDeliveryId(), international);
             publisher.publish(saved, DeliveryStatus.PENDING);
+            attachSimulatedTracking(saved);
             return Optional.of(saved);
         } catch (DataIntegrityViolationException e) {
             // 조회와 저장 사이에 다른 레플리카가 먼저 넣었다. UNIQUE 가 막아 준 정상 흐름이다.
@@ -107,6 +122,27 @@ public class DeliveryService {
             log.debug("동시 생성 감지, 건너뜀: orderId={}", command.orderId());
             return Optional.empty();
         }
+    }
+
+    /**
+     * 합성 고객 여정의 배송이면 모의 송장을 스스로 붙인다(docs/133 §5-5) — 관리자가 등록할 때와 같은 순서다: 배송 생성(대기)을
+     * 먼저 알리고, 송장을 붙인 뒤 주문 전체 상태가 바뀐 것을 알린다. 택배사 표의 행(운영에서는 꺼 둘 수 있다)을 보지 않는다.
+     * [JA] 合成顧客の旅の配送なら模擬の送り状を自分で付ける — 管理者の登録と同じ順序(作成を先に知らせ、付けた後に全体状態の変化を知らせる)。
+     */
+    private void attachSimulatedTracking(Delivery delivery) {
+        if (!syntheticPolicy.attachesItself(delivery)) {
+            return;
+        }
+        DeliveryStatus overallBefore = delivery.overallStatus();
+        for (Shipment shipment : delivery.getShipments()) {
+            if (shipment.getTrackingNumber() == null && shipment.getStatus().isBeforeDispatch()) {
+                shipment.assignTracking(com.project.delivery_service.carrier.SimulatedCarrierAdapter.CODE,
+                        SyntheticDeliveryPolicy.trackingNumberFor(delivery.getOrderId(), shipment.getSequenceNo()), true);
+            }
+        }
+        deliveryRepository.saveAndFlush(delivery);
+        log.info("합성 여정 배송 — 모의 송장을 붙였다: orderId={}", delivery.getOrderId());
+        publisher.publishIfOverallChanged(delivery, overallBefore);
     }
 
     /**
@@ -152,6 +188,9 @@ public class DeliveryService {
         if (delivery.overallStatus() == DeliveryStatus.CANCELLED) {
             throw new TrackingRejectedException("취소된 배송에는 송장을 등록할 수 없습니다");
         }
+        // 모의 택배사는 합성 여정의 배송에만 · 합성 배송에는 모의 택배사만(docs/133 §5-5).
+        // [JA] 模擬の宅配会社は合成の旅の配送にだけ · 合成の配送には模擬の宅配会社だけ。
+        syntheticPolicy.requireAllowed(delivery, carrier.getCarrierCode());
 
         // 상자를 고른다. sequenceNo 를 주면 그 상자에, 없으면 아직 송장이 없는 첫 상자에,
         // 그것도 없으면 새 상자를 만든다 — 분할 배송이 이 경로로 생긴다.
@@ -359,5 +398,16 @@ public class DeliveryService {
     @Transactional(readOnly = true)
     public List<Carrier> activeCarriers() {
         return carrierRepository.findByActiveTrue();
+    }
+
+    /**
+     * 송장 등록 화면에 고르라고 내놓는 택배사 — 모의 택배사는 개발 스위치가 켜진 곳에서만(docs/133 §5-5). 이름 찾기
+     * ({@link #activeCarriers})는 거르지 않는다 — 합성 배송의 택배사 이름은 보여야 한다.
+     * [JA] 送り状登録画面で選ばせる宅配会社 — 模擬の宅配会社は開発スイッチが有効な場所だけ。名前の検索は絞らない。
+     */
+    @Transactional(readOnly = true)
+    public List<Carrier> selectableCarriers() {
+        return carrierRepository.findByActiveTrue().stream()
+                .filter(c -> syntheticPolicy.listed(c.getCarrierCode())).toList();
     }
 }

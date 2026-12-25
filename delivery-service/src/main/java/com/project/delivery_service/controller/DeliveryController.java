@@ -235,7 +235,7 @@ public class DeliveryController {
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "[{\"code\":\"…\",\"name\":\"…\",\"supportsTracking\":true}]")))
     @GetMapping("/carriers")
     public ResponseEntity<List<Map<String, Object>>> carriers() {
-        return ResponseEntity.ok(deliveryService.activeCarriers().stream()
+        return ResponseEntity.ok(deliveryService.selectableCarriers().stream()
                 .map(c -> Map.<String, Object>of(
                         "code", c.getCarrierCode(),
                         "name", c.getNameKo(),

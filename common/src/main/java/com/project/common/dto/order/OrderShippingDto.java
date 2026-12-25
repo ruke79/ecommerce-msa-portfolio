@@ -29,7 +29,18 @@ public record OrderShippingDto(
         Long customerId,
         String orderStatus,
         Address address,
-        List<Item> items) {
+        List<Item> items,
+        /**
+         * 합성 고객 여정의 주문인가(order V32 {@code orders.synthetic}, docs/133 §5-5) — 배송이 모의 송장을 스스로 붙이는 근거다.
+         * 이 값을 모르는 옛 order-service 의 응답에서는 false 다(진짜 주문으로 본다).
+         * [JA] 合成顧客の旅の注文か — 配送が模擬の送り状を自分で付ける根拠。古い order-service の応答では false(本物の注文として扱う)。
+         */
+        boolean synthetic) {
+
+    /** 표지가 없던 때의 모양 — 진짜 주문. [JA] 印が無かった頃の形 — 本物の注文。 */
+    public OrderShippingDto(Long orderId, Long customerId, String orderStatus, Address address, List<Item> items) {
+        this(orderId, customerId, orderStatus, address, items, false);
+    }
 
     /**
      * 수취인·배송지 스냅샷. 주문 시점의 {@code OrderAddress} 를 배송 서비스의 필드 이름으로

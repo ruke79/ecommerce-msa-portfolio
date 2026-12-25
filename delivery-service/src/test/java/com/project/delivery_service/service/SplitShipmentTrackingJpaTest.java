@@ -89,4 +89,31 @@ class SplitShipmentTrackingJpaTest {
                 Long.class, delivery.getDeliveryId());
         assertThat(ids).containsExactly(first.get().getShipmentId(), second.get().getShipmentId());
     }
+
+    /** 합성 여정의 배송(docs/133 §5-5, V7) — 표지 열이 실제 스키마에 있고 엔티티와 맞는다(ddl-auto=validate), 값이 오간다. */
+    // [JA] 合成の旅の配送(V7) — 印の列が実際のスキーマにあり、エンティティと合い、値が往復する。
+    @Test
+    @DisplayName("🔴 합성 표지(V7)가 저장되고 스스로 붙인 모의 송장이 DB 에 남는다 · 표지 없는 배송은 false")
+    void syntheticMarkerAndSelfAttachedTrackingArePersisted() {
+        DeliveryService service = new DeliveryService(deliveryRepository, shipmentRepository, carrierRepository,
+                mock(DeliveryStatusPublisher.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "originCountry", "KR");
+        service.setSyntheticPolicy(new SyntheticDeliveryPolicy(true, false));
+
+        service.createFromOrder(new com.project.delivery_service.dto.CreateDeliveryCommand(77L, 9001L, null, "여정 손님", null, "06236",
+                "서울 강남구 테헤란로 1", null, "서울", "서울", "KR", null, List.of(), true)).orElseThrow();
+        service.createFromOrder(new com.project.delivery_service.dto.CreateDeliveryCommand(78L, 7L, null, "홍길동", null, "06236",
+                "서울 강남구 테헤란로 1", null, "서울", "서울", "KR", null, List.of())).orElseThrow();
+
+        assertThat(jdbc.queryForObject("SELECT synthetic FROM delivery.delivery WHERE order_id = 77", Boolean.class)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT synthetic FROM delivery.delivery WHERE order_id = 78", Boolean.class)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT s.carrier_code || ' ' || s.tracking_number FROM delivery.shipment s"
+                + " JOIN delivery.delivery d ON d.delivery_id = s.delivery_id WHERE d.order_id = 77", String.class))
+                .isEqualTo("SIMULATED SIM-77-1");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM delivery.shipment s JOIN delivery.delivery d"
+                + " ON d.delivery_id = s.delivery_id WHERE d.order_id = 78 AND s.tracking_number IS NOT NULL", Integer.class)).isZero();
+        assertThat(jdbc.queryForMap("SELECT is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'delivery'"
+                + " AND table_name = 'delivery' AND column_name = 'synthetic'")).containsEntry("is_nullable", "NO")
+                .containsEntry("column_default", "false");
+    }
 }

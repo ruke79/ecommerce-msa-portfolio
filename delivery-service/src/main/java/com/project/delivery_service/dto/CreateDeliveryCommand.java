@@ -21,7 +21,17 @@ public record CreateDeliveryCommand(
         // [JA] ISO 3166-1 alpha-2。国際配送判定の根拠である。
         String country,
         String deliveryMemo,
-        List<Item> items) {
+        List<Item> items,
+        /** 합성 고객 여정의 주문인가(docs/133 §5-5) — order-service 가 답한 값만 싣는다. [JA] 合成顧客の旅の注文か — order-service が答えた値だけ。 */
+        boolean synthetic) {
+
+    /** 표지 없는 모양 — 진짜 주문. [JA] 印なしの形 — 本物の注文。 */
+    public CreateDeliveryCommand(Long orderId, Long customerId, Long reorderedFromOrderId, String recipientName,
+            String recipientPhone, String postalCode, String addressLine1, String addressLine2, String city, String state,
+            String country, String deliveryMemo, List<Item> items) {
+        this(orderId, customerId, reorderedFromOrderId, recipientName, recipientPhone, postalCode, addressLine1, addressLine2,
+                city, state, country, deliveryMemo, items, false);
+    }
 
     /** @param skuCode 사이즈 한 줄의 SKU(catalog V17) — 포장 목록에 적는다. 없으면 null. */
     // [JA] skuCode: サイズ一行の SKU(catalog V17) — 梱包リストに記載する。なければ null。

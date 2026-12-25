@@ -144,6 +144,18 @@ public class Delivery {
     @Version
     private Long version;
 
+    /**
+     * 합성 고객 여정의 배송인가(V7, docs/133 §5-5) — 주문의 표지를 만들 때 복사한다. 모의 택배사는 이 배송에만 붙는다.
+     * [JA] 合成顧客の旅の配送か — 注文の印を作成時に写す。模擬の宅配会社はこの配送にだけ付く。
+     */
+    @Column(name = "synthetic", nullable = false)
+    private boolean synthetic;
+
+    /** 만들 때 한 번만 — 뒤에 바꾸는 길은 없다. [JA] 作成時に一度だけ — 後から変える道はない。 */
+    public void markSynthetic() {
+        this.synthetic = true;
+    }
+
     @Builder
     public Delivery(Long orderId, Long customerId, Long reorderedFromOrderId,
                     String recipientName, String recipientPhone,
@@ -327,6 +339,8 @@ public class Delivery {
 
     /** 발송 전 취소. 모든 상자가 발송 전이어야 한다. */
     // [JA] 発送前の取消。すべての箱が発送前でなければならない。
+    /**
+    /**
     /**
     /**
      * 다시 맞춘 결과. {@code dispatchedExcess} 는 이미 송장이 붙은 상자에 있어 줄이지 못한 수(품목 id → 수) — 사람이 실물을 본다.

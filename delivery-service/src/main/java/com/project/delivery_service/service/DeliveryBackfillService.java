@@ -81,7 +81,7 @@ public class DeliveryBackfillService {
         Optional<Delivery> created = deliveryService.createFromOrder(new CreateDeliveryCommand(
                 orderId, order.customerId(), null,
                 a.recipientName(), a.recipientPhone(), a.postalCode(),
-                a.line1(), a.line2(), a.city(), a.state(), a.country(), null, items));
+                a.line1(), a.line2(), a.city(), a.state(), a.country(), null, items, order.synthetic()));
 
         created.ifPresent(d -> log.info("복구: 주문 {} 의 배송을 손으로 만들었다 — deliveryId={}",
                 orderId, d.getDeliveryId()));

@@ -114,12 +114,13 @@ public class CarrierConfig {
 
     /**
      * 시뮬레이터. 실제 택배사 없이 결제→배송→추적→알림 전 경로를 돌려 보기 위한 것이다.
-     * 운영에서는 끈다.
-     * <p>[JA] シミュレーター。実際の宅配業者なしで 決済→配送→追跡→通知 の全経路を回してみるためのもの。運用では無効にする。
+     * 운영에서는 끈다 — 다만 매일 합성 고객 여정(docs/133 §5-5)이 켜져 있으면 어댑터는 뜬다: 합성 주문의 배송이 이 어댑터로
+     * 진행한다. 누구에게 쓸 수 있는지는 {@code SyntheticDeliveryPolicy} 가 정한다(운영에서는 합성 배송에만).
+     * [JA] シミュレーター。本番では切る — ただし毎日の合成顧客の旅が有効ならアダプターは立つ(合成注文の配送がこれで進む)。
      */
     @Bean
-    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
-            name = "delivery.carriers.simulated.enabled", havingValue = "true", matchIfMissing = true)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnExpression(
+            "${delivery.carriers.simulated.enabled:true} or ${SYNTHETIC_JOURNEY_ENABLED:false}")
     public CarrierAdapter simulatedCarrierAdapter() {
         return new SimulatedCarrierAdapter(Duration.ofMillis(simulatedStepMs), null);
     }

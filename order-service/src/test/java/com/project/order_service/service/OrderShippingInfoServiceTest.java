@@ -61,4 +61,20 @@ class OrderShippingInfoServiceTest {
         assertThat(service.find(1L).orElseThrow().address()).isNull();
         assertThat(service.find(2L)).isEmpty();
     }
+
+    /** docs/133 §5-5 — 배송은 이 값으로 모의 송장을 스스로 붙일지 정한다. 진짜 주문이 true 로 나가면 물건 없이 배송 완료가 된다. */
+    // [JA] 配送はこの値で模擬の送り状を自分で付けるか決める。本物の注文が true で出ると品物なしで配達完了になる。
+    @Test
+    @DisplayName("🔴 주문의 합성 표지(orders.synthetic)를 그대로 싣는다 — 진짜 주문은 false")
+    void carriesTheSyntheticMarker() {
+        OrderRepository repo = mock(OrderRepository.class);
+        Order synthetic = Order.builder().orderId(1L).customerId(9001L).orderStatus(OrderStatus.PAID).build();
+        synthetic.setSynthetic(true);
+        when(repo.findById(1L)).thenReturn(Optional.of(synthetic));
+        when(repo.findById(2L)).thenReturn(Optional.of(Order.builder().orderId(2L).customerId(7L).orderStatus(OrderStatus.PAID).build()));
+        OrderShippingInfoService service = new OrderShippingInfoService(repo);
+
+        assertThat(service.find(1L).orElseThrow().synthetic()).isTrue();
+        assertThat(service.find(2L).orElseThrow().synthetic()).isFalse();
+    }
 }

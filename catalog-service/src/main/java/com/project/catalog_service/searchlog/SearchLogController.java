@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.project.common.observability.SyntheticTraffic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
@@ -62,6 +63,12 @@ public class SearchLogController {
         JsonNode events = root.path("events");
         if (!SESSION.matcher(sessionId).matches() || !events.isArray() || events.isEmpty() || events.size() > MAX_EVENTS) {
             return ResponseEntity.badRequest().build();
+        }
+        if (SyntheticTraffic.SYNTHETIC.equals(SyntheticTraffic.classify(request.getHeader(SyntheticTraffic.HEADER)))) {
+            // 합성 요청의 검색은 적지 않는다(docs/133 §7-2) — 모양 검사는 위에서 손님과 똑같이 했다(여정이 비컨의 모양도 확인한다).
+            // [JA] 合成リクエストの検索は記録しない — 形の検査は上で客と同じに済ませた。
+            ingest.skipSynthetic(events.size());
+            return ResponseEntity.noContent().build();
         }
         List<SearchLogIngest.Entry> entries = new ArrayList<>(events.size());
         for (JsonNode e : events) {

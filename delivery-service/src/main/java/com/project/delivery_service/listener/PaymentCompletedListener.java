@@ -206,7 +206,10 @@ public class PaymentCompletedListener {
                 a.state(),
                 a.country(),
                 null,
-                items);
+                items,
+                // 합성 표지는 주문의 주인(order-service)이 답한 값만 — 결제 이벤트에 실려 온 값으로는 켜지 않는다(docs/133 §5-5).
+                // [JA] 合成の印は注文の持ち主が答えた値だけ — 決済イベントに載ってきた値では立てない。
+                order.synthetic());
     }
 
     private static String requireLine1(String line, Long orderId) {

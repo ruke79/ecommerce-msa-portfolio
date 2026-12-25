@@ -49,4 +49,28 @@ class SearchLogControllerTest {
                 .andExpect(status().isPayloadTooLarge());
         verify(ingest, never()).accept(any(), anyList(), any());
     }
+
+    /** docs/133 §7-2 — 검색 수 · 상위 검색어 · 자동완성 후보는 손님의 검색으로만 만든다. [JA] 検索数 · 上位の語 · サジェスト候補は客の検索だけで作る。 */
+    @Test
+    @DisplayName("🔴 합성 요청(X-Synthetic 이 허용 목록 값)의 비컨은 적지 않는다 — 204 · 버린 수만 센다 · 모르는 값은 손님이다")
+    void syntheticBeaconsAreNotRecorded() throws Exception {
+        String body = "{\"sessionId\":\"0f8fad5b-d9cb-469f-a165-70867728950e\",\"events\":[{\"q\":\"running shoes\",\"results\":12},"
+                + "{\"q\":\"socks\",\"results\":3}]}";
+
+        mvc.perform(post(SearchLogController.PATH).header("X-Synthetic", "daily-journey").contentType("text/plain").content(body))
+                .andExpect(status().isNoContent());
+        verify(ingest, never()).accept(any(), anyList(), any());
+        verify(ingest).skipSynthetic(2);
+
+        // 모양이 틀린 비컨은 합성이어도 400 — 여정이 비컨의 모양도 확인한다
+        // [JA] 形が違うビーコンは合成でも 400 — 旅がビーコンの形も確かめる。
+        mvc.perform(post(SearchLogController.PATH).header("X-Synthetic", "daily-journey").contentType("text/plain").content("{}"))
+                .andExpect(status().isBadRequest());
+
+        // 반대 방향 — 허용 목록에 없는 값 · 머리 없는 요청은 손님의 검색으로 적는다
+        // [JA] 逆方向 — 許可リストに無い値は客の検索として記録する。
+        mvc.perform(post(SearchLogController.PATH).header("X-Synthetic", "anything").contentType("text/plain").content(body))
+                .andExpect(status().isNoContent());
+        verify(ingest).accept(eq("0f8fad5b-d9cb-469f-a165-70867728950e"), anyList(), any());
+    }
 }
