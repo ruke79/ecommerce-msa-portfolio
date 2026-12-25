@@ -1,0 +1,69 @@
+# promtool 단위 시험 — 매일 합성 고객 여정(alert-rules.yml 의 synthetic-journey, ops/80 · docs/133). 실행: SloRulesPromtoolTest(컨테이너) 또는
+#   docker run --rm -v "$PWD/observability:/o" --entrypoint promtool prom/prometheus:v2.53.0 test rules /o/tests/synthetic-journey-rules.test.yml
+# 기대와 다른 단계가 하나라도 있으면 울리고, 성공 · 모자람 · 느림만 있으면 조용하다. 성공이 26시간 없으면 울린다.
+# [JA] promtool の単体テスト — 毎日の合成顧客の旅。期待と違う段階が一つでもあれば鳴り、成功 · 不足 · 遅いだけなら静か。
+rule_files:
+- ../alert-rules.yml
+evaluation_interval: 1m
+tests:
+# 기대와 다른 단계 둘 — 울린다
+# [JA] 期待と違う段階が二つ — 鳴る
+- interval: 1m
+  input_series:
+  - series: synthetic_journey_last_run_failed_steps
+    values: 2x10
+  - series: synthetic_journey_last_outcome{result="failed"}
+    values: 1x10
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SyntheticJourneyFailed
+    exp_alerts:
+    - exp_labels: { severity: warning }
+      exp_annotations:
+        summary: "매일 합성 고객 여정에 기대와 다른 단계가 있습니다"
+        description: "가입 · 검색 · 구입 · 취소 · 리뷰 · 탈퇴 가운데 기대한 결과가 아닌 단계가 있습니다(거절돼야 할 발송 뒤 취소가 받아들여진 것 포함) 또는 도중에 멈췄습니다. 운영 노드에서 ./ops/80-daily-journey.sh report — 어느 단계인지와 까닭이 나옵니다. 두 번 이어지면 사람이 볼 때까지(ack) 다시 돌지 않습니다 (docs/133 §6)."
+# 도중에 멈춤(열쇠 없음처럼 실패한 단계가 0 이어도) — 울린다
+# [JA] 途中で停止(鍵なしのように失敗した段階が 0 でも) — 鳴る
+- interval: 1m
+  input_series:
+  - series: synthetic_journey_last_run_failed_steps
+    values: 0x10
+  - series: synthetic_journey_last_outcome{result="aborted"}
+    values: 1x10
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SyntheticJourneyFailed
+    exp_alerts:
+    - exp_labels: { severity: warning, result: aborted }
+      exp_annotations:
+        summary: "매일 합성 고객 여정에 기대와 다른 단계가 있습니다"
+        description: "가입 · 검색 · 구입 · 취소 · 리뷰 · 탈퇴 가운데 기대한 결과가 아닌 단계가 있습니다(거절돼야 할 발송 뒤 취소가 받아들여진 것 포함) 또는 도중에 멈췄습니다. 운영 노드에서 ./ops/80-daily-journey.sh report — 어느 단계인지와 까닭이 나옵니다. 두 번 이어지면 사람이 볼 때까지(ack) 다시 돌지 않습니다 (docs/133 §6)."
+# 모두 기대대로 — 조용
+# [JA] すべて期待どおり — 静か
+- interval: 1m
+  input_series:
+  - series: synthetic_journey_last_run_failed_steps
+    values: 0x10
+  - series: synthetic_journey_last_outcome{result="ok"}
+    values: 1x10
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: SyntheticJourneyFailed
+    exp_alerts: []
+# 성공이 26시간 없음 — 26시간 + 10분이 지나야 울린다
+# [JA] 成功が 26 時間ない — 26 時間 + 10 分が過ぎて初めて鳴る
+- interval: 5m
+  input_series:
+  - series: synthetic_journey_last_success_timestamp
+    values: 0x400
+  alert_rule_test:
+  - eval_time: 26h5m
+    alertname: SyntheticJourneyMissing
+    exp_alerts: []
+  - eval_time: 26h15m
+    alertname: SyntheticJourneyMissing
+    exp_alerts:
+    - exp_labels: { severity: warning }
+      exp_annotations:
+        summary: "매일 합성 고객 여정이 1d 2h 15m 0s 째 성공하지 않았습니다"
+        description: "건너뜀(스위치 · 열쇠 · 배포 · 경보 · 손님 · 직전 실패 · 창)이 이어졌거나 타이머가 멈췄거나 실패가 이어집니다. 운영 노드에서 ./ops/80-daily-journey.sh report — 까닭은 ~/loadtest/journey/runs.jsonl 의 reason (docs/133 §6)."

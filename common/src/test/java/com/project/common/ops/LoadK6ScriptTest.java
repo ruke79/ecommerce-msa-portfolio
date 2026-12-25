@@ -129,7 +129,13 @@ class LoadK6ScriptTest {
         // 화면이 아니라 결제사가 부르는 경로(서버 간) — payment.js 가 Stripe 대신 웹훅을 보낸다(docs/109 §1 ①)
         // [JA] 画面ではなく決済会社が呼ぶパス(サーバー間) — payment.js が Stripe の代わりに Webhook を送る(docs/109 §1 ①)
         Set<String> serverToServer = Set.of("/order-service/api/order/payment/stripe/webhook");
-        List<String> unknown = k6.stream().filter(p -> !serverToServer.contains(p))
+        // 매일 합성 고객 여정(journey.js, docs/133)만 부르는 경로 — 화면에는 없다: 합성 결제 확인 · 합성 우편함(열쇠로 읽는다) · 메일 속 확인 링크
+        // [JA] 毎日の合成顧客の旅だけが呼ぶ経路 — 画面には無い: 合成決済の確認 · 合成メールボックス · メール内の確認リンク
+        Set<String> journeyOnly = Set.of("/order-service/api/order/payment/synthetic/confirm",
+                "/notification-service/api/notifications/public/synthetic-mailbox", "/user-service/registrationConfirm");
+        String journey = read(repoRoot().resolve("ops/k6/journey.js"));
+        assertThat(journeyOnly).as("여정만 부르는 경로는 실제로 journey.js 에 있다").allMatch(journey::contains);
+        List<String> unknown = k6.stream().filter(p -> !serverToServer.contains(p) && !journeyOnly.contains(p))
                 .filter(p -> browser.stream().noneMatch(b -> b.equals(p) || b.startsWith(p) && p.endsWith("/")))
                 .toList();
         assertThat(unknown).as("화면이 부르지 않는 경로 — 화면의 주소(util/api.js 등)로 맞춘다").isEmpty();

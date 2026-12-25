@@ -13,6 +13,8 @@
 #    -e DEMO_PASSWORD が来たら拒否する(Job の仕様 · イベントに残る)。ログインシナリオはこの代役では動かさない。
 #
 # 環境変数: APP_NS=ecommerce  K6_IMAGE=grafana/k6:0.54.0  K6_CPU=1  K6_MEMORY=1Gi  K6_TIMEOUT_SECONDS=3600  K6_AVOID_ROLES=app  KEEP_JOB=0
+#   K6_SECRET_ENV="NAME …" — Secret(K6_SECRET_NAME=ecommerce-secrets)のそのキーを同じ名前の環境変数に(secretKeyRef — 値は Job の仕様にない)。
+#     毎日の合成ジャーニー(ops/80)の鍵 SYNTHETIC_JOURNEY_KEY だけに使う。K6_EXTRA_FILES="パス …" — シナリオの隣(/scripts)に一緒に載せるファイル(その日の計画)。
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,6 +27,9 @@ K6_TIMEOUT_SECONDS="${K6_TIMEOUT_SECONDS:-3600}"
 # k6 Pod を置かないノード役割(ラベル ecommerce.io/role — ops/45)。🐛 2026-12-06 本番 HPA 3回目: k6 Pod がアプリノード(ops/68 — 実験後 drain ·
 # Stop するノード)に載った。測定終了前に down すると測定が丸ごと飛び、負荷生成器が測る対象と同じノードの CPU を奪い合う。空値なら制限なし。
 K6_AVOID_ROLES="${K6_AVOID_ROLES-app}"
+K6_SECRET_ENV="${K6_SECRET_ENV:-}"
+K6_SECRET_NAME="${K6_SECRET_NAME:-ecommerce-secrets}"
+K6_EXTRA_FILES="${K6_EXTRA_FILES:-}"
 BEGIN_MARK="=====K6-SUMMARY-BEGIN====="
 END_MARK="=====K6-SUMMARY-END====="
 
@@ -35,6 +40,7 @@ shift
 command -v kubectl >/dev/null 2>&1 || die "kubectl が必要"
 [[ "$K6_IMAGE" =~ ^[a-z0-9./-]+:[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "K6_IMAGE は正確な版(例 grafana/k6:0.54.0)"
 [[ "$K6_CPU" =~ ^[0-9]+(\.[0-9]+|m)?$ ]] && [[ "$K6_MEMORY" =~ ^[0-9]+(Mi|Gi)$ ]] || die "K6_CPU · K6_MEMORY の形式(例 1 · 1Gi)"
+[[ "$K6_SECRET_ENV" =~ ^([A-Z][A-Z0-9_]*( [A-Z][A-Z0-9_]*)*)?$ ]] && [[ "$K6_SECRET_NAME" =~ ^[a-z0-9-]+$ ]] || die "K6_SECRET_ENV は空白で区切ったキー名(大文字 · 数字 · _)"
 [[ "$K6_AVOID_ROLES" =~ ^([a-z0-9-]+(,[a-z0-9-]+)*)?$ ]] || die "K6_AVOID_ROLES はカンマ区切りの役割名(例 app,remote)または空値"
 
 # 引数 — 要約のパスとシナリオだけ変えて残りはそのまま渡す
@@ -67,6 +73,10 @@ trap cleanup EXIT
 # 🐛 2026-11-29 以前は *.js だけを載せ、autocomplete.js が Job の中で接頭辞ファイルを開けなかった(実習はローカル k6 でだけ動かしていて表面化しなかった)。
 files=()
 for f in "$K6_DIR"/*.js "$K6_DIR"/*.txt; do if [ -f "$f" ]; then files+=("--from-file=$(basename "$f")=$f"); fi; done
+for f in $K6_EXTRA_FILES; do
+    [ -f "$f" ] || die "K6_EXTRA_FILES のファイルがない: $f"
+    files+=("--from-file=$(basename "$f")=$f")
+done
 kubectl -n "$APP_NS" create configmap "$cm" "${files[@]}" >/dev/null
 
 # 役割ラベルが K6_AVOID_ROLES のノードを避ける(ラベルのないノードは NotIn に合う — サーバー · 実習ノードはそのまま選べる)
@@ -74,6 +84,14 @@ affinity_yaml() {
     [ -n "$K6_AVOID_ROLES" ] || return 0
     local values; values="$(printf '%s' "$K6_AVOID_ROLES" | sed 's/,/", "/g')"
     printf '      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n              - matchExpressions:\n                  - { key: ecommerce.io/role, operator: NotIn, values: ["%s"] }\n' "$values"
+}
+
+# Secret のキーを環境変数に — 値ではなく指す名前だけが仕様に残る(kubectl describe · イベントに値がない)
+secret_env_yaml() {
+    local k
+    for k in $K6_SECRET_ENV; do
+        printf '            - { name: %s, valueFrom: { secretKeyRef: { name: %s, key: %s } } }\n' "$k" "$K6_SECRET_NAME" "$k"
+    done
 }
 
 # コンテナ引数 — sh -c のスクリプト、$0、その次に k6 run の引数。JSON 配列で(引用符 · 空白が混ざってもそのまま)
@@ -107,6 +125,7 @@ $(affinity_yaml)
           args: $args_json
           env:
             - { name: SSL_CERT_FILE, value: /ca/ca.crt }
+$(secret_env_yaml)
           resources:
             requests: { cpu: "$K6_CPU", memory: "$K6_MEMORY" }
             limits: { cpu: "$K6_CPU", memory: "$K6_MEMORY" }

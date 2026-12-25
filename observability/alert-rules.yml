@@ -1342,3 +1342,24 @@ groups:
         annotations:
           summary: "결제 원장 대사가 26시간 넘게 끝나지 않았습니다"
           description: "대사가 실패하면 위 셋은 마지막 값에 머문다 — 조용해도 맞는다는 뜻이 아닙니다. order 로그 \"원장 대사 실패\" 의 예외 종류."
+
+  # ── 매일 합성 고객 여정(docs/133) — 지표는 운영 노드의 ops/80 이 node-exporter textfile(synthetic_journey.prom)에 쓴다 ──
+  # '마지막 결과' 는 실제로 돈 여정의 것이다(건너뜀은 바꾸지 않는다) — 실패는 다음 성공까지 켜져 있다. 파일이 없는 환경(실습 · 타이머를 켜기 전)에는 조용하다.
+  # [JA] 毎日の合成顧客の旅 — ops/80 が textfile に書く。「最後の結果」は実際に動いた旅のもの(スキップは変えない)。ファイルがない環境では静か。
+  - name: synthetic-journey
+    rules:
+      - alert: SyntheticJourneyFailed
+        expr: synthetic_journey_last_run_failed_steps > 0 or on() synthetic_journey_last_outcome{result=~"failed|aborted"} == 1
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "매일 합성 고객 여정에 기대와 다른 단계가 있습니다"
+          description: "가입 · 검색 · 구입 · 취소 · 리뷰 · 탈퇴 가운데 기대한 결과가 아닌 단계가 있습니다(거절돼야 할 발송 뒤 취소가 받아들여진 것 포함) 또는 도중에 멈췄습니다. 운영 노드에서 ./ops/80-daily-journey.sh report — 어느 단계인지와 까닭이 나옵니다. 두 번 이어지면 사람이 볼 때까지(ack) 다시 돌지 않습니다 (docs/133 §6)."
+
+      - alert: SyntheticJourneyMissing
+        expr: time() - max(synthetic_journey_last_success_timestamp) > 26 * 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "매일 합성 고객 여정이 {{ $value | humanizeDuration }} 째 성공하지 않았습니다"
+          description: "건너뜀(스위치 · 열쇠 · 배포 · 경보 · 손님 · 직전 실패 · 창)이 이어졌거나 타이머가 멈췄거나 실패가 이어집니다. 운영 노드에서 ./ops/80-daily-journey.sh report — 까닭은 ~/loadtest/journey/runs.jsonl 의 reason (docs/133 §6)."

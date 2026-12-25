@@ -81,6 +81,12 @@ class SloRulesPromtoolTest {
     }
 
     @Test
+    @DisplayName("🔴 promtool test rules — 매일 합성 고객 여정(ops/80 · docs/133): 기대와 다른 단계 · 도중 멈춤이면 울림 · 모두 기대대로면 조용 · 성공 26시간 없음")
+    void syntheticJourneyAlertsFireOnlyWhenTheyShould() {
+        assertThat(promtool("test", "rules", "/o/tests/synthetic-journey-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
+    }
+
+    @Test
     @DisplayName("🔴 promtool test rules — PG 스탠바이(k8s/91 · ops/65): 지표 낡음 · 스트리밍 끊김 · 지연 · 슬롯 WAL 절반 · 슬롯 유실, 슬롯이 없으면 조용")
     void pgStandbyAlertsFireOnlyWhenTheyShould() {
         assertThat(promtool("test", "rules", "/o/tests/pg-standby-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
