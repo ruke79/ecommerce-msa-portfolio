@@ -18,6 +18,8 @@
 | §4 `REQUIRES_NEW` · `timeout=` 0 件 | `REQUIRES_NEW` は今も 0 件（使わない理由が `UserOutboxHelper` · `NotificationService` のコメントにある）。トランザクションの時間上限は catalog の 2 つだけ — フィルタメニュー（`FacetQueries`、600 秒）· 検索（`SearchBulkhead`、5 秒）。§6 ④ の PayPal `timeout = 20` は入れていない | — |
 | 残り | #21 chat `sendMessage` など（クラスレベル `@Transactional` の下で Mongo · Kafka だけ）、#16 catalog `addProduct` の S3 アップロード（クラスレベルのトランザクション内） | `ChatService` · `ProductService` |
 
+> 🕰️ 2026-12-27: **#16 完了** — `addProduct` は 2026-12-16(`a10cb2f25`)、一括登録 `load`(POST /products)はこの日。どちらも 検査 → アップロード(`NOT_SUPPORTED`) → DB 書き込みだけを `TransactionTemplate` 一回、失敗すれば上げたファイルを消す。一括はファイル数が足りなければ上げる前に 400(以前は `IndexOutOfBounds` の 500)。
+
 > 🕰️ 2026-11-21（docs/93 ③ 3 段階）: **#21 完了** — `ChatService` のクラスレベル `@Transactional` を外し、JPA を使うメソッド（`connect` · `ensureMember` · `saveChatRoom` · 参照二つ）だけに残した。Kafka · Redis · Mongo だけのメソッドと `createChatRoom` のロック待ちはトランザクションの外、部屋の保存だけロック後に `TransactionTemplate`。試験 `ChatServiceTransactionBoundaryTest`（Spring の判定器で — クラスレベルを戻すと失敗）。#16 はそのまま（補償があり管理者の登録だけ）。
 
 > 点検の問い: DB トランザクション中に外部 API を呼び出している箇所はあるか？ 全 Spring モジュールを対象に点検した。

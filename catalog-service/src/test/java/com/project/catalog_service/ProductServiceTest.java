@@ -512,6 +512,85 @@ class ProductServiceTest {
         verify(transactionManager).rollback(any());
     }
 
+    private com.project.common.dto.catalog.request.ProductAddRequest addRequest(String json) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readValue(json, com.project.common.dto.catalog.request.ProductAddRequest.class);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * 🐛 2026-12-27: 묶음 등록({@code POST /products} → load)은 addProduct 를 고칠 때 빠졌다 — 상품마다 두 장씩의 업로드(S3)가
+     * 클래스의 @Transactional 안에서 돌아, 묶음이 끝날 때까지 DB 커넥션 하나를 쥐었다. 업로드를 모두 끝낸 뒤 트랜잭션을 열고,
+     * DB 단계가 실패하면 올린 파일을 모두 지운다.
+     * [JA] 一括登録(load)は addProduct を直したとき漏れていた — アップロードがクラスの @Transactional の中で回り、束が終わるまで
+     *      DB 接続を握っていた。すべてアップロードしてからトランザクションを開き、DB 段階が失敗したらアップロード済みを消す。
+     */
+    @Test
+    @DisplayName("🔴 load(묶음): 업로드는 모두 트랜잭션 밖(열기 전) — DB 단계가 실패하면 올린 파일을 모두 지운다")
+    void load_uploadsOutsideTransaction_andCleansUpOnDbFailure() throws Exception {
+        String one = "{\"name\":\"묶음 %s\",\"shippingFee\":\"0\",\"slug\":\"bulk-%s\",\"sku\":\"B-%s\","
+                + "\"category\":{\"name\":\"상의\",\"slug\":\"top\"},\"subCategories\":[],\"sizes\":[],"
+                + "\"color\":{\"color\":\"#fff\"}}";
+        var requests = List.of(addRequest(one.formatted("1", "1", "1")), addRequest(one.formatted("2", "2", "2")));
+        when(imageService.upload(any(MultipartFile.class), anyString()))
+                .thenReturn("https://s3/1.jpg", "https://s3/1c.jpg", "https://s3/2.jpg", "https://s3/2c.jpg");
+        when(categoryRepository.findByCategoryName("상의")).thenReturn(Optional.of(category));
+        when(productskuRepository.save(any(ProductSku.class))).thenThrow(new IllegalStateException("DB 실패"));
+
+        assertThrows(IllegalStateException.class,
+                () -> productService.load(requests, List.of(img("a"), img("b")), List.of(img("ca"), img("cb"))));
+
+        org.mockito.InOrder order = inOrder(imageService, transactionManager);
+        order.verify(imageService, times(4)).upload(any(MultipartFile.class), anyString());
+        order.verify(transactionManager).getTransaction(any());
+        // 트랜잭션을 연 뒤에는 한 장도 올리지 않는다 — 올린 것은 넷이 전부
+        // [JA] トランザクションを開いた後は一枚も上げない — 上げたのは四枚がすべて
+        verify(imageService, times(4)).upload(any(MultipartFile.class), anyString());
+        for (String url : List.of("https://s3/1.jpg", "https://s3/1c.jpg", "https://s3/2.jpg", "https://s3/2c.jpg")) {
+            verify(imageService).deleteByUrl(url);
+        }
+        verify(transactionManager).rollback(any());
+    }
+
+    @Test
+    @DisplayName("🔴 load(묶음): 업로드 도중 실패하면 이미 올린 것을 지우고 트랜잭션은 열지 않는다 · 파일 수가 모자라면 올리기 전에 거절")
+    void load_cleansUpWhenAnUploadFails_andRejectsMissingFilesFirst() throws Exception {
+        String one = "{\"name\":\"묶음\",\"shippingFee\":\"0\",\"slug\":\"bulk\",\"sku\":\"B-1\","
+                + "\"category\":{\"name\":\"상의\",\"slug\":\"top\"},\"subCategories\":[],\"sizes\":[],"
+                + "\"color\":{\"color\":\"#fff\"}}";
+        var requests = List.of(addRequest(one), addRequest(one));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> productService.load(requests, List.of(img("a")), List.of(img("ca"), img("cb"))));
+        verify(imageService, never()).upload(any(MultipartFile.class), anyString());
+
+        when(imageService.upload(any(MultipartFile.class), anyString()))
+                .thenReturn("https://s3/1.jpg", "https://s3/1c.jpg").thenThrow(new java.io.IOException("S3 끊김"));
+        assertThrows(java.io.IOException.class,
+                () -> productService.load(requests, List.of(img("a"), img("b")), List.of(img("ca"), img("cb"))));
+        verify(imageService).deleteByUrl("https://s3/1.jpg");
+        verify(imageService).deleteByUrl("https://s3/1c.jpg");
+        verify(transactionManager, never()).getTransaction(any());
+    }
+
+    @Test
+    @DisplayName("🔴 load(묶음)는 클래스의 @Transactional 을 물려받지 않는다(NOT_SUPPORTED) — 트랜잭션은 DB 단계만")
+    void load_isNotTransactionalItself() throws Exception {
+        java.lang.reflect.Method m = ProductService.class.getMethod("load", List.class, List.class, List.class);
+        org.springframework.transaction.annotation.Transactional tx =
+                m.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertNotNull(tx, "메서드에 없으면 클래스의 @Transactional(REQUIRED)이 업로드까지 감싼다");
+        assertEquals(org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED, tx.propagation());
+        for (java.lang.reflect.Method other : ProductService.class.getMethods()) {
+            if (other.getName().equals("load") && other.getParameterCount() == 3 && other.getParameterTypes()[1] == MultipartFile.class) {
+                org.junit.jupiter.api.Assertions.fail("한 건 load(…, MultipartFile, MultipartFile) 가 공개로 남으면 업로드가 다시 트랜잭션 안에서 돈다");
+            }
+        }
+    }
+
     @Test
     @DisplayName("🔴 addProduct 는 클래스의 @Transactional 을 물려받지 않는다(NOT_SUPPORTED) — 트랜잭션은 DB 단계만")
     void addProduct_isNotTransactionalItself() throws Exception {

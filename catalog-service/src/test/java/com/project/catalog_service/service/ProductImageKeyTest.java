@@ -42,6 +42,8 @@ class ProductImageKeyTest {
             String line = src.substring(src.lastIndexOf('\n', m.start()) + 1, src.indexOf('\n', m.start()));
             assertThat(line).as("무작위 이름은 productImageKey(...) 안에서만").contains("productImageKey(");
         }
-        assertThat(uses).as("업로드 지점을 찾았다").isGreaterThanOrEqualTo(4);
+        // 업로드는 uploadImages 한 곳(상품 이미지 · 색상 이미지) — 묶음 등록 load 도 2026-12-27 부터 그것을 쓴다(그 전에는 넷).
+        // [JA] アップロードは uploadImages の一か所(商品画像 · 色画像) — 一括登録 load も 2026-12-27 からそれを使う(それ以前は四か所)。
+        assertThat(uses).as("업로드 지점을 찾았다").isGreaterThanOrEqualTo(2);
     }
 }

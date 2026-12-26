@@ -75,14 +75,42 @@ public class StompController {
                 // 상담(docs/58) — 고객 본인이거나 맡은 상담원이어야 보낼 수 있다. 거절되면 보내지 않는다.
                 // [JA] 相談(docs/58) — 顧客本人か担当の相談員でなければ送れない。拒否されたら送らない。
                 try {
-                    supportService.acceptMessage(request, role(headerAccessor));
+                    acceptSupportMessage(request, role(headerAccessor));
                 } catch (com.project.chat_service.common.exception.handler.CustomException e) {
                     log.warn("상담 메시지 거절: room={}, sender={}, reason={}",
                             request.getRoomId(), request.getSenderId(), e.getErrorCode());
                     return;
+                } catch (org.springframework.dao.OptimisticLockingFailureException e) {
+                    log.warn("상담 메시지 거절: room={}, sender={}, reason=스레드가 계속 바뀐다({}번 다시 함)",
+                            request.getRoomId(), request.getSenderId(), SUPPORT_ACCEPT_ATTEMPTS);
+                    return;
                 }
             }
             chatService.sendMessage(request);
+    }
+
+    /** 상담 메시지 검사를 다시 하는 횟수 — 스레드가 그 사이 바뀌었을 때(@Version). */
+    // [JA] 相談メッセージの検査をやり直す回数 — その間にスレッドが変わったとき(@Version)。
+    static final int SUPPORT_ACCEPT_ATTEMPTS = 3;
+
+    /**
+     * 상담 메시지를 받아도 되는지 본다 — 스레드가 그 사이 바뀌었으면(고객과 상담원이 함께 썼다 · 방금 종료됐다) <b>새 트랜잭션으로
+     * 다시 본다</b>. 다시 읽으므로 방금 끝난 상담이면 '종료' 로 거절되고, 겹쳐 쓴 것뿐이면 통과한다 — 함께 썼다는 까닭만으로
+     * 메시지를 잃지 않는다. 계속 실패하면 마지막 예외를 던진다.
+     * [JA] 相談メッセージを受けてよいか確かめる — その間にスレッドが変わっていれば新しいトランザクションで見直す。読み直すので、
+     *      終了したばかりなら「終了」で断られ、同時に書いただけなら通る。
+     */
+    private void acceptSupportMessage(MessageDto request, String role) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                supportService.acceptMessage(request, role);
+                return;
+            } catch (org.springframework.dao.OptimisticLockingFailureException e) {
+                if (attempt >= SUPPORT_ACCEPT_ATTEMPTS) {
+                    throw e;
+                }
+            }
+        }
     }
 
     @MessageMapping("/chat/enter")

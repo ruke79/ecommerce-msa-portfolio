@@ -118,4 +118,27 @@ class CustomRestExceptionHandlerTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
                         .value("이미 처리된 주문입니다."));
     }
+
+    @Test
+    @DisplayName("🔴 낙관적 잠금 충돌(@Version)은 409 — 500 이 아니다 · 엔티티 이름 · id 는 본문에 없다(docs/62 §18)")
+    void optimisticLockConflictIs409() {
+        // spring-orm 의 ObjectOptimisticLockingFailureException 과 같은 자리 — 상위 타입의 하위 클래스(common 시험에는 spring-orm 이 없다)
+        // [JA] spring-orm の ObjectOptimisticLockingFailureException と同じ位置 — 上位型のサブクラス(common の試験には spring-orm が無い)
+        Exception conflict = new org.springframework.dao.OptimisticLockingFailureException(
+                "Row was updated or deleted by another transaction: com.project.chat_service.model.SupportThread#42") { };
+
+        ResponseEntity<Object> response = handler.handleAll(conflict, null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(body(response).getMessage()).doesNotContain("SupportThread", "42");
+
+        // 감싸여 와도 · 상위 타입이어도 같다
+        // [JA] 包まれて来ても · 上位型でも同じ
+        assertThat(handler.handleAll(new IllegalStateException("wrapped", conflict), null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(handler.handleAll(new org.springframework.dao.OptimisticLockingFailureException("x"), null).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        // 대조 — 다른 DB 예외는 여전히 500
+        // [JA] 対照 — 他の DB 例外は今も 500
+        assertThat(handler.handleAll(new org.springframework.dao.DataIntegrityViolationException("dup"), null).getStatusCode())
+                .isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    }
 }

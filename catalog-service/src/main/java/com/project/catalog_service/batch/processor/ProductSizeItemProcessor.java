@@ -1,5 +1,6 @@
 package com.project.catalog_service.batch.processor;
 
+import com.project.catalog_service.batch.ImportIdMap;
 import com.project.catalog_service.dto.data.ProductSizeCsvDto;
 import com.project.catalog_service.model.ProductSku;
 import com.project.catalog_service.repository.jpa.data.ProductSkuRepository;
@@ -16,10 +17,11 @@ import java.math.BigDecimal;
 public class ProductSizeItemProcessor implements ItemProcessor<ProductSizeCsvDto, ProductSize> {
 
     private final ProductSkuRepository productSkuRepository;
+    private final ImportIdMap ids;
 
     @Override
     public ProductSize process(ProductSizeCsvDto item) throws Exception {
-        ProductSku sku = productSkuRepository.findById(item.getSkuproduct_id())
+        ProductSku sku = productSkuRepository.findById(ids.resolve(ImportIdMap.Kind.SKU, item.getSkuproduct_id(), "skuproduct_id"))
             .orElseThrow(() -> new IllegalArgumentException("Invalid skuproduct_id: " + item.getSkuproduct_id()));
         
         return ProductSize.builder()

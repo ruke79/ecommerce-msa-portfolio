@@ -1,5 +1,6 @@
 package com.project.catalog_service.batch.processor;
 
+import com.project.catalog_service.batch.ImportIdMap;
 import com.project.catalog_service.dto.data.ProductSubcategoryCsvDto;
 import com.project.catalog_service.model.Product;
 import com.project.catalog_service.model.ProductSubcategory;
@@ -17,12 +18,13 @@ public class ProductSubcategoryItemProcessor implements ItemProcessor<ProductSub
     
     private final ProductRepository productRepository;
     private final SubcategoryRepository subcategoryRepository;
+    private final ImportIdMap ids;
     
     @Override
     public ProductSubcategory process(ProductSubcategoryCsvDto item) throws Exception {
-        Product product = productRepository.findById(item.getProduct_id())
+        Product product = productRepository.findById(ids.resolve(ImportIdMap.Kind.PRODUCT, item.getProduct_id(), "product_id"))
             .orElseThrow(() -> new IllegalArgumentException("Invalid product_id: " + item.getProduct_id()));
-        Subcategory subcategory = subcategoryRepository.findById(item.getSubcategory_id())
+        Subcategory subcategory = subcategoryRepository.findById(ids.resolve(ImportIdMap.Kind.SUBCATEGORY, item.getSubcategory_id(), "subcategory_id"))
             .orElseThrow(() -> new IllegalArgumentException("Invalid subcategory_id: " + item.getSubcategory_id()));
         
         return ProductSubcategory.builder()

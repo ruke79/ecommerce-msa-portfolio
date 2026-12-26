@@ -15,6 +15,7 @@ import com.project.catalog_service.repository.jpa.data.ProductColorRepository;
 import com.project.catalog_service.repository.jpa.data.ProductRepository;
 import com.project.catalog_service.service.ImageService;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,11 @@ class ProductSkuItemProcessorTest {
     private ProductColorRepository productColorRepository;
     @Mock
     private ImageService imageService;
+
+    /** CSV id → 실제 id 대응표(docs/42 §1.2) — 시험에서는 CSV 1 이 DB 1 이다. */
+    // [JA] CSV id → 実際の id の対応表(docs/42 §1.2) — 試験では CSV の 1 が DB の 1。
+    @org.mockito.Spy
+    private com.project.catalog_service.batch.ImportIdMap ids = new com.project.catalog_service.batch.ImportIdMap();
 
     private ProductSkuCsvDto csvDto;
     private Product product;
@@ -59,6 +65,13 @@ class ProductSkuItemProcessorTest {
         csvDto.setProduct_id(1L);
         csvDto.setColor_id(1L);
         csvDto.setImages("images\\food\\Image_2.jpg,images\\food\\Image_9.jpg");
+
+        for (var kind : List.of(com.project.catalog_service.batch.ImportIdMap.Kind.PRODUCT,
+                com.project.catalog_service.batch.ImportIdMap.Kind.COLOR)) {
+            Object written = new Object();
+            ids.expect(1L, written);
+            ids.bindWritten(kind, List.of(written), any -> 1L);
+        }
 
         product = createProduct(1L);
 
@@ -141,7 +154,8 @@ class ProductSkuItemProcessorTest {
     void process_should_throw_exception_for_invalid_product_id() {
         // Given
         csvDto.setProduct_id(99L);
-        when(productRepository.findById(99L)).thenReturn(Optional.empty());
+        // 대응표에 없는 CSV id — 저장소까지 가지 않고 거절된다
+        // [JA] 対応表に無い CSV id — リポジトリまで行かずに拒否される
 
         // When & Then
         assertThrows(IllegalArgumentException.class, () -> processor.process(csvDto));
@@ -151,7 +165,8 @@ class ProductSkuItemProcessorTest {
     void process_should_throw_exception_for_invalid_color_id() {
         // Given
         csvDto.setColor_id(99L);
-        when(productColorRepository.findById(99L)).thenReturn(Optional.empty());
+        // 대응표에 없는 CSV id — 저장소까지 가지 않고 거절된다
+        // [JA] 対応表に無い CSV id — リポジトリまで行かずに拒否される
 
         // When & Then
         assertThrows(IllegalArgumentException.class, () -> processor.process(csvDto));

@@ -213,6 +213,15 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
                     "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요.", "upstream unavailable");
             return new ResponseEntity<Object>(unavailable, new HttpHeaders(), unavailable.getStatus());
         }
+        if (isOptimisticConflict(ex)) {
+            // 읽은 뒤 다른 요청이 같은 행을 고쳤다(@Version) — 장애가 아니다: 409, 화면을 다시 읽고 하면 된다(docs/62 §18).
+            // 잡아서 다시 하는 곳(장바구니 · 리스너)은 여기 오지 않는다. 500 + ERROR 로 떨어지면 5xx 경보를 흐린다.
+            // [JA] 読んだ後に別のリクエストが同じ行を直した(@Version)— 障害ではない: 409、画面を読み直してやり直せばよい。
+            logger.info("요청 거절(409): 낙관적 잠금 충돌 " + ex.getClass().getSimpleName());
+            final ApiError conflict = new ApiError(HttpStatus.CONFLICT,
+                    "다른 곳에서 먼저 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.", "conflict");
+            return new ResponseEntity<Object>(conflict, new HttpHeaders(), conflict.getStatus());
+        }
         logger.error("처리되지 않은 예외: " + ex.getClass().getName(), ex);
         final ApiError apiError = new ApiError(HttpStatus.INTERNAL_SERVER_ERROR,
                 ClientMessage.of(ex, "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요."), "error occurred");
@@ -228,6 +237,24 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
         for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if ("io.github.resilience4j.circuitbreaker.CallNotPermittedException".equals(t.getClass().getName())) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 원인 사슬에 낙관적 잠금 충돌(Spring {@code OptimisticLockingFailureException} · JPA {@code OptimisticLockException} 과 그
+     * 하위)이 있는가 — 이름으로 본다: spring-tx · JPA 는 common 에 compileOnly 라 그것이 없는 모듈(gateway)에서 타입을 적으면 깨진다.
+     * [JA] 原因の連鎖に楽観ロックの衝突があるか — 名前で見る(spring-tx · JPA は common では compileOnly)。
+     */
+    static boolean isOptimisticConflict(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            for (Class<?> c = t.getClass(); c != null; c = c.getSuperclass()) {
+                String name = c.getName();
+                if ("org.springframework.dao.OptimisticLockingFailureException".equals(name)
+                        || "jakarta.persistence.OptimisticLockException".equals(name)) {
+                    return true;
+                }
             }
         }
         return false;

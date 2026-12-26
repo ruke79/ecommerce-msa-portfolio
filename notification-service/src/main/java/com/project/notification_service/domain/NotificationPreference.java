@@ -99,6 +99,16 @@ public class NotificationPreference {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /**
+     * 낙관적 잠금(V13, docs/62 §18) — 이 행의 UPDATE 는 모든 열을 다시 쓴다. 읽은 뒤 다른 요청이 고쳤으면(번호 삭제 · 확인 ·
+     * 주소 기록 · 설정 변경) 쓰기가 실패한다 — 옛 값으로 지운 번호를 되살리지 않는다. 화면은 409, 리스너는 다시 한다.
+     * [JA] 楽観ロック(V13) — この行の UPDATE は全列を書き直す。読んだ後に別のリクエストが直していれば書き込みが失敗する
+     *      (古い値で削除済みの番号を復活させない)。
+     */
+    @jakarta.persistence.Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
     public NotificationPreference(Long userId) {
         this.userId = userId;
         this.phoneVerified = false;
@@ -116,6 +126,8 @@ public class NotificationPreference {
      *
      * <p>[JA] アカウントのアドレスを記録する。ゲートウェイが検証した {@code User-Email} ヘッダーからのみ呼ぶこと。
      * 値が同じなら何もしない — 通知バッジが画面ごとに呼ばれるので、毎回書くと同じ値で UPDATE が出てコネクションと WAL を浪費する。
+     *
+     *
      *
      * @return 실제로 바뀌었는지
      *   [JA] 実際に変わったか

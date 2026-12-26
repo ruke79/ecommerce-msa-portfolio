@@ -403,31 +403,48 @@ public class ProductService  {
     }
 
     
+    // 묶음 등록 — addProduct 와 같은 세 단계: ① 파일 수 검사(올리기 전) ② 업로드 모두(트랜잭션 밖) ③ DB 쓰기만 한 트랜잭션.
+    //    예전에는 상품마다 두 장씩의 업로드(S3)가 클래스의 @Transactional 안에서 돌아, 묶음이 끝날 때까지 DB 커넥션 하나를 쥐었다
+    //    (풀은 몇 개뿐 — 그동안 검색이 커넥션을 기다린다). ③ 이 실패하면(커밋 실패 포함) 올린 파일을 모두 지운다.
+    // [JA] 一括登録 — addProduct と同じ三段階: ① ファイル数の検査 ② すべてアップロード(トランザクションの外) ③ DB 書き込みだけを一つの
+    //      トランザクションで。以前はアップロードがクラスの @Transactional の中で回り、束が終わるまで DB 接続を握っていた。
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     @CacheEvict(value = {"products", "product", "search_cache", "colors_cache", "sizes_cache", "details_cache", "brands_cache", "products_by_category"}, allEntries = true)
     public List<ProductSku> load(List<ProductAddRequest> products, List<MultipartFile> images,
             List<MultipartFile> colorImages) throws IOException {
 
-        List<ProductSku> result = new ArrayList<>();
-
-        int i = 0;
-        for (ProductAddRequest pr : products) {
-
-            ProductSku sku = null;
-
-            sku = load(pr, images.get(i), colorImages.get(i));
-            result.add(sku);
-            i++;
+        if (products == null || products.isEmpty()) {
+            return new ArrayList<>();
+        }
+        if (images == null || colorImages == null || images.size() < products.size() || colorImages.size() < products.size()) {
+            // 예전에는 images.get(i) 가 IndexOutOfBounds 로 500 — 앞 상품들의 파일은 이미 올라간 뒤였다.
+            // [JA] 以前は images.get(i) が IndexOutOfBounds で 500 — 前の商品のファイルは既に上がった後だった。
+            throw new IllegalArgumentException("이미지가 없습니다 — 최소 1장이 필요합니다");
         }
 
-        return result;
-    }
-
-    
-    @CacheEvict(value = {"products", "product", "search_cache", "colors_cache", "sizes_cache", "details_cache", "brands_cache", "products_by_category"}, allEntries = true)
-    public ProductSku load(ProductAddRequest request, MultipartFile images, MultipartFile colorImage)
-            throws IOException {
-        Product product = createOrFindProduct(request);
-        return loadSku(request, product, images, colorImage);
+        List<List<String>> uploaded = new ArrayList<>();          // 상품마다 [이미지, 색상 이미지] [JA] 商品ごとに [画像, 色画像]
+        try {
+            for (int i = 0; i < products.size(); i++) {
+                uploaded.add(uploadImages(List.of(images.get(i)), colorImages.get(i)));   // ② 트랜잭션 밖 [JA] ② トランザクションの外
+            }
+            return new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> {
+                List<ProductSku> result = new ArrayList<>();
+                for (int i = 0; i < products.size(); i++) {       // ③ DB 만 [JA] ③ DB だけ
+                    ProductAddRequest request = products.get(i);
+                    result.add(loadSku(request, createOrFindProduct(request), uploaded.get(i)));
+                }
+                return result;
+            });
+        } catch (IOException | RuntimeException | Error e) {
+            // uploadImages 는 자기가 올리다 실패한 것만 지운다 — 앞 상품들의 것은 여기서.
+            // [JA] uploadImages は自分が上げる途中で失敗した分だけ消す — 前の商品の分はここで。
+            for (List<String> urls : uploaded) {
+                for (String url : urls) {
+                    imageService.deleteByUrl(url);
+                }
+            }
+            throw e;
+        }
     }
 
     // private 이라 @Transactional · @CachePut 을 붙이지 않는다(프록시를 거치지 않는다, B-108). "product" 캐시는 엔티티가 아니라 ProductDto 를 담는다.
@@ -810,6 +827,8 @@ public class ProductService  {
      * 합성 상품의 재고를 채운다 — 진짜 상품은 건드리지 않는다(질의가 synthetic 인 상품만 고른다).
      * [JA] 合成商品の在庫を補充する — 本物の商品には触れない(クエリは synthetic の商品だけを選ぶ)。
      *
+     *
+     *
      * @return 수량이 바뀐 사이즈 행 수
      */
     @org.springframework.cache.annotation.CacheEvict(value = { "products", "product" }, allEntries = true)
@@ -971,8 +990,9 @@ public class ProductService  {
         return FileUtil.getFilePath(file, "product/" + name, "images");
     }
 
-    private ProductSku loadSku(ProductAddRequest request, Product product, MultipartFile image,
-            MultipartFile colorImage) throws IOException {
+    /** load ③ — DB 만. {@code uploaded} 는 트랜잭션 밖에서 이미 올린 [이미지, 색상 이미지] 의 URL. 실패 시 지우기는 load 가 한다. */
+    // [JA] load ③ — DB だけ。uploaded はトランザクションの外でアップロード済みの [画像, 色画像] の URL。
+    private ProductSku loadSku(ProductAddRequest request, Product product, List<String> uploaded) {
 
         ProductSku skuProject = ProductSku.builder()
                 .sku(request.getSku())
@@ -981,18 +1001,9 @@ public class ProductService  {
         if (request.getDiscount() != null)
             skuProject.setDiscount(Integer.parseInt(request.getDiscount()));
 
-        List<String> imageUrls = new ArrayList<String>();
+        skuProject.setImages(new ArrayList<>(uploaded.subList(0, uploaded.size() - 1)));
 
-        String filename = productImageKey(image, FileUtil.getRandomFilename());
-        String filepath = imageService.upload(image, filename);
-        imageUrls.add(filepath);
-
-        skuProject.setImages(imageUrls);
-
-        filename = productImageKey(colorImage, "color_" + FileUtil.getRandomFilename());
-        String colorImageUrl = imageService.upload(colorImage, filename);
-
-        skuProject.setColor(ProductColor.builder().colorImage(colorImageUrl)
+        skuProject.setColor(ProductColor.builder().colorImage(uploaded.get(uploaded.size() - 1))
                 .color(request.getColor().getColor()).build());
 
         productColorRepository.save(skuProject.getColor());

@@ -180,7 +180,7 @@ class ProductListCacheTest {
                 checked++;
             }
         }
-        assertThat(checked).isGreaterThanOrEqualTo(5);   // load 는 둘 [JA] load は二つ
+        assertThat(checked).isGreaterThanOrEqualTo(4);   // load 는 묶음 하나(한 건 load 는 2026-12-27 에 없앴다 — 업로드를 트랜잭션 밖으로) [JA] load は一括の一つ(一件用の load は 2026-12-27 に無くした — アップロードをトランザクションの外へ)
     }
 
     @Test

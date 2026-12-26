@@ -1,5 +1,6 @@
 package com.project.catalog_service.batch.processor;
 
+import com.project.catalog_service.batch.ImportIdMap;
 import com.project.catalog_service.dto.data.ProductSkuCsvDto;
 import com.project.catalog_service.model.Product;
 import com.project.catalog_service.model.ProductColor;
@@ -24,12 +25,13 @@ public class ProductSkuItemProcessor implements ItemProcessor<ProductSkuCsvDto, 
     private final ProductRepository productRepository;
     private final ProductColorRepository productColorRepository;
     private final ImageService imageService;
+    private final ImportIdMap ids;
 
     @Override
     public ProductSku process(ProductSkuCsvDto item) throws Exception {
-        Product product = productRepository.findById(item.getProduct_id())
+        Product product = productRepository.findById(ids.resolve(ImportIdMap.Kind.PRODUCT, item.getProduct_id(), "product_id"))
             .orElseThrow(() -> new IllegalArgumentException("Invalid product_id: " + item.getProduct_id()));
-        ProductColor color = productColorRepository.findById(item.getColor_id())
+        ProductColor color = productColorRepository.findById(ids.resolve(ImportIdMap.Kind.COLOR, item.getColor_id(), "color_id"))
             .orElseThrow(() -> new IllegalArgumentException("Invalid color_id: " + item.getColor_id()));
 
         // ⚠️ 업로드 실패를 삼키지 않는다. 삼키면 자격 증명이 폐기된 상태에서도 잡이 **성공으로**
@@ -46,7 +48,7 @@ public class ProductSkuItemProcessor implements ItemProcessor<ProductSkuCsvDto, 
                     .collect(Collectors.toList());
         }
 
-        return ProductSku.builder()
+        return ids.expect(item.getSkuproduct_id(), ProductSku.builder()
             .sku(item.getSku())
             .images(imageUrls)
             // CSV DTO 는 Integer(널 가능)인데 엔티티는 primitive int 라, 빈 셀 하나가
@@ -60,6 +62,6 @@ public class ProductSkuItemProcessor implements ItemProcessor<ProductSkuCsvDto, 
             .color(color)
             .product(product)
             .version(0L) // 초기 버전 설정 [JA] 初期バージョン設定
-            .build();
+            .build());
     }
 }

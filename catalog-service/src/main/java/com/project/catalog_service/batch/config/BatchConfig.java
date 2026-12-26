@@ -2,6 +2,7 @@ package com.project.catalog_service.batch.config;
 
 import com.project.catalog_service.dto.data.*;
 import com.project.catalog_service.model.*;
+import com.project.catalog_service.batch.ImportIdMap;
 import com.project.catalog_service.batch.processor.*;
 import jakarta.persistence.EntityManagerFactory;
 import org.springframework.batch.core.job.Job;
@@ -53,6 +54,7 @@ public class BatchConfig {
     private final ProductQAItemProcessor productQAItemProcessor;
     private final ProductSubcategoryItemProcessor productSubcategoryItemProcessor;
     private final ProductSizeItemProcessor productSizeItemProcessor;
+    private final ImportIdMap importIdMap;
 
     // 생성자 주입
     // [JA] コンストラクタ注入
@@ -68,7 +70,9 @@ public class BatchConfig {
             ProductDetailsItemProcessor productDetailsItemProcessor,
             ProductQAItemProcessor productQAItemProcessor,
             ProductSubcategoryItemProcessor productSubcategoryItemProcessor,
-            ProductSizeItemProcessor productSizeItemProcessor) {
+            ProductSizeItemProcessor productSizeItemProcessor,
+            ImportIdMap importIdMap) {
+        this.importIdMap = importIdMap;
         this.jobRepository = jobRepository;
         this.batchTransactionManager = batchTransactionManager;
         this.metaTransactionManager = metaTransactionManager;
@@ -189,27 +193,27 @@ public class BatchConfig {
     // --- ItemWriter Beans ---
     @Bean
     public JpaItemWriter<Category> categoryWriter() {
-        return createJpaWriter();
+        return createJpaWriter(ImportIdMap.Kind.CATEGORY, entity -> ((Category) entity).getCategoryId());
     }
 
     @Bean
     public JpaItemWriter<Subcategory> subcategoryWriter() {
-        return createJpaWriter();
+        return createJpaWriter(ImportIdMap.Kind.SUBCATEGORY, entity -> ((Subcategory) entity).getSubcategoryId());
     }
 
     @Bean
     public JpaItemWriter<Product> productWriter() {
-        return createJpaWriter();
+        return createJpaWriter(ImportIdMap.Kind.PRODUCT, entity -> ((Product) entity).getProductId());
     }
 
     @Bean
     public JpaItemWriter<ProductColor> productColorWriter() {
-        return createJpaWriter();
+        return createJpaWriter(ImportIdMap.Kind.COLOR, entity -> ((ProductColor) entity).getColorId());
     }
 
     @Bean
     public JpaItemWriter<ProductSku> productSkuWriter() {
-        return createJpaWriter();
+        return createJpaWriter(ImportIdMap.Kind.SKU, entity -> ((ProductSku) entity).getSkuproductId());
     }
 
     @Bean
@@ -354,6 +358,14 @@ public class BatchConfig {
     @Bean
     public Job productImportJob() {
         return new JobBuilder("productImportJob", jobRepository)
+                // 실행마다 id 대응표를 비운다 — 앞 실행의 CSV id → DB id 가 남으면 지워진 행을 가리킨다(docs/42 §1.2).
+                // [JA] 実行ごとに id 対応表を空にする — 前の実行の対応が残ると、消えた行を指す。
+                .listener(new org.springframework.batch.core.listener.JobExecutionListener() {
+                    @Override
+                    public void beforeJob(org.springframework.batch.core.job.JobExecution jobExecution) {
+                        importIdMap.clear();
+                    }
+                })
                 .start(categoryStep())
                 .next(subcategoryStep())
                 .next(productStep())
@@ -413,12 +425,23 @@ public class BatchConfig {
 
     // BatchConfig.java
     private <T> JpaItemWriter<T> createJpaWriter() {
+        return createJpaWriter(null, null);
+    }
+
+    /**
+     * 뒤 파일이 id 로 가리키는 종류의 작성기 — 저장한 뒤 'CSV id → 실제 id' 를 대응표에 적는다(IDENTITY 라 persist 때 id 가 생긴다).
+     * [JA] 後のファイルが id で指す種類のライター — 保存後に「CSV id → 実際の id」を対応表へ書く。
+     */
+    private <T> JpaItemWriter<T> createJpaWriter(ImportIdMap.Kind kind, java.util.function.Function<Object, Long> idOf) {
         // Spring Batch 6 — EntityManagerFactory 는 생성자로 ／ [JA] Spring Batch 6 — EntityManagerFactory はコンストラクタで
         JpaItemWriter<T> writer = new JpaItemWriter<T>(entityManagerFactory) {
             @Override
             protected void doWrite(jakarta.persistence.EntityManager entityManager, Chunk<? extends T> items) {
                 for (T item : items) {
                     entityManager.persist(item); // merge() 대신 persist() 사용 [JA] merge() の代わりに persist() を使用
+                }
+                if (kind != null) {
+                    importIdMap.bindWritten(kind, items, idOf);
                 }
             }
         };

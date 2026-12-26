@@ -99,4 +99,21 @@ class StompControllerMessageRulesTest {
         assertThat(sent.getValue().getImageUrl()).isNull();
         assertThat(sent.getValue().getSenderId()).isEqualTo(7L);
     }
+
+    @Test
+    @DisplayName("🔴 상담 스레드가 그 사이 바뀌었으면(@Version) 다시 본다 — 함께 쓴 메시지를 잃지 않는다 · 계속 실패하면 보내지 않는다")
+    void supportMessageIsRetriedOnAVersionConflict() {
+        var conflict = new org.springframework.orm.ObjectOptimisticLockingFailureException("SupportThread", 5L);
+        org.mockito.Mockito.doThrow(conflict).doNothing().when(support).acceptMessage(any(), any());
+
+        controller.sendMessage(message("support-5", "안녕하세요"), session());
+        verify(support, org.mockito.Mockito.times(2)).acceptMessage(any(), any());
+        verify(chat).sendMessage(any());
+
+        org.mockito.Mockito.reset(support, chat);
+        org.mockito.Mockito.doThrow(conflict).when(support).acceptMessage(any(), any());
+        controller.sendMessage(message("support-5", "안녕하세요"), session());
+        verify(support, org.mockito.Mockito.times(StompController.SUPPORT_ACCEPT_ATTEMPTS)).acceptMessage(any(), any());
+        verify(chat, never()).sendMessage(any());
+    }
 }

@@ -283,6 +283,72 @@ class ChatServiceIntegrationTest {
         assertThat(after.isAwaitingReply()).isTrue();
     }
 
+    /** 읽은 뒤 · 쓰기 전에 다른 트랜잭션이 커밋한다(REQUIRES_NEW). [JA] 読んだ後・書く前に別トランザクションがコミットする。 */
+    private void committedInBetween(java.util.function.Consumer<com.project.chat_service.model.SupportThread> other, Long id) {
+        var requiresNew = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        requiresNew.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        requiresNew.executeWithoutResult(s2 -> other.accept(supportThreads.findById(id).orElseThrow()));
+    }
+
+    private Long activeThread(long customer, long agent) {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        tx.executeWithoutResult(s -> { chatService.ensureMember(customer); chatService.ensureMember(agent); });
+        Long id = supportThreads.save(
+                com.project.chat_service.model.SupportThread.open(customer, java.time.Instant.now())).getId();
+        Integer claimed = tx.execute(s -> supportThreads.claim(id, agent, java.time.Instant.now()));
+        assertThat(claimed).isEqualTo(1);
+        return id;
+    }
+
+    @Test
+    @DisplayName("🔴 종료가 커밋되는 사이의 반납이 끝난 상담을 대기열로 되돌리지 않는다 — @Version(V10)")
+    void releaseDoesNotReopenAThreadClosedInBetween() {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        Long id = activeThread(511L, 911L);
+
+        // 상담원의 반납(release 와 같은 순서): 읽고(ACTIVE) → 그 사이 고객이 종료 → 반납을 쓴다.
+        // 예전: 반납의 UPDATE 가 status 를 WAITING 으로 덮어 '끝난 상담' 이 대기 목록에 다시 나왔다.
+        // [JA] 相談員の返却(release と同じ順序): 読み(ACTIVE) → その間に顧客が終了 → 返却を書く。以前は返却の UPDATE が status を WAITING で上書きし、「終了した相談」が待機一覧に再び出た。
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+            var t = supportThreads.findById(id).orElseThrow();
+            assertThat(t.isOpen()).isTrue();
+            committedInBetween(other -> other.close(java.time.Instant.now()), id);
+            t.release();
+        })).isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+
+        var after = supportThreads.findById(id).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(com.project.chat_service.constants.SupportThreadStatus.CLOSED);
+        assertThat(after.getClosedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("🔴 종료가 커밋되는 사이의 메시지가 끝난 상담에 '답변 필요' 를 켜지 않는다 · 평가는 한 번만 — @Version")
+    void aMessageOrSecondRatingDoesNotOverwriteWhatCommittedInBetween() {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        Long id = activeThread(512L, 912L);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+            var t = supportThreads.findById(id).orElseThrow();
+            committedInBetween(other -> other.close(java.time.Instant.now()), id);
+            t.recordMessage("아직 계신가요", true, java.time.Instant.now());
+        })).isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+        var closed = supportThreads.findById(id).orElseThrow();
+        assertThat(closed.isAwaitingReply()).as("끝난 상담은 답변을 기다리지 않는다").isFalse();
+        assertThat(closed.getLastMessagePreview()).isNull();
+
+        // 평가 두 번(두 탭) — 둘 다 '아직 평가 없음' 을 읽었다. 먼저 커밋한 것이 남는다.
+        // [JA] 評価二回(二つのタブ) — どちらも「まだ評価なし」を読んだ。先にコミットした方が残る。
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+            var t = supportThreads.findById(id).orElseThrow();
+            assertThat(t.isRated()).isFalse();
+            committedInBetween(other -> other.rate(5, "빨랐어요", java.time.Instant.now()), id);
+            t.rate(1, null, java.time.Instant.now());
+        })).isInstanceOf(org.springframework.dao.OptimisticLockingFailureException.class);
+        var rated = supportThreads.findById(id).orElseThrow();
+        assertThat(rated.getRating()).isEqualTo((short) 5);
+        assertThat(rated.getRatingComment()).isEqualTo("빨랐어요");
+    }
+
     @Autowired
     private com.project.chat_service.repository.jpa.ChatMemberRepository chatMembers;
 

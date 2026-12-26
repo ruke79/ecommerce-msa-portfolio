@@ -107,6 +107,17 @@ public class SupportThread {
     @Column(name = "note_updated_at")
     private Instant noteUpdatedAt;
 
+    /**
+     * 낙관적 잠금(V10, docs/62 §18) — 읽은 뒤 다른 요청이 이 스레드를 고쳤으면 쓰기가 실패한다. {@code @DynamicUpdate} 는 다른
+     * 열끼리만 지킨다: 종료와 반납(둘 다 status), 종료와 메시지(둘 다 awaiting_reply), 평가 두 번은 이것이 막는다.
+     * 배정({@code claim})은 조건부 UPDATE 라 버전을 올리지 않는다 — 메시지 요약과 열이 겹치지 않고 조건이 DB 에서 판정된다.
+     * [JA] 楽観ロック(V10) — 読んだ後に別のリクエストがこのスレッドを直していれば書き込みが失敗する。割り当て(claim)は条件付き
+     *      UPDATE なのでバージョンを上げない。
+     */
+    @jakarta.persistence.Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
     public static SupportThread open(Long customerId, Instant now) {
         return open(customerId, SupportTopic.OTHER, now);
     }

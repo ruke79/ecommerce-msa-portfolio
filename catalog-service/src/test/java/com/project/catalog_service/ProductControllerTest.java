@@ -51,6 +51,7 @@ class ProductControllerTest {
     private MockMvc mockMvc;
 
     // 컨트롤러가 의존하는 서비스를 가짜(Mock) 객체로 주입합니다.
+    // [JA] コントローラーが依存するサービスをモックで注入する。
     @MockitoBean
     private ProductService productService;
 
@@ -58,19 +59,23 @@ class ProductControllerTest {
     // @WebMvcTest 는 웹 계층 빈만 올리므로 이게 없으면 컨텍스트 로딩부터 실패해 이 클래스의
     // 테스트가 전부 깨진다. 예전에는 JobLauncher 와 Job 빈을 직접 주입받아서, 여기서도
     // 그 둘을 가짜로 세워 줘야 했다.
+    // [JA] ProductController は CSV 一括登録(/products/load)を ProductImportService に渡す。@WebMvcTest は Web 層の Bean だけを上げるので、これが無いとコンテキストの読み込みから失敗する。
     @MockitoBean
     private ProductImportService productImportService;
 
     // 별점 묶음(docs/122 R4) — 컨트롤러가 의존한다.
+    // [JA] 評価のまとめ取り(docs/122 R4) — コントローラーが依存する。
     @MockitoBean
     private com.project.catalog_service.service.RatingBatchService ratingBatchService;
 
     // 남은 수량에서 결제 전 예약을 빼는 StockAvailability 는 진짜를 쓰고 저장소만 가짜로 — 예약이 없으면(빈 목록) 응답이
     // 서비스가 준 그대로인지, 있으면 빠지는지를 컨트롤러 경로에서 본다(docs/59 §5).
+    // [JA] 残数から決済前の予約を引く StockAvailability は本物を使い、リポジトリだけモックにする — 予約が無ければ応答がサービスの返したままか、あれば引かれるかをコントローラー経路で見る(docs/59 §5)。
     @MockitoBean
     private com.project.catalog_service.repository.jpa.data.StockReservationRepository stockReservations;
 
     // 지금 수량(캐시를 믿지 않는다) — 빈 목록이면 캐시의 수량 그대로.
+    // [JA] 今の数量(キャッシュを信じない) — 空のリストならキャッシュの数量のまま。
     @MockitoBean
     private com.project.catalog_service.repository.jpa.data.ProductSizeRepository productSizes;
 
@@ -527,5 +532,20 @@ class ProductControllerTest {
         org.mockito.Mockito.verify(productService).getCartProductsInfo(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.eq(false));
         mockMvc.perform(get("/api/products/info").param("ids", "1").param("synthetic", "true")).andExpect(status().isOk());
         org.mockito.Mockito.verify(productService).getProductsByIds(List.of(1L), false);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("🔴 묶음 등록 — 상품 수보다 파일이 적으면 400(예전: IndexOutOfBounds 500)")
+    void addProducts_rejectsMissingFilesWith400() throws Exception {
+        when(productService.load(any(), any(), any()))
+                .thenThrow(new IllegalArgumentException("이미지가 없습니다 — 최소 1장이 필요합니다"));
+        var products = new org.springframework.mock.web.MockMultipartFile("products", "", "application/json", "[]".getBytes());
+        var image = new org.springframework.mock.web.MockMultipartFile("image", "a.jpg", "image/jpeg", new byte[] {1});
+        var color = new org.springframework.mock.web.MockMultipartFile("colorImage", "c.jpg", "image/jpeg", new byte[] {1});
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/products")
+                        .file(products).file(image).file(color)
+                        .header("User-Id", "1").header("User-Role", "ROLE_ADMIN"))
+                .andExpect(status().isBadRequest());
     }
 }

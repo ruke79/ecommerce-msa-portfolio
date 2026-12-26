@@ -1,5 +1,6 @@
     package com.project.catalog_service.batch.processor;
 
+import com.project.catalog_service.batch.ImportIdMap;
 import com.project.catalog_service.dto.data.ProductColorCsvDto;
 import com.project.catalog_service.model.ProductColor;
 import com.project.catalog_service.service.ImageService;
@@ -15,6 +16,7 @@ public class ProductColorItemProcessor implements ItemProcessor<ProductColorCsvD
 
 
     private final ImageService imageService;
+    private final ImportIdMap ids;
 
     @Override
     public ProductColor process(ProductColorCsvDto item) throws Exception {
@@ -29,11 +31,11 @@ public class ProductColorItemProcessor implements ItemProcessor<ProductColorCsvD
         }
 
 
-        return ProductColor.builder()
+        return ids.expect(item.getColor_id(), ProductColor.builder()
                 .color(item.getColor())
                 .colorImage(imageUrl) // 업로드된 이미지 URL 설정 [JA] アップロードされた画像 URL を設定
                 .version(0L)
-                .build();
+                .build());
     }
     
     

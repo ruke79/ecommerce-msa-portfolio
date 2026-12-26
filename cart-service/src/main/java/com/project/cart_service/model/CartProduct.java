@@ -32,7 +32,9 @@ import lombok.AccessLevel;
 @Entity
 @Table(name="cart_product", schema = "cart",              
       indexes = {
-        @Index(columnList = "_uid, name, size, style", name = "idx_cart_product") }
+        // 줄은 늘 장바구니로 읽는다(V8). 예전 (_uid, name, size, style) 인덱스는 그 열로 찾는 질의가 없어 V9 가 지웠다.
+        // [JA] 行は常にカートで読む(V8)。以前の (_uid, name, size, style) インデックスは使うクエリがなく V9 で消した。
+        @Index(columnList = "cart_id", name = "idx_cart_product_cart") }
       )
 public class CartProduct extends BaseEntity {
 

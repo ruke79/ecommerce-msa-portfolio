@@ -494,7 +494,8 @@ public class ProductController {
 
             return new ResponseEntity<>(response, HttpStatus.OK);
 
-        } catch (IOException e) {
+        } catch (IOException | IllegalArgumentException e) {
+            // IllegalArgumentException — 상품 수보다 파일이 적다(올리기 전에 거절). [JA] 商品数よりファイルが少ない(上げる前に拒否)。
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(new MessageResponse(ClientMessage.of(e)));
 
