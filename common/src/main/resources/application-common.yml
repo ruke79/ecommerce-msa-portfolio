@@ -264,3 +264,9 @@ app:
     # [JA] logging.file.name の JSON ファイル。ローカル観測スタック(Alloy)が読む。k8s では無効にする —
     #      コンテナ内のファイルは誰も読まず、Pod が消えれば消え、ノードのディスクを使うだけである。
     json-file: ${LOG_JSON_FILE:true}
+    # 로그 폭주 방어(LogStormFilter, docs/51 §4j) — 로거마다 초당 줄 수 · 한꺼번에 나갈 수 있는 줄 수. 0 이면 끔.
+    # [JA] ログの暴走への防御 — ロガーごとの毎秒の行数 · 一度に出せる行数。0 で無効。
+    storm-rate: ${LOG_STORM_RATE:500}
+    storm-burst: ${LOG_STORM_BURST:2000}
+    # 세지 않는 로거 이름 · 패키지 접두사(쉼표). [JA] 数えないロガー名 · パッケージ接頭辞(カンマ区切り)。
+    storm-exclude: ${LOG_STORM_EXCLUDE:}

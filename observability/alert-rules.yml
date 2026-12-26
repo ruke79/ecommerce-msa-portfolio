@@ -1268,6 +1268,19 @@ groups:
           summary: "캐시 샤드 {{ $labels.shard }} 의 지우기가 실패했습니다({{ $labels.cache }}) — 최근 30분 {{ $value | humanize }}건"
           description: "{{ $labels.service }} 가 지우지 못한 캐시 값이 그 샤드에 수명까지 남을 수 있습니다(손님에게 옛 가격 · 재고가 보일 수 있다). ./ops/76-cache-shards.sh status 로 샤드가 닿는지 보고, 두 링 기간이면 롤아웃 뒤 retire-previous, 아니면 ./ops/76-cache-shards.sh flush {{ $labels.cache }} (docs/120 §6 · §12-3)."
 
+  # 로그 폭주 방어(docs/51 §4j) — 로거 하나가 초당 상한(LOG_STORM_RATE, 기본 500줄 · 버스트 2,000줄)을 넘겨 찍어 넘는 줄을 버렸다.
+  # 버린 것은 그 로거의 넘는 줄뿐이고 다른 로거 · 다른 서비스는 그대로다 — 원인(되풀이되는 예외 · 루프)을 찾으라는 경보다.
+  # 어느 로거인지는 그 서비스 로그의 '로그 폭주' WARN 줄에 있다. 계수기는 기동 때 0(FunctionCounter — LogStormMetrics).
+  # [JA] ログ暴走の防御 — ロガー一つが毎秒の上限を超えて出し、超えた行を捨てた。どのロガーかはそのサービスの「로그 폭주」WARN 行にある。
+  - name: log-storm
+    rules:
+      - alert: LogStormSuppressed
+        expr: sum by (service) (increase(log_storm_suppressed_total[10m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }} 가 로그를 버리고 있습니다 — 최근 10분 {{ $value | humanize }}줄(초당 상한 초과)"
+          description: "로거 하나가 초당 상한을 넘겨 찍었습니다. Loki 에서 {service=\"{{ $labels.service }}\"} |= \"로그 폭주\" 로 어느 로거인지 보고, 그 로거의 되풀이되는 예외 · 루프를 찾습니다(docs/51 §4j)."
+
   # 공용 Redis 주 하나 + 복제 하나 + Sentinel 셋(docs/119 §5, k8s-overlays/redis-sentinel). 지표는 파드마다 redis_exporter 곁 컨테이너 →
   # 지표 에이전트의 작업 redis-ha(Redis 둘) · redis-sentinel(Sentinel 셋). 전환(ops/75 cutover) 전에는 Sentinel 이 Init 에 머물러 지표가
   # 없다 — 세 경보 모두 지표가 없으면 조용하다(옛 단일 redis 운영 중에 울리지 않게).

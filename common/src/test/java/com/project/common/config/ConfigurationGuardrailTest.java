@@ -3251,6 +3251,39 @@ class ConfigurationGuardrailTest {
      * <p>[JA] 共通設定のすべてのテキストパターンは、メッセージと例外を {@code %mask} で包まなければならない。
      * 新しい appender を足すときに {@code %msg} をそのまま使うと、その出力からだけ平文が漏れる。
      */
+    /**
+     * 로그 폭주 방어(docs/51 §4j) — 앱 쪽 초당 상한(LogStormFilter)이 공통 설정에 있고, Loki 는 스트림 하나가 전체 수집 한도의
+     * 절반을 넘겨 쓰지 못한다. 어느 쪽이든 빠지면 한 서비스의 폭주가 다른 서비스의 로그를 밀어낸다.
+     * [JA] ログの暴走への防御 — アプリ側の毎秒上限が共通設定にあり、Loki はストリーム一つが全体の取り込み上限の半分を超えて使えない。
+     */
+    @Test
+    @DisplayName("B-57c: 로그 폭주 방어 — 공통 logback 에 LogStormFilter(기본 켬) · Loki 스트림 한도 ≤ 전체의 절반")
+    void logStormDefenceIsInPlace() throws IOException {
+        String xml = Files.readString(repoRoot().resolve("common/src/main/resources/logback-spring.xml"), StandardCharsets.UTF_8)
+                .replaceAll("(?s)<!--.*?-->", "");
+        assertThat(xml).as("turboFilter 등록").containsPattern(
+                "<turboFilter\\s+class=\"com\\.project\\.common\\.logging\\.LogStormFilter\">\\s*<ratePerSecond>\\$\\{STORM_RATE\\}</ratePerSecond>");
+        Matcher rate = Pattern.compile("name=\"STORM_RATE\"\\s+source=\"app\\.logging\\.storm-rate\"\\s+defaultValue=\"(\\d+)\"").matcher(xml);
+        assertThat(rate.find()).as("STORM_RATE 속성").isTrue();
+        assertThat(Integer.parseInt(rate.group(1))).as("기본값이 0 이면 꺼진 채 나간다").isPositive();
+
+        String yml = Files.readString(repoRoot().resolve("common/src/main/resources/application-common.yml"), StandardCharsets.UTF_8);
+        Matcher env = Pattern.compile("storm-rate:\\s*\\$\\{LOG_STORM_RATE:(\\d+)\\}").matcher(yml);
+        assertThat(env.find()).as("application-common.yml 의 storm-rate").isTrue();
+        assertThat(Integer.parseInt(env.group(1))).isPositive();
+        assertThat(Files.readString(repoRoot().resolve("k8s/10-configmap.yaml"), StandardCharsets.UTF_8))
+                .as("매니페스트가 상한을 끄지 않는다").doesNotContainPattern("LOG_STORM_RATE:\\s*\"?0\"?\\s*(#.*)?\\R");
+
+        String loki = Files.readString(repoRoot().resolve("observability/loki-config.yml"), StandardCharsets.UTF_8)
+                .replaceAll("(?m)#.*$", "");
+        Matcher total = Pattern.compile("(?m)^\\s+ingestion_rate_mb:\\s*(\\d+)\\s*$").matcher(loki);
+        Matcher stream = Pattern.compile("(?m)^\\s+per_stream_rate_limit:\\s*(\\d+)MB\\s*$").matcher(loki);
+        assertThat(total.find()).as("Loki ingestion_rate_mb 를 적는다").isTrue();
+        assertThat(stream.find()).as("Loki per_stream_rate_limit 를 MB 로 적는다").isTrue();
+        assertThat(Integer.parseInt(stream.group(1)) * 2).as("스트림 하나가 전체의 절반을 넘지 못한다")
+                .isLessThanOrEqualTo(Integer.parseInt(total.group(1)));
+    }
+
     @Test
     @DisplayName("B-57b: 공통 logback 설정의 모든 출력은 마스킹을 지난다 — %mask(%msg)·%mask(%wEx)")
     void commonLogbackConfigMasksEveryOutput() throws IOException {

@@ -25,6 +25,21 @@
     <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="app"/>
     <springProperty scope="context" name="CONSOLE_FORMAT" source="app.logging.console-format" defaultValue="text"/>
     <springProperty scope="context" name="JSON_FILE_ENABLED" source="app.logging.json-file" defaultValue="true"/>
+    <springProperty scope="context" name="STORM_RATE" source="app.logging.storm-rate" defaultValue="500"/>
+    <springProperty scope="context" name="STORM_BURST" source="app.logging.storm-burst" defaultValue="2000"/>
+    <springProperty scope="context" name="STORM_EXCLUDE" source="app.logging.storm-exclude" defaultValue=""/>
+
+    <!--
+      로그 폭주 방어(docs/51 §4j) — 로거 하나가 초당 상한을 넘겨 찍으면 넘는 줄을 버리고, 버린 수를 WARN 한 줄로 남긴다.
+      콘솔은 동기 출력이라 루프 하나의 폭주가 요청 스레드를 세우고, Loki 수집 한도를 그 서비스가 다 쓴다.
+      LOG_STORM_RATE=0 이면 끔. 지우지 말 것(가드 B-57c).
+      [JA] ログの暴走への防御 — ロガー一つが毎秒の上限を超えて出すと、超えた行を捨て、捨てた数を WARN 一行で残す。
+    -->
+    <turboFilter class="com.project.common.logging.LogStormFilter">
+        <ratePerSecond>${STORM_RATE}</ratePerSecond>
+        <burst>${STORM_BURST}</burst>
+        <exclude>${STORM_EXCLUDE}</exclude>
+    </turboFilter>
 
     <!--
       [traceId,spanId,userId] — traceId·spanId 는 Micrometer Tracing, userId 는 UserMdcFilter 가 넣는다.

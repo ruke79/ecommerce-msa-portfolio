@@ -333,6 +333,7 @@ warning は**チケット**。その日のうちに見て、客への影響が�
 | `slo` | BurnSlow 2 件 · BudgetHalfSpent | 遅い消費。`HalfSpent` はポリシー上**大きなデプロイを延期する**信号(docs/91 §2-4) |
 | `kafka-consumer` | KafkaConsumerLagHigh · KafkaPartitionUnderReplicated · KafkaBrokerMissing | コンシューマ遅延(docs/91 §3) · 3 台の複製不足(10 分) · ブローカーが 3 台未満(5 分) — `ops/78 status`(docs/126) |
 | `daily-load` | Missing · Aborted · Regression | 毎日の負荷試験(docs/106)。`Regression` は性能回帰の早期信号 |
+| `log-storm` | LogStormSuppressed | ロガー一つが毎秒の上限を超えて出し、超えた行を捨てた(他のロガー · サービスはそのまま)。Loki で `{service="…"} \|= "로그 폭주"` からロガーを探し、繰り返す例外 · ループを直す(docs/51 §4j) |
 | `cache-tier` | CacheShardEvictFailures | 消せなかったキャッシュが寿命まで残る — **客に古い価格 · 在庫が見える可能性**。`./ops/76-cache-shards.sh status` → `flush`(docs/120 §6 · §12-3) |
 | `redis-ha` | RedisMasterChanged · RedisReplicaDown · RedisSentinelQuorumLost | 共用 Redis の Sentinel(docs/119)。主が変わった → 古い主がなぜ止まったか · 主が状態ノードなら整備前に `ops/75 failback` · レプリカがない(主を失うと行き先がない) · Sentinel が二つ未満(自動切り替えできない) — `./ops/75-redis-sentinel.sh status` |
 | `ledger` | LedgerEntriesMissing · LedgerReconcileStale | お金が動いたのに元帳がない — デプロイ後の埋め戻し前なら**埋め戻しをせよ**という意味([docs/129 §1](129-ledger-runbook.md))、埋めた後も残ればプロバイダが空の注文 · 元帳を呼ばないお金の経路。照合が 26 時間止まった — 上の三つが最後の値に留まる(ログ `원장 대사 실패`) |

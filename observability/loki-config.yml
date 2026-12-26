@@ -51,6 +51,14 @@ limits_config:
   # [JA] ファイルを最初に読むとき数日分が一度に入ってくる。古い行を拒否しないよう保持期間と合わせる。
   reject_old_samples: true
   reject_old_samples_max_age: 168h
+  # 로그 폭주 방어(docs/51 §4j) — 스트림(서비스 · 레벨) 하나가 전체 수집 한도를 다 쓰지 못하게.
+  # Loki 기본값은 전체 4MB/초 · 스트림 3MB/초라, 한 서비스의 폭주가 다른 서비스의 줄을 429 로 밀어낸다.
+  # 스트림 한도는 전체의 절반 아래로 둔다(가드 B-57c). 앱 쪽 상한(LogStormFilter)이 첫 방어고 이것은 그 뒤다.
+  # [JA] ログ暴走への防御 — ストリーム(サービス · レベル)一つが全体の取り込み上限を使い切れないように。ストリーム上限は全体の半分以下(ガード B-57c)。
+  ingestion_rate_mb: 8
+  ingestion_burst_size_mb: 16
+  per_stream_rate_limit: 2MB
+  per_stream_rate_limit_burst: 8MB
 
 # 로그 경보 (docs/51 §4i) — observability/loki-rules/*.yml 을 1분마다 평가해 Alertmanager 로 보낸다.
 # 규칙 파일은 읽기 전용으로 붙고(/etc/loki/rules/fake), 평가용 사본은 데이터 볼륨에 둔다.

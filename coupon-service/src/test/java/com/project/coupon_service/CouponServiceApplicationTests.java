@@ -87,6 +87,18 @@ class CouponServiceApplicationTests {
 	}
 
 	@Test
+	@DisplayName("🔴 로그 폭주 방어 필터가 실제 로그 설정에 붙어 있다 — 공통 logback · 기본 상한, 지표가 0 으로 있다")
+	void logStormFilterIsInstalled() {
+		ch.qos.logback.classic.LoggerContext logging =
+				(ch.qos.logback.classic.LoggerContext) org.slf4j.LoggerFactory.getILoggerFactory();
+		assertThat(logging.getTurboFilterList())
+				.anyMatch(f -> f instanceof com.project.common.logging.LogStormFilter && f.isStarted());
+		assertThat(logging.getProperty("STORM_RATE")).isEqualTo("500");
+		assertThat(context.getBean(io.micrometer.core.instrument.MeterRegistry.class)
+				.find("log.storm.suppressed").functionCounter()).isNotNull();
+	}
+
+	@Test
 	@DisplayName("애플리케이션 컨텍스트가 실제로 뜬다")
 	void contextLoads() {
 		assertThat(context).isNotNull();

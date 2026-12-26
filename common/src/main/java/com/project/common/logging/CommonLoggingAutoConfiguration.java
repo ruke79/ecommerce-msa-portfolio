@@ -76,6 +76,23 @@ public class CommonLoggingAutoConfiguration {
         }
     }
 
+    /**
+     * 로그 폭주 방어가 버린 줄 수의 지표(docs/51 §4j) — Micrometer 가 있는 서비스에만.
+     * [JA] ログ暴走の防御が捨てた行数の指標 — Micrometer のあるサービスにだけ。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.micrometer.core.instrument.MeterRegistry")
+    static class LogStormMetricsConfiguration {
+
+        // 조건(@ConditionalOnBean)이 아니라 ObjectProvider — 이 자동 구성은 지표 자동 구성보다 먼저 평가될 수 있다.
+        // [JA] 条件ではなく ObjectProvider — この自動構成は指標の自動構成より先に評価されうる。
+        @Bean
+        LogStormMetrics logStormMetrics(
+                org.springframework.beans.factory.ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters) {
+            return new LogStormMetrics(meters.getIfAvailable());
+        }
+    }
+
     /** 서블릿 서비스에만. 게이트웨이(리액티브)에는 필터 체인이 달라 붙지 않는다. [JA] サーブレットサービスにだけ。ゲートウェイ(リアクティブ)にはフィルターチェーンが違うので付かない。 */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
