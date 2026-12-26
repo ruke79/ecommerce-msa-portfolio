@@ -105,7 +105,7 @@ class EntityPersistenceGuardrailTest {
             return paths.filter(Files::isRegularFile)
                     .filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> p.toString().contains("/src/main/java/"))
-                    .filter(p -> !p.toString().contains("/build/"))
+                    .filter(p -> !RepoCopies.isCopy(repoRoot(), p))
                     .sorted()
                     .toList();
         }

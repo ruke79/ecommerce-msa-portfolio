@@ -126,7 +126,7 @@ class TrafficTagTest {
         try (Stream<Path> files = Files.walk(root)) {
             for (Path p : files.filter(f -> f.toString().endsWith(".java"))
                     .filter(f -> f.toString().contains("/src/main/"))
-                    .filter(f -> !f.toString().contains("/build/") && !f.toString().contains("/bin/") && !f.toString().contains("/node_modules/"))
+                    .filter(f -> !com.project.common.config.RepoCopies.isCopy(repoRoot(), f) && !f.toString().contains("/node_modules/"))
                     .toList()) {
                 if (p.endsWith("TrafficTagAutoConfiguration.java")) {
                     continue;

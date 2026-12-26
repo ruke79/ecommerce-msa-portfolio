@@ -313,6 +313,7 @@ class ConfigurationGuardrailTest {
         try (Stream<Path> paths = Files.walk(root)) {
             for (Path java : paths.filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> p.toString().contains("/src/main/java/"))
+                    .filter(p -> !RepoCopies.isCopy(root, p))
                     .toList()) {
                 String content = Files.readString(java, StandardCharsets.UTF_8);
                 if (!content.contains("SSL_KEYSTORE_TYPE_CONFIG")
@@ -353,7 +354,7 @@ class ConfigurationGuardrailTest {
         try (Stream<Path> paths = Files.walk(root)) {
             for (Path script : paths
                     .filter(p -> p.getFileName().toString().endsWith(".sh"))
-                    .filter(p -> !p.toString().contains("/build/") && !p.toString().contains("/bin/"))
+                    .filter(p -> !RepoCopies.isCopy(repoRoot(), p))
                     .filter(p -> !p.toString().contains("/node_modules/"))
                     .filter(p -> !p.toString().contains("/.git/"))
                     .toList()) {
@@ -392,6 +393,7 @@ class ConfigurationGuardrailTest {
         try (Stream<Path> paths = Files.walk(root)) {
             for (Path java : paths.filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> p.toString().contains("/src/main/java/"))
+                    .filter(p -> !RepoCopies.isCopy(root, p))
                     .filter(p -> !p.equals(helper))
                     .toList()) {
                 String content = Files.readString(java, StandardCharsets.UTF_8);
@@ -934,7 +936,7 @@ class ConfigurationGuardrailTest {
             for (Path p : paths.filter(Files::isRegularFile)
                     .filter(f -> f.toString().endsWith(".java"))
                     .filter(f -> f.toString().contains("/src/main/java/"))
-                    .filter(f -> !f.toString().contains("/build/") && !f.toString().contains("/bin/"))
+                    .filter(f -> !RepoCopies.isCopy(repoRoot(), f))
                     .toList()) {
                 listened.addAll(listenerTopics(Files.readString(p, StandardCharsets.UTF_8)));
             }
@@ -966,7 +968,7 @@ class ConfigurationGuardrailTest {
             for (Path p : paths.filter(Files::isRegularFile)
                     .filter(f -> f.getFileName().toString().equals("KafkaConsumerConfig.java"))
                     .filter(f -> f.toString().contains("/src/main/java/"))
-                    .filter(f -> !f.toString().contains("/build/") && !f.toString().contains("/bin/"))
+                    .filter(f -> !RepoCopies.isCopy(repoRoot(), f))
                     .toList()) {
                 String rel = repoRoot().relativize(p).toString();
                 // @Bean 단위로 자른다. 마지막 조각까지 포함해야 파일 끝의 팩토리를 놓치지 않는다.
@@ -1593,7 +1595,7 @@ class ConfigurationGuardrailTest {
             for (Path p : paths.filter(Files::isRegularFile)
                     .filter(f -> f.toString().endsWith(".java"))
                     .filter(f -> f.toString().contains("/src/main/java/"))
-                    .filter(f -> !f.toString().contains("/build/") && !f.toString().contains("/bin/"))
+                    .filter(f -> !RepoCopies.isCopy(repoRoot(), f))
                     .sorted()
                     .toList()) {
                 String src = stripComments(Files.readString(p, StandardCharsets.UTF_8));
@@ -1788,7 +1790,7 @@ class ConfigurationGuardrailTest {
             for (Path sql : paths.filter(Files::isRegularFile)
                     .filter(f -> f.toString().endsWith(".sql"))
                     .filter(f -> f.toString().contains("/db/migration/"))
-                    .filter(f -> !f.toString().contains("/build/") && !f.toString().contains("/bin/"))
+                    .filter(f -> !RepoCopies.isCopy(repoRoot(), f))
                     .sorted()
                     .toList()) {
                 if (alreadyApplied.contains(repoRoot().relativize(sql).toString())) {
@@ -3400,7 +3402,7 @@ class ConfigurationGuardrailTest {
 
         try (Stream<Path> files = Files.walk(repoRoot(), 5)) {
             for (Path f : files.filter(Files::isRegularFile)
-                    .filter(p -> !p.toString().contains("/build/") && !p.toString().contains("/bin/") && !p.toString().contains("/node_modules/")
+                    .filter(p -> !RepoCopies.isCopy(repoRoot(), p) && !p.toString().contains("/node_modules/")
                             && !p.toString().contains("/.gradle/"))
                     .filter(p -> {
                         String n = p.getFileName().toString();
@@ -3556,7 +3558,7 @@ class ConfigurationGuardrailTest {
         try (Stream<Path> files = Files.walk(repoRoot(), 12)) {
             for (Path f : files.filter(Files::isRegularFile)
                     .filter(f -> f.toString().replace('\\', '/').matches(".*/src/main/java/.*\\.java"))
-                    .filter(f -> !f.toString().contains("/build/") && !f.toString().contains("/bin/")).toList()) {
+                    .filter(f -> !RepoCopies.isCopy(repoRoot(), f)).toList()) {
                 String src = Files.readString(f, StandardCharsets.UTF_8);
                 if (!src.contains("@Aspect") || !src.contains("executed in")) {
                     continue;
@@ -3603,7 +3605,7 @@ class ConfigurationGuardrailTest {
         try (Stream<Path> files = Files.walk(repoRoot(), 6)) {
             for (Path f : files.filter(Files::isRegularFile)
                     .filter(f -> f.toString().replace('\\', '/').matches(".*/src/main/resources/[^/]*\\.ya?ml"))
-                    .filter(f -> !f.toString().contains("/build/") && !f.toString().contains("/bin/") && !f.toString().contains("/node_modules/")).toList()) {
+                    .filter(f -> !RepoCopies.isCopy(repoRoot(), f) && !f.toString().contains("/node_modules/")).toList()) {
                 for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
                     String t = line.strip();
                     if (t.startsWith("leak-detection-threshold:")) {
@@ -4237,7 +4239,7 @@ class ConfigurationGuardrailTest {
         int checked = 0;
         try (Stream<Path> paths = Files.walk(repoRoot(), 12)) {
             for (Path file : paths.filter(p -> p.toString().endsWith(".java")
-                    && p.toString().contains("/src/main/java/") && !p.toString().contains("/build/") && !p.toString().contains("/bin/")).toList()) {
+                    && p.toString().contains("/src/main/java/") && !RepoCopies.isCopy(repoRoot(), p)).toList()) {
                 String src = Files.readString(file, StandardCharsets.UTF_8);
                 if (!beanAnno.matcher(src).find()) {
                     continue;
@@ -4314,7 +4316,7 @@ class ConfigurationGuardrailTest {
         int checked = 0;
         try (Stream<Path> paths = Files.walk(repoRoot(), 12)) {
             for (Path file : paths.filter(p -> p.toString().endsWith(".java") && p.toString().contains("/src/main/java/")
-                    && !p.toString().contains("/build/") && !p.toString().contains("/bin/")).toList()) {
+                    && !RepoCopies.isCopy(repoRoot(), p)).toList()) {
                 String src = stripJavaComments(Files.readString(file, StandardCharsets.UTF_8));
                 if (!src.contains("@FeignClient")) {
                     continue;
@@ -4431,7 +4433,7 @@ class ConfigurationGuardrailTest {
             List<Path> files = paths
                     .filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> p.toString().contains("/src/main/java/"))
-                    .filter(p -> !p.toString().contains("/build/") && !p.toString().contains("/bin/") && !p.toString().contains("/node_modules/"))
+                    .filter(p -> !RepoCopies.isCopy(repoRoot(), p) && !p.toString().contains("/node_modules/"))
                     .toList();
             for (Path file : files) {
                 String src = stripJavaComments(Files.readString(file, StandardCharsets.UTF_8));
@@ -4536,7 +4538,7 @@ class ConfigurationGuardrailTest {
             List<Path> migrationDirs = paths
                     .filter(Files::isDirectory)
                     .filter(p -> p.endsWith(Path.of("src", "main", "resources", "db", "migration")))
-                    .filter(p -> !p.toString().contains("/build/") && !p.toString().contains("/bin/"))
+                    .filter(p -> !RepoCopies.isCopy(repoRoot(), p))
                     .toList();
             for (Path dir : migrationDirs) {
                 dirs++;
@@ -4748,7 +4750,8 @@ class ConfigurationGuardrailTest {
                 "(?m)^[ \\t]*elasticsearch:[ \\t]*\\n(?:[ \\t]*#.*\\n|[ \\t]*\\n)*[ \\t]+enabled:[ \\t]*(\\S+)");
         List<Path> gradles;
         try (Stream<Path> walk = Files.walk(repoRoot(), 2)) {
-            gradles = walk.filter(x -> x.getFileName().toString().equals("build.gradle")).toList();
+            gradles = walk.filter(x -> x.getFileName().toString().equals("build.gradle"))
+                    .filter(x -> !RepoCopies.isCopy(repoRoot(), x)).toList();
         }
         int checked = 0;
         for (Path gradle : gradles) {
@@ -4797,7 +4800,8 @@ class ConfigurationGuardrailTest {
                 "RedisCacheManager\\s*\\.\\s*(builder\\s*\\(\\s*\\w*(?i:factory)\\w*\\s*\\)|create\\s*\\()");
         List<Path> gradles;
         try (Stream<Path> walk = Files.walk(repoRoot(), 2)) {
-            gradles = walk.filter(x -> x.getFileName().toString().equals("build.gradle")).toList();
+            gradles = walk.filter(x -> x.getFileName().toString().equals("build.gradle"))
+                    .filter(x -> !RepoCopies.isCopy(repoRoot(), x)).toList();
         }
         int checked = 0;
         for (Path gradle : gradles) {

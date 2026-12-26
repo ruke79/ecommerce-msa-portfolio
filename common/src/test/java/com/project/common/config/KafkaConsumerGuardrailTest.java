@@ -68,7 +68,7 @@ class KafkaConsumerGuardrailTest {
         try (Stream<Path> paths = Files.walk(repoRoot())) {
             List<Path> configs = paths.filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().equals("KafkaConsumerConfig.java"))
-                    .filter(p -> p.toString().contains("/src/main/java/") && !p.toString().contains("/build/"))
+                    .filter(p -> p.toString().contains("/src/main/java/") && !RepoCopies.isCopy(repoRoot(), p))
                     .toList();
 
             for (Path p : configs) {

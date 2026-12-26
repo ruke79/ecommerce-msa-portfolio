@@ -110,7 +110,8 @@ class OutboxPartitionComponentScanTest {
         java.util.List<String> missing = new java.util.ArrayList<>();
         try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.walk(root, 8)) {
             for (java.nio.file.Path f : files.filter(f -> f.toString().endsWith("Application.java")
-                    && f.toString().contains("/src/main/java/")).toList()) {
+                    && f.toString().contains("/src/main/java/")
+                    && !com.project.common.config.RepoCopies.isCopy(root, f)).toList()) {
                 String src = java.nio.file.Files.readString(f);
                 if (src.contains("@ComponentScan(") && src.contains("\"com.project.common\"")) {
                     scanning.add(f.getFileName().toString());

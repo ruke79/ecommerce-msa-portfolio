@@ -46,6 +46,7 @@ class TomcatMetricsConfigTest {
         List<Path> ymls;
         try (Stream<Path> s = Files.walk(repoRoot(), 5)) {
             ymls = s.filter(p -> p.toString().replace('\\', '/').contains("/src/main/resources/"))
+                    .filter(p -> !RepoCopies.isCopy(repoRoot(), p))
                     .filter(p -> p.getFileName().toString().matches("(application|bootstrap).*\\.ya?ml"))
                     .toList();
         }
