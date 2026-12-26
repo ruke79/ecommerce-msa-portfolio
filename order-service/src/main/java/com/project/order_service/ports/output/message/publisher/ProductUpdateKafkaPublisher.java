@@ -51,10 +51,11 @@ public class ProductUpdateKafkaPublisher {
     public boolean publish(PaymentOutboxEvent outboxEvent, BiConsumer<PaymentOutboxEvent, OutboxStatus> outboxCallback) {
         ProductUpdateRequest request = read(outboxEvent);
         try {
-            // 트랜잭션 프로듀서 — 릴레이의 DB 트랜잭션에는 Kafka 트랜잭션이 없으므로 이 한 번을 감싸 보낸다(TransactionalSends).
-            // [JA] トランザクショナルプロデューサ — リレーの DB トランザクションには Kafka トランザクションがないので、この一回を包んで送る(TransactionalSends)。
+            // 트랜잭션 프로듀서 — 릴레이의 DB 트랜잭션에 붙이지 않고 이 한 번을 자기 Kafka 트랜잭션으로 먼저 커밋한다(runCommitted).
+            // 붙이면 Kafka 커밋이 DB 커밋 뒤라, 그 커밋이 실패할 때 메시지는 버려지고 아웃박스는 COMPLETED 로 남는다(2026-12-26).
+            // [JA] リレーの DB トランザクションに乗せず、この一回を自分の Kafka トランザクションで先にコミットする。
             SendResult<String, ProductUpdateRequest> result = com.project.common.kafka.TransactionalSends
-                    .run(kafkaTemplate, ops -> ops.send(TOPIC, request.getEventId(), request))
+                    .runCommitted(kafkaTemplate, ops -> ops.send(TOPIC, request.getEventId(), request))
                     .get(publishTimeoutMs, TimeUnit.MILLISECONDS);
             log.info("product-update 발행: eventId={} restock={} lines={} offset={}", request.getEventId(), request.isRestock(),
                     request.getOrderProducts() == null ? 0 : request.getOrderProducts().size(), result.getRecordMetadata().offset());

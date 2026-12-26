@@ -79,6 +79,38 @@ class TransactionalSendsTest {
     }
 
     @Test
+    @DisplayName("🔴 DB 트랜잭션 안: run 은 붙고(아직 커밋 안 됨) runCommitted 는 돌아오기 전에 커밋한다")
+    void runCommittedDoesNotWaitForTheDatabaseTransaction() throws Exception {
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            KafkaTemplate<String, String> joined = transactionalTemplate();
+            TransactionalSends.run(joined, ops -> ops.send("coupon-rollback", "k", "v"));
+            MockProducer<String, String> joinedProducer = last[0];
+            assertThat(joinedProducer.transactionCommitted()).as("DB 트랜잭션에 붙었다 — DB 커밋 뒤에야 커밋된다").isFalse();
+
+            KafkaTemplate<String, String> relay = transactionalTemplate();
+            TransactionalSends.runCommitted(relay, ops -> ops.send("product-update", "k", "v")).get(5, TimeUnit.SECONDS);
+            assertThat(last[0]).isNotSameAs(joinedProducer);
+            assertThat(last[0].history()).hasSize(1);
+            assertThat(last[0].transactionCommitted()).as("COMPLETED 를 적기 전에 메시지가 커밋돼 있어야 한다").isTrue();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clear();
+        }
+    }
+
+    @Test
+    @DisplayName("runCommitted — 트랜잭션 프로듀서가 아니면 그냥 보낸다")
+    void runCommittedOnPlainTemplateSendsDirectly() {
+        MockProducer<String, String> producer = new MockProducer<>(true, new StringSerializer(), new StringSerializer());
+        KafkaTemplate<String, String> template = new KafkaTemplate<>(new MockProducerFactory<>(() -> producer));
+
+        TransactionalSends.runCommitted(template, ops -> ops.send("order-status", "v"));
+
+        assertThat(producer.history()).hasSize(1);
+    }
+
+    @Test
     @DisplayName("트랜잭션 프로듀서가 아니면 그냥 보낸다")
     void nonTransactionalTemplateSendsDirectly() {
         MockProducer<String, String> producer = new MockProducer<>(true, new StringSerializer(), new StringSerializer());

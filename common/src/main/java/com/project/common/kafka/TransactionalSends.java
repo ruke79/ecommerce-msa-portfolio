@@ -55,4 +55,24 @@ public final class TransactionalSends {
         }
         return send.apply(template);
     }
+
+    /**
+     * 아웃박스 릴레이용 — 진행 중인 DB 트랜잭션에 <b>붙지 않고</b> 이 한 번의 발송을 자기 Kafka 트랜잭션으로 보내 <b>돌아오기 전에 커밋</b>한다.
+     *
+     * <p>{@link #run} 은 DB 트랜잭션이 열려 있으면 거기에 붙는다(Spring 이 DB 커밋 <b>뒤</b>에 Kafka 를 커밋한다). 사가 보상에는 그것이 맞다 —
+     * DB 가 롤백되면 메시지도 나가지 않는다. 릴레이는 반대다: 발송 뒤 같은 DB 트랜잭션에 {@code COMPLETED} 를 적으므로, 붙어 있으면
+     * 'DB 커밋 성공 → Kafka 커밋 실패' 에서 메시지는 버려지고 아웃박스는 끝난 것으로 남는다(다시 보낼 것이 없다 — 재고 차감 · 복원이 사라진다).
+     * 먼저 커밋하면 그 반대의 실패(메시지는 나갔는데 DB 가 롤백)만 남고, 그것은 다음 폴링이 다시 보내 소비자의 멱등 키가 거른다(적어도 한 번).
+     * 실제 Kafka 로는 order-service {@code KafkaTransactionRollbackTest}(컨테이너).
+     *
+     * <p>[JA] アウトボックスのリレー用 — 進行中の DB トランザクションに<b>乗らず</b>、この一回の送信を自分の Kafka トランザクションで送り、
+     * <b>戻る前にコミット</b>する。{@link #run} は DB トランザクションに乗る(DB コミットの<b>後</b>に Kafka がコミットされる)ので、
+     * 送信後に同じ DB トランザクションで COMPLETED を書くリレーでは「DB コミット成功 → Kafka コミット失敗」でメッセージだけが消える。
+     */
+    public static <K, V, R> R runCommitted(KafkaTemplate<K, V> template, Function<KafkaOperations<K, V>, R> send) {
+        if (template.isTransactional()) {
+            return template.executeInTransaction(send::apply);
+        }
+        return send.apply(template);
+    }
 }

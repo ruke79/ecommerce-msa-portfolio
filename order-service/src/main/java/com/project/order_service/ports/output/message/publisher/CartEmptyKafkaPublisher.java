@@ -27,6 +27,8 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>[JA] アウトボックスの {@code cart-empty} 行(決済後に注文した行を外す)をトピック {@value #TOPIC} に出す。ルールは
  * {@link ProductUpdateKafkaPublisher} と同じ。キー = ユーザー id — 同じカートの空にする処理 · ロールバックは同じパーティションへ(docs/38 §1.15)。
+ *
+ * <p>[JA] アウトボックスの cart-empty 行をトピックに出す。キーはユーザー id。
  */
 @Slf4j
 @Component
@@ -46,8 +48,10 @@ public class CartEmptyKafkaPublisher {
     public boolean publish(PaymentOutboxEvent outboxEvent, BiConsumer<PaymentOutboxEvent, OutboxStatus> outboxCallback) {
         CartEmptyRequest request = read(outboxEvent);
         try {
+            // 릴레이의 DB 트랜잭션에 붙이지 않고 먼저 커밋한다 — ProductUpdateKafkaPublisher 와 같은 까닭(runCommitted).
+            // [JA] リレーの DB トランザクションに乗せず先にコミットする。
             SendResult<String, CartEmptyRequest> result = com.project.common.kafka.TransactionalSends
-                    .run(kafkaTemplate, ops -> ops.send(TOPIC, String.valueOf(request.getUserId()), request))
+                    .runCommitted(kafkaTemplate, ops -> ops.send(TOPIC, String.valueOf(request.getUserId()), request))
                     .get(publishTimeoutMs, TimeUnit.MILLISECONDS);
             log.info("cart-empty 발행: userId={} lines={} offset={}", request.getUserId(),
                     request.getItems() == null ? 0 : request.getItems().size(), result.getRecordMetadata().offset());
