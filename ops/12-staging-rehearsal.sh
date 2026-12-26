@@ -145,7 +145,7 @@ docker run -d --name staging-mongo -p 27017:27017 \
 docker run -d --name staging-es -p 9200:9200 \
     -e discovery.type=single-node -e xpack.security.enabled=false \
     -e ES_JAVA_OPTS="-Xms512m -Xmx512m" \
-    "${IMG_PREFIX}elasticsearch:8.15.5" >/dev/null
+    "${IMG_PREFIX}elasticsearch:9.5.8" >/dev/null
 
 info "PostgreSQL 待機"
 for i in $(seq 1 60); do

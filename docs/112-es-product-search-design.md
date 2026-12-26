@@ -281,9 +281,9 @@ aggs:
 
 ### 13-3. 切り替えの順序(実習 → 本番)
 
-1. **ES を置く** — データノード(§8 A): `ALLOW_PROD=1 ./ops/71-es-data-node.sh check` → `secret` → `apply`(バックアップの窓の外)。次に `SEARCH_ENGINE=es` → `ops/28 <環境> --config-only --restart catalog-service`。この時点で検索はそのまま(フラグ 0%)。
+1. **ES を置く** — データノード(§8 A): `ALLOW_PROD=1 ./ops/71-es-data-node.sh check` → `secret` → `apply`(バックアップの窓の外)。**版は 9.5.8**(2026-12-27 — `k8s/90` · テストの既定イメージ · `catalog.search.es-server-major` の既定 9。実習で 8.15 と結果が同じことを確認、docs/104 §2-2)。本番の 2026-12-27 の `check`: Pod はなく古いノードに 5Gi の PVC だけが残って ❌ — インデックスは PostgreSQL から作り直すので `CONFIRM=1 ALLOW_PROD=1 ./ops/71-es-data-node.sh remove` の後に `apply`(8.15 のデータは 9 が読めない — 消して新しく、が正しい)。次に `SEARCH_ENGINE=es` → `ops/28 <環境> --config-only --restart catalog-service`。この時点で検索はそのまま(フラグ 0%)。
 2. **再索引** `./ops/03-enable-es-search.sh`(ゲートウェイ · 管理者トークン) — 読みエイリアスが新世代に変われば終わり。本番 200 万で約 22 分の見込み(§6-3)。
-3. **比率** `k8s/15-feature-flags.yaml` の `catalog.search-engine` を 10 → 50 → 100(`ops/28 --config-only`、再起動なし · 1 分前後)。日ごとに `X-Search-Engine` · `catalog_search_es_seconds` · フォールバックのカウンター · 毎日のトラフィック試験(docs/106)を見る。
+3. **比率** `k8s/15-feature-flags.yaml` の `catalog.search-engine` を 10 → 50 → 100(検索語もフィルターもない一覧は比率に関係なく PostgreSQL — キャッシュのない ES へ送るとスループットが崩れる、docs/139 §7-1)(`ops/28 --config-only`、再起動なし · 1 分前後)。日ごとに `X-Search-Engine` · `catalog_search_es_seconds` · フォールバックのカウンター · 毎日のトラフィック試験(docs/106)を見る。
 4. **戻す** — 比率 0(最も速い)。ES が丸ごと落ちてもサーキットが 30 秒間 ES を呼ばないので要求ごとに待たない。
 
 比率を上げても安全な理由: 索引がなければ(2 の前)ES 経路は 404 → フォールバック、ES が遅ければ 1 秒 → フォールバック、失敗が溜まればサーキット → フォールバック。客に見える違いは**順序**(検索語があれば関連度)だけ。

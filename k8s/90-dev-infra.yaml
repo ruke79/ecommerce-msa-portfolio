@@ -403,6 +403,7 @@ spec:
           #
           #
           #
+          #
           # --maxmemory $(REDIS_MAXMEMORY) + volatile-lru: 상한이 없으면(기본 0 · noeviction) 캐시가 쌓여 한도(limits)에서 OOMKilled →
           #   다시 뜰 때 AOF 로 같은 양을 읽어 또 죽는다(2026-12-02 실습: 검색 결과 캐시 한 건 ~65KB · 60분, 전수 점검의 서로 다른 검색
           #   1만여 건이 1GB → 21번 재시작, 그동안 catalog 검색마다 Redis 시간 초과로 7초). 상한에 닿으면 **만료가 있는 키 중 오래 안 쓴
@@ -852,7 +853,7 @@ spec:
       #      ⚠️ k8s は args の $(…) を環境変数参照として読む — コマンド置換は $$(…) と書く。
       initContainers:
         - name: install-analysis-plugins
-          image: mirror.gcr.io/elasticsearch:8.15.5
+          image: mirror.gcr.io/elasticsearch:9.5.8
           command: ["bash", "-c"]
           args:
             - |
@@ -874,7 +875,7 @@ spec:
             - { name: data, mountPath: /usr/share/elasticsearch/plugins, subPath: .es-plugins }
       containers:
         - name: elasticsearch
-          image: mirror.gcr.io/elasticsearch:8.15.5
+          image: mirror.gcr.io/elasticsearch:9.5.8
           env:
             - { name: discovery.type, value: "single-node" }
             - { name: xpack.security.enabled, value: "false" }

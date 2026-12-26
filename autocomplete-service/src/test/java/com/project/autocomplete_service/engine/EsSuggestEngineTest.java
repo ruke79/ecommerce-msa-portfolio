@@ -18,7 +18,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.project.autocomplete_service.config.AutocompleteProperties;
 
-/** 실제 ES 8.15.5(실습 · k8s/90 과 같은 판)로 completion 세대를 만들고 별칭을 옮긴다. [JA] 実際の ES で completion の世代を作り別名を移す。 */
+/** 실제 ES 9.5.8(실습 · k8s/90 과 같은 판)로 completion 세대를 만들고 별칭을 옮긴다. [JA] 実際の ES で completion の世代を作り別名を移す。 */
 @Tag("containers")
 @Testcontainers
 @DisplayName("ES 엔진(completion) — 별칭 교체 · 무게 순서 · Trie 와 같은 접두사 규칙 · fuzzy")

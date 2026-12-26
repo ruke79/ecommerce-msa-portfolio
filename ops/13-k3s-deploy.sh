@@ -32,7 +32,7 @@ IMG="${TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX:-}"
 # イメージを参照するのにそのイメージを誰も作らず ImagePullBackOff で終わる。
 # notification-service(8188)・delivery-service(8189)が実際にそうして抜けていた。
 SERVICES="eureka-server gateway-server config-server user-service catalog-service cart-service order-service pay-service coupon-service chat-service notification-service delivery-service saga-projection autocomplete-service"
-INFRA_IMAGES="${IMG}postgres:16-alpine ${IMG}redis:7-alpine ${IMG}confluentinc/cp-kafka:7.6.1 ${IMG}mongo:7 ${IMG}elasticsearch:8.15.5"
+INFRA_IMAGES="${IMG}postgres:16-alpine ${IMG}redis:7-alpine ${IMG}confluentinc/cp-kafka:7.6.1 ${IMG}mongo:7 ${IMG}elasticsearch:9.5.8"
 # k3s がすべての Pod のサンドボックスとして使う pause イメージ。これまでインポートしないとレジストリが
 # ふさがれた環境で**すべての Pod が FailedCreatePodSandBox** で止まる(4 ラウンドで実測)。
 PAUSE_IMAGE="rancher/mirrored-pause:3.6"

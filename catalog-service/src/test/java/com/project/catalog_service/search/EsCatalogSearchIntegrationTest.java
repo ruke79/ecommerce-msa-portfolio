@@ -37,7 +37,7 @@ import com.project.common.dto.ProductDto;
 import com.project.common.dto.catalog.request.SearchParamsRequest;
 
 /**
- * ES 검색 경로 전체(docs/112) — 실제 ES 8.15.5 + PostgreSQL 16(Flyway V33 까지) + Redis.
+ * ES 검색 경로 전체(docs/112) — 실제 ES 9.5.8 + PostgreSQL 16(Flyway V33 까지) + Redis.
  *
  * <ul>
  *   <li>재색인(세대 + 별칭) → 검색 가능</li>
