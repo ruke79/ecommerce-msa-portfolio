@@ -19,7 +19,7 @@ import com.project.common.dto.ProductDto;
  *
  * <p>[JA] マイクロサービス間の呼び出しのための FeignClient
  */
-@FeignClient(name="catalog-service", url="${feign.catalog-url}")
+@FeignClient(name="catalog-service", url="${feign.catalog-url}", primary = false, qualifiers = "rawCatalogServiceClient")
 public interface CatalogServiceClient {
 
    @RequestMapping(method=RequestMethod.PUT, value="/api/product/rating")

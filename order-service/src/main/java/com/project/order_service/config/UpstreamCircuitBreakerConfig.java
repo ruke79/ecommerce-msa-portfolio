@@ -7,7 +7,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 
 import com.project.common.feign.UpstreamCircuitBreakers;
+import com.project.order_service.client.CartServiceClient;
 import com.project.order_service.client.CatalogServiceClient;
+import com.project.order_service.client.UserServiceClient;
 import com.project.order_service.client.CouponServiceClient;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -39,5 +41,25 @@ public class UpstreamCircuitBreakerConfig {
             @Autowired(required = false) MeterRegistry meters) {
         return UpstreamCircuitBreakers.wrap(CouponServiceClient.class, feign,
                 UpstreamCircuitBreakers.breaker("order-coupon", UpstreamCircuitBreakers.defaultConfig(), meters));
+    }
+
+    /** 나머지 경로(2026-12-26) — 주문 생성이 읽는 장바구니 · 회원. 열린 동안 주문 생성은 바로 503(OrderController). [JA] 残りの経路 — 開いている間、注文作成はすぐ 503。 */
+    @Bean
+    @Primary
+    CartServiceClient cartServiceClientWithBreaker(
+            @Qualifier("rawCartServiceClient") CartServiceClient feign,
+            @Autowired(required = false) MeterRegistry meters) {
+        return UpstreamCircuitBreakers.wrap(CartServiceClient.class, feign,
+                UpstreamCircuitBreakers.breaker("order-cart", UpstreamCircuitBreakers.defaultConfig(), meters));
+    }
+
+    /** 나머지 경로(2026-12-26) — 주문 생성이 읽는 장바구니 · 회원. 열린 동안 주문 생성은 바로 503(OrderController). [JA] 残りの経路 — 開いている間、注文作成はすぐ 503。 */
+    @Bean
+    @Primary
+    UserServiceClient userServiceClientWithBreaker(
+            @Qualifier("rawUserServiceClient") UserServiceClient feign,
+            @Autowired(required = false) MeterRegistry meters) {
+        return UpstreamCircuitBreakers.wrap(UserServiceClient.class, feign,
+                UpstreamCircuitBreakers.breaker("order-user", UpstreamCircuitBreakers.defaultConfig(), meters));
     }
 }

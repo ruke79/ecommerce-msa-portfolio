@@ -69,6 +69,24 @@ class CouponServiceApplicationTests {
 	private ApplicationContext context;
 
 	@Test
+	@DisplayName("🔴 Feign 클라이언트 주입값은 서킷 브레이커 프록시 — 원본은 qualifier 로만, 상태 지표가 뜬다(나머지 경로)")
+	void upstreamClientsAreWrappedInCircuitBreakers() {
+		io.micrometer.core.instrument.MeterRegistry meters = context.getBean(io.micrometer.core.instrument.MeterRegistry.class);
+		assertThat(context.getBean("cartServiceClientWithBreaker").toString()).startsWith("CircuitBreaker(");
+		assertThat(context.getBean("rawCartServiceClient").toString()).doesNotStartWith("CircuitBreaker(");
+		assertThat(context.getBean(com.project.coupon_service.client.CartServiceClient.class).toString()).as("주입 기본값").startsWith("CircuitBreaker(");
+		assertThat(meters.find(com.project.common.feign.UpstreamCircuitBreakers.STATE_METRIC).tag("name", "coupon-cart").gauge()).isNotNull();
+		assertThat(context.getBean("catalogServiceClientWithBreaker").toString()).startsWith("CircuitBreaker(");
+		assertThat(context.getBean("rawCatalogServiceClient").toString()).doesNotStartWith("CircuitBreaker(");
+		assertThat(context.getBean(com.project.coupon_service.client.CatalogServiceClient.class).toString()).as("주입 기본값").startsWith("CircuitBreaker(");
+		assertThat(meters.find(com.project.common.feign.UpstreamCircuitBreakers.STATE_METRIC).tag("name", "coupon-catalog").gauge()).isNotNull();
+		assertThat(context.getBean("userServiceClientWithBreaker").toString()).startsWith("CircuitBreaker(");
+		assertThat(context.getBean("rawUserServiceClient").toString()).doesNotStartWith("CircuitBreaker(");
+		assertThat(context.getBean(com.project.coupon_service.client.UserServiceClient.class).toString()).as("주입 기본값").startsWith("CircuitBreaker(");
+		assertThat(meters.find(com.project.common.feign.UpstreamCircuitBreakers.STATE_METRIC).tag("name", "coupon-user").gauge()).isNotNull();
+	}
+
+	@Test
 	@DisplayName("애플리케이션 컨텍스트가 실제로 뜬다")
 	void contextLoads() {
 		assertThat(context).isNotNull();

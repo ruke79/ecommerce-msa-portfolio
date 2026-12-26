@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import com.project.order_service.config.FeignConfig;
 
 
-@FeignClient(name = "cart-service", url = "${feign.cart-url}", configuration = FeignConfig.class)
+@FeignClient(name = "cart-service", url = "${feign.cart-url}", configuration = FeignConfig.class, primary = false, qualifiers = "rawCartServiceClient")
 public interface CartServiceClient {
 
     @GetMapping("api/cart/{cartProductId}")

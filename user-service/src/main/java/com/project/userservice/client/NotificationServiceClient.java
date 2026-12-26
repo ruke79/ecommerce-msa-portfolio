@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * <p>[JA] ログイン二段階認証の SMS 手段 — notification-service が登録済みの番号へコードを送り、合っているかを見る。インターセプターは
  *      付けない(身元ヘッダーがないことで内部呼び出しと読まれる)。応答は常に 200 の result — 例外は常に「届かなかった」。
  */
-@FeignClient(name = "notification-service", url = "${feign.notification-url}")
+@FeignClient(name = "notification-service", url = "${feign.notification-url}", primary = false, qualifiers = "rawNotificationServiceClient")
 public interface NotificationServiceClient {
 
     @PostMapping("api/notifications/internal/two-factor/sms/send")

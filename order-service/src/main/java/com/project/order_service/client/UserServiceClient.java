@@ -22,7 +22,7 @@ import com.project.order_service.config.FeignConfig;
  * [JA] {@link FeignConfig} のインターセプタが {@code Authorization} ヘッダを付けるので認証はそれで足りる。{@code @RequestHeader("Authorization")} で再宣言すると同じヘッダが二回行く。
  */
 @Component
-@FeignClient(name="user-service", url="${feign.user-url}", configuration = FeignConfig.class)
+@FeignClient(name="user-service", url="${feign.user-url}", configuration = FeignConfig.class, primary = false, qualifiers = "rawUserServiceClient")
 public interface UserServiceClient {
 
    /**

@@ -29,7 +29,7 @@ import com.project.coupon_service.config.FeignConfig;
  * <p>{@code User-Id} を明示的に載せる(以前は {@code User-Email} — cart の身元が id に変わった, docs/48 §6-⑥)。{@link FeignConfig} のインターセプターは {@code Authorization} だけを渡し身元ヘッダーは渡さない。Feign 呼び出しはゲートウェイを通らずサービスへ直接行く({@code FEIGN_CART_URL} はクラスター内部アドレス)ので、ゲートウェイが入れていた身元ヘッダーがこの経路にはない — 呼ぶ側が入れる必要がある。
  * <p>入れる値は<b>ゲートウェイが検証した身元から求めたもの</b>であり、リクエスト本文の値ではない。本文の値をそのまま流すと他人のカートを読むことになる。
  */
-@FeignClient(name = "cart-service", url = "${feign.cart-url}", configuration = FeignConfig.class)
+@FeignClient(name = "cart-service", url = "${feign.cart-url}", configuration = FeignConfig.class, primary = false, qualifiers = "rawCartServiceClient")
 public interface CartServiceClient {
 
     @GetMapping("api/cart/checkout")

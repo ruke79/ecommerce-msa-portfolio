@@ -24,7 +24,7 @@ import com.project.coupon_service.config.FeignConfig;
  * <p>[JA] カート内商品の<b>カテゴリー</b>を調べるためのクライアント。カテゴリー制約クーポンは「この行の商品が対象カテゴリーに属するか」を判定する必要があり、カート行には商品 id しかないのでカテゴリーは catalog-service が知っている。
  * <p>行ごとに一回ずつ呼ばない — バッチエンドポイントを使う。cart-service が同じ理由で既に使っており、上限もサーバーが持つ({@code MAX_BATCH_IDS = 100})。見つからない id は応答一覧から抜けるので、そのような商品は対象外として扱う。
  */
-@FeignClient(name = "catalog-service", url = "${feign.catalog-url}", configuration = FeignConfig.class)
+@FeignClient(name = "catalog-service", url = "${feign.catalog-url}", configuration = FeignConfig.class, primary = false, qualifiers = "rawCatalogServiceClient")
 public interface CatalogServiceClient {
 
     @GetMapping("/api/products/info")

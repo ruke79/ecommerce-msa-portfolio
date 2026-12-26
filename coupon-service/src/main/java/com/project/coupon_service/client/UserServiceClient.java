@@ -17,7 +17,7 @@ import com.project.coupon_service.config.FeignConfig;
  *
  * <p>[JA] マイクロサービス間呼び出しのための Feign クライアント
  */
-@FeignClient(name="user-service", url="${feign.user-url}", configuration = FeignConfig.class)
+@FeignClient(name="user-service", url="${feign.user-url}", configuration = FeignConfig.class, primary = false, qualifiers = "rawUserServiceClient")
 public interface UserServiceClient {
 
    /**

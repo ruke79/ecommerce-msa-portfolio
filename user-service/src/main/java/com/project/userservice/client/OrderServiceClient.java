@@ -29,7 +29,7 @@ import com.project.common.dto.order.PurchaseStatDto;
  * つまりこのクライアントにリクエストヘッダー転送インターセプターが付いた瞬間に認可判定が変わる。後で
  * 共通の {@code FeignConfig} を作って全クライアントに適用したくなっても、この箇所は例外として残さなければならない。
  */
-@FeignClient(name = "order-service", url = "${feign.order-url}")
+@FeignClient(name = "order-service", url = "${feign.order-url}", primary = false, qualifiers = "rawOrderServiceClient")
 public interface OrderServiceClient {
 
     /**

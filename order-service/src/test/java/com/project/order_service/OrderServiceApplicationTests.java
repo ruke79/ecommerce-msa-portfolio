@@ -112,6 +112,11 @@ class OrderServiceApplicationTests {
 		assertThat(context.getBean("rawCouponServiceClient").toString()).doesNotStartWith("CircuitBreaker(");
 		io.micrometer.core.instrument.MeterRegistry meters = context.getBean(io.micrometer.core.instrument.MeterRegistry.class);
 		assertThat(meters.find(com.project.common.feign.UpstreamCircuitBreakers.STATE_METRIC).tag("name", "order-coupon").gauge()).isNotNull();
+		// 나머지 경로(2026-12-26) — cart · user 도 정의가 있다(이 시험이 바꿔 끼울 수 있어 정의만 본다)
+		// [JA] 残りの経路 — cart · user にも定義がある
+		assertThat(context.containsBeanDefinition("cartServiceClientWithBreaker")).isTrue();
+		assertThat(context.containsBeanDefinition("userServiceClientWithBreaker")).isTrue();
+		assertThat(context.containsBean("rawCartServiceClient")).as("원본은 qualifier 로").isTrue();
 	}
 
 	/**

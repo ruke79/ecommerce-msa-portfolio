@@ -62,3 +62,30 @@ Spring Cloud の Feign サーキットブレーカー(`spring.cloud.openfeign.ci
 | 4 | 全体のハンドラーに上流失敗の 503 がない | common `handleUpstream` — `UpstreamCallException` は 503(上流の状態 · メソッドは本文に出ない)。`CallNotPermittedException` は common が実行時に resilience4j を持たないので呼び出し地点で(1 · 2) | `CustomRestExceptionHandlerTest#upstreamCallIs503` |
 | 5 | 呼ぶ所のないメソッド 9 個 | 削除した(chat はクライアントごと)— 試験の `never()` 確認も(その道に戻れない) | コンパイル |
 | 6 | ブレーカーの警報がない | `UpstreamCircuitOpen`(開 · 半開が 5 分) | promtool `reliability-rules.test.yml` |
+
+## 7. 残りの経路(2026-12-26)
+
+第 1 次(§2)は注文の流れの 3 つだった。残る 11 のクライアントを**リクエストスレッドが呼ぶか**で分けた — 相手が不調のとき読み取り上限(5 秒)のあいだ縛られるのはリクエストスレッドだからである。
+
+| ブレーカー | クライアント | 呼ぶ所 → 開いている間 |
+|---|---|---|
+| `coupon-cart` | coupon `CartServiceClient` | クーポン適用のカート照会 → 適用を断る(既存の処理) |
+| `coupon-catalog` | coupon `CatalogServiceClient` | クーポン適用の商品照会 → 適用を断る · 企画展クーポンの条件 → 無いものとする |
+| `coupon-user` | coupon `UserServiceClient` | セグメント照会 → 無いものとする · メールでの発行(管理者)→ 503 |
+| `order-cart` | order `CartServiceClient` | 注文作成のカート → 503(§4 2) |
+| `order-user` | order `UserServiceClient` | 注文作成側の会員照会 → 503 |
+| `user-catalog` | user `CatalogServiceClient` | 評点の反映 → レビューは残り、再調整が直す · お気に入り追加の商品確認 → 503 |
+| `user-order` | user `OrderServiceClient` | レビューの購入確認 → 確認できないとする · 等級集計(夜間ジョブ)→ その回を飛ばす |
+| `user-notification` | user `NotificationServiceClient` | SMS 二段階認証の送信 · 確認 → 失敗と答える |
+
+**包まない 3 つ**(ガードの許可リストに理由付きで):
+
+- delivery `OrderServiceClient` — Kafka リスナー · 埋め戻しジョブからだけ呼ぶ。失敗はリスナーの一時失敗の再試行(約 3 分)が受け持つ — 開いたブレーカーの速い失敗は DLT を早めるだけである。
+- cart `UserServiceClient` — デモアカウントの初期化(スケジュール)からだけ。
+- autocomplete `CatalogTermsClient` — 辞書の作り直し(定期ジョブ · スレッド一つ)からだけ。失敗したら前の辞書をそのまま使う。
+
+**一緒に直したこと** — 共通ハンドラー(`CustomRestExceptionHandler.handleAll`)が `CallNotPermittedException` に **500**(ERROR · スタック)で答えていた。第 1 次の呼び出し箇所は自分で捕まえていたが(§4 1 · 2)、今回包んだうち捕まえない箇所(お気に入り追加 · 管理者のクーポン発行)は、ブレーカーが開くと 500 に落ちていたはずである。原因の連鎖にその例外があれば 503(WARN)で答える — common は実行時に resilience4j を持たないので、型ではなく名前で見る。
+
+**試験** — モジュールごとに設定が作るビーンで: 届かない失敗 10 回のあと 11 回目から相手に届かない · 4xx は 25 回でも開かない(coupon 6 · user 6 · order 4)。実際のコンテキストで注入の既定がプロキシか(3 つの `…ApplicationTests`、コンテナ)。ガード `FeignCircuitBreakerGuardTest` — すべての `@FeignClient` は包んであるか(`primary = false` · `qualifiers = "raw…"` + `@Primary` ビーンが `UpstreamCircuitBreakers.wrap(<名前>.class`)、許可リストにある。変異 8(包まない · 名前違い · `@Primary` なし · 元が既定 · アノテーションを戻す · 別のクライアントを包む · ハンドラーの両方向)はすべて捕まる。
+
+**残り** — これらのブレーカーは次のデプロイで一緒に上がる(スイッチなし — 第 1 次と同じ)。警報 `UpstreamCircuitOpen` は名前を選ばないので、新しい 8 つも見る。

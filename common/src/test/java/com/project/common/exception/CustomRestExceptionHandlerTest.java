@@ -31,6 +31,27 @@ class CustomRestExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("🔴 서킷 브레이커가 열려 막힌 호출(CallNotPermittedException)도 503 — 잡지 않는 호출 지점이 500 으로 떨어지지 않는다")
+    void openCircuitIs503() {
+        io.github.resilience4j.circuitbreaker.CircuitBreaker cb = io.github.resilience4j.circuitbreaker.CircuitBreaker.ofDefaults("user-catalog");
+        cb.transitionToOpenState();
+        Exception open = io.github.resilience4j.circuitbreaker.CallNotPermittedException.createCallNotPermittedException(cb);
+
+        ResponseEntity<Object> response = handler.handleAll(open, null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(body(response).getMessage()).as("브레이커 이름은 본문에 없다").doesNotContain("user-catalog", "CircuitBreaker");
+
+        // 다른 예외에 감싸여 와도 같다
+        // [JA] 別の例外に包まれて来ても同じ
+        assertThat(handler.handleAll(new IllegalStateException("wrapped", open), null).getStatusCode())
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        // 대조 — 그 밖의 예외는 여전히 500
+        // [JA] 対照 — それ以外の例外は今も 500
+        assertThat(handler.handleAll(new IllegalStateException("boom"), null).getStatusCode())
+                .isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    @Test
     @DisplayName("🔴 처리되지 않은 JDBC 예외 — 500 이고, SQL·제약 이름은 본문에 없다")
     void dataAccessIsGeneric() {
         ResponseEntity<Object> response = handler.handleAll(new DataIntegrityViolationException(

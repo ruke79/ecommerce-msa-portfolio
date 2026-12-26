@@ -204,10 +204,33 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
      */
     @ExceptionHandler({ Exception.class })
     public ResponseEntity<Object> handleAll(final Exception ex, final WebRequest request) {
+        if (isOpenCircuit(ex)) {
+            // 서킷 브레이커가 열려 막힌 호출 — 상류가 아픈 것이지 우리 잘못이 아니다: 503(handleUpstream 과 같은 답), ERROR 가 아니라 WARN.
+            // 잡지 않는 호출 지점(찜 추가 · 관리자 쿠폰 발급 …)이 500 으로 떨어지지 않게(docs/101 §7, 2026-12-26).
+            // [JA] ブレーカーが開いて止められた呼び出し — 上流の不調であり自分の誤りではない: 503、ERROR ではなく WARN。
+            logger.warn("상류 호출 막힘(서킷 브레이커 열림): " + ex.getMessage());
+            final ApiError unavailable = new ApiError(HttpStatus.SERVICE_UNAVAILABLE,
+                    "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요.", "upstream unavailable");
+            return new ResponseEntity<Object>(unavailable, new HttpHeaders(), unavailable.getStatus());
+        }
         logger.error("처리되지 않은 예외: " + ex.getClass().getName(), ex);
         final ApiError apiError = new ApiError(HttpStatus.INTERNAL_SERVER_ERROR,
                 ClientMessage.of(ex, "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요."), "error occurred");
         return new ResponseEntity<Object>(apiError, new HttpHeaders(), apiError.getStatus());
+    }
+
+    /**
+     * 원인 사슬에 resilience4j 의 {@code CallNotPermittedException} 이 있는가 — 이름으로 본다: common 은 resilience4j 를 런타임에
+     * 갖지 않아(compileOnly) 타입을 적으면 그것이 없는 모듈에서 {@code NoClassDefFoundError} 가 난다.
+     * [JA] 原因の連鎖に CallNotPermittedException があるか — 名前で見る(common は実行時に resilience4j を持たない)。
+     */
+    static boolean isOpenCircuit(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if ("io.github.resilience4j.circuitbreaker.CallNotPermittedException".equals(t.getClass().getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String simpleName(Class<?> type) {
