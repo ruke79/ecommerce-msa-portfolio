@@ -106,6 +106,21 @@ public class VerificationService {
     @Value("${notification.verification.pepper:}")
     private String pepper;
 
+    /**
+     * 🔒 pepper 가 비어 있으면 <b>기동을 멈춘다</b> — 빈 값으로 떠도 발급 · 확인은 그대로 되므로 아무도 모른 채 pepper 없는 해시가
+     * DB 에 쌓인다(6자리 코드는 100만 개 표로 역산되고, 2단계 인증 번호의 결속값도 키가 알려진 HMAC 이 된다). 설정을 빠뜨린 배포는
+     * 조용히 약해지는 대신 뜨지 않아야 한다(Secret {@code SMS_CODE_PEPPER} — 빈 문자열이면 yml 의 기본값도 쓰이지 않는다).
+     * [JA] pepper が空なら起動を止める — 空でも発行 · 確認は通るため、誰も気づかないまま pepper なしのハッシュが DB に溜まる。
+     *      設定を落としたデプロイは静かに弱くなる代わりに起動しないべき(Secret SMS_CODE_PEPPER — 空文字なら yml の既定値も使われない)。
+     */
+    @jakarta.annotation.PostConstruct
+    void requirePepper() {
+        if (pepper == null || pepper.isBlank()) {
+            throw new IllegalStateException(
+                    "notification.verification.pepper(SMS_CODE_PEPPER)가 비어 있다 — pepper 없는 인증번호 해시로는 기동하지 않는다");
+        }
+    }
+
     public sealed interface IssueResult {
         record Sent(String maskedPhone, int ttlMinutes) implements IssueResult {}
         record Rejected(String reason) implements IssueResult {}

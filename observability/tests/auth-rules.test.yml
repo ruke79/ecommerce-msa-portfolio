@@ -1,0 +1,47 @@
+# promtool 단위 시험 — 인증 · 보안(auth-security): 게이트웨이의 로그인 해제 확인 fail-open(보안 감사 A4). 실행: SloRulesPromtoolTest(컨테이너) 또는
+#   docker run --rm -v "$PWD/observability:/o" --entrypoint promtool prom/prometheus:v2.53.0 test rules /o/tests/auth-rules.test.yml
+# [JA] promtool の単体テスト — 認証 · セキュリティ: ゲートウェイのログイン解除確認の fail-open。
+rule_files:
+- ../alert-rules.yml
+evaluation_interval: 1m
+tests:
+# Redis 가 죽었다 — 두 파드에서 분마다 건너뛴다(no_redis · timeout). 15분에 20건이 넘으면 울린다. 계수기는 기동 때 0 으로 있다(B-101)
+# [JA] Redis が落ちた — 二つの Pod で毎分スキップ(no_redis · timeout)。15 分に 20 件を超えたら鳴る。カウンターは起動時に 0 で存在する(B-101)
+- interval: 1m
+  input_series:
+  - series: gateway_session_cutoff_total{service="gateway-server",instance="g-1",result="no_redis"}
+    values: 0x10 2+2x10 22x10
+  - series: gateway_session_cutoff_total{service="gateway-server",instance="g-2",result="timeout"}
+    values: 0x10 1+1x10 11x10
+  - series: gateway_session_cutoff_total{service="gateway-server",instance="g-1",result="error"}
+    values: 0x31
+  - series: gateway_session_cutoff_total{service="gateway-server",instance="g-1",result="revoked"}
+    values: 0+50x31
+  alert_rule_test:
+  - eval_time: 9m
+    alertname: GatewaySessionCutoffSkipped
+    exp_alerts: []
+  - eval_time: 22m
+    alertname: GatewaySessionCutoffSkipped
+    exp_alerts:
+    - exp_labels:
+        service: gateway-server
+        severity: warning
+      exp_annotations:
+        summary: "로그인 해제 확인을 건너뛴 요청이 최근 15분 33건입니다 — Redis 에 닿지 못함(fail-open)"
+        description: "요청은 막지 않았지만 그 동안은 비밀번호 재설정 · 로그아웃으로 해제된 액세스 토큰이 만료(최대 15분)까지 통합니다. 게이트웨이 로그의 '로그인 해제 시각을 확인하지 못해 통과'(result · 원인)와 공용 Redis 의 상태 · 지연을 확인하세요(docs/68)."
+# 느린 응답 몇 건(상한 300ms)만이면 조용 · 해제된 토큰을 401 로 막은 것(revoked)은 아무리 많아도 조용 — 그것은 확인이 된 것이다
+# [JA] 遅い応答が数件だけなら静か · 解除済みトークンを 401 で止めた分(revoked)はいくら多くても静か — それは確認できたということ
+- interval: 1m
+  input_series:
+  - series: gateway_session_cutoff_total{service="gateway-server",instance="g-1",result="timeout"}
+    values: 0x10 1 2 3 3x20
+  - series: gateway_session_cutoff_total{service="gateway-server",instance="g-1",result="revoked"}
+    values: 0+100x33
+  alert_rule_test:
+  - eval_time: 14m
+    alertname: GatewaySessionCutoffSkipped
+    exp_alerts: []
+  - eval_time: 25m
+    alertname: GatewaySessionCutoffSkipped
+    exp_alerts: []

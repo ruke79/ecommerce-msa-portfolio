@@ -75,6 +75,12 @@ class SloRulesPromtoolTest {
     }
 
     @Test
+    @DisplayName("🔴 promtool test rules — 인증(보안 감사 A4): 로그인 해제 확인 fail-open 15분 20건(느린 응답 몇 건 · 401 로 막은 revoked 는 조용)")
+    void authAlertsFireOnlyWhenTheyShould() {
+        assertThat(promtool("test", "rules", "/o/tests/auth-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");
+    }
+
+    @Test
     @DisplayName("🔴 promtool test rules — 매일 트래픽 시험(ops/70 · docs/106): 성공 26시간 없음 · 멈춤 · p99 가 7일 중앙값의 1.3 배로 두 실행(한 번 튄 날 · 50ms 아래는 조용)")
     void dailyLoadAlertsFireOnlyWhenTheyShould() {
         assertThat(promtool("test", "rules", "/o/tests/daily-load-rules.test.yml")).contains("SUCCESS").doesNotContain("FAILED");

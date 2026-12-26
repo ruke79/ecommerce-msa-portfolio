@@ -516,4 +516,42 @@ class SloRulesTest {
         }
     }
 
+    /**
+     * 🔴 게이트웨이의 로그인 해제 확인이 fail-open 한 결과(확인하지 못해 통과 — revoked 밖 전부)는 모두 경보 식에 있다(보안 감사 A4).
+     *
+     * <p>🐛 2026-12-25 전에는 계수기 {@code gateway_session_cutoff_total} 만 있고 규칙 파일에 그 이름이 없었다 — Redis 가 죽으면 해제된
+     * 액세스 토큰이 만료까지 통하는데 알리는 것은 분마다 한 줄 WARN 뿐이었다. 게이트웨이가 통과 결과를 하나 더하면(예: 새 예외 갈래)
+     * 이 시험이 식에도 넣으라고 운다. promtool 시험은 컨테이너 태그라, '시험이 있다' 도 여기서 지킨다.
+     *
+     * <p>[JA] ゲートウェイのログイン解除確認が fail-open した結果(revoked 以外すべて)は警報の式にある。
+     * 以前はカウンターだけで規則が無かった — Redis が落ちると解除済みトークンが期限まで通るのに、知らせは 1 分に 1 行の WARN だけだった。
+     */
+    @Test
+    @DisplayName("🔴 로그인 해제 확인의 fail-open 결과는 모두 경보 GatewaySessionCutoffSkipped 의 식에 있다 (B-101 의 계수기 = 식의 result)")
+    void sessionCutoffFailOpenIsAlerted() throws IOException {
+        String filter = Files.readString(repoRoot().resolve(
+                "gateway-server/src/main/java/com/project/gatewayserver/filter/JwtAuthorizationGatewayFilterFactory.java"),
+                StandardCharsets.UTF_8);
+        assertThat(filter).as("계수기 이름").contains("CUTOFF_METRIC = \"gateway.session.cutoff\"");
+        java.util.regex.Matcher registered = java.util.regex.Pattern
+                .compile("for \\(String result : new String\\[\\] \\{([^}]+)\\}\\)").matcher(filter);
+        assertThat(registered.find()).as("registerAlertCounters 의 result 목록").isTrue();
+        List<String> passed = java.util.Arrays.stream(registered.group(1).split(","))
+                .map(r -> r.trim().replace("\"", "")).filter(r -> !r.equals("revoked")).toList();
+        assertThat(passed).as("확인하지 못해 통과한 결과").isNotEmpty();
+
+        Map<String, Object> rule = group("auth-security").stream()
+                .filter(r -> "GatewaySessionCutoffSkipped".equals(r.get("alert"))).findFirst()
+                .orElseThrow(() -> new AssertionError("auth-security 에 GatewaySessionCutoffSkipped 경보가 없다"));
+        String expr = (String) rule.get("expr");
+        assertThat(expr).contains("increase(gateway_session_cutoff_total{");
+        java.util.regex.Matcher results = java.util.regex.Pattern.compile("result=~\"([^\"]+)\"").matcher(expr);
+        assertThat(results.find()).as("식의 result 거르개: " + expr).isTrue();
+        assertThat(List.of(results.group(1).split("\\|"))).as("식의 result = 게이트웨이의 통과 결과(revoked 는 확인이 된 것 — 넣지 않는다)")
+                .containsExactlyInAnyOrderElementsOf(passed);
+
+        assertThat(Files.readString(repoRoot().resolve("observability/tests/auth-rules.test.yml"), StandardCharsets.UTF_8))
+                .as("promtool 시험").contains("alertname: GatewaySessionCutoffSkipped");
+    }
+
 }

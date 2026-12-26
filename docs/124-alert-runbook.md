@@ -324,7 +324,7 @@ warning は**チケット**。その日のうちに見て、客への影響が�
 | `stock-shortage`(決済 · 注文) | StockShortageOccurred · OrderStockHoldUnavailable · ExternalRefundNeedsReview · UpstreamCircuitOpen · CouponDoubleUse · DeliveryStatusPublishFailed | 金が懸かるものは §4 に上げてある。ここに残るのは**人が金額 · 品目を合わせる**もの — ログの orderId で注文を探し差額を決める |
 | `stock-shortage`(検索) | CatalogSearchIndexFailing · IndexStalled · EsFallback · TimedOut | フォールバックで回れば客は遅いが開ける。ES の状態とインデックスジョブ |
 | `stock-shortage`(チャット) | ChatMessagePublishFailed · ChatFanoutPublishFailed | Kafka へ送れなかったメッセージは保存 · 配信されていない · Redis ファンアウトの失敗は保存済みで、他の Pod の購読者だけがリアルタイムを逃した。chat-service のログ「채팅 메시지 발행 실패」 · 「STOMP 팬아웃 발행 실패」 → ブローカー · Redis の状態 |
-| `auth-security` | RefreshTokenReuseDetected | トークンが複製されたという意味。ファミリーは既に切断済み(docs/68)。**1 件でも**人が見る |
+| `auth-security` | RefreshTokenReuseDetected · GatewaySessionCutoffSkipped | トークンが複製されたという意味。ファミリーは既に切断済み(docs/68)。**1 件でも**人が見る · ゲートウェイがログイン解除の確認をスキップした(Redis に届かない — その間は解除済みアクセストークンが期限まで通る)。ゲートウェイのログの result · 共用 Redis |
 | `saga-projection` | SagaProjectionSkippedRecords | 飛ばしたレコード。読みモデルだけに影響 |
 | `outbox-health` | PublishLagging · BacklogMetricsMissing · PartitionRunwayShort · RetentionStalled · JobStale · MetricsMissing · RowsLandingInDefaultPartition | アウトボックスが滞る · パーティション運用が止まった。月が変わる前に処理する |
 | `tracing-pipeline` | OtelCollectorDown · TraceExportToJaegerFailing · TracesRefusedByCollector · TailSamplingDroppedTooEarly | **観測だけ**への影響 — サービスは無事というのが設計の前提(ゲームデーの `collector-down` シナリオ、docs/67 §3.5) |

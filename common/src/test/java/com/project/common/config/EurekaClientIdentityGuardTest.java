@@ -32,6 +32,9 @@ import org.junit.jupiter.api.Test;
  * 鎖: 共通設定の {@code eureka.client.tls}(application-common.yml — JVM キーストアは Eureka クライアントが使わない)← マニフェストの
  * {@code EUREKA_CLIENT_TLS_ENABLED=true} · {@code /app/identity} マウント ← Secret {@code tls-id-<サービス>} の発行(ops/38 · ops/39 · k8s/96)
  * · 受け手の {@code SERVER_SSL_CLIENT_AUTH=want} · ConfigMap {@code EUREKA_WRITE_AUTH_MODE}。
+ *
+ * <p>[JA] Eureka に登録するポッドは自分の身元証明書で登録する。鎖が一つ抜けると enforce でそのサービスのハートビートが 403 になり、
+ * 登録から外れて lb:// 呼び出しが 503 になる。
  */
 @DisplayName("B-86: Eureka 클라이언트는 자기 신원 인증서로 등록한다")
 class EurekaClientIdentityGuardTest {
@@ -134,10 +137,16 @@ class EurekaClientIdentityGuardTest {
     }
 
     @Test
-    @DisplayName("🔴 받는 쪽 — eureka-server 가 클라이언트 인증서를 요청하고(want), 쓰기 판정 모드가 ConfigMap 에 있다")
+    @DisplayName("🔴 받는 쪽 — eureka-server 가 클라이언트 인증서를 요청하고(want), 쓰기 판정 모드는 enforce 다")
     void eurekaServerAsksForCertificates() throws IOException {
         assertThat(read("k8s/30-eureka-server.yaml")).containsPattern("- name: SERVER_SSL_CLIENT_AUTH\\s*\\n\\s*value: \"want\"");
-        assertThat(read("k8s/10-configmap.yaml")).containsPattern("(?m)^  EUREKA_WRITE_AUTH_MODE: \"(observe|enforce)\"$");
+        // observe 는 어긋난 쓰기를 로그만 남기고 통과시킨다 — 전환 때(2026-11)의 중간 단계였고 지금 운영은 enforce 다. observe 도 받아 주면
+        // 누가 enforce 를 observe 로 내려도 이 가드가 초록이고 등록부 쓰기는 조용히 열린다(보안 감사 A3). 실습으로 내릴 때는 덧씌우기에서.
+        // [JA] observe は外れた書き込みをログに残して通す — 移行時の中間段階で、今の本番は enforce。observe も受け入れると、
+        //      誰かが observe に下げてもこのガードは緑のままレジストリへの書き込みが静かに開く。実習で下げるならオーバーレイで。
+        assertThat(read("k8s/10-configmap.yaml"))
+                .as("EUREKA_WRITE_AUTH_MODE 는 enforce — observe · off 는 등록부 쓰기를 막지 않는다")
+                .containsPattern("(?m)^  EUREKA_WRITE_AUTH_MODE: \"enforce\"$");
     }
 
     /** yml 문서들에서 처음 나오는 eureka.client.tls. */

@@ -374,3 +374,7 @@ product-stock 처리 실패
 # ── 합성 고객 여정(docs/133 §5-3) ──
 합성 계정은 휴대폰 인증을 쓰지 않습니다
 = 合成アカウントは携帯電話の認証を使いません
+
+# ── 기동 검사(보안 감사 A1) — 운영자용 ──
+notification.verification.pepper(SMS_CODE_PEPPER)가 비어 있다 — pepper 없는 인증번호 해시로는 기동하지 않는다
+= -

@@ -339,6 +339,22 @@ groups:
           summary: "리프레시 토큰 재사용을 감지했습니다 (최근 15분 {{ $value }}건)"
           description: "이미 쓴 리프레시 토큰이 다시 제출돼 그 로그인 묶음을 끊었습니다(탈취 의심). user-service 로그 \"리프레시 토큰 재사용 감지\" 의 userId 로 계정을 확인하세요. 같은 사용자가 반복되면 기기 · 확장 프로그램 유출을, 여러 사용자가 한꺼번에면 로그 · 프록시 · 백업 등 서버 쪽 유출을 의심합니다(쿠키는 HttpOnly)(docs/68)."
 
+      # 게이트웨이가 로그인 해제 시각(비밀번호 재설정 · 로그아웃 뒤의 cutoff)을 확인하지 못해 그대로 통과시켰다(fail-open —
+      # JwtAuthorizationGatewayFilterFactory.skipped, result = error · timeout · no_redis). 막지 않는 것은 설계다: Redis 가 아프다고
+      # 모든 로그인 손님을 401 로 내보내지 않는다. 다만 그 동안은 해제된 액세스 토큰이 만료(최대 15분)까지 통한다 — 로그는 분마다
+      # 한 줄 WARN 뿐이라 이 경보가 없으면 아무도 모른다(보안 감사 A4). 한두 건의 느린 응답(상한 300ms)은 넘기려고 15분 20건부터.
+      # 처리: 게이트웨이 로그 '로그인 해제 시각을 확인하지 못해 통과'(result · 원인) · 공용 Redis(Sentinel 전환 중인지 · 지연). 계수기는 기동 때 0(B-101).
+      # [JA] ゲートウェイがログイン解除時刻(パスワード再設定 · ログアウト後の cutoff)を確認できずそのまま通した(fail-open)。
+      #      止めないのは設計 — Redis の不調で全ログイン客を 401 にしない。ただしその間は解除済みアクセストークンが期限(最大 15 分)まで通る。
+      #      ログは 1 分に 1 行の WARN だけなので、この警報がなければ誰も気づかない。1 〜 2 件の遅い応答は見逃すため 15 分 20 件から。
+      #      対応: ゲートウェイのログ(result · 原因) · 共用 Redis(Sentinel 切り替え中か · 遅延)。カウンターは起動時に 0(B-101)。
+      - alert: GatewaySessionCutoffSkipped
+        expr: sum by (service) (increase(gateway_session_cutoff_total{result=~"error|timeout|no_redis"}[15m])) >= 20
+        labels: { severity: warning }
+        annotations:
+          summary: "로그인 해제 확인을 건너뛴 요청이 최근 15분 {{ $value | humanize }}건입니다 — Redis 에 닿지 못함(fail-open)"
+          description: "요청은 막지 않았지만 그 동안은 비밀번호 재설정 · 로그아웃으로 해제된 액세스 토큰이 만료(최대 15분)까지 통합니다. 게이트웨이 로그의 '로그인 해제 시각을 확인하지 못해 통과'(result · 원인)와 공용 Redis 의 상태 · 지연을 확인하세요(docs/68)."
+
   # saga-projection 이 입력 레코드를 못 읽었을 때(SagaDeserializationExceptionHandler, docs/55 §8).
   # 깨진 레코드는 건너뛰고(skipped) 모르는 작성 스키마면 멈춘다(halted) — 어느 쪽이든 조용히 지나가면 안 된다.
   # [JA] saga-projection が入力レコードを読めなかったとき(SagaDeserializationExceptionHandler, docs/55 §8)。
