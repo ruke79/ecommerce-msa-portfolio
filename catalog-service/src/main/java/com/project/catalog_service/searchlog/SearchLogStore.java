@@ -53,8 +53,56 @@ public class SearchLogStore {
         return LocalDate.ofInstant(Instant.ofEpochMilli(epochMillis), ZoneOffset.UTC);
     }
 
-    /** 컨슈머 한 묶음을 더한다. [JA] コンシューマの一束を足す。 */
+    /** 원장 키의 접두사 — {@code product.processed_event} 를 product-update({@code order-…} · {@code restock-…})와 함께 쓴다. */
+    // [JA] 台帳キーの接頭辞 — product.processed_event を product-update(order-… · restock-…)と共用する。
+    static final String LEDGER_PREFIX = "search-";
+
+    /**
+     * 컨슈머 한 묶음을 더한다. 레코드 id 가 원장({@code product.processed_event})에 이미 있으면 그 레코드는 세지 않는다 —
+     * 재전달 · 묶음 다시 받기에 횟수가 두 번 더해지던 것(2026-12-26). 원장과 집계는 한 트랜잭션. id 없는 옛 레코드는 그대로 더한다.
+     * 원장 행은 다른 키와 함께 30일 뒤 지워진다({@code ProcessedEventCleanup}) — 검색 한 번에 한 행.
+     * [JA] コンシューマの一束を足す。レコード id が台帳に既にあれば数えない(再配信で二重に足されていた)。台帳と集計は一トランザクション。
+     */
     public void record(List<SearchPerformedEvent> events) {
+        if (events.isEmpty()) {
+            return;
+        }
+        tx.executeWithoutResult(status -> add(firstSeen(events)));
+    }
+
+    /** 처음 보는 레코드만 — 부르는 쪽의 트랜잭션 안에서 원장에 남긴다. 한 묶음 안의 같은 id 도 하나만. */
+    // [JA] 初めて見るレコードだけ — 呼び出し側のトランザクションの中で台帳に残す。一束の中の同じ id も一つだけ。
+    private List<SearchPerformedEvent> firstSeen(List<SearchPerformedEvent> events) {
+        String[] ids = events.stream().map(SearchPerformedEvent::id).filter(SearchLogStore::usable)
+                .map(id -> LEDGER_PREFIX + id).distinct().toArray(String[]::new);
+        if (ids.length == 0) {
+            return events;
+        }
+        Set<String> fresh = new java.util.HashSet<>(jdbc.query(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement("""
+                    INSERT INTO product.processed_event (event_id, processed_at)
+                    SELECT x, now() FROM unnest(?::varchar[]) AS x
+                    ON CONFLICT (event_id) DO NOTHING RETURNING event_id
+                    """);
+            ps.setArray(1, con.createArrayOf("varchar", ids));
+            return ps;
+        }, (rs, n) -> rs.getString(1)));
+        List<SearchPerformedEvent> kept = new ArrayList<>(events.size());
+        for (SearchPerformedEvent e : events) {
+            if (!usable(e.id()) || fresh.remove(LEDGER_PREFIX + e.id())) {
+                kept.add(e);
+            }
+        }
+        return kept;
+    }
+
+    /** 원장에 쓸 수 있는 id 인가 — 없거나 열(64자)에 들어가지 않으면 거르지 않고 더한다(묶음을 DLT 로 보내지 않는다). */
+    // [JA] 台帳に使える id か — 無い、または列(64 文字)に入らなければ弾かずに足す(束を DLT に送らない)。
+    private static boolean usable(String id) {
+        return id != null && !id.isBlank() && id.length() <= 64 - LEDGER_PREFIX.length();
+    }
+
+    private void add(List<SearchPerformedEvent> events) {
         if (events.isEmpty()) {
             return;
         }
@@ -72,18 +120,16 @@ public class SearchLogStore {
         daily.forEach((k, c) -> dailyRows.add(new Object[] { Date.valueOf((LocalDate) k.get(0)), k.get(1), c[0], c[1] }));
         List<Object[]> originRows = new ArrayList<>();
         origins.forEach(k -> originRows.add(new Object[] { Date.valueOf((LocalDate) k.get(0)), k.get(1), k.get(2) }));
-        tx.executeWithoutResult(status -> {
-            jdbc.batchUpdate("""
-                    INSERT INTO product.search_term_daily (day, term, searches, zero_results) VALUES (?, ?, ?, ?)
-                    ON CONFLICT (day, term) DO UPDATE
-                    SET searches = search_term_daily.searches + EXCLUDED.searches,
-                        zero_results = search_term_daily.zero_results + EXCLUDED.zero_results
-                    """, dailyRows);
-            jdbc.batchUpdate("""
-                    INSERT INTO product.search_term_origin (week, term, origin) VALUES (?, ?, ?)
-                    ON CONFLICT DO NOTHING
-                    """, originRows);
-        });
+        jdbc.batchUpdate("""
+                INSERT INTO product.search_term_daily (day, term, searches, zero_results) VALUES (?, ?, ?, ?)
+                ON CONFLICT (day, term) DO UPDATE
+                SET searches = search_term_daily.searches + EXCLUDED.searches,
+                    zero_results = search_term_daily.zero_results + EXCLUDED.zero_results
+                """, dailyRows);
+        jdbc.batchUpdate("""
+                INSERT INTO product.search_term_origin (week, term, origin) VALUES (?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """, originRows);
     }
 
     /** {@code since} 부터의 합계. [JA] since からの合計。 */

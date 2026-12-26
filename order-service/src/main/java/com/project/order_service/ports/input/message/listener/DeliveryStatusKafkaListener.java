@@ -68,9 +68,12 @@ public class DeliveryStatusKafkaListener {
                 deliveryStatusService.apply(orderId, status, text(event, "stage"),
                         OrderDeliveryStatusService.ledgerKey(text(event, "deliveryId"), status));
             } catch (OptimisticLockingFailureException e) {
-                // 다른 스레드가 같은 주문을 먼저 바꿨다. 다음 이벤트가 오면 다시 판정된다 — 재시도하지 않는다.
-                // [JA] 別のスレッドが同じ注文を先に変えた。次のイベントが来れば再判定される — 再試行しない。
-                log.warn("배송 상태 반영 중 낙관적 락 충돌, 건너뜀: {}", abbreviate(raw));
+                // 🔒 다시 시도한다(일시 실패 — DltRetryPolicy 가 약 3분). 삼키지 않는다 — 원장 기록도 같은 트랜잭션이라 함께 롤백돼
+                //    이 이벤트는 흔적 없이 사라지고, 마지막 이벤트(DELIVERED) 뒤에는 '다시 판정할 다음 이벤트' 가 없다(2026-12-26).
+                //    다시 해도 안전하다 — 원장(markFirst)과 앞으로만 가는 규칙이 같은 상태의 두 번째 반영을 막는다.
+                // [JA] 再試行する。握りつぶさない — 台帳の記録も同じトランザクションで巻き戻り、このイベントは跡形もなく消える。
+                log.warn("배송 상태 반영 중 낙관적 락 충돌 — 다시 시도한다: {}", abbreviate(raw));
+                throw new BatchListenerFailedException("delivery-status 처리 실패", e, i);
             } catch (Exception e) {
                 // 이 레코드만 delivery-status.DLT 로, 앞의 성공분은 커밋된다(docs/11 §3).
                 // [JA] このレコードだけ delivery-status.DLT へ、前の成功分はコミットされる(docs/11 §3)。

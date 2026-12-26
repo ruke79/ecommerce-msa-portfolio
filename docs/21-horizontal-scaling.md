@@ -131,6 +131,33 @@ order・pay・cart・chat にはなかった。Kafka の再配信や Outbox の�
 
 pay と order はたまたま防御になっているが、**設計された防御ではない。** ロードマップに残す。
 
+### 3-1. 全数調査（2026-12-26）— 22 のリスナー
+
+Outbox リレーが「少なくとも一回」に頼ることを試験で確かめたあと（docs/37 §2.2.1）、すべての `@KafkaListener` を「同じレコードが二度来たら」で読み直した。上の「設計された防御ではない」はもう当たらない — pay と order の決済応答には、その後に仕組みと試験が付いた。
+
+| 仕組み | リスナー |
+|---|---|
+| 台帳（同じトランザクション） | cart `cart-empty` · catalog `product-update` · catalog `search-performed`（今回）· coupon `payment` · order `delivery-status` |
+| ユニーク制約 + 先に照会（違反は吸収） | pay `order`（`UNIQUE(order_id, tracking_id)` + Outbox の注文 · 状態）· delivery `payment`（`order_id`）· coupon `user-created`（`uk_coupon_name_user_id`）· notification 14 個（`source_event_id`） |
+| 状態条件 | order `payment`（待機状態のときだけ）· order `stock-shortage`（`shortageEventId` · 返金数 = 不足数 − 返金済み数）· coupon `coupon-rollback`（`usedOrderId` が同じ注文のときだけ）· chat の会員複製 3 つ（時刻比較）· notification 再入荷（`notifiedAt`） |
+| 絶対値の代入 · 再計算 | cart `coupon-use` · `cart-rollback` · delivery `delivery-resync` · chat の保存（`_id`） |
+
+重複で**繰り返される、または失われていたもの 3 つ**を再現して直した:
+
+- **order `delivery-status` — 楽観ロックの衝突を握りつぶしてイベントを失っていた。**「次のイベントが判定し直す」として捕まえて進んでいたが、台帳の記録も同じトランザクションなので一緒に巻き戻り、そのイベントは跡形もなく消える。最後のイベント（DELIVERED）のあとに次はない — 注文が配送完了にならず、売上認識（元帳）も抜ける。今はそのレコードの失敗として知らせる（一時的な失敗 — 約 3 分再試行、最後まで失敗すれば DLT · 警報）。決済応答のリスナーは同じ修正を先に受けていた。
+- **order の Saga — 返金 · 取消済みの注文に届いた決済完了の再配信が critical 警報のカウンターを上げていた**（`order.payment.inactive_order`）。pay は重複した要求に保存済みの応答を再発行するので（意図した動作）、決済 → 返金のあとの再配信が「支払ったのに受ける注文がない」と数えられた。決済時刻（`paidCreatedAt`）のある注文は再配信とみなす — 決済を受けたことのない取消注文は今も数える。
+- **catalog `search-performed` — 再び届いた束を二度数えていた**（`searches = searches + …`、鍵なし · 失敗すると束がまるごと再び来る）。レコードに `id`（UUID）を載せ、`product.processed_event` に `search-<id>` で残す（集計と一トランザクション · 束ごとに一文）。id のない古いレコードは以前のまま足す。
+
+変異 13（握りつぶし · 失敗の添字 · 決済時刻の両方向 · 台帳を見ない · 台帳がトランザクションの外 · 束の中の重複 · id の長さ · id のないレコード · 接頭辞 · 発行 id · 未知のフィールド）はすべて捕まる。
+
+**直さずに残したもの**（繰り返しではなく古いレコードが遅れて届く場合 · お客さまのお金とは無関係）:
+
+- chat のメッセージ — 10 分以内の再配信はルームの購読者にもう一度配る（保存は同じ `_id`）。画面が id で弾くかは確認していない。
+- cart `coupon-use` · `cart-rollback` — 鍵がユーザー id だけなので、遅れて届いた古いレコードが画面の割引額を古い値に戻しうる（注文金額はサーバーが決め直す）。
+- notification 再入荷 —「再入荷 → 品切れ → 新しい申込 → 古い RESTOCKED の再配信」だと新しい申込者に通知が行く。
+- 台帳の保存 30 日 — それより古いレコードを DLT から再投入 · 新しいグループで読み直すと台帳は防げない（再投入の前に日付を見る）。
+- pay — 完了した応答行が消えたあとの再配信は、応答の Outbox 行を新しく書く（下流の 5 グループがすべて吸収する）。
+
 ## 4. 決済の重複検知が一度も動作していなかった
 
 `PaymentRequestKafkaListener` は一意制約違反を捕まえて「処理済み」として流そうとしていた。

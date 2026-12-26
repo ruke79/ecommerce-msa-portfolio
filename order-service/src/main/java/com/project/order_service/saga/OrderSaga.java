@@ -28,7 +28,7 @@ import com.project.order_service.repository.jpa.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j // Lombok을 사용하여 로그 객체 자동 주입 [JA] Lombok でロガーを自動生成する
+@Slf4j // Lombok을 사용하여 로그 객체 자동 주입 ／ [JA] Lombok でロガーを自動生成する
 @Component
 @RequiredArgsConstructor
 public class OrderSaga {
@@ -119,7 +119,7 @@ public class OrderSaga {
             return orderProductsOptional.get();
         }
         log.warn("OrderSaga: No order products found for order ID {}", orderId);
-        return new ArrayList<>(); // null 대신 빈 리스트 반환하여 NullPointerException 방지 [JA] null ではなく空リストを返して NullPointerException を防ぐ
+        return new ArrayList<>(); // null 대신 빈 리스트 반환하여 NullPointerException 방지 ／ [JA] null ではなく空リストを返して NullPointerException を防ぐ
     }
 
     @Transactional
@@ -151,7 +151,11 @@ public class OrderSaga {
 
         } else {
             Order current = orderRepository.findById(paymentResponse.getOrderId()).orElse(null);
-            boolean alreadyPaid = current != null && OrderStatus.PAID_STATUSES.contains(current.getOrderStatus());
+            // 결제를 받은 적이 있는 주문(결제 시각이 있다)은 지금 환불 · 취소 상태여도 재전달이다 — pay 는 중복 요청에 저장된 응답을
+            // 다시 발행하고, 결제는 주문마다 하나다(pay 의 유니크). 세면 critical 경보가 거짓으로 운다(2026-12-26).
+            // [JA] 決済を受けたことのある注文(決済時刻がある)は、今が返金 · キャンセルでも再配信である。数えると critical 警報が誤って鳴る。
+            boolean alreadyPaid = current != null && (OrderStatus.PAID_STATUSES.contains(current.getOrderStatus())
+                    || current.getPaidCreatedAt() != null);
             if (paymentResponse.getPaymentStatus() == com.project.common.constants.PaymentStatus.COMPLETED && !alreadyPaid) {
                 // 손님은 돈을 냈는데 받을 주문이 없다 — 사람이 제공자 콘솔에서 확인 · 환불한다(위 계수기 주석)
                 // [JA] お客さまは支払ったのに受ける注文がない — 人が提供者のコンソールで確認 · 返金する

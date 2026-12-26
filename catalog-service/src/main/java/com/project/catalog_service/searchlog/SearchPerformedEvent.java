@@ -10,5 +10,13 @@ package com.project.catalog_service.searchlog;
  * <p>[JA] search-performed の値 — 検索一回。ユーザー id · IP · セッション id はない。zero は画面の報告(偽造できる)で
  * ゼロ件率の統計にだけ使い、提案候補はサーバーが確かめ直す。
  */
-public record SearchPerformedEvent(String term, String origin, boolean zero, long at) {
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+public record SearchPerformedEvent(String term, String origin, boolean zero, long at, String id) {
+
+    /** id 없는 레코드 — 옛 발행자의 모양(컨슈머는 거르지 못하고 그대로 더한다). */
+    // [JA] id のないレコード — 古い発行者の形(コンシューマは弾けず、そのまま足す)。
+    public SearchPerformedEvent(String term, String origin, boolean zero, long at) {
+        this(term, origin, zero, at, null);
+    }
 }

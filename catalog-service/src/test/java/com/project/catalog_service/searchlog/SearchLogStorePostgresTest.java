@@ -55,7 +55,7 @@ class SearchLogStorePostgresTest {
 
     @BeforeEach
     void clean() {
-        jdbc.execute("TRUNCATE product.search_term_daily, product.search_term_origin, product.search_blocklist");
+        jdbc.execute("TRUNCATE product.search_term_daily, product.search_term_origin, product.search_blocklist, product.processed_event");
         store = new SearchLogStore(ds, new DataSourceTransactionManager(ds));
     }
 
@@ -65,6 +65,60 @@ class SearchLogStorePostgresTest {
 
     private static SearchPerformedEvent ev(String term, int origin, boolean zero, long at) {
         return new SearchPerformedEvent(term, origin(origin), zero, at);
+    }
+
+    private static SearchPerformedEvent ev(String id, String term, int origin, boolean zero, long at) {
+        return new SearchPerformedEvent(term, origin(origin), zero, at, id);
+    }
+
+    @Test
+    @DisplayName("🔴 같은 레코드가 다시 오면(재전달 · 묶음 다시 받기) 한 번만 센다 — id 가 없는 옛 레코드는 예전처럼 더한다")
+    void redeliveryIsCountedOnce() {
+        List<SearchPerformedEvent> batch = List.of(ev("a1", "dress", 1, false, MON), ev("a2", "dress", 2, true, MON),
+                ev("a3", "coat", 1, false, WED));
+        store.record(batch);
+        store.record(batch);                                             // 묶음이 통째로 다시 왔다
+        // [JA] 束がまるごと再び届いた
+        store.record(List.of(ev("a2", "dress", 2, true, MON), ev("a4", "dress", 3, false, MON)));   // 일부만 겹친 묶음
+        // [JA] 一部だけ重なった束
+        store.record(List.of(ev("a5", "coat", 2, false, WED), ev("a5", "coat", 2, false, WED)));   // 한 묶음 안의 같은 레코드
+        // [JA] 一束の中の同じレコード
+
+        LocalDate since = LocalDate.parse("2026-11-23");
+        assertThat(store.top(since, 10, false)).containsExactly(
+                new SearchLogStore.TermCount("dress", 3, 1), new SearchLogStore.TermCount("coat", 2, 0));
+
+        // id 가 없는 옛 발행자의 레코드 — 거를 열쇠가 없다(한 릴리스 동안의 섞임)
+        // [JA] id のない古い発行者のレコード — 弾く鍵がない(一リリースの間の混在)
+        store.record(List.of(ev("skirt", 1, false, MON)));
+        store.record(List.of(ev("skirt", 1, false, MON)));
+        assertThat(store.top(since, 10, false)).contains(new SearchLogStore.TermCount("skirt", 2, 0));
+
+        // 원장 열(64자)에 들어가지 않는 id — 묶음을 실패시키지 않고 id 없는 것처럼 더한다
+        // [JA] 台帳の列(64 文字)に入らない id — 束を失敗させず、id がないものとして足す
+        String tooLong = "x".repeat(58);
+        store.record(List.of(ev(tooLong, "boots", 1, false, MON), ev("x".repeat(57), "boots", 1, false, MON)));
+        store.record(List.of(ev(tooLong, "boots", 1, false, MON), ev("x".repeat(57), "boots", 1, false, MON)));
+        assertThat(store.top(since, 10, false)).contains(new SearchLogStore.TermCount("boots", 3, 0));
+        // 원장 키는 접두사로 product-update 의 키와 섞이지 않는다
+        // [JA] 台帳キーは接頭辞で product-update のキーと混ざらない
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM product.processed_event WHERE event_id NOT LIKE 'search-%'",
+                Long.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("🔴 집계가 실패하면 원장도 함께 되돌아간다 — 다시 온 묶음이 '이미 처리됨' 으로 버려지지 않는다")
+    void ledgerRollsBackWithTheCounts() {
+        jdbc.execute("ALTER TABLE product.search_term_daily ADD CONSTRAINT probe_fail CHECK (term <> 'boom')");
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> store.record(List.of(ev("b1", "dress", 1, false, MON), ev("b2", "boom", 1, false, MON))))
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        } finally {
+            jdbc.execute("ALTER TABLE product.search_term_daily DROP CONSTRAINT probe_fail");
+        }
+        store.record(List.of(ev("b1", "dress", 1, false, MON)));
+        assertThat(store.totals(LocalDate.parse("2026-11-23"))).isEqualTo(new SearchLogStore.Totals(1, 0));
     }
 
     @Test

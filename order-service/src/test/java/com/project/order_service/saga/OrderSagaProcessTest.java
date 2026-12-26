@@ -89,6 +89,34 @@ class OrderSagaProcessTest {
     }
 
     @Test
+    @DisplayName("🔴 결제됐다가 환불 · 취소된 주문에 결제 완료가 또 오면 재전달이다 — 세지 않는다(거짓 critical 경보)")
+    void redeliveredCompletedAfterRefundIsNotCounted() {
+        when(orderRepository.findByOrderIdAndOrderStatusIn(eq(1L), any())).thenReturn(Optional.empty());
+        PaymentResponse completed = PaymentResponse.builder().orderId(1L).paymentId(9L)
+                .paymentStatus(com.project.common.constants.PaymentStatus.COMPLETED).build();
+
+        for (OrderStatus after : List.of(OrderStatus.REFUNDED, OrderStatus.CANCELED)) {
+            // 이 결제를 이미 받았다(결제 시각이 있다) — 그 뒤 환불 · 취소됐다
+            // [JA] この決済は既に受けている(決済時刻がある) — その後に返金 · 取消された
+            Order paidThenGone = Order.builder().orderId(1L).customerId(7L).orderStatus(after)
+                    .paidCreatedAt(java.time.LocalDateTime.now().minusDays(1)).build();
+            when(orderRepository.findById(1L)).thenReturn(Optional.of(paidThenGone));
+
+            saga.process(completed);
+
+            assertThat(inactiveCount()).as("결제를 받은 적이 있는 주문(" + after + ")의 재전달").isZero();
+            assertThat(paidThenGone.getOrderStatus()).isEqualTo(after);
+        }
+        // 대조 — 결제를 받은 적이 없는 취소 주문은 여전히 센다(돈만 나갔다)
+        // [JA] 対照 — 決済を受けたことのない取消注文は今も数える(お金だけが出た)
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(
+                Order.builder().orderId(1L).customerId(7L).orderStatus(OrderStatus.CANCELED).build()));
+        saga.process(completed);
+        assertThat(inactiveCount()).isEqualTo(1);
+        verify(outbox, never()).saveEventOutbox(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("결제 응답을 기다리는 상태는 둘뿐이다")
     void awaitingStatuses() {
         assertThat(OrderSaga.AWAITING_PAYMENT).containsExactly(OrderStatus.NOT_PROCESSED, OrderStatus.UNPAID);

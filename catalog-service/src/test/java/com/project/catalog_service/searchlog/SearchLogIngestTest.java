@@ -70,6 +70,9 @@ class SearchLogIngestTest {
         assertThat(first.term()).isEqualTo("dress");
         assertThat(first.zero()).isFalse();
         assertThat(json.readValue(sent.get(1), SearchPerformedEvent.class).zero()).isTrue();
+        // 🔴 레코드마다 id — 컨슈머가 재전달을 거르는 열쇠(SearchLogStore). 검색마다 다르다
+        // [JA] 🔴 レコードごとに id — コンシューマが再配信を弾く鍵(SearchLogStore)。検索ごとに異なる
+        assertThat(first.id()).hasSize(36).isNotEqualTo(json.readValue(sent.get(1), SearchPerformedEvent.class).id());
         // 값에 IP · 세션 id 가 없다 — 출처 해시뿐
         // [JA] 値に IP · セッション id がない — 出所ハッシュだけ
         assertThat(sent).noneMatch(s -> s.contains("session-") || s.contains("203.0.113.7"));

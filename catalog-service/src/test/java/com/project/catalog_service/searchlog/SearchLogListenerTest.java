@@ -25,4 +25,13 @@ class SearchLogListenerTest {
                 "garbage", null)))
                 .extracting(SearchPerformedEvent::term).containsExactly("dress");
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("🔴 id 를 읽는다 · 모르는 필드가 있어도 버리지 않는다(발행자가 먼저 새 판이 되는 배포) · id 없는 옛 레코드는 null")
+    void readsIdAndToleratesUnknownFields() {
+        assertThat(listener.parse(Arrays.asList(
+                "{\"term\":\"dress\",\"origin\":\"" + ORIGIN + "\",\"zero\":false,\"at\":1,\"id\":\"abc\",\"later\":7}",
+                "{\"term\":\"coat\",\"origin\":\"" + ORIGIN + "\",\"zero\":false,\"at\":1}")))
+                .extracting(SearchPerformedEvent::id).containsExactly("abc", null);
+    }
 }

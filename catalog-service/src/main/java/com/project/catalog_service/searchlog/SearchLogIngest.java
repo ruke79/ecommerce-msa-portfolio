@@ -137,7 +137,8 @@ public class SearchLogIngest {
         boolean zero = e.results() != null && e.results() <= 0;
         String payload;
         try {
-            payload = json.writeValueAsString(new SearchPerformedEvent(term, origin, zero, now.toEpochMilli()));
+            payload = json.writeValueAsString(new SearchPerformedEvent(term, origin, zero, now.toEpochMilli(),
+                    java.util.UUID.randomUUID().toString()));
         } catch (JsonProcessingException ex) {
             return Result.INVALID;
         }

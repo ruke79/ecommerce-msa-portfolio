@@ -61,13 +61,26 @@ class DeliveryStatusKafkaListenerTest {
     }
 
     @Test
-    @DisplayName("낙관적 락 충돌은 재시도하지 않는다 — 다음 이벤트가 다시 판정한다")
-    void optimisticLockIsSwallowed() {
+    @DisplayName("🔴 낙관적 락 충돌은 그 레코드의 실패로 알린다 — 삼키면 마지막 이벤트(DELIVERED)는 다시 오지 않아 사라진다")
+    void optimisticLockIsRetried() {
+        // 예전에는 '다음 이벤트가 다시 판정한다' 며 삼켰다. 원장 기록도 같은 트랜잭션이라 함께 롤백되므로 그 이벤트는 흔적 없이 사라졌고,
+        // DELIVERED 뒤에는 다음 이벤트가 없다 — 주문이 배송 완료가 되지 않고 매출 인식(원장)도 빠진다. 일시 실패로 다시 시도한다(DltRetryPolicy).
+        // [JA] 以前は握りつぶしていた。台帳の記録も同じトランザクションで巻き戻るため、そのイベントは跡形もなく消えた。
         OrderDeliveryStatusService service = mock(OrderDeliveryStatusService.class);
-        when(service.apply(anyLong(), anyString(), anyString(), anyString()))
+        when(service.apply(anyLong(), anyString(), anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true)
                 .thenThrow(new org.springframework.dao.OptimisticLockingFailureException("busy"));
+        DeliveryStatusKafkaListener listener = new DeliveryStatusKafkaListener(service, new ObjectMapper(),
+                com.project.common.outbox.OutboxTraceContext.NOOP);
 
-        new DeliveryStatusKafkaListener(service, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP).received(List.of(EVENT), null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> listener.received(List.of(EVENT, EVENT), null))
+                .isInstanceOf(org.springframework.kafka.listener.BatchListenerFailedException.class)
+                .satisfies(e -> {
+                    org.assertj.core.api.Assertions.assertThat(
+                            ((org.springframework.kafka.listener.BatchListenerFailedException) e).getIndex()).isEqualTo(1);
+                    org.assertj.core.api.Assertions.assertThat(com.project.common.kafka.DltRetryPolicy.isTransient(e))
+                            .as("일시 실패로 분류돼 약 3분 다시 시도한다").isTrue();
+                });
     }
 
     @Test
