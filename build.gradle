@@ -1,6 +1,6 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '3.5.16'
+    id 'org.springframework.boot' version '4.2.1'
     id 'io.spring.dependency-management' version '1.1.7'
 	
 }
@@ -69,7 +69,7 @@ subprojects {
 	}
 
     ext {
-        set('springCloudVersion', "2025.0.3")
+        set('springCloudVersion', "2026.0.1")
         // gRPC 시범(docs/66) — common 이 계약(.proto)과 부품을 갖고, catalog · order 가 런타임을 얹는다.
         // protobuf 는 grpc-protobuf 가 요구하는 버전과 맞춘다(grpc 1.84 → protobuf-java 3.25.x).
         // [JA] gRPC 試行(docs/66) — common が契約(.proto)と部品を持ち、catalog · order がランタイムを載せる。
@@ -80,8 +80,6 @@ subprojects {
         // 같은 계열의 최신 패치로 덮어쓴다. Boot 를 올려 BOM 이 이 버전 이상을 고르면 이 줄들을 지운다.
         // [JA] OWASP 依存関係チェック(docs/137 P1)— Boot 3.5.16 の BOM が固定する版に既知の CVE があるため、
         // [JA] 同じ系列の最新パッチで上書きする。Boot を上げて BOM がこれ以上を選ぶようになったら消す。
-        set('tomcat.version', '10.1.63')          // CVE 19건(9.8 포함) — 10.1.58 에서 고침 / [JA] 10.1.58 で修正
-        set('netty.version', '4.1.142.Final')     // CVE 27건 — 4.1.137 에서 고침 / [JA] 4.1.137 で修正
         set('postgresql.version', '42.7.15')      // CVE-2026-54291 channel binding 강등 / [JA] チャネルバインディングの格下げ
         set('freemarker.version', '2.3.35')       // CVE-2026-84939 경로 순회(eureka 대시보드) / [JA] パストラバーサル
     }
@@ -90,10 +88,13 @@ subprojects {
         implementation 'org.springframework.boot:spring-boot-starter-web'
 		implementation 'org.springframework.boot:spring-boot-starter-validation'
 		
-		implementation 'org.springframework.boot:spring-boot-starter-aop'
+		implementation 'org.springframework.boot:spring-boot-starter-aspectj'
+		// Boot 4 — Jackson 2 자동 설정(ObjectMapper 빈 · Jackson2ObjectMapperBuilder)은 이 모듈로 옮겨졌다. 서비스 코드가 Jackson 2 를
+		// 쓰는 동안 둔다(application-common.yml 의 preferred-json-mapper, docs/104 §3) ／ [JA] Boot 4 で Jackson 2 の自動設定はこのモジュールに。コードが Jackson 2 の間は置く
+		implementation 'org.springframework.boot:spring-boot-jackson2'
 
 		
-		implementation group: 'io.hypersistence', name: 'hypersistence-utils-hibernate-63', version: '3.8.2'
+		implementation group: 'io.hypersistence', name: 'hypersistence-utils-hibernate-73', version: '3.16.1'
         implementation group: 'com.google.guava', name: 'guava', version: '33.2.0-jre'
         implementation group: 'com.google.code.gson', name: 'gson', version: '2.11.0'
 		
@@ -112,11 +113,20 @@ subprojects {
 		//      docs/14·16 の起動不能バグはすべて「実際に起動して初めて」露見した。その検証を手ではなく
 		//      ビルドが行うよう移すのが目的。バージョンは Spring Boot BOM が管理する。
 		testImplementation 'org.springframework.boot:spring-boot-testcontainers'
-		testImplementation 'org.testcontainers:junit-jupiter'
-		testImplementation 'org.testcontainers:postgresql'
-		testImplementation 'org.testcontainers:kafka'
-		testImplementation 'org.testcontainers:mongodb'
-		testImplementation 'org.testcontainers:elasticsearch'
+		// Boot 4 — 시험 슬라이스 · 시험 도구가 기술마다 모듈로 나뉘었다(@DataJpaTest · @AutoConfigureTestDatabase · @WebMvcTest ·
+		// TestRestTemplate · @AutoConfigureMetrics/Tracing). 모듈 이름을 다 아는 대신 여기서 한 번에(docs/104 §2-1).
+		// [JA] Boot 4 — テストのスライス · 道具が技術ごとのモジュールに分かれた。ここで一度に入れる
+		testImplementation 'org.springframework.boot:spring-boot-jdbc-test'
+		testImplementation 'org.springframework.boot:spring-boot-data-jpa-test'
+		testImplementation 'org.springframework.boot:spring-boot-webmvc-test'
+		testImplementation 'org.springframework.boot:spring-boot-resttestclient'
+		testImplementation 'org.springframework.boot:spring-boot-micrometer-metrics-test'
+		testImplementation 'org.springframework.boot:spring-boot-micrometer-tracing-test'
+		testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+		testImplementation 'org.testcontainers:testcontainers-postgresql'
+		testImplementation 'org.testcontainers:testcontainers-kafka'
+		testImplementation 'org.testcontainers:testcontainers-mongodb'
+		testImplementation 'org.testcontainers:testcontainers-elasticsearch'
 		// 비동기(Kafka 소비) 결과를 기다리는 데 필요하다. sleep 대신 조건 대기.
 		// [JA] 非同期(Kafka 消費)の結果を待つのに必要。sleep の代わりに条件待ち。
 		testImplementation 'org.awaitility:awaitility'
@@ -133,13 +143,12 @@ subprojects {
 		// 분산 추적 — OpenTelemetry(docs/63). traceId/spanId 생성·전파는 Micrometer Tracing 의 OTel 브리지가,
 		// 내보내기는 OTLP(HTTP)가 한다 → OTel Collector → Jaeger · spanmetrics(Prometheus).
 		// 코드는 벤더 중립 API(io.micrometer.tracing.*)만 쓰므로 브리지만 바꿨다(예전: Brave + Zipkin 리포터).
-		// 버전은 Spring Boot BOM 이 관리한다. 수집기 주소는 application-common.yml 의 management.otlp.tracing.endpoint.
-		// [JA] 分散トレーシング — OpenTelemetry(docs/63)。traceId/spanId の生成・伝播は Micrometer Tracing の OTel ブリッジが、
-		//      エクスポートは OTLP(HTTP)が行う → OTel Collector → Jaeger · spanmetrics(Prometheus)。
-		//      コードはベンダー中立 API(io.micrometer.tracing.*)だけを使うのでブリッジだけ替えた(以前: Brave + Zipkin レポーター)。
-		//      バージョンは Spring Boot BOM が管理する。コレクタのアドレスは application-common.yml の management.otlp.tracing.endpoint。
+		// 버전은 Spring Boot BOM 이 관리한다. 수집기 주소는 application-common.yml 의 management.opentelemetry.tracing.export.otlp.endpoint.
 		implementation 'io.micrometer:micrometer-tracing-bridge-otel'
 		implementation 'io.opentelemetry:opentelemetry-exporter-otlp'
+		// Boot 4 — 추적 · OTLP 내보내기 자동 설정 모듈 ／ [JA] Boot 4 のトレース · OTLP 送信の自動設定モジュール
+		implementation 'org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry'
+		implementation 'org.springframework.boot:spring-boot-opentelemetry'
 
     }
 		
@@ -152,10 +161,6 @@ subprojects {
 		// API 1.32 로 붙어, 최신 Docker Engine(29.x, 최소 1.40 요구)에서
 		//   "client version 1.32 is too old"
 		// 로 컨테이너를 아예 띄우지 못한다. 최신 Testcontainers 로 올려 이를 회피한다.
-		// [JA] Spring Boot 3.4.1 が固定する Testcontainers 1.20.4 は docker-java クライアントが
-		//      API 1.32 で接続し、最新の Docker Engine(29.x、最低 1.40 要求)では
-		//      "client version 1.32 is too old" でコンテナをまったく起動できない。最新の Testcontainers に上げてこれを回避する。
-		mavenBom "org.testcontainers:testcontainers-bom:1.21.4"
 	}
 }
 

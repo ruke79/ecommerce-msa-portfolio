@@ -34,8 +34,8 @@ class TransactionalSendsTest {
 
     private KafkaTemplate<String, String> transactionalTemplate() {
         MockProducerFactory<String, String> factory = new MockProducerFactory<>((tx, id) -> {
-            last[0] = new MockProducer<>(true, new StringSerializer(), new StringSerializer());
-            last[0].initTransactions();   // 실제 팩토리가 하는 일 [JA] 実際のファクトリーがすること
+            last[0] = new MockProducer<>(true, null, new StringSerializer(), new StringSerializer());
+            last[0].initTransactions();   // 실제 팩토리가 하는 일
             return last[0];
         }, "tx-");
         return new KafkaTemplate<>(factory);
@@ -102,7 +102,7 @@ class TransactionalSendsTest {
     @Test
     @DisplayName("runCommitted — 트랜잭션 프로듀서가 아니면 그냥 보낸다")
     void runCommittedOnPlainTemplateSendsDirectly() {
-        MockProducer<String, String> producer = new MockProducer<>(true, new StringSerializer(), new StringSerializer());
+        MockProducer<String, String> producer = new MockProducer<>(true, null, new StringSerializer(), new StringSerializer());
         KafkaTemplate<String, String> template = new KafkaTemplate<>(new MockProducerFactory<>(() -> producer));
 
         TransactionalSends.runCommitted(template, ops -> ops.send("order-status", "v"));
@@ -113,7 +113,7 @@ class TransactionalSendsTest {
     @Test
     @DisplayName("트랜잭션 프로듀서가 아니면 그냥 보낸다")
     void nonTransactionalTemplateSendsDirectly() {
-        MockProducer<String, String> producer = new MockProducer<>(true, new StringSerializer(), new StringSerializer());
+        MockProducer<String, String> producer = new MockProducer<>(true, null, new StringSerializer(), new StringSerializer());
         KafkaTemplate<String, String> template = new KafkaTemplate<>(new MockProducerFactory<>(() -> producer));
 
         TransactionalSends.run(template, ops -> ops.send("cart-empty", "v"));

@@ -9,16 +9,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.BatchStatus;
-import org.springframework.batch.core.JobExecution;
-import org.springframework.batch.core.JobParameters;
-import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.repository.support.ResourcelessJobRepository;
 import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.core.step.tasklet.TaskletStep;
-import org.springframework.batch.item.ItemProcessor;
-import org.springframework.batch.item.support.ListItemReader;
-import org.springframework.batch.support.transaction.ResourcelessTransactionManager;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.support.ListItemReader;
+import org.springframework.batch.infrastructure.support.transaction.ResourcelessTransactionManager;
 
 import com.project.catalog_service.service.ImageService.ImageUploadException;
 
@@ -41,8 +41,7 @@ class ImportFaultToleranceTest {
                 .writer(chunk -> written.addAll(chunk.getItems())), skipLimit)
                 .build();
         JobExecution job = repo.createJobExecution("j", new JobParameters());
-        StepExecution exec = job.createStepExecution("s");
-        repo.add(exec);
+        StepExecution exec = repo.createStepExecution("s", job);   // Spring Batch 6 ／ [JA] Spring Batch 6 の API
         step.execute(exec);
         return exec;
     }

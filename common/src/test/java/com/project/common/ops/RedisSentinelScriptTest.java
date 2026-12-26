@@ -271,7 +271,7 @@ class RedisSentinelScriptTest {
     void oldMasterAfterCutoverBlocksRollback() throws Exception {
         oldRestartedAsMaster();
         Run st = run("status");
-        assertThat(st.out()).contains("단계: old-master").contains("reattach-old");
+        assertThat(st.out()).contains("段階: old-master").contains("reattach-old");
         Run r = run("rollback");
         assertThat(r.code()).isNotZero();
         assertThat(r.out()).contains("reattach-old");
@@ -285,7 +285,7 @@ class RedisSentinelScriptTest {
         Run r = run("reattach-old");
         assertThat(r.code()).as(r.out()).isZero();
         assertThat(file("order.log")).isEqualTo(String.join("\n", "old-masterauth", "old-priority-0", "old-replica-of-a", ""));
-        assertThat(run("status").out()).contains("단계: cutover");
+        assertThat(run("status").out()).contains("段階: cutover");
         Files.delete(fake.resolve("order.log"));
         Run back = run("rollback");
         assertThat(back.code()).as(back.out()).isZero();
@@ -297,10 +297,10 @@ class RedisSentinelScriptTest {
         cutOver();
         state("old_gone", "1");
         Run st = run("status");
-        assertThat(st.out()).contains("단계: cutover").contains("옛 redis: 닿지 않음");
+        assertThat(st.out()).contains("段階: cutover").contains("旧 redis: 届かない");
         Run r = run("reattach-old");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(r.out()).contains("할 것 없음");
+        assertThat(r.out()).contains("やることはない");
         assertThat(file("order.log")).isEmpty();
     }
 

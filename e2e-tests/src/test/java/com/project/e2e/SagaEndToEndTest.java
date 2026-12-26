@@ -183,7 +183,8 @@ class SagaEndToEndTest {
         //      **ローカルビルドのイメージには適用されない**(適用されるとミラーで探して 404 になる)。
         return new ImageFromDockerfile("e2e.local/" + module + ":test", false)
                 .withDockerfileFromBuilder(builder -> builder
-                        .from(BASE_IMAGE)
+                        // Testcontainers 2 는 '태그@다이제스트' 를 이름으로 받지 않는다 — 다이제스트만 남긴다(고정은 그대로) ／ [JA] Testcontainers 2 は「タグ@ダイジェスト」を受け付けない — ダイジェストだけ残す
+                        .from(BASE_IMAGE.replaceFirst(":[^@/:]+@", "@"))
                         .copy("app.jar", "/app.jar")
                         .entryPoint("java", "-jar", "/app.jar", "--spring.profiles.active=local")
                         .build())

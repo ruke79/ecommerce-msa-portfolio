@@ -10,9 +10,9 @@ import com.project.common.dto.chat.request.ChatRoomRequest;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
 
 import java.time.LocalDateTime;
@@ -39,12 +39,11 @@ import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 // [JA] チャットルーム作成は ChatApiController にあるのにスライスに StompController だけを入れていたため
 //      対象コントローラが読み込まれず、このクラスのテストはずっと 404 だった(docs/14 B-17)。
 @WebMvcTest(controllers = {StompController.class, ChatApiController.class})
-@MockBean(JpaMetamodelMappingContext.class)
+@MockitoBean(types = JpaMetamodelMappingContext.class)
 // StompController 가 상담 메시지의 권한을 SupportService 에 묻는다(docs/58).
-// [JA] StompController が相談メッセージの権限を SupportService に問い合わせる(docs/58)。
-@MockBean(com.project.chat_service.service.SupportService.class)
+@MockitoBean(types = com.project.chat_service.service.SupportService.class)
 public class ChatControllerTest extends MvcTestBasic {
-    @MockBean
+    @MockitoBean
     ChatService chatService;
 
     

@@ -196,12 +196,13 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
             org.springframework.beans.factory.ObjectProvider<com.project.common.redis.shard.CacheShards> cacheShards) {
         com.project.common.redis.shard.CacheShards shards = cacheShards.getIfAvailable();
         return redisCacheManager(shards == null
-                ? RedisCacheWriter.nonLockingRedisCacheWriter(redisConnectionFactory, BatchStrategies.scan(500))
+                ? RedisCacheWriter.create(redisConnectionFactory, c -> c.batchStrategy(BatchStrategies.scan(500)).immediateWrites())
                 : new com.project.common.redis.shard.ShardedRedisCacheWriter(shards));
     }
 
+    // immediateWrites() — Spring Data Redis 4 의 비동기 쓰기를 끈다(ShardedRedisCacheWriter 의 주석) ／ [JA] Spring Data Redis 4 の非同期書き込みを切る
     public RedisCacheManager redisCacheManager(RedisConnectionFactory redisConnectionFactory) {
-        return redisCacheManager(RedisCacheWriter.nonLockingRedisCacheWriter(redisConnectionFactory, BatchStrategies.scan(500)));
+        return redisCacheManager(RedisCacheWriter.create(redisConnectionFactory, c -> c.batchStrategy(BatchStrategies.scan(500)).immediateWrites()));
     }
 
     RedisCacheManager redisCacheManager(RedisCacheWriter writer) {

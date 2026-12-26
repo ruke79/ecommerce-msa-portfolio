@@ -67,8 +67,7 @@ import com.project.common.dto.catalog.request.SearchParamsRequest;
 @DisplayName("ES 검색 경로 — 재색인 · PostgreSQL 과 같은 결과 · 대기열 · 세대 (Testcontainers)")
 class EsCatalogSearchIntegrationTest {
 
-    static ElasticsearchContainer elasticsearch = new ElasticsearchContainer(DockerImageName.parse("elasticsearch:8.15.5")
-            .asCompatibleSubstituteFor("docker.elastic.co/elasticsearch/elasticsearch"))
+    static ElasticsearchContainer elasticsearch = new ElasticsearchContainer(EsTestImage.image())
             .withEnv("xpack.security.enabled", "false")
             .withEnv("discovery.type", "single-node")
             .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
@@ -90,6 +89,7 @@ class EsCatalogSearchIntegrationTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.elasticsearch.uris", () -> "http://" + elasticsearch.getHttpHostAddress());
+        registry.add("catalog.search.es-server-major", EsTestImage::serverMajor);
         registry.add("spring.elasticsearch.username", () -> "");
         registry.add("spring.elasticsearch.password", () -> "");
         registry.add("spring.elasticsearch.ssl.bundle", () -> "");
@@ -376,7 +376,7 @@ class EsCatalogSearchIntegrationTest {
         assertThat(index.writeTargets()).containsExactly(two.generation());
         Thread.sleep(1100);
         SearchIndexRebuilder.Result three = rebuilder.rebuild();
-        Set<String> all = index.client().indices().get(g -> g.index(ProductSearchIndex.PREFIX + "*")).result().keySet();
+        Set<String> all = index.client().indices().get(g -> g.index(ProductSearchIndex.PREFIX + "*")).indices().keySet();
         assertThat(all).containsExactlyInAnyOrder(two.generation(), three.generation());
     }
 }

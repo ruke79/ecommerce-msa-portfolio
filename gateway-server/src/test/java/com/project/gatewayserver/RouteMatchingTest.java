@@ -17,6 +17,7 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.cloud.gateway.config.GatewayProperties;
 import org.springframework.cloud.gateway.handler.predicate.MethodRoutePredicateFactory;
 import org.springframework.cloud.gateway.handler.predicate.PathRoutePredicateFactory;
+import org.springframework.boot.webflux.autoconfigure.WebFluxProperties;
 import org.springframework.cloud.gateway.handler.predicate.PredicateDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinition;
 import org.springframework.core.env.StandardEnvironment;
@@ -108,7 +109,7 @@ class RouteMatchingTest {
             if (p.getName().equals("Path")) {
                 PathRoutePredicateFactory.Config c = new PathRoutePredicateFactory.Config();
                 c.setPatterns(new ArrayList<>(p.getArgs().values()));
-                parts.add(new PathRoutePredicateFactory().apply(c));
+                parts.add(new PathRoutePredicateFactory(new WebFluxProperties()).apply(c));
             } else if (p.getName().equals("Method")) {
                 MethodRoutePredicateFactory.Config c = new MethodRoutePredicateFactory.Config();
                 c.setMethods(p.getArgs().values().stream().map(String::trim).map(HttpMethod::valueOf).toArray(HttpMethod[]::new));

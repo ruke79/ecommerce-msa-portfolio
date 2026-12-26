@@ -2,3 +2,6 @@
 # 서비스 간 호출의 쉬는 연결 수(http.maxConnections 5 → 64) — keep-alive 캐시를 처음 쓰기 전에(HttpKeepAlive, docs/83 §5)
 org.springframework.boot.SpringApplicationRunListener=com.project.common.config.JvmSslPasswords$RunListener,\
 com.project.common.config.HttpKeepAlive$RunListener
+
+# Boot 4 1단계 — HTTP 변환기는 Jackson 2(Jackson2Defaults, docs/104 §3) ／ [JA] HTTP 変換器は Jackson 2
+org.springframework.boot.EnvironmentPostProcessor=com.project.common.config.Jackson2Defaults

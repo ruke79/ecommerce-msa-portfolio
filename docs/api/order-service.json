@@ -191,6 +191,10 @@
           "id" : {
             "type" : "string"
           },
+          "isPaid" : {
+            "type" : "boolean",
+            "writeOnly" : true
+          },
           "orderStatus" : {
             "type" : "string"
           },

@@ -1,9 +1,9 @@
 package com.project.catalog_service.batch.config;
 
-import org.springframework.batch.core.SkipListener;
+import org.springframework.batch.core.listener.SkipListener;
 import org.springframework.batch.core.step.builder.FaultTolerantStepBuilder;
 import org.springframework.batch.core.step.builder.SimpleStepBuilder;
-import org.springframework.batch.item.file.FlatFileParseException;
+import org.springframework.batch.infrastructure.item.file.FlatFileParseException;
 
 import com.project.catalog_service.service.ImageService.ImageUploadException;
 

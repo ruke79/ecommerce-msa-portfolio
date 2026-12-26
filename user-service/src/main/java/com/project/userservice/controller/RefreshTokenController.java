@@ -95,8 +95,7 @@ public class RefreshTokenController {
 
         if (refresh == null || refresh.isBlank()) {
             // 세션 없음 — 오류가 아니다. 로그 없이(방문자마다 한 줄씩 남기면 로그만 늘어난다).
-            // [JA] セッションなし — エラーではない。ログなしで(訪問者ごとに一行残すとログが増えるだけだ)。
-            return new ResponseEntity<>(null, HttpStatus.NO_CONTENT);
+            return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
         }
 
         //expired check

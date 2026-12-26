@@ -29,8 +29,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.cloud.openfeign.FeignAutoConfiguration;
@@ -57,6 +57,8 @@ import com.sun.net.httpserver.HttpsServer;
  * 本物の Spring Cloud OpenFeign の配線(自動設定 · {@code @EnableFeignClients} · Spring デコーダー)で、Spring MVC のように chunked で
  * 応答する <b>HTTPS</b> サーバーに同じクライアントで何度も呼び、サーバーが受けた接続数を数える。平文 HTTP では JDK が閉じるときに残った
  * 終端チャンクを読み切って接続を生かすので(だからこの欠陥が見えにくかった)、サービス間と同じ TLS で測る。
+ *
+ * <p>[JA] サービス間の Feign 応答を最後まで読む — chunked JSON でも接続を再利用する。本物の OpenFeign の配線で数える。
  */
 @DisplayName("Feign 응답을 끝까지 읽기 — chunked JSON 의 연결 재사용")
 class FeignResponseBodyTest {
@@ -134,9 +136,9 @@ class FeignResponseBodyTest {
 
     private ApplicationContextRunner runner(boolean withCapability) {
         AutoConfigurations auto = withCapability
-                ? AutoConfigurations.of(JacksonAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
+                ? AutoConfigurations.of(Jackson2AutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
                         FeignAutoConfiguration.class, FeignResponseBodyAutoConfiguration.class)
-                : AutoConfigurations.of(JacksonAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
+                : AutoConfigurations.of(Jackson2AutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
                         FeignAutoConfiguration.class);
         return new ApplicationContextRunner()
                 .withConfiguration(auto)

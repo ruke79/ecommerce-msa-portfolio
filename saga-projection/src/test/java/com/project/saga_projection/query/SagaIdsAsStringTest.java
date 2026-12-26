@@ -30,7 +30,9 @@ class SagaIdsAsStringTest {
     private static final long PAYMENT = 718203948576120877L;
 
     private final SagaQueryService service = mock(SagaQueryService.class);
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new SagaQueryController(service)).build();
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new SagaQueryController(service))
+            // Boot 4 1단계 — 서비스와 같은 Jackson 2 변환기(standaloneSetup 의 기본은 Jackson 3) ／ [JA] サービスと同じ Jackson 2 の変換器
+            .setMessageConverters(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter()).build();
 
     @Test
     @DisplayName("🔴 orderId · customerId · paymentId 가 끝자리까지 그대로")

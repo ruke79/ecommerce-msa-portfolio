@@ -79,7 +79,7 @@ public class PortOnePaymentGateway implements PortOneGateway {
     private final ReentrantLock tokenLock = new ReentrantLock();
 
     public PortOnePaymentGateway(RestClient http, String apiKey, String apiSecret) {
-        this.http = http;
+        this.http = com.project.common.config.Jackson2Http.json(http);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
         this.apiKey = apiKey;
         this.apiSecret = apiSecret;
     }

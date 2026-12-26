@@ -72,7 +72,7 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PortOneV2PaymentGateway(RestClient http, String apiSecret) {
-        this.http = http;
+        this.http = com.project.common.config.Jackson2Http.json(http);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
         this.apiSecret = apiSecret;
     }
 

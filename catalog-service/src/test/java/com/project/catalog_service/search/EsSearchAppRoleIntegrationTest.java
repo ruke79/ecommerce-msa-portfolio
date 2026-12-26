@@ -50,8 +50,7 @@ class EsSearchAppRoleIntegrationTest {
     static final String ELASTIC = "elastic-test-pw";
     static final String APP = "app-test-pw-1234567890";
 
-    static ElasticsearchContainer elasticsearch = new ElasticsearchContainer(DockerImageName.parse("elasticsearch:8.15.5")
-            .asCompatibleSubstituteFor("docker.elastic.co/elasticsearch/elasticsearch"))
+    static ElasticsearchContainer elasticsearch = new ElasticsearchContainer(EsTestImage.image())
             .withEnv("xpack.security.enabled", "true")
             .withEnv("xpack.security.http.ssl.enabled", "false")
             .withEnv("xpack.security.transport.ssl.enabled", "false")
@@ -102,6 +101,7 @@ class EsSearchAppRoleIntegrationTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.elasticsearch.uris", () -> "http://" + elasticsearch.getHttpHostAddress());
+        registry.add("catalog.search.es-server-major", EsTestImage::serverMajor);
         registry.add("spring.elasticsearch.username", () -> "search_app");
         registry.add("spring.elasticsearch.password", () -> APP);
         registry.add("spring.elasticsearch.ssl.bundle", () -> "");

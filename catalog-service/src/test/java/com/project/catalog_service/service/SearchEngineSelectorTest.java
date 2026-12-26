@@ -107,9 +107,10 @@ class SearchEngineSelectorTest {
         long es = IntStream.range(0, 2_000).filter(i -> {
             Params p = new Params(null);
             p.setCategory(String.valueOf(i));
+            p.setBrand("^Acme");
             return s.select(p) == SearchEngine.ES;
         }).count();
-        assertThat(es).as("카테고리 2,000개의 약 절반").isBetween(800L, 1_200L);
+        assertThat(es).as("카테고리 2,000개 × 브랜드 필터의 약 절반").isBetween(800L, 1_200L);
 
         for (int i = 0; i < 50; i++) {
             Params first = new Params(null);
@@ -122,6 +123,40 @@ class SearchEngineSelectorTest {
             later.setIncludeFilters(false);
             assertThat(s.select(later)).isEqualTo(s.select(first));
         }
+    }
+
+    @Test
+    @DisplayName("🔴 조건 없는 목록(카테고리만 · 전체)은 100% 여도 POSTGRES — 플래그를 평가하지 않는다. 필터 · 검색어가 붙으면 ES")
+    void plainListingGoesToPostgres() throws Exception {
+        Client client = mock(Client.class);
+        SearchEngineSelector plain = new SearchEngineSelector(client, true);
+        Params category = new Params(null);
+        category.setCategory("3");
+        category.setSubCategory("12");
+        category.setPage(4);
+        assertThat(plain.select(category)).isEqualTo(SearchEngine.POSTGRES);
+        assertThat(plain.select(new Params("  "))).isEqualTo(SearchEngine.POSTGRES);
+        verifyNoInteractions(client);
+
+        SearchEngineSelector all = new SearchEngineSelector(flags(100), true);
+        assertThat(all.select(category)).isEqualTo(SearchEngine.POSTGRES);
+        Params priced = new Params(null);
+        priced.setCategory("3");
+        priced.setLowPrice(new java.math.BigDecimal("1000"));
+        assertThat(all.select(priced)).isEqualTo(SearchEngine.ES);
+        Params rated = new Params(null);
+        rated.setRating(4.0f);
+        assertThat(all.select(rated)).isEqualTo(SearchEngine.ES);
+        assertThat(all.select(new Params("nike"))).isEqualTo(SearchEngine.ES);
+    }
+
+    @Test
+    @DisplayName("스위치를 끄면(catalog.search.es.plain-listing-to-postgres=false) 조건 없는 목록도 플래그대로")
+    void plainListingSwitchOff() throws Exception {
+        SearchEngineSelector s = new SearchEngineSelector(flags(100), true, false);
+        Params category = new Params(null);
+        category.setCategory("3");
+        assertThat(s.select(category)).isEqualTo(SearchEngine.ES);
     }
 
     @Test

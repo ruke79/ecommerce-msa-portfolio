@@ -3,7 +3,7 @@ package com.project.catalog_service.batch.processor;
 import com.project.catalog_service.dto.data.CategoryCsvDto;
 import com.project.catalog_service.model.Category;
 
-import org.springframework.batch.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
 import org.springframework.stereotype.Component;
 
 @Component

@@ -3,8 +3,9 @@ package com.project.catalog_service.search;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.apache.http.client.config.RequestConfig;
-import org.elasticsearch.client.RequestOptions;
+import java.util.concurrent.TimeUnit;
+import org.apache.hc.client5.http.config.RequestConfig;
+import co.elastic.clients.transport.rest5_client.low_level.RequestOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -15,7 +16,7 @@ import com.project.common.feign.UpstreamCircuitBreakers;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
-import co.elastic.clients.transport.rest_client.RestClientOptions;
+import co.elastic.clients.transport.rest5_client.Rest5ClientOptions;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -52,13 +53,15 @@ public class EsCatalogSearch {
             @Value("${catalog.search.es.read-timeout-ms:1000}") int readMs,
             @Value("${catalog.search.es.query-timeout:800ms}") String esTimeout) {
         RequestOptions options = RequestOptions.DEFAULT.toBuilder()
+                // Boot 4 · ES 클라이언트 9 — 전송이 HttpClient 5(rest5_client)로. 소켓 읽기 시간은 응답 시간(responseTimeout)이 됐다.
+                // [JA] Boot 4 · ES クライアント 9 — 転送が HttpClient 5 に。ソケットの読み取り時間は応答時間(responseTimeout)になった
                 .setRequestConfig(RequestConfig.custom()
-                        .setConnectTimeout(connectMs)
-                        .setConnectionRequestTimeout(connectMs)
-                        .setSocketTimeout(readMs)
+                        .setConnectTimeout(connectMs, TimeUnit.MILLISECONDS)
+                        .setConnectionRequestTimeout(connectMs, TimeUnit.MILLISECONDS)
+                        .setResponseTimeout(readMs, TimeUnit.MILLISECONDS)
                         .build())
                 .build();
-        this.client = client.withTransportOptions(new RestClientOptions(options, false));
+        this.client = client.withTransportOptions(new Rest5ClientOptions(options, false));
         this.meters = meters;
         this.esTimeout = esTimeout;
         CircuitBreakerConfig config = CircuitBreakerConfig.from(UpstreamCircuitBreakers.defaultConfig())

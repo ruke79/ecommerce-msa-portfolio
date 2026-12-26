@@ -40,7 +40,9 @@ class CartRequestLimitTest {
     @BeforeEach
     void setUp() {
         svc = mock(CartService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new CartController(svc)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new CartController(svc))
+            // Boot 4 1단계 — 서비스와 같은 Jackson 2 변환기(standaloneSetup 의 기본은 Jackson 3) ／ [JA] サービスと同じ Jackson 2 の変換器
+            .setMessageConverters(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter()).build();
     }
 
     /** {"products":[{}, {}, …]} — 줄 n개. [JA] 行 n 個。 */

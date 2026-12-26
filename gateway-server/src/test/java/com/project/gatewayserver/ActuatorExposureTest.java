@@ -6,7 +6,7 @@ import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpMethod;
@@ -28,10 +28,11 @@ import org.springframework.web.reactive.function.client.WebClient;
  * トンネルが {@code /actuator} をゲートウェイへ送らない(B-82)。2026-11-17 までゲートウェイの yml に {@code refresh, busrefresh} が書かれていたが、
  * {@code spring.config.import} で読んだ application-common.yml の一覧が優先し、実際には 404 だった(この試験で確認 — 死んだ設定なので消した)。
  * 設定を読む順序が変わったり、共通一覧に書き込みエンドポイントが入ったりするとここで捕まる。ファイル側のガードは common の B-112。
+ *
+ * <p>[JA] ゲートウェイ自身の actuator は読み取りの四つだけ — 実際の設定で起動して refresh などが 404 であることを確かめる。
  */
 // Spring Boot 시험은 지표 내보내기(prometheus)를 끈다 — 운영처럼 켠다(추적은 끈 채)
-// [JA] Spring Boot のテストはメトリクスエクスポート(prometheus)を切る — 本番のように有効にする(トレースは切ったまま)
-@AutoConfigureObservability(tracing = false)
+@AutoConfigureMetrics
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DisplayName("B-112: 게이트웨이 actuator — refresh · env · gateway 는 404, 프로브 · 지표는 200")
 class ActuatorExposureTest {

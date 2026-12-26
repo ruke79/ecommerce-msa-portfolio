@@ -15,9 +15,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.actuate.autoconfigure.opentelemetry.OpenTelemetryAutoConfiguration;
-import org.springframework.boot.actuate.autoconfigure.tracing.OpenTelemetryTracingAutoConfiguration;
-import org.springframework.boot.actuate.autoconfigure.tracing.otlp.OtlpTracingAutoConfiguration;
+import org.springframework.boot.opentelemetry.autoconfigure.OpenTelemetrySdkAutoConfiguration;
+import org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.OpenTelemetryTracingAutoConfiguration;
+import org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.otlp.OtlpTracingAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -36,7 +36,7 @@ import io.opentelemetry.sdk.trace.SdkTracerProvider;
  * 추적이 <b>실제로 OTLP 로 나가는가</b> — 공유 설정(application-common.yml) 그대로 (docs/63).
  *
  * <p>Brave · Zipkin 에서 OpenTelemetry 로 옮기면서 설정 키가 전부 바뀌었다({@code management.zipkin.*} →
- * {@code management.otlp.tracing.*}). 키 이름이 하나라도 틀리면 기동은 멀쩡하고 추적만 조용히 사라진다 —
+ * {@code management.opentelemetry.tracing.export.otlp.*}). 키 이름이 하나라도 틀리면 기동은 멀쩡하고 추적만 조용히 사라진다 —
  * Zipkin 시절에 파드 안의 {@code localhost:9411} 로 보내며 실제로 겪었다(B-59). 그래서 설정 파일을 읽어
  * 자동 설정을 띄우고, 가짜 수집기(JDK HTTP 서버)가 스팬을 받는지까지 본다.
  *
@@ -89,7 +89,7 @@ class OtlpTracingExportTest {
                 .load("application-common", new ClassPathResource("application-common.yml"));
         return new ApplicationContextRunner()
                 .withInitializer(ctx -> common.forEach(ps -> ctx.getEnvironment().getPropertySources().addLast(ps)))
-                .withConfiguration(AutoConfigurations.of(OpenTelemetryAutoConfiguration.class,
+                .withConfiguration(AutoConfigurations.of(OpenTelemetrySdkAutoConfiguration.class,
                         OpenTelemetryTracingAutoConfiguration.class, OtlpTracingAutoConfiguration.class))
                 .withPropertyValues("spring.application.name=order-service",
                         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:" + collector.getAddress().getPort()

@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -35,7 +35,7 @@ import reactor.netty.http.client.HttpClient;
  *
  * <p>[JA] 管理ポートの分離 — アプリのポートに /actuator はなく、管理ポートはアプリの TLS を引き継ぐ。
  */
-@AutoConfigureObservability(tracing = false)
+@AutoConfigureMetrics
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "management.server.port=0")
 @DisplayName("B-119: 게이트웨이 관리 포트 — 앱 포트에 /actuator 없음 · 관리 포트는 HTTPS")
 class ManagementPortTest {

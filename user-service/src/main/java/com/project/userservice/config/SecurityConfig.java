@@ -2,8 +2,8 @@ package com.project.userservice.config;
 
 import jakarta.servlet.DispatcherType;
 
-import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
-import org.springframework.boot.actuate.health.HealthEndpoint;
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -176,6 +176,7 @@ public class SecurityConfig {
         SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
                 // CORS 는 게이트웨이가 처리한다(같은 출처 · 로컬은 게이트웨이 globalcors) — 여기서는 끈다.
                 // [JA] CORS はゲートウェイが処理する — ここでは切る。
+                // ／ [JA] CORS はゲートウェイが処理する — ここでは切る。
                 http.cors(cors -> cors.disable());
 
                 http.formLogin(login -> login.disable());

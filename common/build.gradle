@@ -130,24 +130,31 @@ dependencies {
 	// API 명세 뽑기(OpenApiSpec, docs/128) — 컨트롤러만 세우고 springdoc 으로 읽는다. 시험 클래스패스에만 있다(운영 jar 와 무관).
 	// [JA] API 仕様の生成 — コントローラーだけを立て springdoc で読む。テストのクラスパスだけにある(本番の jar とは無関係)。
 	// [JA] API 仕様の生成 — テストのクラスパスにだけ載る(本番の jar とは無関係)。
-	testFixturesApi 'org.springdoc:springdoc-openapi-starter-webmvc-api:2.8.17'
+	testFixturesApi 'org.springdoc:springdoc-openapi-starter-webmvc-api:3.3.1'
 	testFixturesImplementation 'org.springframework.boot:spring-boot-starter-web'
 	testFixturesImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testFixturesImplementation 'org.springframework.boot:spring-boot-jackson2'   // Boot 4 — 명세 뽑기도 서비스와 같은 Jackson 2 매퍼로 ／ [JA] 仕様の生成もサービスと同じ Jackson 2 で
 	testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
 	// 파티션 잡의 실제 PostgreSQL 검증(OutboxPartitionMaintainerPostgresTest — containers 태그, CI 통합 단계).
 	// [JA] パーティションジョブの実 PostgreSQL 検証(OutboxPartitionMaintainerPostgresTest — containers タグ、CI 統合段階)。
 	testImplementation 'org.postgresql:postgresql'
-	testImplementation 'org.testcontainers:postgresql'
+	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	// 공용 Redis 주소(RedisEndpoints — 단일 또는 Sentinel, docs/119). Redis 를 쓰는 서비스는 spring-data-redis 를 이미 갖고 있다 —
 	// 위와 같은 이유로 compileOnly(eureka · config-server 로 끌고 가지 않는다). 시험은 Boot 자동 구성 · 실제 Sentinel 전환(containers).
 	// [JA] 共用 Redis のアドレス。Redis を使うサービスは既に spring-data-redis を持つので compileOnly。
 	compileOnly 'org.springframework.data:spring-data-redis'
+	// Boot 4 — 자동 설정이 기술마다 모듈로(DataSourceAutoConfiguration → spring-boot-jdbc · DataRedisAutoConfiguration →
+	// spring-boot-data-redis). after = … 로 순서만 가리키므로 compileOnly ／ [JA] Boot 4 で自動設定がモジュールに分かれた — 順序の指定だけなので compileOnly
+	compileOnly 'org.springframework.boot:spring-boot-jdbc'
+	compileOnly 'org.springframework.boot:spring-boot-data-redis'
+	testImplementation 'org.springframework.boot:spring-boot-jdbc'
+	testImplementation 'org.springframework.boot:spring-boot-data-redis'
 	// 캐시층 샤드 연결(CacheShardsAutoConfiguration — 명령 · 연결 상한, 끊긴 동안 명령 거절). 같은 까닭으로 compileOnly. [JA] 同じ理由で compileOnly
 	compileOnly 'io.lettuce:lettuce-core'
 	// Redisson 을 쓰는 서비스(cart · chat · order)의 공용 Redis 설정(RedissonEndpoints, docs/119 §4) — 그 서비스는 starter 로 이미 갖고 있다. 같은 까닭으로 compileOnly.
 	// [JA] Redisson を使うサービスの共用 Redis 設定 — そのサービスは starter で既に持つので compileOnly
-	compileOnly 'org.redisson:redisson:3.50.0'
-	testImplementation 'org.redisson:redisson:3.50.0'
+	compileOnly 'org.redisson:redisson:4.9.0'
+	testImplementation 'org.redisson:redisson:4.9.0'
 	testImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
 	// 관측 설정(observability/*.yml)을 구조로 읽는 가드(B-72) — 파이프라인 순서는 문자열로는 못 본다.
 	// [JA] 観測設定(observability/*.yml)を構造として読むガード(B-72) — パイプラインの順序は文字列では見られない。

@@ -407,7 +407,7 @@ public class UserController {
             try {
                 String username = userDetails.getUsername();
                 addressService.deleteShippingAddress(username, addressId);            
-                return new ResponseEntity<>(null, HttpStatus.OK);
+                return ResponseEntity.status(HttpStatus.OK).build();
             } catch (java.util.NoSuchElementException e) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(new MessageResponse(ClientMessage.of(e)));

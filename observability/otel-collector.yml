@@ -52,9 +52,9 @@ extensions:
 receivers:
   otlp:
     protocols:
-      # 서비스는 HTTP 만 쓴다(management.otlp.tracing.transport: http). gRPC 는 컨테이너 망 안에서만 연다 —
+      # 서비스는 HTTP 만 쓴다(management.opentelemetry.tracing.export.otlp.transport: http). gRPC 는 컨테이너 망 안에서만 연다 —
       # 노드 밖으로 여는 포트는 4318 하나다.
-      # [JA] サービスは HTTP のみを使う(management.otlp.tracing.transport: http)。gRPC はコンテナネットワーク内でのみ開く —
+      # [JA] サービスは HTTP のみを使う(management.opentelemetry.tracing.export.otlp.transport: http)。gRPC はコンテナネットワーク内でのみ開く —
       #      ノードの外に開くポートは 4318 だけである。
       grpc:
         endpoint: 0.0.0.0:4317

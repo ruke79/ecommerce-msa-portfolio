@@ -12,9 +12,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -51,8 +51,8 @@ import com.project.pay_service.repository.jpa.PaymentRepository;
         "eureka.client.enabled=false",
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({ PaymentService.class, OrderOutboxHelper.class, JacksonAutoConfiguration.class })
-@Transactional(propagation = Propagation.NOT_SUPPORTED)   // 테스트 트랜잭션이 서비스의 경계를 가리지 않게 [JA] テストのトランザクションがサービスの境界を隠さないように
+@Import({ PaymentService.class, OrderOutboxHelper.class, Jackson2AutoConfiguration.class })
+@Transactional(propagation = Propagation.NOT_SUPPORTED)   // 테스트 트랜잭션이 서비스의 경계를 가리지 않게
 @DisplayName("pay-service — 결제와 아웃박스는 한 트랜잭션")
 class PaymentPersistAtomicityTest {
 

@@ -93,6 +93,12 @@ eureka:
         trust-store-password: ${LOCAL_KEY_STORE_PASSWORD:}
 
 spring:
+  # Boot 4 — 기본 JSON 이 Jackson 3(tools.jackson)이 됐다. 판 올림 첫 단계는 동작을 바꾸지 않는다(docs/104 §3): 서비스 코드 · 캐시 ·
+  # Kafka · Feign 의 JSON 은 Jackson 2(com.fasterxml) 그대로, HTTP 변환기도 Jackson 2 로. Jackson 3 전환은 캐시 · 메시지 호환을 본 뒤 따로.
+  # [JA] Boot 4 — 既定の JSON が Jackson 3 に。最初の段階は動作を変えない: コード · キャッシュ · Kafka · Feign も HTTP 変換器も Jackson 2 のまま
+  http:
+    converters:
+      preferred-json-mapper: jackson2
   # 가상 스레드(JDK 21, docs/75 §5) — 기본 끔. 켜면(VIRTUAL_THREADS_ENABLED=true) Tomcat 요청 · @Scheduled · 이름 없는 @Async 가 가상 스레드로 돈다.
   # 이름 붙은 실행기(mailExecutor · sseExecutor · 배치 taskExecutor · chat 팬아웃) · Kafka 리스너는 그대로 플랫폼 스레드다. synchronized 안의 I/O 는
   # 캐리어를 붙잡으므로 쓰지 않는다(VirtualThreadReadinessTest). 실습 비교는 ops/53 jvm load … vt=1 → jvm default(docs/92 X-14) — 결과를 보고 기본값을 정한다.
@@ -239,13 +245,16 @@ management:
   tracing:
     sampling:
       probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
-  otlp:
-    tracing:
-      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
-      transport: http
   # 추적의 resource 속성 — Jaeger · spanmetrics 가 서비스를 가르는 이름(service.name)은 spring.application.name 이다.
   # [JA] トレースの resource 属性 — Jaeger・spanmetrics がサービスを区別する名前(service.name)は spring.application.name である。
+  # Boot 4 — 내보내기 키가 management.otlp.tracing.* → management.opentelemetry.tracing.export.otlp.* 로 옮겨졌다(옛 키는 묶이지 않는다).
+  # [JA] Boot 4 — 送信のキーが management.opentelemetry.tracing.export.otlp.* に移った(古いキーは束縛されない)
   opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+          transport: http
     resource-attributes:
       deployment.environment: ${DEPLOYMENT_ENVIRONMENT:local}
 # ── 로그 출력 스위치 (docs/51 §3) ─────────────────────────────────────────────

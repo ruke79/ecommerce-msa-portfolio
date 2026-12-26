@@ -23,7 +23,7 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
  *
  * <p>[JA] 共用 Redis が Sentinel のときだけ監視を置く — Boot 自動構成のファクトリも手作りのファクトリも、Sentinel を知るものはまとめて張り直す。
  */
-@AutoConfiguration(afterName = "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration")
+@AutoConfiguration(afterName = "org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration")
 @ConditionalOnClass({ LettuceConnectionFactory.class, RedisMessageListenerContainer.class })
 @Conditional(RedisSentinelWatchdogAutoConfiguration.SentinelConfigured.class)
 public class RedisSentinelWatchdogAutoConfiguration {

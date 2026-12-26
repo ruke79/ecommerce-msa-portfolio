@@ -81,7 +81,7 @@ public class FrankfurterFxRateSource implements FxRateSource {
     }
 
     FrankfurterFxRateSource(RestClient client, Duration ttl, Clock clock) {
-        this.client = client;
+        this.client = com.project.common.config.Jackson2Http.json(client);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
         this.ttl = ttl;
         this.clock = clock;
     }

@@ -27,7 +27,7 @@ import com.project.catalog_service.document.ProductDocument;
 import com.project.catalog_service.mapper.ProductDocumentMapper;
 import com.project.catalog_service.model.Product;
 import org.mockito.ArgumentCaptor;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.cache.CacheManager;
 
 import com.project.catalog_service.search.SearchIndexQueue;
@@ -105,8 +105,7 @@ class RatingBatchServiceTest {
     private CacheManager cacheManager;
 
     /** 색인 대기열은 ES 배포에만 있다 — 여기서는 가짜로 무엇이 들어가는지만 본다. */
-    // [JA] 索引キューは ES のデプロイにだけある — ここでは偽物で何が入るかだけを見る。
-    @MockBean
+    @MockitoBean
     private SearchIndexQueue queue;
 
     @BeforeEach

@@ -54,15 +54,9 @@ spring:
       uris: https://localhost:9200
       username: ${LOCAL_ELASTICSEARCH_USERNAME}
       password: ${LOCAL_ELASTICSEARCH_PASSWORD}
-      ssl:
-        bundle: "my-elasticsearch-ssl"
-  ssl:
-      bundle:
-        pem:
-          my-elasticsearch-ssl:
-            truststore:
-              location: "classpath: ${LOCAL_CRT_PATH}"
-              type: "PEM"
+  # Boot 4 — ES 의 SSL 번들(my-elasticsearch-ssl)을 뺐다. 경로가 "classpath: <파일 경로>" 라 한 번도 읽히지 않던 설정인데(운영은 http 로
+  # 붙는다, k8s/41), Boot 4 는 등록된 번들을 기동 때 모두 읽어(SSL 지표) **catalog 가 뜨지 못한다.** TLS 로 붙일 때 올바른 경로로 다시 넣는다.
+  # [JA] Boot 4 — ES の SSL バンドルを外した。パスが誤りで一度も読まれていなかった設定だが、Boot 4 は登録済みバンドルを起動時にすべて読み（SSL メトリクス）、catalog が起動できない。
    # client.rest.coneection-timeout는 오타로 보이며, connection-timeout으로 수정했습니다.
    # [JA] client.rest.coneection-timeout は誤字と思われ、connection-timeout に修正した。
   elasticsearch.client.rest.connection-timeout: 600s

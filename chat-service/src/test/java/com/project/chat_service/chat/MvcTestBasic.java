@@ -8,8 +8,8 @@ package com.project.chat_service.chat;
 // import com.example.plantchatservice.service.chat.MessageSender;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.cloud.client.circuitbreaker.CircuitBreakerFactory;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -23,17 +23,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.chat_service.common.util.TokenHandler;
 
 import org.junit.jupiter.api.BeforeEach;
-// @MockBean(MongoChatRepository.class)
-// @MockBean(JpaMetamodelMappingContext.class)
-// @MockBean(ChatRoomRepository.class)
-// @MockBean(MessageSender.class)
-// @MockBean(AggregationSender.class)
- @MockBean(MongoTemplate.class)
-// @MockBean(PlantServiceClient.class)
-// @MockBean(CircuitBreakerFactory.class)
-// @MockBean(ChatRoomService.class)
- @MockBean(TokenHandler.class)
-// @MockBean(ChatRepository.class)
+// @MockitoBean(MongoChatRepository.class)
+// @MockitoBean(JpaMetamodelMappingContext.class)
+// @MockitoBean(ChatRoomRepository.class)
+// @MockitoBean(MessageSender.class)
+// @MockitoBean(AggregationSender.class)
+ @MockitoBean(types = MongoTemplate.class)
+// @MockitoBean(PlantServiceClient.class)
+// @MockitoBean(CircuitBreakerFactory.class)
+// @MockitoBean(ChatRoomService.class)
+ @MockitoBean(types = TokenHandler.class)
+// @MockitoBean(ChatRepository.class)
 @AutoConfigureMockMvc
 @ExtendWith(SpringExtension.class)
 public class MvcTestBasic {

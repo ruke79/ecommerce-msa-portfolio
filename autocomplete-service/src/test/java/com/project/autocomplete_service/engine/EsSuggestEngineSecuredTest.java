@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import com.project.autocomplete_service.config.AutocompleteProperties;
 
@@ -38,8 +37,7 @@ class EsSuggestEngineSecuredTest {
     static final String APP = "app-test-pw-1234567890";
 
     @Container
-    static ElasticsearchContainer es = new ElasticsearchContainer(DockerImageName.parse("elasticsearch:8.15.5")
-            .asCompatibleSubstituteFor("docker.elastic.co/elasticsearch/elasticsearch"))
+    static ElasticsearchContainer es = new ElasticsearchContainer(EsTestImage.image())
             .withPassword(ELASTIC)
             .withEnv("xpack.security.enabled", "true")
             .withEnv("xpack.security.http.ssl.enabled", "false")

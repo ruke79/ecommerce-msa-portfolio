@@ -86,9 +86,9 @@ class ShardedRedisCacheWriterTest {
         ShardedRedisCacheWriter w = writer(s);
         String key = movedKey(s);
         List<String> targets = s.evictTargets(k(key));
-        w.remove("products", k(key));
+        w.evict("products", k(key));
         assertThat(targets).hasSize(2).contains("c");
-        for (String id : targets) verify(mocks.get(id)).remove("products", k(key));
+        for (String id : targets) verify(mocks.get(id)).evict("products", k(key));
         // 읽기는 새 링만 / [JA] 読みは新しいリングだけ
         w.get("products", k(key));
         verify(mocks.get(s.owner(k(key)))).get("products", k(key));
@@ -99,8 +99,8 @@ class ShardedRedisCacheWriterTest {
     void cleanAllShards() {
         CacheShards s = shards("a@a:1,c@c:1", "a@a:1,b@b:1");
         ShardedRedisCacheWriter w = writer(s);
-        w.clean("search_cache", k("search_cache::*"));
-        for (String id : List.of("a", "b", "c")) verify(mocks.get(id)).clean("search_cache", k("search_cache::*"));
+        w.clear("search_cache", k("search_cache::*"));
+        for (String id : List.of("a", "b", "c")) verify(mocks.get(id)).clear("search_cache", k("search_cache::*"));
     }
 
     @Test
@@ -129,9 +129,9 @@ class ShardedRedisCacheWriterTest {
     void evictRetriedOnce() {
         CacheShards s = shards("a@a:1", null);
         ShardedRedisCacheWriter w = writer(s);
-        doThrow(new RedisConnectionFailureException("blip")).doNothing().when(mocks.get("a")).remove("products", k("products::1"));
-        w.remove("products", k("products::1"));
-        verify(mocks.get("a"), times(2)).remove("products", k("products::1"));
+        doThrow(new RedisConnectionFailureException("blip")).doNothing().when(mocks.get("a")).evict("products", k("products::1"));
+        w.evict("products", k("products::1"));
+        verify(mocks.get("a"), times(2)).evict("products", k("products::1"));
         assertThat(evictFailures).isEmpty();
     }
 
@@ -140,9 +140,9 @@ class ShardedRedisCacheWriterTest {
     void evictPartialFailure() {
         CacheShards s = shards("a@a:1,b@b:1", null);
         ShardedRedisCacheWriter w = writer(s);
-        doThrow(new RedisConnectionFailureException("down")).when(mocks.get("a")).clean(eq("search_cache"), any());
-        assertThatThrownBy(() -> w.clean("search_cache", k("search_cache::*"))).isInstanceOf(RedisConnectionFailureException.class);
-        verify(mocks.get("b")).clean(eq("search_cache"), any());
+        doThrow(new RedisConnectionFailureException("down")).when(mocks.get("a")).clear(eq("search_cache"), any());
+        assertThatThrownBy(() -> w.clear("search_cache", k("search_cache::*"))).isInstanceOf(RedisConnectionFailureException.class);
+        verify(mocks.get("b")).clear(eq("search_cache"), any());
         assertThat(evictFailures).containsExactly("a/search_cache");
     }
 
@@ -152,8 +152,8 @@ class ShardedRedisCacheWriterTest {
         CacheShards s = shards("a@a:1", null);
         ShardedRedisCacheWriter w = writer(s);
         for (int i = 0; i < ShardBreaker.FAILURES; i++) s.breaker("a").failure();
-        w.remove("products", k("products::1"));
-        verify(mocks.get("a"), never()).remove(any(), any());
+        w.evict("products", k("products::1"));
+        verify(mocks.get("a"), never()).evict(any(), any());
         assertThat(evictFailures).containsExactly("a/products");
     }
 }

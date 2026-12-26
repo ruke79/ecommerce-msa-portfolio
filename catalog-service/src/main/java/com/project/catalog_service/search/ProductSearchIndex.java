@@ -101,13 +101,16 @@ public class ProductSearchIndex {
         if (!client.indices().existsAlias(a -> a.name(alias)).value()) {
             return List.of();
         }
-        return new ArrayList<>(new TreeSet<>(client.indices().getAlias(g -> g.name(alias)).result().keySet()));
+        return new ArrayList<>(new TreeSet<>(client.indices().getAlias(g -> g.name(alias)).aliases().keySet()));
     }
 
     /**
      * 새 세대를 만들고 쓰기 별칭에 더한다 — 이때부터 릴레이가 옛 · 새 둘 다에 쓴다. 새로 고침은 끈다(재색인 끝에 켠다).
      * [JA] 新しい世代を作り書きエイリアスに加える — この時からリレーが旧 · 新の両方に書く。リフレッシュは切る(再索引の終わりに入れる)。
      * sourceCount: PostgreSQL の生きた商品数(_meta — エイリアス切り替え前の点検)。
+     *
+     *
+     *
      *
      * @param sourceCount PostgreSQL 의 살아 있는 상품 수(_meta — 별칭 바꾸기 전 점검)
      */
@@ -187,7 +190,7 @@ public class ProductSearchIndex {
     }
 
     private void dropOldGenerations(String current, List<String> keep) throws IOException {
-        Set<String> all = new TreeSet<>(client.indices().get(g -> g.index(PREFIX + "*")).result().keySet());
+        Set<String> all = new TreeSet<>(client.indices().get(g -> g.index(PREFIX + "*")).indices().keySet());
         for (String i : all) {
             if (!i.equals(current) && !keep.contains(i)) {
                 client.indices().delete(d -> d.index(i));
@@ -204,6 +207,9 @@ public class ProductSearchIndex {
      * 문서 쓰기 · 지우기를 인덱스마다 한 번의 bulk 로 — 버전은 외부 버전(읽기 직전 DB 시각, 마이크로초).
      * [JA] 文書の書き込み · 削除をインデックスごとに一回の bulk で — バージョンは外部バージョン(読む直前の DB 時刻、マイクロ秒)。
      * 戻り値: 失敗した商品番号 → 理由(バージョン衝突 409 は「既により新しい文書」なので失敗ではない)。
+     *
+     *
+     *
      *
      * @return 실패한 상품 번호 → 사유(버전 충돌 409 는 '이미 더 새 문서' 라 실패가 아니다)
      */

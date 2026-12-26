@@ -6,9 +6,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
@@ -31,7 +32,9 @@ import org.testcontainers.utility.DockerImageName;
  */
 @Tag("containers")
 @Testcontainers
-@AutoConfigureObservability
+@AutoConfigureMetrics
+@AutoConfigureTracing
+@org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate // Boot 4 — TestRestTemplate 은 이 표지가 있어야 빈으로 온다 ／ [JA] Boot 4 ではこの注釈で Bean になる
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "management.server.port=0")
 @DisplayName("B-119: user-service 관리 포트 — EndpointRequest 규칙 · 앱 포트에 /actuator 없음 (Testcontainers)")
 class ManagementPortTest {

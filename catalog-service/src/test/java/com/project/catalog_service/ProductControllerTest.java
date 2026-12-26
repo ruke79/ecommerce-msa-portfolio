@@ -10,8 +10,8 @@ import com.project.common.response.MessageResponse; // 이 import 추가 [JA] �
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -51,35 +51,27 @@ class ProductControllerTest {
     private MockMvc mockMvc;
 
     // 컨트롤러가 의존하는 서비스를 가짜(Mock) 객체로 주입합니다.
-    // [JA] コントローラが依存するサービスを偽(Mock)オブジェクトとして注入する。
-    @MockBean
+    @MockitoBean
     private ProductService productService;
 
     // ProductController 는 CSV 일괄 등록(/products/load)을 ProductImportService 에 넘긴다.
     // @WebMvcTest 는 웹 계층 빈만 올리므로 이게 없으면 컨텍스트 로딩부터 실패해 이 클래스의
     // 테스트가 전부 깨진다. 예전에는 JobLauncher 와 Job 빈을 직접 주입받아서, 여기서도
     // 그 둘을 가짜로 세워 줘야 했다.
-    // [JA] ProductController は CSV 一括登録(/products/load)を ProductImportService に渡す。
-    //      @WebMvcTest は Web 層の Bean しか載せないので、これがないとコンテキストのロードから失敗してこのクラスのテストがすべて壊れる。
-    //      以前は JobLauncher と Job Bean を直接注入していたので、ここでもその二つを偽物として立てる必要があった。
-    @MockBean
+    @MockitoBean
     private ProductImportService productImportService;
 
     // 별점 묶음(docs/122 R4) — 컨트롤러가 의존한다.
-    // [JA] 評点の一括(docs/122 R4) — コントローラが依存する。
-    @MockBean
+    @MockitoBean
     private com.project.catalog_service.service.RatingBatchService ratingBatchService;
 
     // 남은 수량에서 결제 전 예약을 빼는 StockAvailability 는 진짜를 쓰고 저장소만 가짜로 — 예약이 없으면(빈 목록) 응답이
     // 서비스가 준 그대로인지, 있으면 빠지는지를 컨트롤러 경로에서 본다(docs/59 §5).
-    // [JA] 残数から決済前の予約を差し引く StockAvailability は本物を使い、リポジトリだけ偽物にする — 予約がなければ(空リスト)応答がサービスの返したままか、
-    //      あれば差し引かれるかをコントローラ経路で見る(docs/59 §5)。
-    @MockBean
+    @MockitoBean
     private com.project.catalog_service.repository.jpa.data.StockReservationRepository stockReservations;
 
     // 지금 수량(캐시를 믿지 않는다) — 빈 목록이면 캐시의 수량 그대로.
-    // [JA] いまの数量(キャッシュを信用しない) — 空リストならキャッシュの数量のまま。
-    @MockBean
+    @MockitoBean
     private com.project.catalog_service.repository.jpa.data.ProductSizeRepository productSizes;
 
     @Autowired

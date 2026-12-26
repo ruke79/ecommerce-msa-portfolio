@@ -109,7 +109,7 @@ class OutboxTraceContextTest {
         // 스케줄러 스레드 — 추적 문맥이 없다.
         // [JA] スケジューラースレッド — トレースコンテキストがない。
         assertThat(tracer.currentSpan()).isNull();
-        MockProducer<String, String> producer = new MockProducer<>(true, new StringSerializer(), new StringSerializer());
+        MockProducer<String, String> producer = new MockProducer<>(true, null, new StringSerializer(), new StringSerializer());
         KafkaTemplate<String, String> template = tracedTemplate(producer);
 
         outbox.resume(stored, "outbox relay payment-request", () -> {
@@ -138,7 +138,7 @@ class OutboxTraceContextTest {
         String[] traceId = new String[1];
         captureInsideRequest(traceId);
 
-        MockProducer<String, String> producer = new MockProducer<>(true, new StringSerializer(), new StringSerializer());
+        MockProducer<String, String> producer = new MockProducer<>(true, null, new StringSerializer(), new StringSerializer());
         tracedTemplate(producer).send("order", "42", "{}").get(5, TimeUnit.SECONDS);
 
         assertThat(headers(producer.history().get(0))).doesNotContain(traceId[0]);
@@ -162,7 +162,7 @@ class OutboxTraceContextTest {
         // [JA] order-service: リクエスト → アウトボックス → リレーが送ったレコード
         String[] traceId = new String[1];
         String stored = captureInsideRequest(traceId);
-        MockProducer<String, String> producer = new MockProducer<>(true, new StringSerializer(), new StringSerializer());
+        MockProducer<String, String> producer = new MockProducer<>(true, null, new StringSerializer(), new StringSerializer());
         KafkaTemplate<String, String> template = tracedTemplate(producer);
         outbox.resume(stored, "outbox relay payment-request", () -> {
             try {

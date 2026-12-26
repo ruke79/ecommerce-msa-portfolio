@@ -3365,7 +3365,7 @@ class ConfigurationGuardrailTest {
     /**
      * k3s 파드의 추적이 노드의 OTel Collector 에 가야 한다 (docs/51 §4d, docs/63).
      *
-     * <p>{@code management.otlp.tracing.endpoint} 의 기본값 {@code localhost:4318} 은 파드 안에서는
+     * <p>{@code management.opentelemetry.tracing.export.otlp.endpoint} 의 기본값 {@code localhost:4318} 은 파드 안에서는
      * <b>파드 자신</b>이라, 설정을 안 넣으면 추적은 조용히 버려진다 — 오류도 없다(Zipkin 시절 :9411 에서 실제로 겪었다).
      * 그래서 공통 설정을 쓰는 서비스의 Deployment 는 노드 IP 를 downward API 로 받아({@code status.hostIP}) 그 노드의
      * Collector 로 보내야 한다. {@code $(HOST_IP)} 는 <b>앞에 정의된</b> 변수만 풀리므로 순서도 본다.
@@ -3430,7 +3430,7 @@ class ConfigurationGuardrailTest {
         String common = Files.readString(repoRoot().resolve("common/src/main/resources/application-common.yml"),
                 StandardCharsets.UTF_8);
         if (!common.contains("${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:")) {
-            offenders.add("application-common.yml — management.otlp.tracing.endpoint 가 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT 를 읽지 않는다");
+            offenders.add("application-common.yml — management.opentelemetry.tracing.export.otlp.endpoint 가 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT 를 읽지 않는다");
         }
 
         try (Stream<Path> files = Files.walk(repoRoot(), 5)) {

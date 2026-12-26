@@ -52,7 +52,7 @@ docker compose -f docker-compose-observability.yml up -d
 
 効果: HTTP（ゲートウェイ→サービス、Feign）と catalog/order の Kafka 消費まで **1つの traceId でログを接続 + Zipkin のタイムライン参照**。残っているもの: 残りのサービスの Kafka コンシューマー/プロデューサーの observation 有効化（同じ1行のパターン）、カスタム KafkaTemplate のプロデューサー側の伝播。
 
-> 🕰️ 今: Brave · Zipkin は `micrometer-tracing-bridge-otel` + OTLP に変わった（Collector のアドレスは `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` → `management.otlp.tracing.endpoint` — `ZIPKIN_ENDPOINT` はない、docs/63 §2）。サンプリングは「下げる」のではなく **1.0 固定**（B-72 — テールサンプリングが結果を見て選ぶ）。ログパターンは共通の `logback-spring.xml` 一つ（`[traceId,spanId,userId]`）。残っていた二つは完了 — コンシューマーの observation は Kafka を受ける 8 サービスすべて、プロデューサーはすべての `KafkaTemplate` Bean に共通の後処理（`KafkaTemplateObservationPostProcessor`、docs/51 §4d）、アウトボックスのリレーのようにリクエストの外で送るものは行に保存したトレース文脈でつなぐ（`OutboxTraceContext`）。
+> 🕰️ 今: Brave · Zipkin は `micrometer-tracing-bridge-otel` + OTLP に変わった（Collector のアドレスは `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` → `management.opentelemetry.tracing.export.otlp.endpoint` — `ZIPKIN_ENDPOINT` はない、docs/63 §2）。サンプリングは「下げる」のではなく **1.0 固定**（B-72 — テールサンプリングが結果を見て選ぶ）。ログパターンは共通の `logback-spring.xml` 一つ（`[traceId,spanId,userId]`）。残っていた二つは完了 — コンシューマーの observation は Kafka を受ける 8 サービスすべて、プロデューサーはすべての `KafkaTemplate` Bean に共通の後処理（`KafkaTemplateObservationPostProcessor`、docs/51 §4d）、アウトボックスのリレーのようにリクエストの外で送るものは行に保存したトレース文脈でつなぐ（`OutboxTraceContext`）。
 
 ## 3. Kafka DLQ — リファレンス実装 (G7)
 

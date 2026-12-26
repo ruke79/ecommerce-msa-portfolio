@@ -50,7 +50,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
     private final ReentrantLock tokenLock = new ReentrantLock();
 
     public HttpPaypalOrderVerifier(RestClient http, String clientId, String clientSecret) {
-        this.http = http;
+        this.http = com.project.common.config.Jackson2Http.json(http);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
         this.clientId = clientId;
         this.clientSecret = clientSecret;
     }

@@ -257,7 +257,7 @@ public class CouponController {
                 return new ResponseEntity<>(result, HttpStatus.OK);            
             }
 
-            return new ResponseEntity<>(null, HttpStatus.OK);                            
+            return ResponseEntity.status(HttpStatus.OK).build();                            
     }
 
     /**

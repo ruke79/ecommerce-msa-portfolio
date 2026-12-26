@@ -13,6 +13,7 @@ dependencies {
 	implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka-client'
 	implementation 'org.springframework.cloud:spring-cloud-starter-openfeign'
 	implementation 'org.springframework.kafka:spring-kafka'
+	implementation 'org.springframework.boot:spring-boot-kafka'   // Boot 4 — Kafka 자동 설정 모듈(없으면 KafkaTemplate · 리스너 설정이 안 생긴다) ／ [JA] Boot 4 の Kafka 自動設定モジュール
 
 	// API 명세 시험(OpenApiSpec, docs/128)
 	// [JA] API 仕様のテスト(OpenApiSpec, docs/128)
@@ -28,10 +29,10 @@ dependencies {
 	// 스키마 마이그레이션: 파티셔닝 등 Hibernate ddl-auto가 만들 수 없는 DDL은 Flyway가 소유한다 (docs/09 P0)
 	// [JA] スキーママイグレーション: パーティショニングなど Hibernate ddl-auto が作れない DDL は Flyway が所有する (docs/09 P0)
 	implementation 'org.flywaydb:flyway-core'
+	implementation 'org.springframework.boot:spring-boot-flyway'   // Boot 4 — 없으면 기동 때 이주가 돌지 않는다 ／ [JA] Boot 4 — ないと起動時にマイグレーションが走らない
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	// OpenAPI 문서: /v3/api-docs, /swagger-ui.html
-	// [JA] OpenAPI ドキュメント: /v3/api-docs, /swagger-ui.html
-	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'		
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1'		
 	//runtimeOnly 'com.mysql:mysql-connector-j'
 	
 	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'

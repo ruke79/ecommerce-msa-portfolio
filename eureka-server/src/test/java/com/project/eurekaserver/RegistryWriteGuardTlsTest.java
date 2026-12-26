@@ -27,7 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import com.netflix.eureka.registry.PeerAwareInstanceRegistry;
@@ -54,6 +54,9 @@ import com.netflix.eureka.registry.PeerAwareInstanceRegistry;
  *   <li>別サービスの証明書(CN=cart-service)で user-service を登録できない</li>
  *   <li>証明書なしで OUT_OF_SERVICE を指定できない · 読み取りはそのままできる</li>
  * </ul>
+ *
+ * <p>[JA] 実際の TLS で起動した Eureka に実際の Eureka クライアントが登録してみる。クライアント設定はサービスが使う
+ * application-common.yml そのまま。JVM キーストアだけでは Eureka クライアントは証明書を出さないことも確かめる。
  */
 @DisplayName("Eureka 쓰기 판정 — 실제 TLS · 실제 Eureka 클라이언트")
 class RegistryWriteGuardTlsTest {

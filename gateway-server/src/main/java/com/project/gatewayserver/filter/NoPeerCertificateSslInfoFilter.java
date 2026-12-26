@@ -3,7 +3,7 @@ package com.project.gatewayserver.filter;
 import java.security.cert.X509Certificate;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.boot.web.server.Ssl;
 import org.springframework.core.Ordered;
 import org.springframework.http.server.reactive.ServerHttpRequest;
@@ -37,7 +37,7 @@ import reactor.core.publisher.Mono;
 @Component
 public class NoPeerCertificateSslInfoFilter implements WebFilter, Ordered {
 
-    /** 보안 연결 · 클라이언트 인증서 없음. [JA] 安全な接続 · クライアント証明書なし。 */
+    /** 보안 연결 · 클라이언트 인증서 없음. ／ [JA] 安全な接続 · クライアント証明書なし。 */
     static final SslInfo NO_PEER_CERTIFICATES = new SslInfo() {
         @Override
         @Nullable
@@ -80,7 +80,7 @@ public class NoPeerCertificateSslInfoFilter implements WebFilter, Ordered {
 
     @Override
     public int getOrder() {
-        // 어느 WebFilter · 라우트 필터가 요청을 고치기(mutate)보다 먼저 [JA] どのフィルターが mutate するより先に
+        // 어느 WebFilter · 라우트 필터가 요청을 고치기(mutate)보다 먼저 ／ [JA] どのフィルターが mutate するより先に
         return Ordered.HIGHEST_PRECEDENCE;
     }
 }

@@ -4,20 +4,20 @@ import com.project.catalog_service.dto.data.*;
 import com.project.catalog_service.model.*;
 import com.project.catalog_service.batch.processor.*;
 import jakarta.persistence.EntityManagerFactory;
-import org.springframework.batch.core.Job;
-import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.Job;
+import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.builder.StepBuilder;
-import org.springframework.batch.item.Chunk;
-import org.springframework.batch.item.ItemProcessor;
-import org.springframework.batch.item.ItemReader;
-import org.springframework.batch.item.database.JpaItemWriter;
-import org.springframework.batch.item.file.FlatFileItemReader;
-import org.springframework.batch.item.file.LineMapper;
-import org.springframework.batch.item.file.mapping.BeanWrapperFieldSetMapper;
-import org.springframework.batch.item.file.mapping.DefaultLineMapper;
-import org.springframework.batch.item.file.transform.DelimitedLineTokenizer;
+import org.springframework.batch.infrastructure.item.Chunk;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.ItemReader;
+import org.springframework.batch.infrastructure.item.database.JpaItemWriter;
+import org.springframework.batch.infrastructure.item.file.FlatFileItemReader;
+import org.springframework.batch.infrastructure.item.file.LineMapper;
+import org.springframework.batch.infrastructure.item.file.mapping.BeanWrapperFieldSetMapper;
+import org.springframework.batch.infrastructure.item.file.mapping.DefaultLineMapper;
+import org.springframework.batch.infrastructure.item.file.transform.DelimitedLineTokenizer;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -345,7 +345,7 @@ public class BatchConfig {
                             .createNativeQuery("select product.assign_size_sku_codes()")
                             .getSingleResult();
                     contribution.incrementWriteCount(assigned instanceof Number n ? n.longValue() : 0L);
-                    return org.springframework.batch.repeat.RepeatStatus.FINISHED;
+                    return org.springframework.batch.infrastructure.repeat.RepeatStatus.FINISHED;
                 }, batchTransactionManager)
                 .build();
     }
@@ -370,11 +370,11 @@ public class BatchConfig {
     // --- Helper Methods ---
     // Helper method to create a CSV ItemReader for a given DTO type
     private <T> FlatFileItemReader<T> createCsvReader(String resource, Class<T> targetType, String... names) {
-        FlatFileItemReader<T> reader = new FlatFileItemReader<>();
+        // Spring Batch 6 — 줄 매퍼는 생성자로(빈 생성자가 없어졌다) ／ [JA] Spring Batch 6 — 行マッパーはコンストラクタで
+        FlatFileItemReader<T> reader = new FlatFileItemReader<>(createLineMapper(targetType, names));
         // resources/csv 폴더 내의 파일을 참조하도록 경로 수정
         // [JA] resources/csv フォルダ内のファイルを参照するようパスを修正
         reader.setResource(new ClassPathResource("csv/" + resource));
-        reader.setLineMapper(createLineMapper(targetType, names));
         reader.setLinesToSkip(1); // Skip the header row
         return reader;
     }
@@ -413,7 +413,8 @@ public class BatchConfig {
 
     // BatchConfig.java
     private <T> JpaItemWriter<T> createJpaWriter() {
-        JpaItemWriter<T> writer = new JpaItemWriter<T>() {
+        // Spring Batch 6 — EntityManagerFactory 는 생성자로 ／ [JA] Spring Batch 6 — EntityManagerFactory はコンストラクタで
+        JpaItemWriter<T> writer = new JpaItemWriter<T>(entityManagerFactory) {
             @Override
             protected void doWrite(jakarta.persistence.EntityManager entityManager, Chunk<? extends T> items) {
                 for (T item : items) {
@@ -422,7 +423,6 @@ public class BatchConfig {
             }
         };
 
-        writer.setEntityManagerFactory(entityManagerFactory);        
         return writer;
     }
 }

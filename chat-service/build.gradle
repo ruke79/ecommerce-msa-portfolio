@@ -8,7 +8,7 @@ dependencies {
     //    무한 재귀(StackOverflowError)했다: 상담 presence 의 expire · 끊김 처리가 죽어 STOMP 구독이 끊겼다(2026-11-20 실습).
     //    3.48+ 의 starter 가 redisson-spring-data-35 를 쓴다 — 시험 RedissonExpireRecursionTest. Boot 를 올리면 이 판도 맞춘다.
     // [JA] 3.23.5 は Spring Data Redis 3.1 用で、Boot 3.5 では条件付き pExpire が無限再帰した — 3.50.0(spring-data-35)に合わせる。
-    implementation 'org.redisson:redisson-spring-boot-starter:3.50.0'
+    implementation 'org.redisson:redisson-spring-boot-starter:4.9.0'
 	
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-websocket'
@@ -24,13 +24,14 @@ dependencies {
 	implementation 'io.micrometer:micrometer-registry-prometheus'
 
 	// springfox는 Spring Boot 3 비호환(사장)이라 springdoc으로 교체
-	// [JA] springfox は Spring Boot 3 非対応(開発終了)なので springdoc に置き換え
-	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1'
 
 	
 	implementation 'com.auth0:java-jwt:3.19.4'   // 토큰 검증은 이것만 쓴다 — 쓰지 않던 jjwt 0.9.1·0.11.5 를 지웠다 ／ [JA] トークン検証はこれだけを使う — 使っていなかった jjwt 0.9.1・0.11.5 を削除した
 
 	implementation 'org.springframework.kafka:spring-kafka'
+
+	implementation 'org.springframework.boot:spring-boot-kafka'   // Boot 4 — Kafka 자동 설정 모듈(없으면 KafkaTemplate · 리스너 설정이 안 생긴다) ／ [JA] Boot 4 の Kafka 自動設定モジュール
 
 	implementation project(':common')
 	testImplementation(testFixtures(project(':common')))
@@ -40,6 +41,7 @@ dependencies {
 	// 스키마 마이그레이션: 파티셔닝 등 Hibernate ddl-auto가 만들 수 없는 DDL은 Flyway가 소유한다 (docs/09 P0)
 	// [JA] スキーママイグレーション: パーティショニングなど Hibernate ddl-auto が作れない DDL は Flyway が所有する(docs/09 P0)
 	implementation 'org.flywaydb:flyway-core'
+	implementation 'org.springframework.boot:spring-boot-flyway'   // Boot 4 — 없으면 기동 때 이주가 돌지 않는다 ／ [JA] Boot 4 — ないと起動時にマイグレーションが走らない
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'		
 	//runtimeOnly 'com.mysql:mysql-connector-j'
 	

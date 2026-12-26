@@ -183,15 +183,14 @@ class CatalogServiceApplicationTests {
 		// 테이블 존재만으로는 부족하다 — Spring Batch 가 **설정된 접두사(meta.BATCH_)로**
 		// 그 테이블에 실제로 접근하는지 확인한다. 잡을 실행하지는 않는다: 색인 잡은 Elasticsearch 를
 		// 요구하고 이 서비스의 ES 타임아웃이 600초라 테스트가 멈춰 버린다.
-		// [JA] テーブルの存在だけでは足りない — Spring Batch が**設定された接頭辞(meta.BATCH_)で**そのテーブルに実際にアクセスするかを確かめる。
-		//      ジョブは実行しない: 索引ジョブは Elasticsearch を要求し、このサービスの ES タイムアウトが 600 秒なのでテストが止まってしまう。
-		var explorer = context.getBean(org.springframework.batch.core.explore.JobExplorer.class);
+		// Spring Batch 6 — JobExplorer 는 없어지고 조회도 JobRepository 가 한다 ／ [JA] Spring Batch 6 — JobExplorer は無くなり照会も JobRepository が行う
+		var explorer = context.getBean(org.springframework.batch.core.repository.JobRepository.class);
 
 		// 아직 실행 이력이 없어도 예외 없이 조회돼야 한다. 접두사나 스키마가 어긋나 있으면
 		// 여기서 'relation "meta.batch_job_instance" does not exist' 로 터진다.
 		// [JA] まだ実行履歴がなくても例外なく照会できなければならない。接頭辞やスキーマがずれていると、ここで 'relation "meta.batch_job_instance" does not exist' で落ちる。
 		assertThat(explorer.getJobNames()).isNotNull();
-		assertThat(explorer.findJobInstancesByJobName("productImportJob", 0, 10)).isNotNull();
+		assertThat(explorer.getJobInstances("productImportJob", 0, 10)).isNotNull();
 	}
 
 	@Autowired

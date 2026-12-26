@@ -61,7 +61,7 @@ OTel デモと同じ形である — サービスは Collector ひとつだけ�
 | どこ | 変わったもの |
 |---|---|
 | `build.gradle`（ルート） | `micrometer-tracing-bridge-brave` · `zipkin-reporter-brave` → `micrometer-tracing-bridge-otel` · `opentelemetry-exporter-otlp` |
-| `application-common.yml` | `management.zipkin.*` → `management.otlp.tracing.endpoint`（`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`）· `transport: http`、サンプリングを `TRACING_SAMPLING_PROBABILITY` に、resource 属性 `deployment.environment` |
+| `application-common.yml` | `management.zipkin.*` → `management.opentelemetry.tracing.export.otlp.endpoint`（`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`）· `transport: http`、サンプリングを `TRACING_SAMPLING_PROBABILITY` に、resource 属性 `deployment.environment` |
 | `k8s/31,40-49` | `ZIPKIN_ENDPOINT` → `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = http://$(HOST_IP):4318/v1/traces` |
 | `k8s/10-configmap.yaml` | `TRACING_SAMPLING_PROBABILITY: "1.0"` · `DEPLOYMENT_ENVIRONMENT: "production"` |
 | `observability/otel-collector.yml` | 新規 — 受信 · 加工 · 分岐（§1）、テールサンプリング（§5） |

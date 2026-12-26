@@ -13,12 +13,18 @@ configurations.configureEach {
     exclude(group = "org.springframework.boot", module = "spring-boot-starter-websocket")
     exclude(group = "org.apache.tomcat.embed")
     exclude(group = "org.springframework", module = "spring-webmvc")
+    // Boot 4 — 서블릿 쪽이 모듈 이름으로도 나뉘었다(starter-webmvc · webmvc · tomcat · 루트가 넣는 webmvc-test) ／ [JA] Boot 4 のモジュール名でも外す
+    exclude(group = "org.springframework.boot", module = "spring-boot-starter-webmvc")
+    exclude(group = "org.springframework.boot", module = "spring-boot-webmvc")
+    exclude(group = "org.springframework.boot", module = "spring-boot-tomcat")
+    exclude(group = "org.springframework.boot", module = "spring-boot-webmvc-test")
 }
 
 dependencies {
+    testImplementation("org.springframework.boot:spring-boot-webflux-test")   // @WebFluxTest(Boot 4 모듈) ／ [JA] Boot 4 のモジュール
     implementation("org.springframework.cloud:spring-cloud-starter")    
     implementation("org.springframework.cloud:spring-cloud-starter-circuitbreaker-reactor-resilience4j")
-    implementation("org.springframework.cloud:spring-cloud-starter-gateway")
+    implementation("org.springframework.cloud:spring-cloud-starter-gateway-server-webflux")
     implementation("org.springframework.cloud:spring-cloud-starter-netflix-eureka-client")
     //implementation("org.springframework.cloud:spring-cloud-starter-bus-amqp")
     implementation("org.springframework.cloud:spring-cloud-starter-config")

@@ -94,19 +94,20 @@ class PkceAuthorizationRequestResolverTest {
     }
 
     @Test
-    @DisplayName("기밀 클라이언트는 커스터마이저가 없으면 PKCE 가 붙지 않는다 — 개편 전 상태")
-    void pkce_isAbsent_forConfidentialClient_byDefault() {
-        // 전제 확인: 이 등록은 기밀 클라이언트다(그래서 기본 PKCE 대상이 아니다).
-        // [JA] 前提確認: この登録は機密クライアントである(だからデフォルトの PKCE 対象ではない)。
+    @DisplayName("Spring Security 7 — 기밀 클라이언트도 커스터마이저 없이 PKCE(S256)가 붙는다. 우리 커스터마이저는 같은 결과를 두 번 확인할 뿐이다")
+    void pkce_isApplied_forConfidentialClient_byDefault_sinceSecurity7() {
+        // Security 6 까지는 기밀 클라이언트에 PKCE 를 붙이지 않아 커스터마이저가 필요했다(이 시험이 그 '개편 전 상태' 를 보였다).
+        // Security 7 은 모든 클라이언트에 기본으로 붙인다 — 판을 내려도 PKCE 가 빠지지 않게 커스터마이저는 남긴다.
+        // [JA] Security 7 から機密クライアントにも既定で PKCE が付く。版を戻しても外れないようカスタマイザーは残す
         assertThat(googleRegistration().getClientAuthenticationMethod())
                 .isEqualTo(ClientAuthenticationMethod.CLIENT_SECRET_BASIC);
 
         OAuth2AuthorizationRequest req = resolve(false);
 
         assertThat(req).isNotNull();
-        assertThat(req.getAdditionalParameters()).doesNotContainKey("code_challenge");
-        assertThat(req.getAttributes()).doesNotContainKey("code_verifier");
-        assertThat(req.getAuthorizationRequestUri()).doesNotContain("code_challenge");
+        assertThat(req.getAdditionalParameters()).containsEntry("code_challenge_method", "S256");
+        assertThat(req.getAttributes()).containsKey("code_verifier");
+        assertThat(req.getAuthorizationRequestUri()).contains("code_challenge=");
     }
 
     @Test

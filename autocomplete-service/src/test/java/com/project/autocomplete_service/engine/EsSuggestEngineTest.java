@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import com.project.autocomplete_service.config.AutocompleteProperties;
 
@@ -26,8 +25,7 @@ import com.project.autocomplete_service.config.AutocompleteProperties;
 class EsSuggestEngineTest {
 
     @Container
-    static ElasticsearchContainer es = new ElasticsearchContainer(DockerImageName.parse("elasticsearch:8.15.5")
-            .asCompatibleSubstituteFor("docker.elastic.co/elasticsearch/elasticsearch"))
+    static ElasticsearchContainer es = new ElasticsearchContainer(EsTestImage.image())
             .withEnv("xpack.security.enabled", "false")
             .withEnv("discovery.type", "single-node")
             .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");

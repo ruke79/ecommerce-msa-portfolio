@@ -10,11 +10,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverters;
+import org.springframework.boot.http.converter.autoconfigure.ServerHttpMessageConvertersCustomizer;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,8 +41,10 @@ class ServiceObjectMapperTest {
     private static final Instant AT = Instant.parse("2026-10-14T09:30:00.123Z");
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class))
-            .withUserConfiguration(RedisConfig.class);
+            .withConfiguration(AutoConfigurations.of(Jackson2AutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class))
+            .withUserConfiguration(RedisConfig.class)
+            // 러너는 EnvironmentPostProcessor 를 돌리지 않는다 — Jackson2Defaults 가 서비스에 주는 값을 직접 ／ [JA] ランナーは EPP を回さない — Jackson2Defaults の値を直接
+            .withPropertyValues(Jackson2Defaults.PROPERTY + "=jackson2");
 
     /** 입금 기한(LocalDateTime) · 시각(Instant)이 ISO 문자열이고, 모르는 필드가 있는 요청 본문을 읽는다. */
     // [JA] 入金期限(LocalDateTime)· 時刻(Instant)が ISO 文字列で、未知のフィールドのあるリクエスト本文を読む。
@@ -66,16 +71,26 @@ class ServiceObjectMapperTest {
             assertThat(injected).isSameAs(ctx.getBean("objectMapper"));
             assertThat(injected).isNotSameAs(ctx.getBean("cacheObjectMapper"));
 
-            ObjectMapper http = ctx.getBean(MappingJackson2HttpMessageConverter.class).getObjectMapper();
+            // Boot 4 — 변환기는 빈이 아니라 고객화기가 서버 변환기 목록에 넣는다. Boot 가 하는 대로 목록을 만들어 그 안의 매퍼를 본다.
+            // [JA] Boot 4 では変換器は Bean ではなくカスタマイザーが一覧に入れる。Boot と同じく一覧を作り、その中のマッパーを見る
+            HttpMessageConverters.ServerBuilder builder = HttpMessageConverters.forServer();
+            ctx.getBeanProvider(ServerHttpMessageConvertersCustomizer.class).orderedStream().forEach(c -> c.customize(builder));
+            ObjectMapper http = null;
+            for (HttpMessageConverter<?> c : builder.build()) {
+                if (c instanceof MappingJackson2HttpMessageConverter j) {
+                    http = j.getObjectMapper();
+                    break;
+                }
+            }
             assertThat(http).isSameAs(injected);
             assertServiceDefaults(http);
         });
     }
 
     @Test
-    @DisplayName("spring.jackson.* 설정이 먹는다 — Boot 의 빌더로 만든다")
+    @DisplayName("spring.jackson2.* 설정이 먹는다(Boot 4 의 Jackson 2 접두사) — Boot 의 빌더로 만든다")
     void springJacksonPropertiesApply() {
-        runner.withPropertyValues("spring.jackson.serialization.indent-output=true")
+        runner.withPropertyValues("spring.jackson2.serialization.indent-output=true")
                 .run(ctx -> assertThat(ctx.getBean(ObjectMapper.class).writeValueAsString(Map.of("a", 1))).contains("\n"));
     }
 

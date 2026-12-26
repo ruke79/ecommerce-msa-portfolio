@@ -99,7 +99,7 @@ public class IdentityHeaderScrubFilter implements GlobalFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         boolean spoofed = IDENTITY_HEADERS.stream()
-                .anyMatch(h -> exchange.getRequest().getHeaders().containsKey(h));
+                .anyMatch(h -> exchange.getRequest().getHeaders().containsHeader(h));
 
         if (!spoofed) {
             return chain.filter(exchange);

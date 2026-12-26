@@ -16,7 +16,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
@@ -187,7 +187,7 @@ public class OutboxPartitionAutoConfiguration {
      */
     // @Configuration 을 달지 않고 위의 @Import 로만 들어온다 — @Configuration 이면 com.project.common 을 스캔하는 앱(cart · order ·
     // chat)에서 따로 스캔돼, 바깥 조건(DataSource · tables)과 상관없이 Maintainer 를 찾다 기동이 실패한다
-    // (OutboxPartitionComponentScanTest). [JA] @Configuration を付けず @Import でのみ入る — 付けるとスキャンするアプリで
+    // (OutboxPartitionComponentScanTest). ／ [JA] @Configuration を付けず @Import でのみ入る — 付けるとスキャンするアプリで
     // 単独でスキャンされ、外側の条件と無関係に Maintainer を探して起動が失敗する。
     @ConditionalOnClass(name = "io.micrometer.core.instrument.binder.MeterBinder")
     static class Metrics {

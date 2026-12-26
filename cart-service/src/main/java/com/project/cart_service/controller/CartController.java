@@ -104,7 +104,7 @@ public class CartController {
                     return new ResponseEntity<>(response, HttpStatus.OK);
                 }
                 else {
-                    return new ResponseEntity<>(null, HttpStatus.OK);
+                    return ResponseEntity.status(HttpStatus.OK).build();
                 }
 
             

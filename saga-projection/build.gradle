@@ -16,6 +16,7 @@ dependencies {
 	implementation 'org.springframework.cloud:spring-cloud-starter-config'
 	implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka-client'
 	implementation 'org.springframework.kafka:spring-kafka'
+	implementation 'org.springframework.boot:spring-boot-kafka'   // Boot 4 — Kafka 자동 설정 모듈(없으면 KafkaTemplate · 리스너 설정이 안 생긴다) ／ [JA] Boot 4 の Kafka 自動設定モジュール
 	// 버전은 Spring Boot BOM 이 kafka-clients 와 맞춰 관리한다(3.8.x).
 	// [JA] バージョンは Spring Boot BOM が kafka-clients と合わせて管理する(3.8.x)。
 	implementation 'org.apache.kafka:kafka-streams'

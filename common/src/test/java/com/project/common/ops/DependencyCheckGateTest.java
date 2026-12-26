@@ -86,12 +86,12 @@ class DependencyCheckGateTest {
                 "npm:old|GHSA-gone|2027-03-31|이미 고침", ""));
         Run ok = gate();
         assertThat(ok.code()).as(ok.out()).isZero();
-        assertThat(ok.out()).contains("새것 0").contains("::notice::").contains("npm:old|GHSA-gone");
+        assertThat(ok.out()).contains("新しいもの 0").contains("::notice::").contains("npm:old|GHSA-gone");
 
         Files.writeString(baseline, "jar:spring-core|CVE-2026-1111|2027-01-01|기한 지남\nmaven:io.netty/netty-codec|CVE-2026-2222|2027-03-31|까닭\n");
         Run late = gate();
         assertThat(late.code()).isEqualTo(1);
-        assertThat(late.out()).contains("기한(2027-01-01)이 지났다");
+        assertThat(late.out()).contains("基準の期限(2027-01-01)が過ぎた");
     }
 
     @Test

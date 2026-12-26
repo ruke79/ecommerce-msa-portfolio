@@ -8,7 +8,7 @@ import com.project.catalog_service.repository.jpa.data.ProductColorRepository;
 import com.project.catalog_service.repository.jpa.data.ProductRepository;
 import com.project.catalog_service.service.ImageService;
 
-import org.springframework.batch.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
 import org.springframework.stereotype.Component;
 import lombok.RequiredArgsConstructor;
 

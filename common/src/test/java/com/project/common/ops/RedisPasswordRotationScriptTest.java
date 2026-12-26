@@ -309,7 +309,7 @@ class RedisPasswordRotationScriptTest {
         Files.writeString(state.resolve("master.txt"), "redis-ha-a-0.redis-ha.redis.svc.cluster.local");
 
         Run dry = run(Map.of(), "--dry-run");
-        assertThat(dry.out()).as(dry.out()).contains("SENTINEL FAILOVER(주 redis-ha-a-0 를 넘김)");
+        assertThat(dry.out()).as(dry.out()).contains("SENTINEL FAILOVER(主 redis-ha-a-0 を移す)");
 
         // 🐛 실습(2026-12-25): 막 재시작한 복제를 Sentinel 이 몇 초 동안 받지 않아 FAILOVER 가 NOGOODSLAVE — 다시 묻는다
         // [JA] 🐛 実習: 再起動直後の複製を Sentinel が数秒受けず FAILOVER が NOGOODSLAVE — 聞き直す
@@ -321,8 +321,8 @@ class RedisPasswordRotationScriptTest {
         // [JA] 切り替え後の旧 redis は再起動しない(old-master になった)
         assertThat(redisRestarts).containsExactly("deployment/cache-redis-0", "statefulset/redis-ha-s", "FAILOVER",
                 "statefulset/redis-ha-a", "statefulset/redis-sentinel");
-        assertThat(r.out()).contains("주 → redis-ha-s-0").contains("ops/75-redis-sentinel.sh failback")
-                .contains("Sentinel 이 복제를 받아 주기까지 2초").contains("옛 redis(deployment/redis)는 재시작하지 않았다");
+        assertThat(r.out()).contains("主 → redis-ha-s-0").contains("ops/75-redis-sentinel.sh failback")
+                .contains("Sentinel が複製を受けるまで 2 秒").contains("旧 redis(deployment/redis)は再起動しなかった");
     }
 
     @Test
@@ -331,7 +331,7 @@ class RedisPasswordRotationScriptTest {
         Run r = run(Map.of("FAKE_ACL_FAIL", "[\"redis-sentinel-1\"]"));
 
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("redis-sentinel-1").contains("Secret 은 그대로");
+        assertThat(r.out()).contains("redis-sentinel-1").contains("Secret はそのまま");
         assertThat(secret("redis/redis-auth", "password")).isEqualTo(OLD);
         assertThat(restarted()).isEmpty();
     }

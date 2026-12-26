@@ -41,8 +41,11 @@ public final class ShardedRedisCacheWriter implements RedisCacheWriter {
     private final Map<String, RedisCacheWriter> writers;
     private final CacheStatisticsCollector statistics;
 
+    // Boot 4(Spring Data Redis 4) — nonLockingRedisCacheWriter 의 쓰기 · 지우기가 비동기로 바뀌었다: @CacheEvict 직후의 읽기가
+    // 옛 값을 본다(ShardedCacheRedisTest 가 낡은 읽기 213 으로 잡았다). immediateWrites() 로 예전처럼 끝난 뒤 돌아온다.
+    // [JA] Boot 4(Spring Data Redis 4) で書き込み · 削除が非同期になった — @CacheEvict 直後の読み取りが古い値を見る。immediateWrites() で従来どおり同期にする。
     public ShardedRedisCacheWriter(CacheShards shards) {
-        this(shards, id -> RedisCacheWriter.nonLockingRedisCacheWriter(shards.factory(id), BatchStrategies.scan(500)),
+        this(shards, id -> RedisCacheWriter.create(shards.factory(id), c -> c.batchStrategy(BatchStrategies.scan(500)).immediateWrites()),
                 CacheStatisticsCollector.none());
     }
 
@@ -139,13 +142,13 @@ public final class ShardedRedisCacheWriter implements RedisCacheWriter {
     // [JA] 削除: 両リングの主すべて · 全シャード
 
     @Override
-    public void remove(String name, byte[] key) {
-        evict(name, shards.evictTargets(key), w -> w.remove(name, key));
+    public void evict(String name, byte[] key) {
+        evict(name, shards.evictTargets(key), w -> w.evict(name, key));
     }
 
     @Override
-    public void clean(String name, byte[] pattern) {
-        evict(name, shards.allIds(), w -> w.clean(name, pattern));
+    public void clear(String name, byte[] pattern) {
+        evict(name, shards.allIds(), w -> w.clear(name, pattern));
     }
 
     private void evict(String name, List<String> targets, java.util.function.Consumer<RedisCacheWriter> op) {

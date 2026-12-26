@@ -14,7 +14,9 @@ configurations {
 
 dependencies {
 	
-	implementation 'org.springframework.boot:spring-boot-starter-batch'
+	// Boot 4 — Batch 가 메모리 저장소(기본)와 JDBC 저장소(이 스타터)로 나뉘었다. 그냥 starter-batch 면 meta.BATCH_ 이력이 쓰이지 않는다(docs/104 §2-1)
+	// [JA] Boot 4 で Batch がメモリ(既定)と JDBC に分かれた。starter-batch のままだと meta.BATCH_ の履歴が書かれない
+	implementation 'org.springframework.boot:spring-boot-starter-batch-jdbc'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	//implementation 'org.springframework.boot:spring-boot-starter-web'
@@ -30,6 +32,8 @@ dependencies {
 	implementation 'org.springframework.cloud:spring-cloud-starter-openfeign'
 	
 	implementation 'org.springframework.kafka:spring-kafka'
+	
+	implementation 'org.springframework.boot:spring-boot-kafka'   // Boot 4 — Kafka 자동 설정 모듈(없으면 KafkaTemplate · 리스너 설정이 안 생긴다) ／ [JA] Boot 4 の Kafka 自動設定モジュール
 	// S3 만 쓴다 — 예전에는 SDK 전체(aws-java-sdk, 서비스 수백 개)를 넣었다
 	// [JA] S3 だけを使う — 以前は SDK 全体(aws-java-sdk、サービス数百個)を入れていた
 	implementation 'com.amazonaws:aws-java-sdk-s3:1.12.797'
@@ -66,10 +70,10 @@ dependencies {
 	// 스키마 마이그레이션: 파티셔닝 등 Hibernate ddl-auto가 만들 수 없는 DDL은 Flyway가 소유한다 (docs/09 P0)
 	// [JA] スキーママイグレーション: パーティショニングなど Hibernate ddl-auto が作れない DDL は Flyway が所有する(docs/09 P0)
 	implementation 'org.flywaydb:flyway-core'
+	implementation 'org.springframework.boot:spring-boot-flyway'   // Boot 4 — 없으면 기동 때 이주가 돌지 않는다 ／ [JA] Boot 4 — ないと起動時にマイグレーションが走らない
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	// OpenAPI 문서: /v3/api-docs, /swagger-ui.html
-	// [JA] OpenAPI ドキュメント: /v3/api-docs, /swagger-ui.html
-	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'	
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1'	
 	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 	//runtimeOnly 'com.mysql:mysql-connector-j'
 

@@ -1,6 +1,6 @@
 # 104. Spring Boot 4 へのバージョンアップ計画
 
-> 🗓️ 2026-11-28 作成 · 2026-12-25 原文の確認 · 試しのコンパイル(§1-1 · §2-1) — **計画のドキュメント。コードはまだない。** 順序は docs/93 §0-3。関連: [docs/75](75-jdk21.md)(JDK 21 — 第 1 段階完了)· [docs/92](92-jvm-measurement-scenarios.md)(GC 測定 — Boot 4 の上でもう一度)· [docs/91 §2-5](91-slo-and-capacity.md)(スループット目標)。
+> 🗓️ 2026-11-28 作成 · 2026-12-25 原文の確認 · 試しのコンパイル(§1-1 · §2-1) — **コードは作業ブランチに統合済み(2026-12-27、§2-2 — 単体 · コンテナテスト通過 · 実習の計測まで。本番はまだ)。** 順序は docs/93 §0-3。関連: [docs/75](75-jdk21.md)(JDK 21 — 第 1 段階完了)· [docs/92](92-jvm-measurement-scenarios.md)(GC 測定 — Boot 4 の上でもう一度)· [docs/91 §2-5](91-slo-and-capacity.md)(スループット目標)。
 
 ## 0. 一行の要約
 
@@ -63,6 +63,63 @@
 - コードを変える必要があるもの: Kafka の `ListenableFuture`(なくなった → `CompletableFuture`) · `ResponseEntity` のあいまいさ二か所(cart · coupon — 同名の import の衝突)。
 - **まだ見ていない層**: テストのコンパイル(サービスのテスト)、Jackson 3(`com.fasterxml.jackson.databind` → `tools.jackson.databind` — main 81 · test 111 ファイル。common は Jackson 2 の import のままコンパイルできた — Jackson 2 がまだクラスパスにあるということなので、どこから来るか · そのままにするかを決める)、起動 · 動作。
 - **規模の見込み**: コンパイルまで 1〜2 日(機械的)、Jackson 3 · キャッシュ · Kafka の直列化の互換 2〜3 日、コンテナテスト · 実習一周 2 日 — **約 1 週間**。
+
+### 2-2. 実際の更新(2026-12-25 着手 · 2026-12-27 作業ブランチに統合 — 本番にはまだない)
+
+Boot 4.2.1 · Spring Cloud 2026.0.1 · JDK 21。**単体テスト 3,774(失敗 26 → 0) · コンテナテスト 390(失敗 111 → 0)。** Jackson は **2 のまま** 上げた(第 1 段階) — Jackson 3 は別に行う。
+
+**コンパイルは通るが本番で壊れたはずのもの**(テストが見つけた順):
+
+| 何が | 上げていたら | 直した所 | 見つけたテスト |
+|---|---|---|---|
+| 手で作った `RestClient` が Jackson 3 の変換器を選ぶ | 決済代行 · 為替の応答がすべて読めない | `Jackson2Http.json`(クライアント 5 つ) | PortOneV2PaymentGatewayTest ほか |
+| OTLP の出力キーが `management.opentelemetry.tracing.export.otlp.*` に | トレースが黙って止まる | `application-common.yml` · デモオーバーレイの環境変数 | OtlpTracingExportTest |
+| Batch がメモリ(既定) · JDBC に分かれた | 再インデックス · 取り込みの履歴が DB に残らない | catalog `starter-batch-jdbc` | CatalogServiceApplicationTests |
+| 自動設定が技術ごとのモジュールに分かれた(Kafka · Flyway · JDBC · Redis …) | リスナー · マイグレーションが黙って動かない | サービスごとに `spring-boot-kafka` · `spring-boot-flyway` など | 起動テスト |
+| 登録された SSL バンドルを起動時にすべて読む(SSL メトリクス) | **catalog が起動できない** — パスが誤りで一度も読まれていなかった ES バンドル | `application-local.yml` からバンドルを削除 | catalog のコンテナテスト 21 件 |
+| `AsyncTaskExecutor` の Bean が一つだけなら STOMP チャネルに使う | **チャット全体が止まる** — その一つが 1 スレッドのファンアウト実行器 | `@Bean(autowireCandidate = false)` | ChatStompIntegrationTest |
+| Redisson(`redisson-spring-data-42`)の購読がスレッドを握る | チャットのメッセージが保存だけされて届かない | 購読の実行器を分ける(`setSubscriptionExecutor`) | ChatStompIntegrationTest |
+| Spring Data Redis 4 の `nonLockingRedisCacheWriter` は書き込み · 削除が非同期 | `@CacheEvict` 直後に古い値を読む(古い読み取り 213) | `RedisCacheWriter.create(… immediateWrites())` | ShardedCacheRedisTest · CacheStampedeRedisTest |
+| ES クライアントが 9.x(`compatible-with=9`)、サーバーは 8.15 | **検索 · 再インデックスがすべて 400** | `EsServerCompatibility`(`catalog.search.es-server-major`、既定 8) | EsCatalogSearchIntegrationTest |
+| Security 7 は機密クライアントにも PKCE が既定 | 動作の変化(ソーシャルログインの要求に `code_challenge`) — 実習でプロバイダごとに確認 | テストのみ | PkceAuthorizationRequestResolverTest |
+
+- **ES は橋である。** 9.x クライアント · 8.x サーバーは Elastic が保証する組み合わせではない。使う API(検索 · エイリアス · インデックス作成 · バルク)は 8.15 サーバーの結合テストが守る。ES 切り替え(docs/112)を有効にする前にサーバーを 9 に上げれば、この設定を消す。
+- **Jackson 3 に移るとき形が変わるフィールド**(springdoc 3 が DTO を Jackson 3 の規則で読むため仕様に先に現れた — 実際の応答は Jackson 2 なのでそのまま): `isPaid` · `isEnabled` · `isAccountNonExpired` · `isAccountNonLocked` · `isCredentialsNonExpired` · `isTwoFactorEnabled`(Lombok の `boolean isXxx`)、および Jackson 2 の `JsonNode` フィールド。
+- **設定キー**: yml の `spring.*` · `management.*` · `server.*` を Boot 4 のメタデータと照合した — 名前が変わったのは OTLP だけ。Jackson 2 の設定は `spring.jackson2.*`(このリポジトリは使っていない)。
+- **実習クラスタ(2026-12-25 — タグ `dadb1b5b1bb9`、イメージ 15 個)**: ローリングデプロイ · スモーク通過(ゲートウェイ · レートリミッター · カタログ閲覧)、`ops/53 smoke` の閲覧 · 注文の一周 34/34(ログイン → 閲覧 → カート → チェックアウト → 注文 → 銀行振込の案内 → 取り消し)。デプロイ後のアプリログの ERROR はトレース出力の失敗だけ(観測 VM が止まっている — 新しい OTLP キーで出力を**試みている**ということでもある)。ローリング中は旧版(3.5) · 新版が同じ Redis · Kafka を使い、再起動 · デシリアライズのエラーはなかった(どちらも Jackson 2 なので予想どおり)。
+  - 最初の 2 回は失敗して自動で戻ったが、どちらも**実習環境**が原因だった: ① アプリ DB に切り替え演習(ops/74)の書き込み停止(`default_transaction_read_only = on`)が残り、catalog の V36 マイグレーションが拒否された ② 実習の Redis が Sentinel 切り替え前(`fresh`)で、今のマニフェストの Sentinel アドレスがなかった。書き込み停止を解き、ops/75 の `seed` · `cutover` の後に通過。
+- **実習での手動確認(2026-12-25、同じタグ)**
+  - チャット: ログイン → 相談スレッド → SockJS WebSocket · STOMP CONNECT → 購読 → 送信 → 0.5 秒で受信 → 履歴に保存 → クローズ(ゲートウェイ経由)。
+  - ソーシャルログイン: 実習にはプロバイダのキーがない(仮の値を入れて確かめ、元に戻した)。五つのプロバイダ(google · github · facebook · kakao · line)すべてでリダイレクトに `code_challenge` が**一回** · S256 — このアプリは 3.5 でも `withPkce()` で全部に送っていたので、プロバイダが受け取るものは変わらない。コールバックは Redis の認可リクエストを読み戻してトークン交換まで進んだ(偽のキーなので拒否 — `invalid_token_response`、知らない state は `authorization_request_not_found`)。**本物のプロバイダとのログイン完了は本番デプロイ直後に確かめる。**
+  - 再インデックス · ES 検索(サーバー 8.15.5 · クライアント 9.x + §2-2 のヘッダーの橋): `ops/03` で全体の再インデックス — 商品 1,000 万(nested を含め 4,011 万ドキュメント · 12GB)64 分 · 失敗 0 · エイリアス `products-read` · `products-write` が新しい世代へ。その後、検索の応答ヘッダー `X-Search-Engine: es`(韓国語 · 英語の検索語、0 件の検索語を含む) · catalog のログに ES のエラー · フォールバックなし。
+- **PostgreSQL ↔ ES の検索比較**(2026-12-26、商品 1,000 万 · 同じ実習): 限界の組み合わせ 52 行で PostgreSQL は 20 行が 5 秒の上限、ES はすべて 140ms 以内 · フィルターの結果は同じ · nDCG@10 0.37 対 0.49。本番の規模(200 万)の PostgreSQL は基準内なので**切り替えは急がない** — 手順 · 数値は improve の docs/139。
+- **ES サーバー 9 の試験**(2026-12-26 — クライアント 9.5.7 · サーバー 9.5.8、**検証のみ。リポジトリの ES の版は 8.15.5 のまま — ユーザーの決定: Boot 4 とは別に、本番の検索を ES に移すときに一緒に上げる**):
+  - コンテナテスト: `ES_TEST_IMAGE=elasticsearch:9.5.8 ./gradlew :catalog-service:test :autocomplete-service:test -PcontainersOnly --tests '*Es*'` — 13 件通過(catalog 8 · autocomplete 5、セキュリティを有効にしたアプリ用アカウント `search_app` の経路を含む)。テストのサーバーイメージは `EsTestImage` が選ぶ(既定 8.15.5) — catalog はイメージのメジャーバージョンを `catalog.search.es-server-major` に渡す。
+  - 実習での更新(データを残したまま): **8.15 から 9 へ直接は行けない — 8.19 を経由する。** 8.15.5 → 8.19.26(91 秒 · `_migration/deprecations` 0 件) → 9.5.8(111 秒 · Lucene 10)。イメージ 2 つ(本体 · プラグインの初期コンテナ)を一緒に変えると、nori · kuromoji は初期コンテナが新しい版で入れ直す。8.15 で作ったインデックス 9 個はそのまま読める。**下げる道はない** — 戻すにはデータを空にして再インデックス。
+  - 順序: **サーバーが先、アプリの設定は後** — サーバーが 9 でアプリがまだ `compatible-with=8` を送っても検索は 200 · `X-Search-Engine: es`(9 サーバーの 8 互換モード)。その後 `CATALOG_SEARCH_ES_SERVER_MAJOR=9`(または `EsServerCompatibility` を消す)。
+  - 結果は同じか(8.15 の計測と比較): 限界の組み合わせ 52 行 — フィルター 39 行の 1 ページ目が同じ · 違い 0、名前の行の重なり 24/24、タイムアウト 0、p50 56ms · p95 127ms(8.15: 58 · 123)。ゴールデンセット 200 件 — 変わった検索語 0 · nDCG@10 0.49 · エラー 0。
+  - 9 での全体の再インデックス(`ops/03`): 1,000 万(4,011 万ドキュメント · 11GB)70 分 · 失敗 0 · エイリアス 2 つが新しい世代へ(8.15 は 64 分)。新しい世代で測り直してもフィルター 39 行が同じ · ゴールデンセットの変わった検索語 0。再インデックス中は 2 世代が並ぶのでディスクが 80% → 85%(ES の低い水位線) — 本番では古い世代を消す余裕を先に見る。
+  - 見ていないもの: オートコンプリートの ES エンジンは実習で無効(Trie)なのでコンテナテストのみ。本番の ES はまだ検索に使われていないので、本番では 8.19 を経由せず**新しく 9 で起動して再インデックス**するほうが簡単(その経路はコンテナテストが見たものと同じ)。
+- **実習での計測**(2026-12-26、タグ `dadb1b5b1bb9` · JDK 21 · 1 コアの Pod · Serial · 初期ヒープ = 最大 · 仮想スレッド無効 · 流入制限を緩和 — 3.5 の基準と同じ条件。ホストのメモリ圧迫 `some avg` は各回の前後とも 0.00%):
+  - **browse の天井**(gateway · catalog 3、PostgreSQL の検索経路 — 基準は [docs/75 §7-1](75-jdk21.md) 2026-12-01): 段 200 を通過(916 リクエスト/秒) · 400 で崩れる — **基準と同じ。** 段 200 の p99 39ms(基準 54 · 70) · 5xx 0(基準はゲートウェイの 503 が 95 · 164 件) · gateway CPU 61%(63 · 61) · catalog 58%(59 ~ 62) · gateway の GC 停止の最大 26ms(289 · 210) · Pod あたりの割り当て gateway 60 · catalog 60MB/s(54 · 65)。400 で詰まる場所も同じ — gateway CPU 86% · GC 後のヒープ 93%。
+  - **order の天井**(6 サービスを 3 · アカウント 200 · 回ごとに新しい区間、段 40,50,60,70 — 基準は [docs/91 §4-1-1](91-slo-and-capacity.md) 2026-11-30): 2 回とも段 50 を通過(502 リクエスト/秒) · 60 で崩れる — **基準と同じ。** `order_create` の p99 段 40: 180 · 123ms(基準 208 · 102)、50: 295 · 214(348 · 193)、60: 1,447 · 1,405 · 5xx 0.19 · 0.16%(1,040 · 1,249 · 0.5%)。60 で詰まる場所も同じ — catalog の接続待ち 105 · 102(基準 68 ~ 99) · CPU 69%。
+  - 読み方: 日付 · データ量が違う(その間に商品テーブルの 3 列を埋め、DB のメモリを本番の値に上げた)ので「悪くなっていない」までが結論。仮想スレッド · JDK 21 対 25 は**本番デプロイの後**(ユーザーの決定、2026-12-26 — 11 月の計測では差がなかった)。
+  - 🐛 最初の browse の回は段 50 で崩れた(p99 679ms) — Boot 4 ではなく**検索経路**: 実習はフラグ 100% でカテゴリー一覧まで ES へ行き、ES 経路は結果をキャッシュしない(ES の Pod が 4 コア)。直しは下。
+- **条件のない一覧は PostgreSQL へ**(2026-12-26): 検索語もフィルターもない一覧(カテゴリー · サブカテゴリーだけ、または全体)はフラグを評価せず PostgreSQL — `SearchEngineSelector.isPlainListing`、スイッチ `catalog.search.es.plain-listing-to-postgres`(既定 true)。PostgreSQL はこの一覧を索引の先頭数行で答え、結果キャッシュ(60 分)が受ける。本番はフラグ 0% なので変わらない。
+  - **計測値**(2026-12-26、データ規模モード `PRODUCTS=10000000 SPREAD=1` — 名前検索 20%、段 50,100,150、回ごとに 10 分のウォームアップ、catalog のタグ `90e3ee325346`。同じ日 · 同じ温まったキャッシュで 4 回を続けて):
+
+    | 回 | catalog | 検索経路 | 通過した段 | 段 150 の p99 | 名前検索の p99(50 · 100 · 150) | catalog CPU |
+    |---|---|---|---|---:|---|---:|
+    | A | Boot 3.5(`2ad04fc2cd86`) | すべて PostgreSQL | 150(714 リクエスト/秒) | 44ms | 1,264 · 849 · 45ms | 43 ~ 44% |
+    | B | Boot 4 | すべて PostgreSQL | 150(714 リクエスト/秒) | 48ms | 39 · 21 · 42ms | 39 ~ 44% |
+    | C | Boot 4 | ES 100% + 分離あり | 150(715 リクエスト/秒) | 76ms | 87 · 76 · 139ms | 43 ~ 48% |
+    | D | Boot 4 | ES 100% + 分離なし | **最初の段 50 で崩れる** | (50 で 1,554ms · 5xx 1.7%) | 6,281ms | 63% · 接続待ち 69 |
+
+    - A = B — **Boot 4 はこの経路でも 3.5 と同じ。** A の名前検索が前の段で遅いのはキャッシュが埋まる間(B は A が埋めたキャッシュを受けた)。
+    - C は通過、D は崩れる — **分離ルールが ES 切り替えの前提**。条件のない一覧までキャッシュのない ES へ送ると毎秒 236 リクエストで崩れる。
+    - ES の名前検索はキャッシュなしで p99 76 ~ 139ms、SLO の内側。PostgreSQL の 21 ~ 45ms はキャッシュヒットの値(負荷の検索語の種類が限られる)なのでエンジンの比較ではない — エンジン同士の比較は [docs/139](139-search-engine-comparison-runbook.md)。
+    - ⚠️ ウォームアップなしで段 100 から始めた最初の組は 3 経路とも崩れた(5xx 2 ~ 13%) — 空のキャッシュで広く散らした組み合わせが一度に DB · ES へ行ったもの。このモードは低い段から上げる。
+- **まだ**: 本番(6)。
 
 ## 3. 順序 — サービスごとに、戻せるように
 

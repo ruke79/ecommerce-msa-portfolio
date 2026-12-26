@@ -194,6 +194,23 @@ python3 ops/tools/search-eval.py compare $G/run-pg.jsonl $G/run-es.jsonl
 
 原文: `~/loadtest/limit-set-lab2/`(`limit-set.tsv` · `run-pg-4g.jsonl` · `run-es-4g.jsonl` · メモリを合わせる前の `run-pg.jsonl` · `run-es.jsonl`)、`~/loadtest/search-eval/run-pg-v2c-boot4-1000man.jsonl` · `run-es-boot4-1000man.jsonl`。
 
+### 7-1. 負荷の下で — スループットはキャッシュが分ける(2026-12-26)
+
+§7 の表は **1 回のリクエスト**にかかる時間で、ここは**同時にどれだけ受けられるか**。データ規模モード(`PRODUCTS=10000000 SPREAD=1` — 名前検索 20%)の browse の天井、段 50 · 100 · 150、回ごとに 10 分のウォームアップ、catalog 3 Pod(1 コア)、PostgreSQL 側のスイッチ 3 つは無効。
+
+| 検索経路 | 通過した段 | 段 150 の p99 | 名前検索の p99(50 · 100 · 150) |
+|---|---|---:|---|
+| すべて PostgreSQL(結果キャッシュ 60 分) | 150(714 リクエスト/秒) | 48ms | 39 · 21 · 42ms(キャッシュヒット) |
+| ES 100% + 条件のない一覧は PostgreSQL | 150(715 リクエスト/秒) | 76ms | 87 · 76 · 139ms(キャッシュなし) |
+| ES 100% · 一覧まで ES | **最初の段 50 で崩れる** | (50 で 1,554ms · 5xx 1.7%) | 6,281ms |
+
+- **ES 経路は結果をキャッシュしない**(docs/112 §5-4 — インデックスの変更がすぐ見えるように)。そのため最も多いリクエストである「条件のない一覧」まで ES へ送るとリクエストごとに ES を叩き、ES の Pod の CPU が先に埋まる。
+- 直しはエンジンを**分けること** — 検索語もフィルターもない一覧はフラグに関係なく PostgreSQL(`SearchEngineSelector.isPlainListing`、スイッチ `catalog.search.es.plain-listing-to-postgres` 既定 true)。PostgreSQL はこの一覧を索引の先頭数行で答え、キャッシュが受ける。検索語 · フィルターが付いたリクエストだけ ES。
+- 分けた後の ES の名前検索はキャッシュなしでも SLO の内側。PostgreSQL の数値はキャッシュヒットなので、2 つの列をエンジンの速さとして比べない(負荷の検索語の種類が限られる — エンジン同士は §7 の表)。
+- 同じ組で catalog を Boot 3.5 に替えた回も段 150 を同じ値で通過した — フレームワークの版とは無関係(docs/104 §2-2)。
+- ⚠️ このモードをウォームアップなしで高い段から始めるとどの経路でも崩れる(空のキャッシュ)。低い段から上げる。
+- 本番は前段にエッジキャッシュ(30 秒)があるので、同じリクエストが ES まで届く数はさらに少ない — ここの値はそのキャッシュを通さない値。
+
 ## 8. 今回踏んだ落とし穴
 
 | # | 起きたこと | 見分け方 · 避け方 |
@@ -208,7 +225,7 @@ python3 ops/tools/search-eval.py compare $G/run-pg.jsonl $G/run-es.jsonl
 
 ## 9. 終わった後 — 実習をどう残すか
 
-- いまの実習: catalog は ES 経路 · スイッチ 3 つ有効(Deployment の env で上書き) · DB は 12Gi / 4GB · 列 3 つ埋め済み。
+- いまの実習: ES サーバー 9.5.8(`CATALOG_SEARCH_ES_SERVER_MAJOR=9`、docs/104 §2-2) · catalog は ES 経路(条件のない一覧は PostgreSQL — §7-1) · スイッチ 3 つ有効(Deployment の env で上書き) · DB は 12Gi / 4GB · 列 3 つ埋め済み。
 - PostgreSQL 経路にするなら `kubectl -n ecommerce set env deploy/catalog-service SEARCH_ENGINE=postgres`。上書きをすべて外すなら名前の後ろに `-`(`CATALOG_SEARCH_FILTER_KEYS-` …) — 列は埋まっているので有効のままでもよい。
 - DB メモリを戻すなら、保管した `~/.ecommerce-msa/postgres-standby.before.yaml` の `args` · `resources` · `volumes` でもう一度 patch する(DB ノードは 32G なのでそのままでもよい)。
 - 次に実習へデプロイするとcatalog の上書き env はマニフェストの値に戻ることがある — 比較をやり直すときは §4 の `which` · ② の確認から。

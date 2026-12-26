@@ -5,7 +5,7 @@ import com.project.catalog_service.model.Product;
 import com.project.catalog_service.model.ProductDetails;
 import com.project.catalog_service.repository.jpa.data.ProductRepository;
 
-import org.springframework.batch.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
 import org.springframework.stereotype.Component;
 import lombok.RequiredArgsConstructor;
 

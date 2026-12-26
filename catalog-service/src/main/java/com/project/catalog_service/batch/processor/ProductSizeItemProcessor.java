@@ -5,7 +5,7 @@ import com.project.catalog_service.model.ProductSku;
 import com.project.catalog_service.repository.jpa.data.ProductSkuRepository;
 import com.project.catalog_service.model.ProductSize;
 
-import org.springframework.batch.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
 import org.springframework.stereotype.Component;
 import lombok.RequiredArgsConstructor;
 

@@ -26,7 +26,7 @@ import com.project.catalog_service.message.producer.StockEventProducer.Variant;
 class StockEventProducerTest {
 
     private final MockProducer<String, String> producer =
-            new MockProducer<>(true, new StringSerializer(), new StringSerializer());
+            new MockProducer<>(true, null, new StringSerializer(), new StringSerializer());
     private final StockEventProducer events = new StockEventProducer(
             new KafkaTemplate<>(new MockProducerFactory<>(() -> producer)), new ObjectMapper());
     private static final Variant V = new Variant(10L, "tee", "티셔츠", 3L, "black", "M");

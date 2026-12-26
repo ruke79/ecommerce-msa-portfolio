@@ -17,7 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -45,6 +45,9 @@ import org.testcontainers.utility.DockerImageName;
  *      {@code "$user", public} の最初の<b>存在する</b>スキーマ — を使う。空の DB の初回起動では product スキーマがなく履歴を public に書き、
  *      マイグレーションが product を作った後の起動からは product で履歴を見つけられずベースライン(0)を取り直し、V1 から全部再実行した —
  *      V10 のトップ画面構成が二重になった(10 → 20)。本番 productdb にも履歴表が public(V5) · product(V18) の二つ残っている。
+ *
+ * <p>[JA] catalog の Flyway 履歴は最初から product スキーマ一つ — 空の DB で 2 回目の起動が V1 から再実行しない。DB の所有ロールと
+ *      サービスのスキーマが同じ名前のため、既定の current_schema() が product スキーマの作成で変わっていた。
  */
 @Tag("containers")
 @Testcontainers

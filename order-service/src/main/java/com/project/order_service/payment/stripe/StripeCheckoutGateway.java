@@ -82,7 +82,7 @@ public class StripeCheckoutGateway implements HostedCheckoutGateway, RefundingGa
     }
 
     public StripeCheckoutGateway(RestClient http, String secretKey, String baseCurrency) {
-        this.http = http;
+        this.http = com.project.common.config.Jackson2Http.json(http);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
         this.secretKey = secretKey;
         this.baseCurrency = baseCurrency;
     }

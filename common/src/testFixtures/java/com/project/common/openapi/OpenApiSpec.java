@@ -24,10 +24,10 @@ import org.mockito.Mockito;
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springdoc.core.customizers.GlobalOperationCustomizer;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
+import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.io.Resource;
@@ -184,7 +184,7 @@ public final class OpenApiSpec {
         Map<Operation, HandlerMethod> handlers = new java.util.IdentityHashMap<>();
         Types types = new Types();
 
-        List<Class<?>> auto = new ArrayList<>(List.of(JacksonAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
+        List<Class<?>> auto = new ArrayList<>(List.of(Jackson2AutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
                 DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class));
         boolean springData = org.springframework.util.ClassUtils.isPresent("org.springframework.data.domain.Pageable", null);
         for (String name : SPRINGDOC) {

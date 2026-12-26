@@ -19,19 +19,19 @@ import com.project.catalog_service.repository.elasticsearch.ProductSkuDocumentRe
 import com.project.catalog_service.repository.elasticsearch.SubcategoryDocumentRepository;
 
 import jakarta.persistence.EntityManagerFactory;
-import org.springframework.batch.core.Job;
-import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.Job;
+import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.core.step.tasklet.Tasklet;
-import org.springframework.batch.item.ItemProcessor;
-import org.springframework.batch.item.ItemWriter;
-import org.springframework.batch.item.database.JpaPagingItemReader;
+import org.springframework.batch.infrastructure.item.ItemProcessor;
+import org.springframework.batch.infrastructure.item.ItemWriter;
+import org.springframework.batch.infrastructure.item.database.JpaPagingItemReader;
 
 import com.project.catalog_service.batch.reader.KeysetItemReader;
-import org.springframework.batch.item.database.builder.JpaPagingItemReaderBuilder;
-import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.batch.infrastructure.item.database.builder.JpaPagingItemReaderBuilder;
+import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -41,15 +41,14 @@ import org.springframework.data.elasticsearch.core.mapping.IndexCoordinates;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.batch.core.JobParameters;
-import org.springframework.batch.core.JobParameter;
+import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.job.parameters.JobParameter;
 import org.springframework.batch.core.scope.context.StepContext;
 import org.springframework.batch.core.step.tasklet.TaskletStep;
-import org.springframework.batch.item.Chunk;
-import org.springframework.batch.core.StepExecutionListener;
-import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.infrastructure.item.Chunk;
+import org.springframework.batch.core.listener.StepExecutionListener;
+import org.springframework.batch.core.step.StepExecution;
 
-import org.springframework.batch.core.listener.StepExecutionListenerSupport;
 
 import java.util.List;
 import java.util.Map;

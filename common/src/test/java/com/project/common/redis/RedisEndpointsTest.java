@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.data.redis.connection.RedisConfiguration;
 import org.springframework.data.redis.connection.RedisNode;
@@ -100,7 +100,7 @@ class RedisEndpointsTest {
         assertThat(new String(s.getPassword().get())).isEqualTo("data-pw");
 
         new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(RedisAutoConfiguration.class))
+                .withConfiguration(AutoConfigurations.of(DataRedisAutoConfiguration.class))
                 .withInitializer(ctx -> ctx.getEnvironment().getPropertySources()
                         .addFirst(new SystemEnvironmentPropertySource("switch-systemEnvironment", SWITCH_ENV)))
                 .run(ctx -> {
@@ -115,7 +115,7 @@ class RedisEndpointsTest {
     @DisplayName("🔴 Boot 자동 구성은 빈 마스터 이름에 기동이 깨진다(단일로 물러나지 않는다) — ConfigMap 에 빈 SPRING_DATA_REDIS_SENTINEL_* 를 두면 안 되는 까닭")
     void bootTreatsEmptyMasterAsSentinel() {
         new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(RedisAutoConfiguration.class))
+                .withConfiguration(AutoConfigurations.of(DataRedisAutoConfiguration.class))
                 .withPropertyValues("spring.data.redis.sentinel.master=", "spring.data.redis.sentinel.nodes=")
                 .run(ctx -> assertThat(ctx.getStartupFailure()).as("빈 값이면 cart · chat · notification · gateway 가 뜨지 못한다").isNotNull());
     }
@@ -124,7 +124,7 @@ class RedisEndpointsTest {
     @DisplayName("감시 자동 구성 — 마스터 이름이 있을 때만 · Sentinel 을 아는 팩토리만 고른다")
     void watchdogOnlyWithSentinel() {
         ApplicationContextRunner runner = new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(RedisAutoConfiguration.class, RedisSentinelWatchdogAutoConfiguration.class));
+                .withConfiguration(AutoConfigurations.of(DataRedisAutoConfiguration.class, RedisSentinelWatchdogAutoConfiguration.class));
         runner.run(ctx -> assertThat(ctx).doesNotHaveBean(RedisSentinelWatchdog.class));
         // 빈칸 이름 — Boot 쪽은 위 시험대로 깨지므로 감시 조건만 본다 [JA] 空白の名前 — Boot 側は上の試験どおり壊れるので監視の条件だけ見る
         new ApplicationContextRunner()
