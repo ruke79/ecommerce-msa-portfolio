@@ -134,6 +134,8 @@ dependencies {
 	testFixturesImplementation 'org.springframework.boot:spring-boot-starter-web'
 	testFixturesImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testFixturesImplementation 'org.springframework.boot:spring-boot-jackson2'   // Boot 4 — 명세 뽑기도 서비스와 같은 Jackson 2 매퍼로 ／ [JA] 仕様の生成もサービスと同じ Jackson 2 で
+	// Jackson 2 → 3 대조(JacksonParity, docs/104 §4) — 두 매퍼를 함께 세운다 ／ [JA] Jackson 2 → 3 の対照 — 二つのマッパーを一緒に立てる
+	testFixturesImplementation 'org.springframework.boot:spring-boot-jackson'
 	testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
 	// 파티션 잡의 실제 PostgreSQL 검증(OutboxPartitionMaintainerPostgresTest — containers 태그, CI 통합 단계).
 	// [JA] パーティションジョブの実 PostgreSQL 検証(OutboxPartitionMaintainerPostgresTest — containers タグ、CI 統合段階)。

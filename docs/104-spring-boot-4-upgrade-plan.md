@@ -121,6 +121,42 @@ Boot 4.2.1 · Spring Cloud 2026.0.1 · JDK 21。**単体テスト 3,774(失敗 2
     - ⚠️ ウォームアップなしで段 100 から始めた最初の組は 3 経路とも崩れた(5xx 2 ~ 13%) — 空のキャッシュで広く散らした組み合わせが一度に DB · ES へ行ったもの。このモードは低い段から上げる。
 - **まだ**: 本番(6)。
 
+### 2-3. Jackson 3 — まず対照から(2026-12-27、第 1 段階)
+
+Jackson 3 はコンパイルが通ったまま**応答の形だけ**を変える。そのため移す前に「どこが変わるか」を先に測った — テストフィクスチャ
+`JacksonParity`(common の `testFixtures`)が一つのモジュールの全型をサンプル値で埋め(長い整数は 2^53 + 1)、Boot が作る Jackson 2 · Jackson 3 の
+マッパーでそれぞれ書き、互いの出力を読ませる。12 モジュールの結果:
+
+| 設定 | 形が違う | 順序だけ違う | Jackson 3 が読めない |
+|---|---:|---:|---:|
+| Boot 既定の Jackson 3 | (common のみ計測)7 | 16 | 4 |
+| `spring.jackson.use-jackson2-defaults=true` | 16 | 1 | 28 |
+| その上に下の三つ + コード修正 | **0** | 1 | 7 |
+
+**Boot の「Jackson 2 の既定値」スイッチだけでは同じにならない。** 残る差の原因は四つ:
+
+| 原因 | 何が変わるか | 直し方 |
+|---|---|---|
+| Jackson 2 databind のアノテーション(`@JsonSerialize(using = ToStringSerializer)`)を Jackson 3 は読まない | **長い id が文字列 → 数値** — ブラウザが末尾を失う(チャットの `senderId` · 相談スレッド · レビュー · 返金リクエスト · サガ照会の 7 型) | `@JsonFormat(shape = STRING)`(アノテーションのパッケージ — 両方が読む)。今の応答はそのまま |
+| 下線 · 数字で始まる名前 | カート行の `_uid` が**応答から消える** · `2faEnabled` | `@JsonProperty` で名前を明記 |
+| スイッチがコンストラクター引数名の検出を切る(Boot 3 の Jackson 2 には ParameterNamesModule があった) | アノテーションなしのコンストラクターで読んでいた 24 型が読めない | `spring.jackson.mapper.detect-parameter-names=true` |
+| Lombok の `@Builder` だけの型のコンストラクターはパッケージプライベート · コンストラクター引数を前に並べる | 読めない 12 · 順序 17 | `spring.jackson.visibility.creator=non_private` · `spring.jackson.mapper.sort-creator-properties-first=false` |
+
+- **移行先の設定**は `JacksonParity.TARGET` の一か所(スイッチ + 上の三つ)。第 2 段階で `application-common.yml` に移す。
+- **ガード**: モジュールごとに `JacksonParityTest`(12 個)— 新しい DTO が変わると、その型と二つの出力を示して失敗する。意図して残した差 8 件は理由とともに
+  一覧に(JSON から読まないエンティティ 6 · 応答専用 1 · 順序のみ 1)— もう出ない項目も失敗。main ソースでの Jackson 2 databind アノテーションは禁止。
+- API 仕様: カート行の `get_uid` が `_uid` に直った(仕様の生成器は既に Jackson 3 の規則で読んでいた — 実際の応答は一貫して `_uid`)。
+- ミューテーション 8 件(アノテーション · 名前を戻す 3 · 設定 3 · 古い一覧 · ソースのガード)をすべて検出。9 件目(サガ照会の `long` から表記を外す)は生き残った — 両方が同じく数値で出すので対照の役目ではない(文字列かどうかは `SagaIdsAsStringTest` が見る)。
+
+**残りの段階**(それぞれ別のコミット · デプロイ):
+
+| 段階 | 作業 | 注意 |
+|---|---|---|
+| 2 | HTTP · STOMP · Feign を Jackson 3 のマッパーに — `Jackson2Defaults` · `preferred-json-mapper` を除き、サービスコードの `ObjectMapper` → `JsonMapper`(main 85 · test 113 ファイル) | `JsonProcessingException` が非チェック例外に · `JsonNode` の API 名 |
+| 3 | Redis キャッシュ · セッションのシリアライザー(`GenericJackson2JsonRedisSerializer` 5 か所 · 既定の型表記 `@class`) | **デプロイ中は旧 Pod と新 Pod が同じキャッシュを読む** — キャッシュ名に版の接頭辞、または互いに読めることをコンテナテストで |
+| 4 | Kafka の JSON(`JsonSerializer` · `JsonDeserializer` — DLT · 一部のトピック)、OAuth2 認可リクエストの Security Jackson モジュール | トピックに残る旧メッセージ · ヘッダー `__TypeId__` |
+| 5 | `spring-boot-jackson2` の依存を除く · ガード(Jackson 2 の import 禁止) | jjwt-jackson · hypersistence が持ち込むもの |
+
 ## 3. 順序 — サービスごとに、戻せるように
 
 1. **原文の確認**(§1)— 直す版番号の表をこのドキュメントに確定する。

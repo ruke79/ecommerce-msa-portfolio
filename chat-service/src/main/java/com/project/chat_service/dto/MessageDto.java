@@ -1,6 +1,7 @@
 package com.project.chat_service.dto;
 
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.io.Serializable;
 import java.time.Instant;
 
@@ -54,7 +55,7 @@ public class MessageDto implements Serializable {
      * <p>[JA] 送信者 = CONNECT 時に検証されたトークンの {@code uid}(chat member_id)。サーバが埋める — クライアントが送った値は上書きする。
      * <p>画面には<b>文字列</b>で出る。TSID は 19 桁なので JS {@code Number}(2^53)に入れると末尾の桁が潰れ、「自分のメッセージか」の比較が黙って誤る(docs/25 §11.6 の注文番号と同じ罠)。
      */
-    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long senderId;
 
     @ToString.Exclude   // 사람을 가리키는 값 — 로그에 싣지 않는다 [JA] 人を指す値 — ログに載せない

@@ -139,6 +139,8 @@ public class UserDetailsImpl implements UserDetails {
         return enabled;
     }
 
+    // 이름을 적어 둔다 — 숫자로 시작하는 이름은 Jackson 3 이 속성으로 뽑지 않는다(docs/104 §2-3). [JA] 名前を明記する — 数字で始まる名前を Jackson 3 はプロパティにしない
+    @com.fasterxml.jackson.annotation.JsonProperty("2faEnabled")
     public boolean is2faEnabled() {
         return is2faEnabled;
     }

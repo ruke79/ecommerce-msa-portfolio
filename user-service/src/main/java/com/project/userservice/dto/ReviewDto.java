@@ -27,7 +27,7 @@ public class ReviewDto {
     // 문자열로 내보낸다(받는 쪽은 경로에 그대로 싣는다).
     // [JA] TSID(18~19 桁)は JS の数値(2^53)を超える — 数値で出すとブラウザが末尾を丸め、存在しないレビュー id に行く。
     //      文字列で出す(受け側はパスにそのまま載せる)。
-    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
     private Long reviewId;
 
     private String size;

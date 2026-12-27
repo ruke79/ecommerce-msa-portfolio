@@ -492,6 +492,12 @@ public final class OpenApiSpec {
                     if (a instanceof JsonSerialize s && s.using() == ToStringSerializer.class) {
                         return new StringSchema();
                     }
+                    // Jackson 2 · 3 이 함께 읽는 표기(docs/104 §2-3) — @JsonFormat(shape = STRING) 도 문자열로 나간다
+                    // [JA] Jackson 2 · 3 が共に読む書き方 — @JsonFormat(shape = STRING) も文字列で出る
+                    if (a instanceof com.fasterxml.jackson.annotation.JsonFormat f
+                            && f.shape() == com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) {
+                        return new StringSchema();
+                    }
                 }
             }
             Type raw = type.getType();

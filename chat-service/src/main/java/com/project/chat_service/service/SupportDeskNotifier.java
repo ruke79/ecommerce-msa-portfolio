@@ -1,11 +1,10 @@
 package com.project.chat_service.service;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.Instant;
 
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.project.chat_service.message.fanout.StompFanout;
 
 import lombok.RequiredArgsConstructor;
@@ -55,9 +54,9 @@ public class SupportDeskNotifier {
     /** 데스크로 가는 알림 — 번호와 종류뿐. id 들은 문자열(TSID 가 JS Number 에서 뭉개지지 않게). */
     // [JA] デスクへ行く通知 — 番号と種類だけ。id 類は文字列(TSID が JS Number で潰れないように)。
     public record DeskEvent(
-            @JsonSerialize(using = ToStringSerializer.class) Long threadId,
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Long threadId,
             Kind kind,
-            @JsonSerialize(using = ToStringSerializer.class) Long senderId,
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Long senderId,
             Instant at) {
     }
 

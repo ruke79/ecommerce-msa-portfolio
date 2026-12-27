@@ -1,8 +1,7 @@
 package com.project.common.dto.request;
 
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -26,7 +25,7 @@ public class OrderItemQtyRequest {
 
     /** TSID 라 화면은 문자열로 보낸다(JS 숫자는 2^53 에서 끝자리를 잃는다) — 명세(docs/128)도 문자열로 나오게 한다.
      *  [JA] TSID なので画面は文字列で送る(JS の数値は 2^53 で末尾を失う) — 仕様も文字列で出るようにする。 */
-    @JsonSerialize(using = ToStringSerializer.class)
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long orderProductId;
 
     private int qty;

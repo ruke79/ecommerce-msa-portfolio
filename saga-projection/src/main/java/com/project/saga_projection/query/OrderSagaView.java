@@ -1,10 +1,9 @@
 package com.project.saga_projection.query;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.Instant;
 import java.util.List;
 
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.project.common.avro.OrderSagaState;
 import com.project.common.avro.OrderTimeline;
 import com.project.common.avro.OrderTimelineEntry;
@@ -30,14 +29,17 @@ import com.project.common.avro.OrderTimelineEntry;
  * phase: 決済サーガの段階、サーガ状態がなければ null。orderStatus: 現在の注文状態(タイムラインの最後)、タイムラインがなければ null。
  * timeline: 発生順、空のこともある。stale: このインスタンスがアクティブタスクではなく待機レプリカから答えた — 変更ログの分だけ遅れ得る。
  * id 三つは文字列で出す — TSID は 2^53 を超え、数値だと JS が末尾を丸める。
+ *
+ * <p>[JA] 決済サーガの状態と注文進行タイムライン(docs/76)を合わせた応答。どちらか一方だけのこともある。
+ * id 三つは文字列で出す — TSID は 2^53 を超え、数値だと JS が末尾を丸める。
  */
 public record OrderSagaView(
-        @JsonSerialize(using = ToStringSerializer.class) long orderId,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) long orderId,
         String phase,
-        @JsonSerialize(using = ToStringSerializer.class) Long customerId,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) Long customerId,
         String amounts,
         String couponName,
-        @JsonSerialize(using = ToStringSerializer.class) Long paymentId,
+        @JsonFormat(shape = JsonFormat.Shape.STRING) Long paymentId,
         String paymentStatus,
         Instant requestedAt,
         Instant respondedAt,

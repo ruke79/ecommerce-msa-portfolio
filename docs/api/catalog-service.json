@@ -466,6 +466,9 @@
       },
       "ProductInfoDto" : {
         "properties" : {
+          "_uid" : {
+            "type" : "string"
+          },
           "brand" : {
             "type" : "string"
           },
@@ -487,9 +490,6 @@
           "discount" : {
             "format" : "int32",
             "type" : "integer"
-          },
-          "get_uid" : {
-            "type" : "string"
           },
           "id" : {
             "type" : "string"

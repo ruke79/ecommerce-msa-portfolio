@@ -1,9 +1,8 @@
 package com.project.chat_service.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.Instant;
 
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.project.chat_service.constants.SupportThreadStatus;
 import com.project.chat_service.constants.SupportTopic;
 
@@ -27,20 +26,20 @@ import lombok.Getter;
 @Builder
 public class SupportThreadDto {
 
-    @JsonSerialize(using = ToStringSerializer.class)
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private final Long threadId;
     /** STOMP 구독·메시지의 방 id — {@code support-<threadId>}. */
     // [JA] STOMP 購読・メッセージのルーム id — {@code support-<threadId>}。
     private final String roomId;
     private final SupportThreadStatus status;
 
-    @JsonSerialize(using = ToStringSerializer.class)
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private final Long customerId;
     /** 상담 데스크에만 채운다 — 고객 화면에는 자기 이름이 필요 없다. */
     // [JA] 相談デスクにだけ埋める — 顧客画面には自分の名前は不要。
     private final String customerName;
 
-    @JsonSerialize(using = ToStringSerializer.class)
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
     private final Long agentId;
     private final String agentName;
 

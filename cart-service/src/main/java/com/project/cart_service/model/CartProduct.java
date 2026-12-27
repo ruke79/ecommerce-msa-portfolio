@@ -42,6 +42,9 @@ public class CartProduct extends BaseEntity {
     @Column(name = "cartproduct_id")
     private Long cartproductId;
 
+    // 이름을 적어 둔다 — Jackson 3 은 밑줄로 시작하는 필드에서 속성 이름을 다르게 뽑아 "_uid" 가 응답에서 사라진다(docs/104 §2-3).
+    // [JA] 名前を明記する — Jackson 3 は下線で始まるフィールドの名前の導き方が違い、"_uid" が応答から消える。
+    @com.fasterxml.jackson.annotation.JsonProperty("_uid")
     private String _uid;
 
     private String name;

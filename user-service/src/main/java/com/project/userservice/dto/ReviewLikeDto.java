@@ -11,6 +11,7 @@ package com.project.userservice.dto;
  * 画面が必要なものだけを入れる。クライアントは楽観的に先に描いてからこの応答で上書きするので、
  * <b>サーバーが数えた最終値</b>をそのまま返すことが重要だ — その間に他の人が押していれば
  * クライアントの +1/-1 計算は既に誤っている。
+ *
  * @param reviewId  대상 리뷰
  *     [JA] 対象レビュー
  * @param likeCount 토글 후 총 좋아요 수
@@ -21,7 +22,7 @@ package com.project.userservice.dto;
 public record ReviewLikeDto(
         // TSID 는 JS 숫자를 넘는다 — 문자열로(ReviewDto.reviewId 주석)
         // [JA] TSID は JS の数値を超える — 文字列で(ReviewDto.reviewId のコメント)
-        @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+        @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
         Long reviewId,
         long likeCount,
         boolean likedByMe) {
