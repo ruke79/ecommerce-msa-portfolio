@@ -5,11 +5,11 @@ import java.util.List;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import com.fasterxml.jackson.annotation.JsonIncludeProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.catalog_service.dto.EventDtos.EventDetailView;
 import com.project.catalog_service.dto.HomeDtos.HomeView;
 import com.project.catalog_service.dto.SearchResultDto;
@@ -28,7 +28,7 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>허용 목록(빼는 목록이 아니다): 상품에 새 필드가 생겨도 목록으로 새지 않는다. 카드가 새 필드를 읽게 되면 여기에 더한다
  * ({@code ProductCardResponsesTest} 가 화면 · k6 가 읽는 필드를 지킨다). 상품 상세({@code /api/product/…})와 다른 응답은 그대로다 —
- * 응답 <b>타입</b>으로 매퍼를 고른다({@link MappingJackson2HttpMessageConverter#registerObjectMappersForType}). 캐시(Redis)에 든 값은
+ * 응답 <b>타입</b>으로 매퍼를 고른다({@link JacksonJsonHttpMessageConverter#registerMappersForType}). 캐시(Redis)에 든 값은
  * 그대로 전체다 — 응답을 쓸 때만 줄인다.
  *
  * <p>[JA] 商品の<b>一覧</b>応答(検索 · トップ · 企画展詳細)はカードが使うフィールドだけを送る。応答 JSON の書き出しは
@@ -38,7 +38,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ProductCardResponses implements WebMvcConfigurer {
 
-    /** 카드 매퍼를 쓰는 응답 타입 — 상품 목록을 담는 것만. [JA] カード用マッパーを使う応答型。 */
+    /** 카드 매퍼를 쓰는 응답 타입 — 상품 목록을 담는 것만. ／ [JA] カード用マッパーを使う応答型。 */
     static final List<Class<?>> CARD_RESPONSES = List.of(SearchResultDto.class, HomeView.class, EventDetailView.class);
 
     /** 카드가 읽는 상품 필드 — {@code ProductCard.jsx}(slug · name · skus) · {@code stockStateOf}(status) · k6 {@code purchasable}(id). */
@@ -61,31 +61,32 @@ public class ProductCardResponses implements WebMvcConfigurer {
 
     /** Boot 가 만든 매퍼(모듈 · Page 를 PagedModel 로 쓰는 설정 포함) — 그것을 복사해 카드 규칙만 얹는다. */
     // [JA] Boot が作ったマッパー(モジュール · Page を PagedModel で書く設定を含む) — それをコピーしてカードの規則だけを載せる。
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     @Override
     public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
-        ObjectMapper cards = cardMapper(objectMapper);
+        JsonMapper cards = cardMapper(objectMapper);
         for (HttpMessageConverter<?> converter : converters) {
-            if (converter instanceof MappingJackson2HttpMessageConverter json) {
+            if (converter instanceof JacksonJsonHttpMessageConverter json) {
                 register(json, cards);
             }
         }
     }
 
-    /** 목록 응답 타입에 카드 매퍼를 건다 — 이 변환기가 쓰는 모든 미디어 타입에. [JA] 一覧の応答型にカード用マッパーを登録する。 */
-    static void register(MappingJackson2HttpMessageConverter converter, ObjectMapper cards) {
+    /** 목록 응답 타입에 카드 매퍼를 건다 — 이 변환기가 쓰는 모든 미디어 타입에. ／ [JA] 一覧の応答型にカード用マッパーを登録する。 */
+    static void register(JacksonJsonHttpMessageConverter converter, JsonMapper cards) {
         for (Class<?> type : CARD_RESPONSES) {
-            converter.registerObjectMappersForType(type, mappers -> mappers.put(MediaType.ALL, cards));
+            converter.registerMappersForType(type, mappers -> mappers.put(MediaType.ALL, cards));
         }
     }
 
     /** 기본 매퍼의 복사본 + 카드 규칙. 기본 매퍼는 건드리지 않는다(상세 응답 · Feign 이 쓴다). */
     // [JA] 既定マッパーのコピー + カードの規則。既定マッパーには触れない(詳細応答 · Feign が使う)。
-    static ObjectMapper cardMapper(ObjectMapper base) {
-        return base.copy()
+    static JsonMapper cardMapper(JsonMapper base) {
+        return base.rebuild()
                 .addMixIn(ProductDto.class, ProductCardFields.class)
                 .addMixIn(ProductSkuDto.class, SkuCardFields.class)
-                .addMixIn(ProductSizeDto.class, SizeCardFields.class);
+                .addMixIn(ProductSizeDto.class, SizeCardFields.class)
+                .build();
     }
 }

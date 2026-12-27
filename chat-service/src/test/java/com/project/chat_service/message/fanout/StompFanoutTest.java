@@ -21,7 +21,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.converter.ByteArrayMessageConverter;
 import org.springframework.messaging.converter.CompositeMessageConverter;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.converter.StringMessageConverter;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
@@ -42,15 +42,15 @@ class StompFanoutTest {
 
     StringRedisTemplate redis = mock(StringRedisTemplate.class);
     List<Message<?>> delivered = new ArrayList<>();
-    /** Spring Boot 가 STOMP 에 거는 변환기와 같은 모양 — Jackson 은 앱의 ObjectMapper(시간 모듈 · 날짜를 문자열로). */
-    // [JA] Spring Boot が STOMP にかけるコンバータと同じ形 — Jackson はアプリの ObjectMapper(時間モジュール・日付を文字列で)。
+    /** Spring Boot 가 STOMP 에 거는 변환기와 같은 모양 — Jackson 은 앱의 JsonMapper(시간 모듈 · 날짜를 문자열로). */
+    // [JA] Spring Boot が STOMP にかけるコンバータと同じ形 — Jackson はアプリの JsonMapper(時間モジュール・日付を文字列で)。
     CompositeMessageConverter converter = new CompositeMessageConverter(List.of(
             new StringMessageConverter(), new ByteArrayMessageConverter(), bootJackson()));
 
-    private static MappingJackson2MessageConverter bootJackson() {
-        MappingJackson2MessageConverter c = new MappingJackson2MessageConverter();
-        c.setObjectMapper(org.springframework.http.converter.json.Jackson2ObjectMapperBuilder.json().build());
-        return c;
+    static final tools.jackson.databind.json.JsonMapper MAPPER = com.project.common.json.JacksonParity.serviceMapper();
+
+    private static JacksonJsonMessageConverter bootJackson() {
+        return new JacksonJsonMessageConverter(MAPPER);
     }
     SimpMessagingTemplate template;
     StompFanout fanout;
@@ -59,7 +59,7 @@ class StompFanoutTest {
     void setUp() {
         template = new SimpMessagingTemplate((message, timeout) -> delivered.add(message));
         template.setMessageConverter(converter);
-        fanout = new StompFanout(redis, template, converter);
+        fanout = new StompFanout(redis, template, MAPPER);
     }
 
     private String published() {
@@ -95,6 +95,26 @@ class StompFanoutTest {
         assertThat(m.getHeaders().get("simpDestination")).isEqualTo("/sub/support/desk");
         assertThat(String.valueOf(m.getHeaders().get(org.springframework.messaging.MessageHeaders.CONTENT_TYPE))).isEqualTo("application/json");
         assertThat(direct).contains("\"threadId\":\"1234567890123456789\"");
+    }
+
+    /** 필드 선언 순서가 알파벳 순이 아닌 본문 — 설정 없는 Jackson 3 매퍼는 알파벳 순으로 낸다. [JA] 宣言順がアルファベット順でない本文。 */
+    static class Declared {
+        public final String zebra = "z";
+        public final String apple = "a";
+    }
+
+    @Test
+    @DisplayName("🔴 팬아웃은 서비스의 매퍼(변환기와 같은 설정)로 쓴다 — 제 매퍼를 만들면 속성 순서가 직접 보내기와 달라진다")
+    void usesTheServiceMapperNotItsOwn() {
+        var payload = new Declared();
+        template.convertAndSend("/sub/chat/room/r1", payload);
+        String direct = new String((byte[]) delivered.remove(0).getPayload(), StandardCharsets.UTF_8);
+        assertThat(direct).isEqualTo("{\"zebra\":\"z\",\"apple\":\"a\"}");
+
+        fanout.send("/sub/chat/room/r1", payload);
+        fanout.onEnvelope(published().getBytes(StandardCharsets.UTF_8));
+
+        assertThat(new String((byte[]) delivered.get(0).getPayload(), StandardCharsets.UTF_8)).isEqualTo(direct);
     }
 
     @Test

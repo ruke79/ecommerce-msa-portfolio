@@ -36,6 +36,12 @@ class WebSocketWiringTest {
     void contextStarts() {
         new WebApplicationContextRunner()
                 .withUserConfiguration(WebSocketConfiguration.class)
+                // StompFanout 이 받는 JsonMapper 와, Boot 가 그 빈으로 STOMP 변환기를 만드는 자동 설정 — 운영과 같은 값으로
+                // [JA] StompFanout が受ける JsonMapper と、Boot がその Bean で STOMP 変換器を作る自動設定 — 本番と同じ値で
+                .withConfiguration(org.springframework.boot.autoconfigure.AutoConfigurations.of(
+                        org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration.class,
+                        org.springframework.boot.websocket.autoconfigure.servlet.WebSocketMessagingAutoConfiguration.class))
+                .withPropertyValues(com.project.common.json.JacksonParity.TARGET)
                 // 목은 완성된 싱글턴으로 넣는다 — withBean 으로 넣으면 목 클래스가 물려받은 @Autowired·@PersistenceContext 필드를
                 // 스프링이 채우려 든다.
                 // [JA] モックは完成したシングルトンとして入れる — withBean で入れるとモッククラスが継承した @Autowired・@PersistenceContext フィールドを
@@ -60,6 +66,20 @@ class WebSocketWiringTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(StompHandler.class);
+
+                    // 🔴 팬아웃은 주입받은 JsonMapper 로 본문을 만든다 — STOMP 변환기가 직접 보낼 때와 글자가 같아야 한다(시각 포함).
+                    // [JA] ファンアウトは注入された JsonMapper で本文を作る — STOMP 変換器が直接送るときと同じ文字であること
+                    var converter = context.getBean("brokerMessageConverter",
+                            org.springframework.messaging.converter.CompositeMessageConverter.class);
+                    assertThat(converter.getConverters()).as("STOMP 의 JSON 변환기는 Jackson 3 하나")
+                            .noneMatch(c -> c instanceof org.springframework.messaging.converter.MappingJackson2MessageConverter)
+                            .anyMatch(c -> c instanceof org.springframework.messaging.converter.JacksonJsonMessageConverter);
+                    Object payload = java.util.Map.of("at", java.time.Instant.parse("2026-10-14T09:30:00.123Z"), "roomId", 9_007_199_254_740_993L);
+                    byte[] sent = (byte[]) converter.toMessage(payload, new org.springframework.messaging.MessageHeaders(java.util.Map.of(
+                            org.springframework.messaging.MessageHeaders.CONTENT_TYPE, org.springframework.util.MimeTypeUtils.APPLICATION_JSON))).getPayload();
+                    var mapper = context.getBean(tools.jackson.databind.json.JsonMapper.class);
+                    assertThat(mapper.readTree(sent)).isEqualTo(mapper.readTree(mapper.writeValueAsString(payload)));
+                    assertThat(new String(sent, java.nio.charset.StandardCharsets.UTF_8)).contains("\"2026-10-14T09:30:00.123Z\"");
                 });
     }
 

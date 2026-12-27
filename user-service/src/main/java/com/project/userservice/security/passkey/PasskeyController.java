@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.project.common.exception.ClientMessage;
 import com.project.userservice.message.producer.SecurityAlertProducer;
 import com.project.userservice.model.User;
@@ -128,7 +128,7 @@ public class PasskeyController {
         }
         try {
             var saved = passkeyService.register(user.getUserId(), body.path("credential").toString(),
-                    body.path("name").asText(""));
+                    body.path("name").asString(""));
             // 본인이 한 일이 아니면 누군가 이 계정에 들어올 새 열쇠를 만든 것이다 — 수신 설정과 무관하게 알린다.
             // [JA] 本人の操作でなければ、誰かがこのアカウントに入る新しい鍵を作ったということ — 受信設定に関係なく通知する。
             securityAlertProducer.publishAccountEvent(user.getUserId(), user.getEmail(),

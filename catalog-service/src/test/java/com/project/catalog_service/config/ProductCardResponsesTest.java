@@ -15,8 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.StringHttpMessageConverter;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.mock.http.MockHttpOutputMessage;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -43,6 +42,8 @@ import com.project.common.dto.ProductSkuDto;
  * 17.6%、送る量がコスト)。
  * 守ること: ① 一覧の三つの応答で商品は許可リストだけ(説明 · 詳細 · Q&A · 分類 · サイズコードがない)。② 画面(ProductCard · stock ·
  * pricing)と k6(purchasable)が読むフィールドは残る。③ 商品詳細など他の応答は全体のまま。④ 設定が実際の Jackson 変換器に掛かる。
+ *
+ * <p>[JA] 商品一覧の応答はカードが読むフィールドだけ。画面と k6 が読むフィールドは残り、商品詳細など他の応答は全体のまま。
  */
 @DisplayName("상품 목록 응답 — 카드 필드만, 상세는 그대로")
 class ProductCardResponsesTest {
@@ -65,14 +66,14 @@ class ProductCardResponsesTest {
                 .build();
     }
 
-    private static MappingJackson2HttpMessageConverter converter() {
-        ObjectMapper base = Jackson2ObjectMapperBuilder.json().build();
-        MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter(base);
+    private static JacksonJsonHttpMessageConverter converter() {
+        tools.jackson.databind.json.JsonMapper base = com.project.common.json.JacksonParity.serviceMapper();
+        JacksonJsonHttpMessageConverter converter = new JacksonJsonHttpMessageConverter(base);
         ProductCardResponses.register(converter, ProductCardResponses.cardMapper(base));
         return converter;
     }
 
-    private static JsonNode write(MappingJackson2HttpMessageConverter converter, Object body) throws Exception {
+    private static JsonNode write(JacksonJsonHttpMessageConverter converter, Object body) throws Exception {
         MockHttpOutputMessage out = new MockHttpOutputMessage();
         converter.write(body, MediaType.APPLICATION_JSON, out);
         return new ObjectMapper().readTree(out.getBodyAsBytes());
@@ -125,7 +126,7 @@ class ProductCardResponsesTest {
     @Test
     @DisplayName("🔴 첫 화면 · 기획전 상세의 상품도 카드 필드만")
     void homeAndEventCarryCardsOnly() throws Exception {
-        MappingJackson2HttpMessageConverter converter = converter();
+        JacksonJsonHttpMessageConverter converter = converter();
         HomeView home = new HomeView(List.of(new HomeSectionView(1L, "신상", "GRID", "3", null, List.of(product("7")))));
         JsonNode homeJson = write(converter, home);
         assertCard(homeJson.get("sections").get(0).get("products").get(0), "7");
@@ -138,7 +139,7 @@ class ProductCardResponsesTest {
     @Test
     @DisplayName("상품 상세 등 다른 응답은 전체 그대로 — 설명 · 상세 · 문답 · 사이즈 코드가 있다")
     void otherResponsesStayWhole() throws Exception {
-        MappingJackson2HttpMessageConverter converter = converter();
+        JacksonJsonHttpMessageConverter converter = converter();
         JsonNode detail = write(converter, product("5"));
         assertThat(keys(detail)).contains("description", "details", "questions", "category", "refundPolicy", "shipping", "rating", "brand");
         assertThat(keys(detail.get("skus").get(0))).contains("sku", "sold");
@@ -151,14 +152,14 @@ class ProductCardResponsesTest {
     @Test
     @DisplayName("설정이 Jackson 변환기에만 건다 — 다른 변환기는 건드리지 않는다")
     void configurerRegistersOnJacksonConverters() throws Exception {
-        ObjectMapper base = Jackson2ObjectMapperBuilder.json().build();
-        MappingJackson2HttpMessageConverter json = new MappingJackson2HttpMessageConverter(base);
+        tools.jackson.databind.json.JsonMapper base = com.project.common.json.JacksonParity.serviceMapper();
+        JacksonJsonHttpMessageConverter json = new JacksonJsonHttpMessageConverter(base);
         List<HttpMessageConverter<?>> converters = new ArrayList<>(List.of(new StringHttpMessageConverter(), json));
 
         new ProductCardResponses(base).extendMessageConverters(converters);
 
         for (Class<?> type : ProductCardResponses.CARD_RESPONSES) {
-            assertThat(json.getObjectMappersForType(type)).as(type.getSimpleName()).containsKey(MediaType.ALL);
+            assertThat(json.getMappersForType(type)).as(type.getSimpleName()).containsKey(MediaType.ALL);
         }
         HomeView home = new HomeView(List.of(new HomeSectionView(1L, "t", "GRID", null, null, List.of(product("3")))));
         assertCard(write(json, home).get("sections").get(0).get("products").get(0), "3");

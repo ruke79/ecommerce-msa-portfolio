@@ -4,10 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.messaging.converter.CompositeMessageConverter;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.SimpMessageSendingOperations;
 import org.springframework.stereotype.Component;
 
@@ -15,8 +12,8 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.util.MimeTypeUtils;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import io.micrometer.core.instrument.Metrics;
 import lombok.extern.slf4j.Slf4j;
@@ -30,8 +27,8 @@ import lombok.extern.slf4j.Slf4j;
  * 저장은 컨슈머 그룹 하나에서 한 번만 한다(MessageConsumer).
  *
  * <ul>
- *   <li><b>형식은 그대로</b> — 페이로드를 STOMP 변환기({@code brokerMessageConverter} — Spring Boot 가 앱의 ObjectMapper 를 건다)의
- *       ObjectMapper 로 <b>JSON 문자열</b>로 만들어 싣고, 받은 파드는 그 바이트를 그대로({@code application/json}) 보낸다. JSON 트리로
+ *   <li><b>형식은 그대로</b> — 페이로드를 STOMP 변환기({@code brokerMessageConverter} — Spring Boot 가 앱의 JsonMapper 를 건다)의
+ *       JsonMapper 로 <b>JSON 문자열</b>로 만들어 싣고, 받은 파드는 그 바이트를 그대로({@code application/json}) 보낸다. JSON 트리로
  *       옮기면 숫자 표현이 바뀐다(시각 {@code 1793491200.000000000} → {@code 1.7934912E9} — StompFanoutTest 가 잡았다).</li>
  *   <li><b>순서</b> — 받는 쪽은 스레드 하나로 차례대로 보낸다({@link StompFanoutConfig}). 같은 방의 메시지는 Kafka 키(방)로 이미
  *       순서대로 소비되고, Redis 는 한 연결의 발행 순서대로 전달한다.</li>
@@ -62,13 +59,17 @@ public class StompFanout {
 
     private final StringRedisTemplate redis;
     private final SimpMessageSendingOperations template;
-    private final ObjectMapper mapper;
+    private final JsonMapper mapper;
 
-    public StompFanout(StringRedisTemplate redis, SimpMessageSendingOperations template,
-            @Qualifier("brokerMessageConverter") CompositeMessageConverter brokerConverter) {
+    /**
+     * {@code mapper} 는 Boot 의 Jackson 3 매퍼 — Boot 가 STOMP 변환기(brokerMessageConverter)를 만드는 바로 그 빈이라
+     * 구독자가 받는 JSON 이 변환기가 직접 보낼 때와 같다(StompFanoutTest 가 견준다).
+     * [JA] mapper は Boot の Jackson 3 マッパー — Boot が STOMP 変換器を作るのと同じ Bean なので、購読者が受ける JSON は変換器が直接送るときと同じ。
+     */
+    public StompFanout(StringRedisTemplate redis, SimpMessageSendingOperations template, JsonMapper mapper) {
         this.redis = redis;
         this.template = template;
-        this.mapper = stompObjectMapper(brokerConverter);
+        this.mapper = mapper;
     }
 
     /**
@@ -78,18 +79,6 @@ public class StompFanout {
     @jakarta.annotation.PostConstruct
     void registerAlertCounters() {
         Metrics.counter(FAILED_METRIC);
-    }
-
-    /** STOMP 변환기가 쓰는 ObjectMapper — 구독자가 받는 JSON 이 변환기가 직접 보낼 때와 같다. 없으면(테스트) 모듈을 찾은 기본값. [JA] STOMP 変換器が使う ObjectMapper — 購読者が受け取る JSON が変換器が直接送るときと同じになる。なければ(テスト)モジュールを探した既定値。 */
-    static ObjectMapper stompObjectMapper(CompositeMessageConverter brokerConverter) {
-        if (brokerConverter != null) {
-            for (var c : brokerConverter.getConverters()) {
-                if (c instanceof MappingJackson2MessageConverter jackson) {
-                    return jackson.getObjectMapper();
-                }
-            }
-        }
-        return new ObjectMapper().findAndRegisterModules();
     }
 
     /** 모든 파드의 {@code destination} 구독자에게 보낸다. 실패는 호출자에게 올리지 않는다(저장은 이미 끝났다). */
@@ -129,8 +118,8 @@ public class StompFanout {
     void onEnvelope(byte[] raw) {
         try {
             JsonNode e = mapper.readTree(new String(raw, StandardCharsets.UTF_8));
-            String destination = e.path("d").asText(null);
-            String body = e.path("p").isTextual() ? e.get("p").asText() : null;
+            String destination = e.path("d").asString(null);
+            String body = e.path("p").isString() ? e.get("p").asString() : null;
             if (destination == null || !destination.startsWith(BROKER_PREFIX) || body == null) {
                 log.warn("STOMP 팬아웃: 모르는 봉투를 버린다");
                 return;

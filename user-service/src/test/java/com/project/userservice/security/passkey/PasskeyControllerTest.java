@@ -30,7 +30,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.userservice.message.producer.SecurityAlertProducer;
 import com.project.userservice.model.PasskeyCredential;
 import com.project.userservice.model.User;
@@ -116,7 +116,7 @@ class PasskeyControllerTest {
     @Test
     @DisplayName("🔴 등록 — 저장 순간에도 최근 로그인을 보고, 성공하면 주인에게 알린다")
     void registerChecksAgainAndAlerts() throws Exception {
-        var body = new ObjectMapper().readTree("{\"name\":\"폰\",\"credential\":{\"id\":\"x\"}}");
+        var body = JsonMapper.shared().readTree("{\"name\":\"폰\",\"credential\":{\"id\":\"x\"}}");
         loggedInSecondsAgo(3600);
         assertThat(controller.register(principal, "refresh-cookie", body).getStatusCode().value()).isEqualTo(403);
         verify(passkeyService, never()).register(anyLong(), anyString(), anyString());
@@ -137,7 +137,7 @@ class PasskeyControllerTest {
         when(passkeyService.register(anyLong(), anyString(), anyString()))
                 .thenThrow(new PasskeyException("패스키를 확인하지 못했습니다. 다시 시도해 주세요."));
         ResponseEntity<?> r = controller.register(principal, "refresh-cookie",
-                new ObjectMapper().readTree("{\"credential\":{}}"));
+                JsonMapper.shared().readTree("{\"credential\":{}}"));
         assertThat(r.getStatusCode().value()).isEqualTo(400);
         verify(securityAlertProducer, never()).publishAccountEvent(anyLong(), any(), any(), any());
     }

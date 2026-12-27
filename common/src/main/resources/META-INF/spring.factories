@@ -3,5 +3,5 @@
 org.springframework.boot.SpringApplicationRunListener=com.project.common.config.JvmSslPasswords$RunListener,\
 com.project.common.config.HttpKeepAlive$RunListener
 
-# Boot 4 1단계 — HTTP 변환기는 Jackson 2(Jackson2Defaults, docs/104 §3) ／ [JA] HTTP 変換器は Jackson 2
-org.springframework.boot.EnvironmentPostProcessor=com.project.common.config.Jackson2Defaults
+# Jackson 3 전환 2단계 — HTTP 변환기의 Jackson 3 매퍼를 Jackson 2 때의 모양으로(Jackson3Defaults, docs/104 §2-3) ／ [JA] HTTP 変換器の Jackson 3 マッパーを Jackson 2 の頃の形に
+org.springframework.boot.EnvironmentPostProcessor=com.project.common.config.Jackson3Defaults

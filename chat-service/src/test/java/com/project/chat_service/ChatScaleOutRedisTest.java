@@ -30,7 +30,7 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.messaging.converter.ByteArrayMessageConverter;
 import org.springframework.messaging.converter.CompositeMessageConverter;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.converter.StringMessageConverter;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -67,6 +67,8 @@ import com.project.common.constants.chat.MessageType;
  *   <li>[JA] A Pod で相談ルームを見ていれば B Pod も分かる — 回答通知を送らない(SupportPresence)。</li>
  *   <li>[JA] 同じ相談の回答を二つの Pod が消費しても通知は一通(SupportReplyNotifier の Redis SET NX)。</li>
  * </ul>
+ *
+ * <p>[JA] chat の Pod 二つ — 実際の Redis を共有して、配信 · 順序、相談の閲覧状況、通知の重複抑制を見る。
  */
 @Tag("containers")
 @Testcontainers
@@ -106,8 +108,8 @@ class ChatScaleOutRedisTest {
         final ThreadPoolTaskExecutor executor;
 
         Pod() throws Exception {
-            MappingJackson2MessageConverter jackson = new MappingJackson2MessageConverter();
-            jackson.setObjectMapper(org.springframework.http.converter.json.Jackson2ObjectMapperBuilder.json().build());
+            tools.jackson.databind.json.JsonMapper mapper = com.project.common.json.JacksonParity.serviceMapper();
+            JacksonJsonMessageConverter jackson = new JacksonJsonMessageConverter(mapper);
             CompositeMessageConverter converter = new CompositeMessageConverter(
                     List.of(new StringMessageConverter(), new ByteArrayMessageConverter(), jackson));
             SimpMessagingTemplate template = new SimpMessagingTemplate((message, timeout) -> {
@@ -119,7 +121,7 @@ class ChatScaleOutRedisTest {
                 return true;
             });
             template.setMessageConverter(converter);
-            fanout = new StompFanout(redis, template, converter);
+            fanout = new StompFanout(redis, template, mapper);
             StompFanoutConfig config = new StompFanoutConfig();
             executor = config.stompFanoutExecutor();
             executor.initialize();

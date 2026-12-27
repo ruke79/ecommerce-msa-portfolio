@@ -85,14 +85,8 @@ public final class JacksonParity {
      * Boot 3 의 Jackson 2 매퍼에는 ParameterNamesModule 이 있어 어노테이션 없는 생성자로도 읽었다 — 스위치만 켜면 그 형들을 읽지 못한다.
      * [JA] 移行先の Jackson 3 設定 — Boot の「Jackson 2 の既定値」に、そのスイッチが切るコンストラクター引数名の検出を戻す。
      */
-    public static final String[] TARGET = {
-        "spring.jackson.use-jackson2-defaults=true",
-        "spring.jackson.mapper.detect-parameter-names=true",
-        // 생성자 인자를 앞에 두지 않는다 — Jackson 2 는 선언 순서 그대로 냈다(JSON 을 문자열로 견주는 시험 · 캐시 키) [JA] コンストラクター引数を前に置かない
-        "spring.jackson.mapper.sort-creator-properties-first=false",
-        // Lombok @Builder 만 있는 형의 생성자는 패키지 전용이다 — Jackson 2 는 그것으로 읽었다 [JA] @Builder だけの型のコンストラクターはパッケージプライベート
-        "spring.jackson.visibility.creator=non_private",
-    };
+    public static final String[] TARGET = com.project.common.config.Jackson3Defaults.PROPERTIES.entrySet().stream()
+            .map(e -> e.getKey() + "=" + e.getValue()).toArray(String[]::new);
 
     private final ObjectMapper jackson2;
     private final JsonMapper jackson3;
@@ -114,6 +108,11 @@ public final class JacksonParity {
         context.register(JacksonAutoConfiguration.class, Jackson2AutoConfiguration.class);
         context.refresh();
         return new JacksonParity(context.getBean(ObjectMapper.class), context.getBean(JsonMapper.class));
+    }
+
+    /** 서비스가 운영에서 쓰는 Jackson 3 매퍼(옮겨 갈 설정) — 손으로 변환기를 짜는 시험용. [JA] サービスが本番で使う Jackson 3 マッパー — 変換器を手で組むテスト用。 */
+    public static JsonMapper serviceMapper() {
+        return withBootDefaults(TARGET).jackson3;
     }
 
     /**

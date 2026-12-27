@@ -142,17 +142,38 @@ Jackson 3 はコンパイルが通ったまま**応答の形だけ**を変える
 | スイッチがコンストラクター引数名の検出を切る(Boot 3 の Jackson 2 には ParameterNamesModule があった) | アノテーションなしのコンストラクターで読んでいた 24 型が読めない | `spring.jackson.mapper.detect-parameter-names=true` |
 | Lombok の `@Builder` だけの型のコンストラクターはパッケージプライベート · コンストラクター引数を前に並べる | 読めない 12 · 順序 17 | `spring.jackson.visibility.creator=non_private` · `spring.jackson.mapper.sort-creator-properties-first=false` |
 
-- **移行先の設定**は `JacksonParity.TARGET` の一か所(スイッチ + 上の三つ)。第 2 段階で `application-common.yml` に移す。
+- **移行先の設定**は `Jackson3Defaults.PROPERTIES` 一か所(スイッチ + 上の三つ — 対照テストの `JacksonParity.TARGET` もその値を読む)。
 - **ガード**: モジュールごとに `JacksonParityTest`(12 個)— 新しい DTO が変わると、その型と二つの出力を示して失敗する。意図して残した差 8 件は理由とともに
   一覧に(JSON から読まないエンティティ 6 · 応答専用 1 · 順序のみ 1)— もう出ない項目も失敗。main ソースでの Jackson 2 databind アノテーションは禁止。
 - API 仕様: カート行の `get_uid` が `_uid` に直った(仕様の生成器は既に Jackson 3 の規則で読んでいた — 実際の応答は一貫して `_uid`)。
 - ミューテーション 8 件(アノテーション · 名前を戻す 3 · 設定 3 · 古い一覧 · ソースのガード)をすべて検出。9 件目(サガ照会の `long` から表記を外す)は生き残った — 両方が同じく数値で出すので対照の役目ではない(文字列かどうかは `SagaIdsAsStringTest` が見る)。
 
+#### 2-3-1. 第 2 段階 (イ) — HTTP · STOMP · Feign の変換器を Jackson 3 に(2026-12-27)
+
+外とやり取りする JSON の変換器を Boot の Jackson 3 マッパー(`JsonMapper`)一つに切り替えた。サービスコードが注入を受ける `ObjectMapper`
+(Jackson 2 — アウトボックス · Kafka · キャッシュ)はそのまま — (ロ)で移す。
+
+| 変えたもの | どう変えたか |
+|---|---|
+| `Jackson2Defaults`(HTTP 変換器に Jackson 2 を選ばせていたスイッチ) · `application-common.yml` の `preferred-json-mapper: jackson2` | 消して **`Jackson3Defaults`** — 第 1 段階で見つけた四つを最も低い優先度で載せる(yml でなく EnvironmentPostProcessor — テストのスライスにも載る、サービスの設定 · 環境変数で上書きできる) |
+| catalog の商品カード応答(`ProductCardResponses` — 応答型ごとに別のマッパー) | `JacksonJsonHttpMessageConverter#registerMappersForType` · マッパーの複製は `rebuild()` |
+| chat `StompFanout`(他の Pod へ送る本文) | 変換器からマッパーを取り出せない(protected)ので、Boot が STOMP 変換器を作る**同じ `JsonMapper` Bean** を注入 |
+| パスキー登録(`@RequestBody JsonNode`) | Jackson 3 の `JsonNode` に — Jackson 2 のツリー型は Jackson 3 の変換器が知らず、**リクエストごとに失敗**する(コンパイルは通る) |
+| Feign | コード変更なし — OpenFeign 5 は Boot のクライアント変換器カスタマイザーに従い、同じ `JsonMapper` を使う(テストで確認) |
+
+- **ガード**(common `JacksonParityTest`): main のソース · 設定に Jackson 2 の変換器(`MappingJackson2…Converter`) · `preferred-json-mapper` を禁止
+  (決済代行 · 為替クライアントの `Jackson2Http` 一つだけ許可 — (ロ)で消す) · 本文を Jackson 2 のツリー型で受けるエンドポイントを禁止。
+- **テスト**: `ServiceObjectMapperTest` — サーバー変換器一覧の JSON 変換器は Jackson 3 一つ · 移行前のマッパーと同じ文字 · Feign も同じマッパー ·
+  `spring.factories` の登録と上書き。chat `WebSocketWiringTest` — STOMP 変換器が Jackson 3 で、注入マッパーと同じ JSON。`StompFanoutTest` — サービスのマッパーで書く。
+- 全単体テストで壊れたのは一つだけ(chat の配線テスト — `JsonMapper` Bean の無いコンテキスト) — 第 1 段階の対照が差を先に無くしていたため。
+- 変異 7(登録の削除 · 引数名設定の除去 · yml に Jackson 2 優先を復活 · パスキー本文を Jackson 2 ツリーに · カード用マッパーを登録しない ·
+  ファンアウトが自前のマッパー)すべて検出 — 最後のものは最初は生き残り(レコードは二つのマッパーが同じ順で出す)、宣言順の異なる本文でテストを足した。
+
 **残りの段階**(それぞれ別のコミット · デプロイ):
 
 | 段階 | 作業 | 注意 |
 |---|---|---|
-| 2 | HTTP · STOMP · Feign を Jackson 3 のマッパーに — `Jackson2Defaults` · `preferred-json-mapper` を除き、サービスコードの `ObjectMapper` → `JsonMapper`(main 85 · test 113 ファイル) | `JsonProcessingException` が非チェック例外に · `JsonNode` の API 名 |
+| 2 (ロ) | サービスコードの `ObjectMapper` → `JsonMapper`(main 85 · test 113 ファイル — アウトボックス本文 · Kafka の文字列本文 · 決済代行の応答) · `Jackson2Http` の削除 | `JsonProcessingException` が unchecked に(捕まえる所 22) · `JsonNode` の API 名(`asText` → `asString`) · **アウトボックス · トピックに残る古い本文を新しいマッパーが読めるか** |
 | 3 | Redis キャッシュ · セッションのシリアライザー(`GenericJackson2JsonRedisSerializer` 5 か所 · 既定の型表記 `@class`) | **デプロイ中は旧 Pod と新 Pod が同じキャッシュを読む** — キャッシュ名に版の接頭辞、または互いに読めることをコンテナテストで |
 | 4 | Kafka の JSON(`JsonSerializer` · `JsonDeserializer` — DLT · 一部のトピック)、OAuth2 認可リクエストの Security Jackson モジュール | トピックに残る旧メッセージ · ヘッダー `__TypeId__` |
 | 5 | `spring-boot-jackson2` の依存を除く · ガード(Jackson 2 の import 禁止) | jjwt-jackson · hypersistence が持ち込むもの |
