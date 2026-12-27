@@ -17,6 +17,7 @@
 | テーマ別 | 下の表から関心のある領域を選びます |
 | 運用者 | [33 デプロイ Runbook](33-deploy-runbook.md) → [36 デプロイパイプライン](36-deployment-pipeline.md) → [34 受け入れチェックリスト](34-acceptance-checklist.md) → [96 運用スクリプト — シナリオ別](96-ops-scripts-by-scenario.md) · [運用スクリプト一覧](../ops/README.md) |
 | 設計から | [D-01 ユースケース](design/01-use-cases.md) → [D-02 クラス図](design/02-class-diagrams.md) → [D-03 業務プロセス](design/03-business-processes.md) → [D-04 シーケンス · 状態](design/04-sequence-and-state.md) → [D-05 リレーションの決定](design/05-relationship-decisions.md) |
+| 障害対応 | [F-01 全障害一覧](failure/01-failure-catalog.md) → [F-02 テスト計画](failure/02-recovery-test-plan.md) → [F-03 OWASP 対応表](failure/03-owasp-mapping.md) → F-04 〜 F-13 のシナリオ |
 | 開発者 | [61 新サービス追加チェックリスト](61-adding-a-service.md) → [17 テスト戦略](17-testing.md) → [55 無停止マイグレーション](55-zero-downtime-migrations.md) |
 
 ---
@@ -32,6 +33,26 @@
 | D-03 | [業務プロセス](design/03-business-processes.md) | 注文 → 決済 → 在庫 → 配送 → 購入確定、決済手段別、在庫引当 · 欠品キャンセル、返品 · 返金、会員登録 · メール認証、ログイン · セッション失効、補償の表 | ✅ |
 | D-04 | [シーケンス · 状態図](design/04-sequence-and-state.md) | 注文作成 · 決済 Saga · パスワード再設定のシーケンス、注文 · 在庫引当 · 配送の箱 · クーポン · 問い合わせ · 決済 · アウトボックス · メールの状態 | ✅ |
 | D-05 | [DB リレーションの決定](design/05-relationship-decisions.md) | 関係を決める順序(図) · サービス境界と id 参照 · 1:1 · 1:N · N:M を選んだ理由(OrderAddress V25 · ProductSku → Color · ProductSubcategory · CouponTarget) · スナップショット列 · ロック · 一意性 · 冪等 · マッピング規則(テーブル水準は [69 ERD](69-erd.md)) | ✅ |
+
+## 0-1. 障害対応のまとめ
+
+障害を **一か所で** 見ます — 全障害一覧、復旧対応テスト計画、OWASP Top 10 2025 対応表、そしてその順位順のシナリオ 35 件。シナリオはすべて 状況 · 原因分析 · 解決過程 · 処理結果 · ポストモーテム · 参考資料・書籍 の 6 項目で、本番の事故(🟥) · 修正した欠陥(🟧) · 実習での再現(🟦) · 計画(⬜)を区別して書きます。番号は `docs/failure/` の中で別に数えます。
+
+| # | ドキュメント | 内容 | 状態 |
+|---|---|---|---|
+| F-01 | [全障害一覧](failure/01-failure-catalog.md) | 層別の障害 40 件(入口 · サービス · メッセージング · データ · ノード · 運用手順 · 観測) — 症状 · アラート · 状態 · シナリオへのリンク、ノードの地図、共通の対応順序 | ✅ |
+| F-02 | [障害復旧対応テスト計画](failure/02-recovery-test-plan.md) | 今の構成(Sentinel · キャッシュシャード · DB ノード · gRPC)に合わせて書き直したテスト一覧 — 自動 · ガイド付き · 机上、済んだテスト、古くなったシナリオ、合格基準(アラートの到達を含む)、順番 | ✅ |
+| F-03 | [OWASP Top 10 2025 対応表](failure/03-owasp-mapping.md) | 項目ごとに壊れたとき見えるもの · シナリオ · 統制とガード · アラート · 空いている所、障害一覧からの逆引き、状態別の数 | ✅ |
+| F-04 | [A01 アクセス制御の不備](failure/04-a01-access-control.md) | ID ヘッダーの偽造 · IDOR · 内部 API · 新しいエンドポイントの所有権 | ✅ |
+| F-05 | [A02 セキュリティ設定の不備](failure/05-a02-misconfiguration.md) | 古い暗号文の適用(本番の事故) · 前段の古いキャッシュ · 効いていなかった設定 · 静かに止まるバックアップ | ✅ |
+| F-06 | [A03 ソフトウェアサプライチェーンの不備](failure/06-a03-supply-chain.md) | 依存関係の CVE 点検とゲート · ランタイムイメージの固定 | ✅ |
+| F-07 | [A04 暗号化の不備](failure/07-a04-cryptographic.md) | パスワード交換の事故(本番) · 証明書の不一致 · 替えてはいけない鍵 | ✅ |
+| F-08 | [A05 インジェクション](failure/08-a05-injection.md) | 入力がクエリのコストを決めた検索タイムアウト · 壊れた入力 | ✅ |
+| F-09 | [A06 安全でない設計](failure/09-a06-insecure-design.md) | 決済の信頼 · 在庫の競合 · 上限のない応答(OOM の再現) · 共有 Redis の `KEYS` | ✅ |
+| F-10 | [A07 認証の不備](failure/10-a07-authentication.md) | リフレッシュトークンの再利用 · 試行回数の競合 · 履歴の資格情報(本番) | ✅ |
+| F-11 | [A08 ソフトウェア・データの完全性の不備](failure/11-a08-integrity.md) | ポイズンメッセージ · 別のバイナリと自動ロールバック · イベントの重複 · 台帳の不一致 | ✅ |
+| F-12 | [A09 セキュリティログ・アラートの不備](failure/12-a09-logging-alerting.md) | 届かないアラート(本番) · 落ちたのに静か · 数えられなかった最初の失敗 · 観測のダウン | ✅ |
+| F-13 | [A10 例外処理の不備](failure/13-a10-exceptional-conditions.md) | プライマリ DB ノードの喪失 · Kafka の停止 · Redis マスターの停止と分断 · 下流サービスの不能 · ノードの喪失 · ポイントインタイムリカバリ | ✅ |
 
 ## 1. 概要 · 総まとめ
 
