@@ -44,16 +44,18 @@ class OutboxFailedCounterZeroTest {
     }
 
     @Test
-    @DisplayName("🔴 기동 때 order.outbox.failed{type} 가 네 종류(payment-request · order-status · product-update · cart-empty) 모두 0")
+    @DisplayName("🔴 기동 때 order.outbox.failed{type} 가 여섯 종류(payment-request · order-status · product-update · cart-empty · coupon-rollback · cart-rollback) 모두 0")
     void everyEventTypeStartsAtZero() {
         PaymentOutboxScheduler relay = new PaymentOutboxScheduler(mock(PaymentOutboxHelper.class),
                 mock(PaymentRequestKafkaPublisher.class), mock(OrderStatusKafkaPublisher.class), OutboxTraceContext.NOOP,
-                mock(ProductUpdateKafkaPublisher.class), mock(CartEmptyKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class));
+                mock(ProductUpdateKafkaPublisher.class), mock(CartEmptyKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class),
+                mock(com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher.class));
 
         relay.registerAlertCounters();
 
         for (String type : List.of("payment-request", PaymentOutboxHelper.ORDER_STATUS_EVENT,
-                PaymentOutboxHelper.PRODUCT_UPDATE_EVENT, PaymentOutboxHelper.CART_EMPTY_EVENT)) {
+                PaymentOutboxHelper.PRODUCT_UPDATE_EVENT, PaymentOutboxHelper.CART_EMPTY_EVENT,
+                PaymentOutboxHelper.COUPON_ROLLBACK_EVENT, PaymentOutboxHelper.CART_ROLLBACK_EVENT)) {
             Counter c = meters.find(PaymentOutboxScheduler.FAILED_METRIC).tag("type", type).counter();
             assertThat(c).as("종류 %s", type).isNotNull();
             assertThat(c.count()).isZero();

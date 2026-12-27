@@ -119,6 +119,18 @@ public class PaymentOutboxHelper {
     // [JA] 決済後、買い物かごから注文した明細行を外す(cart) — トピック cart-empty。
     public static final String CART_EMPTY_EVENT = "cart-empty";
 
+    /**
+     * 쿠폰 보상(coupon) — 토픽 coupon-rollback, 키 사용자 id. 결제 실패 · 취소 · 환불이 쓴 쿠폰을 USED → NOT_USED 로 돌린다.
+     * [JA] クーポン補償(coupon) — トピック coupon-rollback、キーはユーザー id。
+     */
+    public static final String COUPON_ROLLBACK_EVENT = "coupon-rollback";
+
+    /**
+     * 장바구니 보상(cart) — 토픽 cart-rollback, 키 사용자 id. 결제 실패로 접은 주문의 장바구니 할인 적용을 되돌린다.
+     * [JA] カート補償(cart) — トピック cart-rollback、キーはユーザー id。
+     */
+    public static final String CART_ROLLBACK_EVENT = "cart-rollback";
+
     /** 배송 수량 다시 맞추기(delivery) — 토픽 delivery-resync, 키 주문 id(5단계 15 — 재고 부족이 배송 생성보다 늦게 적혔을 때).
      *  [JA] 配送数量の合わせ直し(delivery) — トピック delivery-resync、キーは注文 id。 */
     public static final String DELIVERY_RESYNC_EVENT = "delivery-resync";

@@ -638,6 +638,12 @@ cart-empty 아웃박스 페이로드를 읽지 못했다: id={}
 product-update 아웃박스 페이로드를 읽지 못했다: id={}
 = -
 
+coupon-rollback 아웃박스 페이로드를 읽지 못했다: id={}
+= -
+
+cart-rollback 아웃박스 페이로드를 읽지 못했다: id={}
+= -
+
 재고 복원 표시가 일부 실패했다 — 아웃박스 행째 되돌린다. orderId={} lines={} marked={}
 = -
 

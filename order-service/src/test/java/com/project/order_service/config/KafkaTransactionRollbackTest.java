@@ -46,13 +46,15 @@ import com.project.common.message.dto.request.ProductUpdateRequest;
 import com.project.common.outbox.OutboxStatus;
 import com.project.order_service.outbox.model.PaymentOutboxEvent;
 import com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher;
-import com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher;
 import com.project.order_service.ports.output.message.publisher.ProductUpdateKafkaPublisher;
 
 /**
  * 트랜잭션 프로듀서 × DB 트랜잭션 × 실제 Kafka — "DB 가 롤백되면 메시지도 나가지 않는다" 를 고정한다(docs/37 §2.2 · §7).
  *
- * <p>운영과 같은 {@link KafkaProducerConfig}(사가 보상 템플릿의 {@code transactional.id}) · 같은 발행기를 쓴다.
+ * <p>운영과 같은 {@link KafkaProducerConfig}(쿠폰 보상 템플릿의 {@code transactional.id}) · 같은 발행기를 쓴다.
+ * 2026-12-27 에 사가의 보상(쿠폰 · 장바구니)이 아웃박스로 옮겨가 {@code TransactionalSends.run}(DB 트랜잭션에 붙는 발송)을
+ * 쓰는 운영 코드는 남아 있지 않다 — 그 보장 자체는 여기서 템플릿으로 직접 고정한다(다시 쓰는 곳이 생기면 이 성질에 기댄다).
+ * 아웃박스로 옮긴 지금은 <b>롤백되면 행이 없어 애초에 보내지 않는다</b>(브로커에 쓰였다 버려지지도 않는다).
  * DB 는 실제 PostgreSQL + {@code DataSourceTransactionManager} — Kafka 트랜잭션이 붙는 곳은 트랜잭션 관리자의 종류가 아니라
  * {@code TransactionSynchronizationManager} 다(JPA 도 같은 길).
  *
@@ -82,7 +84,7 @@ class KafkaTransactionRollbackTest {
     static AnnotationConfigApplicationContext context;
     static TransactionTemplate tx;
     static JdbcTemplate jdbc;
-    static CouponRollbackKafkaPublisher couponRollback;
+    static KafkaTemplate<String, CouponRollbackRequest> couponTemplate;
     static ProductUpdateKafkaPublisher productUpdate;
     static CartEmptyKafkaPublisher cartEmpty;
 
@@ -98,11 +100,6 @@ class KafkaTransactionRollbackTest {
         @Bean
         PlatformTransactionManager transactionManager(DataSource dataSource) {
             return new DataSourceTransactionManager(dataSource);
-        }
-
-        @Bean
-        CouponRollbackKafkaPublisher couponRollbackKafkaPublisher(KafkaTemplate<String, CouponRollbackRequest> template) {
-            return new CouponRollbackKafkaPublisher(template);
         }
 
         @Bean
@@ -133,7 +130,10 @@ class KafkaTransactionRollbackTest {
         tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
         jdbc.execute("create table saga_note (id varchar(64) primary key)");
-        couponRollback = context.getBean(CouponRollbackKafkaPublisher.class);
+        @SuppressWarnings("unchecked")
+        KafkaTemplate<String, CouponRollbackRequest> template =
+                (KafkaTemplate<String, CouponRollbackRequest>) context.getBean("couponRollbackKafkaTemplate");
+        couponTemplate = template;
         productUpdate = context.getBean(ProductUpdateKafkaPublisher.class);
         cartEmpty = context.getBean(CartEmptyKafkaPublisher.class);
     }
@@ -153,7 +153,8 @@ class KafkaTransactionRollbackTest {
         long user = uniqueUser();
         tx.executeWithoutResult(status -> {
             jdbc.update("insert into saga_note (id) values (?)", "rollback-" + user);
-            couponRollback.publish(new CouponRollbackRequest(user, "WELCOME", 1L));
+            com.project.common.kafka.TransactionalSends.run(couponTemplate,
+                    ops -> ops.send(COUPON_ROLLBACK, String.valueOf(user), new CouponRollbackRequest(user, "WELCOME", 1L)));
             // 대조 — 롤백 전에 레코드가 브로커에 실제로 쓰였다(보내지 않아서 안 보이는 것이 아니다). 롤백 뒤에 보면 늦다:
             // 아직 나가지 않은 묶음은 abort 가 버려 read_uncommitted 로도 없다.
             // [JA] 対照 — ロールバック前にレコードがブローカーへ実際に書かれた。ロールバック後に見ると遅い(未送信のバッチは abort が捨てる)。
@@ -174,7 +175,8 @@ class KafkaTransactionRollbackTest {
         AtomicReference<Integer> seenBeforeCommit = new AtomicReference<>();
         tx.executeWithoutResult(status -> {
             jdbc.update("insert into saga_note (id) values (?)", "commit-" + user);
-            couponRollback.publish(new CouponRollbackRequest(user, "WELCOME", 2L));
+            com.project.common.kafka.TransactionalSends.run(couponTemplate,
+                    ops -> ops.send(COUPON_ROLLBACK, String.valueOf(user), new CouponRollbackRequest(user, "WELCOME", 2L)));
             assertThat(await(COUPON_ROLLBACK, String.valueOf(user), "read_uncommitted", 1)).isEqualTo(1);
             seenBeforeCommit.set(await(COUPON_ROLLBACK, String.valueOf(user), "read_committed", 1));
         });
@@ -188,7 +190,8 @@ class KafkaTransactionRollbackTest {
     @DisplayName("트랜잭션 밖에서 불러도(환불 · 취소 경로) 보내고 커밋한다")
     void outsideAnyTransactionItStillSends() {
         long user = uniqueUser();
-        couponRollback.publish(new CouponRollbackRequest(user, "WELCOME", 3L));
+        com.project.common.kafka.TransactionalSends.run(couponTemplate,
+                    ops -> ops.send(COUPON_ROLLBACK, String.valueOf(user), new CouponRollbackRequest(user, "WELCOME", 3L)));
 
         assertThat(await(COUPON_ROLLBACK, String.valueOf(user), "read_committed", 1)).isEqualTo(1);
     }

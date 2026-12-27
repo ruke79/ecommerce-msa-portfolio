@@ -14,8 +14,7 @@ import org.junit.jupiter.api.Test;
 import com.project.common.constants.OrderStatus;
 import com.project.common.message.dto.response.PaymentResponse;
 import com.project.order_service.model.Order;
-import com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher;
-import com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher;
+import com.project.order_service.outbox.PaymentOutboxHelper;
 import com.project.order_service.repository.jpa.OrderProductRepository;
 import com.project.order_service.repository.jpa.OrderRepository;
 import com.project.order_service.stock.OrderStockHold;
@@ -24,18 +23,19 @@ import com.project.order_service.stock.OrderStockHold;
  * 결제가 실패해 주문을 접으면 잡아 둔 재고를 푼다 (docs/59).
  *
  * <p>접는 상태는 {@link OrderSaga#AWAITING_PAYMENT} — 카드(NOT_PROCESSED)와 무통장입금(UNPAID) 둘 다다.
- * 결제된 주문에 취소가 오면 세기만 한다.
+ * 결제된 주문에 취소가 오면 세기만 한다. 보상(쿠폰 · 장바구니)은 Kafka 로 바로 보내지 않고 <b>아웃박스 행</b>으로 쓴다.
  *
- * <p>[JA] 決済が失敗して注文を畳むと、確保していた在庫を解く(docs/59)。畳む状態は {@link OrderSaga#AWAITING_PAYMENT} —
- * カード(NOT_PROCESSED)と銀行振込(UNPAID)の両方。決済済みの注文にキャンセルが来たら数えるだけ。
+ * <p>[JA] 決済が失敗して注文を畳むと、確保した在庫を解放する(docs/59)。畳む状態は {@link OrderSaga#AWAITING_PAYMENT} —
+ * カード(NOT_PROCESSED)と銀行振込(UNPAID)の両方。決済済みの注文にキャンセルが来たら数えるだけ。補償(クーポン · カート)は
+ * Kafka に直接送らず <b>アウトボックス行</b>として書く。
  */
 @DisplayName("OrderSaga.rollback — 결제 실패 시 보상과 재고 예약 해제")
 class OrderSagaStockReleaseTest {
 
     OrderRepository orders = mock(OrderRepository.class);
     OrderStockHold stockHold = mock(OrderStockHold.class);
-    CouponRollbackKafkaPublisher couponRollback = mock(CouponRollbackKafkaPublisher.class);
-    OrderSaga saga = new OrderSaga(orders, mock(OrderProductRepository.class), mock(com.project.order_service.outbox.PaymentOutboxHelper.class), couponRollback, mock(CartRollbackKafkaPublisher.class));
+    PaymentOutboxHelper outbox = mock(PaymentOutboxHelper.class);
+    OrderSaga saga = new OrderSaga(orders, mock(OrderProductRepository.class), outbox);
 
     {
         saga.setStockHold(stockHold);
@@ -71,11 +71,57 @@ class OrderSagaStockReleaseTest {
 
         saga.rollback(PaymentResponse.builder().orderId(1L).build());
 
-        org.mockito.ArgumentCaptor<com.project.common.message.dto.request.CouponRollbackRequest> sent =
-                org.mockito.ArgumentCaptor.forClass(com.project.common.message.dto.request.CouponRollbackRequest.class);
-        verify(couponRollback).publish(sent.capture());
-        org.assertj.core.api.Assertions.assertThat(sent.getValue().getOrderId()).isEqualTo(1L);
-        org.assertj.core.api.Assertions.assertThat(sent.getValue().getUserId()).isEqualTo(7L);
+        com.project.common.message.dto.request.CouponRollbackRequest sent = couponRow();
+        org.assertj.core.api.Assertions.assertThat(sent.getOrderId()).isEqualTo(1L);
+        org.assertj.core.api.Assertions.assertThat(sent.getUserId()).isEqualTo(7L);
+    }
+
+    /** 아웃박스에 쓴 쿠폰 보상 행의 페이로드. [JA] アウトボックスに書いたクーポン補償行のペイロード。 */
+    private com.project.common.message.dto.request.CouponRollbackRequest couponRow() {
+        org.mockito.ArgumentCaptor<Object> payload = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(outbox).saveEventOutbox(org.mockito.ArgumentMatchers.eq(PaymentOutboxHelper.COUPON_ROLLBACK_EVENT),
+                org.mockito.ArgumentMatchers.eq("7"), payload.capture());
+        return (com.project.common.message.dto.request.CouponRollbackRequest) payload.getValue();
+    }
+
+    @Test
+    @DisplayName("🔴 보상은 Kafka 로 바로가 아니라 아웃박스 행으로 나간다 — 쿠폰 · 장바구니 둘 다, 키는 사용자 id")
+    void compensationGoesThroughTheOutbox() {
+        Order order = Order.builder().orderId(1L).customerId(7L).couponApplied("WELCOME")
+                .orderStatus(OrderStatus.NOT_PROCESSED).build();
+        when(orders.findByOrderIdAndOrderStatusIn(1L, OrderSaga.AWAITING_PAYMENT)).thenReturn(Optional.of(order));
+
+        saga.rollback(PaymentResponse.builder().orderId(1L).build());
+
+        verify(outbox).saveEventOutbox(org.mockito.ArgumentMatchers.eq(PaymentOutboxHelper.CART_ROLLBACK_EVENT),
+                org.mockito.ArgumentMatchers.eq("7"), any());
+        verify(outbox).saveEventOutbox(org.mockito.ArgumentMatchers.eq(PaymentOutboxHelper.COUPON_ROLLBACK_EVENT),
+                org.mockito.ArgumentMatchers.eq("7"), any());
+    }
+
+    @Test
+    @DisplayName("🔴 쿠폰이 없는 주문은 쿠폰 행을 쓰지 않는다 — 장바구니 행만")
+    void noCouponRowWithoutCoupon() {
+        Order order = Order.builder().orderId(1L).customerId(7L).orderStatus(OrderStatus.NOT_PROCESSED).build();
+        when(orders.findByOrderIdAndOrderStatusIn(1L, OrderSaga.AWAITING_PAYMENT)).thenReturn(Optional.of(order));
+
+        saga.rollback(PaymentResponse.builder().orderId(1L).build());
+
+        verify(outbox, never()).saveEventOutbox(org.mockito.ArgumentMatchers.eq(PaymentOutboxHelper.COUPON_ROLLBACK_EVENT),
+                any(), any());
+        verify(outbox).saveEventOutbox(org.mockito.ArgumentMatchers.eq(PaymentOutboxHelper.CART_ROLLBACK_EVENT),
+                any(), any());
+    }
+
+    @Test
+    @DisplayName("🔴 입금 전 취소의 보상(compensateCancel)도 아웃박스 행이다 — 트랜잭션 밖에서 불려도")
+    void cancelCompensationGoesThroughTheOutbox() {
+        Order order = Order.builder().orderId(1L).customerId(7L).couponApplied("WELCOME")
+                .orderStatus(OrderStatus.CANCELED).build();
+
+        saga.compensateCancel(order);
+
+        org.assertj.core.api.Assertions.assertThat(couponRow().getOrderId()).isEqualTo(1L);
     }
 
     private double cancelForPaidCount() {
@@ -94,7 +140,8 @@ class OrderSagaStockReleaseTest {
         saga.rollback(PaymentResponse.builder().orderId(1L).build());
 
         org.assertj.core.api.Assertions.assertThat(order.getOrderStatus()).isEqualTo(OrderStatus.CANCELED);
-        verify(couponRollback).publish(any());
+        verify(outbox).saveEventOutbox(org.mockito.ArgumentMatchers.eq(PaymentOutboxHelper.COUPON_ROLLBACK_EVENT),
+                any(), any());
         verify(stockHold).releaseAfterCommit(1L);
     }
 
@@ -120,7 +167,7 @@ class OrderSagaStockReleaseTest {
         saga.rollback(canceled);
         org.assertj.core.api.Assertions.assertThat(cancelForPaidCount()).as("없는 주문").isEqualTo(1);
 
-        verify(couponRollback, never()).publish(any());
+        verify(outbox, never()).saveEventOutbox(any(), any(), any());
         verify(stockHold, never()).releaseAfterCommit(any());
     }
 }

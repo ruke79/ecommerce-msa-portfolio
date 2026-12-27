@@ -48,7 +48,8 @@ class OrderStatusRelayTest {
 
         PaymentOutboxScheduler scheduler = new PaymentOutboxScheduler(claiming,
                 mock(PaymentRequestKafkaPublisher.class), publisher, traceContext,
-                mock(com.project.order_service.ports.output.message.publisher.ProductUpdateKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class));
+                mock(com.project.order_service.ports.output.message.publisher.ProductUpdateKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class),
+                mock(com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher.class));
         ReflectionTestUtils.setField(scheduler, "batchSize", 10);
         scheduler.processOutboxMessage();
 
@@ -74,7 +75,8 @@ class OrderStatusRelayTest {
                 .thenAnswer(i -> ((Supplier<Object>) i.getArgument(2)).get());
 
         PaymentOutboxScheduler scheduler = new PaymentOutboxScheduler(claiming, mock(PaymentRequestKafkaPublisher.class),
-                mock(OrderStatusKafkaPublisher.class), traceContext, products, carts, mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class));
+                mock(OrderStatusKafkaPublisher.class), traceContext, products, carts, mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class),
+                mock(com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher.class));
         ReflectionTestUtils.setField(scheduler, "batchSize", 10);
         scheduler.processOutboxMessage();
 
@@ -104,7 +106,8 @@ class OrderStatusRelayTest {
         try {
             PaymentOutboxScheduler scheduler = new PaymentOutboxScheduler(claiming, mock(PaymentRequestKafkaPublisher.class),
                     statuses, traceContext, products,
-                    mock(com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class));
+                    mock(com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class),
+                mock(com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher.class));
             ReflectionTestUtils.setField(scheduler, "batchSize", 10);
             scheduler.processOutboxMessage();
 
@@ -130,11 +133,43 @@ class OrderStatusRelayTest {
                 .thenAnswer(i -> ((Supplier<Object>) i.getArgument(2)).get());
         PaymentOutboxScheduler scheduler = new PaymentOutboxScheduler(claiming, mock(PaymentRequestKafkaPublisher.class),
                 statuses, traceContext, mock(com.project.order_service.ports.output.message.publisher.ProductUpdateKafkaPublisher.class),
-                mock(com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class));
+                mock(com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class),
+                mock(com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher.class), mock(com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher.class));
         ReflectionTestUtils.setField(scheduler, "batchSize", 10);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(scheduler::processOutboxMessage)
                 .isInstanceOf(org.springframework.dao.CannotAcquireLockException.class);
         assertThat(row.getOutboxStatus()).isEqualTo(OutboxStatus.STARTED);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 보상 행(coupon-rollback · cart-rollback)도 각 발행기로 간다 — 분기가 없으면 'Unknown outbox event type' 으로 FAILED 가 되어 보상이 사라진다")
+    void compensationRowsGoToTheirPublishers() {
+        PaymentOutboxEvent coupon = new PaymentOutboxEvent("7", "Order", PaymentOutboxHelper.COUPON_ROLLBACK_EVENT, "{}", OutboxStatus.STARTED);
+        PaymentOutboxEvent cart = new PaymentOutboxEvent("7", "Order", PaymentOutboxHelper.CART_ROLLBACK_EVENT, "{}", OutboxStatus.STARTED);
+        PaymentOutboxHelper claiming = mock(PaymentOutboxHelper.class);
+        when(claiming.claimPaymentOutboxEvents(eq(OutboxStatus.STARTED), any())).thenReturn(List.of(coupon, cart));
+        var coupons = mock(com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher.class);
+        var carts = mock(com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher.class);
+        when(coupons.publish(eq(coupon), any())).thenReturn(true);
+        when(carts.publish(eq(cart), any())).thenReturn(true);
+        OutboxTraceContext traceContext = mock(OutboxTraceContext.class);
+        when(traceContext.resume(any(), anyString(), any(Supplier.class)))
+                .thenAnswer(i -> ((Supplier<Object>) i.getArgument(2)).get());
+
+        PaymentOutboxScheduler scheduler = new PaymentOutboxScheduler(claiming, mock(PaymentRequestKafkaPublisher.class),
+                mock(OrderStatusKafkaPublisher.class), traceContext,
+                mock(com.project.order_service.ports.output.message.publisher.ProductUpdateKafkaPublisher.class),
+                mock(com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher.class),
+                mock(com.project.order_service.ports.output.message.publisher.DeliveryResyncKafkaPublisher.class),
+                coupons, carts);
+        ReflectionTestUtils.setField(scheduler, "batchSize", 10);
+        scheduler.processOutboxMessage();
+
+        verify(coupons).publish(eq(coupon), any());
+        verify(carts).publish(eq(cart), any());
+        assertThat(coupon.getOutboxStatus()).isNotEqualTo(OutboxStatus.FAILED);
+        assertThat(cart.getOutboxStatus()).isNotEqualTo(OutboxStatus.FAILED);
     }
 }

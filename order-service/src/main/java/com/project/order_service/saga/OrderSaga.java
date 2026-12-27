@@ -20,8 +20,6 @@ import com.project.common.message.dto.request.ProductUpdateRequest;
 import com.project.common.message.dto.response.PaymentResponse;
 import com.project.order_service.model.Order;
 import com.project.order_service.model.OrderProduct;
-import com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher;
-import com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher;
 import com.project.order_service.repository.jpa.OrderProductRepository;
 import com.project.order_service.repository.jpa.OrderRepository;
 
@@ -73,8 +71,6 @@ public class OrderSaga {
      * [JA] 決済確定の減算 · 返品の復元 · カートを空にするは状態変更と同じトランザクションのアウトボックス行として書く。
      */
     private final com.project.order_service.outbox.PaymentOutboxHelper outbox;
-    private final CouponRollbackKafkaPublisher couponRollbackKafkaPublisher;
-    private final CartRollbackKafkaPublisher cartRollbackKafkaPublisher;
 
     /** 결제 전 재고 예약(docs/59). 세터로 받는다 — 생성자를 쓰는 테스트를 늘리지 않으려고. 없으면 건드리지 않는다. */
     // [JA] 決済前の在庫の仮押さえ(docs/59)。セッターで受け取る — コンストラクタを使うテストを増やさないため。
@@ -256,8 +252,14 @@ public class OrderSaga {
         return order;
     }
 
-    /** 쿠폰 보상 — 주문 id 를 싣는다: coupon 은 이 주문이 쓴 쿠폰일 때만 되돌린다(다른 주문이 쓴 쿠폰을 되살리지 않는다). */
-    // [JA] クーポン補償 — 注文 id を載せる: coupon はこの注文が使ったクーポンのときだけ戻す(他の注文が使ったクーポンを蘇らせない)。
+    /**
+     * 쿠폰 보상 — 주문 id 를 싣는다: coupon 은 이 주문이 쓴 쿠폰일 때만 되돌린다(다른 주문이 쓴 쿠폰을 되살리지 않는다).
+     *
+     * <p><b>아웃박스 행으로 쓴다</b>(docs/37 §2.2) — 부르는 쪽의 트랜잭션에 붙어 상태 변경과 함께 커밋되거나 함께 없다.
+     * 릴레이가 보낼 때까지 다시 시도하고, coupon 은 USED 인 것만 NOT_USED 로 되돌려 두 번 받아도 같다.
+     *
+     * <p>[JA] アウトボックス行として書く — 呼ぶ側のトランザクションに乗り、状態変更と一緒にコミットされるか一緒に消える。
+     */
     private void publishCouponStateRollback(Order order) {
         Long customerId = order.getCustomerId();
         String couponName = order.getCouponApplied();
@@ -267,16 +269,23 @@ public class OrderSaga {
             return;
         }
         CouponRollbackRequest request = new CouponRollbackRequest(customerId, couponName, order.getOrderId());
-        couponRollbackKafkaPublisher.publish(request);
-        log.info("OrderSaga: CouponRollbackRequest published for customer ID {} with coupon {}.", customerId, couponName);
+        outbox.saveEventOutbox(com.project.order_service.outbox.PaymentOutboxHelper.COUPON_ROLLBACK_EVENT,
+                String.valueOf(customerId), request);
+        log.info("OrderSaga: 쿠폰 보상 아웃박스 행을 썼다. customerId={} coupon={} orderId={}",
+                customerId, couponName, order.getOrderId());
     }
 
+    /**
+     * 장바구니 보상 — 결제가 실패해 접은 주문의 장바구니 할인 적용을 되돌린다. 쿠폰과 같은 까닭으로 아웃박스 행이다.
+     * [JA] カート補償 — クーポンと同じ理由でアウトボックス行である。
+     */
     private void publicCartStateRollback(Long customerId) {
         log.debug("OrderSaga: Preparing to publish cart rollback for customer ID {}.", customerId);
-        CartRollbackRequest request = new CartRollbackRequest(customerId, 1); // '1'은 롤백할 카트 아이템 수량인가? 확인 필요.
-        // [JA] '1' はロールバックするカート品目の数量か? 要確認。
-        cartRollbackKafkaPublisher.publish(request);
-        log.info("OrderSaga: CartRollbackRequest published for customer ID {}.", customerId);
+        CartRollbackRequest request = new CartRollbackRequest(customerId, 1); // qty 는 cart 가 읽지 않는다(유령 필드) — 스키마 호환으로 남긴다.
+        // [JA] qty は cart 側が読まない(幽霊フィールド) — スキーマ互換のために残す。
+        outbox.saveEventOutbox(com.project.order_service.outbox.PaymentOutboxHelper.CART_ROLLBACK_EVENT,
+                String.valueOf(customerId), request);
+        log.info("OrderSaga: 장바구니 보상 아웃박스 행을 썼다. customerId={}", customerId);
     }
 
     /**
@@ -312,7 +321,9 @@ public class OrderSaga {
         //      買った注文である — 戻すと同じクーポンを二度使えてしまう。
         if (order.getOrderStatus() == OrderStatus.REFUNDED) {
             try {
-                publishCouponStateRollback(order);
+                // 행을 트랜잭션 안에서 — 환불은 이미 커밋돼 있다(refundOrder 는 NOT_SUPPORTED). 템플릿인 것은 restock 과 같은 까닭이다.
+                // [JA] 行をトランザクションの中で — 返金はすでにコミット済み。テンプレートなのは restock と同じ理由。
+                inTransaction(() -> publishCouponStateRollback(order));
             } catch (RuntimeException e) {
                 // 환불은 이미 반영됐다. 쿠폰 복원이 실패했다고 환불을 되돌릴 수는 없다 —
                 // 로그로 남기고 운영자가 맞춘다.
@@ -341,7 +352,7 @@ public class OrderSaga {
             return;
         }
         try {
-            publishCouponStateRollback(order);
+            inTransaction(() -> publishCouponStateRollback(order));
         } catch (RuntimeException e) {
             log.error("취소 보상(쿠폰 복원) 발행 실패 — 수동 확인 필요. orderId={} coupon={}",
                     order.getOrderId(), order.getCouponApplied(), e);
@@ -400,6 +411,20 @@ public class OrderSaga {
             }
         } catch (RuntimeException e) {
             log.error("재고 복원 발행 실패 — 수동 확인 필요. orderId={}", order.getOrderId(), e);
+        }
+    }
+
+    /**
+     * 아웃박스 행을 트랜잭션 안에서 쓴다 — 트랜잭션이 없는 곳(환불 · 취소 보상)에서 불려도 행이 커밋되게. 이미 트랜잭션 안이면
+     * ({@link #rollback}) 그 트랜잭션에 붙어 상태 변경과 함께 커밋된다. 프록시의 {@code @Transactional} 이 아니라 템플릿인 것은
+     * 자기 호출이기 때문이다(B-108). 템플릿의 기본 전파는 REQUIRED 라 이미 트랜잭션 안이면 그 트랜잭션에 붙는다.
+     * [JA] アウトボックス行をトランザクションの中で書く — トランザクションのない所から呼ばれても行がコミットされるように。
+     */
+    private void inTransaction(Runnable body) {
+        if (transactions == null) {
+            body.run();
+        } else {
+            transactions.executeWithoutResult(status -> body.run());
         }
     }
 

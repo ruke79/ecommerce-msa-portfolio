@@ -32,7 +32,7 @@ import com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPu
 import com.project.order_service.ports.output.message.publisher.ProductUpdateKafkaPublisher;
 
 /**
- * 사가의 후속 메시지(재고 차감 · 복원 · 장바구니 비우기)는 아웃박스 행 → 릴레이 → 동기 발행.
+ * 사가의 후속 메시지(재고 차감 · 복원 · 장바구니 비우기)와 보상(쿠폰 · 장바구니 롤백)은 아웃박스 행 → 릴레이 → 동기 발행.
  *
  * <p>🐛 예전: 사가가 Kafka 로 바로 보내고 결과는 로그뿐 — PAID 커밋 뒤 발행이 빠지면 재고가 차감되지 않았다.
  *
@@ -115,5 +115,64 @@ class SagaFollowUpPublisherTest {
             assertThat(i.getQty()).isEqualTo(2);
         });
         verify(template, never()).send(eq("product-update"), anyString(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 coupon-rollback 행 — 쿠폰 이름 · 보상하는 주문 id 가 그대로, 키는 사용자 id")
+    void couponRollbackRoundTrip() throws Exception {
+        com.project.common.message.dto.request.CouponRollbackRequest request =
+                new com.project.common.message.dto.request.CouponRollbackRequest(7L, "WELCOME", 1L);
+        PaymentOutboxEvent row = new PaymentOutboxEvent("7", "Order", PaymentOutboxHelper.COUPON_ROLLBACK_EVENT,
+                json.writeValueAsString(request), OutboxStatus.STARTED);
+        KafkaTemplate<String, com.project.common.message.dto.request.CouponRollbackRequest> template = mock(KafkaTemplate.class);
+        org.mockito.ArgumentCaptor<com.project.common.message.dto.request.CouponRollbackRequest> payload =
+                org.mockito.ArgumentCaptor.forClass(com.project.common.message.dto.request.CouponRollbackRequest.class);
+        when(template.send(eq("coupon-rollback"), eq("7"), payload.capture())).thenReturn(sent("coupon-rollback"));
+        List<OutboxStatus> settled = new ArrayList<>();
+
+        assertThat(new com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher(template, json)
+                .publish(row, (r, st) -> settled.add(st))).isTrue();
+
+        assertThat(settled).containsExactly(OutboxStatus.COMPLETED);
+        assertThat(payload.getValue().getCouponName()).isEqualTo("WELCOME");
+        assertThat(payload.getValue().getOrderId()).as("보상하는 주문 — coupon 은 이 주문이 쓴 쿠폰일 때만 되돌린다").isEqualTo(1L);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 보상 행도 브로커가 실패하면 false — 상태 그대로라 다음 폴링이 다시 보낸다(예전에는 로그만 남고 사라졌다)")
+    void couponRollbackSurvivesBrokerFailure() throws Exception {
+        PaymentOutboxEvent row = new PaymentOutboxEvent("7", "Order", PaymentOutboxHelper.COUPON_ROLLBACK_EVENT,
+                json.writeValueAsString(new com.project.common.message.dto.request.CouponRollbackRequest(7L, "WELCOME", 1L)),
+                OutboxStatus.STARTED);
+        KafkaTemplate<String, com.project.common.message.dto.request.CouponRollbackRequest> template = mock(KafkaTemplate.class);
+        when(template.send(anyString(), anyString(), any()))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("broker down")));
+        List<OutboxStatus> settled = new ArrayList<>();
+
+        assertThat(new com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher(template, json)
+                .publish(row, (r, st) -> settled.add(st))).isFalse();
+        assertThat(settled).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    @DisplayName("🔴 cart-rollback 행 — 키는 사용자 id, 보낸 뒤에만 COMPLETED")
+    void cartRollbackRoundTrip() throws Exception {
+        PaymentOutboxEvent row = new PaymentOutboxEvent("7", "Order", PaymentOutboxHelper.CART_ROLLBACK_EVENT,
+                json.writeValueAsString(new com.project.common.message.dto.request.CartRollbackRequest(7L, 1)),
+                OutboxStatus.STARTED);
+        KafkaTemplate<String, com.project.common.message.dto.request.CartRollbackRequest> template = mock(KafkaTemplate.class);
+        org.mockito.ArgumentCaptor<com.project.common.message.dto.request.CartRollbackRequest> payload =
+                org.mockito.ArgumentCaptor.forClass(com.project.common.message.dto.request.CartRollbackRequest.class);
+        when(template.send(eq("cart-rollback"), eq("7"), payload.capture())).thenReturn(sent("cart-rollback"));
+        List<OutboxStatus> settled = new ArrayList<>();
+
+        assertThat(new com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher(template, json)
+                .publish(row, (r, st) -> settled.add(st))).isTrue();
+
+        assertThat(settled).containsExactly(OutboxStatus.COMPLETED);
+        assertThat(payload.getValue().getUserId()).isEqualTo(7L);
     }
 }

@@ -153,6 +153,7 @@ Kafka コミットの往復が**追加**される。そして delivery/chat に�
 **戻る前にコミット**する。2 つのリレーパブリッシャーがこれを使う。残る失敗は逆側だけ(メッセージは出たがリレーの DB が
 ロールバック) — 次のポーリングが再送し、コンシューマーの冪等キー(`eventId` · `cart-empty-<orderId>`)が弾く(少なくとも一回)。
 Saga 補償(`coupon-rollback` · `cart-rollback`)は `run` のまま — ロールバックされたら出てはならない。
+(🕰️ 2026-12-27: 補償もアウトボックスへ移し、この `run` は本番コードから無くなった — §2.2.2。)
 
 変異 6 つ(1 つずつ · コンパイル確認 · 原本の復元): リレー 2 つを再び乗せる · `runCommitted` が `run` のように乗る → リレーの
 試験が失敗する / 逆に、クーポン補償を先にコミット · `run` が常に自分のトランザクション · 補償プロデューサーから
@@ -162,6 +163,36 @@ Saga 補償(`coupon-rollback` · `cart-rollback`)は `run` のまま — ロー�
 設定からトランザクショナルファクトリーの値型を読み取り、アウトボックス行を受け取るパブリッシャーがその型のテンプレートを使う場合は
 `runCommitted` だけを許す(`TransactionalSends.run` · テンプレートへの直接 `send` は DB トランザクションに乗る)。アウトボックス行を
 受け取らない Saga 補償パブリッシャーは対象外。変異 8 つ(パブリッシャー 2 · ガード 6)すべて検出。
+
+#### 2.2.2 補償もアウトボックスへ — `run` を使う本番コードが無くなった (2026-12-27)
+
+§2.2.1 が固定したのは「DB がロールバックすれば補償メッセージも出ない」だった。しかし **その逆側** はそのままだった:
+クーポン · カートの補償はサガが `send` で直接送り、結果は `whenComplete` のログだけだった(§3 の #13 が書いたその問題)。
+DB はコミットされたのにブローカーが受け取れなければ — ブローカー障害 · タイムアウト · パーティションリーダー交代 —
+**補償がまるごと消える**。注文は `CANCELED` なのにクーポンは `USED` のまま、カートの割引は適用されたまま残る。
+再試行も、それを知らせる指標も無かった。
+
+直したこと: 補償も後続メッセージ(`product-update` · `cart-empty`)と同じ道へ — **アウトボックス行 → リレー → 同期発行**。
+
+- `PaymentOutboxHelper` に種類 2 つ(`coupon-rollback` · `cart-rollback`)。サガは `saveEventOutbox(種類, ユーザー id, リクエスト)` だけを行う —
+  `rollback()` は `@Transactional` なので **状態変更と行が同じトランザクション** になり、トランザクションの外から呼ばれる返金 · キャンセル経路
+  (`OrderService.refundOrder` は `NOT_SUPPORTED`)は `TransactionTemplate` でその行だけを包む(B-108 — 自己呼び出しではなくテンプレート)。
+- パブリッシャー 2 つはリレーパブリッシャーになった(`publish(行, コールバック)` · `runCommitted` · 送った後にだけ `COMPLETED` ·
+  失敗すれば `false` で行を残す)。恒久的なエラー(ペイロード破損)は例外 → その行だけ `FAILED` + `order.outbox.failed{type}`
+  (B-101 で起動時 0、アラートは種類ごとの `sum by (type)`)。
+- トピックはそのままなので(`ops/02` に既にある)コンシューマー · DLT は触っていない。どちらも冪等である —
+  coupon は `usedOrderId` が一致し `USED` のものだけを戻し、cart は合計を計算し直す。少なくとも一回で安全だ。
+- キーはユーザー id(`customerId`) — 一人の補償が一つのパーティションで順に流れる。
+
+そのため `TransactionalSends.run`(DB トランザクションに乗る送信)を使う本番コードは **もう無い**。その性質自体は残した —
+`KafkaTransactionRollbackTest` は今はクーポンテンプレートで直接 `run` を呼び、同じ 5 つの場合を固定する(再び使う所ができれば頼る性質だ)。
+アウトボックスに移した今、ロールバックはより強い: 行が無いので **ブローカーに書かれてから捨てられることも無い**。
+
+変異 5 つ(1 つずつ · `compileJava` の終了コード確認 · 原本の復元): クーポン行を cart-rollback の種類に(6 失敗) · キーを注文 id に(3) ·
+リレーから coupon-rollback の分岐を削除(1) · 発行が失敗しても `COMPLETED`(1) · `runCommitted` → `run`(共通ガードが失敗する)。
+
+→ `OrderSaga.publishCouponStateRollback` · `publicCartStateRollback` · `CouponRollbackKafkaPublisher` ·
+`CartRollbackKafkaPublisher` · `PaymentOutboxScheduler` · `SagaFollowUpPublisherTest` · `OrderStatusRelayTest` · docs/62 §26
 
 ---
 

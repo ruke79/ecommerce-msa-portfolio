@@ -20,12 +20,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import com.project.common.constants.OrderStatus;
-import com.project.common.message.dto.request.CouponRollbackRequest;
 import com.project.common.message.dto.request.ProductUpdateRequest;
 import com.project.order_service.model.Order;
 import com.project.order_service.model.OrderProduct;
 import com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher;
-import com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher;
 import com.project.order_service.repository.jpa.OrderProductRepository;
 import com.project.order_service.repository.jpa.OrderRepository;
 
@@ -46,7 +44,6 @@ class OrderSagaRestockTest {
     private OrderRepository orderRepository;
     private OrderProductRepository orderProductRepository;
     private com.project.order_service.outbox.PaymentOutboxHelper outbox;
-    private CouponRollbackKafkaPublisher couponPublisher;
     private OrderSaga saga;
 
     @BeforeEach
@@ -54,8 +51,7 @@ class OrderSagaRestockTest {
         orderRepository = mock(OrderRepository.class);
         orderProductRepository = mock(OrderProductRepository.class);
         outbox = mock(com.project.order_service.outbox.PaymentOutboxHelper.class);
-        couponPublisher = mock(CouponRollbackKafkaPublisher.class);
-        saga = new OrderSaga(orderRepository, orderProductRepository, outbox, couponPublisher, mock(CartRollbackKafkaPublisher.class));
+        saga = new OrderSaga(orderRepository, orderProductRepository, outbox);
 
         // 발송 전 전액 환불 뒤의 모습: 전 수량이 환불됐고 "돌아온 것" 으로 세어져 있다.
         // [JA] 発送前の全額返金後の姿: 全数量が返金され「戻ったもの」として数えられている。
@@ -98,7 +94,7 @@ class OrderSagaRestockTest {
         assertThat(sent.getOrderProducts().get(0).getSize()).isEqualTo("M");
         assertThat(sent.getOrderProducts().get(0).getColorId()).isEqualTo(5L);
 
-        verify(couponPublisher).publish(any(CouponRollbackRequest.class));
+        verify(outbox).saveEventOutbox(eq(com.project.order_service.outbox.PaymentOutboxHelper.COUPON_ROLLBACK_EVENT), any(), any());
         verify(orderRepository).markStockRestored(eq(1L), any(LocalDateTime.class));
         verify(orderProductRepository).addRestocked(101L, 2);
         verify(orderProductRepository).addRestocked(102L, 1);
@@ -113,9 +109,9 @@ class OrderSagaRestockTest {
 
         saga.compensateRefund(refunded(true));
 
-        verify(outbox, never()).saveEventOutbox(any(), any(), any());
+        verify(outbox, never()).saveEventOutbox(eq(com.project.order_service.outbox.PaymentOutboxHelper.PRODUCT_UPDATE_EVENT), any(), any());
         verify(orderRepository, never()).markStockRestored(anyLong(), any());
-        verify(couponPublisher).publish(any(CouponRollbackRequest.class));   // 쿠폰은 돌려준다 [JA] クーポンは返す
+        verify(outbox).saveEventOutbox(eq(com.project.order_service.outbox.PaymentOutboxHelper.COUPON_ROLLBACK_EVENT), any(), any());   // 쿠폰은 돌려준다 [JA] クーポンは戻す
     }
 
     /** 부분 반품: 돌아온 만큼만, 이미 되돌린 수와 폐기는 빼고. */
@@ -169,7 +165,10 @@ class OrderSagaRestockTest {
         saga.restock(order);
         saga.compensateRefund(order);
 
-        verify(outbox, never()).saveEventOutbox(any(), any(), any());
+        // 재고 행만 보지 않는다 — 쿠폰 보상 행은 이 주문에 쿠폰이 있으면 정상이다(멱등: coupon 이 USED 인 것만 되돌린다).
+        // [JA] 在庫行だけを見る — クーポン補償行はこの注文にクーポンがあれば正常である。
+        verify(outbox, never()).saveEventOutbox(
+                eq(com.project.order_service.outbox.PaymentOutboxHelper.PRODUCT_UPDATE_EVENT), any(), any());
     }
 
     /** 일부만 환불된 주문은 여전히 그 쿠폰으로 산 주문이다 — 돌려주면 두 번 쓰게 된다. */
@@ -182,8 +181,8 @@ class OrderSagaRestockTest {
 
         saga.compensateRefund(partial);
 
-        verify(couponPublisher, never()).publish(any(CouponRollbackRequest.class));
-        verify(outbox).saveEventOutbox(eq(com.project.order_service.outbox.PaymentOutboxHelper.PRODUCT_UPDATE_EVENT), any(), any());   // 재고는 카운터대로 돌려준다 [JA] 在庫はカウンターどおりに戻す
+        verify(outbox, never()).saveEventOutbox(eq(com.project.order_service.outbox.PaymentOutboxHelper.COUPON_ROLLBACK_EVENT), any(), any());
+        verify(outbox).saveEventOutbox(eq(com.project.order_service.outbox.PaymentOutboxHelper.PRODUCT_UPDATE_EVENT), any(), any());   // 재고는 카운터대로 돌려준다 [JA] 在庫はカウンター通りに戻す
     }
 
     /** 아웃박스 행을 먼저 쓴다 — 그것이 실패했는데 DB 가 "돌려줬다" 가 되면 안 된다(같은 트랜잭션이라 둘 다 없다). */
