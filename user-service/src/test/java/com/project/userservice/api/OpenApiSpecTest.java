@@ -35,7 +35,8 @@ class OpenApiSpecTest {
                 .filter(HttpMethod.POST, "/api/auth/logout", new Operation().operationId("logout").addTagsItem("auth-controller")
                         .summary("ログアウト")
                         .description("REFRESH Cookie のログインを終わらせ、Cookie を消す。")
-                        .responses(new ApiResponses().addApiResponse("200", OpenApiSpec.error("OK"))))
+                        .responses(new ApiResponses().addApiResponse("200", OpenApiSpec.error("OK"))
+                                .addApiResponse("400", OpenApiSpec.error("REFRESH Cookie がない · 期限切れ · 無効 — ログインはすでに終わっている。Cookie は消す"))))
                 .verify();
     }
 }

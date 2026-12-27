@@ -53,19 +53,6 @@ public class CartService {
     
 
     /**
-     * 카트 상품 ID를 이용하여 상품 ID를 조회합니다.
-     * @param cartProductId 카트 상품 ID
-     * @return 상품 ID
-     * <p>[JA] カート商品 ID を使って商品 ID を照会する。
-     */
-    @Transactional(readOnly = true)
-    public Long getProductId(String cartProductId) {
-        log.debug("Fetching product ID for cartProductId: {}", cartProductId);
-        return cartProductRepository.findById(Long.parseLong(cartProductId))
-                .orElseThrow(() -> new RuntimeException("Cart product not found")).getProductId();
-    }
-
-    /**
      * 장바구니 캐시의 키 — <b>사용자 id</b>.
      *
      * <p>DB 와 같은 id 를 쓰므로 캐시를 갱신 · 삭제하는 모든 경로(Kafka 로 오는 cart-empty · coupon-use · cart-rollback 포함)가

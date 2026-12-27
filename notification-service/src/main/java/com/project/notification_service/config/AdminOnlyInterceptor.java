@@ -39,7 +39,6 @@ public class AdminOnlyInterceptor implements HandlerInterceptor {
 
     static final String ROLE_HEADER = "User-Role";
     static final String USER_HEADER = "User-Id";
-    static final String ADMIN = "ROLE_ADMIN";
 
     /** 이 접두사 아래는 메서드와 무관하게(읽기까지) 관리자 전용이다. */
     // [JA] このプレフィックス以下はメソッドに関係なく(読み取りも)管理者専用である。
@@ -71,7 +70,7 @@ public class AdminOnlyInterceptor implements HandlerInterceptor {
             return reject(response, HttpStatus.UNAUTHORIZED, "로그인이 필요한 서비스입니다.");
         }
 
-        if (!ADMIN.equals(request.getHeader(ROLE_HEADER))) {
+        if (!com.project.common.security.InternalCallGuard.isAdmin(request.getHeader(ROLE_HEADER))) {
             // 역할 문자열은 클레임 그대로라 로그에 남기지 않는다. 사실만 남긴다.
             // [JA] ロール文字列はクレームそのままなのでログに残さない。事実だけを残す。
             log.warn("관리자 아님 — 거부. {} {} (userId={})", request.getMethod(), path, userId);

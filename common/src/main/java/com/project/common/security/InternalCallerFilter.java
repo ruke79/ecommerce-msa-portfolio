@@ -160,7 +160,7 @@ public class InternalCallerFilter extends OncePerRequestFilter {
     private static final String ROLE = "User-Role";
     private static final String USER_ID = "User-Id";
     private static final String USER_EMAIL = "User-Email";
-    /** 게이트웨이 인증서의 CN(ops/38 · k8s/96). [JA] ゲートウェイ証明書の CN。 */
+    /** 게이트웨이 인증서의 CN(ops/38 · k8s/96). ／ [JA] ゲートウェイ証明書の CN。 */
     public static final String DEFAULT_GATEWAY_SUBJECT = "gateway-server";
 
     /** 경로 앞부분 하나와 그것을 부를 수 있는 서비스(CN)들. */
@@ -229,7 +229,7 @@ public class InternalCallerFilter extends OncePerRequestFilter {
             try (InputStream in = Files.newInputStream(file)) {
                 return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(in);
             }
-        } catch (Exception e) {   // 잘못된 경로(InvalidPathException)·깨진 PEM 도 "없음" 이다 [JA] 不正パス(InvalidPathException)・壊れた PEM も「なし」
+        } catch (Exception e) {   // 잘못된 경로(InvalidPathException)·깨진 PEM 도 "없음" 이다 ／ [JA] 不正パス(InvalidPathException)・壊れた PEM も「なし」
             log.error("내부 CA 인증서를 읽지 못했다: {} ({})", path, e.getClass().getSimpleName());
             return null;
         }
@@ -305,7 +305,7 @@ public class InternalCallerFilter extends OncePerRequestFilter {
         String why;
         if (service) {
             if (!present(request.getHeader(ROLE)) && !present(request.getHeader(USER_EMAIL))) {
-                return request;   // 사용자를 대신한 호출(User-Id 만) [JA] 利用者の代理呼び出し(User-Id のみ)
+                return request;   // 사용자를 대신한 호출(User-Id 만) ／ [JA] 利用者の代理呼び出し(User-Id のみ)
             }
             why = "서비스가 User-Role/User-Email 을 실었다 — User-Id 만 믿는다";
         } else {
@@ -315,10 +315,10 @@ public class InternalCallerFilter extends OncePerRequestFilter {
         String key = "identity " + who + " " + matchedPath(request)
                 .replaceAll("/\\d+(?=/|$)", "/{id}");
         if (PROBE_VALUE.equals(request.getHeader(PROBE_HEADER))) {
-            // ops/37 의 "인증서 없이 관리자 헤더" 대조 호출 — 경고로 남기면 다음 점검이 그것을 센다. [JA] ops/37 の対照呼び出し。
+            // ops/37 의 "인증서 없이 관리자 헤더" 대조 호출 — 경고로 남기면 다음 점검이 그것을 센다. ／ [JA] ops/37 の対照呼び出し。
             log.info("[mTLS probe] 인증서 없이 신원 헤더를 붙인 대조 호출 {} {}", request.getMethod(), request.getRequestURI());
         } else if (seenIdentity.size() < MAX_SEEN_CALLERS && seenIdentity.add(key)) {
-            // 헤더 값(사용자 id · 이메일 · 역할)은 남기지 않는다 — 누가 어디로 보냈는지만. [JA] ヘッダーの値は残さない。
+            // 헤더 값(사용자 id · 이메일 · 역할)은 남기지 않는다 — 누가 어디로 보냈는지만. ／ [JA] ヘッダーの値は残さない。
             log.warn("[mTLS identity] {} — caller={} {} {} ({})", why, who, request.getMethod(), request.getRequestURI(),
                     identityMode == Mode.ENFORCE ? "버린다" : "observe — 그대로 넘긴다");
         }
@@ -336,12 +336,12 @@ public class InternalCallerFilter extends OncePerRequestFilter {
      * <p>[JA] ルールと照合するパス — コントローラーのマッチングが見るものと同じく、パーセントデコード・セグメントの {@code ;…} 除去・
      * {@code //} 整理。生の {@code getRequestURI()} の前方一致では、エンコードや {@code ;} でルールを迂回できる。
      */
-    static String matchedPath(HttpServletRequest request) {
+    public static String matchedPath(HttpServletRequest request) {
         String path = PATHS.getPathWithinApplication(request);
         return path == null ? "" : path;
     }
 
-    /** 디코딩 · {@code ;} 제거 · {@code //} 정리를 하는 Spring 의 기본 설정. [JA] Spring の既定設定。 */
+    /** 디코딩 · {@code ;} 제거 · {@code //} 정리를 하는 Spring 의 기본 설정. ／ [JA] Spring の既定設定。 */
     private static final org.springframework.web.util.UrlPathHelper PATHS = new org.springframework.web.util.UrlPathHelper();
 
     /** 내부 CA 로 서명된 유효한 클라이언트 인증서면 그 CN(없으면 주체 전체), 아니면 null. */

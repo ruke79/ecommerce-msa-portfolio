@@ -97,4 +97,12 @@ class DeliveryOwnershipTest {
         assertThat(page.getAllValues()).extracting(org.springframework.data.domain.Pageable::getPageSize)
                 .containsExactly(1, 1, 1, 1, 20, 50, 50, 50);
     }
+
+    @Test
+    @DisplayName("🔴 배송지 변경의 국가 — 이름으로 와도 두 글자 코드로 저장한다(열이 varchar(2))")
+    void countryNameIsStoredAsCode() {
+        assertThat(service.changeAddress(OWNER, 1L,
+                new AddressChangeRequest(null, null, null, "1-1 Marunouchi", null, null, null, "Japan", null, null))).isPresent();
+        assertThat(delivery.getCountry()).isEqualTo("JP");
+    }
 }

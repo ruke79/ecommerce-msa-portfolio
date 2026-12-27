@@ -738,53 +738,6 @@
         "summary" : "行の価格 · 在庫を今の値に更新",
         "tags" : [ "cart-controller" ]
       }
-    },
-    "/cart-service/api/cart/{cartProductId}" : {
-      "get" : {
-        "operationId" : "getProductId",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "cartProductId",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "type" : "string"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "401" : {
-            "$ref" : "#/components/responses/Unauthorized"
-          },
-          "404" : {
-            "description" : "行がない、または商品 id を持たない古い行"
-          },
-          "429" : {
-            "$ref" : "#/components/responses/TooManyRequests"
-          },
-          "503" : {
-            "$ref" : "#/components/responses/Unavailable"
-          },
-          "504" : {
-            "$ref" : "#/components/responses/Timeout"
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ ]
-        }, {
-          "accessCookie" : [ ]
-        } ],
-        "summary" : "カート行の商品 id",
-        "tags" : [ "cart-controller" ]
-      }
     }
   },
   "servers" : [ {

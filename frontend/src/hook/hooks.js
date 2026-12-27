@@ -89,10 +89,18 @@ export const useLogout = (isMultipleLogin = false) => {
     //    화면(과 다른 탭)은 지금 로그아웃하고, 서버 로그아웃은 다음 접속 때 마무리한다(util/pendingLogout, docs/68 §13).
     // [JA] 以前は失敗すると案内だけで画面はログイン状態のままだった。画面(と他のタブ)は今ログアウトし、サーバーのログアウトは次回に仕上げる。
     onError: (err) => {
-      markPendingLogout();
+      // 400 — 서버가 답했다: 리프레시 토큰이 없거나 만료 · 회전됐다(AuthLogoutFilter 가 쿠키도 지웠다). 마무리할 것이 없다.
+      // [JA] 400 — サーバーが答えた: ログインはもう終わっている。後で仕上げるものはない。
+      const alreadyEnded = err.response?.status === 400;
+      if (alreadyEnded) clearPendingLogout();
+      else markPendingLogout();
       tokenUtil.remove();
       logout();
       navigate('/signin');
+      if (alreadyEnded) {
+        toast.success(translate("logout.done"));
+        return;
+      }
       toast.error(translate("logout.local_only"), { id: "logoutLocalOnly" });
       console.error(err.response?.data?.message);
     },

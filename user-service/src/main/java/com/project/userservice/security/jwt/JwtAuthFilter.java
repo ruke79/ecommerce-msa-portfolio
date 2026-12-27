@@ -21,6 +21,7 @@ import org.springframework.util.ObjectUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.project.common.constants.TokenStatus;
+import com.project.common.security.InternalCallerFilter;
 import com.project.userservice.constants.TokenType;
 import com.project.userservice.dto.CustomOAuth2User;
 import com.project.userservice.dto.UserProfileDto;
@@ -45,9 +46,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        log.info("AuthTokenFilter called for URI: {}", request.getRequestURI());
-
-        String requestUri = request.getRequestURI();
+        // 판정은 Spring 이 핸들러를 고를 때와 같은 경로로 한다(디코딩 · ;… 제거 · // 정리) — 원문이면 %61 · ;x 를 넣은 같은 경로가 다르게 갈린다.
+        // 요청 경로는 로그에 남기지 않는다 — 경로에 이메일이 든 것(/api/auth/user/email/…)이 있다.
+        // [JA] 判定は Spring がハンドラーを選ぶときと同じパスで行う(デコード · ;… 除去 · // 整理)。パスはログに残さない(メールを含むものがある)。
+        String requestUri = InternalCallerFilter.matchedPath(request);
 
         if (requestUri.matches("/user-service/registrationConfirm(?:\\/.*)?$")) {
 

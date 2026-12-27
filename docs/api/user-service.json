@@ -807,6 +807,16 @@
             },
             "description" : "OK"
           },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description" : "REFRESH Cookie がない · 期限切れ · 無効 — ログインはすでに終わっている。Cookie は消す"
+          },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
           },

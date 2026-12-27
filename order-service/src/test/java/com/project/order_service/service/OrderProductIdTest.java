@@ -2,23 +2,14 @@ package com.project.order_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.project.common.dto.CartDto;
 import com.project.common.dto.CartProductDto;
-import com.project.order_service.client.CartServiceClient;
 
 /**
  * 주문 품목의 상품 id 는 장바구니 <b>줄</b> id 가 아니라 <b>상품</b> id 다.
@@ -32,12 +23,8 @@ import com.project.order_service.client.CartServiceClient;
  * どの商品も指さない値なので、在庫予約は「品切れ」、決済後の差し引きは「商品なし → 全量不足 → 自動返金」、カートの空化は不一致、
  * レビューは「購入していない」になった。
  */
-@ExtendWith(MockitoExtension.class)
 @DisplayName("주문 품목 — 상품 id")
 class OrderProductIdTest {
-
-    @Mock CartServiceClient cartServiceClient;
-    @InjectMocks OrderService service;
 
     private static CartProductDto line(String lineId, String productId) {
         return CartProductDto.builder().id(lineId).productId(productId).name("Italian Olive Oil").size("").qty(1).build();
@@ -59,18 +46,14 @@ class OrderProductIdTest {
     }
 
     @Test
-    @DisplayName("옛 캐시 사본(상품 id 없음)은 줄 id 로 cart 에 물어 채운다 — 있는 것은 묻지 않는다")
-    void fillsFromCartOnlyWhenMissing() {
-        CartProductDto old = line("786912345678901234", null);
-        CartProductDto fresh = line("786912345678909999", "95");
-        CartDto cart = CartDto.builder().products(List.of(old, fresh)).build();
-        when(cartServiceClient.getProductId("786912345678901234")).thenReturn("1");
-
-        service.fillMissingProductIds(cart);
-
-        assertThat(old.getProductId()).isEqualTo("1");
-        assertThat(fresh.getProductId()).isEqualTo("95");
-        verify(cartServiceClient, never()).getProductId("786912345678909999");
-        verify(cartServiceClient, org.mockito.Mockito.times(1)).getProductId(any());
+    @DisplayName("🔴 상품 id 가 없는 줄이 섞이면 이유를 말하고 거절한다 — cart 에 되묻지 않는다")
+    void refusesLinesWithoutProductId() {
+        for (String missing : new String[] {null, "", " "}) {
+            CartDto cart = CartDto.builder().products(List.of(line("11", "95"), line("12", missing))).build();
+            assertThatThrownBy(() -> OrderService.requireProductIds(cart))
+                    .isInstanceOf(com.project.order_service.domain.exception.OrderDomainException.class)
+                    .hasMessage(OrderService.MISSING_PRODUCT_MESSAGE);
+        }
+        OrderService.requireProductIds(CartDto.builder().products(List.of(line("11", "95"))).build());
     }
 }

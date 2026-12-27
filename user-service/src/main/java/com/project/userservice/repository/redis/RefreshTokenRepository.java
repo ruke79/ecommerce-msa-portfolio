@@ -2,8 +2,6 @@ package com.project.userservice.repository.redis;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -24,52 +22,27 @@ public class RefreshTokenRepository {
     private int jwtExpirationMs = 900_000;
 
     private final StringRedisTemplate redisTemplate;
-    private static final String LOCK_PREFIX = "lock:";
 
     public RefreshTokenRepository(final StringRedisTemplate redisTemplate) {
         this.redisTemplate = redisTemplate;
     }
 
-    // 분산 락 획득 메서드
-    // [JA] 分散ロックの取得メソッド
-    private boolean acquireLock(String key, String lockValue) {
-        Boolean success = redisTemplate.opsForValue().setIfAbsent(LOCK_PREFIX + key, lockValue, 30, TimeUnit.SECONDS); // 30초 TTL [JA] 30 秒 TTL
-        return Boolean.TRUE.equals(success);
-    }
-
-    // 분산 락 해제 메서드
-    // [JA] 分散ロックの解放メソッド
-    private void releaseLock(String key, String lockValue) {
-        // 락을 해제할 때, 자신이 획득한 락인지 확인하는 것이 중요합니다. (A가 락을 획득했는데, B가 락을 해제하면 안됨)
-        // [JA] ロックを解放するとき、自分が取得したロックかを確認することが重要である。(A がロックを取得したのに B が解放してはならない)
-        String value = redisTemplate.opsForValue().get(LOCK_PREFIX + key);
-        if (lockValue.equals(value)) {
-            redisTemplate.delete(LOCK_PREFIX + key);
-        }
-    }
-
+    /**
+     * 세션 키에 토큰의 해시를 둔다 — 명령 하나라 잠금이 필요 없다. 예전에는 {@code lock:<세션>} 분산 락으로 감쌌지만 보호할 것이 없었고
+     * (감싼 일이 이미 원자적 · 키는 세션마다 따로), 해제가 GET 뒤 DEL 이라 남의 락을 지울 수 있었으며, 같은 세션의 로그아웃이 겹치면
+     * 한쪽이 "락 획득 실패" 로 500 이 됐다. '한 번만' 이 필요한 회전은 {@link #rotate} 의 Lua 가 맡는다(docs/119 §11 L9).
+     *
+     * <p>[JA] コマンド一つなのでロックは要らない。以前の分散ロックは守るものがなく、解除が GET 後の DEL で他人のロックを消しえた。
+     */
     public void save(final RefreshToken refreshToken) {
-        String lockKey = refreshToken.getSessionId();
-        String lockValue = UUID.randomUUID().toString();
-        
-        if (acquireLock(lockKey, lockValue)) {
-            try {
-                // 값과 TTL(기간 — 시각이 아니다)을 한 명령으로 넣는다 — set 과 expire 사이에 죽어 TTL 없는 키가 남는 틈이
-                //    없다(docs/57 §2).
-                //
-                // 🔒 토큰 원문이 아니라 SHA-256 해시를 둔다(docs/68 §10) — 원문이면 Redis 덤프가 샐 때 그 값을
-                //    쿠키에 넣어 그대로 로그인할 수 있다. 해시로는 토큰을 만들 수 없다. 비교는 받은 토큰을 해시해서 한다(rotate).
-                //    [JA] トークン原文ではなく SHA-256 ハッシュを置く — 原文だと Redis ダンプが漏れればそのまま使える。
-                redisTemplate.opsForValue().set(refreshToken.getSessionId(), digest(refreshToken.getToken()),
-                        java.time.Duration.ofMillis(jwtRefreshExpirationMs));
-            } finally {
-                releaseLock(lockKey, lockValue);
-            }
-        } else {
-            // 락 획득 실패 시, 재시도 로직이나 예외 처리를 추가할 수 있습니다.
-            // [JA] ロック取得に失敗した場合、リトライロジックや例外処理を追加できる。
-            throw new IllegalStateException("Failed to acquire lock for saving RefreshToken");
-        }
+        // 값과 TTL(기간 — 시각이 아니다)을 한 명령으로 넣는다 — set 과 expire 사이에 죽어 TTL 없는 키가 남는 틈이
+        //    없다(docs/57 §2).
+        //
+        // 🔒 토큰 원문이 아니라 SHA-256 해시를 둔다(docs/68 §10) — 원문이면 Redis 덤프가 샐 때 그 값을
+        //    쿠키에 넣어 그대로 로그인할 수 있다. 해시로는 토큰을 만들 수 없다. 비교는 받은 토큰을 해시해서 한다(rotate).
+        //    [JA] トークン原文ではなく SHA-256 ハッシュを置く — 原文だと Redis ダンプが漏れればそのまま使える。
+        redisTemplate.opsForValue().set(refreshToken.getSessionId(), digest(refreshToken.getToken()),
+                java.time.Duration.ofMillis(jwtRefreshExpirationMs));
     }
 
     /**
@@ -98,20 +71,7 @@ public class RefreshTokenRepository {
     }
 
     public void delete(final String key) {
-        String lockKey = key;
-        String lockValue = UUID.randomUUID().toString();
-
-        if (acquireLock(lockKey, lockValue)) {
-            try {
-                redisTemplate.delete(key);
-            } finally {
-                releaseLock(lockKey, lockValue);
-            }
-        } else {
-            // 락 획득 실패 시, 재시도 로직이나 예외 처리를 추가할 수 있습니다.
-            // [JA] ロック取得に失敗した場合、リトライロジックや例外処理を追加できる。
-            throw new IllegalStateException("Failed to acquire lock for deleting RefreshToken");
-        }
+        redisTemplate.delete(key);
     }
 
     // ── 회전 · 재사용 감지 (docs/68) ────────────────────────────────────

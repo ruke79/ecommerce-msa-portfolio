@@ -68,5 +68,16 @@ class CouponAdminGuardTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_IMPLEMENTED);
         verify(couponService, never()).update(any());
     }
-}
 
+    @Test
+    @DisplayName("🔴 삭제도 같은 판정(InternalCallGuard) — 관리자 표기는 모두 받고, 비슷한 이름 · 빈 역할은 거절한다")
+    void deleteUsesTheSharedAdminRule() {
+        for (String role : new String[] {null, "", " ", "USER", "ROLE_SUPPORT", "ADMINISTRATOR", "ROLE_ADMIN_X"}) {
+            assertThat(controller.deleteCoupon("1", role).getStatusCode()).as("역할 [%s]", role).isEqualTo(HttpStatus.FORBIDDEN);
+        }
+        verify(couponService, never()).delete(any());
+        for (String role : new String[] {"ADMIN", "ROLE_ADMIN", " role_admin "}) {
+            assertThat(controller.deleteCoupon("1", role).getStatusCode()).as("역할 [%s]", role).isEqualTo(HttpStatus.OK);
+        }
+    }
+}

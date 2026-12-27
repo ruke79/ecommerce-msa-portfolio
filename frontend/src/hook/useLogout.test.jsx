@@ -48,6 +48,30 @@ describe("useLogout — 서버 로그아웃이 실패하면", () => {
     expect(mockToast.error).toHaveBeenCalled();
   });
 
+  it("🔴 서버가 400 으로 답하면 이미 끝난 로그인이다 — 마무리 표시를 남기지 않고 '연결 못함' 이라 하지 않는다", async () => {
+    window.localStorage.setItem("ecommerce-pending-logout", "1");
+    mockPost.mockRejectedValue(Object.assign(new Error("400"), { response: { status: 400 } }));
+    const { result } = renderHook(() => useLogout(), { wrapper });
+
+    act(() => result.current.logout());
+
+    await waitFor(() => expect(mockLogout).toHaveBeenCalled());
+    expect(mockNavigate).toHaveBeenCalledWith("/signin");
+    expect(hasPendingLogout()).toBe(false);
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
+  it("🔴 500 은 끝나지 않은 것이다 — 마무리 표시를 남긴다", async () => {
+    mockPost.mockRejectedValue(Object.assign(new Error("500"), { response: { status: 500 } }));
+    const { result } = renderHook(() => useLogout(), { wrapper });
+
+    act(() => result.current.logout());
+
+    await waitFor(() => expect(mockLogout).toHaveBeenCalled());
+    expect(hasPendingLogout()).toBe(true);
+    expect(mockToast.error).toHaveBeenCalled();
+  });
+
   it("성공하면 표시를 지운다", async () => {
     window.localStorage.setItem("ecommerce-pending-logout", "1");
     mockPost.mockResolvedValue({ status: 200 });

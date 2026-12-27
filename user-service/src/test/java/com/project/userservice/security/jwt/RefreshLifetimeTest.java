@@ -66,7 +66,6 @@ class RefreshLifetimeTest {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         ValueOperations<String, String> ops = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(ops);
-        when(ops.setIfAbsent(any(), any(), anyLong(), any(TimeUnit.class))).thenReturn(true);
         RefreshTokenRepository repo = new RefreshTokenRepository(redis);
         ReflectionTestUtils.setField(repo, "jwtRefreshExpirationMs", FOURTEEN_DAYS_MS);
 
@@ -76,5 +75,25 @@ class RefreshLifetimeTest {
         // [JA] 値はトークン原文ではなく SHA-256 ハッシュである(docs/68 §10)
         verify(ops).set(eq("sess-1"), eq(com.project.userservice.repository.redis.RefreshTokenRepository.digest("token")), eq(Duration.ofDays(14)));
         verify(redis, never()).expire(any(), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
+    @DisplayName("🔴 저장 · 삭제는 명령 하나 — 잠금을 잡지 않는다(같은 세션의 로그아웃이 겹쳐도 500 이 아니다)")
+    @SuppressWarnings("unchecked")
+    void saveAndDeleteTakeNoLock() {
+        // [JA] 保存 · 削除はコマンド一つ — ロックを取らない。同じセッションのログアウトが重なっても 500 にならない。
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.setIfAbsent(any(), any(), anyLong(), any(TimeUnit.class))).thenReturn(false);   // 다른 요청이 잠금을 쥔 상태 [JA] 別のリクエストがロックを握っている状態
+        RefreshTokenRepository repo = new RefreshTokenRepository(redis);
+        ReflectionTestUtils.setField(repo, "jwtRefreshExpirationMs", FOURTEEN_DAYS_MS);
+
+        repo.save(new RefreshToken("sess-1", "7", "token"));
+        repo.delete("sess-1");
+
+        verify(redis).delete("sess-1");
+        verify(redis, never()).delete("lock:sess-1");
+        verify(ops, never()).get(any());
     }
 }

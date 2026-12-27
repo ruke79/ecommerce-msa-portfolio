@@ -61,6 +61,7 @@ class OrderCreateStockHoldTest {
         CartDto cart = org.mockito.Mockito.mock(CartDto.class);
         line = org.mockito.Mockito.mock(CartProductDto.class);
         when(line.getQty()).thenReturn(3);
+        when(line.getProductId()).thenReturn("10");
         when(cart.getProducts()).thenReturn(List.of(line));
         when(cartServiceClient.getCart(anyLong())).thenReturn((ResponseEntity) ResponseEntity.ok(cart));
         when(objectMapper.convertValue(any(), eq(CartDto.class))).thenReturn(cart);
@@ -125,6 +126,16 @@ class OrderCreateStockHoldTest {
         assertThatThrownBy(() -> service.createOrder(new OrderRequest(), 7L))
                 .isInstanceOf(OrderDomainException.class).hasMessage(OrderService.UNORDERABLE_MESSAGE);
         verify(cache).discardUnplaced(77L);
+    }
+
+    @Test
+    @DisplayName("🔴 상품 id 가 없는 줄은 금액을 정하기 전에 거절한다 — 주문도 만들지 않는다")
+    void missingProductIdIsRejectedBeforePricing() {
+        when(line.getProductId()).thenReturn(null);
+        assertThatThrownBy(() -> service.createOrder(new OrderRequest(), 7L))
+                .isInstanceOf(OrderDomainException.class).hasMessage(OrderService.MISSING_PRODUCT_MESSAGE);
+        verify(orderPricing, never()).priceOrder(any(), any(), any());
+        verify(cache, never()).createOrder(any(), any(), any(), anyLong());
     }
 
     @Test

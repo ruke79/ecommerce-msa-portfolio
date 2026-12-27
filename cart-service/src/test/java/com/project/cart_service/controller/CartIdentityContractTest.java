@@ -120,20 +120,6 @@ class CartIdentityContractTest {
         assertThat(controller.putItem(7L, item).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
-    /** 🐛 옛 줄은 상품 id 가 없다 — Long.toString(null) 의 NPE 가 전역 처리기의 일반 문구가 됐다. */
-    // [JA] 🐛 旧行は商品 id がない — Long.toString(null) の NPE がグローバルハンドラの一般文言になった。
-    @Test
-    @DisplayName("줄의 상품 id 가 없거나 줄이 없으면 404 — NPE 가 아니다")
-    void productIdOfLegacyLineIsNotFound() {
-        when(service.getProductId("11")).thenReturn(null);
-        when(service.getProductId("12")).thenThrow(new RuntimeException("Cart product not found"));
-        when(service.getProductId("13")).thenReturn(5L);
-
-        assertThat(controller.getProductId("11").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(controller.getProductId("12").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(controller.getProductId("13").getBody()).isEqualTo("5");
-    }
-
     @Test
     @DisplayName("🔴 savecart 의 수량 범위 밖은 400 — 고칠 수 있는 요청 오류다(500 이 아니다)")
     void saveCartOutOfRangeQtyIs400() throws Exception {

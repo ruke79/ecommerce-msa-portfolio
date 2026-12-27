@@ -3,7 +3,6 @@ package com.project.order_service.client;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 import com.project.order_service.config.FeignConfig;
@@ -11,9 +10,6 @@ import com.project.order_service.config.FeignConfig;
 
 @FeignClient(name = "cart-service", url = "${feign.cart-url}", configuration = FeignConfig.class, primary = false, qualifiers = "rawCartServiceClient")
 public interface CartServiceClient {
-
-    @GetMapping("api/cart/{cartProductId}")
-    String getProductId(@PathVariable("cartProductId") String cartProdcutId);
 
     /**
      * 주문에 쓸 장바구니를 읽는다.

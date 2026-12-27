@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.project.common.security.InternalCallGuard;
 import com.project.delivery_service.domain.Carrier;
 import com.project.delivery_service.dto.AddressChangeRequest;
 import com.project.delivery_service.dto.AdminDeliveryResponse;
@@ -48,24 +49,6 @@ public class DeliveryController {
 
     private final DeliveryService deliveryService;
     private final com.project.delivery_service.service.DeliveryBackfillService deliveryBackfill;
-
-    /**
-     * 관리자인가.
-     *
-     * <p>역할 표기가 두 가지로 섞여 있다 — JWT 의 role 클레임은 {@code ROLE_ADMIN} 이지만
-     * 다른 곳에서는 {@code ADMIN} 만 쓰기도 한다. 둘 다 받는다. 한쪽만 보면 실제 관리자가
-     * 거부당하는데, 그 이유가 로그에도 화면에도 드러나지 않아 원인을 찾기 어렵다.
-     *
-     * <p>[JA] 管理者か。
-     * <p>ロール表記が二種類混在している — JWT の role クレームは {@code ROLE_ADMIN} だが、他の所では {@code ADMIN} だけを使うこともある。両方受け付ける。片方だけ見ると実際の管理者が拒否され、その理由がログにも画面にも現れないので原因を探しにくい。
-     */
-    private static boolean isAdmin(String role) {
-        if (role == null || role.isBlank()) {
-            return false;
-        }
-        String normalized = role.trim().toUpperCase();
-        return normalized.equals("ADMIN") || normalized.equals("ROLE_ADMIN");
-    }
 
     private Map<String, Carrier> carrierIndex() {
         return deliveryService.activeCarriers().stream()
@@ -183,7 +166,7 @@ public class DeliveryController {
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        if (!isAdmin(userRole)) {
+        if (!InternalCallGuard.isAdmin(userRole)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         Map<String, Carrier> carriers = carrierIndex();
@@ -217,7 +200,7 @@ public class DeliveryController {
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        if (!isAdmin(userRole)) {
+        if (!InternalCallGuard.isAdmin(userRole)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
                     "created", false, "message", "권한이 없습니다"));
         }
@@ -266,7 +249,7 @@ public class DeliveryController {
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        if (!isAdmin(userRole)) {
+        if (!InternalCallGuard.isAdmin(userRole)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
                     "registered", false,
                     "message", "송장 등록 권한이 없습니다"));

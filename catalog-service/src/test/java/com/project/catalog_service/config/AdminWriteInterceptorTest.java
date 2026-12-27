@@ -2,6 +2,8 @@ package com.project.catalog_service.config;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.List;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -167,6 +169,19 @@ class AdminWriteInterceptorTest {
      *
      * <p>[JA] 🐛 判定がデコード前の元の URI の先頭だけを見ていた — ハンドラのマッチングはデコードし {@code ;…} を外すので、エンコードしたパスは管理者画面に届きながら「公開読み取り」として通っていた。
      */
+    @Test
+    @DisplayName("🔴 역할 판정은 InternalCallGuard 하나 — 다른 서비스와 같은 표기를 받고, 비슷한 이름은 거절한다")
+    void adminRuleIsShared() throws Exception {
+        for (String role : List.of("ADMIN", "ROLE_ADMIN", " role_admin ")) {
+            assertTrue(interceptor.preHandle(req("POST", "/api/product", "1", role), new MockHttpServletResponse(), null), role);
+        }
+        for (String role : List.of("", "ADMINISTRATOR", "ROLE_ADMIN_X", "ROLE_SUPPORT")) {
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            assertFalse(interceptor.preHandle(req("POST", "/api/product", "1", role), res, null), role);
+            assertEquals(403, res.getStatus(), role);
+        }
+    }
+
     @Test
     @DisplayName("🔴 인코딩 · ;매개변수 · 겹슬래시로 적은 관리자 경로도 관리자 전용 — 일반 사용자의 GET 은 403")
     void encodedAdminPathsAreAdminOnly() throws Exception {

@@ -250,4 +250,23 @@ class InternalEndpointGuardTest {
         assertThat(read(root().resolve("order-service/src/main/java/com/project/order_service/client/CartServiceClient.java")))
                 .contains("@RequestHeader(\"User-Id\")");
     }
+
+    private static List<String> mainFilesContaining(String token) {
+        return mainSources().stream().filter(p -> code(read(p)).contains(token))
+                .map(p -> p.getFileName().toString()).sorted().toList();
+    }
+
+    @Test
+    @DisplayName("🔴 관리자 판정은 InternalCallGuard.isAdmin 하나 — 서비스가 역할 문자열을 스스로 견주지 않는다")
+    void adminRoleIsJudgedInOnePlace() {
+        // [JA] 管理者の判定は InternalCallGuard.isAdmin 一つ — サービスが役割の文字列を自分で比べない。AppRole は役割の定義。
+        assertThat(mainFilesContaining("\"ROLE_ADMIN\"")).containsExactly("AppRole.java", "InternalCallGuard.java");
+    }
+
+    @Test
+    @DisplayName("🔴 경로 판정에 원문 URI 를 쓰지 않는다 — 인코딩 · ;매개변수로 갈린다(로그로 남기는 InternalCallerFilter 만)")
+    void rawUriIsNotJudged() {
+        // [JA] パスの判定に生の URI を使わない — InternalCallerFilter.matchedPath(UrlPathHelper)を使う。
+        assertThat(mainFilesContaining("getRequestURI(")).containsExactly("InternalCallerFilter.java");
+    }
 }

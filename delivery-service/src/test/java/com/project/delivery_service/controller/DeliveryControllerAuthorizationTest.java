@@ -162,4 +162,21 @@ class DeliveryControllerAuthorizationTest {
         verify(deliveryService, never()).findByCustomer(anyLong(), anyInt());
         verify(deliveryService, never()).findByOrder(anyLong(), anyLong());
     }
+
+    @Test
+    @DisplayName("🔴 배송지 변경 — 국가는 코드도 이름도 받는다(변환은 도메인이 한다) · 터무니없이 긴 값은 400")
+    void addressChangeTakesCountryNames() throws Exception {
+        // [JA] 配送先変更 — 国はコードでも名前でも受ける(変換はドメインが行う)。長すぎる値は 400。
+        when(deliveryService.findByOrder(10L, 1L)).thenReturn(Optional.of(mock(com.project.delivery_service.domain.Delivery.class)));
+        when(deliveryService.changeAddress(anyLong(), anyLong(), any())).thenReturn(Optional.empty());   // 409 = 검증을 지나 서비스까지 갔다 [JA] 409 = 検証を通ってサービスまで届いた
+        for (String country : List.of("KR", "Korea, Republic of", "대한민국")) {
+            mvc.perform(patch("/api/deliveries/order/1/address").header("User-Id", "10").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"addressLine1\":\"어딘가 1\",\"country\":\"" + country + "\"}"))
+                    .andExpect(status().isConflict());
+        }
+        mvc.perform(patch("/api/deliveries/order/1/address").header("User-Id", "10").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"addressLine1\":\"어딘가 1\",\"country\":\"" + "x".repeat(256) + "\"}"))
+                .andExpect(status().isBadRequest());
+        verify(deliveryService, org.mockito.Mockito.times(3)).changeAddress(anyLong(), anyLong(), any());
+    }
 }

@@ -64,7 +64,6 @@ public class AdminWriteInterceptor implements HandlerInterceptor {
 
     static final String ROLE_HEADER = "User-Role";
     static final String USER_HEADER = "User-Id";
-    static final String ADMIN = "ROLE_ADMIN";
     /** 이 접두사 아래는 메서드와 무관하게 관리자 전용이다(비공개 배너·초안 공지). */
     // [JA] この接頭辞の下はメソッドと無関係に管理者専用である(非公開バナー・下書き告知)。
     static final String ADMIN_CONTENT_PREFIX = "/api/content/admin";
@@ -150,7 +149,7 @@ public class AdminWriteInterceptor implements HandlerInterceptor {
             return reject(response, HttpStatus.UNAUTHORIZED, "로그인이 필요한 서비스입니다.");
         }
 
-        if (!ADMIN.equals(role)) {
+        if (!com.project.common.security.InternalCallGuard.isAdmin(role)) {
             // 값이 아니라 사실만 남긴다 — userId 는 숫자 id 라 그대로 남겨도 되지만
             // 역할 문자열은 클레임 그대로라 로그에 남길 이유가 없다.
             // [JA] 値ではなく事実だけを残す — userId は数値 id なのでそのまま残してもよいが、

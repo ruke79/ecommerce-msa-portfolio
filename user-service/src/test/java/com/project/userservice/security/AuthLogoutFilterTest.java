@@ -69,6 +69,30 @@ class AuthLogoutFilterTest {
         when(refreshTokens.findByUserId(any(), anyString())).thenReturn(Optional.of(mock(RefreshToken.class)));
     }
 
+    private String expired() {
+        ReflectionTestUtils.setField(jwt, "jwtRefreshExpirationMs", -60_000);
+        try {
+            User user = mock(User.class);
+            Role role = mock(Role.class);
+            when(role.getRoleName()).thenReturn(AppRole.ROLE_USER);
+            when(user.getRole()).thenReturn(role);
+            when(user.getEmail()).thenReturn("a@example.com");
+            when(user.getUserId()).thenReturn(7L);
+            return jwt.generateRefreshTokenFromUser(user);
+        } finally {
+            ReflectionTestUtils.setField(jwt, "jwtRefreshExpirationMs", 120_000);
+        }
+    }
+
+    /** 거절 = 400(예외 · 500 이 아니다) + 쓸 수 없는 쿠키를 지운다. 이 필터 앞에는 예외를 401 로 바꿔 줄 것이 없다.
+     * [JA] 拒否 = 400(例外 · 500 ではない) + 使えない Cookie を消す。このフィルターの前には例外を 401 に変えるものがない。 */
+    private static void assertRejected(MockHttpServletResponse response) {
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getCookies()).hasSize(1);
+        assertThat(response.getCookies()[0].getName()).isEqualTo(TokenType.REFRESH.getType());
+        assertThat(response.getCookies()[0].getMaxAge()).isZero();
+    }
+
     private static MockHttpServletRequest logout(String token) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/logout");
         if (token != null) {
@@ -106,20 +130,48 @@ class AuthLogoutFilterTest {
 
         org.mockito.Mockito.clearInvocations(refreshTokens);
         when(refreshTokens.findByUserId(any(), anyString())).thenReturn(Optional.empty());
-        assertThat(catchThrowable(() -> filter.doFilter(logout(refresh), new MockHttpServletResponse(), new MockFilterChain())))
-                .isNotNull();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(logout(refresh), response, new MockFilterChain());
+        assertRejected(response);
         verify(refreshTokens).revoke(refresh);
     }
 
     @Test
     @DisplayName("🔴 액세스 토큰 · 깨진 토큰 · 쿠키 없음은 거절한다 — 아무 묶음도 끊지 않는다")
-    void rejectsAnythingButARefreshToken() {
-        for (String token : new String[] {access, refresh + "x", null}) {
+    void rejectsAnythingButARefreshToken() throws Exception {
+        for (String token : new String[] {access, refresh + "x", "not-a-jwt", "", expired(), null}) {
             MockHttpServletResponse response = new MockHttpServletResponse();
-            assertThat(catchThrowable(() -> filter.doFilter(logout(token), response, new MockFilterChain()))).isNotNull();
-            assertThat(response.getContentLength()).isZero();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(logout(token), response, chain);
+            assertRejected(response);
+            assertThat(chain.getRequest()).as("거절한 요청은 다음으로 넘기지 않는다").isNull();
         }
         verify(refreshTokens, never()).revoke(any());
+    }
+
+    @Test
+    @DisplayName("🔴 저장소 장애로 묶음을 끊지 못했으면 거절(400)이 아니다 — 쿠키를 남겨 다음 접속 때 마무리한다")
+    void storeFailureIsNotARejection() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("redis down")).when(refreshTokens).revoke(any());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThat(catchThrowable(() -> filter.doFilter(logout(refresh), response, new MockFilterChain())))
+                .isInstanceOf(jakarta.servlet.ServletException.class);
+
+        assertThat(response.getCookies()).as("쿠키를 지우면 서버의 로그인만 살아남는다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("🔴 인코딩해 적은 같은 경로도 로그아웃이다 — Spring 이 보는 경로로 판정한다")
+    void judgesTheDecodedPath() throws Exception {
+        MockHttpServletRequest request = logout(refresh);
+        request.setRequestURI("/api/%61uth/logout");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        verify(refreshTokens).revoke(refresh);
+        assertThat(response.getStatus()).isEqualTo(200);
     }
 
     @Test

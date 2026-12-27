@@ -201,6 +201,8 @@
 **修正**: `getProductId()` を使う(`OrderDataService.requireProductId` — 空なら注文を作らない、行 id で代用しない)。
 `productId` フィールドができる前に Redis に入ったカートのコピーには値がないので、`OrderService.fillMissingProductIds` がトランザクションの
 外で cart に行 id で問い合わせて埋める。
+🕰️ 2026-12-27: 問い直す経路(`GET /api/cart/{cartProductId}` — 所有者の確認なし)を消した。キャッシュの寿命は 30 分なので、そのようなコピーは残りえない。
+商品 id のない行は、金額を決める前に理由を伝えて拒否する(`OrderService.requireProductIds`)。
 
 **ガード**: `OrderProductIdTest`(3) · B-66(order・coupon・pay で `CartProductDto` の `getId()` を `.productId(` に入れると失敗 —
 元に戻すと失敗することを確認)。

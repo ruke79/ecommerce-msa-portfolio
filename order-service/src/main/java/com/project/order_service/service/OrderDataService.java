@@ -274,9 +274,9 @@ public class OrderDataService {
                 .size(p.getSize())
                 .skuCode(p.getSkuCode())
                 // p.getId() 는 **장바구니 줄 id**(TSID)다 — 상품 id 가 아니다. 틀린 id 면 재고 예약 · 결제 뒤 차감 · 장바구니
-                //    비우기 · 리뷰가 모두 헛돈다. OrderService.createOrder 가 비어 있는 값을 미리 채운다(옛 캐시).
+                //    비우기 · 리뷰가 모두 헛돈다. OrderService.createOrder 가 비어 있는 줄을 먼저 거절한다.
                 // [JA] p.getId() は<b>カート行 id</b>(TSID) — 商品 id ではない。誤った id だと在庫予約 · 決済後の減算 · カートを空にする · レビューがすべて空回りする。
-                //      OrderService.createOrder が空の値を先に埋める(古いキャッシュ)。
+                //      OrderService.createOrder が空の行を先に拒否する。
                 .productId(requireProductId(p))
                 .order(order)
                 .build();

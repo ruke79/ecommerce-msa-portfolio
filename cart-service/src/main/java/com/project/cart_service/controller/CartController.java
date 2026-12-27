@@ -15,7 +15,6 @@ import org.springframework.http.ResponseEntity;
 
 
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -259,26 +258,6 @@ public class CartController {
                 return failure("checkout", userId, e);
             }
 
-    }
-        
-    /**
-     * 장바구니 줄의 상품 id(order-service 가 옛 줄의 빈 상품 id 를 채울 때 부른다).
-     *
-     * <p>줄에 상품 id 가 없으면(옛 스키마의 줄) 404 다.
-     * [JA] カート行の商品 id(order-service が古い行の空の商品 id を埋めるときに呼ぶ)。
-     */
-    @Operation(summary = "カート行の商品 id")
-    @ApiResponse(responseCode = "200", description = "OK")
-    @ApiResponse(responseCode = "404", description = "行がない、または商品 id を持たない古い行", content = @Content)
-    @GetMapping("/{cartProductId}") 
-    ResponseEntity<String> getProductId(@PathVariable("cartProductId") String cartProdcutId) {
-          Long productId;
-          try {
-              productId = cartService.getProductId(cartProdcutId);
-          } catch (RuntimeException e) {
-              return ResponseEntity.notFound().build();
-          }
-          return productId == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(Long.toString(productId));
     }
 
 }

@@ -170,8 +170,8 @@ public class OrderService {
             log.warn("주문 생성 실패: 장바구니가 비어 있다");
             throw new OrderDomainException("장바구니가 비어 있습니다. 상품을 담은 뒤 다시 시도해 주세요.");
         }
-        fillMissingProductIds(latestCart);
         requireOrderableQuantities(latestCart);
+        requireProductIds(latestCart);
 
         // ② 금액 — 서버가 정한다(docs/40 #10). 쿠폰 견적 Feign 호출이 여기 들어 있다.
         // [JA] ② 金額 — サーバーが決める(docs/40 #10)。クーポン見積もりの Feign 呼び出しがここに入っている。
@@ -264,18 +264,19 @@ public class OrderService {
         }
     }
 
+    static final String MISSING_PRODUCT_MESSAGE = "주문할 수 없는 상품이 장바구니에 있습니다. 장바구니에서 빼고 다시 시도해 주세요.";
+
     /**
-     * 상품 id 가 비어 있는 장바구니 줄을 채운다. cart-service 는 {@code productId} 를 싣지만, 그 필드가 생기기 전에 Redis 에
-     * 들어간 장바구니 사본에는 없다. 비어 있으면 줄 id 로 cart 에 묻는다(트랜잭션 밖 — 이 메서드의 호출자가 그렇다).
+     * 상품 id 가 없는 줄은 주문하지 않는다 — 금액을 정하기 전에 본다. 예전에는 줄 id 로 cart 에 되물었지만, id 가 없는 옛 캐시 사본은
+     * 수명(30분)이 지나 남아 있을 수 없고 DB 에 없는 줄은 cart 도 답하지 못한다. 그 조회 경로는 소유권 검사가 없어 지웠다.
      *
-     * <p>[JA] 商品 id が空のカート行を埋める。cart-service は {@code productId} を載せるが、
-     * そのフィールドができる前に Redis に入ったカートのコピーにはない。空なら行 id で cart に問い合わせる(トランザクション外 —
-     * このメソッドの呼び出し側がそうである)。
+     * <p>[JA] 商品 id のない行は注文しない — 金額を決める前に見る。行 id で cart に問い直す経路は、もう役に立たず所有者の確認もなかったので消した。
      */
-    void fillMissingProductIds(CartDto cart) {
+    static void requireProductIds(CartDto cart) {
         for (com.project.common.dto.CartProductDto p : cart.getProducts()) {
             if (p.getProductId() == null || p.getProductId().isBlank()) {
-                p.setProductId(cartServiceClient.getProductId(p.getId()));
+                log.warn("주문 생성 실패: 상품 id 없는 장바구니 줄 cartProductId={}", p.getId());
+                throw new OrderDomainException(MISSING_PRODUCT_MESSAGE);
             }
         }
     }
@@ -304,6 +305,7 @@ public class OrderService {
      *
      * <p>クーポンがあればこの注文に確保する({@link OrderCouponClaim})—
      * 同じクーポンで別の注文が決済中なら投げる(fail-closed)。
+     *
      *
      *
      *
@@ -452,6 +454,7 @@ public class OrderService {
     /**
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      *
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで取得する(段階的ロード)。
@@ -475,6 +478,7 @@ public class OrderService {
    
     // 결제 완료 처리 메서드    
     // [JA] 決済完了処理メソッド
+    /**
     /**
     /**
     /**

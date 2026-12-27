@@ -54,7 +54,7 @@
             "type" : "string"
           },
           "country" : {
-            "maxLength" : 2,
+            "maxLength" : 255,
             "minLength" : 0,
             "type" : "string"
           },

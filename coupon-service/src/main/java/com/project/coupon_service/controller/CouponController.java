@@ -272,9 +272,7 @@ public class CouponController {
     ResponseEntity<?> deleteCoupon(@RequestParam("id") String id,
             @RequestHeader(value = "User-Role", required = false) String userRole) {
 
-        if (userRole == null
-                || !(userRole.trim().equalsIgnoreCase("ADMIN")
-                     || userRole.trim().equalsIgnoreCase("ROLE_ADMIN"))) {
+        if (!InternalCallGuard.isAdmin(userRole)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(new MessageResponse("쿠폰을 삭제할 권한이 없습니다."));
         }
