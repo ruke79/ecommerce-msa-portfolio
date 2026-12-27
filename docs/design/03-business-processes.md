@@ -89,7 +89,7 @@ flowchart LR
 - すべての手段が `OrderDataService.recordPayment` 一つに集まる — 復帰と Webhook が両方来ても、二つ目は同じ決済なのでそのまま返る(冪等)。
 - 決済開始時にタブごとの `Payment-Attempt` キー — 別タブの決済画面が生きている間(`order.payment-attempt.window-minutes`、10 分)は二つ目の決済画面を止める。
 - ポートワンは今チェックアウトで隠している(`checkout/Payment.jsx` の `HIDDEN_METHODS`)。銀行振込は会員あたり入金待ち 3 件まで。
-- 突き合わせ: `UnconfirmedPaymentWatch`(5 分ごと) — 決済が記録されたのに 10 分を超えて決済前のままならアラート `OrderPaymentUnconfirmed`。キャンセル · 返金済みの注文に決済が届いたらアラート `OrderPaymentForInactiveOrder`(人が決済代行会社のコンソールで返金する)。
+- 突き合わせ: `UnconfirmedPaymentWatch`(5 分ごと) — 決済が記録されたのに 10 分を超えて決済前のままならアラート `OrderPaymentUnconfirmed`。キャンセル · 返金済みの注文に決済が届いたらアラート `OrderPaymentForInactiveOrder`(人が決済代行会社のコンソールで返金する)。逆に**決済済みの注文に決済キャンセルが届いたら**アラート `OrderCancelForPaidOrder` — 注文には触れない(畳むと売上から静かに抜け、在庫 · クーポンは残る)。
 
 ## 3. 在庫 — 引当 · 引き落とし · 欠品キャンセル
 
@@ -235,7 +235,8 @@ flowchart TB
 |---|---|---|---|
 | PayPal 画面を閉じた | NOT_PROCESSED → CANCELED | 在庫解放 · クーポン復元 | 同期 Release · `coupon-rollback`(直接) |
 | 銀行振込のキャンセル · 期限切れ | UNPAID → CANCELED | 在庫解放 · クーポン復元(バーチャル口座は先に閉じる) | 同じ |
-| 決済応答 CANCELED(決済前の注文) | NOT_PROCESSED → CANCELED | カート合計 · クーポン · 在庫 | `cart-rollback` · `coupon-rollback` · Release — pay が FAILED を出さないので実際にはまれ |
+| 決済応答 CANCELED(決済前の注文) | NOT_PROCESSED · **UNPAID** → CANCELED | カート合計 · クーポン · 在庫 | `cart-rollback` · `coupon-rollback` · Release — pay が FAILED を出さないので実際にはまれ |
+| 決済応答 CANCELED(**決済済み**の注文) | そのまま | 何も — 数えるだけ | アラート `OrderCancelForPaidOrder`(人が決済代行会社のコンソールで確認し、返金なら管理画面) |
 | 全額返金 | → REFUNDED | クーポン復元 · 再入庫 · 決済取消 · 配送キャンセル | `coupon-rollback` · アウトボックス `product-update restock` · `payment-request CANCELED` |
 | 決済確定時の引き落としで不足 | 状態はそのまま(全部なら REFUNDED) | 不足分の返金 · 箱を減らす | `stock-shortage` → 部分返金 · `delivery-resync` |
 | 配送キャンセル(発送前) | PROCESSING · DISPATCHED → PAID | 返金可能な状態へ | `delivery-status CANCELLED` |

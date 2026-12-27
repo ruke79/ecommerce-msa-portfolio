@@ -755,6 +755,59 @@
 
 ---
 
+## 25. 同じ状態の集合を二か所に別々に書いた — サガの正常経路と補償経路が食い違った箇所
+
+決済応答を受け取る `OrderSaga` には対になるメソッドが二つある。`process` は決済完了を、
+`rollback` は決済キャンセルを受け取る。決済を待つ注文の状態は二つ — カード · 簡易決済は
+`NOT_PROCESSED`、銀行振込は `UNPAID`(入金案内を受けて期限を待つ状態、docs/49 §11)である。
+
+`process` はその二つを定数一つにまとめていた。
+
+```java
+static final List<OrderStatus> AWAITING_PAYMENT = List.of(OrderStatus.NOT_PROCESSED, OrderStatus.UNPAID);
+```
+
+`rollback` はその定数を使わず `NOT_PROCESSED` だけを探していた。コードには疑問が注釈として
+残っていた — 「ここも orderStatus の確認が必要。すでに PAID の可能性がある」。
+
+結果は**静かな無補償**である。銀行振込の注文に決済キャンセル応答が届くと、探す状態が
+合わないので注文が見つからず、`else` が WARN を一行出して終わる — クーポンは戻らず、
+仮押さえした在庫(docs/59)も解放されない。引当期限の失効が唯一の網だった。
+
+この穴が長く見えなかった理由がある。銀行振込の**客によるキャンセル · 期限切れ**はこの道を
+通らない — `BankTransferService` が `compensateCancel` を直接呼ぶ。だから普段の銀行振込の
+注文は問題なく畳まれ、「決済キャンセル**応答**」という別の入口から入ってきたときだけ漏れた。
+**補償経路が二つあると、片方だけ直してもテストも本番も静かなままである。**
+
+| | 修正前 | 修正後 |
+|---|---|---|
+| `NOT_PROCESSED` にキャンセル | 畳んでクーポン · カート · 引当を補償 | 同じ |
+| **`UNPAID` にキャンセル** | **WARN 一行 — 補償ゼロ** | 畳んで同じ補償 |
+| 決済済みの注文にキャンセル | WARN 一行 | カウンター + critical 警報 |
+
+二つ目の箇所はその `else` の中だった。すでに決済済みの注文にキャンセルが届くと、以前の
+コードは「Consider implementing specific refund/cancellation logic」という WARN を出していた —
+書き手が残した TODO がそのまま本番に出ていたのである。入金済みの注文にキャンセルが来た
+というのは人が見るべき事象なのに、ログ一行は誰も見ない。決済**完了**が受けられない注文に
+届く場合にはすでにカウンターと警報(`OrderPaymentForInactiveOrder`)があった — 鏡になる側だけが
+なかった。
+
+ここでは**自動で巻き戻さない**ことにした。状態を `CANCELED` に変えるとその注文は
+`PAID_STATUSES` から外れて**売上から静かに消え**、在庫とクーポンはそのまま残る。入金済みの
+注文の返金 · 再入庫 · クーポンは、人が提供者のコンソールを見て決めることである。そこで
+数えて(`order.payment.cancel_for_paid_order`、B-101 で起動時に 0)critical 警報
+`OrderCancelForPaidOrder` を鳴らし、注文には触れない。
+
+**教訓。** 同じ判断基準が二つのメソッドで要るなら、定数に括り出すだけでは足りない —
+**括り出した定数を両方が使っているか**をテストで固定しなければならない。そして、コードに
+疑問符として残した注釈(「確認が必要」「追加ロジックが必要」)は TODO ではなく**本番に出た
+決定**である。補償経路が二つ以上ある流れでは、入口ごとに同じ補償が起きるかを別々に問う必要がある。
+
+→ `OrderSaga.rollback` · `OrderSaga.AWAITING_PAYMENT` · `OrderSagaStockReleaseTest` ·
+警報 `OrderCancelForPaidOrder`(`observability/alert-rules.yml`) · docs/design/03 §7
+
+---
+
 ## 参考書一覧
 
 | 本 | 出版 | 事例 |

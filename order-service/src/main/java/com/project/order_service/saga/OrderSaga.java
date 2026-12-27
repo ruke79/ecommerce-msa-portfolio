@@ -45,6 +45,16 @@ public class OrderSaga {
      */
     static final String PAYMENT_FOR_INACTIVE_METRIC = "order.payment.inactive_order";
 
+    /**
+     * 결제 취소가 <b>이미 결제된</b> 주문에 도착한 수 — 경보 {@code OrderCancelForPaidOrder}.
+     * {@link #PAYMENT_FOR_INACTIVE_METRIC} 의 거울이다: 그쪽은 받을 주문이 없는데 돈이 들어왔고, 이쪽은 돈이 들어온
+     * 주문에 취소가 왔다. 자동으로 환불하거나 상태를 되돌리지 않는다 — 돈이 이미 들어왔으니 환불 · 재고 · 쿠폰을
+     * 사람이 정하고(제공자 콘솔), 환불이 확정되면 {@link #compensateRefund} 가 보상한다.
+     * [JA] 決済キャンセルが<b>すでに決済済み</b>の注文に届いた数 — 警報 {@code OrderCancelForPaidOrder}。
+     *      自動で返金も状態の巻き戻しもしない — 人が提供者のコンソールで判断する。
+     */
+    static final String CANCEL_FOR_PAID_METRIC = "order.payment.cancel_for_paid_order";
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     io.micrometer.core.instrument.MeterRegistry meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
 
@@ -52,6 +62,7 @@ public class OrderSaga {
     @jakarta.annotation.PostConstruct
     void registerAlertCounters() {
         meters.counter(PAYMENT_FOR_INACTIVE_METRIC);
+        meters.counter(CANCEL_FOR_PAID_METRIC);
     }
 
     private final OrderRepository orderRepository;
@@ -91,20 +102,6 @@ public class OrderSaga {
     @org.springframework.beans.factory.annotation.Autowired
     public void setStatusChanger(com.project.order_service.service.OrderStatusChanger statusChanger) {
         this.statusChanger = statusChanger;
-    }
-
-    // 트랜잭션은 process · rollback(@Transactional) · restock(템플릿)의 것 — private 은 프록시를 지나지 않는다(B-108).
-    // [JA] トランザクションは process · rollback(@Transactional) · restock(テンプレート)のもの — private はプロキシを通らない(B-108)。
-    private Order getOrderByOrderStatus(Long orderId, OrderStatus orderStatus) {
-        log.debug("OrderSaga: Attempting to get order with ID {} and status {}", orderId, orderStatus);
-        Optional<Order> order = orderRepository.findByOrderIdAndOrderStatus(orderId, orderStatus);
-
-        if (order.isPresent()) {
-            log.debug("OrderSaga: Found order with ID {} and status {}. Order details: {}", orderId, orderStatus, order.get());
-            return order.get();
-        }
-        log.warn("OrderSaga: Order with ID {} and status {} not found.", orderId, orderStatus);
-        return null;
     }
 
     // 트랜잭션은 process · rollback(@Transactional) · restock(템플릿)의 것 — private 은 프록시를 지나지 않는다(B-108).
@@ -450,20 +447,39 @@ public class OrderSaga {
                 order.getOrderId(), request.getEventId(), pendingUnits, pendingLines.size());
     }
 
-    // 결제 취소 -> 주문상태
-    // [JA] 決済キャンセル -> 注文ステータス
+    /**
+     * 결제 취소 응답 → 주문을 접고 보상한다.
+     *
+     * <p>받는 상태는 {@link #process} 와 <b>같은 집합</b>({@link #AWAITING_PAYMENT})이다 — 카드 · 간편결제는
+     * {@code NOT_PROCESSED}, 무통장입금은 {@code UNPAID}(입금 대기)에서 결제 취소를 받는다.
+     *
+     * <p>🐛 예전에는 {@code NOT_PROCESSED} 하나만 찾았다. 무통장입금 주문에 결제 취소가 오면 주문을 찾지 못해
+     * <b>보상을 하나도 하지 않고</b> WARN 한 줄로 끝났다 — 쿠폰이 돌아가지 않고 잡아 둔 재고(docs/59)도 풀리지
+     * 않았다(예약 기한 만료가 유일한 그물이었다). 무통장의 손님 취소 · 기한 만료는 {@code BankTransferService} →
+     * {@link #compensateCancel} 로 따로 가기 때문에 평소에는 이 구멍이 보이지 않는다.
+     *
+     * <p>결제된 주문에 취소가 오면 세고({@link #CANCEL_FOR_PAID_METRIC}) 주문은 건드리지 않는다 — 예전에는
+     * "Consider implementing specific refund/cancellation logic" WARN 하나라 아무도 몰랐다.
+     *
+     * <p>[JA] 決済キャンセル応答 → 注文を畳んで補償する。受け付ける状態は {@link #process} と<b>同じ集合</b>である —
+     * カードは {@code NOT_PROCESSED}、銀行振込は {@code UNPAID}。以前は前者だけを探したため、銀行振込の注文に
+     * キャンセルが来ると補償を一つも行わなかった(クーポンも在庫の仮押さえも戻らない)。決済済みの注文に
+     * キャンセルが来た場合は数えて(警報)注文には触れない。
+     */
     @Transactional
     public void rollback(PaymentResponse paymentResponse) {
         log.info("OrderSaga: Starting rollback for PaymentResponse: {}", paymentResponse);
 
-        Order order = getOrderByOrderStatus(paymentResponse.getOrderId(), OrderStatus.NOT_PROCESSED); // 여기도 orderStatus 확인 필요. 이미 PAID 상태일 수도 있음.
-        // [JA] ここも orderStatus の確認が必要。すでに PAID の可能性がある。
+        // 결제를 기다리던 주문만 접는다 — 카드는 NOT_PROCESSED, 무통장입금은 UNPAID(process 와 같은 집합).
+        // [JA] 決済を待っていた注文だけを畳む — カードは NOT_PROCESSED、銀行振込は UNPAID(process と同じ集合)。
+        Order order = orderRepository.findByOrderIdAndOrderStatusIn(paymentResponse.getOrderId(),
+                AWAITING_PAYMENT).orElse(null);
 
         if (null != order) {
-            log.info("OrderSaga: Order {} found for rollback with status NOT_PROCESSED. Proceeding.", order.getOrderId());
-            
-            // 1. 주문 상태 업데이트 (NOT_PROCESSED -> CANCELED)
-            // [JA] 1. 注文ステータスを更新 (NOT_PROCESSED -> CANCELED)
+            log.info("OrderSaga: Order {} found for rollback with status {}. Proceeding.", order.getOrderId(), order.getOrderStatus());
+
+            // 1. 주문 상태 업데이트 (결제 전 → CANCELED)
+            // [JA] 1. 注文ステータスを更新 (決済前 → CANCELED)
             updateOrderStatus(order, OrderStatus.CANCELED);
             log.info("OrderSaga: Order {} status updated to CANCELED.", order.getOrderId());
 
@@ -485,14 +501,19 @@ public class OrderSaga {
             }
 
         } else {
-            log.warn("OrderSaga: Order for payment ID {} (Order ID: {}) not found or not in NOT_PROCESSED status for rollback. Skipping rollback.", paymentResponse.getPaymentId(), paymentResponse.getOrderId());
-            // 만약 이미 PAID 상태인데 롤백 요청이 들어온 경우 처리 로직 추가 필요
-            // [JA] すでに PAID 状態なのにロールバック要求が来た場合の処理ロジックを追加する必要がある
-            Order paidOrder = getOrderByOrderStatus(paymentResponse.getOrderId(), OrderStatus.PAID);
-            if (paidOrder != null) {
-                log.warn("OrderSaga: Order {} is already PAID. Consider implementing specific refund/cancellation logic.", paidOrder.getOrderId());
-                // 여기에 환불/취소 처리를 위한 추가 로직 또는 예외 처리를 할 수 있습니다.
-                // [JA] ここに返金/キャンセル処理のための追加ロジックや例外処理を入れることができる。
+            Order current = orderRepository.findById(paymentResponse.getOrderId()).orElse(null);
+            if (current != null && OrderStatus.PAID_STATUSES.contains(current.getOrderStatus())) {
+                // 돈이 들어온 주문에 취소가 왔다 — 세고(경보) 사람이 제공자 콘솔에서 본다. 여기서 되돌리지 않는다:
+                // 상태를 CANCELED 로 바꾸면 매출에서 조용히 빠지고(PAID_STATUSES) 재고 · 쿠폰은 그대로 남는다.
+                // [JA] 決済済みの注文にキャンセルが来た — 数えて(警報)人が確認する。ここでは巻き戻さない。
+                meters.counter(CANCEL_FOR_PAID_METRIC).increment();
+                log.error("결제 취소가 이미 결제된 주문에 도착했다 — 제공자 콘솔에서 확인: orderId={} status={} paymentId={}",
+                        paymentResponse.getOrderId(), current.getOrderStatus(), paymentResponse.getPaymentId());
+            } else {
+                // 접을 주문이 없다 — 이미 취소 · 환불됐거나(재전달) 없는 주문. 정상.
+                // [JA] 畳む注文がない — すでにキャンセル · 返金済み(再配信)か、存在しない注文。正常。
+                log.info("OrderSaga: 결제 취소를 건너뛴다(접을 주문이 없다): orderId={} status={}",
+                        paymentResponse.getOrderId(), current == null ? "없음" : current.getOrderStatus());
             }
         }
     }

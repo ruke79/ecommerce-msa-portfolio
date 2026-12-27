@@ -137,6 +137,28 @@ tests:
         summary: "결제 완료가 취소 · 환불된(또는 없는) 주문에 도착했습니다 — 최근 30분 1건"
         description: "손님은 돈을 냈는데 받을 주문이 없습니다. order-service 로그 '결제를 받을 수 없는 주문' 의 orderId 로 결제 제공자 콘솔에서 결제를 찾아 환불하세요(설계상 생기지 않는 경우 5 · 6단계 12)."
         runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#orderpaymentforinactiveorder"
+# 결제 취소가 이미 결제된 주문에 한 건 — 바로 울린다(critical). 0 은 조용
+# [JA] 決済キャンセルがすでに決済済みの注文に一件 — すぐ鳴る。0 は静か
+- interval: 1m
+  input_series:
+  - series: order_payment_cancel_for_paid_order_total{service="order-service",instance="o-1"}
+    values: 0 0 0 1 1 1 1 1
+  - series: order_payment_cancel_for_paid_order_total{service="order-service",instance="o-2"}
+    values: 0 0 0 0 0 0 0 0
+  alert_rule_test:
+  - eval_time: 2m
+    alertname: OrderCancelForPaidOrder
+    exp_alerts: []
+  - eval_time: 5m
+    alertname: OrderCancelForPaidOrder
+    exp_alerts:
+    - exp_labels:
+        service: order-service
+        severity: critical
+      exp_annotations:
+        summary: "결제 취소가 이미 결제된 주문에 도착했습니다 — 최근 30분 1건"
+        description: "돈이 들어온 주문에 취소 응답이 왔습니다 — 주문은 그대로 둡니다. order-service 로그 '결제 취소가 이미 결제된 주문' 의 orderId 로 제공자 콘솔에서 결제 상태를 확인하고, 취소가 맞으면 관리자 화면에서 환불로 처리하세요."
+        runbook_url: "https://github.com/ruke79/ecommerce-msa-portfolio/blob/HEAD/docs/124-alert-runbook.md#ordercancelforpaidorder"
 # 결제 분쟁 한 건 · 콘솔 일부 환불 한 건 — 둘 다 울린다(5단계 14). 다른 결과(full)는 조용
 # [JA] 紛争一件 · コンソールの一部返金一件 — どちらも鳴る。full は静か
 - interval: 1m

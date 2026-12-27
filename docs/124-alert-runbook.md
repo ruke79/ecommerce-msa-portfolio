@@ -2,7 +2,7 @@
 
 警報を受けた人が**最初に開く一箇所**。しきい値の決め方は [docs/99](99-alert-thresholds.md)、SLO とエラーバジェットは [docs/91](91-slo-and-capacity.md)、通知設定は [docs/22](22-alerting-and-backup-automation.md)、復旧手順は [docs/15](15-backup-and-dr.md)、デプロイと戻しは [docs/85](85-release-deploy-runbook.md) · [docs/96](96-ops-scripts-by-scenario.md) にある。このドキュメントは**その間**をつなぐ — 鳴った →(ここ)→ 直した。
 
-対象: `observability/alert-rules.yml` の **79 件**(critical 26 · warning 53)と `observability/loki-rules/`。規則を足す · 変えるときはこのドキュメントの該当行も一緒に直す(§8)。
+対象: `observability/alert-rules.yml` の **80 件**(critical 27 · warning 53)と `observability/loki-rules/`。規則を足す · 変えるときはこのドキュメントの該当行も一緒に直す(§8)。
 
 ---
 
@@ -10,7 +10,7 @@
 
 docs/99 §1-1 の原則 — **症状には人を起こし、原因にはチケットを切る** — を、この運用形態(1 人 · 単一ノード)に合わせた値。
 
-| | critical (26) | warning (53) |
+| | critical (27) | warning (53) |
 |---|---|---|
 | 意味 | 客が感じている、または金 · データが懸かっている | 原因側の信号。今は客に影響がない |
 | 通知 | 専用 Discord チャンネル、30 分ごとに再送 | 通常チャンネル、4 時間ごと |
@@ -104,7 +104,7 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 
 ---
 
-## 4. critical 26 — 警報ごとの手順
+## 4. critical 27 — 警報ごとの手順
 
 各節は 4 行: **意味 · 確認 · 対応 · 終わった条件**。警報の `description` にすでに書いてあることは繰り返さず、判断が分かれるところだけを書く。
 
@@ -172,6 +172,13 @@ curl -s -X DELETE http://127.0.0.1:9093/api/v2/silence/<id>
 - **確認** — order ログ `결제를 받을 수 없는 주문` の orderId → プロバイダのコンソールでその決済。
 - **対応** — **返金**。そしてなぜ注文が非アクティブだったか(キャンセル経路 · タイミング)を事後記録に残す。
 - **終わった条件** — 返金の確認 + 客への案内。
+
+#### OrderCancelForPaidOrder
+
+- **意味** — 入金済みの注文に**決済キャンセル**応答が届いた。上の鏡である(あちらは受ける注文がないのに入金された)。order は数えるだけで注文を畳まない — 畳むと売上から静かに抜け、在庫 · クーポンはそのまま残る。
+- **確認** — order ログ `결제 취소가 이미 결제된 주문` の orderId · status → プロバイダのコンソールでその決済の現在の状態。
+- **対応** — コンソールで本当にキャンセル · 返金済みなら**管理画面で返金として処理する**(在庫 · クーポンの補償はその道を通る)。コンソールが正常ならキャンセル応答の側を疑い(再配信 · プロバイダの重複通知)、注文には触れない。
+- **終わった条件** — 注文の状態とコンソールの決済状態が一致する。
 
 #### OrderDuplicatePayment
 
@@ -382,5 +389,5 @@ critical が鳴ったら、直した後に 10 行を残す。書式はこの 6 �
 
 - **警報を足したら**このドキュメントに行を足す。critical なら §4 に 4 行(意味 · 確認 · 対応 · 終わった条件)、warning なら §5 の表に 1 行。`runbook_url` の注釈も一緒に付ける。
 - **月 1 回の衛生点検**(docs/99 §6) — 先月鳴った警報の一覧を見て、**対応せずに過ぎたもの**はしきい値を直すか消す。結果を docs/115 に 1 行で。
-- critical 26 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
+- critical 27 件は**すべて** promtool 単体テスト(`observability/tests/`)とこのドキュメントの居場所を持つ — ガード `SloRulesTest.everyCriticalAlertHasATestAndARunbook` が 3 つ(テスト · `runbook_url` · アンカー)をまとめて守る。critical を足すときはその 3 つを同じコミットに入れる。鳴るべきときに鳴るかは、このドキュメントより先だ。
 - warning 53 件のうち 21 件(2026-12-16 の数え)はまだ promtool テストが無い — 客が感じる側から付ける(ガードは critical だけを強制する)。
