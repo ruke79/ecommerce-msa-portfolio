@@ -60,7 +60,7 @@ class DeliveryGuardsTest {
     }
 
     private static RegisterTrackingRequest tracking(Integer sequenceNo) {
-        return new RegisterTrackingRequest("SIMULATED", "SIM-X", sequenceNo, null, null);
+        return new RegisterTrackingRequest("SIMULATED", "SIM-X", sequenceNo);
     }
 
     @Test

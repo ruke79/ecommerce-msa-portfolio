@@ -185,7 +185,7 @@ class SyntheticMailboxTest {
     void retentionDaysIsBound() throws Exception {
         Value v = MailDispatcher.class.getDeclaredField("retentionDays").getAnnotation(Value.class);
         assertThat(v).isNotNull();
-        assertThat(v.value()).contains("notification.mail.retention-days");
+        assertThat(v.value()).isEqualTo("${notification.mail.retention-days:90}");
         assertThat(MailDispatcher.class.getDeclaredField("UNDELIVERABLE_DETAIL").getAnnotation(Value.class)).isNull();
     }
 

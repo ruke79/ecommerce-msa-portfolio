@@ -291,6 +291,7 @@ chat `UserLifecycleConsumerTest`（12）· `AvroWiringGuardrailTest` · B-41 · 
 | Avro `ChatMessage` | v1 | **v3**（v2 で `senderId` を追加、v3 で `email` を削除）。v1・v2 は `avro-history/` に置き、chat・notification のデコーダーが `SchemaStore` で読む |
 | 古い会話記録（Mongo v1） | 送信者 = メールアドレス | 起動時に `LegacySenderBackfill` が id に変え、メールアドレスを消す。マッピングにない送信者（退会など）は **メールアドレスだけを消す**。すべて終わったらマッピングも消す |
 | 退会（`user-deleted`） | 会員の行だけを匿名化 | 会話記録のニックネームのコピー・古いメールアドレスも消す（入室・退室の文言を含む）。内容は残す — 相手の会話でもある |
+| 退会 — 通知(2026-12-27) | 受けていない — メールの宛先 180 日 · 設定のメール · 電話番号は無期限 | notification の `UserDeletedListener` がメール行 · 受信設定 · 番号認証を消す。退会でなくても終わったメールは 90 日 |
 | `chat.member.email` | すべての会員 | **カラムなし**（V5）。古い記録のバックフィル用のマッピングは `chat.legacy_sender_email` に移し、バックフィルが終わったら空にする |
 | `user-created` | email を含む | **ない** — DTO・Avro（v2）ともに。v1 のレコードは履歴として読む |
 | フロント | `chat.email === user.email` | `sameUserId(chat.senderId, user.userId)`。`user.userId` はトークンの **原文** から文字として読む（`uidOf`） |

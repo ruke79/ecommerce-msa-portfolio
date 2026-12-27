@@ -99,4 +99,9 @@ public interface MailMessageRepository extends JpaRepository<MailMessage, Long> 
               and m.createdAt < :before
            """)
     int deleteFinishedOlderThan(@Param("before") LocalDateTime before);
+
+    /** 탈퇴한 회원의 메일 행 — 보내지 못하고 남은 것까지 모두 지운다. [JA] 退会した会員のメール行 — 未送信の分もすべて消す。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from MailMessage m where m.recipientUserId = :userId")
+    int deleteAllOfRecipient(@Param("userId") Long userId);
 }

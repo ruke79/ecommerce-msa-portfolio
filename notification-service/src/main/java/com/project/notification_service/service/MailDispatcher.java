@@ -116,11 +116,13 @@ public class MailDispatcher {
     @Value("${notification.mail.params-retention-hours:24}")
     private int paramsRetentionHours;
 
-    /** 끝난 메일 행의 보관 일수 — 문의 대응("왜 메일이 안 왔나")에는 충분히 길게, 주소를 무기한 두지는 않게. 30일 아래로는 안 내려간다. */
-    // [JA] 終わったメール行の保管日数 — 問い合わせ対応(「なぜメールが来ないか」)には十分長く、
-    //      アドレスを無期限には置かないように。30 日未満には下がらない。
-    @Value("${notification.mail.retention-days:180}")
-    private int retentionDays = 180;
+    /**
+     * 끝난 메일 행의 보관 일수 — 문의 대응("왜 메일이 안 왔나")에는 충분히 길게, 주소를 무기한 두지는 않게. 30일 아래로는 안 내려간다.
+     * 180일이던 것을 90일로 줄였다(보안 감사 D7). 탈퇴한 회원의 행은 기다리지 않고 지운다({@link WithdrawnMemberCleanup}).
+     * [JA] 終わったメール行の保存日数。180 日から 90 日に短縮。退会した会員の行は待たずに消す。
+     */
+    @Value("${notification.mail.retention-days:90}")
+    private int retentionDays = 90;
 
     /** .invalid 행을 닫을 때의 사유 — SMTP 응답이 아니다. [JA] .invalid の行を閉じる理由 — SMTP の応答ではない。 */
     static final String UNDELIVERABLE_DETAIL = "undeliverable-domain";
@@ -291,11 +293,11 @@ public class MailDispatcher {
     }
 
     /**
-     * 끝난 메일 행 정리 — 매일, 보관 일수({@code notification.mail.retention-days}, 기본 180일)가 지난 SENT · FAILED 행을 지운다.
+     * 끝난 메일 행 정리 — 매일, 보관 일수({@code notification.mail.retention-days}, 기본 90일)가 지난 SENT · FAILED 행을 지운다.
      *
      * <p>받는 주소({@code to_email}, 개인정보)가 무기한 쌓이지 않게 한다. 대기 중인 행(PENDING · RETRYABLE)은
      * 건드리지 않는다. 삭제는 같은 조건이라 파드가 여럿이어도 겹쳐서 해가 없다.
-     * [JA] 終わったメール行の掃除 — 毎日、保存日数(既定 180 日)を過ぎた SENT・FAILED 行を削除する。宛先(個人情報)を無期限に溜めない。
+     * [JA] 終わったメール行の掃除 — 毎日、保存日数(既定 90 日)を過ぎた SENT・FAILED 行を削除する。宛先(個人情報)を無期限に溜めない。
      */
     @Transactional
     @Scheduled(cron = "${notification.mail.purge-cron:0 25 4 * * *}")

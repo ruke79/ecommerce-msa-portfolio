@@ -43,6 +43,24 @@ class FeignErrorDecoderTest {
     }
 
     @Test
+    @DisplayName("🔴 본문이 없거나 읽다 끊겨도 상태로 만든 예외를 돌려준다")
+    void missingOrBrokenBody() {
+        Request request = Request.create(Request.HttpMethod.GET, "https://catalog-service/api/product/info",
+                Map.of(), null, StandardCharsets.UTF_8, null);
+        java.io.InputStream broken = new java.io.InputStream() {
+            @Override
+            public int read() throws java.io.IOException {
+                throw new java.io.IOException("connection reset");
+            }
+        };
+        Response.Builder base = Response.builder().status(502).reason("x").request(request).headers(Map.of());
+        for (Response response : java.util.List.of(base.build(), base.body(broken, 10).build())) {
+            assertThat(decoder.decode("CatalogServiceClient#getProductsInfo(List)", response))
+                    .isInstanceOf(UpstreamCallException.class);
+        }
+    }
+
+    @Test
     @DisplayName("🔴 400 에도 예외를 돌려준다 — 예전에는 null 이라 Feign 이 던질 것이 없어 NPE(500)였다")
     void badRequestIsNotNull() {
         assertThat(decoder.decode("CatalogServiceClient#getProductsInfo(List)", response(400, "{}")))

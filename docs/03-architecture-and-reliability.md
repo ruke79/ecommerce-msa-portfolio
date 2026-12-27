@@ -100,7 +100,7 @@ flowchart TB
 | pay-service | —（ルートなし — Kafka のみ） | 8087 | `paydb` · `pay` | Redis | `order` | （アウトボックスのリレーが決済応答を送る） |
 | coupon-service | `/coupon-service` | 8183 | `coupondb` · `coupon` | — | `payment` · `coupon-rollback` · `user-created` | — |
 | chat-service | `/chat-service` | 8086 | `chatdb` · `chat` | **MongoDB Atlas**（会話）、Redis（ファンアウト · presence） | `user-created` · `user-updated` · `user-deleted` | `chat` · `support-reply` |
-| notification-service | `/notification-service` | 8188 | `notificationdb` · `notification` | SMTP · SMS プロバイダー | 十四（`order` · `payment` · `delivery-status` · `coupon-issued` · `outgoing-mail` · `security-alert` · `chat` · `support-reply` · `user-presence` · `notice-published` · `event-started` · `order-completed` · `order-refunded` · `product-stock`） | — |
+| notification-service | `/notification-service` | 8188 | `notificationdb` · `notification` | SMTP · SMS プロバイダー | 十五（`order` · `payment` · `delivery-status` · `coupon-issued` · `outgoing-mail` · `security-alert` · `chat` · `support-reply` · `user-presence` · `notice-published` · `event-started` · `order-completed` · `order-refunded` · `product-stock` · `user-deleted`） | — |
 | delivery-service | `/delivery-service` | 8189 | `deliverydb` · `delivery` | 配送業者 API | `payment` | （状態イベント — `delivery-status`） |
 | saga-projection | `/saga-projection` | 8190 | — | Kafka Streams の状態ストア（`order-saga-state-store` · `order-timeline-store`） | `order-requests` · `payment-responses` · `order-status-changes` | — |
 

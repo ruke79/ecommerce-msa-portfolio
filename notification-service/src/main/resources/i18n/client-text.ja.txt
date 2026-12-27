@@ -91,6 +91,12 @@ HMAC-SHA256 서명 실패
 notice-published 알림 처리 실패
 = -
 
+user-deleted(notification) 처리 실패
+= -
+
+userId 가 없는 user-deleted 이벤트
+= -
+
 event-started 알림 처리 실패
 = -
 

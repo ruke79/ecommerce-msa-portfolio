@@ -75,7 +75,7 @@ class SplitShipmentTrackingJpaTest {
 
         DeliveryService service = new DeliveryService(deliveryRepository, shipmentRepository, carrierRepository,
                 mock(DeliveryStatusPublisher.class));
-        RegisterTrackingRequest req = new RegisterTrackingRequest("SIMULATED", null, null, null, null);
+        RegisterTrackingRequest req = new RegisterTrackingRequest("SIMULATED", null, null);
 
         Optional<Shipment> first = service.registerTracking(42L, req);
         Optional<Shipment> second = service.registerTracking(42L, req);

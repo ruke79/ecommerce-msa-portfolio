@@ -57,4 +57,9 @@ public interface PhoneVerificationRepository extends JpaRepository<PhoneVerifica
     @Modifying
     @Query("delete from PhoneVerification v where v.expiresAt < :before")
     int deleteExpiredBefore(@Param("before") LocalDateTime before);
+
+    /** 탈퇴한 회원의 인증 행(전화번호). [JA] 退会した会員の認証行(電話番号)。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from PhoneVerification v where v.userId = :userId")
+    int deleteAllOfUser(@Param("userId") Long userId);
 }

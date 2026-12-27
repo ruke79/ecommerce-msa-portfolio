@@ -194,6 +194,9 @@ notification:
     #      に持っておく理由がない(MailDispatcher#scrubStaleParams)。
     scrub-interval-ms: ${MAIL_SCRUB_INTERVAL_MS:3600000}
     params-retention-hours: ${MAIL_PARAMS_RETENTION_HOURS:24}
+    # 끝난(보냄 · 영구 실패) 메일 행의 보관 일수 — 받는 주소가 개인정보다. 30 아래로는 안 내려간다(MailDispatcher#purgeFinished).
+    # [JA] 終わったメール行の保存日数 — 宛先は個人情報。30 未満にはならない。
+    retention-days: ${MAIL_RETENTION_DAYS:90}
 
   verification:
     # 6자리 코드의 해시에 섞는 값. 이게 없으면 100만 개짜리 무지개 표로 즉시 역산되어

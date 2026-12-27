@@ -15,7 +15,6 @@ import java.util.Set;
 
 import java.util.stream.Collectors;
 
-import org.apache.commons.codec.binary.Base64;
 import org.checkerframework.checker.units.qual.s;
 import org.springframework.beans.BeansException;
 import org.springframework.cache.annotation.CacheEvict;
@@ -1067,21 +1066,6 @@ public class ProductService  {
         product.getSkus().add(skuProject);
 
         return withSizeSkuCodes(productskuRepository.save(skuProject));
-    }
-
-    private String encodeFileToBase64(MultipartFile file) {
-        try {
-
-            byte[] fileBytes = file.getBytes();
-            return Base64.encodeBase64String(fileBytes);
-        } catch (IOException e) {
-            e.printStackTrace();
-            return null;
-        }
-    }
-
-    private byte[] decodeBase64ToFile(String encodedString) {
-        return Base64.decodeBase64(encodedString);
     }
 
     /**

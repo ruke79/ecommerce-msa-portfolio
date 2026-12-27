@@ -60,9 +60,9 @@ import lombok.NoArgsConstructor;
            // 디스패처가 매 주기 도는 질의. 이게 없으면 보낸 메일이 쌓일수록 폴링이 전체 스캔이 된다.
            // [JA] ディスパッチャーが毎周期回すクエリ。これがないと送ったメールが溜まるほどポーリングが全件スキャンになる。
            @Index(name = "idx_mail_message_status", columnList = "status, created_at"),
-           // 운영 조회: "이 사람에게 나간 메일" — 문의 대응에 매번 필요하다.
-           // [JA] 運用の照会: 「この人に出たメール」 — 問い合わせ対応で毎回必要。
-           @Index(name = "idx_mail_message_recipient", columnList = "to_email, created_at")
+           // "이 회원에게 나간 메일" — 탈퇴 때 지우기 · 문의 대응. 주소가 아니라 회원 id 로 찾는다(V14).
+           // [JA] 「この会員に送ったメール」— 退会時の削除 · 問い合わせ対応。アドレスではなく会員 id で探す(V14)。
+           @Index(name = "idx_mail_message_recipient_user", columnList = "recipient_user_id, created_at")
        })
 public class MailMessage {
 

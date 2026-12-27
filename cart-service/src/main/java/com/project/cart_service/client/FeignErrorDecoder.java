@@ -28,10 +28,11 @@ public class FeignErrorDecoder implements ErrorDecoder {
 
         try {
             log.error("methodkey : {} status : {} body : {}", methodKey, response.status(),
-                    Util.toString(response.body().asReader(Util.UTF_8)));
+                    response.body() == null ? "" : Util.toString(response.body().asReader(Util.UTF_8)));
         } catch (IOException e) {
-            // TODO Auto-generated catch block
-            e.printStackTrace();
+            // 표준 오류로 찍지 않는다 — 로그 형식 · 마스킹 · 추적 id 를 거치지 않는다(보안 감사 D11).
+            // [JA] 標準エラーに出さない — ログの形式 · マスキング · トレース id を通らない。
+            log.error("상류 응답 본문을 읽지 못했다: methodkey={} status={}", methodKey, response.status(), e);
         }
 
         if (response.status() == 404 && methodKey.contains("find")) {

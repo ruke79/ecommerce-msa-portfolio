@@ -61,6 +61,7 @@ $KX kafka-consumer-groups --bootstrap-server localhost:9092 --describe --group <
 | `delivery-resync` | delivery-resync | 注文の今の状態で計算し直す | 不足していた商品が出荷リストに残る |
 | `user-created` | user-2(coupon) · user-3(chat) | 名前 · ユーザーで確認 | 登録クーポンがない · チャットのメンバーがいない |
 | `user-deleted` | chat-user-deleted | 匿名化は何度やっても同じ | **チャットに個人情報(名前 · 写真)が残る** — 必ず戻す |
+| `user-deleted` | notification-user-deleted | 削除は何度やっても同じ | **退会した会員のメール · 電話番号が通知 DB に残る** — 必ず戻す |
 | `user-updated` | chat-user-updated | `updatedAt` が前にだけ進む | チャットの古いニックネーム · 写真 |
 | `chat` | chat · notification-chat | 保存は `_id` で除去されるが、**部屋にもう一度プッシュし、相談デスクをもう一度呼ぶ** | 履歴にメッセージがない。古いものなら戻さないほうがよい |
 | `search-performed` | search-log(catalog) | **除去しない — 検索数が二重に足される** | 統計が少し少なく数えられる → **戻さない** |

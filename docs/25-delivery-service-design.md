@@ -55,7 +55,7 @@
 | 項目 | 状態 |
 |---|---|
 | **分割配送**（1 注文に複数の箱） | ✅ 実装 — `Shipment` 単位で追跡。§3 |
-| **国際配送**（通関段階） | ✅ 実装 — `CUSTOMS_HOLD/CLEARED` + 通関番号 |
+| **国際配送**（通関段階） | ✅ 実装 — `CUSTOMS_HOLD/CLEARED`（通関番号は保存しない — 2026-12-27）|
 | **配送前の住所変更** | ✅ 実装 — 履歴を保存、集荷後はブロック |
 | **キャンセル後の再注文** | ✅ 実装 — 発送前キャンセル、新しい配送に `reorderedFromOrderId` を紐付け |
 | リアルタイムのドライバー位置（地図上の移動） | ❌ 韓国の配送業者は**このデータを提供しない**。提供するのはスキャン拠点単位の履歴だ |
@@ -95,7 +95,7 @@ Delivery (注文1件の配送全体 — コンテナ)
 └── Shipment[] (箱 = 追跡単位)
      ├── carrier_code + tracking_number   箱ごとに異なり得る
      ├── status / next_poll_at            箱ごとに独立して進行
-     ├── international + 通関番号         国際配送
+     ├── international                    国際配送
      ├── ShipmentItem[]                   この箱に何が入っているか
      └── DeliveryEvent[]                  配送業者のスキャン履歴
 ```
@@ -258,8 +258,7 @@ CREATE TABLE delivery.shipment (
 
     -- 国際配送。通関段階が付き、ポーリング周期も変わる。
     international            boolean NOT NULL DEFAULT false,
-    customs_declaration_no   varchar(40),
-    customs_clearance_no     varchar(40),
+    -- 通関番号の二列(customs_*)は V8(2026-12-27)で空にした — 読む所のない個人情報。次のリリースで列を落とす。
 
     -- ポーリング制御 (§5) — 箱ごとに独立して進行するので箱に付く。
     next_poll_at      timestamp,

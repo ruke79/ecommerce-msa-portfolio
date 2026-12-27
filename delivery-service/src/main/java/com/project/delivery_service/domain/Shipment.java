@@ -119,24 +119,6 @@ public class Shipment {
     @Column(name = "international", nullable = false)
     private boolean international;
 
-    /**
-     * 개인통관고유부호. 한국으로 들어오는 개인 수입 통관에 <b>법적으로 필요</b>하다.
-     *
-     * <p>⚠️ 개인정보다. 응답에 그대로 실으면 안 되고(마스킹해서 내려준다), 통관이 끝나면
-     * 보관할 이유가 없다. 여기 두는 것은 통관 진행 중 재제출 요구에 대응하기 위해서다.
-     *
-     * <p>[JA] 個人通関固有符号。韓国に入る個人輸入の通関に<b>法的に必要</b>である。
-     * ⚠️ 個人情報である。応答にそのまま載せてはならず(マスキングして返す)、通関が終われば保管する理由がない。
-     * ここに置くのは、通関進行中の再提出要求に対応するためである。
-     */
-    @Column(name = "customs_clearance_no", length = 40)
-    private String customsClearanceNo;
-
-    /** 통관 신고번호. 사용자가 관세청에서 직접 조회할 때 쓴다. */
-    // [JA] 通関申告番号。ユーザーが関税庁で直接照会するときに使う。
-    @Column(name = "customs_declaration_no", length = 40)
-    private String customsDeclarationNo;
-
     // ── 폴링 제어 ────────────────────────────────────────────────────────────
     // [JA] ── ポーリング制御 ──
 
@@ -238,19 +220,8 @@ public class Shipment {
         touch();
     }
 
-    public void setCustomsInfo(String clearanceNo, String declarationNo) {
-        if (clearanceNo != null) {
-            this.customsClearanceNo = clearanceNo;
-        }
-        if (declarationNo != null) {
-            this.customsDeclarationNo = declarationNo;
-        }
-        touch();
-    }
-
     /** 조회에 성공했다. 실패 카운터를 지우고 다음 주기를 잡는다. */
     // [JA] 照会に成功した。失敗カウンタを消し、次の周期を設定する。
-    /**
     /**
     /**
      * 폴러가 이 상자를 가져갔다 — 조회를 마칠 때까지 다른 파드가 다시 가져가지 않도록 다음 조회 시각을 잠시 미룬다(리스).

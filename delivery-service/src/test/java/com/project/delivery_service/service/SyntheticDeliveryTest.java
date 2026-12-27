@@ -92,7 +92,7 @@ class SyntheticDeliveryTest {
     }
 
     private static RegisterTrackingRequest tracking(String carrier, String number) {
-        return new RegisterTrackingRequest(carrier, number, null, null, null);
+        return new RegisterTrackingRequest(carrier, number, null);
     }
 
     // ---------------------------------------------------------------- 스스로 붙이기 [JA] 自分で付ける

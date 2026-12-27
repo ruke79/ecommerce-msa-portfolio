@@ -222,9 +222,6 @@ public class DeliveryService {
         }
         shipment.assignTracking(carrier.getCarrierCode(), trackingNumber,
                 carrier.isSupportsTracking());
-        if (request.customsClearanceNo() != null || request.customsDeclarationNo() != null) {
-            shipment.setCustomsInfo(request.customsClearanceNo(), request.customsDeclarationNo());
-        }
 
         // 새로 만든 상자(분할 배송)는 먼저 persist 한다 — 이미 관리되는 배송을 saveAndFlush(= merge)하면 새 상자는 사본으로
         // 저장되고 이 `shipment` 는 id 없는 채로 남아 응답(Map.of(shipmentId …))이 NPE → 500 이 된다(저장은 됐는데 실패로 보인다).
