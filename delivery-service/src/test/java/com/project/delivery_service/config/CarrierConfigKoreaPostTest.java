@@ -8,7 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.delivery_service.carrier.CarrierAdapter;
 import com.project.delivery_service.carrier.SeventeenTrackCarrierAdapter;
 
@@ -22,7 +22,7 @@ import com.project.delivery_service.carrier.SeventeenTrackCarrierAdapter;
 class CarrierConfigKoreaPostTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withBean(ObjectMapper.class)
+            .withBean(JsonMapper.class)
             .withUserConfiguration(CarrierConfig.class)
             .withPropertyValues("delivery.carriers.simulated.enabled=false");
 

@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.cart_service.client.CatalogServiceClient;
 import com.project.cart_service.repository.jpa.CartProductRepository;
 import com.project.cart_service.repository.jpa.CartRepository;
@@ -109,7 +109,7 @@ class CartPersistenceJpaTest {
         RedisTemplate<String, Object> redis = mock(RedisTemplate.class);
         when(redis.opsForValue()).thenReturn(mock(ValueOperations.class));
 
-        service = new CartService(cartRepository, cartProductRepository, catalog, new ObjectMapper(), redis);
+        service = new CartService(cartRepository, cartProductRepository, catalog, com.project.common.json.PlainJson.MAPPER, redis);
         tx = new TransactionTemplate(txManager);
         userId = nextUser++;
     }

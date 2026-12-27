@@ -18,8 +18,8 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.PaymentRequest;
 import com.project.common.message.dto.response.PaymentResponse;
 import com.project.common.outbox.OutboxStatus;
@@ -34,7 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class PaymentResponseKafkaPublisher {
 
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final KafkaTemplate<String, PaymentResponse> kafkaTemplate;
 
     // 발행을 트랜잭션 안에서 기다리므로 이 값이 곧 행 잠금 보유 시간의 상한이다.
@@ -91,7 +91,7 @@ public class PaymentResponseKafkaPublisher {
     public <T> T getOrderEventPayload(String payload, Class<T> outputType) {
         try {
             return objectMapper.readValue(payload, outputType);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("Could not read {} object!", outputType.getName(), e);
             throw new PaymentDomainException("Could not read " + outputType.getName() + " object!", e);
         }

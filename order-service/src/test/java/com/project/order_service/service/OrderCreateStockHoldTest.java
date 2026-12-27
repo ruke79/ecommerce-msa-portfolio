@@ -25,7 +25,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.http.ResponseEntity;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.dto.CartDto;
 import com.project.common.dto.CartProductDto;
 import com.project.common.dto.stock.StockReservationResult;
@@ -50,7 +50,7 @@ class OrderCreateStockHoldTest {
     @Mock CartServiceClient cartServiceClient;
     @Mock OrderPricing orderPricing;
     @Mock OrderStockHold stockHold;
-    @Mock ObjectMapper objectMapper;
+    @Mock JsonMapper objectMapper;
     @InjectMocks OrderService service;
 
     Order created;

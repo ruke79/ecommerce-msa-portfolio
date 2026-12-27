@@ -17,7 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxStatus;
 import com.project.common.outbox.OutboxTraceContext;
 import com.project.common.outbox.OutboxRelayTrigger;
@@ -54,7 +54,7 @@ class PaymentOutboxTraceTest {
         when(repository.save(any(PaymentOutboxEvent.class))).thenAnswer(i -> i.getArgument(0));
         traceContext = mock(OutboxTraceContext.class);
         when(traceContext.capture()).thenReturn(REQUEST_CONTEXT);
-        helper = new PaymentOutboxHelper(repository, new ObjectMapper(), traceContext, OutboxRelayTrigger.DISABLED);
+        helper = new PaymentOutboxHelper(repository, com.project.common.json.PlainJson.MAPPER, traceContext, OutboxRelayTrigger.DISABLED);
     }
 
     private static PaymentOutboxEvent newRow() {
@@ -116,7 +116,7 @@ class PaymentOutboxTraceTest {
     @Test
     @DisplayName("추적이 없는 환경(NOOP)에서도 행은 그대로 저장된다")
     void worksWithoutTracing() {
-        PaymentOutboxHelper plain = new PaymentOutboxHelper(repository, new ObjectMapper(), OutboxTraceContext.NOOP, OutboxRelayTrigger.DISABLED);
+        PaymentOutboxHelper plain = new PaymentOutboxHelper(repository, com.project.common.json.PlainJson.MAPPER, OutboxTraceContext.NOOP, OutboxRelayTrigger.DISABLED);
         PaymentOutboxEvent row = newRow();
 
         plain.save(row);

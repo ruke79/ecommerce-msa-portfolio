@@ -17,7 +17,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.coupon_service.model.Coupon;
 
 import ch.qos.logback.classic.Logger;
@@ -55,7 +55,7 @@ class CouponIssuedProducerTest {
         KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
         CompletableFuture<SendResult<String, String>> failed = CompletableFuture.failedFuture(new IllegalStateException("broker down"));
         when(kafka.send(anyString(), anyString(), anyString())).thenReturn(failed);
-        CouponIssuedProducer producer = new CouponIssuedProducer(kafka, new ObjectMapper());
+        CouponIssuedProducer producer = new CouponIssuedProducer(kafka, com.project.common.json.PlainJson.MAPPER);
         ReflectionTestUtils.setField(producer, "topic", "coupon-issued");
 
         Coupon coupon = mock(Coupon.class);

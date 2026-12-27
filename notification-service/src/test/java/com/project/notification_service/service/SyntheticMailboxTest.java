@@ -33,7 +33,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.MailKind;
 import com.project.notification_service.domain.MailMessage;
 import com.project.notification_service.domain.MailStatus;
@@ -75,11 +75,11 @@ class SyntheticMailboxTest {
     }
 
     private SyntheticMailbox mailbox(boolean enabled) {
-        return new SyntheticMailbox(enabled, KEY, redis, new ObjectMapper());
+        return new SyntheticMailbox(enabled, KEY, redis, com.project.common.json.PlainJson.MAPPER);
     }
 
     private MailDispatcher dispatcher(SyntheticMailbox mailbox) {
-        MailService mailService = new MailService(mailMessageRepository, preferenceRepository, new ObjectMapper());
+        MailService mailService = new MailService(mailMessageRepository, preferenceRepository, com.project.common.json.PlainJson.MAPPER);
         MailDispatcher d = new MailDispatcher(mailMessageRepository, preferenceRepository, mailService, sender);
         ReflectionTestUtils.setField(d, "batchSize", 50);
         ReflectionTestUtils.setField(d, "maxAttempts", 3);
@@ -151,7 +151,7 @@ class SyntheticMailboxTest {
     @Test
     @DisplayName("🔴 큐: 우편함이 받는 합성 주소만 들어간다 — 다른 .invalid 는 여전히 들어가지 않는다")
     void enqueueOnlySyntheticInvalid() {
-        MailService service = new MailService(mailMessageRepository, preferenceRepository, new ObjectMapper());
+        MailService service = new MailService(mailMessageRepository, preferenceRepository, com.project.common.json.PlainJson.MAPPER);
         service.setSyntheticMailbox(mailbox(true));
         when(mailMessageRepository.findBySourceEventId(any())).thenReturn(Optional.empty());
         when(mailMessageRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -159,7 +159,7 @@ class SyntheticMailboxTest {
         assertThat(service.enqueue("evt-s", TO, 9001L, MailKind.REGISTRATION_CONFIRM, Map.of(), "ko")).isPresent();
         assertThat(service.enqueue("evt-d", "demo1@demo.invalid", 7L, MailKind.REGISTRATION_CONFIRM, Map.of(), "ko")).isEmpty();
 
-        MailService off = new MailService(mailMessageRepository, preferenceRepository, new ObjectMapper());
+        MailService off = new MailService(mailMessageRepository, preferenceRepository, com.project.common.json.PlainJson.MAPPER);
         off.setSyntheticMailbox(mailbox(false));
         assertThat(off.enqueue("evt-s2", TO, 9001L, MailKind.REGISTRATION_CONFIRM, Map.of(), "ko")).isEmpty();
     }
@@ -176,7 +176,7 @@ class SyntheticMailboxTest {
         assertThat(on.read(TO, null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(on.read("alice@example.com", KEY).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(new SyntheticMailboxController(mailbox(false)).read(TO, KEY).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(new SyntheticMailboxController(new SyntheticMailbox(true, "short", redis, new ObjectMapper()))
+        assertThat(new SyntheticMailboxController(new SyntheticMailbox(true, "short", redis, com.project.common.json.PlainJson.MAPPER))
                 .read(TO, "short").getStatusCode()).as("짧은 열쇠").isEqualTo(HttpStatus.NOT_FOUND);
     }
 

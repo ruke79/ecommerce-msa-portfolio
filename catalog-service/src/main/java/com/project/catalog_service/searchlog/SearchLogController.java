@@ -3,9 +3,9 @@ package com.project.catalog_service.searchlog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.project.common.observability.SyntheticTraffic;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +38,7 @@ public class SearchLogController {
     private static final Pattern SESSION = Pattern.compile("[A-Za-z0-9_-]{8,64}");
 
     private final SearchLogIngest ingest;
-    private final ObjectMapper json;
+    private final JsonMapper json;
 
     @Operation(summary = "検索語を記録する(ビーコン)",
             description = "本文は {\"sessionId\":\"…\",\"events\":[{\"q\":\"…\",\"results\":12}]}。sessionId は英数字と _ - で 8 〜 64 文字、events は 1 〜 20 件。")
@@ -59,7 +59,7 @@ public class SearchLogController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().build();
         }
-        String sessionId = root.path("sessionId").asText("");
+        String sessionId = root.path("sessionId").asString("");
         JsonNode events = root.path("events");
         if (!SESSION.matcher(sessionId).matches() || !events.isArray() || events.isEmpty() || events.size() > MAX_EVENTS) {
             return ResponseEntity.badRequest().build();
@@ -74,8 +74,8 @@ public class SearchLogController {
         for (JsonNode e : events) {
             JsonNode q = e.path("q");
             JsonNode results = e.path("results");
-            entries.add(new SearchLogIngest.Entry(q.isTextual() ? q.asText() : null,
-                    results.canConvertToInt() ? results.asInt() : null));
+            entries.add(new SearchLogIngest.Entry(q.isString() ? q.asString("") : null,
+                    results.canConvertToInt() ? results.asInt(0) : null));
         }
         ingest.accept(sessionId, entries, SearchOriginHasher.clientIp(request));
         return ResponseEntity.noContent().build();

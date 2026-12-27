@@ -28,8 +28,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.catalog_service.controller.SearchController;
 
 /**
@@ -118,7 +118,7 @@ class SearchFacetsTimeoutIntegrationTest {
     @Autowired
     private org.springframework.data.redis.connection.RedisConnectionFactory redisConnectionFactory;
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = com.project.common.json.PlainJson.MAPPER;
 
     @BeforeEach
     void seed() {

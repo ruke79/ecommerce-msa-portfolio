@@ -7,8 +7,8 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.payment.PaymentVerificationException;
 import com.project.order_service.payment.RefundResult;
@@ -69,10 +69,10 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
 
     private final RestClient http;
     private final String apiSecret;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final JsonMapper objectMapper = com.project.common.json.PlainJson.MAPPER;
 
     public PortOneV2PaymentGateway(RestClient http, String apiSecret) {
-        this.http = com.project.common.config.Jackson2Http.json(http);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
+        this.http = http;
         this.apiSecret = apiSecret;
     }
 
@@ -89,7 +89,7 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
     @Override
     public String trackingIdOf(String paymentId) {
         JsonNode payment = fetchPayment(paymentId);
-        String trackingId = trackingIdFromCustomData(payment.path("customData").asText(""));
+        String trackingId = trackingIdFromCustomData(payment.path("customData").asString(""));
         if (trackingId.isBlank()) {
             throw new PaymentVerificationException("포트원 결제에 주문 참조가 없습니다: " + paymentId);
         }
@@ -98,19 +98,19 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
 
     @Override
     public Optional<String> paidPaymentRefOf(JsonNode body) {
-        if (!WEBHOOK_PAID.equals(body.path("type").asText(""))) {
+        if (!WEBHOOK_PAID.equals(body.path("type").asString(""))) {
             return Optional.empty();
         }
-        String paymentId = body.path("data").path("paymentId").asText("");
+        String paymentId = body.path("data").path("paymentId").asString("");
         return paymentId.isBlank() ? Optional.empty() : Optional.of(paymentId);
     }
 
     @Override
     public Optional<String> issuedPaymentRefOf(JsonNode body) {
-        if (!WEBHOOK_VA_ISSUED.equals(body.path("type").asText(""))) {
+        if (!WEBHOOK_VA_ISSUED.equals(body.path("type").asString(""))) {
             return Optional.empty();
         }
-        String paymentId = body.path("data").path("paymentId").asText("");
+        String paymentId = body.path("data").path("paymentId").asString("");
         return paymentId.isBlank() ? Optional.empty() : Optional.of(paymentId);
     }
 
@@ -131,16 +131,16 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
     @Override
     public Optional<VirtualAccount> virtualAccountOf(String paymentId) {
         JsonNode payment = fetchPayment(paymentId);
-        if (!VA_ISSUED.equals(payment.path("status").asText(""))) {
+        if (!VA_ISSUED.equals(payment.path("status").asString(""))) {
             return Optional.empty();
         }
         JsonNode method = payment.path("method");
-        String account = method.path("accountNumber").asText("");
+        String account = method.path("accountNumber").asString("");
         if (account.isBlank()) {
             throw new PaymentVerificationException("포트원 가상계좌 응답에 계좌번호가 없습니다: " + paymentId);
         }
         java.time.LocalDateTime due = null;
-        String expiredAt = method.path("expiredAt").asText("");
+        String expiredAt = method.path("expiredAt").asString("");
         if (!expiredAt.isBlank()) {
             try {
                 due = java.time.OffsetDateTime.parse(expiredAt).atZoneSameInstant(java.time.ZoneId.systemDefault())
@@ -150,12 +150,12 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
             }
         }
         return Optional.of(new VirtualAccount(
-                method.path("bank").asText(""),
+                method.path("bank").asString(""),
                 account,
-                method.path("remitteeName").asText(""),
+                method.path("remitteeName").asString(""),
                 due,
-                new BigDecimal(payment.path("amount").path("total").asText("0")),
-                payment.path("currency").asText("KRW").toUpperCase()));
+                new BigDecimal(payment.path("amount").path("total").asString("0")),
+                payment.path("currency").asString("KRW").toUpperCase()));
     }
 
     /**
@@ -223,7 +223,7 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
         }
 
         JsonNode cancellation = response.path("cancellation");
-        String status = cancellation.path("status").asText("");
+        String status = cancellation.path("status").asString("");
         JsonNode total = cancellation.path("totalAmount");
         if (total.isMissingNode() || total.isNull()) {
             throw new PaymentVerificationException(
@@ -231,13 +231,13 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
         }
 
         log.info("포트원 V2 환불: paymentId={} cancellationId={} status={}",
-                paymentId, cancellation.path("id").asText(""), status);
+                paymentId, cancellation.path("id").asString(""), status);
         return new RefundResult(
                 PaymentProvider.PORTONE,
-                cancellation.path("id").asText(paymentId),
+                cancellation.path("id").asString(paymentId),
                 "SUCCEEDED".equals(status) || "REQUESTED".equals(status),
                 status,
-                new BigDecimal(total.asText("0")),
+                new BigDecimal(total.asString("0")),
                 // 취소 응답에는 통화가 없다. 결제 통화가 곧 환불 통화다 — 호출자가 넘긴 값을 돌려준다.
                 // [JA] 取消応答には通貨がない。決済通貨がそのまま返金通貨である — 呼び出し側が渡した値を返す。
                 currency == null ? "" : currency.toUpperCase());
@@ -279,8 +279,8 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
      * <b>total</b> で行う — 「いくらの決済だったか」が注文総額と合わなければならない値である。
      */
     private VerifiedPayment toVerified(String paymentId, JsonNode payment) {
-        String status = payment.path("status").asText("");
-        String currency = payment.path("currency").asText("");
+        String status = payment.path("status").asString("");
+        String currency = payment.path("currency").asString("");
         JsonNode total = payment.path("amount").path("total");
 
         if (total.isMissingNode() || total.isNull()) {
@@ -293,10 +293,10 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
                 paymentId,
                 PAID.equals(status),
                 status,
-                new BigDecimal(total.asText("0")),
+                new BigDecimal(total.asString("0")),
                 currency.toUpperCase(),
-                trackingIdFromCustomData(payment.path("customData").asText("")).isBlank() ? null
-                        : trackingIdFromCustomData(payment.path("customData").asText("")));
+                trackingIdFromCustomData(payment.path("customData").asString("")).isBlank() ? null
+                        : trackingIdFromCustomData(payment.path("customData").asString("")));
     }
 
     /**
@@ -314,11 +314,11 @@ public class PortOneV2PaymentGateway implements PortOneGateway {
             return "";
         }
         try {
-            com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(customData);
-            if (node.isTextual()) {
-                node = objectMapper.readTree(node.asText());
+            tools.jackson.databind.JsonNode node = objectMapper.readTree(customData);
+            if (node.isString()) {
+                node = objectMapper.readTree(node.asString(""));
             }
-            return node.path("trackingId").asText("");
+            return node.path("trackingId").asString("");
         } catch (Exception e) {
             return "";
         }

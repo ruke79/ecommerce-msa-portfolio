@@ -11,7 +11,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.payment.RefundResult;
 import com.project.order_service.payment.RefundingGateway;
@@ -79,7 +79,7 @@ public class PortOnePaymentGateway implements PortOneGateway {
     private final ReentrantLock tokenLock = new ReentrantLock();
 
     public PortOnePaymentGateway(RestClient http, String apiKey, String apiSecret) {
-        this.http = com.project.common.config.Jackson2Http.json(http);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
+        this.http = http;
         this.apiKey = apiKey;
         this.apiSecret = apiSecret;
     }
@@ -107,15 +107,15 @@ public class PortOnePaymentGateway implements PortOneGateway {
      * 本文からは分からず、知る必要もない。どのみち再照会する。
      */
     @Override
-    public java.util.Optional<String> paidPaymentRefOf(com.fasterxml.jackson.databind.JsonNode body) {
-        String impUid = body.path("imp_uid").asText("");
+    public java.util.Optional<String> paidPaymentRefOf(tools.jackson.databind.JsonNode body) {
+        String impUid = body.path("imp_uid").asString("");
         return impUid.isBlank() ? java.util.Optional.empty() : java.util.Optional.of(impUid);
     }
 
     /** V1 웹훅은 상태를 말하지 않는다 — 발급 알림도 결제 완료 알림과 같은 모양이다. */
     // [JA] V1 Webhook は状態を言わない — 発行通知も決済完了通知と同じ形である。
     @Override
-    public java.util.Optional<String> issuedPaymentRefOf(com.fasterxml.jackson.databind.JsonNode body) {
+    public java.util.Optional<String> issuedPaymentRefOf(tools.jackson.databind.JsonNode body) {
         return paidPaymentRefOf(body);
     }
 
@@ -134,28 +134,28 @@ public class PortOnePaymentGateway implements PortOneGateway {
     @Override
     public java.util.Optional<VirtualAccount> virtualAccountOf(String impUid) {
         JsonNode payment = fetchPayment(impUid);
-        if (!READY.equals(payment.path("status").asText(""))
-                || !PAY_METHOD_VBANK.equals(payment.path("pay_method").asText(""))) {
+        if (!READY.equals(payment.path("status").asString(""))
+                || !PAY_METHOD_VBANK.equals(payment.path("pay_method").asString(""))) {
             return java.util.Optional.empty();
         }
-        String account = payment.path("vbank_num").asText("");
+        String account = payment.path("vbank_num").asString("");
         if (account.isBlank()) {
             throw new PaymentVerificationException("포트원 가상계좌 응답에 계좌번호가 없습니다: " + impUid);
         }
         long due = payment.path("vbank_date").asLong(0);
         return java.util.Optional.of(new VirtualAccount(
-                payment.path("vbank_name").asText(""),
+                payment.path("vbank_name").asString(""),
                 account,
-                payment.path("vbank_holder").asText(""),
+                payment.path("vbank_holder").asString(""),
                 due > 0 ? java.time.LocalDateTime.ofInstant(Instant.ofEpochSecond(due), java.time.ZoneId.systemDefault()) : null,
-                new BigDecimal(payment.path("amount").asText("0")),
-                payment.path("currency").asText("KRW").toUpperCase()));
+                new BigDecimal(payment.path("amount").asString("0")),
+                payment.path("currency").asString("KRW").toUpperCase()));
     }
 
     /** 결제에 붙은 우리 주문 참조({@code merchant_uid}) — 웹훅이 어느 주문인지 아는 근거. */
     // [JA] 決済に付いた当方の注文参照({@code merchant_uid}) — Webhook がどの注文かを知る根拠。
     public String merchantUidOf(String impUid) {
-        String merchantUid = fetchPayment(impUid).path("merchant_uid").asText("");
+        String merchantUid = fetchPayment(impUid).path("merchant_uid").asString("");
         if (merchantUid.isBlank()) {
             throw new PaymentVerificationException("포트원 결제에 주문 참조가 없습니다: " + impUid);
         }
@@ -242,20 +242,20 @@ public class PortOnePaymentGateway implements PortOneGateway {
             // [JA] checksum 不一致(既に取消された返金を再送)もここに来る — お金は出ていっていない。
             throw new PaymentVerificationException(
                     "포트원이 환불을 거부했습니다: code=" + code
-                            + ", message=" + response.path("message").asText(""));
+                            + ", message=" + response.path("message").asString(""));
         }
 
         JsonNode payment = response.path("response");
-        String status = payment.path("status").asText("");
+        String status = payment.path("status").asString("");
         JsonNode latest = latestCancel(payment.path("cancel_history"));
         BigDecimal refunded;
         String refundRef;
         if (latest != null) {
-            refunded = new BigDecimal(latest.path("amount").asText("0"));
+            refunded = new BigDecimal(latest.path("amount").asString("0"));
             // 부분 환불이 여럿이면 imp_uid 만으로는 구분되지 않는다 — 취소 건의 PG 거래 id(없으면 시각)를 붙인다.
             // [JA] 部分返金が複数あると imp_uid だけでは区別できない — 取消の PG 取引 id(なければ時刻)を付ける。
-            String tid = latest.path("pg_tid").asText("");
-            refundRef = impUid + ":" + (tid.isBlank() ? latest.path("cancelled_at").asText("") : tid);
+            String tid = latest.path("pg_tid").asString("");
+            refundRef = impUid + ":" + (tid.isBlank() ? latest.path("cancelled_at").asString("") : tid);
         } else {
             // 이력이 없는 응답 — 누적 취소액밖에 없다. 첫 환불이면 그것이 이번 환불액이다(아니면 호출자가 금액 불일치로 멈춘다).
             // [JA] 履歴のない応答 — 累積取消額しかない。初回返金ならそれが今回の返金額である(そうでなければ呼び出し側が金額不一致で止まる)。
@@ -264,7 +264,7 @@ public class PortOnePaymentGateway implements PortOneGateway {
                 throw new PaymentVerificationException(
                         "포트원 환불 응답에 취소액이 없습니다: " + impUid + " (status=" + status + ")");
             }
-            refunded = new BigDecimal(cancelAmount.asText("0"));
+            refunded = new BigDecimal(cancelAmount.asString("0"));
             refundRef = impUid;
         }
 
@@ -275,7 +275,7 @@ public class PortOnePaymentGateway implements PortOneGateway {
                 "cancelled".equals(status) || "paid".equals(status),
                 status,
                 refunded,
-                payment.path("currency").asText("").toUpperCase());
+                payment.path("currency").asString("").toUpperCase());
     }
 
     /** 취소 이력 중 가장 최근 건(cancelled_at 이 가장 큰 것). 이력이 없으면 null. */
@@ -324,7 +324,7 @@ public class PortOnePaymentGateway implements PortOneGateway {
         if (code != 0) {
             throw new PaymentVerificationException(
                     "포트원이 조회를 거부했습니다: code=" + code
-                            + ", message=" + body.path("message").asText(""));
+                            + ", message=" + body.path("message").asString(""));
         }
         return body.path("response");
     }
@@ -338,8 +338,8 @@ public class PortOnePaymentGateway implements PortOneGateway {
      * <b>実際の応答とずれたらここだけ直せばよい。</b>マッピングを一か所に集めた理由である。
      */
     private VerifiedPayment toVerified(String impUid, JsonNode payment) {
-        String status = payment.path("status").asText("");
-        String currency = payment.path("currency").asText("");
+        String status = payment.path("status").asString("");
+        String currency = payment.path("currency").asString("");
         // amount 는 최소 단위가 아니라 **실제 금액**이다(KRW 1000 = 1000).
         // [JA] amount は最小単位ではなく**実際の金額**である(KRW 1000 = 1000)。
         JsonNode amountNode = payment.path("amount");
@@ -354,9 +354,9 @@ public class PortOnePaymentGateway implements PortOneGateway {
                 impUid,
                 PAID.equals(status),
                 status,
-                new BigDecimal(amountNode.asText("0")),
+                new BigDecimal(amountNode.asString("0")),
                 currency.toUpperCase(),
-                payment.path("merchant_uid").asText("").isBlank() ? null : payment.path("merchant_uid").asText(""));
+                payment.path("merchant_uid").asString("").isBlank() ? null : payment.path("merchant_uid").asString(""));
     }
 
     // ------------------------------------------------------------------ 토큰
@@ -404,7 +404,7 @@ public class PortOnePaymentGateway implements PortOneGateway {
             }
 
             JsonNode response = body.path("response");
-            String token = response.path("access_token").asText("");
+            String token = response.path("access_token").asString("");
             long expiredAt = response.path("expired_at").asLong(0);
             if (token.isBlank()) {
                 throw new PaymentVerificationException("포트원 토큰 응답이 비어 있습니다.");

@@ -7,9 +7,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.JacksonException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.PaymentRequest;
 import com.project.common.outbox.OutboxStatus;
 import com.project.order_service.domain.exception.OrderDomainException;
@@ -26,7 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 public class PaymentOutboxHelper {
 
     private final PaymentOutboxRepository paymentOutboxRepository;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
     // 커밋되면 폴링을 기다리지 않고 바로 릴레이한다 — 결제 사가의 첫 번째 대기(최대 10초)를 없앤다(docs/56).
     // [JA] コミットされたらポーリングを待たずにすぐリレーする — 決済 Saga の一つ目の待ち(最大 10 秒)をなくす(docs/56)。
@@ -102,7 +101,7 @@ public class PaymentOutboxHelper {
       private String createPayload(PaymentRequest payload) {
         try {
             return objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("Could not create PayRequest object for order id: {}",
             payload.getOrderId(), e);
             throw new OrderDomainException("Could not create PayRequest object for order id: " +
@@ -151,7 +150,7 @@ public class PaymentOutboxHelper {
         String json;
         try {
             json = objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new OrderDomainException(eventType + " 아웃박스 페이로드를 직렬화하지 못했다: " + aggregateId, e);
         }
         this.save(new PaymentOutboxEvent(aggregateId, "Order", eventType, json, OutboxStatus.STARTED));
@@ -172,7 +171,7 @@ public class PaymentOutboxHelper {
         String json;
         try {
             json = objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new OrderDomainException("주문 상태 이벤트를 직렬화하지 못했다: orderId=" + payload.orderId(), e);
         }
         PaymentOutboxEvent outboxEvent = new PaymentOutboxEvent(Long.toString(payload.orderId()), "Order",

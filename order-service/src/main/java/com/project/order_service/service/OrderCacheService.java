@@ -13,7 +13,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.constants.PaymentStatus;
@@ -152,6 +152,7 @@ public class OrderCacheService {
     /**
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで照会する (段階的ロード)。
      * @param customerId 조회할 고객의 ID
@@ -173,8 +174,10 @@ public class OrderCacheService {
     /**
     /**
     /**
+    /**
      * 확인된 결제를 반영한다 — 제공자와 무관하게. 규칙은 OrderDataService 가 갖는다.
      * [JA] 確認済みの決済を反映する — 決済代行会社に関係なく。ルールは OrderDataService が持つ。
+     *
      *
      *
      *

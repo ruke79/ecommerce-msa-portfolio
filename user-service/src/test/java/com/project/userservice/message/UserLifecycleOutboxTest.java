@@ -16,8 +16,8 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxRelayTrigger;
 import com.project.common.outbox.OutboxTraceContext;
 import com.project.userservice.message.model.OutboxEvent;
@@ -40,7 +40,7 @@ import com.project.userservice.model.User;
 class UserLifecycleOutboxTest {
 
     private final OutboxEventRepository repository = mock(OutboxEventRepository.class);
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final JsonMapper objectMapper = com.project.common.json.PlainJson.MAPPER;
     private final UserOutboxHelper helper = new UserOutboxHelper(repository, objectMapper, OutboxTraceContext.NOOP, OutboxRelayTrigger.DISABLED,
             RegistrationMailTrigger.DISABLED);
 
@@ -66,8 +66,8 @@ class UserLifecycleOutboxTest {
         helper.recordUserCreated(user());
 
         var payload = objectMapper.readTree(saved().getPayload());
-        assertThat(payload.get("userId").asLong()).isEqualTo(42L);
-        assertThat(payload.get("nickname").asText()).isEqualTo("새 이름");
+        assertThat(payload.get("userId").asLong(0L)).isEqualTo(42L);
+        assertThat(payload.get("nickname").asString("")).isEqualTo("새 이름");
         assertThat(payload.path("email").isNull() || payload.path("email").isMissingNode()).isTrue();
         assertThat(saved().getPayload()).doesNotContain("buyer@example.com");
     }
@@ -81,9 +81,9 @@ class UserLifecycleOutboxTest {
         assertThat(event.getEventType()).isEqualTo(UserLifecycleProducer.UPDATED);
         assertThat(event.getAggregateId()).isEqualTo("42");
         JsonNode payload = objectMapper.readTree(event.getPayload());
-        assertThat(payload.get("userId").asLong()).isEqualTo(42L);
-        assertThat(payload.get("nickname").asText()).isEqualTo("새 이름");
-        assertThat(payload.get("image").asText()).isEqualTo("https://cdn/p.png");
+        assertThat(payload.get("userId").asLong(0L)).isEqualTo(42L);
+        assertThat(payload.get("nickname").asString("")).isEqualTo("새 이름");
+        assertThat(payload.get("image").asString("")).isEqualTo("https://cdn/p.png");
         assertThat(payload.has("updatedAt")).isTrue();
         assertThat(event.getPayload()).as("데이터 최소화 — 받는 쪽이 쓰지 않는 이메일").doesNotContain("buyer@example.com");
     }
@@ -96,8 +96,8 @@ class UserLifecycleOutboxTest {
         OutboxEvent event = saved();
         assertThat(event.getEventType()).isEqualTo(UserLifecycleProducer.DELETED);
         JsonNode payload = objectMapper.readTree(event.getPayload());
-        assertThat(payload.get("userId").asLong()).isEqualTo(42L);
-        assertThat(payload.get("eventId").asText()).isEqualTo("user-deleted:42");
+        assertThat(payload.get("userId").asLong(0L)).isEqualTo(42L);
+        assertThat(payload.get("eventId").asString("")).isEqualTo("user-deleted:42");
     }
 
     /** 가입 이벤트와 같은 이유 — REQUIRED 면 트랜잭션 없이 불렸을 때 새 트랜잭션을 열어 dual-write 가 된다. */

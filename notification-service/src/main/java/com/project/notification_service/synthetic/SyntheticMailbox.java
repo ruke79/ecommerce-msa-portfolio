@@ -13,8 +13,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.synthetic.SyntheticJourney;
 
 /**
@@ -46,11 +46,11 @@ public class SyntheticMailbox {
     private final boolean enabled;
     private final String key;
     private final StringRedisTemplate redis;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     public SyntheticMailbox(@Value("${SYNTHETIC_JOURNEY_ENABLED:false}") boolean enabled,
             @Value("${SYNTHETIC_JOURNEY_KEY:}") String key,
-            StringRedisTemplate redis, ObjectMapper objectMapper) {
+            StringRedisTemplate redis, JsonMapper objectMapper) {
         this.enabled = enabled;
         this.key = key == null ? "" : key;
         this.redis = redis;
@@ -83,7 +83,7 @@ public class SyntheticMailbox {
         String json;
         try {
             json = objectMapper.writeValueAsString(new Mail(subject, linksIn(text), Instant.now().toString()));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("synthetic mail could not be serialized", e);
         }
         String k = keyOf(to);
@@ -105,7 +105,7 @@ public class SyntheticMailbox {
         for (String r : raw) {
             try {
                 mails.add(objectMapper.readValue(r, Mail.class));
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 // 읽지 못하는 한 통은 건너뛴다 — 다른 메일까지 막지 않는다. [JA] 読めない一通は飛ばす。
             }
         }

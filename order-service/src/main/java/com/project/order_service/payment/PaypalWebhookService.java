@@ -8,8 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.service.OrderDataService;
 import com.project.order_service.service.OrderDataService.ExternalRefund;
@@ -59,7 +59,7 @@ public class PaypalWebhookService {
     private final ProcessedEventLedger ledger;
     private final TransactionOperations tx;
     private final String webhookId;
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = com.project.common.json.PlainJson.MAPPER;
 
     @Autowired(required = false)
     MeterRegistry meters = new SimpleMeterRegistry();
@@ -100,8 +100,8 @@ public class PaypalWebhookService {
         if (!paypal.verifyWebhookSignature(webhookId, headers, rawEvent)) {
             throw new Rejected("서명 확인 실패");
         }
-        String id = event.path("id").asText();
-        String type = event.path("event_type").asText();
+        String id = event.path("id").asString("");
+        String type = event.path("event_type").asString("");
         if (type.equals("PAYMENT.CAPTURE.REFUNDED") || type.equals("PAYMENT.CAPTURE.REVERSED")) {
             return refund(type, event.path("resource"));
         }
@@ -109,23 +109,23 @@ public class PaypalWebhookService {
             return dispute(id, type, event.path("resource"));
         }
         log.info("PayPal 웹훅 — 처리하지 않는 종류라 받아만 둔다: type={} id={} version={}", type, id,
-                event.path("resource_version").asText("-"));
+                event.path("resource_version").asString("-"));
         return Result.IGNORED;
     }
 
     private Result refund(String type, JsonNode refund) {
-        String refundId = refund.path("id").asText(null);
+        String refundId = refund.path("id").asString(null);
         BigDecimal amount;
         try {
-            amount = new BigDecimal(refund.path("amount").path("value").asText());
+            amount = new BigDecimal(refund.path("amount").path("value").asString(""));
         } catch (NumberFormatException e) {
             throw new Rejected("환불 금액이 없다");
         }
-        String currency = refund.path("amount").path("currency_code").asText(null);
+        String currency = refund.path("amount").path("currency_code").asString(null);
         String captureId = null;
         for (JsonNode link : refund.path("links")) {
-            String href = link.path("href").asText("");
-            if ("up".equals(link.path("rel").asText()) && href.contains("/captures/")) {
+            String href = link.path("href").asString("");
+            if ("up".equals(link.path("rel").asString("")) && href.contains("/captures/")) {
                 captureId = href.substring(href.lastIndexOf('/') + 1);
             }
         }
@@ -147,10 +147,10 @@ public class PaypalWebhookService {
             return Result.DUPLICATE;
         }
         meters.counter(DISPUTE_METRIC, "provider", "paypal").increment();
-        String captureIds = dispute.path("disputed_transactions").findValuesAsText("seller_transaction_id").toString();
+        String captureIds = dispute.path("disputed_transactions").findValuesAsString("seller_transaction_id").toString();
         log.error("PayPal 분쟁: type={} dispute={} status={} reason={} 캡처={} — 콘솔에서 확인하고 배송을 멈출지 정한다",
-                type, dispute.path("dispute_id").asText("-"), dispute.path("status").asText("-"),
-                dispute.path("reason").asText("-"), captureIds);
+                type, dispute.path("dispute_id").asString("-"), dispute.path("status").asString("-"),
+                dispute.path("reason").asString("-"), captureIds);
         return Result.HANDLED;
     }
 }

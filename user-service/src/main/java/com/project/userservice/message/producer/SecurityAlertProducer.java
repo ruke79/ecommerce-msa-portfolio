@@ -12,7 +12,7 @@ import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.userservice.model.KnownDevice;
 
 import jakarta.annotation.PreDestroy;
@@ -53,7 +53,7 @@ public class SecurityAlertProducer {
 
     private final DefaultKafkaProducerFactory<String, String> factory;
     private final KafkaTemplate<String, String> kafkaTemplate;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final JsonMapper objectMapper = com.project.common.json.PlainJson.MAPPER;
 
     /** 테스트용 — 템플릿을 직접 받는다. */
     // [JA] テスト用 — テンプレートを直接受け取る。
@@ -102,6 +102,7 @@ public class SecurityAlertProducer {
      * 새 기기 로그인을 발행한다.
      *
      * <p>[JA] 新しい端末からのログインを発行する。
+     *
      *
      *
      * @param email 알림 서비스가 메일을 보낼 주소. 이 서비스만 알고 있다.

@@ -2,8 +2,8 @@ package com.project.common.ops;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -32,18 +32,18 @@ class CacheShardRingScriptTest {
     void pythonMatchesVectors() throws Exception {
         JsonNode v;
         try (InputStream in = getClass().getResourceAsStream("/cache-shard-vectors.json")) {
-            v = new ObjectMapper().readTree(in);
+            v = com.project.common.json.PlainJson.MAPPER.readTree(in);
         }
         List<String> keys = new ArrayList<>();
         for (JsonNode c : v.get("cases")) {
-            String k = c.get("key").asText();
+            String k = c.get("key").asString("");
             if (!k.isEmpty()) keys.add(k);    // 빈 키는 줄 나눔으로 보낼 수 없다 — 자바 쪽 시험이 본다
             // [JA] 空のキーは改行区切りで送れない — Java 側の試験が見る
         }
         int checked = 0;
-        for (var ring : (Iterable<java.util.Map.Entry<String, JsonNode>>) v.get("rings")::fields) {
+        for (var ring : v.get("rings").properties()) {
             Process p = new ProcessBuilder("python3", "-I", repoRoot().resolve("ops/tools/cache_shard_ring.py").toString(),
-                    "owner", ring.getValue().asText()).redirectErrorStream(true).start();
+                    "owner", ring.getValue().asString("")).redirectErrorStream(true).start();
             p.getOutputStream().write(String.join("\n", keys).getBytes(StandardCharsets.UTF_8));
             p.getOutputStream().close();
             List<String> out = List.of(new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim().split("\n"));
@@ -51,9 +51,9 @@ class CacheShardRingScriptTest {
             assertThat(p.exitValue()).as(String.join("\n", out)).isZero();
             int i = 0;
             for (JsonNode c : v.get("cases")) {
-                if (c.get("key").asText().isEmpty()) continue;
-                assertThat(out.get(i++)).as("%s / %s", ring.getKey(), c.get("key").asText())
-                        .isEqualTo(c.get("owners").get(ring.getKey()).asText());
+                if (c.get("key").asString("").isEmpty()) continue;
+                assertThat(out.get(i++)).as("%s / %s", ring.getKey(), c.get("key").asString(""))
+                        .isEqualTo(c.get("owners").get(ring.getKey()).asString(""));
                 checked++;
             }
         }

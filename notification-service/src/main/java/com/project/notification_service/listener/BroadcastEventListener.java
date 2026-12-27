@@ -8,8 +8,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.NotificationType;
 import com.project.notification_service.service.BroadcastService;
 
@@ -44,7 +44,7 @@ import lombok.extern.slf4j.Slf4j;
 public class BroadcastEventListener {
 
     private final BroadcastService broadcastService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     /** 레코드 헤더의 traceparent 로 보낸 쪽의 추적을 이어받는다(docs/51 §4h). */
     // [JA] レコードヘッダーの traceparent で送信側のトレースを引き継ぐ(docs/51 §4h)。
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
@@ -215,7 +215,7 @@ public class BroadcastEventListener {
         for (String name : names) {
             JsonNode value = node.get(name);
             if (value != null && !value.isNull()) {
-                return value.asText();
+                return value.asString("");
             }
         }
         return null;

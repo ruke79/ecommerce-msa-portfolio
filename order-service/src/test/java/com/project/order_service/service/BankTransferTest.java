@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.constants.PaymentStatus;
@@ -79,7 +79,7 @@ class BankTransferTest {
         when(orderRepository.saveAll(any())).thenAnswer(i -> i.getArgument(0));
 
 
-        service = new OrderDataService(orderRepository, new ObjectMapper(), mock(OrderAddressRepository.class), outboxHelper,
+        service = new OrderDataService(orderRepository, com.project.common.json.PlainJson.MAPPER, mock(OrderAddressRepository.class), outboxHelper,
                 new PaymentGateways(List.of(new BankTransferGateway())), new PaymentCurrencyPolicy());
     }
 
@@ -336,7 +336,7 @@ class BankTransferTest {
         // 소유권 검사는 주문자 id(7)로 통과한다 — 이 테스트의 관심은 그 뒤의 상태 검사다.
         // [JA] 所有権チェックは注文者 id(7)で通る — このテストの関心はその後の状態チェックである。
         OrderDataService withPortOne = new OrderDataService(orderRepository,
-                new ObjectMapper(), mock(OrderAddressRepository.class),
+                com.project.common.json.PlainJson.MAPPER, mock(OrderAddressRepository.class),
                 outboxHelper, new PaymentGateways(List.of(portone)), new PaymentCurrencyPolicy());
 
         assertThatThrownBy(() -> withPortOne.recordPayment("track-1", PaymentProvider.PORTONE, "pay-late",

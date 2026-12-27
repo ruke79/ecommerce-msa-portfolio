@@ -24,7 +24,7 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.OutgoingMailRequest;
 import com.project.userservice.message.model.OutboxEvent;
 import com.project.userservice.message.producer.OutgoingMailProducer;
@@ -77,7 +77,7 @@ class RegistrationMailRelayTest {
         userService = mock(UserService.class);
         mail = mock(OutgoingMailProducer.class);
         txm = new RecordingTxManager();
-        relay = new RegistrationMailRelay(outbox, users, userService, mail, new ObjectMapper(), new TransactionTemplate(txm),
+        relay = new RegistrationMailRelay(outbox, users, userService, mail, com.project.common.json.PlainJson.MAPPER, new TransactionTemplate(txm),
                 "https://shop.example/", "https://www.shop.example/", () -> "1");
     }
 
@@ -216,7 +216,7 @@ class RegistrationMailRelayTest {
     @DisplayName("🔴 아웃박스 행에는 언어만 — 원문 토큰 · 이메일을 싣지 않는다")
     void rowCarriesNoTokenOrEmail() throws Exception {
         OutboxEventRepository repo = mock(OutboxEventRepository.class);
-        UserOutboxHelper helper = new UserOutboxHelper(repo, new ObjectMapper(),
+        UserOutboxHelper helper = new UserOutboxHelper(repo, com.project.common.json.PlainJson.MAPPER,
                 com.project.common.outbox.OutboxTraceContext.NOOP,
                 com.project.common.outbox.OutboxRelayTrigger.DISABLED, RegistrationMailTrigger.DISABLED);
         org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
@@ -228,7 +228,7 @@ class RegistrationMailRelayTest {
         ArgumentCaptor<OutboxEvent> saved = ArgumentCaptor.forClass(OutboxEvent.class);
         verify(repo).save(saved.capture());
         assertThat(saved.getValue().getEventType()).isEqualTo(RegistrationMailRelay.EVENT_TYPE);
-        assertThat(new ObjectMapper().readTree(saved.getValue().getPayload()).fieldNames())
+        assertThat(com.project.common.json.PlainJson.MAPPER.readTree(saved.getValue().getPayload()).propertyNames().iterator())
                 .toIterable().containsExactly("locale");
         assertThat(saved.getValue().getPayload()).doesNotContain("@").doesNotContain("token");
     }

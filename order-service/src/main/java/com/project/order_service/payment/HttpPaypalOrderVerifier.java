@@ -12,7 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -50,7 +50,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
     private final ReentrantLock tokenLock = new ReentrantLock();
 
     public HttpPaypalOrderVerifier(RestClient http, String clientId, String clientSecret) {
-        this.http = com.project.common.config.Jackson2Http.json(http);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
+        this.http = http;
         this.clientId = clientId;
         this.clientSecret = clientSecret;
     }
@@ -82,15 +82,15 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
             throw new PaypalVerificationException("PayPal 응답이 비어 있습니다: " + paypalOrderId);
         }
 
-        String status = order.path("status").asText("");
+        String status = order.path("status").asString("");
 
         // 금액은 purchase_units[0].amount 에 있다. 캡처가 끝났다면
         // payments.captures[0].amount 가 더 정확하지만(부분 캡처), 이 저장소는 전액 캡처만 쓴다.
         // [JA] 金額は purchase_units[0].amount にある。キャプチャが終わっていれば
         //      payments.captures[0].amount の方が正確だが(部分キャプチャ)、このリポジトリは全額キャプチャだけを使う。
         JsonNode amountNode = order.path("purchase_units").path(0).path("amount");
-        String value = amountNode.path("value").asText("");
-        String currency = amountNode.path("currency_code").asText("");
+        String value = amountNode.path("value").asString("");
+        String currency = amountNode.path("currency_code").asString("");
 
         if (value.isBlank() || currency.isBlank()) {
             throw new PaypalVerificationException(
@@ -137,7 +137,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
         }
         String captureId = order == null ? ""
                 : order.path("purchase_units").path(0).path("payments").path("captures").path(0)
-                        .path("id").asText("");
+                        .path("id").asString("");
         if (captureId.isBlank()) {
             // 캡처가 없다 = 돈이 오지 않았다. 환불할 것이 없다.
             // [JA] キャプチャがない = お金が来ていない。返金するものがない。
@@ -187,17 +187,17 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
         // [JA] 応答の amount は返金された金額だ。なければ要求した金額で置き換えない —
         //      「返金されたと信じた金額」と「実際の返金額」が違えばその差が会計エラーだ。
         JsonNode amountNode = refund.path("amount");
-        String value = amountNode.path("value").asText("");
-        String refundedCurrency = amountNode.path("currency_code").asText("");
+        String value = amountNode.path("value").asString("");
+        String refundedCurrency = amountNode.path("currency_code").asString("");
         if (value.isBlank() || refundedCurrency.isBlank()) {
             throw new PaypalVerificationException(
                     "PayPal 환불 응답에 금액이 없습니다: " + captureId
-                            + " (status=" + refund.path("status").asText("") + ")");
+                            + " (status=" + refund.path("status").asString("") + ")");
         }
 
         return new RefundedPaypalOrder(
-                refund.path("id").asText(""),
-                refund.path("status").asText(""),
+                refund.path("id").asString(""),
+                refund.path("status").asString(""),
                 new BigDecimal(value),
                 refundedCurrency);
     }
@@ -211,7 +211,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
 
     @Override
     public boolean verifyWebhookSignature(String webhookId, java.util.Map<String, String> headers, String rawEvent) {
-        com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+        tools.jackson.databind.json.JsonMapper om = com.project.common.json.PlainJson.MAPPER;
         StringBuilder body = new StringBuilder("{");
         try {
             for (String h : WEBHOOK_HEADERS) {
@@ -224,7 +224,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
             }
             body.append("\"webhook_id\":").append(om.writeValueAsString(webhookId))
                     .append(",\"webhook_event\":").append(rawEvent).append('}');
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             return false;
         }
         JsonNode res;
@@ -239,7 +239,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
         } catch (RestClientException e) {
             throw new PaypalVerificationException("PayPal 웹훅 서명 확인 호출 실패", e);
         }
-        return res != null && "SUCCESS".equals(res.path("verification_status").asText());
+        return res != null && "SUCCESS".equals(res.path("verification_status").asString(""));
     }
 
     @Override
@@ -258,7 +258,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
         } catch (RestClientException e) {
             throw new PaypalVerificationException("PayPal 캡처 조회 실패: " + captureId, e);
         }
-        String id = capture == null ? "" : capture.path("supplementary_data").path("related_ids").path("order_id").asText("");
+        String id = capture == null ? "" : capture.path("supplementary_data").path("related_ids").path("order_id").asString("");
         return id.isBlank() ? null : id;
     }
 
@@ -294,7 +294,7 @@ public class HttpPaypalOrderVerifier implements PaypalOrderVerifier {
             if (body == null || !body.hasNonNull("access_token")) {
                 throw new PaypalVerificationException("PayPal 액세스 토큰 응답에 access_token 이 없습니다.");
             }
-            cachedToken = body.get("access_token").asText();
+            cachedToken = body.get("access_token").asString("");
             long expiresIn = body.path("expires_in").asLong(0);
             cachedTokenExpiry = Instant.now()
                     .plusSeconds(Math.max(0, expiresIn))

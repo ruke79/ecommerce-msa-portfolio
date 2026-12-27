@@ -7,8 +7,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.order_service.service.OrderStockShortageService;
 
 import lombok.RequiredArgsConstructor;
@@ -32,7 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 public class StockShortageKafkaListener {
 
     private final OrderStockShortageService shortageService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     /** 레코드 헤더의 traceparent 로 보낸 쪽의 추적을 이어받는다(docs/51 §4h). */
     // [JA] レコードヘッダの traceparent で送信側のトレースを引き継ぐ(docs/51 §4h)。
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
@@ -45,15 +45,15 @@ public class StockShortageKafkaListener {
             try (com.project.common.outbox.OutboxTraceContext.TraceScope trace = outboxTraceContext.openFrom(
                     com.project.common.outbox.OutboxTraceContext.recordHeaders(kafkaHeaders, i), "receive stock-shortage")) {
                 JsonNode event = objectMapper.readTree(messages.get(i));
-                long orderId = event.get("orderId").asLong();
-                String eventId = event.get("eventId").asText();
+                long orderId = event.get("orderId").asLong(0L);
+                String eventId = event.get("eventId").asString("");
                 List<OrderStockShortageService.Line> lines = new ArrayList<>();
                 for (JsonNode l : event.path("lines")) {
                     lines.add(new OrderStockShortageService.Line(
-                            l.get("productId").isNull() ? null : l.get("productId").asLong(),
-                            l.path("colorId").isNull() || l.path("colorId").isMissingNode() ? null : l.get("colorId").asLong(),
-                            l.path("size").isNull() || l.path("size").isMissingNode() ? null : l.get("size").asText(),
-                            l.path("shortQty").asInt()));
+                            l.get("productId").isNull() ? null : l.get("productId").asLong(0L),
+                            l.path("colorId").isNull() || l.path("colorId").isMissingNode() ? null : l.get("colorId").asLong(0L),
+                            l.path("size").isNull() || l.path("size").isMissingNode() ? null : l.get("size").asString(""),
+                            l.path("shortQty").asInt(0)));
                 }
                 shortageService.apply(orderId, eventId, lines);
             } catch (Exception e) {

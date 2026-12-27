@@ -25,8 +25,8 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Loki 로그 경보 규칙이 <b>운영과 같은 Loki 판(3.4.2)에서 모두 읽히는가</b> — 파일의 그룹 이름 = ruler 가 올린 그룹 이름.
@@ -83,9 +83,9 @@ class LokiRulesLoadTest {
             for (int i = 0; i < 30 && !loaded.equals(expected); i++) {
                 loaded.clear();
                 String body = http.send(HttpRequest.newBuilder(rules).GET().build(), HttpResponse.BodyHandlers.ofString()).body();
-                JsonNode groups = new ObjectMapper().readTree(body).path("data").path("groups");
+                JsonNode groups = com.project.common.json.PlainJson.MAPPER.readTree(body).path("data").path("groups");
                 List<String> names = new ArrayList<>();
-                groups.forEach(g -> names.add(g.path("name").asText()));
+                groups.forEach(g -> names.add(g.path("name").asString("")));
                 loaded.addAll(names);
                 if (!loaded.equals(expected)) {
                     Thread.sleep(1000);

@@ -1,7 +1,7 @@
 package com.project.delivery_service.carrier;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.delivery_service.domain.DeliveryStatus;
 import lombok.extern.slf4j.Slf4j;
 
@@ -70,7 +70,7 @@ public class SeventeenTrackClient {
 
     private final String baseUrl;
     private final String apiKey;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final HttpClient http;
     private final Duration readTimeout;
     private final long minIntervalNanos;
@@ -90,27 +90,27 @@ public class SeventeenTrackClient {
     }
 
     public SeventeenTrackClient(String baseUrl, String apiKey, double ratePerSecond, Duration maxWait,
-                                Duration connectTimeout, Duration readTimeout, ObjectMapper objectMapper) {
+                                Duration connectTimeout, Duration readTimeout, JsonMapper objectMapper) {
         this(baseUrl, apiKey, ratePerSecond, maxWait, connectTimeout, readTimeout, objectMapper, MAX_NUMBERS_PER_REQUEST);
     }
 
     /** @param maxPerRequest 한 요청의 송장 수(1 ~ {@value #MAX_NUMBERS_PER_REQUEST}) */
     // [JA] @param maxPerRequest 一回のリクエストの送り状数(1 ~ {@value #MAX_NUMBERS_PER_REQUEST})
     public SeventeenTrackClient(String baseUrl, String apiKey, double ratePerSecond, Duration maxWait,
-                                Duration connectTimeout, Duration readTimeout, ObjectMapper objectMapper, int maxPerRequest) {
+                                Duration connectTimeout, Duration readTimeout, JsonMapper objectMapper, int maxPerRequest) {
         this(baseUrl, apiKey, ratePerSecond, maxWait, connectTimeout, readTimeout, objectMapper, maxPerRequest,
                 System::nanoTime, nanos -> Thread.sleep(nanos / 1_000_000, (int) (nanos % 1_000_000)));
     }
 
     SeventeenTrackClient(String baseUrl, String apiKey, double ratePerSecond, Duration maxWait,
-                         Duration connectTimeout, Duration readTimeout, ObjectMapper objectMapper,
+                         Duration connectTimeout, Duration readTimeout, JsonMapper objectMapper,
                          LongSupplier nanoClock, Sleeper sleeper) {
         this(baseUrl, apiKey, ratePerSecond, maxWait, connectTimeout, readTimeout, objectMapper, MAX_NUMBERS_PER_REQUEST,
                 nanoClock, sleeper);
     }
 
     SeventeenTrackClient(String baseUrl, String apiKey, double ratePerSecond, Duration maxWait,
-                         Duration connectTimeout, Duration readTimeout, ObjectMapper objectMapper, int maxPerRequest,
+                         Duration connectTimeout, Duration readTimeout, JsonMapper objectMapper, int maxPerRequest,
                          LongSupplier nanoClock, Sleeper sleeper) {
         if (!(ratePerSecond > 0)) {
             throw new IllegalArgumentException("17TRACK 초당 요청 수는 0 보다 커야 한다: " + ratePerSecond);
@@ -288,7 +288,7 @@ public class SeventeenTrackClient {
                     ? TrackingResult.retryable("17TRACK " + what + " 오류 " + errCode)
                     : TrackingResult.permanent("17TRACK " + what + " 요청 거절 " + errCode);
         }
-        String message = rejected.path("error").path("message").asText("");
+        String message = rejected.path("error").path("message").asString("");
         return RETRYABLE_CODES.contains(code)
                 ? TrackingResult.retryable("17TRACK " + what + " 거절 " + code + " " + message)
                 : TrackingResult.permanent("17TRACK " + what + " 거절 " + code + " " + message);
@@ -327,7 +327,7 @@ public class SeventeenTrackClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Call(null, TrackingResult.retryable("interrupted"));
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             // 200 인데 JSON 이 아니다 — 앞단(프록시 · 점검 화면)일 수 있어 다시 시도로 둔다.
             // [JA] 200 なのに JSON ではない — 前段(プロキシ · メンテナンス画面)の可能性があるので再試行にする。
             return new Call(null, TrackingResult.retryable("17TRACK 응답이 JSON 이 아님"));
@@ -471,6 +471,6 @@ public class SeventeenTrackClient {
 
     private static String text(JsonNode node, String field) {
         JsonNode value = node == null ? null : node.get(field);
-        return value == null || value.isNull() ? null : value.asText();
+        return value == null || value.isNull() ? null : value.asString("");
     }
 }

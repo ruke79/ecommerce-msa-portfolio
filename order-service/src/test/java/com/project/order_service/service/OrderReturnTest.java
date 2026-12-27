@@ -16,7 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.dto.request.OrderItemQtyRequest;
@@ -67,7 +67,7 @@ class OrderReturnTest {
         when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(i -> i.getArgument(0));
 
         service = new OrderDataService(orderRepository,
-                new ObjectMapper(), mock(OrderAddressRepository.class),
+                com.project.common.json.PlainJson.MAPPER, mock(OrderAddressRepository.class),
                 mock(PaymentOutboxHelper.class), new PaymentGateways(List.of()), new PaymentCurrencyPolicy());
     }
 

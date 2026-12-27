@@ -8,7 +8,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.order_service.model.Order;
 
 import lombok.extern.slf4j.Slf4j;
@@ -42,11 +42,11 @@ public class OrderCompletedKafkaPublisher {
     public static final String TOPIC = "order-completed";
 
     private final KafkaTemplate<String, String> kafkaTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     public OrderCompletedKafkaPublisher(
             @Qualifier("orderCompletedKafkaTemplate") KafkaTemplate<String, String> kafkaTemplate,
-            ObjectMapper objectMapper) {
+            JsonMapper objectMapper) {
         this.kafkaTemplate = kafkaTemplate;
         this.objectMapper = objectMapper;
     }

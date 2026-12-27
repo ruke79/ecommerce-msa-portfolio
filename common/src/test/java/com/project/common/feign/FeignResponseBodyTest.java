@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.KeyStore;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,7 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.cloud.openfeign.FeignAutoConfiguration;
@@ -134,22 +135,27 @@ class FeignResponseBodyTest {
         HttpsURLConnection.setDefaultSSLSocketFactory(previousDefault);
     }
 
-    private ApplicationContextRunner runner(boolean withCapability) {
-        AutoConfigurations auto = withCapability
-                ? AutoConfigurations.of(Jackson2AutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
-                        FeignAutoConfiguration.class, FeignResponseBodyAutoConfiguration.class)
-                : AutoConfigurations.of(Jackson2AutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
-                        FeignAutoConfiguration.class);
+    /** {@code jackson2} — 전환 전의 변환기(끝 청크 전에 닫는다)로 띄운다. 운영은 Jackson 3 이다(docs/104 §2-3-1). [JA] 移行前の変換器で起動する。本番は Jackson 3。 */
+    private ApplicationContextRunner runner(boolean withCapability, boolean jackson2) {
+        List<Class<?>> auto = new java.util.ArrayList<>(List.of(JacksonAutoConfiguration.class,
+                HttpMessageConvertersAutoConfiguration.class, FeignAutoConfiguration.class));
+        if (jackson2) {
+            auto.add(org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration.class);
+        }
+        if (withCapability) {
+            auto.add(FeignResponseBodyAutoConfiguration.class);
+        }
         return new ApplicationContextRunner()
-                .withConfiguration(auto)
+                .withConfiguration(AutoConfigurations.of(auto.toArray(Class<?>[]::new)))
                 .withUserConfiguration(Clients.class)
                 .withPropertyValues("test.chunked-url=https://localhost:" + server.getAddress().getPort(),
-                        "spring.cloud.loadbalancer.enabled=false");
+                        "spring.cloud.loadbalancer.enabled=false",
+                        "spring.http.converters.preferred-json-mapper=" + (jackson2 ? "jackson2" : "jackson"));
     }
 
-    private int connectionsFor(boolean withCapability) {
+    private int connectionsFor(boolean withCapability, boolean jackson2) {
         connections.clear();
-        runner(withCapability).run(ctx -> {
+        runner(withCapability, jackson2).run(ctx -> {
             ChunkedClient client = ctx.getBean(ChunkedClient.class);
             for (int i = 0; i < CALLS; i++) {
                 assertThat(client.items()).containsEntry("ok", true);   // 응답은 그대로 해석된다 [JA] 応答はそのまま解釈される
@@ -159,12 +165,21 @@ class FeignResponseBodyTest {
     }
 
     @Test
-    @DisplayName("🔴 자동 설정이 있으면 chunked JSON 을 50번 불러도 연결 하나 — 없으면(예전) 호출마다 새 연결")
+    @DisplayName("🔴 자동 설정이 있으면 chunked JSON 을 50번 불러도 연결 하나 — 없으면(Jackson 2 변환기) 호출마다 새 연결")
     void reusesConnectionForChunkedJson() {
-        int without = connectionsFor(false);
-        int with = connectionsFor(true);
+        int without = connectionsFor(false, true);
+        int with = connectionsFor(true, true);
         assertThat(with).as("끝까지 읽으면 JDK 가 연결을 다시 쓴다").isLessThanOrEqualTo(2);
-        assertThat(without).as("예전: Jackson 이 끝 청크 전에 닫아 연결을 버린다").isGreaterThan(CALLS / 2);
+        assertThat(without).as("예전: Jackson 2 가 끝 청크 전에 닫아 연결을 버린다").isGreaterThan(CALLS / 2);
+    }
+
+    @Test
+    @DisplayName("운영의 변환기(Jackson 3)에서도 연결 하나 — Jackson 3 변환기는 스스로 끝까지 읽어, 끝까지 읽기는 이제 안전망이다")
+    void reusesConnectionWithJackson3() {
+        assertThat(connectionsFor(true, false)).isLessThanOrEqualTo(2);
+        // 실측(2026-12-27): 끝까지 읽기가 없어도 1 — Jackson 3 로 옮기며 이 결함의 원인이 사라졌다. 다른 디코더 · 판 올림에 대비해 남긴다.
+        // [JA] 実測: 最後まで読む処理が無くても 1 — Jackson 3 への移行でこの不具合の原因が消えた。他のデコーダー · バージョンアップに備えて残す。
+        assertThat(connectionsFor(false, false)).isLessThanOrEqualTo(2);
     }
 
     @Test

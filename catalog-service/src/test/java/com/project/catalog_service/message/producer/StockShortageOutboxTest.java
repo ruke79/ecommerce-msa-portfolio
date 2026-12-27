@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.catalog_service.model.StockShortage;
 import com.project.catalog_service.repository.jpa.data.StockShortageRepository;
 import com.project.catalog_service.service.ProductService.ShortLine;
@@ -32,7 +32,7 @@ import com.project.catalog_service.service.ProductService.ShortLine;
 class StockShortageOutboxTest {
 
     private final StockShortageRepository repository = mock(StockShortageRepository.class);
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final JsonMapper mapper = com.project.common.json.PlainJson.MAPPER;
 
     @Test
     @DisplayName("차감 이벤트 키에서 주문 id 를 읽고, 모자란 줄을 JSON 으로 적는다")
@@ -46,14 +46,14 @@ class StockShortageOutboxTest {
         assertThat(saved.getValue().getOrderId()).isEqualTo(42L);
         assertThat(saved.getValue().getPublishedAt()).isNull();
         JsonNode json = mapper.readTree(saved.getValue().getPayload());
-        assertThat(json.get("orderId").asLong()).isEqualTo(42L);
-        assertThat(json.get("eventId").asText()).isEqualTo("shortage-order-42");
+        assertThat(json.get("orderId").asLong(0L)).isEqualTo(42L);
+        assertThat(json.get("eventId").asString("")).isEqualTo("shortage-order-42");
         JsonNode line = json.get("lines").get(0);
-        assertThat(line.get("productId").asLong()).isEqualTo(1L);
-        assertThat(line.get("colorId").asLong()).isEqualTo(5L);
-        assertThat(line.get("size").asText()).isEqualTo("M");
-        assertThat(line.get("orderedQty").asInt()).isEqualTo(3);
-        assertThat(line.get("shortQty").asInt()).isEqualTo(2);
+        assertThat(line.get("productId").asLong(0L)).isEqualTo(1L);
+        assertThat(line.get("colorId").asLong(0L)).isEqualTo(5L);
+        assertThat(line.get("size").asString("")).isEqualTo("M");
+        assertThat(line.get("orderedQty").asInt(0)).isEqualTo(3);
+        assertThat(line.get("shortQty").asInt(0)).isEqualTo(2);
     }
 
     /** 누구에게 돌려줄지 모르면 적지 않고 운영자에게 넘긴다(로그 "수동 확인 필요" → Loki 경보). */

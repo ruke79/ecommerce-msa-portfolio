@@ -17,10 +17,10 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.project.autocomplete_service.config.AutocompleteProperties;
 
 /**
@@ -44,7 +44,7 @@ public class EsSuggestEngine implements SuggestEngine {
 
     private final AutocompleteProperties props;
     private final HttpClient http;
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = com.project.common.json.PlainJson.MAPPER;
 
     public EsSuggestEngine(AutocompleteProperties props) {
         this.props = props;
@@ -83,7 +83,7 @@ public class EsSuggestEngine implements SuggestEngine {
                 throw new IllegalStateException("ES " + method + " " + path + " → " + r.statusCode());
             }
             return r.body().isEmpty() ? json.createObjectNode() : json.readTree(r.body());
-        } catch (IOException e) {
+        } catch (IOException | tools.jackson.core.JacksonException e) {
             throw new IllegalStateException("ES 에 닿지 못함: " + e.getClass().getSimpleName(), e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -115,7 +115,7 @@ public class EsSuggestEngine implements SuggestEngine {
         List<String> out = new ArrayList<>(limit);
         for (String name : fuzzy ? List.of("exact", "fuzzy") : List.of("exact")) {
             for (JsonNode opt : r.path("suggest").path(name).path(0).path("options")) {
-                String t = opt.path("_source").path("term").asText(null);
+                String t = opt.path("_source").path("term").asString(null);
                 if (t != null && !out.contains(t) && out.size() < limit) {
                     out.add(t);
                 }
@@ -131,17 +131,17 @@ public class EsSuggestEngine implements SuggestEngine {
     @Override
     public Generation current() {
         JsonNode aliases = call("GET", "/_alias/" + props.es().alias(), null, props.es().timeout());
-        if (aliases == null || !aliases.fieldNames().hasNext()) {
+        if (aliases == null || !aliases.propertyNames().iterator().hasNext()) {
             return null;
         }
-        String index = aliases.fieldNames().next();
+        String index = aliases.propertyNames().iterator().next();
         JsonNode meta = call("GET", "/" + index + "/_mapping", null, props.es().timeout());
         JsonNode m = meta == null ? null : meta.path(index).path("mappings").path("_meta");
         if (m == null || m.isMissingNode()) {
             return new Generation(index, null, null, 0);
         }
-        return new Generation(index, m.path("version").asText(null),
-                m.hasNonNull("builtAt") ? Instant.parse(m.path("builtAt").asText()) : null, m.path("terms").asInt());
+        return new Generation(index, m.path("version").asString(null),
+                m.hasNonNull("builtAt") ? Instant.parse(m.path("builtAt").asString("")) : null, m.path("terms").asInt(0));
     }
 
     @Override
@@ -169,7 +169,7 @@ public class EsSuggestEngine implements SuggestEngine {
                 ObjectNode doc = json.createObjectNode().put("term", e.term());
                 // 입력은 검색어 · 읽기 · 히라가나 꼴(Trie 와 같은 키 — PrefixTable.keysOf), 돌려주는 것은 _source 의 term
                 // [JA] input は検索語 · 読み · ひらがなの形(Trie と同じキー — PrefixTable.keysOf)、返すのは _source の term
-                com.fasterxml.jackson.databind.node.ArrayNode input = doc.putObject("suggest").put("weight", e.weight()).putArray("input");
+                tools.jackson.databind.node.ArrayNode input = doc.putObject("suggest").put("weight", e.weight()).putArray("input");
                 for (String k : PrefixTable.keysOf(e)) {
                     input.add(k);
                 }
@@ -187,7 +187,7 @@ public class EsSuggestEngine implements SuggestEngine {
             JsonNode old = call("GET", "/_alias/" + alias, null, props.es().timeout());
             List<String> previous = new ArrayList<>();
             if (old != null) {
-                for (Iterator<String> it = old.fieldNames(); it.hasNext();) {
+                for (Iterator<String> it = old.propertyNames().iterator(); it.hasNext();) {
                     String i = it.next();
                     previous.add(i);
                     list.addObject().putObject("remove").put("index", i).put("alias", alias);
@@ -196,7 +196,7 @@ public class EsSuggestEngine implements SuggestEngine {
             list.addObject().putObject("add").put("index", index).put("alias", alias);
             call("POST", "/_aliases", actions.toString(), slow);
             dropOlder(alias, index, previous);
-        } catch (IOException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException("ES 세대 만들기 실패: " + e.getClass().getSimpleName(), e);
         } catch (RuntimeException e) {
             try {
@@ -229,7 +229,7 @@ public class EsSuggestEngine implements SuggestEngine {
         if (all == null) {
             return;
         }
-        for (Iterator<String> it = all.fieldNames(); it.hasNext();) {
+        for (Iterator<String> it = all.propertyNames().iterator(); it.hasNext();) {
             String i = it.next();
             if (!i.equals(keep) && !previous.contains(i)) {
                 call("DELETE", "/" + i, null, Duration.ofSeconds(30));

@@ -6,7 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.delivery_service.carrier.CarrierAdapter;
 import com.project.delivery_service.carrier.SimulatedCarrierAdapter;
 import com.project.delivery_service.carrier.SeventeenTrackCarrierAdapter;
@@ -79,7 +79,7 @@ public class CarrierConfig {
      * [JA] 17TRACK クライアント — 宅配業者 3 社が共用する(毎秒上限がアカウント単位)。キーがなくても作る(郵便局と同じ理由 — 照会が永久失敗として残る)。上限の待機は 2 秒まで — ポーラーは Pod ごとにスレッド 1 つなので、それより長いとバッチ全体が遅れる。
      */
     @Bean
-    public SeventeenTrackClient seventeenTrackClient(ObjectMapper objectMapper) {
+    public SeventeenTrackClient seventeenTrackClient(JsonMapper objectMapper) {
         if (seventeenTrackApiKey == null || seventeenTrackApiKey.isBlank()) {
             log.warn("17TRACK API 키가 없습니다 — 야마토 · 사가와 · 일본우편 · 우체국 조회는 실패합니다(DELIVERY_17TRACK_API_KEY)");
         }

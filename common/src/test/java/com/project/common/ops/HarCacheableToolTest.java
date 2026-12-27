@@ -16,8 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@code ops/tools/har-cacheable.py} — 브라우저 HAR 로 '캐시 밖 요청 몫' 을 잰다(앞단 캐시 모델의 {@code --uncacheable}, docs/91 §2-9-2).
@@ -30,7 +30,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @DisplayName("ops/tools/har-cacheable — HAR 로 캐시 밖 요청 몫 (docs/91 §2-9-2)")
 class HarCacheableToolTest {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final JsonMapper JSON = com.project.common.json.PlainJson.MAPPER;
     private static final String SITE = "https://www.ysyproject.com";
     private static final String SECRET_TOKEN = "eyJhbGciOiJIUzI1NiJ9.SECRET-ACCESS-TOKEN";
     private static final String SECRET_COOKIE = "REFRESH=secret-refresh-cookie-value";
@@ -143,18 +143,18 @@ class HarCacheableToolTest {
         JsonNode j = JSON.readTree(tmp.resolve("out.json").toFile());
         JsonNode b = j.get("flows").get(0);
         JsonNode p = j.get("flows").get(1);
-        assertThat(List.of(b.get("api").asInt(), b.get("cacheable").asInt(), b.get("uncacheable").asInt(), b.get("long_lived").asInt()))
+        assertThat(List.of(b.get("api").asInt(0), b.get("cacheable").asInt(0), b.get("uncacheable").asInt(0), b.get("long_lived").asInt(0)))
                 .as("둘러보기 — API 10 · 앞단 가능 8 · 캐시 밖 2").containsExactly(10, 8, 2, 0);
-        assertThat(List.of(p.get("api").asInt(), p.get("cacheable").asInt(), p.get("uncacheable").asInt(), p.get("long_lived").asInt()))
+        assertThat(List.of(p.get("api").asInt(0), p.get("cacheable").asInt(0), p.get("uncacheable").asInt(0), p.get("long_lived").asInt(0)))
                 .as("구매 — API 10 · 앞단 가능 2 · 캐시 밖 8(그중 오래 열린 연결 2: SSE · SockJS)").containsExactly(10, 2, 8, 2);
-        assertThat(j.get("uncacheable").asDouble()).as("비중 1:1 → (0.2 + 0.8) / 2").isEqualTo(0.5);
+        assertThat(j.get("uncacheable").asDouble(0.0)).as("비중 1:1 → (0.2 + 0.8) / 2").isEqualTo(0.5);
         assertThat(r.out()).contains("--uncacheable 0.500").contains("(1 · 3 · 1)");
         // 모델의 종류로 — 검색 1 · 2 · 깊은 쪽이 갈린다
         // [JA] モデルの種類で — 検索 1 · 2 · 深いページが分かれる
         assertThat(j.get("cacheable_classes").has("search")).isTrue();
         assertThat(j.get("cacheable_classes").has("search2")).isTrue();
         assertThat(j.get("cacheable_classes").has("search_deep")).isTrue();
-        assertThat(j.get("uncacheable_endpoints").fieldNames()).toIterable()
+        assertThat(j.get("uncacheable_endpoints").propertyNames().iterator()).toIterable()
                 .contains("GET /user-service/api/sse (長時間接続)", "POST /order-service/api/order/create/{id}", "GET /catalog-service/api/product/{id}");
     }
 
@@ -172,7 +172,7 @@ class HarCacheableToolTest {
         Run r = run(write("revalidate.har", e).toString(), "--json", "out.json");
         assertThat(r.code()).as(r.out()).isZero();
         JsonNode f = JSON.readTree(tmp.resolve("out.json").toFile()).get("flows").get(0);
-        assertThat(List.of(f.get("api").asInt(), f.get("cacheable").asInt(), f.get("uncacheable").asInt()))
+        assertThat(List.of(f.get("api").asInt(0), f.get("cacheable").asInt(0), f.get("uncacheable").asInt(0)))
                 .as("API 4 · 앞단 가능 3(200 하나 · HIT 304 둘) · 캐시 밖 1(no-store 304)").containsExactly(4, 3, 1);
     }
 
@@ -190,10 +190,10 @@ class HarCacheableToolTest {
         assertThat(r.code()).as(r.out()).isZero();
         JsonNode j = JSON.readTree(tmp.resolve("er.json").toFile());
         JsonNode f = j.get("flows").get(0);
-        assertThat(List.of(f.get("api").asInt(), f.get("cacheable").asInt(), f.get("uncacheable").asInt(), f.get("errors").asInt()))
+        assertThat(List.of(f.get("api").asInt(0), f.get("cacheable").asInt(0), f.get("uncacheable").asInt(0), f.get("errors").asInt(0)))
                 .as("API 5 · 앞단 가능 3 · 캐시 밖 2(오류 1 · 리뷰 1)").containsExactly(5, 3, 2, 1);
-        assertThat(j.get("uncacheable").asDouble()).isEqualTo(0.4);
-        assertThat(j.get("uncacheable_without_errors").asDouble()).as("오류를 뺀 표본 4 중 리뷰 1").isEqualTo(0.25);
+        assertThat(j.get("uncacheable").asDouble(0.0)).isEqualTo(0.4);
+        assertThat(j.get("uncacheable_without_errors").asDouble(0.0)).as("오류를 뺀 표본 4 중 리뷰 1").isEqualTo(0.25);
         assertThat(r.out()).contains("エラー応答(5xx) 1件").contains("--uncacheable 0.250").contains("GET /catalog-service/api/search (エラー 503)");
         // 오류가 없으면 그 줄은 없다
         // [JA] エラーがなければその行はない
@@ -206,7 +206,7 @@ class HarCacheableToolTest {
         assumeTrue(python(), "python3 가 없다");
         Run r = run(browseHar() + ":9", buyerHar() + ":1", "--json", "w.json");
         assertThat(r.code()).as(r.out()).isZero();
-        assertThat(JSON.readTree(tmp.resolve("w.json").toFile()).get("uncacheable").asDouble()).isEqualTo(0.26);
+        assertThat(JSON.readTree(tmp.resolve("w.json").toFile()).get("uncacheable").asDouble(0.0)).isEqualTo(0.26);
         assertThat(r.out()).contains("--uncacheable 0.260");
     }
 

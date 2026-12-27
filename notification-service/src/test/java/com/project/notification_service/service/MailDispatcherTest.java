@@ -24,7 +24,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.MailKind;
 import com.project.notification_service.domain.MailMessage;
 import com.project.notification_service.domain.MailStatus;
@@ -75,7 +75,7 @@ class MailDispatcherTest {
     @BeforeEach
     void setUp() {
         sender = new RecordingSender();
-        ObjectMapper objectMapper = new ObjectMapper();
+        JsonMapper objectMapper = com.project.common.json.PlainJson.MAPPER;
         MailService mailService =
                 new MailService(mailMessageRepository, preferenceRepository, objectMapper);
 

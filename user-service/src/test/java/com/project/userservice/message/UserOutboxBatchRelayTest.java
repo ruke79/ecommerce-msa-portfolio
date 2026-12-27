@@ -22,7 +22,7 @@ import org.apache.kafka.common.KafkaException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxTraceContext;
 import com.project.userservice.message.model.OutboxEvent;
 import com.project.userservice.message.producer.UserCreatedProducer;
@@ -45,7 +45,7 @@ class UserOutboxBatchRelayTest {
     private final UserLifecycleProducer lifecycle = mock(UserLifecycleProducer.class);
 
     private UserOutboxScheduler scheduler(long timeoutMs) {
-        UserOutboxScheduler s = new UserOutboxScheduler(repository, created, lifecycle, new ObjectMapper(), OutboxTraceContext.NOOP);
+        UserOutboxScheduler s = new UserOutboxScheduler(repository, created, lifecycle, com.project.common.json.PlainJson.MAPPER, OutboxTraceContext.NOOP);
         s.setPublishTimeoutMs(timeoutMs);
         return s;
     }

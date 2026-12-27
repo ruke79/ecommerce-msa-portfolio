@@ -9,8 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.google.common.hash.Hashing;
 
 /**
@@ -39,7 +39,7 @@ import com.google.common.hash.Hashing;
  */
 public final class FlagDefinitions {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final JsonMapper MAPPER = com.project.common.json.PlainJson.MAPPER;
 
     public static final FlagDefinitions EMPTY = new FlagDefinitions(Map.of());
 
@@ -62,7 +62,7 @@ public final class FlagDefinitions {
         JsonNode root;
         try {
             root = MAPPER.readTree(json);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalArgumentException("JSON 이 아니다: " + e.getOriginalMessage());
         }
         if (root == null || !root.path("flags").isObject()) {
@@ -104,7 +104,7 @@ public final class FlagDefinitions {
 
         static Flag parse(String key, JsonNode n) {
             String where = "flags." + key;
-            String state = n.path("state").asText("");
+            String state = n.path("state").asString("");
             if (!state.equals("ENABLED") && !state.equals("DISABLED")) {
                 throw new IllegalArgumentException(where + ".state 는 ENABLED 또는 DISABLED 여야 한다: '" + state + "'");
             }
@@ -114,7 +114,7 @@ public final class FlagDefinitions {
             }
             Map<String, Object> variants = new LinkedHashMap<>();
             vs.properties().forEach(v -> variants.put(v.getKey(), scalar(where + ".variants." + v.getKey(), v.getValue())));
-            String def = n.path("defaultVariant").asText(null);
+            String def = n.path("defaultVariant").asString(null);
             if (def == null || !variants.containsKey(def)) {
                 throw new IllegalArgumentException(where + ".defaultVariant '" + def + "' 가 variants 에 없다");
             }
@@ -126,11 +126,11 @@ public final class FlagDefinitions {
                             + "다른 규칙을 조용히 무시하면 의도와 다른 비율로 돈다");
                 }
                 for (JsonNode pair : t.get("fractional")) {
-                    if (!pair.isArray() || pair.size() != 2 || !pair.get(0).isTextual() || !pair.get(1).canConvertToInt()) {
+                    if (!pair.isArray() || pair.size() != 2 || !pair.get(0).isString() || !pair.get(1).canConvertToInt()) {
                         throw new IllegalArgumentException(where + ".targeting.fractional 의 각 항목은 [\"변형\", 정수비중] 이다");
                     }
-                    String variant = pair.get(0).asText();
-                    int weight = pair.get(1).asInt();
+                    String variant = pair.get(0).asString("");
+                    int weight = pair.get(1).asInt(0);
                     if (!variants.containsKey(variant)) {
                         throw new IllegalArgumentException(where + ".targeting.fractional 의 '" + variant + "' 가 variants 에 없다");
                     }
@@ -144,13 +144,13 @@ public final class FlagDefinitions {
                 }
             }
             JsonNode md = n.path("metadata");
-            String owner = md.path("owner").asText(null);
+            String owner = md.path("owner").asString(null);
             LocalDate expires = null;
             if (md.hasNonNull("expires")) {
                 try {
-                    expires = LocalDate.parse(md.get("expires").asText());
+                    expires = LocalDate.parse(md.get("expires").asString(""));
                 } catch (DateTimeParseException e) {
-                    throw new IllegalArgumentException(where + ".metadata.expires 는 YYYY-MM-DD 다: " + md.get("expires").asText());
+                    throw new IllegalArgumentException(where + ".metadata.expires 는 YYYY-MM-DD 다: " + md.get("expires").asString(""));
                 }
             }
             return new Flag(key, state.equals("ENABLED"), Collections.unmodifiableMap(variants), def,
@@ -158,10 +158,10 @@ public final class FlagDefinitions {
         }
 
         private static Object scalar(String where, JsonNode v) {
-            if (v.isTextual()) return v.asText();
-            if (v.isBoolean()) return v.asBoolean();
-            if (v.isIntegralNumber()) return v.asLong();
-            if (v.isNumber()) return v.asDouble();
+            if (v.isString()) return v.asString("");
+            if (v.isBoolean()) return v.asBoolean(false);
+            if (v.isIntegralNumber()) return v.asLong(0L);
+            if (v.isNumber()) return v.asDouble(0.0);
             throw new IllegalArgumentException(where + " 는 문자열 · 불리언 · 숫자만 된다");
         }
     }

@@ -8,7 +8,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.ResolvableType;
 import org.springframework.kafka.core.KafkaTemplate;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.coupon_service.message.producer.CouponIssuedProducer;
 
 /**
@@ -57,7 +57,7 @@ class KafkaProducerWiringTest {
     @DisplayName("🔴 CouponIssuedProducer 가 실제로 주입된다 — 운영 기동 실패의 재현")
     void couponIssuedProducerWiresUp() {
         runner.withUserConfiguration(KafkaProducerConfig.class, CouponIssuedProducer.class)
-                .withBean(ObjectMapper.class)
+                .withBean(JsonMapper.class)
                 .run(context -> {
                     assertThat(context)
                             .as("빈이 없으면 파드가 CrashLoopBackOff 로 들어간다")

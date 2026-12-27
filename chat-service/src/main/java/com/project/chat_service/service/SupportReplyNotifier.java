@@ -14,8 +14,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.chat_service.dto.MessageDto;
 import com.project.chat_service.model.SupportThread;
 import com.project.chat_service.repository.jpa.SupportThreadRepository;
@@ -59,7 +59,7 @@ public class SupportReplyNotifier {
     private final SupportThreadRepository threads;
     private final SupportPresence presence;
     private final KafkaTemplate<String, String> kafkaTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final StringRedisTemplate redis;
     private final Map<Long, Instant> lastSent = new ConcurrentHashMap<>();
     private Clock clock = Clock.systemUTC();
@@ -67,14 +67,14 @@ public class SupportReplyNotifier {
     /** 이 파드의 메모리로만 거르는 판(테스트 · Redis 없음). */
     // [JA] この Pod のメモリだけで弾く版(テスト・Redis なし)。
     public SupportReplyNotifier(SupportThreadRepository threads, SupportPresence presence,
-            KafkaTemplate<String, String> kafkaTemplate, ObjectMapper objectMapper) {
+            KafkaTemplate<String, String> kafkaTemplate, JsonMapper objectMapper) {
         this(threads, presence, kafkaTemplate, objectMapper, null);
     }
 
     @Autowired
     public SupportReplyNotifier(SupportThreadRepository threads, SupportPresence presence,
             @Qualifier("supportEventKafkaTemplate") KafkaTemplate<String, String> kafkaTemplate,
-            ObjectMapper objectMapper, StringRedisTemplate redis) {
+            JsonMapper objectMapper, StringRedisTemplate redis) {
         this.threads = threads;
         this.presence = presence;
         this.kafkaTemplate = kafkaTemplate;
@@ -124,7 +124,7 @@ public class SupportReplyNotifier {
                             failed(threadId, now, token, ex);
                         }
                     });
-        } catch (JsonProcessingException | RuntimeException e) {
+        } catch (RuntimeException e) {
             // 알림은 부가 기능이다 — 상담 메시지의 저장·전달을 되돌리지 않는다.
             // [JA] 通知は付加機能である — 相談メッセージの保存・配信を取り消さない。
             failed(threadId, now, token, e);

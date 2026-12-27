@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.delivery_service.domain.DeliveryStatus;
 
 /**
@@ -22,7 +22,7 @@ import com.project.delivery_service.domain.DeliveryStatus;
 @DisplayName("17TRACK 클라이언트 — 상태 매핑 · 이벤트 · 초당 상한")
 class SeventeenTrackClientTest {
 
-    private final ObjectMapper om = new ObjectMapper();
+    private final JsonMapper om = com.project.common.json.PlainJson.MAPPER;
 
     private SeventeenTrackClient client() {
         return new SeventeenTrackClient("http://unused", "k", 3, Duration.ofSeconds(2),

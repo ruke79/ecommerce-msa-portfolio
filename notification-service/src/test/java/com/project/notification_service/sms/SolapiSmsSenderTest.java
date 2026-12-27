@@ -19,8 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.config.SmsConfig;
 import com.project.notification_service.sms.SolapiSmsSender.IntlNumberFormat;
 import com.project.notification_service.sms.SolapiSmsSender.SolapiConfig;
@@ -44,7 +44,7 @@ class SolapiSmsSenderTest {
     // [JA] python: hmac.new(b'test-secret', b'2026-12-03T00:00:00Z' + salt, sha256).hexdigest() — 実装とは独立に計算した値。
     private static final String SIGNATURE = "348a039b764c87942ffed5cd8c483442ba4e3fee935b65383be6d55dde65c032";
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final JsonMapper mapper = com.project.common.json.PlainJson.MAPPER;
     private HttpServer server;
     private final List<String> bodies = new ArrayList<>();
     private final List<String> auths = new ArrayList<>();
@@ -108,9 +108,9 @@ class SolapiSmsSenderTest {
         sender(IntlNumberFormat.SIGNIFICANT).send("+821012345678", "인증번호 123456");
 
         JsonNode m = sentMessage();
-        assertThat(m.path("to").asText()).isEqualTo("01012345678");
-        assertThat(m.path("from").asText()).isEqualTo("025551234");
-        assertThat(m.path("text").asText()).isEqualTo("인증번호 123456");
+        assertThat(m.path("to").asString("")).isEqualTo("01012345678");
+        assertThat(m.path("from").asString("")).isEqualTo("025551234");
+        assertThat(m.path("text").asString("")).isEqualTo("인증번호 123456");
         assertThat(m.has("country")).isFalse();
         assertThat(m.has("type")).isFalse();
     }
@@ -124,10 +124,10 @@ class SolapiSmsSenderTest {
         sender(IntlNumberFormat.SIGNIFICANT).send("+819012345678", longText);
 
         JsonNode m = sentMessage();
-        assertThat(m.path("country").asText()).isEqualTo("81");
-        assertThat(m.path("type").asText()).isEqualTo("SMS");
-        assertThat(m.path("to").asText()).isEqualTo("9012345678");
-        assertThat(m.path("text").asText()).hasSizeLessThanOrEqualTo(SmsMessage.UCS2_CHAR_LIMIT);
+        assertThat(m.path("country").asString("")).isEqualTo("81");
+        assertThat(m.path("type").asString("")).isEqualTo("SMS");
+        assertThat(m.path("to").asString("")).isEqualTo("9012345678");
+        assertThat(m.path("text").asString("")).hasSizeLessThanOrEqualTo(SmsMessage.UCS2_CHAR_LIMIT);
     }
 
     @Test
@@ -135,7 +135,7 @@ class SolapiSmsSenderTest {
     void 일본_national() throws IOException {
         sender(IntlNumberFormat.NATIONAL).send("+819012345678", "code 123456");
 
-        assertThat(sentMessage().path("to").asText()).isEqualTo("09012345678");
+        assertThat(sentMessage().path("to").asString("")).isEqualTo("09012345678");
     }
 
     @Test

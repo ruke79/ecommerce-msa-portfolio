@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.constants.PaymentType;
@@ -88,7 +88,7 @@ class SyntheticPaymentTest {
         };
         PaymentCurrencyPolicy policy = new PaymentCurrencyPolicy();
         policy.setBaseCurrency("USD");
-        OrderDataService s = new OrderDataService(orderRepository, new ObjectMapper(), mock(OrderAddressRepository.class),
+        OrderDataService s = new OrderDataService(orderRepository, com.project.common.json.PlainJson.MAPPER, mock(OrderAddressRepository.class),
                 outboxHelper, new PaymentGateways(List.of(stripe, new SyntheticPaymentGateway(enabled))), policy);
         s.setLedger(ledger);
         return s;

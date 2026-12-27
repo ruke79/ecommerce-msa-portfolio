@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -32,12 +32,6 @@ import lombok.extern.slf4j.Slf4j;
  * 거짓말이다. 커밋 전에 필요한 값은 미리 읽어 둔다(afterCommit 에는 영속성 컨텍스트가 닫혀 있을 수 있다).
  *
  * <p>[JA] オプション(商品・色・サイズ)の在庫が 0 をまたぐ瞬間を知らせる — 品切れと再入荷(docs/53)。
- * 品切れ(あり → 0): 「품절 발생」を warn で残す。Loki のアラート ProductSoldOut がこの文言で運用者に知らせる(docs/51 §4i) —
- * 在庫を補充するのは運用者だ。客には商品画面の「品切れ」で十分。
- * 再入荷(0 → あり): 返金・返品の入庫で在庫が戻るか、運用者が補充したとき。notification-service がこのオプションに再入荷通知を申し込んだ客に知らせる。
- * どちらも product-stock トピックに出る(type で分かれる)。0 をまたがない変化(5 → 3)は何もしない — 注文ごとにイベントが出るとノイズだ。
- * コミット後に送ってログを出す。在庫減算がロールバックされたのに「品切れ」アラートや「再入荷」通知が出たら嘘になる。
- * コミット前に必要な値はあらかじめ読んでおく(afterCommit では永続化コンテキストが閉じていることがある)。
  */
 @Slf4j
 @Component
@@ -55,14 +49,14 @@ public class StockEventProducer {
     }
 
     private final KafkaTemplate<String, String> kafkaTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     @Value("${content.topics.product-stock:product-stock}")
     private String topic = "product-stock";
 
     public StockEventProducer(
             @Qualifier("contentEventKafkaTemplate") KafkaTemplate<String, String> kafkaTemplate,
-            ObjectMapper objectMapper) {
+            JsonMapper objectMapper) {
         this.kafkaTemplate = kafkaTemplate;
         this.objectMapper = objectMapper;
     }

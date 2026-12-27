@@ -119,7 +119,7 @@ public class StompFanout {
         try {
             JsonNode e = mapper.readTree(new String(raw, StandardCharsets.UTF_8));
             String destination = e.path("d").asString(null);
-            String body = e.path("p").isString() ? e.get("p").asString() : null;
+            String body = e.path("p").stringValue(null);
             if (destination == null || !destination.startsWith(BROKER_PREFIX) || body == null) {
                 log.warn("STOMP 팬아웃: 모르는 봉투를 버린다");
                 return;

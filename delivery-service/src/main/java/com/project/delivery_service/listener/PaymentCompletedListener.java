@@ -7,8 +7,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.dto.order.OrderShippingDto;
 import com.project.delivery_service.client.OrderServiceClient;
 import com.project.delivery_service.dto.CreateDeliveryCommand;
@@ -56,7 +56,7 @@ public class PaymentCompletedListener {
 
     private final DeliveryService deliveryService;
     private final OrderServiceClient orderServiceClient;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     /** 레코드 헤더의 traceparent 로 보낸 쪽의 추적을 이어받는다(docs/51 §4h). */
     // [JA] レコードヘッダの traceparent で送信側のトレースを引き継ぐ(docs/51 §4h)。
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
@@ -258,7 +258,7 @@ public class PaymentCompletedListener {
 
     private static String text(JsonNode node, String... names) {
         JsonNode value = firstOf(node, names);
-        return value == null ? null : value.asText();
+        return value == null ? null : value.asString("");
     }
 
     private static Long number(JsonNode node, String... names) {
@@ -267,10 +267,10 @@ public class PaymentCompletedListener {
             return null;
         }
         if (value.isNumber()) {
-            return value.asLong();
+            return value.asLong(0L);
         }
         try {
-            return Long.parseLong(value.asText());
+            return Long.parseLong(value.asString(""));
         } catch (NumberFormatException e) {
             return null;
         }

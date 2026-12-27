@@ -8,8 +8,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.MailKind;
 import com.project.notification_service.mail.EmailAddresses;
 import com.project.notification_service.service.MailService;
@@ -49,7 +49,7 @@ import lombok.extern.slf4j.Slf4j;
 public class OutgoingMailListener {
 
     private final MailService mailService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     /** 레코드 헤더의 traceparent 로 보낸 쪽의 추적을 이어받는다(docs/51 §4h). */
     // [JA] レコードヘッダーの traceparent で送信側のトレースを引き継ぐ(docs/51 §4h)。
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
@@ -136,10 +136,10 @@ public class OutgoingMailListener {
             return Map.of();
         }
         Map<String, String> result = new HashMap<>();
-        node.fields().forEachRemaining(entry -> {
+        node.properties().iterator().forEachRemaining(entry -> {
             JsonNode value = entry.getValue();
             if (value != null && !value.isNull()) {
-                result.put(entry.getKey(), value.isTextual() ? value.textValue() : value.toString());
+                result.put(entry.getKey(), value.isString() ? value.stringValue(null) : value.toString());
             }
         });
         return result;
@@ -147,7 +147,7 @@ public class OutgoingMailListener {
 
     private static String text(JsonNode node, String field) {
         JsonNode value = node.get(field);
-        return value == null || value.isNull() ? null : value.asText();
+        return value == null || value.isNull() ? null : value.asString("");
     }
 
     private static Long longOf(JsonNode node, String field) {
@@ -155,6 +155,6 @@ public class OutgoingMailListener {
         if (value == null || value.isNull()) {
             return null;
         }
-        return value.canConvertToLong() ? value.asLong() : null;
+        return value.canConvertToLong() ? value.asLong(0L) : null;
     }
 }

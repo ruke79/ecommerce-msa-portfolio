@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.catalog_service.model.Notice;
 
 import lombok.extern.slf4j.Slf4j;
@@ -65,14 +65,14 @@ public class NoticePublishedProducer {
     public static final int SUMMARY_LIMIT = 200;
 
     private final KafkaTemplate<String, String> kafkaTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     @Value("${content.topics.notice-published:notice-published}")
     private String topic;
 
     public NoticePublishedProducer(
             @Qualifier("contentEventKafkaTemplate") KafkaTemplate<String, String> kafkaTemplate,
-            ObjectMapper objectMapper) {
+            JsonMapper objectMapper) {
         this.kafkaTemplate = kafkaTemplate;
         this.objectMapper = objectMapper;
     }

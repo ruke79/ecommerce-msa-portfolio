@@ -22,8 +22,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * ops/59 · 스토어 비밀번호 교체 — 가짜 kubectl(Secret 을 JSON 파일로 둔다) 위에서 <b>실제</b> PKCS12 · JKS 스토어로 돈다.
@@ -50,7 +50,7 @@ class StorePasswordRotationScriptTest {
     private Path state;
     private Path certs;
     private Path secretFile;
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = com.project.common.json.PlainJson.MAPPER;
 
     private record Run(int code, String out) {}
 
@@ -222,7 +222,7 @@ class StorePasswordRotationScriptTest {
     }
 
     private byte[] data(String secret, String key) throws IOException {
-        return Base64.getDecoder().decode(secretJson(secret).path("data").path(key).asText());
+        return Base64.getDecoder().decode(secretJson(secret).path("data").path(key).asString(""));
     }
 
     private String value(String secret, String key) throws IOException {
@@ -294,9 +294,9 @@ class StorePasswordRotationScriptTest {
         // 🔴 cert-manager 의 표지는 그대로(빠지면 인증서를 새로 발급할 수 있다) · 사본에는 없다(사본을 자기 것으로 보지 않게)
         // [JA] 🔴 cert-manager の印はそのまま(抜けると証明書を新たに発行し得る) · コピーにはない(コピーを自分のものとみなさないように)
         JsonNode id = secretJson("tls-id-order-service").path("metadata");
-        assertThat(id.path("annotations").path("cert-manager.io/certificate-name").asText()).isEqualTo("id-order-service");
-        assertThat(id.path("labels").path("controller.cert-manager.io/fao").asText()).isEqualTo("true");
-        assertThat(id.path("ownerReferences").path(0).path("name").asText()).isEqualTo("id-order-service");
+        assertThat(id.path("annotations").path("cert-manager.io/certificate-name").asString("")).isEqualTo("id-order-service");
+        assertThat(id.path("labels").path("controller.cert-manager.io/fao").asString("")).isEqualTo("true");
+        assertThat(id.path("ownerReferences").path(0).path("name").asString("")).isEqualTo("id-order-service");
         JsonNode copy = secretJson("tls-id-order-service-prerotate").path("metadata");
         assertThat(copy.path("ownerReferences").isMissingNode()).isTrue();
         assertThat(copy.path("annotations").path("cert-manager.io/certificate-name").isMissingNode()).isTrue();
@@ -345,11 +345,11 @@ class StorePasswordRotationScriptTest {
         assertThat(opens(data("tls-id-order-service", "keystore.p12"), "PKCS12", OLD)).isTrue();
         assertThat(secretJson("tls-keystore").path("metadata").path("labels").isMissingNode()).isTrue();
         JsonNode id = secretJson("tls-id-order-service").path("metadata");
-        assertThat(id.path("annotations").path("cert-manager.io/certificate-name").asText()).isEqualTo("id-order-service");
+        assertThat(id.path("annotations").path("cert-manager.io/certificate-name").asString("")).isEqualTo("id-order-service");
         assertThat(id.path("annotations").has("ecommerce.io/store-password-rotation-of")).isFalse();
-        assertThat(id.path("labels").path("controller.cert-manager.io/fao").asText()).isEqualTo("true");
+        assertThat(id.path("labels").path("controller.cert-manager.io/fao").asString("")).isEqualTo("true");
         assertThat(id.path("labels").has("ecommerce.io/store-password-rotation")).isFalse();
-        assertThat(id.path("ownerReferences").path(0).path("kind").asText()).isEqualTo("Certificate");
+        assertThat(id.path("ownerReferences").path(0).path("kind").asString("")).isEqualTo("Certificate");
         assertThat(Files.readString(certs.resolve("certs.env"))).contains(OLD);
         assertThat(Files.readString(secretFile)).contains(OLD);
         assertThat(opens(Files.readAllBytes(certs.resolve("keystore.p12")), "PKCS12", OLD)).isTrue();

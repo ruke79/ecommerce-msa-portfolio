@@ -39,7 +39,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.kafka.ConfluentKafkaContainer;
 import org.testcontainers.utility.DockerImageName;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.CartEmptyRequest;
 import com.project.common.message.dto.request.CouponRollbackRequest;
 import com.project.common.message.dto.request.ProductUpdateRequest;
@@ -107,12 +107,12 @@ class KafkaTransactionRollbackTest {
 
         @Bean
         CartEmptyKafkaPublisher cartEmptyKafkaPublisher(KafkaTemplate<String, CartEmptyRequest> template) {
-            return new CartEmptyKafkaPublisher(template, new ObjectMapper());
+            return new CartEmptyKafkaPublisher(template, com.project.common.json.PlainJson.MAPPER);
         }
 
         @Bean
         ProductUpdateKafkaPublisher productUpdateKafkaPublisher(KafkaTemplate<String, ProductUpdateRequest> template) {
-            return new ProductUpdateKafkaPublisher(template, new ObjectMapper());
+            return new ProductUpdateKafkaPublisher(template, com.project.common.json.PlainJson.MAPPER);
         }
     }
 
@@ -200,7 +200,7 @@ class KafkaTransactionRollbackTest {
         ProductUpdateRequest request = new ProductUpdateRequest();
         request.setEventId(eventId);
         PaymentOutboxEvent outbox = new PaymentOutboxEvent(eventId, "ORDER", "product-update",
-                new ObjectMapper().writeValueAsString(request), OutboxStatus.STARTED);
+                com.project.common.json.PlainJson.MAPPER.writeValueAsString(request), OutboxStatus.STARTED);
         List<OutboxStatus> marked = new ArrayList<>();
         AtomicReference<Integer> seenWhenMarked = new AtomicReference<>();
 
@@ -230,7 +230,7 @@ class KafkaTransactionRollbackTest {
         long user = uniqueUser();
         CartEmptyRequest request = new CartEmptyRequest(user, false);
         PaymentOutboxEvent outbox = new PaymentOutboxEvent("order-" + user, "ORDER", "cart-empty",
-                new ObjectMapper().writeValueAsString(request), OutboxStatus.STARTED);
+                com.project.common.json.PlainJson.MAPPER.writeValueAsString(request), OutboxStatus.STARTED);
         AtomicReference<Integer> seenWhenMarked = new AtomicReference<>();
 
         tx.executeWithoutResult(status -> cartEmpty.publish(outbox, (event, outboxStatus) ->

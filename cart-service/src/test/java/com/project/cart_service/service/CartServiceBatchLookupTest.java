@@ -28,7 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.ResponseEntity;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.cart_service.client.CatalogServiceClient;
 import com.project.cart_service.model.Cart;
 import com.project.cart_service.model.CartProduct;
@@ -59,7 +59,7 @@ class CartServiceBatchLookupTest {
     @Mock CartRepository cartRepository;
     @Mock CartProductRepository cartProductRepository;
     @Mock CatalogServiceClient catalogServiceClient;
-    @Spy ObjectMapper objectMapper = new ObjectMapper();
+    @Spy JsonMapper objectMapper = com.project.common.json.PlainJson.MAPPER;
     @Mock RedisTemplate<String, Object> redisTemplate;
 
     @InjectMocks CartService cartService;

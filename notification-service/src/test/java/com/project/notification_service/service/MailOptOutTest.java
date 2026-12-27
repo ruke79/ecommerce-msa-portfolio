@@ -12,7 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.MailKind;
 import com.project.notification_service.domain.MailMessage;
 import com.project.notification_service.domain.NotificationPreference;
@@ -44,7 +44,7 @@ class MailOptOutTest {
         NotificationPreferenceRepository preferences = mock(NotificationPreferenceRepository.class);
         when(preferences.findByUserId(USER)).thenReturn(Optional.of(optedOut));
 
-        service = new MailService(mails, preferences, new ObjectMapper());
+        service = new MailService(mails, preferences, com.project.common.json.PlainJson.MAPPER);
     }
 
     private Optional<MailMessage> enqueue(String eventId, MailKind kind) {

@@ -45,7 +45,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.UserCreatedRequest;
 import com.project.userservice.model.User;
 import com.project.userservice.repository.jpa.UserRepository;
@@ -214,7 +214,7 @@ class DemoUserGeneratorIntegrationTest {
              ResultSet rs = s.executeQuery("SELECT aggregate_id, payload::text FROM users.outbox_event "
                      + "WHERE aggregate_id = '" + (OFFSET + 7) + "'")) {
             assertThat(rs.next()).isTrue();
-            UserCreatedRequest dto = new ObjectMapper().readValue(rs.getString(2), UserCreatedRequest.class);
+            UserCreatedRequest dto = com.project.common.json.PlainJson.MAPPER.readValue(rs.getString(2), UserCreatedRequest.class);
             assertThat(dto.getUserId()).isEqualTo(OFFSET + 7);
             assertThat(dto.getNickname()).endsWith("0000007");
             assertThat(rs.getString(2)).as("이메일은 싣지 않는다(docs/48 §6-⑥)").doesNotContain("@");

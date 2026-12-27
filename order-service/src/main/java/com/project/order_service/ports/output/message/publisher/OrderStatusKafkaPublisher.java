@@ -14,8 +14,8 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.avro.OrderStatusChanged;
 import com.project.order_service.domain.exception.OrderDomainException;
 import com.project.common.outbox.OutboxStatus;
@@ -43,7 +43,7 @@ public class OrderStatusKafkaPublisher {
 
     public static final String TOPIC = "order-status";
 
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final KafkaTemplate<String, OrderStatusChanged> orderStatusKafkaTemplate;
 
     @Value("${order-service.outbox-publish-timeout-ms:5000}")
@@ -86,7 +86,7 @@ public class OrderStatusKafkaPublisher {
         OrderStatusChanger.Payload p;
         try {
             p = objectMapper.readValue(outboxEvent.getPayload(), OrderStatusChanger.Payload.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new OrderDomainException("order-status 아웃박스 페이로드를 읽지 못했다: id=" + outboxEvent.getId(), e);
         }
         return OrderStatusChanged.newBuilder()

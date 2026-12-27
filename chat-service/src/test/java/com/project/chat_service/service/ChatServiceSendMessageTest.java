@@ -142,16 +142,16 @@ class ChatServiceSendMessageTest {
     void broadcastJsonHasStringSenderAndNoEmail() throws Exception {
         // 옛 클라이언트가 본문에 email 을 실어 보낸다 — 받지도(필드가 없다) 내보내지도 않는다.
         // [JA] 古いクライアントが本文に email を載せて送る — 受け取りも(フィールドがない)送り出しもしない。
-        MessageDto m = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+        MessageDto m = com.project.common.json.PlainJson.MAPPER.readValue(
                 "{\"roomId\":\"room-1\",\"content\":\"hi\",\"email\":\"should-not-leak@example.com\"}",
                 MessageDto.class);
         m.setSenderId(1234567890123456789L);
 
-        String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(m);
+        String json = com.project.common.json.PlainJson.MAPPER.writeValueAsString(m);
 
         assertThat(json).contains("\"senderId\":\"1234567890123456789\"").doesNotContain("email")
                 .doesNotContain("should-not-leak");
-        MessageDto back = new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, MessageDto.class);
+        MessageDto back = com.project.common.json.PlainJson.MAPPER.readValue(json, MessageDto.class);
         assertThat(back.getSenderId()).isEqualTo(1234567890123456789L);
     }
 

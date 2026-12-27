@@ -9,7 +9,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.project.common.exception.ClientMessage;
 
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.project.common.constants.StatusMessages;
 import com.project.common.dto.SharedUserDto;
 import com.project.common.response.GenericResponse;
@@ -469,7 +468,7 @@ public class AuthController {
     @ApiResponse(responseCode = "409", description = "登録済みのメール、または使用中のユーザー名")
     @PostMapping("/public/register")
     public ResponseEntity<?> registerUserAccount(@Valid @RequestBody SignupRequest accountDto,
-            final HttpServletRequest request) throws JsonProcessingException {
+            final HttpServletRequest request) {
             // 합성 고객은 비밀 열쇠로만(docs/133 §5-1) · 열쇠 없는 .invalid 는 400 — 반송될 확인 메일을 만들지 않는다.
             // [JA] 合成顧客は秘密のキーでだけ · キーなしの .invalid は 400 — 返送される確認メールを作らない。
             var decision = syntheticSignupPolicy.decide(accountDto.getEmail(), request.getHeader(com.project.userservice.security.synthetic.SyntheticSignupPolicy.KEY_HEADER));

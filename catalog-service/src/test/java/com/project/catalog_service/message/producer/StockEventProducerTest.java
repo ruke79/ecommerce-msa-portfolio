@@ -12,8 +12,8 @@ import org.springframework.kafka.mock.MockProducerFactory;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.catalog_service.message.producer.StockEventProducer.Transition;
 import com.project.catalog_service.message.producer.StockEventProducer.Variant;
 
@@ -28,7 +28,7 @@ class StockEventProducerTest {
     private final MockProducer<String, String> producer =
             new MockProducer<>(true, null, new StringSerializer(), new StringSerializer());
     private final StockEventProducer events = new StockEventProducer(
-            new KafkaTemplate<>(new MockProducerFactory<>(() -> producer)), new ObjectMapper());
+            new KafkaTemplate<>(new MockProducerFactory<>(() -> producer)), com.project.common.json.PlainJson.MAPPER);
     private static final Variant V = new Variant(10L, "tee", "티셔츠", 3L, "black", "M");
 
     @AfterEach
@@ -57,13 +57,13 @@ class StockEventProducerTest {
         assertThat(producer.history()).hasSize(1);
         assertThat(producer.history().get(0).topic()).isEqualTo("product-stock");
         assertThat(producer.history().get(0).key()).isEqualTo("10");
-        JsonNode e = new ObjectMapper().readTree(producer.history().get(0).value());
-        assertThat(e.get("type").asText()).isEqualTo("RESTOCKED");
-        assertThat(e.get("productId").asLong()).isEqualTo(10L);
-        assertThat(e.get("colorId").asLong()).isEqualTo(3L);
-        assertThat(e.get("size").asText()).isEqualTo("M");
-        assertThat(e.get("name").asText()).isEqualTo("티셔츠");
-        assertThat(e.get("quantity").asInt()).isEqualTo(4);
+        JsonNode e = com.project.common.json.PlainJson.MAPPER.readTree(producer.history().get(0).value());
+        assertThat(e.get("type").asString("")).isEqualTo("RESTOCKED");
+        assertThat(e.get("productId").asLong(0L)).isEqualTo(10L);
+        assertThat(e.get("colorId").asLong(0L)).isEqualTo(3L);
+        assertThat(e.get("size").asString("")).isEqualTo("M");
+        assertThat(e.get("name").asString("")).isEqualTo("티셔츠");
+        assertThat(e.get("quantity").asInt(0)).isEqualTo(4);
     }
 
     @Test

@@ -16,7 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.order_service.service.OrderDeliveryStatusService;
 
 /** delivery-service 의 DeliveryStatusPublisher 가 보내는 JSON 그대로 읽는다. */
@@ -33,7 +33,7 @@ class DeliveryStatusKafkaListenerTest {
     @DisplayName("orderId·status·stage 와 원장 키(배송 건 · 상태)를 서비스에 넘긴다 — 큰 TSID 도 정확히")
     void passesFieldsThrough() {
         OrderDeliveryStatusService service = mock(OrderDeliveryStatusService.class);
-        new DeliveryStatusKafkaListener(service, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP).received(List.of(EVENT), null);
+        new DeliveryStatusKafkaListener(service, com.project.common.json.PlainJson.MAPPER, com.project.common.outbox.OutboxTraceContext.NOOP).received(List.of(EVENT), null);
 
         verify(service).apply(889196209423729897L, "OUT_FOR_DELIVERY", "IN_TRANSIT", "delivery-status:3:OUT_FOR_DELIVERY");
     }
@@ -42,7 +42,7 @@ class DeliveryStatusKafkaListenerTest {
     @DisplayName("깨진 레코드는 그 인덱스만 실패로 표시하고 앞의 것은 처리된다")
     void brokenRecordIsIsolated() {
         OrderDeliveryStatusService service = mock(OrderDeliveryStatusService.class);
-        DeliveryStatusKafkaListener listener = new DeliveryStatusKafkaListener(service, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP);
+        DeliveryStatusKafkaListener listener = new DeliveryStatusKafkaListener(service, com.project.common.json.PlainJson.MAPPER, com.project.common.outbox.OutboxTraceContext.NOOP);
 
         assertThatThrownBy(() -> listener.received(List.of(EVENT, "not json"), null))
                 .isInstanceOf(BatchListenerFailedException.class)
@@ -54,7 +54,7 @@ class DeliveryStatusKafkaListenerTest {
     @DisplayName("orderId 가 없는 이벤트는 경고만 남기고 넘어간다")
     void missingOrderIdIsSkipped() {
         OrderDeliveryStatusService service = mock(OrderDeliveryStatusService.class);
-        new DeliveryStatusKafkaListener(service, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP)
+        new DeliveryStatusKafkaListener(service, com.project.common.json.PlainJson.MAPPER, com.project.common.outbox.OutboxTraceContext.NOOP)
                 .received(List.of("{\"status\":\"DELIVERED\",\"stage\":\"DELIVERED\"}"), null);
 
         verify(service, never()).apply(anyLong(), anyString(), anyString(), org.mockito.ArgumentMatchers.any());
@@ -70,7 +70,7 @@ class DeliveryStatusKafkaListenerTest {
         when(service.apply(anyLong(), anyString(), anyString(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(true)
                 .thenThrow(new org.springframework.dao.OptimisticLockingFailureException("busy"));
-        DeliveryStatusKafkaListener listener = new DeliveryStatusKafkaListener(service, new ObjectMapper(),
+        DeliveryStatusKafkaListener listener = new DeliveryStatusKafkaListener(service, com.project.common.json.PlainJson.MAPPER,
                 com.project.common.outbox.OutboxTraceContext.NOOP);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> listener.received(List.of(EVENT, EVENT), null))
@@ -87,7 +87,7 @@ class DeliveryStatusKafkaListenerTest {
     @DisplayName("배송 건 번호가 없는 옛 이벤트는 원장 없이(키 null) — 예전 동작")
     void noDeliveryIdMeansNoLedger() {
         OrderDeliveryStatusService service = mock(OrderDeliveryStatusService.class);
-        new DeliveryStatusKafkaListener(service, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP)
+        new DeliveryStatusKafkaListener(service, com.project.common.json.PlainJson.MAPPER, com.project.common.outbox.OutboxTraceContext.NOOP)
                 .received(List.of("{\"orderId\":5,\"status\":\"DELIVERED\",\"stage\":\"DELIVERED\"}"), null);
 
         verify(service).apply(5L, "DELIVERED", "DELIVERED", null);

@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.delivery_service.carrier.CarrierRegistry;
 import com.project.delivery_service.carrier.SeventeenTrackCarrierAdapter;
 import com.project.delivery_service.carrier.SeventeenTrackClient;
@@ -54,7 +54,7 @@ class SeventeenTrackWebhookTest {
     private static final int YAMATO = 100062;
     private static final int KOREA_POST = 11054;
 
-    private final ObjectMapper om = new ObjectMapper();
+    private final JsonMapper om = com.project.common.json.PlainJson.MAPPER;
     private ShipmentRepository shipments;
     private DeliveryStatusPublisher publisher;
     private SimpleMeterRegistry meters;
@@ -63,7 +63,7 @@ class SeventeenTrackWebhookTest {
 
     private static SeventeenTrackClient client(String key) {
         return new SeventeenTrackClient("http://unused", key, 3, Duration.ofSeconds(2),
-                Duration.ofSeconds(1), Duration.ofSeconds(1), new ObjectMapper());
+                Duration.ofSeconds(1), Duration.ofSeconds(1), com.project.common.json.PlainJson.MAPPER);
     }
 
     private SeventeenTrackWebhookService service(SeventeenTrackClient client) {

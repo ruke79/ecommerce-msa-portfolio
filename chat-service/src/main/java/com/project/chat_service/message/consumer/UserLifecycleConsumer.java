@@ -8,8 +8,8 @@ import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxTraceContext;
 
 import lombok.RequiredArgsConstructor;
@@ -38,7 +38,7 @@ public class UserLifecycleConsumer {
     static final String DELETED = "user-deleted";
 
     private final UserMessageListener userMessageListener;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     /** 레코드 헤더의 traceparent 로 보낸 쪽(아웃박스 릴레이)의 추적을 이어받는다(docs/51 §4h). */
     // [JA] レコードヘッダの traceparent で送信側(アウトボックスリレー)のトレースを引き継ぐ(docs/51 §4h)。
     private final OutboxTraceContext outboxTraceContext;
@@ -77,16 +77,16 @@ public class UserLifecycleConsumer {
         if (!id.canConvertToLong()) {
             // TSID 는 JSON 숫자로 온다. 문자열로 오는 경우도 받는다.
             // [JA] TSID は JSON の数値で来る。文字列で来る場合も受け付ける。
-            if (id.isTextual() && id.asText().matches("-?\\d+")) {
-                return Long.parseLong(id.asText());
+            if (id.isString() && id.asString("").matches("-?\\d+")) {
+                return Long.parseLong(id.asString(""));
             }
             throw new IllegalArgumentException("userId 가 없는 사용자 이벤트");
         }
-        return id.asLong();
+        return id.asLong(0L);
     }
 
     private static String text(JsonNode event, String field) {
         JsonNode v = event.path(field);
-        return v.isMissingNode() || v.isNull() ? null : v.asText();
+        return v.isMissingNode() || v.isNull() ? null : v.asString("");
     }
 }

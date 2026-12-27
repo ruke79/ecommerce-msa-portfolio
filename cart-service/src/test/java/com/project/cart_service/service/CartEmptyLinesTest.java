@@ -21,7 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.RedisTemplate;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.cart_service.client.CatalogServiceClient;
 import com.project.cart_service.model.Cart;
 import com.project.cart_service.model.CartProduct;
@@ -86,7 +86,7 @@ class CartEmptyLinesTest {
         cartRepository = mock(CartRepository.class);
         redisTemplate = mock(RedisTemplate.class);
         service = new CartService(cartRepository, mock(CartProductRepository.class),
-                mock(CatalogServiceClient.class), new ObjectMapper(), redisTemplate);
+                mock(CatalogServiceClient.class), com.project.common.json.PlainJson.MAPPER, redisTemplate);
 
         cart = new Cart() { };   // 생성자가 protected 다 — 익명 하위 클래스로 만든다 [JA] コンストラクタが protected — 匿名サブクラスで作る
         cart.setUserId(7L);

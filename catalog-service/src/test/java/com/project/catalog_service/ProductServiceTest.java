@@ -276,7 +276,7 @@ class ProductServiceTest {
     //      コントローラが受け取る実際の経路(Jackson のデシリアライズ)と同じ方法で作る。
     private com.project.common.dto.catalog.request.ProductRequest request(String json) {
         try {
-            return new com.fasterxml.jackson.databind.ObjectMapper()
+            return com.project.common.json.PlainJson.MAPPER
                     .readValue(json, com.project.common.dto.catalog.request.ProductRequest.class);
         } catch (Exception e) {
             throw new IllegalStateException(e);
@@ -514,7 +514,7 @@ class ProductServiceTest {
 
     private com.project.common.dto.catalog.request.ProductAddRequest addRequest(String json) {
         try {
-            return new com.fasterxml.jackson.databind.ObjectMapper()
+            return com.project.common.json.PlainJson.MAPPER
                     .readValue(json, com.project.common.dto.catalog.request.ProductAddRequest.class);
         } catch (Exception e) {
             throw new IllegalStateException(e);
@@ -670,7 +670,7 @@ class ProductServiceTest {
 
     private com.project.common.dto.catalog.request.ProductEditRequest updateReq(String json) {
         try {
-            return new com.fasterxml.jackson.databind.ObjectMapper()
+            return com.project.common.json.PlainJson.MAPPER
                     .readValue(json, com.project.common.dto.catalog.request.ProductEditRequest.class);
         } catch (Exception e) {
             throw new IllegalStateException(e);

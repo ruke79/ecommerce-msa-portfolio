@@ -161,22 +161,46 @@ Jackson 3 はコンパイルが通ったまま**応答の形だけ**を変える
 | パスキー登録(`@RequestBody JsonNode`) | Jackson 3 の `JsonNode` に — Jackson 2 のツリー型は Jackson 3 の変換器が知らず、**リクエストごとに失敗**する(コンパイルは通る) |
 | Feign | コード変更なし — OpenFeign 5 は Boot のクライアント変換器カスタマイザーに従い、同じ `JsonMapper` を使う(テストで確認) |
 
-- **ガード**(common `JacksonParityTest`): main のソース · 設定に Jackson 2 の変換器(`MappingJackson2…Converter`) · `preferred-json-mapper` を禁止
-  (決済代行 · 為替クライアントの `Jackson2Http` 一つだけ許可 — (ロ)で消す) · 本文を Jackson 2 のツリー型で受けるエンドポイントを禁止。
+- **ガード**(common `JacksonParityTest`): main のソース · 設定に Jackson 2 の変換器(`MappingJackson2…Converter`) · `preferred-json-mapper` を禁止 · 本文を Jackson 2 のツリー型で受けるエンドポイントを禁止。
 - **テスト**: `ServiceObjectMapperTest` — サーバー変換器一覧の JSON 変換器は Jackson 3 一つ · 移行前のマッパーと同じ文字 · Feign も同じマッパー ·
   `spring.factories` の登録と上書き。chat `WebSocketWiringTest` — STOMP 変換器が Jackson 3 で、注入マッパーと同じ JSON。`StompFanoutTest` — サービスのマッパーで書く。
 - 全単体テストで壊れたのは一つだけ(chat の配線テスト — `JsonMapper` Bean の無いコンテキスト) — 第 1 段階の対照が差を先に無くしていたため。
 - 変異 7(登録の削除 · 引数名設定の除去 · yml に Jackson 2 優先を復活 · パスキー本文を Jackson 2 ツリーに · カード用マッパーを登録しない ·
   ファンアウトが自前のマッパー)すべて検出 — 最後のものは最初は生き残り(レコードは二つのマッパーが同じ順で出す)、宣言順の異なる本文でテストを足した。
 
+#### 2-3-2. 第 2 段階 (ロ) — サービスコードの `ObjectMapper` → `JsonMapper`(2026-12-27)
+
+サービスコード(アウトボックス本文 · Kafka の文字列本文 · 決済代行 · Webhook · ログイン本文)が使うマッパー · ツリー · 例外を Jackson 3(`tools.jackson`)に移した —
+main 66 · test 108 ファイル。**コンパイルはそのまま通るのに値 · 例外が変わる所**を先に測り(二つの版に同じ文書を与えてメソッドごとに比較)、その表で置換規則を決めた。
+
+| Jackson 2 | Jackson 3 | 移した規則 |
+|---|---|---|
+| `asInt()` · `asLong()` · `asDouble()` · `asBoolean()` — 数値でなければ 0 · false | **例外**(`JsonNodeException`) | 既定値を渡す形 `asInt(0)` · `asLong(0L)` · `asDouble(0.0)` · `asBoolean(false)` |
+| `asText()` — オブジェクト · 配列なら空文字、null なら文字列 `"null"` | オブジェクト · 配列は**例外**、null は空文字 | `asString("")`(null は空文字 — 唯一変わる値、`"null"` と比べるコードは無かった) |
+| `textValue()` — 文字列でなければ null | **例外** | `stringValue(null)` |
+| `new ObjectMapper()` — 未知のフィールドを**拒否** · null → プリミティブ 0 | 未知のフィールドを**無視** · null → プリミティブを**拒否** | `PlainJson.MAPPER`(`builderWithJackson2Defaults()` — 一つを共有) |
+| `JsonProcessingException` は `IOException`(checked) | `JacksonException` は `RuntimeException` | `catch (IOException)` でパースエラーを捕まえていた所に `JacksonException` を追加 |
+| `isTextual` · `fields` · `fieldNames` · `findValuesAsText` | `isString` · `properties` · `propertyNames` · `findValuesAsString` | 名前だけ |
+
+- 🐛 **表が見つけたもの**: ログインフィルターは本文を読みながら `catch (IOException)` で「リクエスト形式が正しくありません」(400)を返していた — Jackson 3 では壊れた本文が
+  その catch を素通りして **500** になる(コンパイルも既存テストも通る)。ES の応答 · 為替の応答を読む三か所も同じ形だった。
+- 🐛 **(イ)で見落としたもの**: パスキー登録の `@RequestBody` を Jackson 3 の `JsonNode` に変えたとき `docs/api/user-service.json` を作り直していなかった
+  (仕様の `JsonNode` が Jackson 2 ツリーの getter 二十数個 → 空オブジェクト) — その間 user-service の `OpenApiSpecTest` は失敗していた。今回作り直した。
+- **Feign の最後まで読む処理**(docs/83 §5): Jackson 3 の変換器は自分で最後まで読むので、それが無くても接続を再利用する(50 回で接続 1)。他のデコーダー · バージョンアップに備えた
+  安全網として残し、`FeignResponseBodyTest` は二つの変換器を別々に測る。
+- 注入されるマッパーは Boot の `JsonMapper` Bean(= HTTP 応答と同じ規則、`Jackson3Defaults`) — 移行前の Jackson 2 の Bean と同じ JSON を出し、読むことは第 1 段階の
+  モジュールごとの `JacksonParityTest` が見る(デプロイ中、古い Pod が書いたアウトボックス行 · トピック本文を新しい Pod が読む)。
+- **ガード**(common `JacksonParityTest`): main で Jackson 2 を使うファイルは一覧の八つだけ(Redis シリアライザー六つ · OAuth2 認可リクエスト · ログのマスク — 増えても減っても失敗) ·
+  ツリーの読み取りは既定値を渡す形だけ(`asInt()` · `asText(` · `textValue()` … を禁止)。`PlainJsonTest` が上の表の規則を固定する — Jackson を上げて規則が変われば先に失敗する。
+- `Jackson2Http`(決済代行 · 為替クライアントの Jackson 2 変換器)は消した。
+
 **残りの段階**(それぞれ別のコミット · デプロイ):
 
 | 段階 | 作業 | 注意 |
 |---|---|---|
-| 2 (ロ) | サービスコードの `ObjectMapper` → `JsonMapper`(main 85 · test 113 ファイル — アウトボックス本文 · Kafka の文字列本文 · 決済代行の応答) · `Jackson2Http` の削除 | `JsonProcessingException` が unchecked に(捕まえる所 22) · `JsonNode` の API 名(`asText` → `asString`) · **アウトボックス · トピックに残る古い本文を新しいマッパーが読めるか** |
 | 3 | Redis キャッシュ · セッションのシリアライザー(`GenericJackson2JsonRedisSerializer` 5 か所 · 既定の型表記 `@class`) | **デプロイ中は旧 Pod と新 Pod が同じキャッシュを読む** — キャッシュ名に版の接頭辞、または互いに読めることをコンテナテストで |
 | 4 | Kafka の JSON(`JsonSerializer` · `JsonDeserializer` — DLT · 一部のトピック)、OAuth2 認可リクエストの Security Jackson モジュール | トピックに残る旧メッセージ · ヘッダー `__TypeId__` |
-| 5 | `spring-boot-jackson2` の依存を除く · ガード(Jackson 2 の import 禁止) | jjwt-jackson · hypersistence が持ち込むもの |
+| 5 | `spring-boot-jackson2` 依存の削除 · Jackson 2 の `objectMapper` Bean(`RedisConfig`)の削除 | jjwt-jackson · hypersistence · logstash エンコーダー(ログのマスク `SensitiveValueMasker`)が引き込むもの |
 
 ## 3. 順序 — サービスごとに、戻せるように
 

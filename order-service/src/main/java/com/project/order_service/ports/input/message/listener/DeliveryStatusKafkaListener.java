@@ -7,8 +7,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.order_service.service.OrderDeliveryStatusService;
 
 import lombok.RequiredArgsConstructor;
@@ -40,7 +40,7 @@ import lombok.extern.slf4j.Slf4j;
 public class DeliveryStatusKafkaListener {
 
     private final OrderDeliveryStatusService deliveryStatusService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     /** 레코드 헤더의 traceparent 로 보낸 쪽의 추적을 이어받는다(docs/51 §4h). */
     // [JA] レコードヘッダの traceparent で送信側のトレースを引き継ぐ(docs/51 §4h)。
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
@@ -61,7 +61,7 @@ public class DeliveryStatusKafkaListener {
                     log.warn("delivery-status 이벤트에 orderId 가 없음: {}", abbreviate(raw));
                     continue;
                 }
-                long orderId = orderIdNode.isNumber() ? orderIdNode.asLong() : Long.parseLong(orderIdNode.asText());
+                long orderId = orderIdNode.isNumber() ? orderIdNode.asLong(0L) : Long.parseLong(orderIdNode.asString(""));
                 String status = text(event, "status");
                 // 원장(V30)은 배송 건 · 상태마다 — 같은 배송의 같은 상태가 다시 오면 건너뛴다(배송 취소의 재전달이 주문을 되돌리지 않게)
                 // [JA] 台帳(V30)は配送 · 状態ごと — 同じ配送の同じ状態が再び来たらスキップする(配送取消の再配信が注文を戻さないように)
@@ -84,7 +84,7 @@ public class DeliveryStatusKafkaListener {
 
     private static String text(JsonNode node, String name) {
         JsonNode v = node.get(name);
-        return v == null || v.isNull() ? null : v.asText();
+        return v == null || v.isNull() ? null : v.asString("");
     }
 
     private static String abbreviate(String raw) {

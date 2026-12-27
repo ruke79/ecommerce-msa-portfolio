@@ -9,8 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.model.Order;
 import com.project.order_service.payment.CheckoutSession;
@@ -66,7 +66,7 @@ public class StripePaymentService {
     private final OrderDataService orderDataService;
     private final StripeCheckoutGateway stripeGateway;
     private final StripeWebhookVerifier webhookVerifier;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     @Value("${frontend.url}")
     private String frontendUrl;
@@ -81,6 +81,7 @@ public class StripePaymentService {
      *
      * <p>⚠️ <b>トランザクションを開かない。</b> Stripe 呼び出しが入っている — DB
      * コネクションを握ったまま外部サービスを待ってはならない(docs/37 #5)。
+     *
      *
      *
      * @param requesterId 게이트웨이가 검증한 요청자. 남의 주문으로 결제 페이지를 열 수 없다
@@ -171,7 +172,7 @@ public class StripePaymentService {
             throw new PaymentVerificationException("Stripe 웹훅 본문을 읽지 못했습니다.", e);
         }
 
-        String type = event.path("type").asText("");
+        String type = event.path("type").asString("");
         if (!CHECKOUT_COMPLETED.equals(type) && !ASYNC_PAYMENT_SUCCEEDED.equals(type)) {
             // 구독하지 않은 이벤트가 오는 것은 정상이다(대시보드 설정에 따라). 200 으로
             // 끝내야 Stripe 가 재시도하지 않는다.
@@ -180,7 +181,7 @@ public class StripePaymentService {
             return;
         }
 
-        String sessionId = event.path("data").path("object").path("id").asText("");
+        String sessionId = event.path("data").path("object").path("id").asString("");
         if (sessionId.isBlank()) {
             throw new PaymentVerificationException("Stripe 웹훅에 세션 id 가 없습니다.");
         }

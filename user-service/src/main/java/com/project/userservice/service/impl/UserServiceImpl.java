@@ -1,7 +1,6 @@
 package com.project.userservice.service.impl;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.StatusMessages;
 import com.project.common.message.dto.request.UserCreatedRequest;
 import com.project.userservice.constants.AppRole;
@@ -111,7 +110,7 @@ public class UserServiceImpl implements UserService {
     private final TotpService totpService;
 
     private final OutboxEventRepository outboxEventRepository;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     private final com.project.userservice.message.UserOutboxHelper userOutboxHelper;
 
@@ -1138,7 +1137,7 @@ public class UserServiceImpl implements UserService {
      * <p>今はイベント記録を validateAndGetUser が<b>有効化と同じトランザクション</b>で行う(UserOutboxHelper)。ここに残った仕事は SecurityContext の設定だけ。
      */
     @Override        
-    public void registerConfirmed(User user) throws JsonProcessingException {
+    public void registerConfirmed(User user) {
 
         UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
 

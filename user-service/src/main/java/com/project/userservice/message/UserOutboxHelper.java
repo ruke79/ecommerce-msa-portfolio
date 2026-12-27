@@ -7,8 +7,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.UserCreatedRequest;
 import com.project.userservice.message.model.OutboxEvent;
 import com.project.userservice.message.producer.UserCreatedProducer;
@@ -67,7 +67,7 @@ public class UserOutboxHelper {
     private static final String AGGREGATE_TYPE = "User";
 
     private final OutboxEventRepository outboxEventRepository;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
     /**
      * 커밋되면 폴링을 기다리지 않고 바로 릴레이한다(docs/56 §9). 가입 확인 직후 채팅·쿠폰 화면으로 가면
@@ -107,7 +107,7 @@ public class UserOutboxHelper {
         String payload;
         try {
             payload = objectMapper.writeValueAsString(dto);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // 여기서 던지면 인증 확정까지 롤백된다. 그게 맞다 — 보낼 수 없는 이벤트를
             // 적어 두고 성공했다고 하는 것보다, 사용자가 링크를 다시 누르는 편이 낫다.
             // [JA] ここで投げると認証確定までロールバックされる。それが正しい — 送れないイベントを
@@ -172,7 +172,7 @@ public class UserOutboxHelper {
         String payload;
         try {
             payload = objectMapper.writeValueAsString(event);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(topic + " 페이로드를 만들지 못했다: userId=" + userId, e);
         }
         outboxEventRepository.save(new OutboxEvent(String.valueOf(userId), AGGREGATE_TYPE, topic, payload)
@@ -194,7 +194,7 @@ public class UserOutboxHelper {
         String payload;
         try {
             payload = objectMapper.writeValueAsString(body);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("가입 확인 메일 행을 만들지 못했다: userId=" + user.getUserId(), e);
         }
         outboxEventRepository.save(new OutboxEvent(String.valueOf(user.getUserId()), AGGREGATE_TYPE,

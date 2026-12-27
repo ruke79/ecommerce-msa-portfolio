@@ -17,7 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.chat_service.model.ChatMember;
 import com.project.chat_service.repository.jpa.ChatMemberRepository;
 import com.project.common.outbox.OutboxTraceContext;
@@ -49,7 +49,7 @@ class UserLifecycleConsumerTest {
                 org.mockito.ArgumentMatchers.any(org.springframework.data.mongodb.core.query.UpdateDefinition.class),
                 org.mockito.ArgumentMatchers.<Class<?>>any()))
                 .thenReturn(com.mongodb.client.result.UpdateResult.acknowledged(0, 0L, null));
-        consumer = new UserLifecycleConsumer(new UserMessageListener(repository, mongo), new ObjectMapper(),
+        consumer = new UserLifecycleConsumer(new UserMessageListener(repository, mongo), com.project.common.json.PlainJson.MAPPER,
                 new OutboxTraceContext(() -> null, () -> null));
         member = ChatMember.builder().id(USER_ID)
                 .nickname("옛이름").imageUrl("old.png").build();

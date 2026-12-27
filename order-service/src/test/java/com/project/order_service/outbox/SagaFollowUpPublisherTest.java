@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.CartEmptyItem;
 import com.project.common.message.dto.request.CartEmptyRequest;
 import com.project.common.message.dto.request.OrderProductRequest;
@@ -41,7 +41,7 @@ import com.project.order_service.ports.output.message.publisher.ProductUpdateKaf
 @DisplayName("order-service — 사가 후속 메시지의 아웃박스 발행")
 class SagaFollowUpPublisherTest {
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = com.project.common.json.PlainJson.MAPPER;
 
     private static <V> CompletableFuture<SendResult<String, V>> sent(String topic) {
         return CompletableFuture.completedFuture(new SendResult<>(new ProducerRecord<>(topic, "k", null),

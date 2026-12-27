@@ -63,9 +63,7 @@ class JacksonParityTest {
      */
     @Test
     void mainSourcesDoNotBringBackJackson2Converters() throws IOException {
-        // 결제 대행사 · 환율 클라이언트 — 응답을 Jackson 2 JsonNode 로 읽는다(서비스 코드 전환 때 함께 지운다, docs/104 §2-3)
-        // [JA] 決済代行 · 為替クライアント — 応答を Jackson 2 の JsonNode で読む(サービスコードの移行時に一緒に消す)
-        List<String> allowed = List.of("common/src/main/java/com/project/common/config/Jackson2Http.java");
+        List<String> allowed = List.of();
         List<String> markers = List.of("MappingJackson2HttpMessageConverter", "MappingJackson2MessageConverter",
                 "preferred-json-mapper", "Jackson2JsonEncoder", "Jackson2JsonDecoder");
         Path root = repoRoot();
@@ -119,6 +117,63 @@ class JacksonParityTest {
                     .toList();
         }
         assertThat(offenders).as("본문을 Jackson 2 트리 형으로 받는다 — tools.jackson.databind.JsonNode 로").isEmpty();
+    }
+
+    /** 아직 Jackson 2 로 남은 곳 — Redis 직렬화기(3단계) · OAuth2 인가 요청(4단계) · 로그 가림(logstash 인코더가 Jackson 2). [JA] まだ Jackson 2 に残る所。 */
+    private static final List<String> STILL_JACKSON2 = List.of(
+            "cart-service/src/main/java/com/project/cart_service/config/redis/RedissonConfig.java",
+            "catalog-service/src/main/java/com/project/catalog_service/config/redis/PageJacksonModule.java",
+            "catalog-service/src/main/java/com/project/catalog_service/config/redis/RedisCacheConfig.java",
+            "common/src/main/java/com/project/common/config/RedisConfig.java",
+            "common/src/main/java/com/project/common/logging/SensitiveValueMasker.java",
+            "order-service/src/main/java/com/project/order_service/config/redis/RedisCacheConfig.java",
+            "user-service/src/main/java/com/project/userservice/config/redis/RedisSslConfig.java",
+            "user-service/src/main/java/com/project/userservice/security/oauth2/repository/RedisOAuth2AuthorizationRequestRepository.java");
+
+    /**
+     * 전환 2단계 (나) — 서비스 코드는 Jackson 3 만 쓴다. Jackson 2 의 매퍼 · 트리는 목록의 파일에만(단계가 끝날 때마다 줄인다).
+     * 새 코드가 Jackson 2 를 다시 쓰면 HTTP 응답과 다른 규칙의 JSON 이 아웃박스 · Kafka 에 실린다. 목록에서 사라진 파일이 남아 있어도 실패.
+     * [JA] 移行の第 2 段階 (ロ) — サービスコードは Jackson 3 だけを使う。Jackson 2 は一覧のファイルにだけ(段階ごとに減らす)。
+     */
+    @Test
+    void mainSourcesUseJackson2OnlyWhereListed() throws IOException {
+        java.util.regex.Pattern jackson2 = java.util.regex.Pattern.compile("com\\.fasterxml\\.jackson\\.(databind|core|datatype)\\.");
+        List<String> found = mainSources(text -> jackson2.matcher(text).find());
+        assertThat(found).as("Jackson 2 를 쓰는 main 소스 — 늘었으면 tools.jackson 으로, 줄었으면 목록에서 뺀다")
+                .containsExactlyInAnyOrderElementsOf(STILL_JACKSON2);
+    }
+
+    /**
+     * Jackson 3 의 트리에서 인자 없는 강제 변환은 맞지 않는 값에 던진다(Jackson 2 는 0 · 빈 글자) — 바깥에서 온 본문(결제 대행사 · 웹훅 · Kafka)을
+     * 읽는 곳이 값 하나로 죽지 않도록 기본값을 주는 꼴만 쓴다. asText · textValue 는 Jackson 2 의 이름(지금은 폐기 예정 별칭)이다.
+     * [JA] Jackson 3 のツリーでは引数なしの強制変換は合わない値で例外を投げる(Jackson 2 は 0 · 空文字) — 既定値を渡す形だけを使う。
+     */
+    @Test
+    void treeReadsPassDefaults() throws IOException {
+        java.util.regex.Pattern bare = java.util.regex.Pattern.compile(
+                "\\.(asInt|asLong|asDouble|asBoolean|asString|stringValue|textValue|asText)\\(\\)|\\.asText\\(");
+        List<String> offenders = mainSources(text -> text.contains("tools.jackson.databind")
+                && text.lines().anyMatch(line -> bare.matcher(line).find() && !line.contains("Hashing.")));
+        assertThat(offenders).as("기본값 없는 트리 읽기 — asString(\"\") · asInt(0) · asLong(0L) · asBoolean(false) · stringValue(null) 로").isEmpty();
+    }
+
+    private static List<String> mainSources(java.util.function.Predicate<String> matches) throws IOException {
+        Path root = repoRoot();
+        try (Stream<Path> walk = Files.walk(root)) {
+            return walk.filter(p -> p.toString().endsWith(".java"))
+                    .filter(p -> p.toString().replace('\\', '/').contains("/src/main/"))
+                    .filter(p -> !RepoCopies.isCopy(root, p))
+                    .filter(p -> {
+                        try {
+                            return matches.test(Files.readString(p));
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    })
+                    .map(p -> root.relativize(p).toString().replace('\\', '/'))
+                    .sorted()
+                    .toList();
+        }
     }
 
     private static Path repoRoot() {

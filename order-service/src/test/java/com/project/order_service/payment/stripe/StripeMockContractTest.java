@@ -142,7 +142,7 @@ class StripeMockContractTest {
             // [JA] 待てば遅いだけで同じ答え — 再試行すれば通る(その都度の遅延)
             assertThat(gateway("sk_test_loadmock", "JPY", 9000).verify(slowId).amount()).isEqualByComparingTo("700");
         } finally {
-            String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(res.body()).path("id").asText();
+            String id = com.project.common.json.PlainJson.MAPPER.readTree(res.body()).path("id").asString("");
             admin.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(
                     "http://" + mock.getHost() + ":" + mock.getMappedPort(8080) + "/__admin/mappings/" + id)).DELETE().build(),
                     java.net.http.HttpResponse.BodyHandlers.discarding());

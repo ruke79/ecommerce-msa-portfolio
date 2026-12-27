@@ -18,8 +18,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.filter.CharacterEncodingFilter;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.chat_service.common.util.TokenHandler;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +42,7 @@ public class MvcTestBasic {
     MockMvc mvc;
 
     @Autowired
-    ObjectMapper mapper;
+    JsonMapper mapper;
 
 
 
@@ -53,7 +53,7 @@ public class MvcTestBasic {
                 .build();
     }
 
-    protected String createStringJson(Object dto) throws JsonProcessingException {
+    protected String createStringJson(Object dto) throws JacksonException {
         return mapper.writeValueAsString(dto);
     }
 }

@@ -6,7 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.sms.HttpSmsSender;
 import com.project.notification_service.sms.LoggingSmsSender;
 import com.project.notification_service.sms.SmsSender;
@@ -71,7 +71,7 @@ public class SmsConfig {
     private String solapiIntlToFormat;
 
     @Bean
-    public SmsSender smsSender(ObjectMapper objectMapper) {
+    public SmsSender smsSender(JsonMapper objectMapper) {
         if ("solapi".equalsIgnoreCase(provider)) {
             return solapi(objectMapper);
         }
@@ -116,7 +116,7 @@ public class SmsConfig {
      * 매 발송이 401 · 발신번호 미등록으로 영구 실패하며 인증번호가 하나도 안 나간다 — 기동에서 막는다.
      * [JA] キー · シークレット · 発信番号が揃わなければ起動を止める。
      */
-    SmsSender solapi(ObjectMapper objectMapper) {
+    SmsSender solapi(JsonMapper objectMapper) {
         if (solapiApiKey.isBlank() || solapiApiSecret.isBlank() || from.isBlank()) {
             throw new IllegalStateException(
                     "notification.sms.provider=solapi 이지만 SOLAPI_API_KEY · SOLAPI_API_SECRET · SMS_FROM 중 비어 있는 것이 있습니다. "

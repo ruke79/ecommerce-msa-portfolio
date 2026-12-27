@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.constants.PaymentStatus;
@@ -90,7 +90,7 @@ class OrderRefundTest {
 
 
         service = new OrderDataService(
-                orderRepository, new ObjectMapper(), mock(OrderAddressRepository.class), outboxHelper,
+                orderRepository, com.project.common.json.PlainJson.MAPPER, mock(OrderAddressRepository.class), outboxHelper,
                 new PaymentGateways(List.of(gateway)), testPolicy());
         // 서비스는 "취소 직전 잔액" 을 싣는 6인자 판을 부른다. 이 목의 기본 메서드는 실제처럼 5인자 판으로 넘긴다 — 아래 검증들이
         // 5인자 판을 본다(잔액을 쓰는 것은 포트원 어댑터뿐이다).

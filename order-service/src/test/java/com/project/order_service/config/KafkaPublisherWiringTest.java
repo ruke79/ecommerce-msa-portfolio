@@ -8,7 +8,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.order_service.ports.output.message.publisher.CartEmptyKafkaPublisher;
 import com.project.order_service.ports.output.message.publisher.CartRollbackKafkaPublisher;
 import com.project.order_service.ports.output.message.publisher.CouponRollbackKafkaPublisher;
@@ -46,7 +46,7 @@ class KafkaPublisherWiringTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withPropertyValues("kafka.url=localhost:9092")
-            .withBean(ObjectMapper.class, ObjectMapper::new)
+            .withBean(JsonMapper.class, JsonMapper::new)
             .withUserConfiguration(KafkaProducerConfig.class,
                     OrderCompletedKafkaPublisher.class,
                     OrderRefundedKafkaPublisher.class,

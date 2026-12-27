@@ -20,7 +20,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.dto.order.AdminOrderSummaryDto;
@@ -45,7 +45,7 @@ class AdminOrderListTest {
         orderRepository = mock(OrderRepository.class);
         userServiceClient = mock(com.project.order_service.client.UserServiceClient.class);
         service = new OrderDataService(orderRepository,
-                new ObjectMapper(),
+                com.project.common.json.PlainJson.MAPPER,
                 mock(OrderAddressRepository.class), mock(PaymentOutboxHelper.class),
                 new PaymentGateways(List.of()),
                 new com.project.order_service.payment.PaymentCurrencyPolicy());

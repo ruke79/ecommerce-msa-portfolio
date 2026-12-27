@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.event.CustomerTier;
 import com.project.userservice.message.UserOutboxHelper;
 import com.project.userservice.message.repository.jpa.OutboxEventRepository;
@@ -50,7 +50,7 @@ class SyntheticAudienceTest {
     @DisplayName("🔴 가입 이벤트(user-created)에 합성 표시 — 합성은 true, 보통 가입은 false")
     void userCreatedCarriesTheFlag() throws Exception {
         OutboxEventRepository repo = mock(OutboxEventRepository.class);
-        ObjectMapper mapper = new ObjectMapper();
+        JsonMapper mapper = com.project.common.json.PlainJson.MAPPER;
         UserOutboxHelper helper = new UserOutboxHelper(repo, mapper,
                 mock(com.project.common.outbox.OutboxTraceContext.class),
                 mock(com.project.common.outbox.OutboxRelayTrigger.class),
@@ -61,7 +61,7 @@ class SyntheticAudienceTest {
 
         ArgumentCaptor<OutboxEvent> saved = ArgumentCaptor.forClass(OutboxEvent.class);
         verify(repo, org.mockito.Mockito.times(2)).save(saved.capture());
-        assertThat(mapper.readTree(saved.getAllValues().get(0).getPayload()).get("synthetic").asBoolean()).isTrue();
-        assertThat(mapper.readTree(saved.getAllValues().get(1).getPayload()).get("synthetic").asBoolean()).isFalse();
+        assertThat(mapper.readTree(saved.getAllValues().get(0).getPayload()).get("synthetic").asBoolean(false)).isTrue();
+        assertThat(mapper.readTree(saved.getAllValues().get(1).getPayload()).get("synthetic").asBoolean(false)).isFalse();
     }
 }

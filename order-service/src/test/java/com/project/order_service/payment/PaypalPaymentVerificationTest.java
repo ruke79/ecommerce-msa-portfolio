@@ -17,7 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.constants.PaymentStatus;
@@ -82,7 +82,7 @@ class PaypalPaymentVerificationTest {
 
         service = new OrderDataService(
                 orderRepository,
-                new ObjectMapper(),
+                com.project.common.json.PlainJson.MAPPER,
                 mock(OrderAddressRepository.class),
                 outboxHelper,
                 // 포트가 생기면서 검증기는 게이트웨이 뒤로 갔다. 이 테스트가 고정하는
@@ -492,7 +492,7 @@ class PaypalPaymentVerificationTest {
                 return verified;
             }
         };
-        return new OrderDataService(orderRepository, new ObjectMapper(),
+        return new OrderDataService(orderRepository, com.project.common.json.PlainJson.MAPPER,
                 mock(OrderAddressRepository.class), outboxHelper, new PaymentGateways(java.util.List.of(gateway)), testPolicy());
     }
 

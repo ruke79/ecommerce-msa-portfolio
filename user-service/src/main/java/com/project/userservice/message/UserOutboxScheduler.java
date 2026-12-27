@@ -14,7 +14,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.UserCreatedRequest;
 import com.project.userservice.message.model.OutboxEvent;
 import com.project.userservice.message.producer.UserCreatedProducer;
@@ -91,7 +91,7 @@ public class UserOutboxScheduler implements OutboxScheduler {
     /** 프로필 변경·탈퇴(docs/48 §6-⑤). */
     // [JA] プロフィール変更・退会(docs/48 §6-⑤)。
     private final com.project.userservice.message.producer.UserLifecycleProducer lifecycleProducer;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
 
     /**

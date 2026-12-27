@@ -32,6 +32,8 @@ import org.junit.jupiter.api.io.TempDir;
  * ② 決めた負荷(Prometheus のリクエスト/秒)に届くまではサンプルを始めない — 段階上げの前の段階を取ると見当違いの所を直す。
  * ③ Pod の中に結果がなければ(サンプル中の再起動)古いファイルを成功に見せず失敗で終わる。表の束は葉に最も近い既知の束である。
  * kubectl · curl · async-profiler は偽物に替えて実行する(bash · POSIX がなければスキップ)。
+ *
+ * <p>[JA] 本番クラスタは何も入れる前に拒否 · 決めた負荷に届くまでサンプルを始めない · Pod 内に結果がなければ失敗で終わる。
  */
 @DisplayName("ops/58 — 부하 중 CPU 프로파일 (docs/83 §4)")
 class CpuProfileScriptTest {
@@ -60,7 +62,7 @@ class CpuProfileScriptTest {
     // [JA] async-profiler の形の collapsed — Java フレームはスラッシュ、JVM は C++ フレーム。
     private static final String COLLAPSED = String.join("\n",
             "java/lang/Thread.run;io/netty/channel/nio/NioEventLoop.run;sun/security/ssl/SSLEngineImpl.wrap;com/sun/crypto/provider/GaloisCounterMode.doFinal 50",
-            "java/lang/Thread.run;com/project/catalog_service/service/HomeService.home;com/fasterxml/jackson/databind/ObjectMapper.writeValueAsBytes;java/lang/String.charAt 30",
+            "java/lang/Thread.run;com/project/catalog_service/service/HomeService.home;com/fasterxml/jackson/databind/JsonMapper.writeValueAsBytes;java/lang/String.charAt 30",
             "java/lang/Thread.run;com/project/catalog_service/MarkupCompiler.render 10",
             "G1ParScanThreadState::trim_queue 7",
             "C2Compiler::compile_method 3",

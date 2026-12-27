@@ -12,7 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.PaymentStatus;
 import com.project.common.message.dto.response.PaymentResponse;
 import com.project.common.outbox.OutboxRelayTrigger;
@@ -40,7 +40,7 @@ class OrderOutboxRelayOnCommitTest {
         OrderOutboxRepository repository = mock(OrderOutboxRepository.class);
         when(repository.save(any(OrderOutboxEvent.class))).thenAnswer(i -> i.getArgument(0));
         trigger = mock(OutboxRelayTrigger.class);
-        helper = new OrderOutboxHelper(repository, new ObjectMapper(), OutboxTraceContext.NOOP, trigger);
+        helper = new OrderOutboxHelper(repository, com.project.common.json.PlainJson.MAPPER, OutboxTraceContext.NOOP, trigger);
     }
 
     private static PaymentResponse response() {

@@ -8,9 +8,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.PaymentStatus;
 import com.project.common.message.dto.response.PaymentResponse;
 import com.project.common.outbox.OutboxStatus;
@@ -27,7 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 public class OrderOutboxHelper {
 
     private final OrderOutboxRepository orderOutboxRepository;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
     // 커밋되면 폴링을 기다리지 않고 바로 릴레이한다 — 결제 사가의 두 번째 대기(최대 10초)를 없앤다(docs/56).
     // [JA] コミットされたらポーリングを待たずにすぐリレーする — 決済サガの二つ目の待ち(最大 10 秒)をなくす(docs/56)。
@@ -109,7 +109,7 @@ public class OrderOutboxHelper {
       private String createPayload(PaymentResponse payload) {
         try {
             return objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("Could not create PayRequest object for order id: {}",
             payload.getOrderId(), e);
             throw new PaymentDomainException("Could not create PayRequest object for order id: " +
@@ -151,7 +151,7 @@ public class OrderOutboxHelper {
     public PaymentStatus paymentStatusOf(OrderOutboxEvent event) {
         try {
             JsonNode node = objectMapper.readTree(event.getPayload()).path("paymentStatus");
-            return node.isMissingNode() || node.isNull() ? null : PaymentStatus.valueOf(node.asText());
+            return node.isMissingNode() || node.isNull() ? null : PaymentStatus.valueOf(node.asString(""));
         } catch (Exception e) {
             log.warn("아웃박스 페이로드에서 결제 상태를 읽지 못함: outboxId={}", event.getId());
             return null;

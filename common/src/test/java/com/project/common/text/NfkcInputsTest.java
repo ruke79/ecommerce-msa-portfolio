@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.dto.catalog.request.SearchParamsRequest;
 import com.project.common.dto.order.OrderAddressDto;
 
@@ -17,7 +17,7 @@ import com.project.common.dto.order.OrderAddressDto;
 @DisplayName("공통 DTO — 검색어 · 배송지 번호는 받을 때 NFKC")
 class NfkcInputsTest {
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final JsonMapper mapper = com.project.common.json.PlainJson.MAPPER;
 
     @Test
     @DisplayName("🔴 검색어 — 전각 · 반각 카나 · 전각 공백이 같은 검색이 된다(캐시 키도 하나)")

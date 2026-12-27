@@ -15,8 +15,8 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.PaymentRequest;
 import com.project.common.message.dto.response.PaymentResponse;
 import com.project.common.outbox.OutboxStatus;
@@ -32,7 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class PaymentRequestKafkaPublisher {
 
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final KafkaTemplate<String, PaymentRequest> kafkaTemplate;
 
     // 발행을 트랜잭션 안에서 기다리므로, 이 값이 곧 행 잠금을 쥐고 있는 최대 시간이다.
@@ -49,10 +49,12 @@ public class PaymentRequestKafkaPublisher {
      *
      *
      *
+     *
      * @return 이 이벤트의 상태가 <b>확정</b>되었으면 true(COMPLETED 또는 재시도 불가로 FAILED),
      *         일시적 실패라 다음 폴링에서 다시 시도해야 하면 false.
      *         [JA] このイベントの状態が<b>確定</b>したら true(COMPLETED または再試行不可で FAILED)、
      *              一時的な失敗で次のポーリングで再試行すべきなら false。
+     *
      *
      *
      *
@@ -128,7 +130,7 @@ public class PaymentRequestKafkaPublisher {
     public <T> T getOrderEventPayload(String payload, Class<T> outputType) {
         try {
             return objectMapper.readValue(payload, outputType);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("Could not read {} object!", outputType.getName(), e);
             throw new OrderDomainException("Could not read " + outputType.getName() + " object!", e);
         }

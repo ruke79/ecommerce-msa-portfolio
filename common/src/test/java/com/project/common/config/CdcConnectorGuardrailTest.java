@@ -14,8 +14,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Debezium 아웃박스 커넥터가 <b>스케줄러 릴레이와 같은 토픽·키 규칙</b>을 쓰는지 지키는 가드레일.
@@ -58,7 +58,7 @@ class CdcConnectorGuardrailTest {
     @Test
     @DisplayName("네 커넥터 모두: event_type 라우팅, 스케줄러와 같은 토픽 이름, aggregate_id 키, StringConverter")
     void connectorsMatchSchedulerRelay() throws IOException {
-        ObjectMapper om = new ObjectMapper();
+        JsonMapper om = com.project.common.json.PlainJson.MAPPER;
         List<String> offenders = new ArrayList<>();
 
         for (String file : CONNECTORS) {
@@ -105,6 +105,6 @@ class CdcConnectorGuardrailTest {
 
     private static String text(JsonNode c, String key) {
         JsonNode n = c.get(key);
-        return n == null ? "" : n.asText();
+        return n == null ? "" : n.asString("");
     }
 }

@@ -18,7 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.model.Order;
@@ -56,7 +56,7 @@ class PortOnePaymentServiceTest {
         data = mock(OrderDataService.class);
         gateway = mock(PortOneGateway.class);
         bankTransfer = mock(BankTransferService.class);
-        service = new PortOnePaymentService(cached, data, gateway, Optional.empty(), new ObjectMapper(), bankTransfer);
+        service = new PortOnePaymentService(cached, data, gateway, Optional.empty(), com.project.common.json.PlainJson.MAPPER, bankTransfer);
 
         Order order = Order.builder().orderId(1L).trackingId("track-1").customerId(7L)
                 .orderStatus(OrderStatus.NOT_PROCESSED).paymentMethod("portone").build();

@@ -7,8 +7,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxTraceContext;
 import com.project.notification_service.service.RestockSubscriptionService;
 
@@ -33,7 +33,7 @@ import lombok.extern.slf4j.Slf4j;
 public class RestockEventListener {
 
     private final RestockSubscriptionService restockService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     /** 레코드 헤더의 traceparent 로 보낸 쪽의 추적을 이어받는다(docs/51 §4h). */
     // [JA] レコードヘッダーの traceparent で送信側のトレースを引き継ぐ(docs/51 §4h)。
     private final OutboxTraceContext outboxTraceContext;
@@ -78,7 +78,7 @@ public class RestockEventListener {
 
     private static String text(JsonNode node, String name) {
         JsonNode v = node.get(name);
-        return v == null || v.isNull() ? null : v.asText();
+        return v == null || v.isNull() ? null : v.asString("");
     }
 
     private static Long number(JsonNode node, String name) {
@@ -87,10 +87,10 @@ public class RestockEventListener {
             return null;
         }
         if (v.isNumber()) {
-            return v.asLong();
+            return v.asLong(0L);
         }
         try {
-            return Long.parseLong(v.asText());
+            return Long.parseLong(v.asString(""));
         } catch (NumberFormatException e) {
             return null;
         }

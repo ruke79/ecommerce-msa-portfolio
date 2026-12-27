@@ -16,8 +16,8 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.userservice.constants.TokenType;
 import com.project.userservice.model.User;
 import com.project.userservice.model.redis.RefreshToken;
@@ -134,8 +134,10 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
 
         LoginRequest loginInfo;
         try {
-            loginInfo = new ObjectMapper().readValue(request.getInputStream(), LoginRequest.class);
-        } catch (IOException e) {
+            loginInfo = com.project.common.json.PlainJson.MAPPER.readValue(request.getInputStream(), LoginRequest.class);
+        } catch (IOException | JacksonException e) {
+            // Jackson 3 의 파싱 오류는 IOException 이 아니다(RuntimeException) — 함께 잡지 않으면 깨진 본문이 400 이 아니라 500 이 된다
+            // [JA] Jackson 3 のパースエラーは IOException ではない — 一緒に捕まえないと壊れた本文が 400 でなく 500 になる
             // 본문이 JSON 이 아니거나 읽다 끊겼다. 사용자가 고칠 수 있는 것이 아니므로
             // 내용은 로그로만 남긴다 — 파싱 오류 메시지에 본문 일부(=비밀번호)가 섞여
             // 나갈 수 있어 응답에 실을 수 없다.
@@ -226,7 +228,7 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
             response.setContentType("application/json");
             response.setCharacterEncoding("utf-8");
             response.setStatus(HttpStatus.OK.value());
-            response.getWriter().write(new ObjectMapper().writeValueAsString(new LoginResponse(
+            response.getWriter().write(com.project.common.json.PlainJson.MAPPER.writeValueAsString(new LoginResponse(
                     userDetails.getUsername(), roles, "Two-factor code required", TWO_FACTOR_REQUIRED_CODE)));
             log.info("로그인 1단계 통과 — 2FA 확인 대기. userId={}", userDetails.getId());
             return;
@@ -245,7 +247,7 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
 
         RefreshToken refreshToken = null;
 
-        ObjectMapper om = new ObjectMapper();
+        JsonMapper om = com.project.common.json.PlainJson.MAPPER;
 
         String data = null;
 
@@ -328,7 +330,7 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
             
             log.info("Login Success");
 
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // TODO Auto-generated catch block
             response.setStatus(401);
         }
@@ -384,14 +386,14 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
             // 공격 신호가 있는데 확인 메일을 보낼 수 없다 — 이때는 통과시키지 않는다(신호가 없는 평소에는 여기 오지 않는다).
             // [JA] 攻撃シグナルがあるのに確認メールを送れない — このときは通さない(シグナルのない普段はここに来ない)。
             response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
-            response.getWriter().write(new ObjectMapper().writeValueAsString(java.util.Map.of("message",
+            response.getWriter().write(com.project.common.json.PlainJson.MAPPER.writeValueAsString(java.util.Map.of("message",
                     com.project.common.i18n.ClientText.localize("지금은 로그인 확인 메일을 보낼 수 없습니다. 잠시 후 다시 시도해 주세요."))));
             return true;
         }
         response.addCookie(jwtUtils.createCookie(com.project.userservice.security.risk.LoginRiskGuard.COOKIE,
                 issued.issued().cookieValue(), com.project.userservice.security.risk.LoginRiskGuard.CHALLENGE_TTL));
         response.setStatus(HttpStatus.OK.value());
-        response.getWriter().write(new ObjectMapper().writeValueAsString(new LoginResponse(
+        response.getWriter().write(com.project.common.json.PlainJson.MAPPER.writeValueAsString(new LoginResponse(
                 userDetails.getUsername(), roles, "Login check required", LOGIN_CHECK_REQUIRED_CODE)));
         // 코드 · 쿠키 값은 남기지 않는다 — 신호 이름만.
         // [JA] コード・Cookie の値は残さない — シグナル名だけ。
@@ -543,6 +545,7 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
      * 辞書が選び、サーバーは何が起きたかだけを知らせる。失敗経路がすでに使っている方式と同じである。
      *
      *
+     *
      * @see com.project.userservice.security.response.LoginResponse
      */
     public static final String LOGIN_SUCCESS_CODE = "login_success";
@@ -599,8 +602,8 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
             if (failure.code() != null) {
                 payload.put("code", failure.code());
             }
-            response.getWriter().write(new ObjectMapper().writeValueAsString(payload));
-        } catch (IOException e) {
+            response.getWriter().write(com.project.common.json.PlainJson.MAPPER.writeValueAsString(payload));
+        } catch (IOException | JacksonException e) {
             // 본문 없이 상태 코드만 나가도 치명적이지는 않다 — 조용히 넘어간다.
             // [JA] 本文なしでステータスコードだけが出ても致命的ではない — 静かにやり過ごす。
             log.warn("로그인 실패 응답을 쓰지 못했습니다: {}", e.getMessage());

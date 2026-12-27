@@ -18,8 +18,8 @@ import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.mock.http.MockHttpOutputMessage;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.catalog_service.dto.EventDtos.EventDetailView;
 import com.project.catalog_service.dto.HomeDtos.HomeSectionView;
 import com.project.catalog_service.dto.HomeDtos.HomeView;
@@ -76,12 +76,12 @@ class ProductCardResponsesTest {
     private static JsonNode write(JacksonJsonHttpMessageConverter converter, Object body) throws Exception {
         MockHttpOutputMessage out = new MockHttpOutputMessage();
         converter.write(body, MediaType.APPLICATION_JSON, out);
-        return new ObjectMapper().readTree(out.getBodyAsBytes());
+        return com.project.common.json.PlainJson.MAPPER.readTree(out.getBodyAsBytes());
     }
 
     private static Set<String> keys(JsonNode node) {
         Set<String> keys = new TreeSet<>();
-        node.fieldNames().forEachRemaining(keys::add);
+        node.propertyNames().iterator().forEachRemaining(keys::add);
         return keys;
     }
 
@@ -89,19 +89,19 @@ class ProductCardResponsesTest {
     // [JA] 商品一つがカードのフィールドだけ — そして画面・k6 が読む値はそのまま。
     private static void assertCard(JsonNode p, String id) {
         assertThat(keys(p)).as("상품 — 허용 목록만").containsExactlyInAnyOrder("id", "name", "slug", "status", "skus");
-        assertThat(p.get("id").asText()).isEqualTo(id);
-        assertThat(p.get("slug").asText()).isEqualTo("shirt-" + id);
-        assertThat(p.get("status").asText()).as("stockStateOf 의 SOLD_OUT 판정").isEqualTo("ACTIVE");
+        assertThat(p.get("id").asString("")).isEqualTo(id);
+        assertThat(p.get("slug").asString("")).isEqualTo("shirt-" + id);
+        assertThat(p.get("status").asString("")).as("stockStateOf 의 SOLD_OUT 판정").isEqualTo("ACTIVE");
         JsonNode sku = p.get("skus").get(0);
         assertThat(keys(sku)).containsExactlyInAnyOrder("id", "images", "discount", "color", "sizes");
-        assertThat(sku.get("discount").asInt()).isEqualTo(10);
-        assertThat(sku.get("images").get(0).asText()).isEqualTo("https://img/" + id + ".jpg");
+        assertThat(sku.get("discount").asInt(0)).isEqualTo(10);
+        assertThat(sku.get("images").get(0).asString("")).isEqualTo("https://img/" + id + ".jpg");
         assertThat(keys(sku.get("color"))).as("색 견본").containsExactlyInAnyOrder("id", "color", "colorImage");
         JsonNode held = sku.get("sizes").get(0);
         assertThat(keys(held)).as("사이즈 — 가격 · 재고 배지").containsExactlyInAnyOrder("size", "price", "quantity", "onHold");
         assertThat(held.get("price").decimalValue()).isEqualByComparingTo("39.90");
-        assertThat(held.get("quantity").asInt()).isEqualTo(2);
-        assertThat(held.get("onHold").asInt()).isEqualTo(1);
+        assertThat(held.get("quantity").asInt(0)).isEqualTo(2);
+        assertThat(held.get("onHold").asInt(0)).isEqualTo(1);
         assertThat(keys(sku.get("sizes").get(1))).as("잡힌 수 0 은 싣지 않는다(원래 규칙)").containsExactlyInAnyOrder("size", "price", "quantity");
     }
 
@@ -119,8 +119,8 @@ class ProductCardResponsesTest {
         assertThat(content).hasSize(2);
         assertCard(content.get(0), "1");
         assertCard(content.get(1), "2");
-        assertThat(json.get("colors").get(0).asText()).as("메뉴는 상품이 아니다 — 그대로").isEqualTo("red");
-        assertThat(json.get("totalProducts").asInt()).isEqualTo(2);
+        assertThat(json.get("colors").get(0).asString("")).as("메뉴는 상품이 아니다 — 그대로").isEqualTo("red");
+        assertThat(json.get("totalProducts").asInt(0)).isEqualTo(2);
     }
 
     @Test
@@ -130,7 +130,7 @@ class ProductCardResponsesTest {
         HomeView home = new HomeView(List.of(new HomeSectionView(1L, "신상", "GRID", "3", null, List.of(product("7")))));
         JsonNode homeJson = write(converter, home);
         assertCard(homeJson.get("sections").get(0).get("products").get(0), "7");
-        assertThat(homeJson.get("sections").get(0).get("title").asText()).isEqualTo("신상");
+        assertThat(homeJson.get("sections").get(0).get("title").asString("")).isEqualTo("신상");
 
         JsonNode eventJson = write(converter, new EventDetailView(null, List.of(product("8"))));
         assertCard(eventJson.get("products").get(0), "8");

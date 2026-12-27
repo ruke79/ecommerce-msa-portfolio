@@ -1,6 +1,6 @@
 package com.project.catalog_service.searchlog;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
 public class SearchLogListener {
 
     private final SearchLogStore store;
-    private final ObjectMapper json;
+    private final JsonMapper json;
     /** 레코드 헤더의 traceparent 로 보낸 쪽(비컨 요청)의 추적을 이어받는다(docs/51 §4h, B-60b). [JA] レコードヘッダーの traceparent で送った側(ビーコン要求)の追跡を引き継ぐ(docs/51 §4h、B-60b)。 */
     private final OutboxTraceContext outboxTraceContext;
 

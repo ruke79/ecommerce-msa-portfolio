@@ -14,7 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.NotificationType;
 import com.project.notification_service.service.NotificationService;
 
@@ -33,7 +33,7 @@ class PaymentNotificationTest {
 
     private final NotificationService notificationService = mock(NotificationService.class);
     private final NotificationEventListener listener =
-            new NotificationEventListener(notificationService, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP);
+            new NotificationEventListener(notificationService, com.project.common.json.PlainJson.MAPPER, com.project.common.outbox.OutboxTraceContext.NOOP);
 
     private static String response(String status) {
         return """

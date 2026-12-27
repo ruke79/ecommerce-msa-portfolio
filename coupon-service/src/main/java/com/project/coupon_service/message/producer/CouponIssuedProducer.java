@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.coupon_service.model.Coupon;
 
 import lombok.extern.slf4j.Slf4j;
@@ -46,7 +46,7 @@ import lombok.extern.slf4j.Slf4j;
 public class CouponIssuedProducer {
 
     private final KafkaTemplate<String, String> kafkaTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     @Value("${coupon.topics.issued:coupon-issued}")
     private String topic;
@@ -66,7 +66,7 @@ public class CouponIssuedProducer {
      */
     public CouponIssuedProducer(
             @Qualifier("couponEventKafkaTemplate") KafkaTemplate<String, String> kafkaTemplate,
-            ObjectMapper objectMapper) {
+            JsonMapper objectMapper) {
         this.kafkaTemplate = kafkaTemplate;
         this.objectMapper = objectMapper;
     }

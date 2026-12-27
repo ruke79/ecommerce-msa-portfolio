@@ -29,7 +29,7 @@ import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.listener.BatchMessageListener;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxTraceContext;
 import com.project.delivery_service.client.OrderServiceClient;
 import com.project.delivery_service.config.KafkaConsumerConfig;
@@ -93,8 +93,8 @@ class PaymentCompletedListenerAdapterTraceTest {
         }
 
         @Bean
-        ObjectMapper objectMapper() {
-            return new ObjectMapper();
+        JsonMapper objectMapper() {
+            return com.project.common.json.PlainJson.MAPPER;
         }
 
         @Bean

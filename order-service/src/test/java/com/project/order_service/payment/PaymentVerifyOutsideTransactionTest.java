@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.outbox.OutboxStatus;
@@ -111,7 +111,7 @@ class PaymentVerifyOutsideTransactionTest {
                         new BigDecimal("1500"), "JPY", TRACKING_ID);
             }
         };
-        service = new OrderDataService(orderRepository, new ObjectMapper(), mock(OrderAddressRepository.class), outboxHelper,
+        service = new OrderDataService(orderRepository, com.project.common.json.PlainJson.MAPPER, mock(OrderAddressRepository.class), outboxHelper,
                 new PaymentGateways(List.of(stripe)), PaypalPaymentVerificationTest.testPolicy());
         service.setTransactionManager(tx);
     }

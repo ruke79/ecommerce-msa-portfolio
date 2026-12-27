@@ -19,8 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.support.serializer.JsonSerializer;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentStatus;
 import com.project.common.constants.PaymentType;
@@ -158,10 +158,10 @@ class AvroWireTest {
         byte[] avro = new AvroDtoSerializer<>(new PaymentResponseAvroMapping()).serialize("payment",
                 PaymentResponse.builder().orderId(123L).customerId(7L).paymentStatus(PaymentStatus.COMPLETED).build());
 
-        JsonNode node = new ObjectMapper().readTree(text.deserialize("payment", avro));
-        assertThat(node.get("orderId").asLong()).isEqualTo(123L);
-        assertThat(node.get("customerId").asLong()).isEqualTo(7L);
-        assertThat(node.get("paymentStatus").asText()).isEqualTo("COMPLETED");   // delivery 가 "COMPLET" 을 찾는다 [JA] delivery が "COMPLET" を探す
+        JsonNode node = com.project.common.json.PlainJson.MAPPER.readTree(text.deserialize("payment", avro));
+        assertThat(node.get("orderId").asLong(0L)).isEqualTo(123L);
+        assertThat(node.get("customerId").asLong(0L)).isEqualTo(7L);
+        assertThat(node.get("paymentStatus").asString("")).isEqualTo("COMPLETED");   // delivery 가 "COMPLET" 을 찾는다 [JA] delivery が "COMPLET" を探す
 
         String chat = "{\"roomId\":\"r1\"}";
         assertThat(text.deserialize("chat", chat.getBytes(StandardCharsets.UTF_8))).isEqualTo(chat);
@@ -273,23 +273,23 @@ class AvroWireTest {
         assertThat(back.getKind()).isEqualTo("REGISTRATION_CONFIRM");
 
         byte[] bytes = new AvroDtoSerializer<>(new OutgoingMailRequestAvroMapping()).serialize("outgoing-mail", mail);
-        JsonNode node = new ObjectMapper().readTree(new AvroJsonTextDeserializer().deserialize("outgoing-mail", bytes));
-        assertThat(node.get("toEmail").asText()).isEqualTo("a@b.c");
-        assertThat(node.get("params").get("confirmationUrl").asText()).isEqualTo("https://x/y?token=abc");   // OutgoingMailListener.params(command)
-        assertThat(node.get("recipientUserId").asLong()).isEqualTo(7L);
-        assertThat(node.get("sourceEventId").asText()).isEqualTo("evt-1");
+        JsonNode node = com.project.common.json.PlainJson.MAPPER.readTree(new AvroJsonTextDeserializer().deserialize("outgoing-mail", bytes));
+        assertThat(node.get("toEmail").asString("")).isEqualTo("a@b.c");
+        assertThat(node.get("params").get("confirmationUrl").asString("")).isEqualTo("https://x/y?token=abc");   // OutgoingMailListener.params(command)
+        assertThat(node.get("recipientUserId").asLong(0L)).isEqualTo(7L);
+        assertThat(node.get("sourceEventId").asString("")).isEqualTo("evt-1");
     }
 
     @Test
     @DisplayName("문자열 소비자용 JSON 은 예전 Jackson 출력과 같은 모양이다 — 유니온 벗김, enum 이름, 배열, 날짜는 ISO")
     void textShape_matchesOldJacksonOutput() throws Exception {
         byte[] bytes = new AvroDtoSerializer<>(new PaymentRequestAvroMapping()).serialize("order", sampleRequest());
-        JsonNode node = new ObjectMapper().readTree(new AvroJsonTextDeserializer().deserialize("order", bytes));
-        assertThat(node.get("orderId").asLong()).isEqualTo(123L);
-        assertThat(node.get("customerId").asLong()).isEqualTo(7L);           // NotificationEventListener.longOf(event, "customerId")
-        assertThat(node.get("paymentStatus").asText()).isEqualTo("COMPLETED");
+        JsonNode node = com.project.common.json.PlainJson.MAPPER.readTree(new AvroJsonTextDeserializer().deserialize("order", bytes));
+        assertThat(node.get("orderId").asLong(0L)).isEqualTo(123L);
+        assertThat(node.get("customerId").asLong(0L)).isEqualTo(7L);           // NotificationEventListener.longOf(event, "customerId")
+        assertThat(node.get("paymentStatus").asString("")).isEqualTo("COMPLETED");
         assertThat(node.get("couponName").isNull()).isTrue();                // {"string": …} 로 감싸지 않는다 [JA] {"string": …} で包まない
-        assertThat(node.get("createdAt").asText()).startsWith("2026-07-28T00:00:00");
-        assertThat(node.get("amounts").asText()).isEqualTo("59.98");
+        assertThat(node.get("createdAt").asString("")).startsWith("2026-07-28T00:00:00");
+        assertThat(node.get("amounts").asString("")).isEqualTo("59.98");
     }
 }

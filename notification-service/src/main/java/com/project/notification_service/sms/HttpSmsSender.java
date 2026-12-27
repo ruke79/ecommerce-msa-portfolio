@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -57,7 +57,7 @@ public class HttpSmsSender implements SmsSender {
 
     private final HttpConfig config;
     private final HttpClient client;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     public record HttpConfig(
             String url,
@@ -70,7 +70,7 @@ public class HttpSmsSender implements SmsSender {
             Duration timeout) {
     }
 
-    public HttpSmsSender(HttpConfig config, ObjectMapper objectMapper) {
+    public HttpSmsSender(HttpConfig config, JsonMapper objectMapper) {
         this.config = config;
         this.objectMapper = objectMapper;
         this.client = HttpClient.newBuilder()

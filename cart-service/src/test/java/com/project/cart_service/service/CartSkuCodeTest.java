@@ -22,7 +22,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.cart_service.client.CatalogServiceClient;
 import com.project.cart_service.model.Cart;
 import com.project.cart_service.model.CartProduct;
@@ -73,7 +73,7 @@ class CartSkuCodeTest {
         RedisTemplate<String, Object> redis = mock(RedisTemplate.class);
         cache = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(cache);
-        service = new CartService(cartRepository, mock(CartProductRepository.class), catalog, new ObjectMapper(), redis);
+        service = new CartService(cartRepository, mock(CartProductRepository.class), catalog, com.project.common.json.PlainJson.MAPPER, redis);
 
         stored = new Cart[1];
         when(cartRepository.findByUserId(7L)).thenAnswer(i -> Optional.ofNullable(stored[0]));

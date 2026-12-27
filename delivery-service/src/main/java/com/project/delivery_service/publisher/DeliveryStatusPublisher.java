@@ -6,8 +6,8 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxRelayTrigger;
 import com.project.delivery_service.domain.Delivery;
 import com.project.delivery_service.domain.DeliveryStatus;
@@ -59,7 +59,7 @@ public class DeliveryStatusPublisher {
 
     private final DeliveryOutbox outbox;
     private final OutboxRelayTrigger deliveryOutboxTrigger;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     @Value("${delivery.topics.status:delivery-status}")
     private String topic;
@@ -108,7 +108,7 @@ public class DeliveryStatusPublisher {
         String payload;
         try {
             payload = objectMapper.writeValueAsString(event);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("배송 상태 이벤트를 직렬화하지 못했다", e);
         }
         outbox.enqueue(topic, String.valueOf(delivery.getOrderId()), payload);

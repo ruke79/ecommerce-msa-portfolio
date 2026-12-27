@@ -23,7 +23,7 @@ import org.mockito.InOrder;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.dto.order.OrderShippingDto;
 import com.project.delivery_service.carrier.CarrierAdapter;
 import com.project.delivery_service.client.OrderServiceClient;
@@ -220,7 +220,7 @@ class SyntheticDeliveryTest {
         DeliveryService deliveries = mock(DeliveryService.class);
         OrderServiceClient orders = mock(OrderServiceClient.class);
         when(deliveries.createFromOrder(any())).thenReturn(Optional.empty());
-        PaymentCompletedListener listener = new PaymentCompletedListener(deliveries, orders, new ObjectMapper(),
+        PaymentCompletedListener listener = new PaymentCompletedListener(deliveries, orders, com.project.common.json.PlainJson.MAPPER,
                 com.project.common.outbox.OutboxTraceContext.NOOP);
         OrderShippingDto.Address seoul = new OrderShippingDto.Address("여정 손님", "010-0000-0000", "06236",
                 "서울 강남구 테헤란로 1", null, "서울", "서울", "KR");
@@ -259,7 +259,7 @@ class SyntheticDeliveryTest {
     @Test
     @DisplayName("옛 order-service 의 응답(표지 없음)은 진짜 주문으로 읽힌다 — 섞여 도는 배포 중에도 모의 송장이 잘못 붙지 않는다")
     void oldOrderServiceResponseIsARealOrder() throws Exception {
-        OrderShippingDto dto = new ObjectMapper().readValue(
+        OrderShippingDto dto = com.project.common.json.PlainJson.MAPPER.readValue(
                 "{\"orderId\":1,\"customerId\":7,\"orderStatus\":\"PAID\",\"address\":null,\"items\":[]}", OrderShippingDto.class);
         assertThat(dto.synthetic()).isFalse();
     }
@@ -269,7 +269,7 @@ class SyntheticDeliveryTest {
     @Test
     @DisplayName("🔴 운영 설정(개발 스위치 꺼짐)에서도 여정이 켜지면 모의 어댑터가 뜬다 · 둘 다 꺼지면 뜨지 않는다")
     void simulatorAdapterStartsForTheJourney() {
-        ApplicationContextRunner runner = new ApplicationContextRunner().withBean(ObjectMapper.class)
+        ApplicationContextRunner runner = new ApplicationContextRunner().withBean(JsonMapper.class)
                 .withUserConfiguration(CarrierConfig.class);
 
         runner.withPropertyValues("delivery.carriers.simulated.enabled=false", "SYNTHETIC_JOURNEY_ENABLED=true").run(ctx ->

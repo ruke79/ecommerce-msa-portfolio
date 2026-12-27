@@ -27,7 +27,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronizationUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.cart_service.client.CatalogServiceClient;
 import com.project.cart_service.model.Cart;
 import com.project.cart_service.model.CartProduct;
@@ -71,7 +71,7 @@ class CartCatalogCallCountTest {
         when(ops.get(any())).thenAnswer(i -> cache.get(i.<String>getArgument(0)));
         doAnswer(i -> cache.put(i.getArgument(0), i.getArgument(1))).when(ops).set(any(), any(), any(java.time.Duration.class));
         when(redis.delete(any(String.class))).thenAnswer(i -> cache.remove(i.<String>getArgument(0)) != null);
-        service = new CartService(cartRepository, mock(CartProductRepository.class), catalog, new ObjectMapper(), redis);
+        service = new CartService(cartRepository, mock(CartProductRepository.class), catalog, com.project.common.json.PlainJson.MAPPER, redis);
 
         when(cartRepository.findByUserId(7L)).thenAnswer(i -> Optional.ofNullable(stored[0]));
         when(cartRepository.save(any(Cart.class))).thenAnswer(i -> stored[0] = i.getArgument(0));

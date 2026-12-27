@@ -7,8 +7,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.MailKind;
 import com.project.notification_service.domain.MailMessage;
 import com.project.notification_service.domain.NotificationPreference;
@@ -40,7 +40,7 @@ public class MailService {
 
     private final MailMessageRepository mailMessageRepository;
     private final NotificationPreferenceRepository preferenceRepository;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     /** 합성 우편함 — 세터(생성자를 쓰는 시험이 많다). 없으면 꺼진 우편함. [JA] 合成メールボックス — セッター。なければ切れたもの。 */
     private com.project.notification_service.synthetic.SyntheticMailbox syntheticMailbox =
@@ -55,6 +55,7 @@ public class MailService {
      * 메일을 큐에 넣는다. 같은 {@code sourceEventId} 로는 한 번만 들어간다.
      *
      * <p>[JA] メールをキューに入れる。同じ {@code sourceEventId} では一度だけ入る。
+     *
      *
      *
      *

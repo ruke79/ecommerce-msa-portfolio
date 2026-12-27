@@ -22,7 +22,7 @@ import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.avro.OrderStatusChanged;
 import com.project.common.outbox.OutboxStatus;
 import com.project.common.outbox.OutboxTraceContext;
@@ -70,7 +70,7 @@ class OrderStatusBrokerDownTest {
         return new KafkaTemplate<>(factory);
     }
 
-    private static PaymentOutboxEvent orderStatusRow(ObjectMapper mapper) throws Exception {
+    private static PaymentOutboxEvent orderStatusRow(JsonMapper mapper) throws Exception {
         String payload = mapper.writeValueAsString(
                 new OrderStatusChanger.Payload(42L, 7L, "PENDING", "PAID", "payment", Instant.parse("2026-10-22T00:41:00Z")));
         return new PaymentOutboxEvent("42", "Order", PaymentOutboxHelper.ORDER_STATUS_EVENT, payload, OutboxStatus.STARTED);
@@ -80,7 +80,7 @@ class OrderStatusBrokerDownTest {
     @SuppressWarnings("unchecked")
     @DisplayName("🔴 브로커가 없으면 send() 가 Spring KafkaException 을 던진다 — 발행기는 일시 실패(false), 릴레이는 행을 STARTED 로 둔다(FAILED 아님)")
     void brokerDownLeavesTheRowForTheNextPoll() throws Exception {
-        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        JsonMapper mapper = JsonMapper.builderWithJackson2Defaults().findAndAddModules().build();
         OrderStatusKafkaPublisher publisher = new OrderStatusKafkaPublisher(mapper, templateToNowhere());
         ReflectionTestUtils.setField(publisher, "publishTimeoutMs", 2_000L);
         PaymentOutboxEvent row = orderStatusRow(mapper);

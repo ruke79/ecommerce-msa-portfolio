@@ -17,8 +17,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 커밋된 API 명세({@code docs/api/*.json}, docs/128)에 손님 것이 아닌 것이 없다(B-126).
@@ -49,7 +49,7 @@ class OpenApiSpecGuardTest {
         Map<String, JsonNode> out = new TreeMap<>();
         try (Stream<Path> files = Files.list(API)) {
             for (Path f : files.filter(p -> p.toString().endsWith(".json")).toList()) {
-                out.put(f.getFileName().toString().replace(".json", ""), new ObjectMapper().readTree(Files.readString(f)));
+                out.put(f.getFileName().toString().replace(".json", ""), com.project.common.json.PlainJson.MAPPER.readTree(Files.readString(f)));
             }
         }
         assertThat(out).as("docs/api 의 명세").isNotEmpty();
@@ -58,7 +58,7 @@ class OpenApiSpecGuardTest {
 
     private static List<String> paths(JsonNode spec) {
         List<String> out = new ArrayList<>();
-        spec.path("paths").fieldNames().forEachRemaining(out::add);
+        spec.path("paths").propertyNames().iterator().forEachRemaining(out::add);
         return out;
     }
 
@@ -105,7 +105,7 @@ class OpenApiSpecGuardTest {
     @DisplayName("🔴 catalog 의 쓰기는 검색 비컨 하나 — 나머지는 AdminWriteInterceptor 가 관리자만 통과시킨다")
     void catalogWritesAreAdminOnly() throws IOException {
         List<String> writes = new ArrayList<>();
-        specs().get("catalog-service").path("paths").fields().forEachRemaining(p -> p.getValue().fieldNames().forEachRemaining(m -> {
+        specs().get("catalog-service").path("paths").properties().iterator().forEachRemaining(p -> p.getValue().propertyNames().iterator().forEachRemaining(m -> {
             if (!m.equals("get")) {
                 writes.add(m + " " + p.getKey());
             }
@@ -145,16 +145,16 @@ class OpenApiSpecGuardTest {
     void everyEndpointIsDescribed() throws IOException {
         List<String> missing = new ArrayList<>();
         int[] seen = {0};
-        specs().forEach((service, spec) -> spec.path("paths").fields().forEachRemaining(p -> {
-            p.getValue().fields().forEachRemaining(op -> {
+        specs().forEach((service, spec) -> spec.path("paths").properties().iterator().forEachRemaining(p -> {
+            p.getValue().properties().iterator().forEachRemaining(op -> {
                 seen[0]++;
                 String name = op.getKey() + " " + p.getKey();
-                if (op.getValue().path("summary").asText().isBlank()) {
+                if (op.getValue().path("summary").asString("").isBlank()) {
                     missing.add(name + " — summary 없음");
                 }
                 op.getValue().path("responses").forEach(r -> r.path("content").forEach(media -> {
                     JsonNode schema = media.path("schema");
-                    if (schema.size() == 1 && schema.path("type").asText().equals("object")) {
+                    if (schema.size() == 1 && schema.path("type").asString("").equals("object")) {
                         missing.add(name + " — 응답 모양 없음(ResponseEntity<?> 는 빈 object 로 나온다)");
                     }
                 }));

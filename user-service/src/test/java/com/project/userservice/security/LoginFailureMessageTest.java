@@ -26,7 +26,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.userservice.security.AuthLoginFilter.Failure;
 import com.project.userservice.message.producer.SecurityAlertProducer;
 import com.project.userservice.security.jwt.JwtUtils;
@@ -173,6 +173,18 @@ class LoginFailureMessageTest {
         void missingPasswordIsNotABadCredentialError() {
             assertThatThrownBy(() -> attempt("{\"email\":\"a@b.c\",\"password\":null}"))
                     .isInstanceOf(AuthLoginFilter.BadRequestAuthenticationException.class);
+        }
+
+        @Test
+        @DisplayName("🔴 깨진 본문 · 모르는 필드는 400 으로 거절한다 — 파싱 오류가 필터 밖으로 새면 500 이 된다")
+        void malformedBodyIsABadRequest() {
+            assertThatThrownBy(() -> attempt("{not json"))
+                    .isInstanceOf(AuthLoginFilter.BadRequestAuthenticationException.class)
+                    .hasMessageContaining("요청 형식이 올바르지 않습니다");
+            assertThatThrownBy(() -> attempt("{\"email\":\"a@b.c\",\"password\":\"x\",\"role\":\"ADMIN\"}"))
+                    .isInstanceOf(AuthLoginFilter.BadRequestAuthenticationException.class);
+
+            verify(authenticationManager, never()).authenticate(any());
         }
 
         @Test
@@ -375,8 +387,8 @@ class LoginFailureMessageTest {
             assertThat(response.getStatus()).isEqualTo(401);
             assertThat(response.getContentType()).contains("application/json");
 
-            var body = new ObjectMapper().readTree(response.getContentAsString());
-            assertThat(body.get("message").asText()).contains("12분");
+            var body = com.project.common.json.PlainJson.MAPPER.readTree(response.getContentAsString());
+            assertThat(body.get("message").asString("")).contains("12분");
         }
 
         @Test
@@ -385,8 +397,8 @@ class LoginFailureMessageTest {
             MockHttpServletResponse response = reject(new BadCredentialsException("x"));
 
             assertThat(response.getCharacterEncoding()).isEqualToIgnoringCase("UTF-8");
-            assertThat(new ObjectMapper().readTree(response.getContentAsString())
-                    .get("message").asText()).contains("이메일 또는 비밀번호");
+            assertThat(com.project.common.json.PlainJson.MAPPER.readTree(response.getContentAsString())
+                    .get("message").asString("")).contains("이메일 또는 비밀번호");
         }
 
         @Test

@@ -63,7 +63,7 @@ class CartIdentityContractTest {
     void saveCartIgnoresBodyEmail() throws Exception {
         // 옛 클라이언트(또는 공격자)가 본문에 남의 email 을 싣는다 — 받지도 않는다(필드가 없다).
         // [JA] 旧クライアント(または攻撃者)が本文に他人の email を載せる — 受け取りすらしない(フィールドがない)。
-        CartRequest body = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+        CartRequest body = com.project.common.json.PlainJson.MAPPER.readValue(
                 "{\"products\":[],\"email\":\"victim@example.com\"}", CartRequest.class);
         when(service.saveCart(any(), anyLong())).thenReturn(null);
 
@@ -79,7 +79,7 @@ class CartIdentityContractTest {
     @Test
     @DisplayName("이메일 없는 본문이 검증을 통과한다")
     void bodyWithoutEmailIsValid() throws Exception {
-        CartRequest body = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+        CartRequest body = com.project.common.json.PlainJson.MAPPER.readValue(
                 "{\"products\":[]}", CartRequest.class);
         try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
             assertThat(factory.getValidator().validate(body)).isEmpty();
@@ -137,7 +137,7 @@ class CartIdentityContractTest {
     @Test
     @DisplayName("🔴 savecart 의 수량 범위 밖은 400 — 고칠 수 있는 요청 오류다(500 이 아니다)")
     void saveCartOutOfRangeQtyIs400() throws Exception {
-        CartRequest body = new com.fasterxml.jackson.databind.ObjectMapper().readValue("{\"products\":[]}", CartRequest.class);
+        CartRequest body = com.project.common.json.PlainJson.MAPPER.readValue("{\"products\":[]}", CartRequest.class);
         when(service.saveCart(any(), anyLong())).thenThrow(new IllegalArgumentException("수량은 1 ~ 1000 사이여야 합니다."));
 
         assertThat(controller.saveCart(body, 7L).getStatusCode().value()).isEqualTo(400);

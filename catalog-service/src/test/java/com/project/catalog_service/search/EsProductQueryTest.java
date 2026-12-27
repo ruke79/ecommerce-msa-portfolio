@@ -177,7 +177,7 @@ class EsProductQueryTest {
     @SuppressWarnings("unchecked")
     static Set<String> mappingFields() {
         try (var in = EsProductQueryTest.class.getResourceAsStream("/es/products-mapping.json")) {
-            Map<String, Object> m = new com.fasterxml.jackson.databind.ObjectMapper().readValue(in, Map.class);
+            Map<String, Object> m = com.project.common.json.PlainJson.MAPPER.readValue(in, Map.class);
             return ((Map<String, Object>) m.get("properties")).keySet();
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e);

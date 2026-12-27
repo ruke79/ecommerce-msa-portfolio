@@ -11,7 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.order_service.client.CatalogServiceClient;
 import com.project.order_service.model.Order;
 import com.project.order_service.repository.jpa.OrderAddressRepository;
@@ -59,7 +59,7 @@ class OrderOwnershipTest {
         // [JA] コンストラクタ引数の順序は @RequiredArgsConstructor が作るフィールド宣言順に従う。
         service = new OrderDataService(
                 orderRepository,
-                new ObjectMapper(),
+                com.project.common.json.PlainJson.MAPPER,
                 mock(OrderAddressRepository.class),
                 mock(com.project.order_service.outbox.PaymentOutboxHelper.class),
                 mock(com.project.order_service.payment.PaymentGateways.class),

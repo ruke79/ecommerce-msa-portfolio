@@ -18,7 +18,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.http.ResponseEntity;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.dto.ProductColorDto;
 import com.project.common.dto.order.OrderDto;
@@ -69,7 +69,7 @@ class OrderColorBatchTest {
         //      が作るフィールド宣言順に従う(OrderOwnershipTest と同じ)。
         OrderDataService data = new OrderDataService(
                 orderRepository,
-                new ObjectMapper(),
+                com.project.common.json.PlainJson.MAPPER,
                 mock(OrderAddressRepository.class),
                 mock(com.project.order_service.outbox.PaymentOutboxHelper.class),
                 mock(com.project.order_service.payment.PaymentGateways.class),
@@ -97,7 +97,7 @@ class OrderColorBatchTest {
         CatalogServiceClient catalog = mock(CatalogServiceClient.class);
         when(catalog.getColorsInfo(List.of(9L))).thenReturn(ResponseEntity.ok(List.of()));
 
-        OrderDto dto = OrderService.convertToOrderDto(order(1L, 9L), new ObjectMapper(), catalog, mock(OrderAddressRepository.class));
+        OrderDto dto = OrderService.convertToOrderDto(order(1L, 9L), com.project.common.json.PlainJson.MAPPER, catalog, mock(OrderAddressRepository.class));
 
         assertThat(dto.getProducts()).hasSize(1);
         assertThat(dto.getProducts().get(0).getColor()).isNull();

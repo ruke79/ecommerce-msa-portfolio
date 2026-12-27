@@ -1,6 +1,6 @@
 package com.project.cart_service.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.cart_service.client.CatalogServiceClient;
 import com.project.cart_service.model.Cart;
 import com.project.cart_service.model.CartProduct;
@@ -48,7 +48,7 @@ public class CartService {
     private final CartRepository cartRepository;
     private final CartProductRepository cartProductRepository;
     private final CatalogServiceClient catalogServiceClient;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final RedisTemplate<String, Object> redisTemplate; // RedisTemplate 주입 [JA] RedisTemplate の注入
     
 

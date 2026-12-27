@@ -18,7 +18,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxRelayTrigger;
 import com.project.delivery_service.domain.Delivery;
 import com.project.delivery_service.domain.DeliveryStatus;
@@ -43,7 +43,7 @@ class DeliveryStatusPublisherCommitTest {
     }
 
     private static DeliveryStatusPublisher publisher(DeliveryOutbox outbox, OutboxRelayTrigger trigger) {
-        DeliveryStatusPublisher p = new DeliveryStatusPublisher(outbox, trigger, new ObjectMapper());
+        DeliveryStatusPublisher p = new DeliveryStatusPublisher(outbox, trigger, com.project.common.json.PlainJson.MAPPER);
         ReflectionTestUtils.setField(p, "topic", "delivery-status");
         return p;
     }
@@ -87,7 +87,7 @@ class DeliveryStatusPublisherCommitTest {
 
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
         verify(outbox).enqueue(eq("delivery-status"), eq("1"), payload.capture());
-        assertThat(new ObjectMapper().readTree(payload.getValue()).path("eventId").asText()).isEqualTo("delivery:1:DELIVERED");
+        assertThat(com.project.common.json.PlainJson.MAPPER.readTree(payload.getValue()).path("eventId").asString("")).isEqualTo("delivery:1:DELIVERED");
         assertThat(trigger.kicks.get()).as("커밋 전에는 깨우지 않는다").isZero();
 
         for (TransactionSynchronization s : TransactionSynchronizationManager.getSynchronizations()) {

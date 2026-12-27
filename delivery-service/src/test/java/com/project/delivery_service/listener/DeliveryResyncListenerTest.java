@@ -15,7 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.dto.order.OrderShippingDto;
 import com.project.delivery_service.client.OrderServiceClient;
 import com.project.delivery_service.service.DeliveryService;
@@ -29,7 +29,7 @@ class DeliveryResyncListenerTest {
 
     private final OrderServiceClient orders = mock(OrderServiceClient.class);
     private final DeliveryService deliveries = mock(DeliveryService.class);
-    private final DeliveryResyncListener listener = new DeliveryResyncListener(orders, deliveries, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP);
+    private final DeliveryResyncListener listener = new DeliveryResyncListener(orders, deliveries, com.project.common.json.PlainJson.MAPPER, com.project.common.outbox.OutboxTraceContext.NOOP);
 
     @Test
     @DisplayName("🔴 order 의 배정된 수(품목 id 마다)로 다시 맞춘다")

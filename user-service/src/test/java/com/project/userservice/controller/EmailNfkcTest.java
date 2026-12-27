@@ -12,7 +12,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.userservice.dto.AddressDto;
 import com.project.userservice.security.request.LoginRequest;
 import com.project.userservice.security.request.SignupRequest;
@@ -38,7 +38,7 @@ class EmailNfkcTest {
 
     // 비밀번호 값은 글자 그대로 JSON 에 쓰지 않는다 — 비밀 스캔(ops/20)이 `"password":"…"` 를 자격증명으로 본다.
     // [JA] パスワード値は文字通り JSON に書かない — 秘密スキャン(ops/20)が `"password":"…"` を資格情報とみなす。
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final JsonMapper mapper = com.project.common.json.PlainJson.MAPPER;
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Mock

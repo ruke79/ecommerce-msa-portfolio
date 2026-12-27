@@ -13,10 +13,10 @@ import org.apache.avro.generic.GenericEnumSymbol;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.generic.IndexedRecord;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Avro 레코드를 <b>평범한 JSON</b>으로 — 문자열 소비자({@code List<String>} + {@code JsonNode})가
@@ -32,7 +32,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  */
 public final class SpecificRecordJson {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final JsonMapper MAPPER = com.project.common.json.PlainJson.MAPPER;
 
     private SpecificRecordJson() {
     }
@@ -40,7 +40,7 @@ public final class SpecificRecordJson {
     public static String toJson(IndexedRecord record) {
         try {
             return MAPPER.writeValueAsString(toNode(record.getSchema(), record));
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException("Avro → JSON 실패: " + record.getSchema().getFullName(), e);
         }
     }

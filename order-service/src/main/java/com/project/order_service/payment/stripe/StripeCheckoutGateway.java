@@ -8,7 +8,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.model.Order;
 import com.project.order_service.payment.CheckoutSession;
@@ -82,7 +82,7 @@ public class StripeCheckoutGateway implements HostedCheckoutGateway, RefundingGa
     }
 
     public StripeCheckoutGateway(RestClient http, String secretKey, String baseCurrency) {
-        this.http = com.project.common.config.Jackson2Http.json(http);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
+        this.http = http;
         this.secretKey = secretKey;
         this.baseCurrency = baseCurrency;
     }
@@ -134,8 +134,8 @@ public class StripeCheckoutGateway implements HostedCheckoutGateway, RefundingGa
         JsonNode session = post("/v1/checkout/sessions", form,
                 "Stripe 결제 페이지를 열지 못했습니다.");
 
-        String id = session.path("id").asText("");
-        String url = session.path("url").asText("");
+        String id = session.path("id").asString("");
+        String url = session.path("url").asString("");
         if (id.isBlank() || url.isBlank()) {
             throw new PaymentVerificationException("Stripe 세션 응답이 비어 있습니다.");
         }
@@ -172,8 +172,8 @@ public class StripeCheckoutGateway implements HostedCheckoutGateway, RefundingGa
         // [JA] ⚠️ status(complete/open/expired)ではなく **payment_status** を見る。
         //      status=complete は「セッションが終わった」というだけで、無料の注文や後払いでは
         //      入金がないままでも complete になる。
-        String paymentStatus = session.path("payment_status").asText("");
-        String currency = session.path("currency").asText("");
+        String paymentStatus = session.path("payment_status").asString("");
+        String currency = session.path("currency").asString("");
         long amountTotal = session.path("amount_total").asLong(-1);
 
         if (amountTotal < 0) {
@@ -190,7 +190,7 @@ public class StripeCheckoutGateway implements HostedCheckoutGateway, RefundingGa
                 // [JA] 応答の通貨で桁数を決める — JPY 1500 は 1500 であって 15.00 ではない。
                 PaymentCurrencyPolicy.fromMinorUnits(amountTotal, currency),
                 currency.toUpperCase(),
-                blankToNull(session.path("client_reference_id").asText("")));
+                blankToNull(session.path("client_reference_id").asString("")));
     }
 
     private static String blankToNull(String s) {
@@ -232,7 +232,7 @@ public class StripeCheckoutGateway implements HostedCheckoutGateway, RefundingGa
         } catch (RestClientException e) {
             throw new PaymentVerificationException("Stripe 세션 조회 실패: " + sessionId, e);
         }
-        String paymentIntent = session == null ? "" : session.path("payment_intent").asText("");
+        String paymentIntent = session == null ? "" : session.path("payment_intent").asString("");
         if (paymentIntent.isBlank()) {
             // 결제 전 세션에는 payment_intent 가 없다 = 돈이 오지 않았다.
             // [JA] 決済前のセッションには payment_intent がない = 入金されていない。
@@ -260,17 +260,17 @@ public class StripeCheckoutGateway implements HostedCheckoutGateway, RefundingGa
         if (refunded < 0) {
             throw new PaymentVerificationException(
                     "Stripe 환불 응답에 금액이 없습니다: " + sessionId
-                            + " (status=" + refund.path("status").asText("") + ")");
+                            + " (status=" + refund.path("status").asString("") + ")");
         }
-        String status = refund.path("status").asText("");
+        String status = refund.path("status").asString("");
         boolean accepted = "succeeded".equals(status) || "pending".equals(status);
 
         log.info("Stripe 환불: sessionId={} refundId={} status={}", sessionId,
-                refund.path("id").asText(""), status);
-        String refundedCurrency = refund.path("currency").asText("").toUpperCase();
+                refund.path("id").asString(""), status);
+        String refundedCurrency = refund.path("currency").asString("").toUpperCase();
         return new RefundResult(
                 PaymentProvider.STRIPE,
-                refund.path("id").asText(""),
+                refund.path("id").asString(""),
                 accepted,
                 status,
                 PaymentCurrencyPolicy.fromMinorUnits(refunded,
@@ -292,7 +292,7 @@ public class StripeCheckoutGateway implements HostedCheckoutGateway, RefundingGa
         } catch (RestClientException e) {
             throw new PaymentVerificationException("Stripe 세션 조회 실패: " + sessionId, e);
         }
-        String trackingId = (session == null) ? "" : session.path("client_reference_id").asText("");
+        String trackingId = (session == null) ? "" : session.path("client_reference_id").asString("");
         if (trackingId.isBlank()) {
             throw new PaymentVerificationException(
                     "Stripe 세션에 주문 참조가 없습니다: " + sessionId);

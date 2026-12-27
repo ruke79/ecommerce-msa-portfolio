@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.OutgoingMailRequest;
 import com.project.userservice.message.model.OutboxEvent;
 import com.project.userservice.message.producer.OutgoingMailProducer;
@@ -70,7 +70,7 @@ public class RegistrationMailRelay {
     private final UserRepository userRepository;
     private final UserService userService;
     private final OutgoingMailProducer mailProducer;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final TransactionTemplate tx;
     private final String publicUrl;
     private final String frontendUrl;
@@ -79,7 +79,7 @@ public class RegistrationMailRelay {
     @org.springframework.beans.factory.annotation.Autowired
     public RegistrationMailRelay(OutboxEventRepository outboxEventRepository, UserRepository userRepository,
             @org.springframework.context.annotation.Lazy UserService userService, OutgoingMailProducer mailProducer,
-            ObjectMapper objectMapper, PlatformTransactionManager transactionManager,
+            JsonMapper objectMapper, PlatformTransactionManager transactionManager,
             @Value("${app.public-url:https://localhost:8000}") String publicUrl,
             @Value("${frontend.url}") String frontendUrl) {
         this(outboxEventRepository, userRepository, userService, mailProducer, objectMapper,
@@ -87,7 +87,7 @@ public class RegistrationMailRelay {
     }
 
     RegistrationMailRelay(OutboxEventRepository outboxEventRepository, UserRepository userRepository, UserService userService,
-            OutgoingMailProducer mailProducer, ObjectMapper objectMapper, TransactionTemplate tx, String publicUrl,
+            OutgoingMailProducer mailProducer, JsonMapper objectMapper, TransactionTemplate tx, String publicUrl,
             String frontendUrl, Supplier<String> attemptId) {
         this.outboxEventRepository = outboxEventRepository;
         this.userRepository = userRepository;
@@ -208,7 +208,7 @@ public class RegistrationMailRelay {
 
     private String locale(OutboxEvent row) {
         try {
-            String tag = objectMapper.readTree(row.getPayload()).path("locale").asText(null);
+            String tag = objectMapper.readTree(row.getPayload()).path("locale").asString(null);
             return tag == null || tag.isBlank() ? null : tag;
         } catch (Exception e) {
             return null;

@@ -18,9 +18,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * ops/36 · Redis 비밀번호 교체 — 가짜 kubectl 위에서. Redis 파드마다 "받아 주는 비밀번호" 목록을 둔다.
@@ -44,7 +44,7 @@ class RedisPasswordRotationScriptTest {
     private Path script;
     private Path state;
     private Path bin;
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = com.project.common.json.PlainJson.MAPPER;
 
     private record Run(int code, String out) {}
 
@@ -194,7 +194,7 @@ class RedisPasswordRotationScriptTest {
 
     private String secret(String key, String field) throws IOException {
         JsonNode s = json.readTree(state.resolve("secrets.json").toFile()).get(key);
-        return new String(Base64.getDecoder().decode(s.get(field).asText()), StandardCharsets.UTF_8);
+        return new String(Base64.getDecoder().decode(s.get(field).asString("")), StandardCharsets.UTF_8);
     }
 
     private JsonNode redis() throws IOException {
@@ -218,10 +218,10 @@ class RedisPasswordRotationScriptTest {
         JsonNode redis = redis();
         for (String pod : List.of("deploy/redis", "deploy/cache-redis-0", "redis-ha-a-0", "redis-ha-a-1")) {
             // 재시작 뒤에는 새 값만 — 옛 값은 더 통하지 않는다 ／ [JA] 再起動後は新しい値だけ
-            assertThat(redis.get(pod).get(0).asText()).as(pod).isEqualTo(next);
+            assertThat(redis.get(pod).get(0).asString("")).as(pod).isEqualTo(next);
             assertThat(redis.get(pod)).as(pod).hasSize(1);
         }
-        assertThat(redis.get("deploy/other-redis").get(0).asText()).isEqualTo("x");
+        assertThat(redis.get("deploy/other-redis").get(0).asString("")).isEqualTo("x");
         assertThat(r.out()).doesNotContain(next).doesNotContain(OLD);
     }
 

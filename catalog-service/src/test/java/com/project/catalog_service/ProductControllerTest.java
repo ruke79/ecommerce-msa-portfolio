@@ -1,5 +1,5 @@
 package com.project.catalog_service;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.catalog_service.controller.ProductController;
 import com.project.catalog_service.service.ProductImportService;
 import com.project.catalog_service.service.ProductService;
@@ -80,7 +80,7 @@ class ProductControllerTest {
     private com.project.catalog_service.repository.jpa.data.ProductSizeRepository productSizes;
 
     @Autowired
-    private ObjectMapper objectMapper;
+    private JsonMapper objectMapper;
 
       @Test
     @DisplayName("전체 상품 목록 조회 API는 200 OK를 반환해야 한다")

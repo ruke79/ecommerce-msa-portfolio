@@ -7,9 +7,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.delivery_service.carrier.CarrierAdapter;
 import com.project.delivery_service.carrier.CarrierRegistry;
 import com.project.delivery_service.carrier.SeventeenTrackCarrierAdapter;
@@ -74,12 +74,12 @@ public class SeventeenTrackWebhookService {
     private final SeventeenTrackClient client;
     private final CarrierRegistry carriers;
     private final TrackingPoller poller;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final MeterRegistry meters;
     private final Map<Outcome, Counter> counters = new ConcurrentHashMap<>();
 
     public SeventeenTrackWebhookService(SeventeenTrackClient client, CarrierRegistry carriers, TrackingPoller poller,
-                                        ObjectMapper objectMapper, ObjectProvider<MeterRegistry> meters) {
+                                        JsonMapper objectMapper, ObjectProvider<MeterRegistry> meters) {
         this.client = client;
         this.carriers = carriers;
         this.poller = poller;
@@ -110,16 +110,16 @@ public class SeventeenTrackWebhookService {
         JsonNode root;
         try {
             root = objectMapper.readTree(body);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("17TRACK 웹훅 본문이 JSON 이 아님");
             return Outcome.BAD_BODY;
         }
-        if (root == null || !EVENT_UPDATED.equals(root.path("event").asText(""))) {
-            log.info("17TRACK 웹훅 — 이력 갱신이 아닌 사건이라 넘김: {}", root == null ? "" : root.path("event").asText(""));
+        if (root == null || !EVENT_UPDATED.equals(root.path("event").asString(""))) {
+            log.info("17TRACK 웹훅 — 이력 갱신이 아닌 사건이라 넘김: {}", root == null ? "" : root.path("event").asString(""));
             return Outcome.IGNORED;
         }
         JsonNode data = root.path("data");
-        String number = data.path("number").asText("").trim();
+        String number = data.path("number").asString("").trim();
         int carrierKey = data.path("carrier").asInt(0);
         if (number.isEmpty() || carrierKey == 0) {
             log.warn("17TRACK 웹훅 본문에 송장 · 택배사 키가 없음");

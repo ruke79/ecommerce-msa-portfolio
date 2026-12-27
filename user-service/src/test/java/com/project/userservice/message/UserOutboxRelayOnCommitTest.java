@@ -10,7 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxRelayTrigger;
 import com.project.common.outbox.OutboxTraceContext;
 import com.project.userservice.message.model.OutboxEvent;
@@ -37,7 +37,7 @@ class UserOutboxRelayOnCommitTest {
         OutboxEventRepository repository = mock(OutboxEventRepository.class);
         when(repository.save(any(OutboxEvent.class))).thenAnswer(i -> i.getArgument(0));
         trigger = mock(OutboxRelayTrigger.class);
-        helper = new UserOutboxHelper(repository, new ObjectMapper(), OutboxTraceContext.NOOP, trigger,
+        helper = new UserOutboxHelper(repository, com.project.common.json.PlainJson.MAPPER, OutboxTraceContext.NOOP, trigger,
                 RegistrationMailTrigger.DISABLED);
     }
 

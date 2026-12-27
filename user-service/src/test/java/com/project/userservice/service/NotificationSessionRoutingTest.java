@@ -16,7 +16,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.userservice.model.Notification;
 import com.project.userservice.repository.jpa.NotificationRepository;
 import com.project.userservice.security.jwt.JwtUtils;
@@ -55,7 +55,7 @@ class NotificationSessionRoutingTest {
             mock(org.springframework.data.redis.core.StringRedisTemplate.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
 
     private final NotificationService service = new NotificationService(
-            redisTemplate, new ObjectMapper(), dispatcher, repository, jwtUtils, stringRedisTemplate);
+            redisTemplate, com.project.common.json.PlainJson.MAPPER, dispatcher, repository, jwtUtils, stringRedisTemplate);
 
     /** 토큰의 사용자 · 발급 · 만료 — 기본은 사용자 7, 방금 발급, 한 시간 뒤 만료(30분 타임아웃보다 길다). */
     // [JA] トークンのユーザー・発行・期限 — デフォルトはユーザー 7、発行直後、1 時間後に期限切れ(30 分のタイムアウトより長い)。

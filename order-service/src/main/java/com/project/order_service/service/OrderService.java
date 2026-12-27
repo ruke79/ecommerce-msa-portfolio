@@ -21,7 +21,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.constants.PaymentStatus;
@@ -70,7 +70,7 @@ public class OrderService {
     /** 결제 전 재고 예약(docs/59). */
     // [JA] 決済前の在庫予約(docs/59)。
     private final com.project.order_service.stock.OrderStockHold stockHold;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
         
     @Transactional(readOnly = true)
@@ -311,6 +311,7 @@ public class OrderService {
      *
      *
      *
+     *
      * @return {@code stockHoldUntil}(잡았으면) 을 담은 맵. 주문이 없거나 남의 것이면 null
      *        [JA] {@code stockHoldUntil}(確保した場合)を入れたマップ。注文がない・他人のものなら null
      * @throws OrderDomainException 모자라다 — 문구는 주문 생성 때와 같은 모양("결제를 시작하지 못했습니다")
@@ -450,6 +451,7 @@ public class OrderService {
     /**
     /**
     /**
+    /**
      * 고객 ID로 주문 목록을 커서 기반으로 조회합니다 (점진적 로딩).
      *
      * <p>[JA] 顧客 ID で注文一覧をカーソルベースで取得する(段階的ロード)。
@@ -473,6 +475,7 @@ public class OrderService {
    
     // 결제 완료 처리 메서드    
     // [JA] 決済完了処理メソッド
+    /**
     /**
     /**
     /**
@@ -649,7 +652,7 @@ public class OrderService {
 
     /** 주문 하나 — 색상 배치를 이 주문 하나에 대해 받는다. 목록은 페이지 단위로 {@link #fetchColors} 를 먼저 부를 것. */
     // [JA] 注文一つ — 色のバッチをこの注文一つについて受け取る。一覧はページ単位で {@link #fetchColors} を先に呼ぶこと。
-    static public OrderDto convertToOrderDto(Order data, ObjectMapper objectMapper, CatalogServiceClient catalogServiceClient, OrderAddressRepository orderAddressRepository ) {
+    static public OrderDto convertToOrderDto(Order data, JsonMapper objectMapper, CatalogServiceClient catalogServiceClient, OrderAddressRepository orderAddressRepository ) {
         return convertToOrderDto(data, fetchColors(List.of(data), catalogServiceClient));
     }
 

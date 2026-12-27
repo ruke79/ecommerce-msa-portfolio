@@ -21,8 +21,8 @@ import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber.PhoneNumber;
@@ -122,15 +122,15 @@ public class SolapiSmsSender implements SmsSender {
 
     private final SolapiConfig config;
     private final HttpClient client;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final Clock clock;
     private final Supplier<String> saltSupplier;
 
-    public SolapiSmsSender(SolapiConfig config, ObjectMapper objectMapper) {
+    public SolapiSmsSender(SolapiConfig config, JsonMapper objectMapper) {
         this(config, objectMapper, Clock.systemUTC(), SolapiSmsSender::randomSalt);
     }
 
-    SolapiSmsSender(SolapiConfig config, ObjectMapper objectMapper, Clock clock, Supplier<String> saltSupplier) {
+    SolapiSmsSender(SolapiConfig config, JsonMapper objectMapper, Clock clock, Supplier<String> saltSupplier) {
         this.config = config;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -198,8 +198,8 @@ public class SolapiSmsSender implements SmsSender {
                 // 접수 단계에서 걸러진 것 — 발신번호 미등록 · 잔액 부족 · 해외 권한 없음 등. 다시 보내도 같다.
                 // [JA] 受付段階で弾かれたもの — 発信番号未登録 · 残高不足 · 海外権限なしなど。再送しても同じ。
                 JsonNode first = failed.get(0);
-                String detail = "solapi " + first.path("statusCode").asText("?") + " "
-                        + scrub(first.path("statusMessage").asText(""));
+                String detail = "solapi " + first.path("statusCode").asString("?") + " "
+                        + scrub(first.path("statusMessage").asString(""));
                 log.error("[SMS:permanent] to={} provider=solapi status={} {}", PhoneNumbers.mask(e164), status, detail);
                 return SmsResult.permanent(detail);
             }
@@ -210,8 +210,8 @@ public class SolapiSmsSender implements SmsSender {
         }
 
         JsonNode error = readTree(responseBody);
-        String detail = "HTTP " + status + " " + error.path("errorCode").asText("")
-                + " " + scrub(error.path("errorMessage").asText(""));
+        String detail = "HTTP " + status + " " + error.path("errorCode").asString("")
+                + " " + scrub(error.path("errorMessage").asString(""));
         if (status == 429 || status >= 500) {
             log.warn("[SMS:retryable] to={} provider=solapi {}", PhoneNumbers.mask(e164), detail);
             return SmsResult.retryable(detail.trim());
@@ -300,8 +300,8 @@ public class SolapiSmsSender implements SmsSender {
 
     private static String firstText(JsonNode... nodes) {
         for (JsonNode n : nodes) {
-            if (n != null && n.isTextual() && !n.asText().isBlank()) {
-                return n.asText();
+            if (n != null && n.isString() && !n.asString("").isBlank()) {
+                return n.asString("");
             }
         }
         return null;

@@ -66,7 +66,7 @@ class CouponApplyOwnershipTest {
     void bodyEmailIsIgnored_verifiedIdentityWins() throws Exception {
         // 옛 클라이언트(또는 공격자)가 본문에 userEmail 을 싣는다 — 필드가 없어 읽히지도 않는다.
         // [JA] 古いクライアント(または攻撃者)が本文に userEmail を載せる — フィールドがないので読まれもしない。
-        CouponApplyRequest request = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+        CouponApplyRequest request = com.project.common.json.PlainJson.MAPPER.readValue(
                 "{\"couponName\":\"WELCOME10\",\"totalPrice\":100.00,\"userEmail\":\"victim@example.com\"}",
                 CouponApplyRequest.class);
         when(couponRepository.findByNameAndUserIdAndCouponStatus(

@@ -3,8 +3,8 @@ package com.project.order_service.service;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.model.Order;
 import com.project.order_service.payment.PaymentVerificationException;
@@ -89,7 +89,7 @@ public class PortOnePaymentService {
     /** V2 에서만 있다. V1 은 서명이 없다(아래 주석). */
     // [JA] V2 にだけある。V1 は署名がない(下のコメント)。
     private final java.util.Optional<PortOneV2WebhookVerifier> webhookVerifier;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final BankTransferService bankTransferService;
 
     /** 브라우저 복귀의 결과 — 결제가 붙었는가, 가상계좌가 붙었는가. */
@@ -159,7 +159,7 @@ public class PortOnePaymentService {
         java.util.Optional<String> ref = gateway.paidPaymentRefOf(event)
                 .or(() -> gateway.issuedPaymentRefOf(event));
         if (ref.isEmpty()) {
-            log.debug("포트원 웹훅: 처리하지 않는 알림 type={}", event.path("type").asText(""));
+            log.debug("포트원 웹훅: 처리하지 않는 알림 type={}", event.path("type").asString(""));
             return;
         }
         String impUid = ref.get();

@@ -9,8 +9,8 @@ import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.catalog_service.model.StockShortage;
 import com.project.catalog_service.repository.jpa.data.StockShortageRepository;
 import com.project.catalog_service.service.ProductService.ShortLine;
@@ -50,7 +50,7 @@ public class StockShortageRecorder {
     }
 
     private final StockShortageRepository repository;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     public void record(String deductionEventId, List<ShortLine> lines) {
         int units = lines.stream().mapToInt(ShortLine::shortQty).sum();
@@ -79,7 +79,7 @@ public class StockShortageRecorder {
         event.put("occurredAt", LocalDateTime.now().toString());
         try {
             repository.save(new StockShortage(eventId, orderId, objectMapper.writeValueAsString(event)));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // 재고 차감까지 되돌린다 — 부족을 적지 못한 채 커밋하면 결제된 주문이 재고 없이 진행되고 아무도 모른다.
             // [JA] 在庫減算まで巻き戻す — 不足を書けないままコミットすると決済済み注文が在庫なしで進み、誰も気づかない。
             throw new IllegalStateException("재고 부족 기록을 만들지 못했다: orderId=" + orderId, e);

@@ -1,7 +1,7 @@
 package com.project.catalog_service.searchlog;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
@@ -60,19 +60,19 @@ public class SearchLogIngest {
     private final SearchOriginHasher origins;
     private final StringRedisTemplate redis;
     private final KafkaTemplate<String, String> kafka;
-    private final ObjectMapper json;
+    private final JsonMapper json;
     private final Clock clock;
     private final Map<Result, Counter> counters = new EnumMap<>(Result.class);
 
     @Autowired
     public SearchLogIngest(SearchOriginHasher origins, StringRedisTemplate redis,
             @Qualifier("searchLogKafkaTemplate") KafkaTemplate<String, String> kafka,
-            ObjectMapper json, MeterRegistry meters) {
+            JsonMapper json, MeterRegistry meters) {
         this(origins, redis, kafka, json, meters, Clock.systemUTC());
     }
 
     SearchLogIngest(SearchOriginHasher origins, StringRedisTemplate redis, KafkaTemplate<String, String> kafka,
-            ObjectMapper json, MeterRegistry meters, Clock clock) {
+            JsonMapper json, MeterRegistry meters, Clock clock) {
         this.origins = origins;
         this.redis = redis;
         this.kafka = kafka;
@@ -139,7 +139,7 @@ public class SearchLogIngest {
         try {
             payload = json.writeValueAsString(new SearchPerformedEvent(term, origin, zero, now.toEpochMilli(),
                     java.util.UUID.randomUUID().toString()));
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             return Result.INVALID;
         }
         try {

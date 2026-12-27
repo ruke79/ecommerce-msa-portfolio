@@ -13,8 +13,7 @@ import org.springframework.context.annotation.ClassPathScanningCandidateComponen
 import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.userservice.dto.UserProfileDto;
 import com.project.userservice.model.User;
 
@@ -34,7 +33,7 @@ class TotpSecretExposureTest {
     void entityJsonHasNoSecret() throws Exception {
         User u = User.builder().twoFactorSecret("JBSWY3DPEHPK3PXP").password("hashed-password").build();
 
-        String json = new ObjectMapper().registerModule(new JavaTimeModule()).writeValueAsString(u);
+        String json = com.project.common.json.PlainJson.MAPPER.writeValueAsString(u);
 
         assertThat(json).doesNotContain("JBSWY3DPEHPK3PXP").doesNotContain("twoFactorSecret").doesNotContain("hashed-password");
     }

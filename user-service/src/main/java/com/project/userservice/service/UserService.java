@@ -1,6 +1,5 @@
 package com.project.userservice.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.project.userservice.dto.AddressDto;
 import com.project.userservice.dto.UserProfileDto;
 import com.project.userservice.model.Role;
@@ -86,7 +85,7 @@ public interface UserService {
     /** 확인 메일 재발송 — 아웃박스에 적는다(보내기 · 재시도는 릴레이). [JA] 確認メールの再送 — アウトボックスに書く。 */
     void requestVerificationMail(User user, java.util.Locale locale);
 
-    void registerConfirmed(User user) throws JsonProcessingException;
+    void registerConfirmed(User user);
 
     void deleteUser(User user);
 
@@ -110,6 +109,7 @@ public interface UserService {
 
     /** 로그인 중의 2FA 변경 결과(docs/68 §14). */
     // [JA] ログイン中の 2FA 変更結果(docs/68 §14)。
+    /*
     /*
     /*
     /*

@@ -19,7 +19,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.OutgoingMailRequest;
 import com.project.notification_service.domain.MailStatus;
 import com.project.notification_service.listener.OutgoingMailListener;
@@ -95,7 +95,7 @@ class MailChannelIntegrationTest {
     @Autowired private MailDispatcher dispatcher;
     @Autowired private MailMessageRepository mailMessageRepository;
     @Autowired private MailSender mailSender;
-    @Autowired private ObjectMapper objectMapper;
+    @Autowired private JsonMapper objectMapper;
 
     private LoggingMailSender recorder;
 

@@ -20,7 +20,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.MailKind;
 import com.project.notification_service.domain.MailMessage;
 import com.project.notification_service.domain.MailStatus;
@@ -66,7 +66,7 @@ class SyntheticMailPollutionTest {
     @BeforeEach
     void setUp() {
         sender = new RecordingSender();
-        MailService mailService = new MailService(mailMessageRepository, preferenceRepository, new ObjectMapper());
+        MailService mailService = new MailService(mailMessageRepository, preferenceRepository, com.project.common.json.PlainJson.MAPPER);
         dispatcher = new MailDispatcher(mailMessageRepository, preferenceRepository, mailService, sender);
         ReflectionTestUtils.setField(dispatcher, "batchSize", 50);
         ReflectionTestUtils.setField(dispatcher, "maxAttempts", 3);
@@ -118,7 +118,7 @@ class SyntheticMailPollutionTest {
     @Test
     @DisplayName("🔴 .invalid 는 큐에 넣지 않는다 — 행이 없으면 SMTP 도 없다 · 진짜 주소는 들어간다")
     void undeliverableIsNotEnqueued() {
-        MailService service = new MailService(mailMessageRepository, preferenceRepository, new ObjectMapper());
+        MailService service = new MailService(mailMessageRepository, preferenceRepository, com.project.common.json.PlainJson.MAPPER);
         when(mailMessageRepository.findBySourceEventId(any())).thenReturn(Optional.empty());
         when(mailMessageRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 

@@ -8,7 +8,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.project.userservice.security.util.VerificationResult;
 import com.project.userservice.service.UserService;
 
@@ -58,7 +57,7 @@ public class RegistrationController {
     // 으로 보낸다(RouteMatchingTest). 옛 경로도 받는다(클러스터 안에서 직접 부르는 경우).
     // [JA] メールのリンクはゲートウェイが /user-service を外して /registrationConfirm で届く。旧経路も受ける。
     @GetMapping({"/registrationConfirm", "/user-service/registrationConfirm"})
-    public ModelAndView confirmRegistration(final HttpServletRequest request, final ModelMap model, @RequestParam("token") final String token) throws JsonProcessingException {
+    public ModelAndView confirmRegistration(final HttpServletRequest request, final ModelMap model, @RequestParam("token") final String token) {
 
         VerificationResult result = userService.validateAndGetUser(token);
 

@@ -8,8 +8,8 @@ import org.bouncycastle.internal.asn1.misc.CAST5CBCParameters;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentStatus;
 import com.project.common.message.dto.request.CartEmptyRequest;

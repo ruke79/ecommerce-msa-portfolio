@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.TokenStatus;
 import com.project.userservice.constants.TokenType;
 import com.project.userservice.model.User;
@@ -205,7 +205,7 @@ public class RefreshTokenController {
 
         User user = tokenOwner;
 
-        ObjectMapper om = new ObjectMapper();
+        JsonMapper om = com.project.common.json.PlainJson.MAPPER;
 
         LoginResponse loginInfo = userService.getLoginInfoByEmail(email);
 
@@ -226,7 +226,7 @@ public class RefreshTokenController {
             // [JA] Cookie もトークンと一緒に終わるように — 絶対寿命が近ければ 14 日より短い(docs/68 §12)。
             response.addCookie(jwtUtils.createCookie(TokenType.REFRESH.getType(), rotation.token(), jwtUtils.remainingLifetime(rotation.token())));
 
-         } catch (JsonProcessingException e) {
+         } catch (JacksonException e) {
             // TODO Auto-generated catch block
             response.setStatus(401);
         }

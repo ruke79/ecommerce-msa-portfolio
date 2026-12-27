@@ -24,7 +24,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.order_service.exception.OrderRestExceptionHandler;
 import com.project.order_service.model.Order;
 import com.project.order_service.service.OrderService;
@@ -41,7 +41,7 @@ import com.project.order_service.service.OrderService;
 @DisplayName("주문 생성 — 배송지 검증")
 class OrderCreateAddressValidationTest {
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = com.project.common.json.PlainJson.MAPPER;
     private OrderService orderService;
     private MockMvc mvc;
 

@@ -26,8 +26,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.chat_service.common.exception.handler.CustomException;
 import com.project.chat_service.common.exception.handler.ErrorCode;
 import com.project.chat_service.constants.SupportThreadStatus;
@@ -207,7 +206,7 @@ class SupportServiceExtrasTest {
         when(threads.findFirstByCustomerIdAndStatusNot(CUSTOMER, SupportThreadStatus.CLOSED)).thenReturn(Optional.of(t));
         assertThat(service.current(CUSTOMER).orElseThrow().getInternalNote()).isNull();
 
-        String json = new ObjectMapper().registerModule(new JavaTimeModule()).writeValueAsString(forCustomer);
+        String json = com.project.common.json.PlainJson.MAPPER.writeValueAsString(forCustomer);
         assertThat(json).doesNotContain("internalNote").doesNotContain("환불 규정");
 
         ReflectionTestUtils.setField(t, "status", SupportThreadStatus.CLOSED);

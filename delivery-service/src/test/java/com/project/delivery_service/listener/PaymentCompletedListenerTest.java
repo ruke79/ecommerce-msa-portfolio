@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.dto.order.OrderShippingDto;
 import com.project.delivery_service.client.OrderServiceClient;
 import com.project.delivery_service.dto.CreateDeliveryCommand;
@@ -53,7 +53,7 @@ class PaymentCompletedListenerTest {
     void setUp() {
         deliveryService = mock(DeliveryService.class);
         orderServiceClient = mock(OrderServiceClient.class);
-        listener = new PaymentCompletedListener(deliveryService, orderServiceClient, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP);
+        listener = new PaymentCompletedListener(deliveryService, orderServiceClient, com.project.common.json.PlainJson.MAPPER, com.project.common.outbox.OutboxTraceContext.NOOP);
         when(deliveryService.createFromOrder(any())).thenReturn(Optional.empty());
     }
 

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.client.CatalogServiceClient;
@@ -43,6 +43,8 @@ import com.project.order_service.repository.jpa.OrderRepository;
  * 注文には決済開始 · 入金案内 · 入金確認をしない。
  * 🐛 以前: サーバーが決済画面を記録しておらず、二つのタブで両方とも決済できた。入金確認は UNPAID だけを見て、すでに付いたカード決済の
  * 参照を上書きし、入金案内は決済記録の後、サガが PAID に変える前の隙に UNPAID に変えていた。
+ *
+ * <p>[JA] 注文一つに決済画面一つ。決済済みの注文には決済開始 · 入金案内 · 入金確認をしない。
  */
 @DisplayName("결제 시도 — 주문당 결제창 하나")
 class PaymentAttemptTest {
@@ -61,7 +63,7 @@ class PaymentAttemptTest {
         when(orderRepository.findByTrackingId("track-1")).thenReturn(Optional.of(order));
         when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
         when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(i -> i.getArgument(0));
-        service = new OrderDataService(orderRepository, new ObjectMapper(), mock(OrderAddressRepository.class), outboxHelper,
+        service = new OrderDataService(orderRepository, com.project.common.json.PlainJson.MAPPER, mock(OrderAddressRepository.class), outboxHelper,
                 new PaymentGateways(List.of(new BankTransferGateway())), new PaymentCurrencyPolicy());
     }
 

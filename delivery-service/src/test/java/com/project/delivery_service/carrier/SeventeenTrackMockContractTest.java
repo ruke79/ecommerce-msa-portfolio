@@ -23,8 +23,8 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.delivery_service.domain.DeliveryStatus;
 
 /**
@@ -60,7 +60,7 @@ class SeventeenTrackMockContractTest {
             .withExposedPorts(8080)
             .waitingFor(Wait.forHttp("/__admin/mappings").forPort(8080).withStartupTimeout(Duration.ofMinutes(2)));
 
-    private final ObjectMapper om = new ObjectMapper();
+    private final JsonMapper om = com.project.common.json.PlainJson.MAPPER;
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
     private static String base() {
@@ -115,12 +115,12 @@ class SeventeenTrackMockContractTest {
         assertThat(requests).hasSize(2);
         // 기록은 최근 것이 앞
         // [JA] 記録は新しいものが先
-        assertThat(requests.get(1).path("request").path("url").asText()).isEqualTo("/track/v2.4/gettrackinfo");
-        assertThat(requests.get(0).path("request").path("url").asText()).isEqualTo("/track/v2.4/register");
-        assertThat(requests.get(0).path("request").path("headers").path("17token").asText()).isEqualTo("test-key");
-        JsonNode body = om.readTree(requests.get(0).path("request").path("body").asText());
-        assertThat(body.get(0).path("number").asText()).isEqualTo("CMU-0001");
-        assertThat(body.get(0).path("carrier").asInt()).isEqualTo(100062);
+        assertThat(requests.get(1).path("request").path("url").asString("")).isEqualTo("/track/v2.4/gettrackinfo");
+        assertThat(requests.get(0).path("request").path("url").asString("")).isEqualTo("/track/v2.4/register");
+        assertThat(requests.get(0).path("request").path("headers").path("17token").asString("")).isEqualTo("test-key");
+        JsonNode body = om.readTree(requests.get(0).path("request").path("body").asString(""));
+        assertThat(body.get(0).path("number").asString("")).isEqualTo("CMU-0001");
+        assertThat(body.get(0).path("carrier").asInt(0)).isEqualTo(100062);
     }
 
     @Test
@@ -147,11 +147,11 @@ class SeventeenTrackMockContractTest {
         JsonNode requests = om.readTree(send(HttpRequest.newBuilder(URI.create(base() + "/__admin/requests")).GET().build()).body())
                 .path("requests");
         assertThat(requests).as("조회 한 번(40개) + 등록 한 번").hasSize(2);
-        assertThat(om.readTree(requests.get(1).path("request").path("body").asText())).hasSize(40);
-        JsonNode reg = om.readTree(requests.get(0).path("request").path("body").asText());
-        assertThat(requests.get(0).path("request").path("url").asText()).isEqualTo("/track/v2.4/register");
+        assertThat(om.readTree(requests.get(1).path("request").path("body").asString(""))).hasSize(40);
+        JsonNode reg = om.readTree(requests.get(0).path("request").path("body").asString(""));
+        assertThat(requests.get(0).path("request").path("url").asString("")).isEqualTo("/track/v2.4/register");
         assertThat(reg).hasSize(1);
-        assertThat(reg.get(0).path("number").asText()).isEqualTo("CMU-B1");
+        assertThat(reg.get(0).path("number").asString("")).isEqualTo("CMU-B1");
     }
 
     @Test

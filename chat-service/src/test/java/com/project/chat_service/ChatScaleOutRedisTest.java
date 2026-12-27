@@ -41,7 +41,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.chat_service.constants.SupportThreadStatus;
 import com.project.chat_service.dto.MessageDto;
 import com.project.chat_service.message.fanout.StompFanout;
@@ -211,8 +211,8 @@ class ChatScaleOutRedisTest {
         when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
         redis.delete("chat:support-reply:5");
 
-        SupportReplyNotifier podA = new SupportReplyNotifier(threads, new SupportPresence(), kafka, new ObjectMapper(), redis);
-        SupportReplyNotifier podB = new SupportReplyNotifier(threads, new SupportPresence(), kafka, new ObjectMapper(), redis);
+        SupportReplyNotifier podA = new SupportReplyNotifier(threads, new SupportPresence(), kafka, com.project.common.json.PlainJson.MAPPER, redis);
+        SupportReplyNotifier podB = new SupportReplyNotifier(threads, new SupportPresence(), kafka, com.project.common.json.PlainJson.MAPPER, redis);
         podA.onMessage(agentReply("41"));
         podB.onMessage(agentReply("42"));
 

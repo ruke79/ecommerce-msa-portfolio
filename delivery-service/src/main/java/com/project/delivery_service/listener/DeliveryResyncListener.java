@@ -8,8 +8,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.dto.order.OrderShippingDto;
 import com.project.delivery_service.client.OrderServiceClient;
 import com.project.delivery_service.service.DeliveryService;
@@ -30,7 +30,7 @@ public class DeliveryResyncListener {
 
     private final OrderServiceClient orderServiceClient;
     private final DeliveryService deliveryService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final com.project.common.outbox.OutboxTraceContext outboxTraceContext;
 
     @KafkaListener(id = "delivery-resync", topics = "delivery-resync", containerFactory = "deliveryListenerContainerFactory")
@@ -54,7 +54,7 @@ public class DeliveryResyncListener {
             log.warn("delivery-resync 에 orderId 가 없다 — 건너뜀");
             return;
         }
-        long orderId = id.asLong();
+        long orderId = id.asLong(0L);
         OrderShippingDto order = orderServiceClient.shipping(orderId);
         if (order == null || order.items() == null) {
             throw new IllegalStateException("주문 " + orderId + " 의 배송 품목을 읽지 못했다");

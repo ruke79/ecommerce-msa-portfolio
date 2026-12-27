@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 리뷰 id 는 <b>문자열</b>로 나간다.
@@ -21,7 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 class ReviewIdJsonTest {
 
     private static final long TSID = 891579158660068589L;   // 2^53 을 넘는 실제 크기의 id [JA] 2^53 を超える実サイズの id
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final JsonMapper mapper = com.project.common.json.PlainJson.MAPPER;
 
     @Test
     @DisplayName("🔴 목록의 reviewId 는 따옴표로 — 반올림되지 않는다")

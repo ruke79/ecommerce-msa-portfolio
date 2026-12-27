@@ -9,7 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,7 +21,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class SearchLogControllerTest {
 
     private final SearchLogIngest ingest = mock(SearchLogIngest.class);
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new SearchLogController(ingest, new ObjectMapper())).build();
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new SearchLogController(ingest, com.project.common.json.PlainJson.MAPPER)).build();
 
     @Test
     @DisplayName("sendBeacon 의 text/plain 본문을 JSON 으로 읽고 CF-Connecting-IP 를 넘긴다 — 204")

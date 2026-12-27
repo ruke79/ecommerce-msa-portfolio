@@ -24,7 +24,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.cart_service.client.CatalogServiceClient;
 import com.project.cart_service.model.Cart;
 import com.project.cart_service.model.CartProduct;
@@ -74,7 +74,7 @@ class CartServerAuthoritativeTest {
     void setUp() {
         cartRepository = mock(CartRepository.class);
         catalog = mock(CatalogServiceClient.class);
-        service = new CartService(cartRepository, mock(CartProductRepository.class), catalog, new ObjectMapper(),
+        service = new CartService(cartRepository, mock(CartProductRepository.class), catalog, com.project.common.json.PlainJson.MAPPER,
                 mock(RedisTemplate.class));
 
         stored = new Cart[1];
@@ -253,7 +253,7 @@ class CartServerAuthoritativeTest {
                 mock(org.springframework.data.redis.core.ValueOperations.class);
         when(redis.opsForValue()).thenReturn(ops);
         CartDto checkoutView = new CartService(cartRepository, mock(CartProductRepository.class), catalog,
-                new ObjectMapper(), redis).getCart(7L);
+                com.project.common.json.PlainJson.MAPPER, redis).getCart(7L);
         assertThat(checkoutView.getProducts()).extracting(p -> p.getProductId()).containsExactly("1");
 
         // 다음 체크아웃에서 다시 고르면 다시 들어간다

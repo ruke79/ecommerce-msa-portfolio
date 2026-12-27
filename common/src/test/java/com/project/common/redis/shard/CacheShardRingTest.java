@@ -3,8 +3,8 @@ package com.project.common.redis.shard;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -90,19 +90,19 @@ class CacheShardRingTest {
     void sharedVectors() throws Exception {
         JsonNode v;
         try (InputStream in = getClass().getResourceAsStream("/cache-shard-vectors.json")) {
-            v = new ObjectMapper().readTree(in);
+            v = com.project.common.json.PlainJson.MAPPER.readTree(in);
         }
         for (JsonNode h : v.get("hashes")) {
-            assertThat(Long.toUnsignedString(CacheShardRing.Murmur3.hash64(h.get("key").asText().getBytes(StandardCharsets.UTF_8))))
-                    .as("murmur3 %s", h.get("key").asText()).isEqualTo(h.get("murmur3_64").asText());
+            assertThat(Long.toUnsignedString(CacheShardRing.Murmur3.hash64(h.get("key").asString("").getBytes(StandardCharsets.UTF_8))))
+                    .as("murmur3 %s", h.get("key").asString("")).isEqualTo(h.get("murmur3_64").asString(""));
         }
         Map<String, CacheShardRing> rings = new HashMap<>();
-        v.get("rings").fields().forEachRemaining(e -> rings.put(e.getKey(), new CacheShardRing(CacheShardRing.parse(e.getValue().asText()))));
+        v.get("rings").properties().iterator().forEachRemaining(e -> rings.put(e.getKey(), new CacheShardRing(CacheShardRing.parse(e.getValue().asString("")))));
         int checked = 0;
         for (JsonNode c : v.get("cases")) {
-            for (var e : (Iterable<Map.Entry<String, JsonNode>>) c.get("owners")::fields) {
-                assertThat(rings.get(e.getKey()).ownerOf(c.get("key").asText()).id())
-                        .as("%s / %s", e.getKey(), c.get("key").asText()).isEqualTo(e.getValue().asText());
+            for (var e : c.get("owners").properties()) {
+                assertThat(rings.get(e.getKey()).ownerOf(c.get("key").asString("")).id())
+                        .as("%s / %s", e.getKey(), c.get("key").asString("")).isEqualTo(e.getValue().asString(""));
                 checked++;
             }
         }

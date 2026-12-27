@@ -7,8 +7,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.delivery_service.domain.Delivery;
 
 /**
@@ -36,7 +35,7 @@ class DeliveryResponseIdTest {
 
     /** 스프링이 자동 구성해 주는 것과 같은 모양 — LocalDateTime 을 쓸 수 있게 한다. */
     // [JA] Spring が自動構成するのと同じ形 — LocalDateTime を使えるようにする。
-    private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final JsonMapper MAPPER = com.project.common.json.PlainJson.MAPPER;
 
     /** 실제로 막혔던 주문 번호. 배정밀도로 왕복하면 값이 바뀐다. */
     // [JA] 実際に詰まった注文番号。倍精度で往復すると値が変わる。

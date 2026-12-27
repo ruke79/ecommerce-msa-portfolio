@@ -11,8 +11,8 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.message.dto.request.CartEmptyRequest;
 import com.project.common.outbox.OutboxStatus;
 import com.project.order_service.domain.exception.OrderDomainException;
@@ -38,7 +38,7 @@ public class CartEmptyKafkaPublisher {
     public static final String TOPIC = "cart-empty";
 
     private final KafkaTemplate<String, CartEmptyRequest> kafkaTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     @Value("${order-service.outbox-publish-timeout-ms:5000}")
     private long publishTimeoutMs = 5000;
@@ -69,7 +69,7 @@ public class CartEmptyKafkaPublisher {
     CartEmptyRequest read(PaymentOutboxEvent outboxEvent) {
         try {
             return objectMapper.readValue(outboxEvent.getPayload(), CartEmptyRequest.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new OrderDomainException("cart-empty 아웃박스 페이로드를 읽지 못했다: id=" + outboxEvent.getId(), e);
         }
     }

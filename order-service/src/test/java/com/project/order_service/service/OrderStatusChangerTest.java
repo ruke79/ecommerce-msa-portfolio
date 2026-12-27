@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.avro.OrderStatusChanged;
 import com.project.common.constants.OrderStatus;
 import com.project.common.outbox.OutboxRelayTrigger;
@@ -133,7 +133,7 @@ class OrderStatusChangerTest {
         PaymentOutboxRepository repository = mock(PaymentOutboxRepository.class);
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
         OutboxRelayTrigger trigger = mock(OutboxRelayTrigger.class);
-        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        JsonMapper mapper = JsonMapper.builderWithJackson2Defaults().findAndAddModules().build();
         PaymentOutboxHelper helper = new PaymentOutboxHelper(repository, mapper, OutboxTraceContext.NOOP, trigger);
         OrderStatusChanger real = new OrderStatusChanger(helper);
 
@@ -166,7 +166,7 @@ class OrderStatusChangerTest {
     @DisplayName("같은 상태면 아웃박스 행도 없다")
     void noRowWhenUnchanged() {
         PaymentOutboxRepository repository = mock(PaymentOutboxRepository.class);
-        PaymentOutboxHelper helper = new PaymentOutboxHelper(repository, new ObjectMapper().findAndRegisterModules(),
+        PaymentOutboxHelper helper = new PaymentOutboxHelper(repository, JsonMapper.builderWithJackson2Defaults().findAndAddModules().build(),
                 OutboxTraceContext.NOOP, OutboxRelayTrigger.DISABLED);
 
         new OrderStatusChanger(helper).change(order(OrderStatus.PAID), OrderStatus.PAID, "payment-saga");

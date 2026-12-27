@@ -1,6 +1,6 @@
 package com.project.order_service.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
 import com.project.common.constants.PaymentStatus;
@@ -64,11 +64,7 @@ public class OrderDataService {
     //    쥐고 있으면 누군가 "한 줄이면 되는데" 하고 다시 부른다. 필드가 없으면 부를 수가
     //    없다 — 주석보다 확실하다. 원격 호출은 OrderService.createOrder 가 한다.
     // [JA] 🔒 cartServiceClient · orderPricing · catalogServiceClient をここから**外した**(docs/37 #5 · #1)。照会画面の色(catalog)は
-    //      OrderCacheService がこのクラスの load* が返した注文にトランザクションの外で付ける。
-    //      このクラスのメソッドはすべてトランザクションの中で動くので、リモート呼び出しクライアントを手に
-    //      持っていると誰かが「一行で済むのに」と再び呼ぶ。フィールドがなければ呼びようが
-    //      ない — コメントより確実である。リモート呼び出しは OrderService.createOrder が行う。
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final OrderAddressRepository orderAddressRepository;
     private final PaymentOutboxHelper paymentOutboxHelper;
     /** 제공자별 결제 확인. 규칙은 이 클래스가 갖고, 조회만 게이트웨이에 맡긴다. */
@@ -187,6 +183,7 @@ public class OrderDataService {
      * 付けながら描いていた理由である。
      * 三つを一度になくす: 状態は SQL で絞り、身元照会は<b>一度だけ</b>行い、
      * 色はページ単位で<b>一度に</b>受け取る。
+     *
      *
      *
      *
@@ -425,6 +422,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @return 지웠으면 true
      *         [JA] 消したら true
      */
@@ -533,6 +531,7 @@ public class OrderDataService {
      * 別の手続きであって、この経路の仕事ではない。
      * 冪等である — 既に取消された注文にまた来ても静かに成功する。ユーザーが二回閉じる
      * ことはよくあり、その時エラーを出すと正常に取消された注文が失敗に見える。
+     *
      *
      *
      *
@@ -866,6 +865,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param admin 게이트웨이의 {@code User-Role} 로 판정한 값. 본문에서 오지 않는다
      *              [JA] ゲートウェイの {@code User-Role} で判定した値。本文からは来ない
      * @param items 환불할 품목·수량. 비어 있으면 아직 환불되지 않은 전부
@@ -944,6 +944,9 @@ public class OrderDataService {
      * 開き直して終わりを延ばす。終わりが過ぎた試行は引き継ぐ。キーがなければ(古い画面)試行は記録しない。
      * すでに決済が付いた注文(決済記録の後、サガが PAID に変える前を含む)はキーに関係なく拒否する。
      * 例外 PaymentVerificationException: すでに決済済み · 別の画面が決済中。
+     * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
+     *
+     *
      * <p>[JA] 決済開始 — この注文の決済画面を一つに。window の間は別のキーを拒む。決済済みの注文はキーに関係なく拒む。
      *
      *
@@ -1333,7 +1336,7 @@ public class OrderDataService {
     private String itemsJson(List<RefundPricing.Item> items) {
         try {
             return objectMapper.writeValueAsString(items);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             return null;
         }
     }
@@ -1498,6 +1501,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param requesterId 브라우저 복귀면 요청자(주문자여야 한다). 웹훅이면 {@code null} —
      *                       그때는 결제 참조가 포트원에서 이 주문을 가리킨다는 것이 근거다
      *                    [JA] ブラウザの復帰なら要求者(注文者でなければならない)。Webhook なら {@code null} —
@@ -1642,6 +1646,7 @@ public class OrderDataService {
      *
      *
      *
+     *
      * @param items 품목·수량. 비어 있으면 아직 돌아오지 않은 전부
      *              [JA] 品目・数量。空ならまだ戻っていないもの全部
      * @return 입고가 기록된 주문
@@ -1742,6 +1747,7 @@ public class OrderDataService {
      * 呼び出し側が管理者であることを<b>既に確認していなければならない</b>(コントローラの {@code User-Role})。
      * このメソッドは所有権を見ない — それが管理者一覧の定義である。
      * 顧客メールは一度にまとめて付ける。注文ごとに顧客を別々に読むとページあたり N+1 である。
+     *
      *
      *
      *

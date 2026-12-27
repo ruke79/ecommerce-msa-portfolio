@@ -23,7 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.chat_service.constants.SupportThreadStatus;
 import com.project.chat_service.dto.MessageDto;
 import com.project.chat_service.model.SupportThread;
@@ -50,7 +50,7 @@ class SupportReplyNotifierTest {
 
     @BeforeEach
     void setUp() {
-        notifier = new SupportReplyNotifier(threads, presence, kafka, new ObjectMapper());
+        notifier = new SupportReplyNotifier(threads, presence, kafka, com.project.common.json.PlainJson.MAPPER);
         notifier.setClock(Clock.fixed(now, ZoneOffset.UTC));
         SupportThread t = SupportThread.open(CUSTOMER, now);
         ReflectionTestUtils.setField(t, "id", 5L);
@@ -79,9 +79,9 @@ class SupportReplyNotifierTest {
 
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
         verify(kafka).send(eq("support-reply"), eq("5"), payload.capture());
-        var json = new ObjectMapper().readTree(payload.getValue());
-        assertThat(json.get("receiverId").asLong()).isEqualTo(CUSTOMER);
-        assertThat(json.get("messageId").asText()).isEqualTo("42");
+        var json = com.project.common.json.PlainJson.MAPPER.readTree(payload.getValue());
+        assertThat(json.get("receiverId").asLong(0L)).isEqualTo(CUSTOMER);
+        assertThat(json.get("messageId").asString("")).isEqualTo("42");
         assertThat(payload.getValue()).doesNotContain("환불 계좌");
     }
 

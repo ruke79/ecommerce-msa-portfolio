@@ -31,7 +31,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.testcontainers.kafka.ConfluentKafkaContainer;
 import org.testcontainers.utility.DockerImageName;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.kafka.avro.AvroDtoSerializer;
 import com.project.common.kafka.avro.UserCreatedRequestAvroMapping;
 import com.project.common.message.dto.request.UserCreatedRequest;
@@ -74,7 +74,7 @@ class UserOutboxRelayKafkaTest {
         KafkaTemplate<String, UserCreatedRequest> createdTemplate = new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(base,
                 new StringSerializer(), new AvroDtoSerializer<>(new UserCreatedRequestAvroMapping())));
         scheduler = new UserOutboxScheduler(repository, new UserCreatedProducer(createdTemplate), lifecycle,
-                new ObjectMapper(), OutboxTraceContext.NOOP);
+                com.project.common.json.PlainJson.MAPPER, OutboxTraceContext.NOOP);
     }
 
     @AfterAll

@@ -14,8 +14,8 @@ import org.apache.avro.message.BinaryMessageEncoder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.avro.ChatMessage;
 import com.project.common.avro.UserCreatedRequest;
 
@@ -72,8 +72,8 @@ class ChatMessageSchemaHistoryTest {
         assertThat(read.getSenderId()).isNull();
         assertThat(read.toString()).doesNotContain("old@example.com");
 
-        JsonNode json = new ObjectMapper().readTree(new AvroJsonTextDeserializer().deserialize("chat", data));
-        assertThat(json.get("nickname").asText()).isEqualTo("옛사람");
+        JsonNode json = com.project.common.json.PlainJson.MAPPER.readTree(new AvroJsonTextDeserializer().deserialize("chat", data));
+        assertThat(json.get("nickname").asString("")).isEqualTo("옛사람");
         assertThat(json.has("email")).isFalse();
     }
 

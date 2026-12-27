@@ -23,8 +23,8 @@ import org.springframework.boot.logging.LoggingInitializationContext;
 import org.springframework.boot.logging.logback.LogbackLoggingSystem;
 import org.springframework.mock.env.MockEnvironment;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.core.status.Status;
@@ -43,7 +43,7 @@ import ch.qos.logback.core.status.Status;
 @DisplayName("공통 logback-spring.xml")
 class CommonLogbackConfigTest {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final JsonMapper JSON = com.project.common.json.PlainJson.MAPPER;
 
     @TempDir
     Path dir;
@@ -174,14 +174,14 @@ class CommonLogbackConfigTest {
         List<JsonNode> lines = jsonLines(written);
         assertThat(lines).hasSize(1);
         JsonNode line = lines.get(0);
-        assertThat(line.path("message").asText())
+        assertThat(line.path("message").asString(""))
                 .isEqualTo("User not found for email: h****@example.com phone=+82****5678");
-        assertThat(line.path("level").asText()).isEqualTo("WARN");
-        assertThat(line.path("service").asText()).isEqualTo("test-svc");
-        assertThat(line.path("traceId").asText()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
-        assertThat(line.path("userId").asText()).isEqualTo("736459283746592837");
-        assertThat(line.path("logger_name").asText()).isEqualTo("com.project.cart_service.CartService");
-        assertThat(line.path("stack_trace").asText())
+        assertThat(line.path("level").asString("")).isEqualTo("WARN");
+        assertThat(line.path("service").asString("")).isEqualTo("test-svc");
+        assertThat(line.path("traceId").asString("")).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
+        assertThat(line.path("userId").asString("")).isEqualTo("736459283746592837");
+        assertThat(line.path("logger_name").asString("")).isEqualTo("com.project.cart_service.CartService");
+        assertThat(line.path("stack_trace").asString(""))
                 .contains("IllegalStateException").contains("h****@example.com").doesNotContain("hong@example.com");
         assertThat(line.has("@timestamp")).isTrue();
         // 스프링이 넣는 컨텍스트 값이 줄마다 붙으면 안 된다(includeContext=false).
@@ -198,8 +198,8 @@ class CommonLogbackConfigTest {
 
         List<JsonNode> lines = jsonLines(consoleText());
         assertThat(lines).hasSize(1);
-        assertThat(lines.get(0).path("message").asText()).contains("h****@example.com");
-        assertThat(lines.get(0).path("service").asText()).isEqualTo("test-svc");
+        assertThat(lines.get(0).path("message").asString("")).contains("h****@example.com");
+        assertThat(lines.get(0).path("service").asString("")).isEqualTo("test-svc");
     }
 
     @Test

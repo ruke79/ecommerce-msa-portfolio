@@ -14,7 +14,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.outbox.OutboxTraceContext;
 import com.project.notification_service.service.RestockSubscriptionService;
 
@@ -28,7 +28,7 @@ class RestockEventListenerTest {
 
     private final RestockSubscriptionService service = mock(RestockSubscriptionService.class);
     private final RestockEventListener listener =
-            new RestockEventListener(service, new ObjectMapper(), OutboxTraceContext.NOOP);
+            new RestockEventListener(service, com.project.common.json.PlainJson.MAPPER, OutboxTraceContext.NOOP);
 
     private static String event(String type) {
         return """

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.notification_service.domain.NotificationType;
 import com.project.notification_service.service.BroadcastService;
 
@@ -37,7 +37,7 @@ class NoticePublishedNotificationTest {
 
     private final BroadcastService broadcastService = mock(BroadcastService.class);
     private final BroadcastEventListener listener =
-            new BroadcastEventListener(broadcastService, new ObjectMapper(), com.project.common.outbox.OutboxTraceContext.NOOP);
+            new BroadcastEventListener(broadcastService, com.project.common.json.PlainJson.MAPPER, com.project.common.outbox.OutboxTraceContext.NOOP);
 
     private static String event() {
         return """

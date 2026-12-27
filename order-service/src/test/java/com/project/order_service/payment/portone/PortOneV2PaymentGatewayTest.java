@@ -20,7 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.PaymentProvider;
 import com.project.order_service.payment.PaymentVerificationException;
 import com.project.order_service.payment.RefundResult;
@@ -189,7 +189,7 @@ class PortOneV2PaymentGatewayTest {
     @Test
     @DisplayName("발급 웹훅은 Transaction.VirtualAccountIssued 에서만 참조를 낸다")
     void issuedWebhookRef() throws Exception {
-        ObjectMapper om = new ObjectMapper();
+        JsonMapper om = com.project.common.json.PlainJson.MAPPER;
         assertThat(gateway.issuedPaymentRefOf(om.readTree(
                 "{\"type\":\"Transaction.VirtualAccountIssued\",\"data\":{\"paymentId\":\"payment-1\"}}")))
                 .contains("payment-1");
@@ -206,7 +206,7 @@ class PortOneV2PaymentGatewayTest {
     @Test
     @DisplayName("웹훅에서는 Transaction.Paid 의 paymentId 만 취한다")
     void webhookRef() throws Exception {
-        ObjectMapper om = new ObjectMapper();
+        JsonMapper om = com.project.common.json.PlainJson.MAPPER;
         assertThat(gateway.paidPaymentRefOf(om.readTree(
                 "{\"type\":\"Transaction.Paid\",\"data\":{\"paymentId\":\"payment-7\",\"storeId\":\"store-x\"}}")))
                 .contains("payment-7");

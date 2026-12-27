@@ -15,8 +15,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.userservice.model.Notification;
 import com.project.userservice.model.User;
 import com.project.userservice.repository.jpa.NotificationRepository;
@@ -47,7 +47,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class NotificationService {
     private final RedisTemplate<String, Object> redisTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     
     private final Map<String, SseEmitter> userEmitters = new ConcurrentHashMap<>();
     // 보내기는 한도 있는 공용 실행기로(AsyncSseConfig 참조) — 여기서 스레드를 직접 만들지 않는다.
@@ -170,6 +170,7 @@ public class NotificationService {
      * <p>多重ログイン遮断が代表的な呼び出し元だ。「前のセッションを切る」は<b>その前のセッション id を知っているときだけ</b>成り立つ — アカウントだけではどれを切るか決められない。
      *
      *
+     *
      * @param userId    알림 소유자(감사·조회용)
      *     [JA] 通知の所有者(監査・検索用)
      * @param sessionId <b>배달 대상</b> 세션. null 이면 보내지 않는다
@@ -273,7 +274,7 @@ public class NotificationService {
             Notification notification = null;
             try {
                 notification = objectMapper.readValue(body, Notification.class);
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 throw new RuntimeException(e);
             }
             

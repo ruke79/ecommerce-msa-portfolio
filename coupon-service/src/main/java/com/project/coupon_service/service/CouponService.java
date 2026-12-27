@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.common.constants.coupon.CouponScope;
 import com.project.common.constants.event.AudienceSegment;
 import com.project.common.constants.coupon.CouponStatus;
@@ -555,7 +555,7 @@ public class CouponService {
         // [JA] メールで発行するときは user-service で数値 id を探し、解決した id を重複検査 · 保存まで持ち回る(メールを Long.parseLong すると NumberFormatException)。クーポンの持ち主は常に数値 id。
         Long ownerId;
         if (EmailValidator.isValidEmail(request.getUserId())) {
-            ObjectMapper mapper = new ObjectMapper();
+            JsonMapper mapper = com.project.common.json.PlainJson.MAPPER;
             SharedUserDto response = mapper.convertValue(
                     userServiceClient.findUserByEmail(request.getUserId()).getBody(),
                     SharedUserDto.class);

@@ -14,8 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.web.client.RestClient;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -68,7 +68,7 @@ public class FrankfurterFxRateSource implements FxRateSource {
     private final RestClient client;
     private final Duration ttl;
     private final Clock clock;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final JsonMapper mapper = com.project.common.json.PlainJson.MAPPER;
     private final Map<String, Snapshot> cache = new ConcurrentHashMap<>();
 
     /** 한 기준 통화의 환율 표. {@code nextRefresh} 전에는 API 를 부르지 않는다. */
@@ -81,7 +81,7 @@ public class FrankfurterFxRateSource implements FxRateSource {
     }
 
     FrankfurterFxRateSource(RestClient client, Duration ttl, Clock clock) {
-        this.client = com.project.common.config.Jackson2Http.json(client);   // Boot 4 — Jackson 2 JsonNode 로 읽는다 ／ [JA] Jackson 2 で読む
+        this.client = client;
         this.ttl = ttl;
         this.clock = clock;
     }
@@ -142,18 +142,18 @@ public class FrankfurterFxRateSource implements FxRateSource {
         JsonNode root;
         try {
             root = mapper.readTree(body == null ? "" : body);
-        } catch (java.io.IOException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException("환율 응답이 JSON 이 아니다", e);
         }
         if (root == null || !root.hasNonNull("rates") || !root.get("rates").isObject()) {
             throw new IllegalStateException("환율 응답에 rates 가 없다");
         }
-        String responseBase = root.path("base").asText("");
+        String responseBase = root.path("base").asString("");
         if (!base.equalsIgnoreCase(responseBase)) {
             throw new IllegalStateException("환율 응답의 기준 통화가 다르다: " + responseBase);
         }
         Map<String, BigDecimal> rates = new HashMap<>();
-        Iterator<Map.Entry<String, JsonNode>> it = root.get("rates").fields();
+        Iterator<Map.Entry<String, JsonNode>> it = root.get("rates").properties().iterator();
         while (it.hasNext()) {
             Map.Entry<String, JsonNode> e = it.next();
             if (!e.getValue().isNumber()) {
@@ -169,8 +169,8 @@ public class FrankfurterFxRateSource implements FxRateSource {
 
     private String dateOf(String body) {
         try {
-            return mapper.readTree(body).path("date").asText("?");
-        } catch (java.io.IOException e) {
+            return mapper.readTree(body).path("date").asString("?");
+        } catch (tools.jackson.core.JacksonException e) {
             return "?";
         }
     }
