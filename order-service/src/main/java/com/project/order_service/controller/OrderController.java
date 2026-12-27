@@ -1,5 +1,6 @@
 package com.project.order_service.controller;
 
+import com.project.common.audit.AdminAudited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -281,6 +282,7 @@ public class OrderController {
      *
      *
      *
+     *
      * @param cursor 마지막으로 받은 주문 id. 첫 페이지는 생략하거나 0.
      *     [JA] 最後に受け取った注文 id。最初のページは省略するか 0。
      * @param filter 비어 있으면 상태로 거르지 않는다(화면의 "All Orders").
@@ -422,6 +424,7 @@ public class OrderController {
     @ApiResponse(responseCode = "400", description = "返金できない状態(決済前など)、または他人の注文")
     @ApiResponse(responseCode = "500", description = "決済会社の呼び出しに失敗した")
     @PostMapping("/refund")
+    @AdminAudited(action = "ORDER_REFUND", target = "#request?.trackingId")
     public ResponseEntity<?> refund(@RequestBody com.project.common.dto.request.RefundRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId,
             @RequestHeader(value = "User-Role", required = false) String userRole) {
@@ -520,6 +523,7 @@ public class OrderController {
      * 🔒 管理者だけ — 在庫を増やす経路だ。本文はどの注文・在庫に戻すかだけで、数量は DB の注文品目そのままだ。
      */
     @PostMapping("/admin/return-received")
+    @AdminAudited(action = "RETURN_RECEIVED", target = "#request?.trackingId", detail = "'restock=' + #request?.restock")
     public ResponseEntity<?> returnReceived(
             @RequestBody com.project.common.dto.request.ReturnReceivedRequest request,
             @RequestHeader(value = "User-Role", required = false) String userRole) {
@@ -640,6 +644,7 @@ public class OrderController {
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(type = "object", example = "{\"message\":\"…\",\"orderStatus\":\"CANCELED\"}")))
     @ApiResponse(responseCode = "400", description = "取り消せない状態、または他人の注文")
     @PostMapping("/payment/bank-transfer/cancel")
+    @AdminAudited(action = "BANK_TRANSFER_CANCEL", target = "#request?.trackingId")
     public ResponseEntity<?> cancelBankTransfer(
             @RequestBody com.project.common.dto.request.BankTransferRequest request,
             @RequestHeader(value = "User-Id", required = false) Long userId,
@@ -670,6 +675,7 @@ public class OrderController {
      * 金額は受け取らない — 請求額と違って届いたなら確認せず顧客に連絡する。
      */
     @PostMapping("/admin/deposit-confirmed")
+    @AdminAudited(action = "DEPOSIT_CONFIRMED", target = "#request?.trackingId")
     public ResponseEntity<?> depositConfirmed(
             @RequestBody com.project.common.dto.request.BankTransferRequest request,
             @RequestHeader(value = "User-Role", required = false) String userRole) {

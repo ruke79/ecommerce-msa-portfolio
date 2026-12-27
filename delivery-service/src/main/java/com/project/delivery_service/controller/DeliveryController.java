@@ -1,5 +1,6 @@
 package com.project.delivery_service.controller;
 
+import com.project.common.audit.AdminAudited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -193,6 +194,7 @@ public class DeliveryController {
      * <p>既に配送があれば 200 で {@code created: false}。二度押しても安全だ。
      */
     @PostMapping("/admin/order/{orderId}")
+    @AdminAudited(action = "DELIVERY_CREATE", target = "#orderId")
     public ResponseEntity<Map<String, Object>> adminCreateFromOrder(
             @RequestHeader(value = "User-Id", required = false) Long userId,
             @RequestHeader(value = "User-Role", required = false) String userRole,
@@ -241,6 +243,7 @@ public class DeliveryController {
      * <p>今はゲートウェイが渡したロールを確認する。ロールヘッダーがなければ<b>拒否</b>する — ないときに通すとゲートウェイを迂回したリクエストがそのまま入ってくる。
      */
     @PostMapping("/order/{orderId}/tracking")
+    @AdminAudited(action = "TRACKING_REGISTER", target = "#orderId", detail = "#request.carrierCode()")
     public ResponseEntity<Map<String, Object>> registerTracking(
             @RequestHeader(value = "User-Id", required = false) Long userId,
             @RequestHeader(value = "User-Role", required = false) String userRole,

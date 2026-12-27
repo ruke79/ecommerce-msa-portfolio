@@ -1,5 +1,6 @@
 package com.project.catalog_service.searchlog;
 
+import com.project.common.audit.AdminAudited;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
@@ -67,6 +68,7 @@ public class SearchLogAdminController {
 
     /** 본문 {@code {"term": "...", "reason": "..."}}. [JA] 本文 {"term", "reason"}。 */
     @PostMapping("/blocklist")
+    @AdminAudited(action = "SEARCH_BLOCK", target = "#body?.get('term')")
     public ResponseEntity<Void> block(@RequestBody Map<String, String> body) {
         String term = SearchLogTerms.normalize(body.get("term"));
         if (term == null) {
@@ -79,6 +81,7 @@ public class SearchLogAdminController {
     }
 
     @DeleteMapping("/blocklist")
+    @AdminAudited(action = "SEARCH_UNBLOCK", target = "#term")
     public ResponseEntity<Void> unblock(@RequestParam String term) {
         String t = SearchLogTerms.normalize(term);
         boolean removed = t != null && store.unblock(t);

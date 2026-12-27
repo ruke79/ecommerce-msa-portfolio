@@ -1,5 +1,6 @@
 package com.project.userservice.controller;
 
+import com.project.common.audit.AdminAudited;
 import com.project.common.exception.ClientMessage;
  
 
@@ -45,6 +46,7 @@ public class AdminController {
     }
 
     @PutMapping("/update-role")
+    @AdminAudited(action = "USER_ROLE", target = "#userId", detail = "#roleName")
     public ResponseEntity<String> updateUserRole(@RequestParam String userId,
             @RequestParam String roleName) {
         userService.updateUserRole(Long.parseLong(userId), roleName);
@@ -58,6 +60,7 @@ public class AdminController {
     }
 
     @PutMapping("/update-lock-status")
+    @AdminAudited(action = "USER_LOCK", target = "#userId", detail = "'lock=' + #lock")
     public ResponseEntity<String> updateAccountLockStatus(@RequestParam String userId,
             @RequestParam boolean lock) {
         userService.updateAccountLockStatus(Long.parseLong(userId), lock);
@@ -82,21 +85,24 @@ public class AdminController {
     }
 
     @PutMapping("/update-expiry-status")
-    ResponseEntity<String> updateAccountExpiryStatus(@RequestParam String userId,
+    @AdminAudited(action = "USER_EXPIRY", target = "#userId", detail = "'expire=' + #expire")
+    public ResponseEntity<String> updateAccountExpiryStatus(@RequestParam String userId,
             @RequestParam boolean expire) {
         userService.updateAccountExpiryStatus(Long.parseLong(userId), expire);
         return ResponseEntity.ok(StatusMessages.ACCOUNT_EXPIRY_STATUS_UPDATED);
     }
 
     @PutMapping("/update-enabled-status")
-    ResponseEntity<String> updateAccountEnabledStatus(@RequestParam String userId,
+    @AdminAudited(action = "USER_ENABLED", target = "#userId", detail = "'enabled=' + #enabled")
+    public ResponseEntity<String> updateAccountEnabledStatus(@RequestParam String userId,
             @RequestParam boolean enabled) {
         userService.updateAccountEnabledStatus(Long.parseLong(userId), enabled);
         return ResponseEntity.ok(StatusMessages.ACCOUNT_ENABLE_STATUS_UPDATED);
     }
 
     @PutMapping("/update-credentials-expiry-status")
-    ResponseEntity<String> updateCredentialsExpiryStatus(@RequestParam String userId,
+    @AdminAudited(action = "USER_CREDENTIALS_EXPIRY", target = "#userId", detail = "'expire=' + #expire")
+    public ResponseEntity<String> updateCredentialsExpiryStatus(@RequestParam String userId,
             @RequestParam boolean expire) {
         userService.updateCredentialsExpiryStatus(Long.parseLong(userId), expire);
         return ResponseEntity.ok(StatusMessages.CREDENTIALS_EXPIRY_STATUS_UPDATED);
@@ -112,7 +118,8 @@ public class AdminController {
      */
     // [JA] パスワードは本文でのみ受ける — クエリ文字列だとアクセスログに残り得る。
     @PutMapping("/update-password")
-    ResponseEntity<String> updatePassword(@RequestParam String userId,
+    @AdminAudited(action = "USER_PASSWORD", target = "#userId")
+    public ResponseEntity<String> updatePassword(@RequestParam String userId,
             @jakarta.validation.Valid @RequestBody AdminPasswordRequest request) {
         String password = request.password();
         try {

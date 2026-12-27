@@ -179,4 +179,18 @@ class CouponServiceApplicationTests {
 				.as("@EnableScheduling 이 없으면 정리는 한 번도 돌지 않는다")
 				.anyMatch(t -> t.getTask().toString().contains("ProcessedEventCleanup.run"));
 	}
+
+	@Test
+	@DisplayName("🔴 관리자가 한 일은 감사 표에 두 줄로 남고, 손님의 같은 요청은 남지 않는다(docs/140)")
+	void adminWritesAreAudited() throws Exception {
+		var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+				.webAppContextSetup((org.springframework.web.context.WebApplicationContext) context).build();
+		for (String role : new String[] { "ROLE_USER", "ROLE_ADMIN" }) {
+			mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/coupon/delete").param("id", "999999")
+					.header("User-Id", "ROLE_ADMIN".equals(role) ? "7" : "42").header("User-Role", role));
+		}
+		var rows = new org.springframework.jdbc.core.JdbcTemplate(context.getBean(javax.sql.DataSource.class)).queryForList(
+				"SELECT concat_ws(' ', phase, actor_id, action, target, detail, outcome, http_status) FROM coupon.admin_audit ORDER BY id", String.class);
+		assertThat(rows).containsExactly("ATTEMPT 7 COUPON_DELETE 999999", "RESULT 7 COUPON_DELETE 999999 REJECTED 400");
+	}
 }

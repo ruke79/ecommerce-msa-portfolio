@@ -1,5 +1,6 @@
 package com.project.catalog_service.controller;
 
+import com.project.common.audit.AdminAudited;
 import com.project.common.synthetic.SyntheticJourney;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -81,6 +82,7 @@ public class ProductController {
      *      新しい画面はそちら(管理者接頭辞の下)を使い、このパスは既存の呼び出し元のために残す。
      */
     @PostMapping("/products/load")
+    @AdminAudited(action = "PRODUCT_IMPORT", detail = "'reset=' + #reset")
     public ResponseEntity<?> syncProducts(
             @RequestParam(name = "reset", defaultValue = "false") boolean reset) {
         return ProductImportSupport.launch(productImportService, reset);
@@ -378,7 +380,8 @@ public class ProductController {
     }
 
      @PostMapping("/product")
-    ResponseEntity<?> addProduct(
+     @AdminAudited(action = "PRODUCT_CREATE", target = "#request?.name", detail = "#request?.sku")
+    public ResponseEntity<?> addProduct(
             @RequestPart("product") ProductRequest request,
             @RequestParam(value = "images", required = false) List<MultipartFile> images,
             @RequestParam(value = "colorImage", required = false) MultipartFile colorImage) {
@@ -417,7 +420,8 @@ public class ProductController {
     // [JA] ── 修正・状態・削除 — すべて書き込みメソッドなので AdminWriteInterceptor が管理者だけを通す ──
 
     @org.springframework.web.bind.annotation.PutMapping("/product/{productId}")
-    ResponseEntity<?> updateProduct(
+    @AdminAudited(action = "PRODUCT_UPDATE", target = "#productId", detail = "#request?.name")
+    public ResponseEntity<?> updateProduct(
             @org.springframework.web.bind.annotation.PathVariable Long productId,
             @org.springframework.web.bind.annotation.RequestBody com.project.common.dto.catalog.request.ProductEditRequest request) {
         try {
@@ -430,7 +434,8 @@ public class ProductController {
     /** 품절(SOLD_OUT)·복귀(ACTIVE). DELETED 도 받지만 아래 DELETE 가 의도를 더 잘 드러낸다. */
     // [JA] 品切れ(SOLD_OUT)・復帰(ACTIVE)。DELETED も受け付けるが、下の DELETE のほうが意図をよく表す。
     @org.springframework.web.bind.annotation.PatchMapping("/product/{productId}/status")
-    ResponseEntity<?> updateProductStatus(
+    @AdminAudited(action = "PRODUCT_STATUS", target = "#productId", detail = "#status")
+    public ResponseEntity<?> updateProductStatus(
             @org.springframework.web.bind.annotation.PathVariable Long productId,
             @org.springframework.web.bind.annotation.RequestParam String status) {
         try {
@@ -445,7 +450,8 @@ public class ProductController {
      * [JA] 合成商品の印 — 付けた商品は一覧 · 検索から外れ、合成顧客の旅だけが買える。
      */
     @org.springframework.web.bind.annotation.PatchMapping("/product/{productId}/synthetic")
-    ResponseEntity<?> markSynthetic(
+    @AdminAudited(action = "PRODUCT_SYNTHETIC", target = "#productId", detail = "'synthetic=' + #value")
+    public ResponseEntity<?> markSynthetic(
             @org.springframework.web.bind.annotation.PathVariable Long productId,
             @org.springframework.web.bind.annotation.RequestParam boolean value) {
         try {
@@ -457,7 +463,8 @@ public class ProductController {
 
     /** 합성 상품의 재고를 손으로 채운다 — 매일은 {@code SyntheticRestockJob} 이 한다. 진짜 상품은 건드리지 않는다. [JA] 合成商品の在庫を手動で補充する — 毎日は SyntheticRestockJob が行う。本物の商品には触れない。 */
     @PostMapping("/product/synthetic/restock")
-    ResponseEntity<?> restockSynthetic(@org.springframework.web.bind.annotation.RequestParam int quantity) {
+    @AdminAudited(action = "PRODUCT_SYNTHETIC_RESTOCK", detail = "'quantity=' + #quantity")
+    public ResponseEntity<?> restockSynthetic(@org.springframework.web.bind.annotation.RequestParam int quantity) {
         try {
             return ResponseEntity.ok(java.util.Map.of("rows", productService.restockSynthetic(quantity)));
         } catch (IllegalArgumentException e) {
@@ -473,7 +480,8 @@ public class ProductController {
      *      ⚠️ アプリケーションでは戻せない — V8 マイグレーションのコメントの SQL でのみ復旧できる。
      */
     @org.springframework.web.bind.annotation.DeleteMapping("/product/{productId}")
-    ResponseEntity<?> deleteProduct(@org.springframework.web.bind.annotation.PathVariable Long productId) {
+    @AdminAudited(action = "PRODUCT_DELETE", target = "#productId")
+    public ResponseEntity<?> deleteProduct(@org.springframework.web.bind.annotation.PathVariable Long productId) {
         try {
             productService.updateStatus(productId, "DELETED");
             return ResponseEntity.ok(new MessageResponse("deleted"));
@@ -484,7 +492,8 @@ public class ProductController {
 
     // Create Products
     @PostMapping("/products")
-    ResponseEntity<?> addProducts(@RequestPart("products") List<ProductAddRequest> products, @RequestPart("image")
+    @AdminAudited(action = "PRODUCT_CREATE_MANY", detail = "'count=' + #products?.size()")
+    public ResponseEntity<?> addProducts(@RequestPart("products") List<ProductAddRequest> products, @RequestPart("image")
     List<MultipartFile> images, @RequestPart("colorImage") List<MultipartFile> colorImages
     ) {
 

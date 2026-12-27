@@ -1,5 +1,6 @@
 package com.project.catalog_service.controller;
 
+import com.project.common.audit.AdminAudited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -59,7 +60,8 @@ public class CategoryController {
     private final CategoryService categoryService;
 
      @PostMapping("/category")
-    ResponseEntity<?> addCategory(@RequestBody CategoryRequest request) {
+     @AdminAudited(action = "CATEGORY_CREATE", target = "#request?.name")
+    public ResponseEntity<?> addCategory(@RequestBody CategoryRequest request) {
 
         try {
 
@@ -86,7 +88,8 @@ public class CategoryController {
     }
 
     @PostMapping("/subcategory")
-    ResponseEntity<?> addSubCategory(@RequestBody SubCategoryRequest request) {
+    @AdminAudited(action = "SUBCATEGORY_CREATE", target = "#request?.subcategoryName", detail = "#request?.parent")
+    public ResponseEntity<?> addSubCategory(@RequestBody SubCategoryRequest request) {
 
         try {
             boolean exist = categoryService.findSubCategory(request.getSubcategoryName(), request.getParent());

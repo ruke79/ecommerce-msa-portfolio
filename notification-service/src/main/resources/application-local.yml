@@ -216,3 +216,8 @@ logging:
   # 여기 logging.pattern 을 두어도 쓰이지 않는다(가드 B-57).
   # [JA] 出力パターンは common の logback-spring.xml が決める — メッセージ・例外を %mask で包んで機微情報を隠す。
   #      ここに logging.pattern を置いても使われない(ガード B-57)。
+
+# 관리자 감사 표(common AdminAuditAutoConfiguration, docs/140) — 이 줄이 없으면 @AdminAudited 가 아무것도 남기지 않는다(가드 B-128).
+# [JA] 管理者監査テーブル — この行がないと @AdminAudited は何も残さない(ガード B-128)。
+admin-audit:
+  table: notification.admin_audit

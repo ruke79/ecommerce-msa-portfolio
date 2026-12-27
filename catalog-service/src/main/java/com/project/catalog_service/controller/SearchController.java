@@ -1,5 +1,6 @@
 package com.project.catalog_service.controller;
 
+import com.project.common.audit.AdminAudited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -246,6 +247,7 @@ public class SearchController {
      *      ES がないデプロイ(SEARCH_ENGINE=postgres)は 409。
      */
     @PostMapping("/products/sync")
+    @AdminAudited(action = "SEARCH_REINDEX")
     public ResponseEntity<String> syncProducts() {
         com.project.catalog_service.search.SearchIndexRebuilder rebuilder = searchIndexRebuilder.getIfAvailable();
         if (rebuilder == null) {

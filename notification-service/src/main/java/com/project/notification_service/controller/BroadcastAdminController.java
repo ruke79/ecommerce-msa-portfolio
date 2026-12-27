@@ -1,5 +1,6 @@
 package com.project.notification_service.controller;
 
+import com.project.common.audit.AdminAudited;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -66,6 +67,7 @@ public class BroadcastAdminController {
     }
 
     @PostMapping
+    @AdminAudited(action = "BROADCAST_CREATE", target = "#request.title()")
     public ResponseEntity<BroadcastAdminView> create(@Valid @RequestBody BroadcastRequest request) {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
@@ -124,6 +126,7 @@ public class BroadcastAdminController {
      * こちらは全員から消える。既読行も併せて整理する。
      */
     @DeleteMapping("/{id}")
+    @AdminAudited(action = "BROADCAST_DELETE", target = "#id")
     public ResponseEntity<Void> remove(@PathVariable Long id) {
         if (!broadcastService.remove(id)) {
             return ResponseEntity.notFound().build();

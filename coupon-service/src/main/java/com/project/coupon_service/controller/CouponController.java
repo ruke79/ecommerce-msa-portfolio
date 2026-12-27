@@ -1,5 +1,6 @@
 package com.project.coupon_service.controller;
 
+import com.project.common.audit.AdminAudited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -56,7 +57,8 @@ public class CouponController {
      * <p>🔒 以前は権限チェックがなかった。ゲートウェイはログインだけを確認するので({@code JwtAuthorization})、ログインした誰でも<b>自分の id で割引率を勝手に決めたクーポン</b>を作れた。注文総額はサーバーがそのクーポンで計算するので決済金額の照合も通る — 金額検証では防げない種類だ。画面(フロント)はこの経路を呼ばない。一般ユーザーの発行は条件をサーバーが判定する {@code /events/{slug}/claim} だけだ。
      */
     @PostMapping("/add")
-    ResponseEntity<?> addCoupon(@RequestBody CouponRequest request,
+    @AdminAudited(action = "COUPON_ADD", target = "#request?.name", detail = "'discount=' + #request?.discount")
+    public ResponseEntity<?> addCoupon(@RequestBody CouponRequest request,
             @RequestHeader(value = "User-Role", required = false) String userRole) {
 
         if (!InternalCallGuard.isAdmin(userRole)) {
@@ -269,7 +271,8 @@ public class CouponController {
      * [JA] クーポン削除 — <b>管理者専用</b>。検査がないと、ログインした誰でもクーポン id だけで他人のクーポン(や全体プロモーション)を消せ、id を走査すれば発行済みを丸ごと消せる。
      */
     @DeleteMapping("/delete")
-    ResponseEntity<?> deleteCoupon(@RequestParam("id") String id,
+    @AdminAudited(action = "COUPON_DELETE", target = "#id")
+    public ResponseEntity<?> deleteCoupon(@RequestParam("id") String id,
             @RequestHeader(value = "User-Role", required = false) String userRole) {
 
         if (!InternalCallGuard.isAdmin(userRole)) {
@@ -292,7 +295,8 @@ public class CouponController {
     /** 쿠폰 수정 — <b>관리자 전용</b>. 지원하지 않는다(501) — 쿠폰 수정은 할인율을 바꾸는 경로라 관리자 검사를 먼저 둔다. */
     // [JA] クーポン修正 — 管理者専用。サポートしない(501) — 割引率を変える経路なので管理者検査を先に置く。
     @PutMapping("/update")
-    ResponseEntity<?> updateCoupon(@RequestBody CouponRequest request,
+    @AdminAudited(action = "COUPON_UPDATE", target = "#request?.name")
+    public ResponseEntity<?> updateCoupon(@RequestBody CouponRequest request,
             @RequestHeader(value = "User-Role", required = false) String userRole) {
 
         if (!InternalCallGuard.isAdmin(userRole)) {

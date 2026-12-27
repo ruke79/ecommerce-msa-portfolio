@@ -1,5 +1,6 @@
 package com.project.catalog_service.controller;
 
+import com.project.common.audit.AdminAudited;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -146,6 +147,7 @@ public class ContentAdminController {
      *      本文: {@code {"quantity": 10}}。
      */
     @PutMapping("/stock/{sizeId}")
+    @AdminAudited(action = "STOCK_SET", target = "#sizeId", detail = "#body?.get('quantity')")
     public ResponseEntity<?> setStock(@PathVariable("sizeId") Long sizeId,
             @RequestBody java.util.Map<String, Object> body) {
         Object raw = body == null ? null : body.get("quantity");
@@ -178,6 +180,7 @@ public class ContentAdminController {
      *      false で、そのときカタログが空でなければ 409 で拒否する(このジョブは冪等ではない)。
      */
     @PostMapping("/product-import")
+    @AdminAudited(action = "PRODUCT_IMPORT", detail = "'reset=' + #reset")
     public ResponseEntity<?> startProductImport(
             @RequestParam(name = "reset", defaultValue = "false") boolean reset) {
         return ProductImportSupport.launch(productImportService, reset);
@@ -192,6 +195,7 @@ public class ContentAdminController {
     }
 
     @PostMapping("/home-sections")
+    @AdminAudited(action = "HOME_SECTION_CREATE", target = "#request.title()")
     public ResponseEntity<?> createHomeSection(@Valid @RequestBody HomeSectionRequest request) {
         try {
             HomeSectionAdminView created = homeSectionService.create(request);
@@ -207,6 +211,7 @@ public class ContentAdminController {
     }
 
     @PutMapping("/home-sections/{id}")
+    @AdminAudited(action = "HOME_SECTION_UPDATE", target = "#id", detail = "#request.title()")
     public ResponseEntity<?> updateHomeSection(@PathVariable("id") Long id,
             @Valid @RequestBody HomeSectionRequest request) {
         try {
@@ -219,6 +224,7 @@ public class ContentAdminController {
     }
 
     @DeleteMapping("/home-sections/{id}")
+    @AdminAudited(action = "HOME_SECTION_DELETE", target = "#id")
     public ResponseEntity<?> deleteHomeSection(@PathVariable("id") Long id) {
         try {
             homeSectionService.delete(id);
@@ -238,6 +244,7 @@ public class ContentAdminController {
     }
 
     @PostMapping("/banners")
+    @AdminAudited(action = "BANNER_CREATE", target = "#request.title()")
     public ResponseEntity<?> createBanner(@Valid @RequestBody BannerRequest request) {
         try {
             return ResponseEntity.ok(bannerService.create(request));
@@ -249,6 +256,7 @@ public class ContentAdminController {
     }
 
     @PutMapping("/banners/{id}")
+    @AdminAudited(action = "BANNER_UPDATE", target = "#id", detail = "#request.title()")
     public ResponseEntity<?> updateBanner(@PathVariable("id") Long id,
             @Valid @RequestBody BannerRequest request) {
         try {
@@ -259,6 +267,7 @@ public class ContentAdminController {
     }
 
     @DeleteMapping("/banners/{id}")
+    @AdminAudited(action = "BANNER_DELETE", target = "#id")
     public ResponseEntity<?> deleteBanner(@PathVariable("id") Long id) {
         try {
             bannerService.delete(id);
@@ -287,11 +296,13 @@ public class ContentAdminController {
     }
 
     @PostMapping("/notices")
+    @AdminAudited(action = "NOTICE_CREATE", target = "#request.title()")
     public ResponseEntity<NoticeAdminView> createNotice(@Valid @RequestBody NoticeRequest request) {
         return ResponseEntity.ok(noticeService.create(request));
     }
 
     @PutMapping("/notices/{id}")
+    @AdminAudited(action = "NOTICE_UPDATE", target = "#id", detail = "#request.title()")
     public ResponseEntity<?> updateNotice(@PathVariable("id") Long id,
             @Valid @RequestBody NoticeRequest request) {
         try {
@@ -302,6 +313,7 @@ public class ContentAdminController {
     }
 
     @DeleteMapping("/notices/{id}")
+    @AdminAudited(action = "NOTICE_DELETE", target = "#id")
     public ResponseEntity<?> deleteNotice(@PathVariable("id") Long id) {
         try {
             noticeService.delete(id);
@@ -343,6 +355,7 @@ public class ContentAdminController {
     }
 
     @PostMapping("/events")
+    @AdminAudited(action = "EVENT_CREATE", target = "#request.title()")
     public ResponseEntity<?> createEvent(@Valid @RequestBody EventRequest request) {
         try {
             EventAdminView created = eventService.create(request);
@@ -358,6 +371,7 @@ public class ContentAdminController {
     }
 
     @PutMapping("/events/{id}")
+    @AdminAudited(action = "EVENT_UPDATE", target = "#id", detail = "#request.title()")
     public ResponseEntity<?> updateEvent(@PathVariable("id") Long id,
             @Valid @RequestBody EventRequest request) {
         try {
@@ -374,6 +388,7 @@ public class ContentAdminController {
     /** 지금 끝낸다. 삭제와 다르다 — 진행 기록은 남는다. */
     // [JA] 今すぐ終わらせる。削除とは違う — 実施記録は残る。
     @PostMapping("/events/{id}/end")
+    @AdminAudited(action = "EVENT_END", target = "#id")
     public ResponseEntity<?> endEvent(@PathVariable("id") Long id) {
         try {
             EventAdminView ended = eventService.endNow(id);
@@ -387,6 +402,7 @@ public class ContentAdminController {
     }
 
     @DeleteMapping("/events/{id}")
+    @AdminAudited(action = "EVENT_DELETE", target = "#id")
     public ResponseEntity<?> deleteEvent(@PathVariable("id") Long id) {
         try {
             eventService.delete(id);

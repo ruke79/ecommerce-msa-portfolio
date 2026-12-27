@@ -292,4 +292,18 @@ class NotificationServiceApplicationTests {
             return out;
         }
     }
+
+    @Test
+    @DisplayName("🔴 관리자가 한 일은 감사 표에 두 줄로 남고, 손님의 같은 요청은 남지 않는다(docs/140)")
+    void adminWritesAreAudited() throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .webAppContextSetup((org.springframework.web.context.WebApplicationContext) context).build();
+        for (String role : new String[] { "ROLE_USER", "ROLE_ADMIN" }) {
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/notifications/admin/broadcasts").contentType("application/json").content("{\"title\":\"점검 안내\",\"content\":\"본문\"}")
+                    .header("User-Id", "ROLE_ADMIN".equals(role) ? "7" : "42").header("User-Role", role));
+        }
+        var rows = new org.springframework.jdbc.core.JdbcTemplate(context.getBean(javax.sql.DataSource.class)).queryForList(
+                "SELECT concat_ws(' ', phase, actor_id, action, target, detail, outcome, http_status) FROM notification.admin_audit ORDER BY id", String.class);
+        assertThat(rows).containsExactly("ATTEMPT 7 BROADCAST_CREATE 점검 안내", "RESULT 7 BROADCAST_CREATE 점검 안내 OK 201");
+    }
 }

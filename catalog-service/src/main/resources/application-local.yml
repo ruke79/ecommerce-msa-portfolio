@@ -311,3 +311,8 @@ management:
   health:
     elasticsearch:
       enabled: ${MANAGEMENT_HEALTH_ELASTICSEARCH_ENABLED:false}
+
+# 관리자 감사 표(common AdminAuditAutoConfiguration, docs/140) — 이 줄이 없으면 @AdminAudited 가 아무것도 남기지 않는다(가드 B-128).
+# [JA] 管理者監査テーブル — この行がないと @AdminAudited は何も残さない(ガード B-128)。
+admin-audit:
+  table: product.admin_audit

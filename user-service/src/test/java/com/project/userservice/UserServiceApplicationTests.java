@@ -38,6 +38,8 @@ import org.testcontainers.utility.DockerImageName;
 // @SpringBootTest 는 기본적으로 메트릭 내보내기를 끈다. 그러면 /actuator/prometheus 엔드포인트가
 // 아예 등록되지 않아 "보안 때문에 401" 인지 "엔드포인트가 없어서" 인지 구분할 수 없다.
 // 운영과 같은 조건으로 검증하려면 관측성 자동설정을 켜야 한다.
+// [JA] @SpringBootTest は既定でメトリクスの出力を止める。/actuator/prometheus 自体が登録されず、401 の原因を区別できないので、
+//      本番と同じ条件で確かめるために可観測性の自動設定を有効にする。
 @AutoConfigureMetrics
 @AutoConfigureTracing
 @org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate // Boot 4 — TestRestTemplate 은 이 표지가 있어야 빈으로 온다 ／ [JA] Boot 4 ではこの注釈で Bean になる
@@ -266,5 +268,25 @@ class UserServiceApplicationTests {
 				+ " VALUES (9301, 0, 5, 1, 9201, 9002, ?, 'L', 'Large')", text.toString());
 		org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
 				"SELECT char_length(review) FROM users.review WHERE review_id = 9301", Integer.class)).isEqualTo(2000);
+	}
+
+	@Test
+	@DisplayName("🔴 관리자가 한 일은 감사 표에 두 줄로 남고, 손님의 같은 요청은 남지 않는다(docs/140)")
+	void adminWritesAreAudited() throws Exception {
+		// 이 서비스는 게이트웨이 헤더가 아니라 자기가 검증한 토큰의 신원(SecurityContext)을 읽는다.
+		// [JA] このサービスはゲートウェイのヘッダーではなく、自分で検証したトークンの身元(SecurityContext)を読む。
+		var admin = context.getBean(com.project.userservice.controller.AdminController.class);
+		var authority = new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN");
+		var principal = new com.project.userservice.security.service.UserDetailsImpl(7L, "admin", "admin@example.test", "x", false, true, java.util.List.of(authority));
+		org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+				new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+		try {
+			org.assertj.core.api.Assertions.assertThatThrownBy(() -> admin.updateUserRole("999999", "ROLE_SUPPORT")).isInstanceOf(RuntimeException.class);
+		} finally {
+			org.springframework.security.core.context.SecurityContextHolder.clearContext();
+		}
+		var rows = new org.springframework.jdbc.core.JdbcTemplate(context.getBean(javax.sql.DataSource.class)).queryForList(
+				"SELECT concat_ws(' ', phase, actor_id, action, target, detail, outcome, http_status) FROM users.admin_audit ORDER BY id", String.class);
+		assertThat(rows).containsExactly("ATTEMPT 7 USER_ROLE 999999 ROLE_SUPPORT", "RESULT 7 USER_ROLE 999999 ROLE_SUPPORT FAILED");
 	}
 }
