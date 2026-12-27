@@ -11,7 +11,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 
@@ -112,7 +112,7 @@ public class RedisCacheConfig implements org.springframework.context.Environment
     // [JA] キャッシュマネージャーを置かない — キャッシュアノテーションは使わない。下のシリアライザは redisTemplate が使う。
 
     /**
-     * 캐시 값 직렬화기 — 기본 {@link GenericJackson2JsonRedisSerializer}(타입 정보 {@code @class} 그대로)에 <b>날짜·시각</b>을 더한다.
+     * 캐시 값 직렬화기 — 기본 {@link GenericJacksonJsonRedisSerializer}(타입 정보 {@code @class} 그대로)에 <b>날짜·시각</b>을 더한다.
      *
      * <p>기본 직렬화기는 {@code LocalDateTime} 을 쓰지 못한다("Java 8 date/time type not supported by default"). 주문 DTO 에는
      * 결제·배송·구매확정 시각, 입금 기한, 재고 예약 만료({@code stockHoldUntil}, docs/59 §10)가 있어, 날짜 모듈이 없으면 값이 <b>있는</b>
@@ -120,15 +120,20 @@ public class RedisCacheConfig implements org.springframework.context.Environment
      *
      * <p>모르는 필드는 무시한다 — DTO 에서 필드를 지운 배포 직후, 캐시에 남은 옛 값이 역직렬화 실패로 같은 400 을 내지 않게.
      *
-     * <p>[JA] キャッシュ値のシリアライザー — 既定の {@link GenericJackson2JsonRedisSerializer}(型情報 {@code @class} そのまま)に <b>日付・時刻</b> を足す。
+     * <p>[JA] キャッシュ値のシリアライザー — 既定の {@link GenericJacksonJsonRedisSerializer}(型情報 {@code @class} そのまま)に <b>日付・時刻</b> を足す。
      * 🐛 既定のシリアライザーは {@code LocalDateTime} を書けない("Java 8 date/time type not supported by default")。注文 DTO には
      * 決済・配送・購入確定の時刻、入金期限、在庫の仮押さえの期限があり、値が <b>ある</b> 注文をキャッシュに入れた瞬間に例外が出て注文照会が
      */
-    static GenericJackson2JsonRedisSerializer cacheValueSerializer() {
-        return new GenericJackson2JsonRedisSerializer().configure(mapper -> mapper
-                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
-                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES));
+    static GenericJacksonJsonRedisSerializer cacheValueSerializer() {
+        // Jackson 2 때의 기본값에서 시작한다 — 원시값 자리의 null 을 거절하지 않고 프로퍼티 순서가 그대로다(docs/104 §2-3-3).
+        // 검증기 없는 기본 타이핑은 Jackson 2 때의 기본 직렬화기와 같다(이 템플릿은 지금 쓰는 곳이 없다 — 값을 담게 되면 허용 목록으로 좁힌다).
+        // [JA] Jackson 2 の頃の既定値から始める — プリミティブの位置の null を拒否せず、プロパティの順序もそのまま。
+        return GenericJacksonJsonRedisSerializer.builder(tools.jackson.databind.json.JsonMapper::builderWithJackson2Defaults)
+                .enableUnsafeDefaultTyping()
+                .enableSpringCacheNullValueSupport()
+                .customize(mapper -> mapper
+                        .disable(tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                        .disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES))
+                .build();
     }
-
 }

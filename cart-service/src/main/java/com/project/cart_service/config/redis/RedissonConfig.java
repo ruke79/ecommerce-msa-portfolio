@@ -3,8 +3,8 @@ package com.project.cart_service.config.redis;
 import org.redisson.api.RedissonClient;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
-import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
+import com.project.common.config.RedisConfig;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 import java.math.BigDecimal;
@@ -20,11 +20,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 
-import com.fasterxml.jackson.annotation.JsonTypeInfo.As;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -51,30 +46,26 @@ public class RedissonConfig {
     }
 
 
-    // ObjectMapper를 주입받아 RedisTemplate을 설정합니다.
-    // [JA] ObjectMapper を注入して RedisTemplate を設定する。
+    // 값 직렬화기는 공용 캐시 매퍼(RedisConfig.cacheJsonMapper — Jackson 3, 저장 모양은 Jackson 2 때와 같다)를 쓴다.
+    // [JA] 値シリアライザは共用キャッシュマッパー(Jackson 3、保存形式は Jackson 2 の頃と同じ)を使う
     @Bean
-    public RedisTemplate<String, Object> redisTemplate(RedissonClient redissonClient, 
-     @Qualifier("cacheObjectMapper") ObjectMapper cacheObjectMapper) {       
-        
+    public RedisTemplate<String, Object> redisTemplate(RedissonClient redissonClient) {
+
         RedisTemplate<String, Object> redisTemplate = new RedisTemplate<>();
 
         // RedissonConnectionFactory를 사용하도록 설정합니다.
         // [JA] RedissonConnectionFactory を使うよう設定する。
         redisTemplate.setConnectionFactory(new RedissonConnectionFactory(redissonClient));
 
-        // ObjectMapper를 사용하는 Jackson2JsonRedisSerializer를 생성합니다.
-        // [JA] ObjectMapper を使う Jackson2JsonRedisSerializer を生成する。
-        Jackson2JsonRedisSerializer<Object> jsonSerializer = new Jackson2JsonRedisSerializer<>(cacheObjectMapper, Object.class);
-        
+        JacksonJsonRedisSerializer<Object> jsonSerializer = new JacksonJsonRedisSerializer<>(RedisConfig.cacheJsonMapper(), Object.class);
 
         // Key와 Hash Key는 String으로 직렬화
         // [JA] Key と Hash Key は String でシリアライズ
         redisTemplate.setKeySerializer(new StringRedisSerializer());
         redisTemplate.setHashKeySerializer(new StringRedisSerializer());
 
-        // Value와 Hash Value는 설정된 ObjectMapper를 사용하는 JSON 직렬화기로 설정합니다.
-        // [JA] Value と Hash Value は設定済みの ObjectMapper を使う JSON シリアライザにする。
+        // Value와 Hash Value는 설정된 매퍼를 사용하는 JSON 직렬화기로 설정합니다.
+        // [JA] Value と Hash Value は設定済みのマッパーを使う JSON シリアライザにする。
         redisTemplate.setValueSerializer(jsonSerializer);
         redisTemplate.setHashValueSerializer(jsonSerializer);
 

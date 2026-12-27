@@ -1,0 +1,1 @@
+["java.util.ArrayList",[{"@class":"com.project.catalog_service.dto.ContentDtos$BannerSlot","id":1,"title":"성탄","imageUrl":"img","linkUrl":"/event/xmas","startsAt":"2026-12-24T00:00:00","endsAt":"2026-12-26T00:00:00"},{"@class":"com.project.catalog_service.dto.ContentDtos$BannerSlot","id":2,"title":"상시","imageUrl":"img2","linkUrl":null,"startsAt":null,"endsAt":null}]]

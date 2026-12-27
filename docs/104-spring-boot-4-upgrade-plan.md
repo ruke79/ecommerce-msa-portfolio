@@ -194,13 +194,45 @@ main 66 · test 108 ファイル。**コンパイルはそのまま通るのに�
   ツリーの読み取りは既定値を渡す形だけ(`asInt()` · `asText(` · `textValue()` … を禁止)。`PlainJsonTest` が上の表の規則を固定する — Jackson を上げて規則が変われば先に失敗する。
 - `Jackson2Http`(決済代行 · 為替クライアントの Jackson 2 変換器)は消した。
 
+#### 2-3-3. 第 3 段階 — Redis の値シリアライザー(2026-12-27)
+
+デプロイ · ロールバック中は**旧 Pod(Jackson 2)と新 Pod(Jackson 3)が同じ Redis のキーを読む**(キャッシュは最大 60 分、カートのキャッシュ · Pod 間通知も)。
+まず二つの版のシリアライザーが、実際に書く値で同じバイト列を書き、互いに読めるかを測った(探針試験 — 5 か所 × 実際に持つ型)。
+
+| 見たもの | 結果 |
+|---|---|
+| 書くバイト列 — カート(`CartDto`) · 商品(`ProductDto` · 一覧) · バナー(`List<BannerSlot>`) · メニュー一覧 · 注文(日付は文字列) · 通知(時刻は配列) | 同じ |
+| **Jackson 3 の既定値のマッパーが Jackson 2 の書いた商品を読む** | ❌ `Cannot map null into type int` — プリミティブの位置の `null` を拒否する。キャッシュのエラーハンドラーが飲み込むので **500 ではなく、キャッシュが黙って効かなくなる**(毎リクエストが DB へ) |
+| 検索結果の `Page` を Jackson 3 で書く | プロパティがアルファベット順(`content, empty, first, …`) — 読み取りは名前で行うので害は無いが、保存形式が版ごとに変わる |
+| `Page` を Jackson 3 で読む | ❌ `PageJacksonModule` が Jackson 2 のモジュールなのでコンストラクターを見つけられない |
+| 版と無関係(両方の版) | `final` 型(レコード)には `@class` が付かない · 許可リストは `java.lang.Long` の要素を拒否する(キャッシュが持つ値には無い) |
+
+**直したこと** — キャッシュ名に版の接頭辞は付けない(保存形式を同じにして、キャッシュを空にする必要を無くす):
+
+- 5 か所のシリアライザーを Jackson 3 版(`GenericJacksonJsonRedisSerializer` · `JacksonJsonRedisSerializer`)へ。マッパーは **Jackson 2 の頃の既定値から始める**
+  (`configureForJackson2` · `builderWithJackson2Defaults` — プリミティブの null の許容 · プロパティの順序 · 日付の形がそのまま)。
+- 共用キャッシュマッパーは **Bean ではない**(`RedisConfig.cacheJsonMapper()`) — `JsonMapper` の Bean がもう一つあると Boot の自動設定のマッパーが引いてしまう。
+- catalog: `PageJacksonModule` を Jackson 3 へ(ストリーミングのまま) · 一度だけ読むシリアライザーも Jackson 3 版の上に(Spring Data Redis の Jackson 3
+  シリアライザーも型を探すためにバイト列を二度読む — 数えるパーサーの試験で 2 → 1) · `products` キャッシュと RedisTemplate のシリアライザーをキャッシュ用の
+  一つにまとめた(保存バイト列は同じで、以前は無かった許可リストの検証器も一緒に受ける)。
+- order · user(Pod 間通知 `sse`)も同じ方式 — 通知は時刻が配列で出る形のまま。
+
+**試験** — Jackson 2 を外した後も残るものと、そのとき消すものを分けた:
+
+- **固定したバイト列**(残る): Jackson 2 の Pod が実際に書いた値 6 つ(`catalog-service/src/test/resources/redis-jackson2/`) · カート · 注文 · 通知の文字列 —
+  新しいシリアライザーが読み、書き直すと**同じバイト列**(検索結果の `Page` だけは内容で比べる — ゲッターだけのプロパティの順序は JVM のリフレクション順で、両方の版とも実行ごとに変わり得る)。
+- **互いに読む**(第 5 段階で消す): 移行前のシリアライザーを試験コードにそのまま置き(`Jackson2EraCache` など)、旧 Pod が新しい値を、新 Pod が古い値を読めるか。
+- **ガード**(`JacksonParityTest`): main に Jackson 2 版の Redis シリアライザーは禁止 · Redis シリアライザーを置くファイルは Jackson 2 の既定値から始める ·
+  Jackson 2 が残る main のファイルは 3 つ(`RedisConfig` の注入用マッパー Bean · OAuth2 認可リクエスト · ログのマスク)。
+- 変異 10(一つずつ · コンパイル確認 · 復元確認): Jackson 3 の既定値へ(catalog · common · order · user) · `Page` モジュールを外す · 二度読み · 許可リストを開く
+  (catalog · common) · 日付を配列に · カートに素のマッパー — すべて失敗。
+
 **残りの段階**(それぞれ別のコミット · デプロイ):
 
 | 段階 | 作業 | 注意 |
 |---|---|---|
-| 3 | Redis キャッシュ · セッションのシリアライザー(`GenericJackson2JsonRedisSerializer` 5 か所 · 既定の型表記 `@class`) | **デプロイ中は旧 Pod と新 Pod が同じキャッシュを読む** — キャッシュ名に版の接頭辞、または互いに読めることをコンテナテストで |
-| 4 | Kafka の JSON(`JsonSerializer` · `JsonDeserializer` — DLT · 一部のトピック)、OAuth2 認可リクエストの Security Jackson モジュール | トピックに残る旧メッセージ · ヘッダー `__TypeId__` |
-| 5 | `spring-boot-jackson2` 依存の削除 · Jackson 2 の `objectMapper` Bean(`RedisConfig`)の削除 | jjwt-jackson · hypersistence · logstash エンコーダー(ログのマスク `SensitiveValueMasker`)が引き込むもの |
+| 4 | Kafka の JSON(`JsonSerializer` · `JsonDeserializer` — DLT · 一部のトピック)、OAuth2 認可リクエストの Security Jackson モジュール | トピックに残る旧メッセージ · ヘッダー `__TypeId__` · ログインの途中でデプロイされると Redis の認可リクエストを別の版が読む |
+| 5 | `spring-boot-jackson2` 依存の削除 · Jackson 2 の `objectMapper` Bean(`RedisConfig`)の削除 · 第 3 段階の「互いに読む」試験と `Jackson2EraCache` の削除 | jjwt-jackson · hypersistence · logstash エンコーダー(ログのマスク `SensitiveValueMasker`)が引き込むもの |
 
 ## 3. 順序 — サービスごとに、戻せるように
 

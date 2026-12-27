@@ -17,12 +17,11 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.repository.configuration.EnableRedisRepositories;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.SslOptions;
@@ -89,22 +88,27 @@ public class RedisSslConfig implements org.springframework.context.EnvironmentAw
 
    @Bean
    @Primary
-   public RedisTemplate<String, Object> redisTemplate(@Qualifier("redisObjectMapper") ObjectMapper objectMapper) throws IOException {
+   public RedisTemplate<String, Object> redisTemplate() throws IOException {
        RedisTemplate<String, Object> redisTemplate = new RedisTemplate<>();
        redisTemplate.setKeySerializer(new StringRedisSerializer());
-       redisTemplate.setValueSerializer(new GenericJackson2JsonRedisSerializer(objectMapper));
+       redisTemplate.setValueSerializer(pubSubValueSerializer());
        redisTemplate.setConnectionFactory(redisConnectionFactory());
        return redisTemplate;
    }
 
-    @Bean(name = "redisObjectMapper")
-    public ObjectMapper objectMapper() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new JavaTimeModule());   // Java 8 date/time type `java.time.LocalDateTime` not supported by default
-        objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        return objectMapper;
+    /**
+     * 파드 사이 알림(pub/sub {@code sse})의 값 직렬화기 — 타입 정보 없는 JSON.
+     *
+     * <p>⚠️ <b>Jackson 2 때의 기본값으로 만든다</b> — 배포 중 새 파드가 보낸 알림을 옛 파드(Jackson 2)가, 옛 파드가 보낸 것을 새 파드가 받는다
+     * (docs/104 §2-3-3). 엔티티의 시각({@code createdAt})이 배열로 나가는 것 · 프로퍼티 순서가 그대로다({@code NotificationPubSubJsonTest}).
+     * [JA] Pod 間通知(pub/sub)の値シリアライザ — 型情報なしの JSON。⚠️ Jackson 2 の頃の既定値で作る — デプロイ中、新しい Pod が送った通知を
+     * 古い Pod(Jackson 2)が、古い Pod が送ったものを新しい Pod が受け取る。
+     */
+    static GenericJacksonJsonRedisSerializer pubSubValueSerializer() {
+        return new GenericJacksonJsonRedisSerializer(JsonMapper.builderWithJackson2Defaults()
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .build());
     }
-  
 
    @Bean
    public StringRedisTemplate stringRedisTemplate() throws IOException {

@@ -73,9 +73,12 @@ class ServiceObjectMapperTest {
     @DisplayName("주입되는 ObjectMapper(코드 · Kafka · 아웃박스용 Jackson 2)는 objectMapper 하나 — ISO 날짜 · 모르는 필드 무시")
     void injectedMapperHasServiceDefaults() {
         runner.run(ctx -> {
-            ObjectMapper injected = ctx.getBean(ObjectMapper.class);   // 둘(objectMapper · cacheObjectMapper) 중 모호하지 않다 [JA] 2 つ(objectMapper · cacheObjectMapper)のうちで曖昧ではない
+            ObjectMapper injected = ctx.getBean(ObjectMapper.class);
             assertThat(injected).isSameAs(ctx.getBean("objectMapper"));
-            assertThat(injected).isNotSameAs(ctx.getBean("cacheObjectMapper"));
+            // 캐시 매퍼는 빈이 아니다(RedisConfig.cacheJsonMapper) — JsonMapper 빈이 하나 더 있으면 Boot 의 매퍼가 물러난다
+            // [JA] キャッシュマッパーは Bean ではない — JsonMapper の Bean がもう一つあると Boot のマッパーが引いてしまう
+            assertThat(ctx.containsBean("cacheObjectMapper")).isFalse();
+            assertThat(ctx.getBeansOfType(tools.jackson.databind.json.JsonMapper.class)).hasSize(1);
             assertServiceDefaults(injected);
         });
     }

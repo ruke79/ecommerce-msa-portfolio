@@ -119,16 +119,28 @@ class JacksonParityTest {
         assertThat(offenders).as("본문을 Jackson 2 트리 형으로 받는다 — tools.jackson.databind.JsonNode 로").isEmpty();
     }
 
-    /** 아직 Jackson 2 로 남은 곳 — Redis 직렬화기(3단계) · OAuth2 인가 요청(4단계) · 로그 가림(logstash 인코더가 Jackson 2). [JA] まだ Jackson 2 に残る所。 */
+    /** 아직 Jackson 2 로 남은 곳 — 주입용 Jackson 2 매퍼 빈(5단계) · OAuth2 인가 요청(4단계) · 로그 가림(logstash 인코더가 Jackson 2). [JA] まだ Jackson 2 に残る所。 */
     private static final List<String> STILL_JACKSON2 = List.of(
-            "cart-service/src/main/java/com/project/cart_service/config/redis/RedissonConfig.java",
-            "catalog-service/src/main/java/com/project/catalog_service/config/redis/PageJacksonModule.java",
-            "catalog-service/src/main/java/com/project/catalog_service/config/redis/RedisCacheConfig.java",
             "common/src/main/java/com/project/common/config/RedisConfig.java",
             "common/src/main/java/com/project/common/logging/SensitiveValueMasker.java",
-            "order-service/src/main/java/com/project/order_service/config/redis/RedisCacheConfig.java",
-            "user-service/src/main/java/com/project/userservice/config/redis/RedisSslConfig.java",
             "user-service/src/main/java/com/project/userservice/security/oauth2/repository/RedisOAuth2AuthorizationRequestRepository.java");
+
+    /**
+     * 전환 3단계 — Redis 값 직렬화기는 Jackson 3 판만, 매퍼는 <b>Jackson 2 때의 기본값에서</b> 시작한다. 배포 · 되돌림 중 옛 파드(Jackson 2)와
+     * 새 파드가 같은 키를 읽는다: Jackson 3 의 기본값은 원시값 자리의 null 을 거절하고(읽기 실패 → 캐시가 조용히 듣지 않는다) 프로퍼티를
+     * 가나다순으로 쓴다(docs/104 §2-3-3). 값이 실제로 같은지는 모듈마다의 고정 바이트 시험이 본다.
+     * [JA] 移行の第 3 段階 — Redis の値シリアライザは Jackson 3 版だけ、マッパーは <b>Jackson 2 の頃の既定値から</b>始める。デプロイ · ロールバック中、
+     * 古い Pod(Jackson 2)と新しい Pod が同じキーを読む。
+     */
+    @Test
+    void redisSerializersStartFromJackson2Defaults() throws IOException {
+        assertThat(mainSources(text -> text.contains("Jackson2JsonRedisSerializer")))
+                .as("Jackson 2 판 Redis 직렬화기 — JacksonJsonRedisSerializer · GenericJacksonJsonRedisSerializer 로").isEmpty();
+        List<String> offenders = mainSources(text -> text.contains("JacksonJsonRedisSerializer")
+                && !(text.contains("configureForJackson2") || text.contains("builderWithJackson2Defaults") || text.contains("RedisConfig.cacheJsonMapper()")));
+        assertThat(offenders).as("Redis 직렬화기의 매퍼가 Jackson 3 기본값이다 — configureForJackson2 · builderWithJackson2Defaults 로").isEmpty();
+        assertThat(mainSources(text -> text.contains("JacksonJsonRedisSerializer"))).as("직렬화기를 두는 곳(가드가 보는 것이 있는가)").hasSize(4);
+    }
 
     /**
      * 전환 2단계 (나) — 서비스 코드는 Jackson 3 만 쓴다. Jackson 2 의 매퍼 · 트리는 목록의 파일에만(단계가 끝날 때마다 줄인다).

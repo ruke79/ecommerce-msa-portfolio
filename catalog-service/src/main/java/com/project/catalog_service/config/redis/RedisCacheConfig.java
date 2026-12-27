@@ -1,11 +1,11 @@
 package com.project.catalog_service.config.redis;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.DefaultTyping;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
@@ -23,7 +23,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
@@ -300,79 +300,75 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
     }
 
     /**
-     * {@code products} 와 RedisTemplate 의 값 직렬화기 — 기본
-     * {@link GenericJackson2JsonRedisSerializer} 그대로(저장 모양이 같다)에 <b>모르는 필드 무시</b>만 더한다.
+     * {@code products} 와 RedisTemplate 의 값 직렬화기 — {@link #cacheValueSerializer()} 와 같은 매퍼다(저장 모양이 같다).
      *
-     * <p>기본 직렬화기는 모르는 필드를 만나면 실패한다. 캐시는 배포를 넘어 남으므로, 상품 DTO 에 필드를 더한 배포의 롤링 중 옛 파드가
-     * 새 파드가 쓴 값을 읽다(또는 필드를 지운 뒤 새 파드가 옛 값을 읽다) 상품 조회가 깨진다. DTO 마다
-     * {@code @JsonIgnoreProperties} 를 붙이지 않고 직렬화기에서 한 번에 막는다(order-service
-     * {@code RedisCacheConfig} 와 같다).
+     * <p>Jackson 2 때는 Spring Data Redis 의 기본 직렬화기(검증기 없음 · 날짜 모듈 없음)에 '모르는 필드 무시' 만 더한 것이었다. 담는 값이
+     * 상품 목록({@code List<ProductDto>})과 표지 글자뿐이라 저장 모양은 캐시 매퍼와 같다 — Jackson 3 로 옮기며 하나로 합쳤다(허용 목록 검증기도
+     * 함께 받는다). 옛 파드가 쓴 값을 그대로 읽는 것은 {@code CacheSerializerCompatibilityTest} 의 고정된 바이트가 지킨다.
      *
-     * <p>[JA] 既定の {@link GenericJackson2JsonRedisSerializer} そのまま(保存形式は同じ)に<b>未知のフィールドの無視</b>だけを足す。
-     * キャッシュはデプロイをまたいで残るので、商品 DTO にフィールドを足したデプロイのローリング中、旧 Pod が新 Pod の書いた値を読んで
-     * 商品照会が壊れる。DTO ごとではなくシリアライザで一度に防ぐ。
+     * <p>[JA] {@code products} と RedisTemplate の値シリアライザ — {@link #cacheValueSerializer()} と同じマッパー(保存形式は同じ)。Jackson 2 の頃は
+     * Spring Data Redis の既定シリアライザに「未知のフィールドの無視」だけを足したものだった。持つ値は商品一覧と目印の文字列だけなので
+     * Jackson 3 への移行で一つにまとめた(許可リストの検証器も一緒に受ける)。
      */
-    static GenericJackson2JsonRedisSerializer permanentValueSerializer() {
-        return new SinglePassJsonRedisSerializer()
-                .configure(mapper -> mapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES));
+    static GenericJacksonJsonRedisSerializer permanentValueSerializer() {
+        return cacheValueSerializer();
     }
 
     /**
-     * 캐시 값을 <b>한 번만</b> 읽는 {@link GenericJackson2JsonRedisSerializer} — 저장 모양 · 쓰기는 그대로, 읽기의 타입 판정만 바꾼다.
+     * 캐시 값을 <b>한 번만</b> 읽는 {@link GenericJacksonJsonRedisSerializer} — 저장 모양 · 쓰기는 그대로, 읽기의 타입 판정만 바꾼다.
      *
-     * <p>캐시 값을 객체로 푸는 일은 catalog CPU 의 큰 몫이다(docs/83 §5). Spring Data Redis 3.5 의 이 직렬화기는 {@code deserialize(bytes)} 에서
+     * <p>캐시 값을 객체로 푸는 일은 catalog CPU 의 큰 몫이다(docs/83 §5). Spring Data Redis 의 이 직렬화기는 {@code deserialize(bytes)} 에서
      * 먼저 바이트 전체를 트리({@code readTree})로 읽어 {@code @class} 를 찾고, 그 타입으로 바이트를 처음부터 다시 읽는다
-     * ({@code resolveType} → {@code TypeResolver.resolveType}). 매퍼에 기본 타이핑이 켜져 있으면 {@code Object} 로 읽어도 Jackson 이
-     * {@code @class} 로 같은 타입을 고른다 — 그래서 타입 판정을 건너뛰고 {@code Object} 로 한 번에 읽는다. 저장 모양이 같아 배포 뒤 캐시를
-     * 비울 필요가 없다(옛 파드가 쓴 값을 새 파드가 그대로 읽는다 — {@code SinglePassJsonRedisSerializerTest}).
+     * ({@code resolveType} → {@code TypeResolver.resolveType} — Jackson 3 판도 같다). 매퍼에 기본 타이핑이 켜져 있으면 {@code Object} 로
+     * 읽어도 Jackson 이 {@code @class} 로 같은 타입을 고른다 — 그래서 타입 판정을 건너뛰고 {@code Object} 로 한 번에 읽는다
+     * ({@code SinglePassJsonRedisSerializerTest}).
      *
-     * <p>[JA] キャッシュ値を<b>一度だけ</b>読む。Spring Data Redis 3.5 はまずバイト全体を木として読んで {@code @class} を探し、その型で
-     * 最初から読み直す。既定のタイピングがあれば {@code Object} で読んでも Jackson が {@code @class} で同じ型を
-     * 選ぶので、型の判定を飛ばして一度で読む。保存形式は同じ — デプロイ後にキャッシュを消す必要はない。
+     * <p>[JA] キャッシュ値を<b>一度だけ</b>読む。Spring Data Redis はまずバイト全体を木として読んで {@code @class} を探し、その型で
+     * 最初から読み直す(Jackson 3 版も同じ)。既定のタイピングがあれば {@code Object} で読んでも Jackson が {@code @class} で同じ型を
+     * 選ぶので、型の判定を飛ばして一度で読む。
      */
-    static class SinglePassJsonRedisSerializer extends GenericJackson2JsonRedisSerializer {
-        SinglePassJsonRedisSerializer() {
-            super();
-        }
+    static class SinglePassJsonRedisSerializer extends GenericJacksonJsonRedisSerializer {
+        private final JsonMapper mapper;
 
-        SinglePassJsonRedisSerializer(ObjectMapper mapper) {
+        SinglePassJsonRedisSerializer(JsonMapper mapper) {
             super(mapper);
+            this.mapper = mapper;
         }
 
         @Override
-        protected com.fasterxml.jackson.databind.JavaType resolveType(byte[] source, Class<?> type) {
-            return getObjectMapper().getTypeFactory().constructType(type);
+        protected tools.jackson.databind.JavaType resolveType(byte[] source, Class<?> type) {
+            return mapper.constructType(type);
         }
     }
 
     /**
-     * 캐시 값 직렬화기. 기본 {@link GenericJackson2JsonRedisSerializer} 와 동일하게 타입 정보를
-     * 남기되, {@link PageJacksonModule} 을 추가해 {@code Page} 를 되읽을 수 있게 한다.
+     * 캐시 값 직렬화기. 타입 정보({@code @class})를 남기고, {@link PageJacksonModule} 로 {@code Page} 를 되읽는다.
      * 이것이 없으면 검색 캐시가 히트하는 순간 역직렬화에 실패해 500 이 된다(docs/16 B-27).
-     * <p>[JA] キャッシュ値のシリアライザ。既定の {@link GenericJackson2JsonRedisSerializer} と同様に型情報を
+     * <p>[JA] キャッシュ値のシリアライザ。既定の {@link GenericJacksonJsonRedisSerializer} と同様に型情報を
      *      残しつつ、{@link PageJacksonModule} を追加して {@code Page} を読み戻せるようにする。
      *      これがないと検索キャッシュがヒットした瞬間にデシリアライズに失敗して 500 になる(docs/16 B-27)。
      */
-    static GenericJackson2JsonRedisSerializer cacheValueSerializer() {
-        return new SinglePassJsonRedisSerializer(cacheValueMapper(new ObjectMapper()));
+    static GenericJacksonJsonRedisSerializer cacheValueSerializer() {
+        return new SinglePassJsonRedisSerializer(cacheValueMapper(JsonMapper.builder()));
     }
 
-    /** {@link #cacheValueSerializer()} 의 매퍼 설정 — 테스트가 같은 설정을 다른 매퍼(세는 파서 공장)에 얹는다. */
-    // [JA] {@link #cacheValueSerializer()} のマッパー設定 — テストが同じ設定を別のマッパー(数えるパーサファクトリ)に載せる。
-    static ObjectMapper cacheValueMapper(ObjectMapper mapper) {
-        mapper.registerModule(new JavaTimeModule());
-        mapper.registerModule(new PageJacksonModule());
-        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        // 모르는 필드는 무시한다 — permanentValueSerializer 와 같은 이유. ／ [JA] 未知のフィールドは無視する(同じ理由)。
-        mapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-        // GenericJackson2JsonRedisSerializer 기본 동작과 동일하게 @class 로 타입을 남긴다. 단, @class 로 되살릴 수 있는 타입을
-        // 캐시가 실제로 담는 것들로만 좁힌다 — 맨 ObjectMapper 의 기본 검증기({@code getPolymorphicTypeValidator()})는
-        // LaissezFaireSubTypeValidator 라 @class 가 가리키는 어떤 non-final 타입이든 만든다(Jackson 기본 타이핑 가젯의 전형). Redis 는
-        // 클러스터 안이라 공격자가 캐시 바이트를 직접 쓸 수는 없지만, common 의 RedisConfig 와 같은 방어를 둔다. 허용: 우리 DTO ·
-        // 엔티티(com.project.), 검색 결과의 Page(org.springframework.data.domain.PageImpl — pageable · sort 는 역직렬화기가 건너뛴다),
-        // 목록(java.util. — ArrayList · Page.getContent() 의 Collections$Unmodifiable* · facet 의 FacetEntry 안 ArrayList), 값 타입
-        // (java.time. · BigDecimal). 그 밖(java.io · javax · com.sun · org.springframework.context …)은 거절 → 역직렬화가 막힌다.
-        // [JA] @class で復元できる型をキャッシュが実際に持つものだけに絞る — 既定の LaissezFaire 検証器は任意の non-final 型を作る
+    /**
+     * {@link #cacheValueSerializer()} 의 매퍼 설정 — 테스트가 같은 설정을 다른 빌더(세는 파서 공장)에 얹는다.
+     *
+     * <p>⚠️ <b>Jackson 2 때의 기본값으로 시작한다</b>({@code configureForJackson2}) — 배포 중 옛 파드(Jackson 2)가 쓴 값을 새 파드가 읽는다
+     * (docs/104 §2-3-3). Jackson 3 의 기본값으로는 ① 원시값 자리의 {@code null}({@code ProductSkuDto} 등 — 옛 값에 흔하다)을 거절해
+     * 캐시가 히트할 때마다 읽기가 실패하고 ② 프로퍼티를 가나다순으로 써 저장 모양이 달라진다.
+     * [JA] ⚠️ Jackson 2 の頃の既定値から始める — デプロイ中、古い Pod(Jackson 2)が書いた値を新しい Pod が読む。Jackson 3 の既定値では
+     * ① プリミティブの位置の null を拒否してキャッシュヒットのたびに読み取りが失敗し ② プロパティをアルファベット順に書いて保存形式が変わる。
+     */
+    static JsonMapper cacheValueMapper(JsonMapper.Builder builder) {
+        // @class 로 되살릴 수 있는 타입을 캐시가 실제로 담는 것들로만 좁힌다 — 검증기가 없으면 @class 가 가리키는 어떤 non-final 타입이든
+        // 만든다(Jackson 기본 타이핑 가젯의 전형). Redis 는 클러스터 안이라 공격자가 캐시 바이트를 직접 쓸 수는 없지만, common 의
+        // RedisConfig 와 같은 방어를 둔다. 허용: 우리 DTO · 엔티티(com.project.), 검색 결과의 Page(org.springframework.data.domain.PageImpl —
+        // pageable · sort 는 역직렬화기가 건너뛴다), 목록(java.util. — ArrayList · Page.getContent() 의 Collections$Unmodifiable* · facet 의
+        // FacetEntry 안 ArrayList), 값 타입(java.time. · BigDecimal). 그 밖(java.io · javax · com.sun · org.springframework.context …)은
+        // 거절 → 역직렬화가 막힌다.
+        // [JA] @class で復元できる型をキャッシュが実際に持つものだけに絞る — 検証器が無ければ任意の non-final 型を作る
         //      (Jackson デフォルトタイピングのガジェットの典型)。Redis はクラスタ内だが、common の RedisConfig と同じ防御を置く。
         PolymorphicTypeValidator ptv = BasicPolymorphicTypeValidator.builder()
                 .allowIfSubType("com.project.")
@@ -381,10 +377,14 @@ public class RedisCacheConfig implements org.springframework.cache.annotation.Ca
                 .allowIfSubType("java.time.")
                 .allowIfSubType(java.math.BigDecimal.class)
                 .build();
-        mapper.activateDefaultTypingAsProperty(
-                ptv,
-                ObjectMapper.DefaultTyping.NON_FINAL,
-                "@class");
-        return mapper;
+        return builder.configureForJackson2()
+                .addModule(new PageJacksonModule())
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                // 모르는 필드는 무시한다. 캐시는 배포를 넘어 남으므로, 상품 DTO 에 필드를 더한 배포의 롤링 중 옛 파드가 새 파드가 쓴 값을
+                // 읽다(또는 필드를 지운 뒤 새 파드가 옛 값을 읽다) 상품 조회가 깨진다. DTO 마다가 아니라 직렬화기에서 한 번에 막는다.
+                // [JA] 未知のフィールドは無視する。キャッシュはデプロイをまたいで残るので、DTO にフィールドを足したデプロイのローリング中に壊れる。
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .activateDefaultTypingAsProperty(ptv, DefaultTyping.NON_FINAL, "@class")
+                .build();
     }
 }

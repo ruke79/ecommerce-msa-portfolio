@@ -14,17 +14,10 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.module.SimpleModule;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 import com.project.catalog_service.dto.SearchResultDto;
 import com.project.common.dto.ProductColorDto;
 import com.project.common.dto.ProductDto;
@@ -52,24 +45,15 @@ import com.project.common.dto.ProductSkuDto;
  */
 class PageJacksonModuleTest {
 
-    /** RedisCacheConfig 의 캐시 직렬화기와 동일하게 구성한 매퍼. */
-    // [JA] RedisCacheConfig のキャッシュシリアライザと同じに構成したマッパー。
-    private ObjectMapper cacheMapper() {
-        ObjectMapper mapper = new ObjectMapper();
-        mapper.registerModule(new JavaTimeModule());
-        mapper.registerModule(new PageJacksonModule());
-        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        mapper.activateDefaultTypingAsProperty(
-                mapper.getPolymorphicTypeValidator(),
-                ObjectMapper.DefaultTyping.NON_FINAL,
-                "@class");
-        return mapper;
+    /** RedisCacheConfig 의 캐시 직렬화기와 같은 매퍼. [JA] RedisCacheConfig のキャッシュシリアライザと同じマッパー。 */
+    private JsonMapper cacheMapper() {
+        return RedisCacheConfig.cacheValueMapper(JsonMapper.builder());
     }
 
     @Test
     @DisplayName("PageImpl 을 직렬화한 뒤 다시 읽을 수 있어야 한다")
     void pageSurvivesRoundTrip() throws Exception {
-        ObjectMapper mapper = cacheMapper();
+        JsonMapper mapper = cacheMapper();
         Page<String> original = new PageImpl<>(List.of("a", "b", "c"), PageRequest.of(0, 20), 3);
 
         String json = mapper.writeValueAsString(original);
@@ -86,7 +70,7 @@ class PageJacksonModuleTest {
     @Test
     @DisplayName("빈 페이지도 예외 없이 복원되어야 한다")
     void emptyPageSurvivesRoundTrip() throws Exception {
-        ObjectMapper mapper = cacheMapper();
+        JsonMapper mapper = cacheMapper();
         // size 가 0 이면 PageRequest.of 가 IllegalArgumentException 을 던지므로 보정 로직이 필요하다.
         // [JA] size が 0 だと PageRequest.of が IllegalArgumentException を投げるので補正ロジックが必要である。
         Page<String> original = new PageImpl<>(List.of(), PageRequest.of(0, 20), 0);
@@ -101,7 +85,7 @@ class PageJacksonModuleTest {
     @Test
     @DisplayName("두 번째 페이지의 번호와 총 개수가 보존되어야 한다")
     void pagingMetadataSurvivesRoundTrip() throws Exception {
-        ObjectMapper mapper = cacheMapper();
+        JsonMapper mapper = cacheMapper();
         Page<String> original = new PageImpl<>(List.of("x"), PageRequest.of(2, 10), 25);
 
         @SuppressWarnings("unchecked")
@@ -135,36 +119,6 @@ class PageJacksonModuleTest {
         }
     }
 
-    /** 예전 구현 그대로(트리로 읽은 뒤 원소마다 다시 읽기) — 새 구현이 같은 값을 읽는지 비교하는 기준. */
-    // [JA] 以前の実装そのまま(ツリーで読んだ後、要素ごとに読み直す) — 新しい実装が同じ値を読むかを比べる基準。
-    static final class LegacyTreePageModule extends SimpleModule {
-        LegacyTreePageModule() {
-            addDeserializer(PageImpl.class, new JsonDeserializer<PageImpl<?>>() {
-                @Override
-                @SuppressWarnings({"unchecked", "rawtypes"})
-                public PageImpl<?> deserialize(JsonParser p, DeserializationContext ctxt) throws java.io.IOException {
-                    ObjectMapper mapper = (ObjectMapper) p.getCodec();
-                    JsonNode node = mapper.readTree(p);
-                    List<Object> content = new ArrayList<>();
-                    JsonNode contentNode = node.get("content");
-                    if (contentNode != null && contentNode.isArray() && contentNode.size() == 2
-                            && contentNode.get(0).isTextual() && contentNode.get(1).isArray()) {
-                        contentNode = contentNode.get(1);
-                    }
-                    if (contentNode != null && contentNode.isArray()) {
-                        for (JsonNode element : contentNode) {
-                            content.add(mapper.treeToValue(element, Object.class));
-                        }
-                    }
-                    int number = node.hasNonNull("number") ? node.get("number").asInt() : 0;
-                    int size = node.hasNonNull("size") ? node.get("size").asInt() : 0;
-                    long total = node.hasNonNull("totalElements") ? node.get("totalElements").asLong() : content.size();
-                    return new PageImpl(content, PageRequest.of(number, size > 0 ? size : Math.max(content.size(), 1)), total);
-                }
-            });
-        }
-    }
-
     private static SearchResultDto searchResult(int products) {
         List<ProductDto> list = new ArrayList<>();
         for (int i = 0; i < products; i++) {
@@ -179,10 +133,9 @@ class PageJacksonModuleTest {
 
     @Test
     @DisplayName("🔴 Page 를 트리 없이 한 번에 읽는다 — 예전에는 상품 목록 전체를 트리로 만든 뒤 다시 읽었다(docs/83 §5)")
-    void readsPageWithoutBuildingATree() throws Exception {
-        ObjectMapper mapper = cacheMapper();
+    void readsPageWithoutBuildingATree() {
         CountingNodeFactory nodes = new CountingNodeFactory();
-        mapper.setNodeFactory(nodes);
+        JsonMapper mapper = RedisCacheConfig.cacheValueMapper(JsonMapper.builder().nodeFactory(nodes));
         byte[] stored = mapper.writeValueAsBytes(searchResult(20));
 
         Object restored = mapper.readValue(stored, Object.class);
@@ -192,24 +145,36 @@ class PageJacksonModuleTest {
     }
 
     @Test
-    @DisplayName("읽은 값이 예전 구현과 같다 — 상품 · 쪽 번호 · 크기 · 총 개수(옛 파드가 쓴 캐시를 그대로 읽는다)")
-    void sameValuesAsLegacyTreeReader() throws Exception {
-        ObjectMapper now = cacheMapper();
-        ObjectMapper legacy = new ObjectMapper();
-        legacy.registerModule(new JavaTimeModule());
-        legacy.registerModule(new LegacyTreePageModule());
-        legacy.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        legacy.activateDefaultTypingAsProperty(legacy.getPolymorphicTypeValidator(), ObjectMapper.DefaultTyping.NON_FINAL, "@class");
-        ObjectMapper plain = new ObjectMapper();
+    @DisplayName("읽은 값이 Jackson 2 판 역직렬화기와 같다 — 상품 · 쪽 번호 · 크기 · 총 개수(옛 파드가 쓴 캐시를 그대로 읽는다)")
+    void sameValuesAsJackson2Reader() throws Exception {
+        JsonMapper now = cacheMapper();
+        com.fasterxml.jackson.databind.ObjectMapper old = Jackson2EraCache.cacheMapper(new com.fasterxml.jackson.databind.ObjectMapper());
 
+        // 원소가 Long 인 Page 는 넣지 않는다 — 허용 목록이 java.lang.Long 을 거절한다(두 판 모두 · 캐시가 담는 값에는 없다)
+        // [JA] 要素が Long の Page は入れない — 許可リストが java.lang.Long を拒否する(両方の版 · キャッシュが持つ値には無い)
         for (Object value : List.<Object>of(searchResult(20), searchResult(0),
-                new PageImpl<>(List.of("a", "b"), PageRequest.of(0, 5), 2), new PageImpl<>(new ArrayList<>(List.of(3L, 4L)), PageRequest.of(3, 2), 99))) {
-            byte[] stored = now.writeValueAsBytes(value);
+                new PageImpl<>(List.of("a", "b"), PageRequest.of(0, 5), 2), new PageImpl<>(new ArrayList<>(List.of(new BigDecimal("3.50"), new BigDecimal("4"))), PageRequest.of(3, 2), 99))) {
+            // 옛 파드가 쓴 바이트를 두 판이 읽는다 — Page 의 프로퍼티(pageable · sort …)까지 든 모양이다
+            // [JA] 古い Pod が書いたバイト列を二つの版が読む — Page のプロパティ(pageable · sort …)まで入った形
+            byte[] stored = old.writeValueAsBytes(value);
+            Object byOld = old.readValue(stored, Object.class);
             Object byNow = now.readValue(stored, Object.class);
-            Object byLegacy = legacy.readValue(stored, Object.class);
-            assertThat(byNow).hasSameClassAs(byLegacy);
-            assertThat(plain.readTree(now.writeValueAsBytes(byNow))).as(value.getClass().getSimpleName())
-                    .isEqualTo(plain.readTree(now.writeValueAsBytes(byLegacy)));
+            assertThat(byNow).hasSameClassAs(byOld);
+            assertThat(old.writeValueAsString(byNow)).as(value.getClass().getSimpleName()).isEqualTo(old.writeValueAsString(byOld));
+            // 새 파드가 쓴 Page 를 옛 파드가 읽는다(되돌림)
+            // [JA] 新しい Pod が書いた Page を古い Pod が読む(ロールバック)
+            Object back = old.readValue(now.writeValueAsBytes(value), Object.class);
+            assertThat(old.writeValueAsString(back)).as("되돌림 — %s", value.getClass().getSimpleName()).isEqualTo(old.writeValueAsString(byOld));
         }
+    }
+
+    @Test
+    @DisplayName("쓰는 Page 의 내용은 Jackson 2 때와 같다 — 같은 프로퍼티 · 같은 값(순서는 JVM 의 리플렉션 순서라 견주지 않는다)")
+    void writesTheSamePageContent() throws Exception {
+        Object value = searchResult(2);
+        com.fasterxml.jackson.databind.ObjectMapper old = Jackson2EraCache.cacheMapper(new com.fasterxml.jackson.databind.ObjectMapper());
+        JsonMapper plain = JsonMapper.builder().build();
+
+        assertThat(plain.readTree(cacheMapper().writeValueAsString(value))).isEqualTo(plain.readTree(old.writeValueAsString(value)));
     }
 }

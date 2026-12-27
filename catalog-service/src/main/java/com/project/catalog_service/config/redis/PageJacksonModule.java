@@ -1,14 +1,13 @@
 package com.project.catalog_service.config.redis;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.module.SimpleModule;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.module.SimpleModule;
 
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -48,11 +47,11 @@ public class PageJacksonModule extends SimpleModule {
      *
      * <p>[JA] パーサから直接読む — ツリーを作らない。ページ全体をツリーにしてから要素ごとに読み直すと商品一覧を二度読む(キャッシュ復元の大きな部分)。
      */
-    static class PageImplDeserializer extends JsonDeserializer<PageImpl<?>> {
+    static class PageImplDeserializer extends ValueDeserializer<PageImpl<?>> {
 
         @Override
         @SuppressWarnings({"unchecked", "rawtypes"})
-        public PageImpl<?> deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
+        public PageImpl<?> deserialize(JsonParser p, DeserializationContext ctxt) {
             List<Object> content = new ArrayList<>();
             int number = 0;
             int size = 0;
@@ -64,7 +63,7 @@ public class PageJacksonModule extends SimpleModule {
             if (t == JsonToken.START_OBJECT) {
                 t = p.nextToken();
             }
-            for (; t == JsonToken.FIELD_NAME; t = p.nextToken()) {
+            for (; t == JsonToken.PROPERTY_NAME; t = p.nextToken()) {
                 String name = p.currentName();
                 JsonToken value = p.nextToken();
                 boolean present = value != JsonToken.VALUE_NULL;
@@ -93,14 +92,14 @@ public class PageJacksonModule extends SimpleModule {
          *        ["java.util.ArrayList", [ {...}, {...} ]]
          *      形式の wrapper array でシリアライズされる。その場合、実際の要素配列は 2 番目の項目である。要素の型はシリアライズ時に記録された型情報(@class)で復元される。
          */
-        private static void readContent(JsonParser p, DeserializationContext ctxt, List<Object> content) throws IOException {
+        private static void readContent(JsonParser p, DeserializationContext ctxt, List<Object> content) {
             if (p.currentToken() != JsonToken.START_ARRAY) {
                 p.skipChildren();
                 return;
             }
             JsonToken t = p.nextToken();
             if (t == JsonToken.VALUE_STRING) {
-                String first = p.getText();
+                String first = p.getString();
                 t = p.nextToken();
                 if (t == JsonToken.START_ARRAY) {
                     readElements(p, ctxt, content, p.nextToken());
@@ -117,7 +116,7 @@ public class PageJacksonModule extends SimpleModule {
         }
 
         private static void readElements(JsonParser p, DeserializationContext ctxt, List<Object> content, JsonToken t)
-                throws IOException {
+ {
             for (; t != JsonToken.END_ARRAY && t != null; t = p.nextToken()) {
                 content.add(t == JsonToken.VALUE_NULL ? null : ctxt.readValue(p, Object.class));
             }
