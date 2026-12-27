@@ -382,10 +382,18 @@ class OrderServiceApplicationTests {
 				.webAppContextSetup((org.springframework.web.context.WebApplicationContext) context).build();
 		for (String role : new String[] { "ROLE_USER", "ROLE_ADMIN" }) {
 			mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/order/admin/deposit-confirmed").contentType("application/json").content("{\"trackingId\":\"NOPE\"}")
+					.header("User-Auth-Time", java.time.Instant.now().getEpochSecond())
 					.header("User-Id", "ROLE_ADMIN".equals(role) ? "7" : "42").header("User-Role", role));
 		}
+		// 오래된 로그인 — 403 이고 문구는 message 에, 거절도 표에 남는다(docs/141).
+		// [JA] 古いログイン — 403 で文言は message に入り、拒否もテーブルに残る。
+		mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/order/admin/deposit-confirmed").contentType("application/json").content("{\"trackingId\":\"NOPE\"}")
+				.header("User-Auth-Time", java.time.Instant.now().getEpochSecond() - 3600).header("User-Id", "7").header("User-Role", "ROLE_ADMIN"))
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message").value(org.hamcrest.Matchers.containsString("다시 로그인")));
 		var rows = new org.springframework.jdbc.core.JdbcTemplate(context.getBean(javax.sql.DataSource.class)).queryForList(
 				"SELECT concat_ws(' ', phase, actor_id, action, target, detail, outcome, http_status) FROM orders.admin_audit ORDER BY id", String.class);
-		assertThat(rows).containsExactly("ATTEMPT 7 DEPOSIT_CONFIRMED NOPE", "RESULT 7 DEPOSIT_CONFIRMED NOPE REJECTED 400");
+		assertThat(rows).containsExactly("ATTEMPT 7 DEPOSIT_CONFIRMED NOPE", "RESULT 7 DEPOSIT_CONFIRMED NOPE REJECTED 400",
+				"ATTEMPT 7 DEPOSIT_CONFIRMED NOPE", "RESULT 7 DEPOSIT_CONFIRMED NOPE REJECTED 403");
 	}
 }

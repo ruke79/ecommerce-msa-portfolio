@@ -217,7 +217,7 @@ public class PasskeyController {
             log.error("기기 기록에 실패했습니다 — 로그인은 계속합니다: {}", e.getClass().getSimpleName());
         }
 
-        var refreshToken = refreshTokenService.createRefreshToken(user.getUserId());
+        var refreshToken = refreshTokenService.createRefreshToken(user.getUserId(), JwtUtils.LoginProof.now(true));
         response.addCookie(jwtUtils.createCookie(com.project.userservice.constants.TokenType.REFRESH.getType(),
                 refreshToken.getToken(), jwtUtils.refreshTokenLifetime()));
         log.info("패스키 로그인 — userId={}", user.getUserId());

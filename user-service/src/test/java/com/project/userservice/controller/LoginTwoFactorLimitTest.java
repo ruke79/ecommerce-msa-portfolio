@@ -70,7 +70,7 @@ class LoginTwoFactorLimitTest {
         when(pendingTwoFactor.reserveAttempt("pending"))
                 .thenReturn(Optional.of(new PendingTwoFactor.Attempt(7L, true)));
         when(jwtUtils.createCookie(any(), any(), any())).thenAnswer(inv -> new Cookie(inv.getArgument(0), "x"));
-        when(refreshTokenService.createRefreshToken(7L)).thenReturn(new RefreshToken("s", "7", "refresh"));
+        when(refreshTokenService.createRefreshToken(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> p != null && p.strong()))).thenReturn(new RefreshToken("s", "7", "refresh"));
 
         request = new MockHttpServletRequest();
         request.setCookies(new Cookie(PendingTwoFactor.COOKIE, "pending"));
@@ -87,7 +87,7 @@ class LoginTwoFactorLimitTest {
         assertThat(r.getStatusCode().value()).isEqualTo(429);
         assertThat(((Map<?, ?>) r.getBody()).get("message").toString()).contains("너무 많이");
         verify(pendingTwoFactor).consume("pending");
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -102,7 +102,7 @@ class LoginTwoFactorLimitTest {
         // 세는 것은 검증 전 한 번뿐이다 — 틀린 뒤 또 세면 토큰당 5번이 사실은 2~3번이 된다.
         // [JA] 数えるのは検証前の一回だけ — 間違えた後にまた数えるとトークンごとの 5 回が実際には 2~3 回になる。
         verify(pendingTwoFactor).reserveAttempt("pending");
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -127,7 +127,7 @@ class LoginTwoFactorLimitTest {
 
         assertThat(r.getStatusCode().value()).isEqualTo(401);
         verify(userService, never()).verifyLoginTwoFactor(anyLong(), anyInt());
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -140,7 +140,7 @@ class LoginTwoFactorLimitTest {
         assertThat(r.getStatusCode().value()).isEqualTo(200);
         verify(userService).verifyLoginTwoFactor(7L, 123456);
         verify(userService, never()).validate2FACode(anyLong(), anyInt());
-        verify(refreshTokenService).createRefreshToken(7L);
+        verify(refreshTokenService).createRefreshToken(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> p != null && p.strong()));
     }
 
     @Test
@@ -152,6 +152,6 @@ class LoginTwoFactorLimitTest {
         ResponseEntity<?> r = controller.verifyPendingTwoFactor("123456", "totp", request, response);
 
         assertThat(r.getStatusCode().value()).isEqualTo(401);
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 }

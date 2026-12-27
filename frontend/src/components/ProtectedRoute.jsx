@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuthContext, STATUS } from "../store/AuthContext";
 import DotLoaderSpinner from "./loader/Loading";
+import AdminTwoFactorNotice from "./AdminTwoFactorNotice";
 
 /**
  * 로그인(그리고 선택적으로 관리자 권한)이 필요한 화면을 감싼다.
@@ -40,6 +41,12 @@ const ProtectedRoute = ({ children, adminOnly = false, supportOnly = false }) =>
     //      以前はログインすると**無条件にホーム**だった — /checkout でセッションが切れてログインして
     //      戻るとカートから始め直さなければならなかった。
     return <Navigate to="/signin" replace state={{ from: location }} />;
+  }
+
+  // 관리자인데 2단계 인증 없이 로그인했다 — 홈으로 돌려보내면 까닭을 알 수 없다(docs/141).
+  // [JA] 管理者だが 2 段階認証なしでログインした — ホームに戻すと理由が分からない。
+  if ((adminOnly || supportOnly) && user?.adminNeedsTwoFactor) {
+    return <AdminTwoFactorNotice />;
   }
 
   if (adminOnly && !hasAdminRole(user)) {

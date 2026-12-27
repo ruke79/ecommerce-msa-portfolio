@@ -123,7 +123,7 @@ export function setup() {
   const probe = http.get(`${GATEWAY}/order-service/api/order/admin/orders?status=UNPAID&size=1`,
     { headers: authHeaders(admins[0].access), tags: { name: 'admin_orders' } });
   if (probe.status !== 200) {
-    fail(`管理者注文一覧が ${probe.status} — ${demoEmail(adminId)} に ROLE_ADMIN がない(./ops/30-admin-account.sh promote)`);
+    fail(`管理者の注文一覧が ${probe.status} — ${demoEmail(adminId)} に ROLE_ADMIN がない(./ops/30-admin-account.sh promote)か、実習の ConfigMap に ADMIN_TWO_FACTOR_REQUIRED=false がない(docs/108 §8-1)`);
   }
   return { products, sessions, admins, startedAt: Date.now() };
 }

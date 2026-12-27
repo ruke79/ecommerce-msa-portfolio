@@ -87,7 +87,14 @@ describe("toUser", () => {
       userId: "42",
       roles: ["ROLE_ADMIN"],
       demo: false,
+      adminNeedsTwoFactor: false,
     });
+  });
+
+  it("🔴 2단계 인증을 거치지 않은 관리자 표시를 옮긴다 — 없으면 화면이 까닭 없이 홈으로 보낸다(docs/141)", () => {
+    const user = toUser({ sub: "a@example.com", role: "ROLE_USER", adminBlocked: "two_factor" });
+    expect(user.adminNeedsTwoFactor).toBe(true);
+    expect(isAdmin(user)).toBe(false);
   });
 
   /** 🐛 19자리 TSID 가 JS Number 를 지나면 끝자리가 뭉개진다 — 채팅의 "내 메시지" 판별이 틀렸다. */

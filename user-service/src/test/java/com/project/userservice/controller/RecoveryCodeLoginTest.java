@@ -70,7 +70,7 @@ class RecoveryCodeLoginTest {
         when(pendingTwoFactor.reserveAttempt("pending")).thenReturn(Optional.of(new PendingTwoFactor.Attempt(7L, true)));
         when(pendingTwoFactor.peekUserId("pending")).thenReturn(Optional.of(7L));
         when(jwtUtils.createCookie(any(), any(), any())).thenAnswer(inv -> new Cookie(inv.getArgument(0), "x"));
-        when(refreshTokenService.createRefreshToken(7L)).thenReturn(new RefreshToken("s", "7", "refresh"));
+        when(refreshTokenService.createRefreshToken(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> p != null && p.strong()))).thenReturn(new RefreshToken("s", "7", "refresh"));
         request = new MockHttpServletRequest();
         request.setCookies(new Cookie(PendingTwoFactor.COOKIE, "pending"));
         response = new MockHttpServletResponse();
@@ -84,7 +84,7 @@ class RecoveryCodeLoginTest {
         ResponseEntity<?> r = controller.verifyPendingTwoFactor("ABCDE-FGH23", "recovery", request, response);
 
         assertThat(r.getStatusCode().value()).isEqualTo(200);
-        verify(refreshTokenService).createRefreshToken(7L);
+        verify(refreshTokenService).createRefreshToken(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> p != null && p.strong()));
         verify(pendingTwoFactor).consume("pending");
         verify(userService, never()).verifyLoginTwoFactor(anyLong(), org.mockito.ArgumentMatchers.anyInt());
     }
@@ -96,7 +96,7 @@ class RecoveryCodeLoginTest {
 
         assertThat(controller.verifyPendingTwoFactor("WRONG", "recovery", request, response).getStatusCode().value())
                 .isEqualTo(401);
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

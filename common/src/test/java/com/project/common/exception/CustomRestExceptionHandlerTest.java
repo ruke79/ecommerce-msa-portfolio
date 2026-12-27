@@ -63,6 +63,23 @@ class CustomRestExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("🔴 상태 · 문구를 정해 던진 예외의 문구는 message 에 — 화면은 message 만 읽는다(관리자 재로그인 안내, docs/141)")
+    void responseStatusReasonIsInMessage() throws Exception {
+        var request = new org.springframework.web.context.request.ServletWebRequest(new org.springframework.mock.web.MockHttpServletRequest());
+        var stale = new com.project.common.audit.AdminReauthRequiredException(java.time.Duration.ofMinutes(10));
+
+        ResponseEntity<Object> response = handler.handleException(stale, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(body(response).getMessage()).isEqualTo("보안을 위해 로그아웃했다가 다시 로그인한 뒤 10분 안에 처리해 주세요.");
+        assertThat(com.project.common.i18n.ClientText.localize(stale.getReason(), java.util.Locale.JAPANESE)).contains("再度ログイン", "10 分");
+        // 문구가 없으면 기본 처리 그대로
+        // [JA] 文言がなければ既定の処理のまま
+        assertThat(handler.handleException(new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND), request)
+                .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
     @DisplayName("우리가 사람에게 쓴 문구는 그대로 — 화면이 이 문구를 보여 준다")
     void ownMessageKept() {
         ResponseEntity<Object> response = handler.handleAll(

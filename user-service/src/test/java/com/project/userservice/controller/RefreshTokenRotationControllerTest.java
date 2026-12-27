@@ -82,7 +82,11 @@ class RefreshTokenRotationControllerTest {
         when(owner.isAccountNonExpired()).thenReturn(true);
         when(owner.isCredentialsNonExpired()).thenReturn(true);
         when(userService.findByEmail("a@example.com")).thenReturn(owner);
-        when(jwtUtils.generateTokenFromUser(owner)).thenReturn("new.access");
+        // 🔴 액세스 토큰의 근거(2단계 인증 여부 · 로그인 시각)는 회전된 토큰에서 온다(docs/141)
+        // [JA] アクセストークンの根拠(2 段階認証の有無 · ログイン時刻)は更新後のトークンから来る
+        var proof = new JwtUtils.LoginProof(100, true);
+        when(jwtUtils.getLoginProofFromJwtToken("next.refresh")).thenReturn(proof);
+        when(jwtUtils.generateTokenFromUser(owner, proof)).thenReturn("new.access");
         // 쿠키는 새 토큰의 남은 수명으로 — 절대 수명(30일)이 가까우면 14일보다 짧다(docs/68 §12)
         // [JA] クッキーは新トークンの残り寿命で — 絶対寿命(30 日)が近ければ 14 日より短い(docs/68 §12)
         when(jwtUtils.remainingLifetime(anyString())).thenReturn(Duration.ofDays(14));
@@ -123,7 +127,7 @@ class RefreshTokenRotationControllerTest {
         assertThat(r.getBody()).isEqualTo("invalid refresh token");
         assertThat(response.getCookie(TokenType.REFRESH.getType()).getMaxAge()).isZero();
         assertThat(response.getHeader(TokenType.ACCESS.getType())).isNull();
-        verify(jwtUtils, never()).generateTokenFromUser(any());
+        verify(jwtUtils, never()).generateTokenFromUser(any(), any());
     }
 
     @Test
@@ -166,7 +170,7 @@ class RefreshTokenRotationControllerTest {
         assertThat(res.getBody()).isEqualTo("account disabled");
         verify(refreshTokenService).revoke(PRESENTED);
         verify(refreshTokenService, never()).rotate(any(), any());
-        verify(jwtUtils, never()).generateTokenFromUser(any());
+        verify(jwtUtils, never()).generateTokenFromUser(any(), any());
         assertThat(response.getCookie(TokenType.REFRESH.getType()).getMaxAge()).isZero();
     }
     /**
@@ -206,6 +210,6 @@ class RefreshTokenRotationControllerTest {
         assertThat(response.getCookie(TokenType.REFRESH.getType()).getMaxAge()).isZero();
         verify(refreshTokenService).revoke(PRESENTED);
         verify(refreshTokenService, never()).rotate(anyString(), any());
-        verify(jwtUtils, never()).generateTokenFromUser(any());
+        verify(jwtUtils, never()).generateTokenFromUser(any(), any());
     }
 }

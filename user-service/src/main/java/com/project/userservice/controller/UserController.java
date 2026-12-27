@@ -491,6 +491,7 @@ public class UserController {
     @PutMapping("/update-password")
     public ResponseEntity<?> updatePassword(@RequestBody PasswordRequest request,
             @AuthenticationPrincipal UserDetails userDetails,
+            @org.springframework.web.bind.annotation.CookieValue(name = "REFRESH", required = false) String refresh,
             jakarta.servlet.http.HttpServletResponse response) {
 
         if (null == userDetails) {
@@ -500,13 +501,19 @@ public class UserController {
 
         try {
             UserDetailsImpl user = (UserDetailsImpl) userDetails;
+            // 강한 로그인이면 그 근거(처음 시각 · 2단계 인증)를 새 묶음에 이어 준다 — 끊기 전에 읽는다. 시각을 '지금' 으로 바꾸지 않는다:
+            //    비밀번호만으로 관리자 작업의 10분 창이 다시 열린다(docs/141).
+            // [JA] 強いログインなら根拠(最初の時刻 · 2 段階認証)を引き継ぐ — 切る前に読む。時刻を「今」にしない(パスワードだけで 10 分の窓が開く)。
+            var proof = refreshTokenService.loginProofOf(refresh, user.getEmail())
+                    .filter(com.project.userservice.security.jwt.JwtUtils.LoginProof::strong)
+                    .orElseGet(() -> com.project.userservice.security.jwt.JwtUtils.LoginProof.now(false));
             userService.updatePassword(user.getId(), request.getCurrent_password(),
                     request.getNew_password());
             // 모든 로그인을 끊고(다른 기기 · 채팅 · 알림 즉시) 이 기기에는 새 로그인 묶음을 쿠키로 준다(docs/68 §14) — "비밀번호 변경
             //    전에 발급된 리프레시 토큰은 거절" 이 이 기기의 토큰에도 걸리므로, 새 토큰을 주지 않으면 이 기기도 몇 분 뒤 튕긴다.
             // [JA] 全ログインを切り、この端末には新しいファミリーを渡す — 渡さないとこの端末も数分後に弾かれる。
             refreshTokenService.revokeAll(user.getId());
-            var fresh = refreshTokenService.createRefreshToken(user.getId());
+            var fresh = refreshTokenService.createRefreshToken(user.getId(), proof);
             response.addCookie(jwtUtils.createCookie(com.project.userservice.constants.TokenType.REFRESH.getType(),
                     fresh.getToken(), jwtUtils.refreshTokenLifetime()));
             return ResponseEntity.ok(new MessageResponse(

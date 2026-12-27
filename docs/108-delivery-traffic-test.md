@@ -108,6 +108,7 @@ k6 ─ POST /order/create (cash, Idempotency-Key)
 # 一度だけ: 管理者のデモアカウント(顧客範囲外の番号)、シミュレーション宅配 60 秒、顧客アカウント
 USERS=601 ./ops/48-bulk-users.sh load                       # 顧客 demo0000000 〜 demo0000599 + 管理者に使う demo0000600
 ./ops/30-admin-account.sh promote demo0000600@demo.invalid  # 管理者(二段階認証オフ — デモアカウントの既定)
+#   ConfigMap(実習だけ · 終わったら消す): ADMIN_TWO_FACTOR_REQUIRED=false · ADMIN_RECENT_LOGIN_WINDOW=PT3H — 管理者のデモアカウントはパスワードだけでログインする(docs/141 §5) → --restart user-service --restart order-service
 #   ConfigMap: DELIVERY_SIMULATED_ENABLED=true · DELIVERY_SIMULATED_STEP_MS=60000 → ./ops/28-deploy.sh demo --config-only --restart delivery-service
 ./ops/53-load-k6.sh limits load                             # 流入制限(測定の間だけ)
 

@@ -46,7 +46,7 @@ public class AdminController {
     }
 
     @PutMapping("/update-role")
-    @AdminAudited(action = "USER_ROLE", target = "#userId", detail = "#roleName")
+    @AdminAudited(action = "USER_ROLE", recentLogin = true, target = "#userId", detail = "#roleName")
     public ResponseEntity<String> updateUserRole(@RequestParam String userId,
             @RequestParam String roleName) {
         userService.updateUserRole(Long.parseLong(userId), roleName);
@@ -118,7 +118,7 @@ public class AdminController {
      */
     // [JA] パスワードは本文でのみ受ける — クエリ文字列だとアクセスログに残り得る。
     @PutMapping("/update-password")
-    @AdminAudited(action = "USER_PASSWORD", target = "#userId")
+    @AdminAudited(action = "USER_PASSWORD", recentLogin = true, target = "#userId")
     public ResponseEntity<String> updatePassword(@RequestParam String userId,
             @jakarta.validation.Valid @RequestBody AdminPasswordRequest request) {
         String password = request.password();

@@ -355,7 +355,8 @@ public class AuthController {
         // 통과 — 정상 로그인과 같은 REFRESH 쿠키를 심는다. 대기 토큰은 1회용이다 — 태우고 쿠키도 지운다.
         // [JA] 通過 — 通常ログインと同じ REFRESH Cookie を仕込む。待機トークンは 1 回限り — 消費して Cookie も消す。
         pendingTwoFactor.consume(pending);
-        var refreshToken = refreshTokenService.createRefreshToken(user.getUserId());
+        var refreshToken = refreshTokenService.createRefreshToken(user.getUserId(),
+                com.project.userservice.security.jwt.JwtUtils.LoginProof.now(true));
         response.addCookie(jwtUtils.createCookie(
                 com.project.userservice.constants.TokenType.REFRESH.getType(),
                 refreshToken.getToken(), jwtUtils.refreshTokenLifetime()));

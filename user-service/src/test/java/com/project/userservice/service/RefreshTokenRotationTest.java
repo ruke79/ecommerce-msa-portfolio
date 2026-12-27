@@ -156,6 +156,28 @@ class RefreshTokenRotationTest {
     }
 
     @Test
+    @DisplayName("🔴 회전해도 강한 인증 표시가 이어진다 — 약한 로그인은 회전으로 강해지지 않는다(docs/141)")
+    void rotationKeepsStrongLogin() {
+        String strong = service.createRefreshToken(7L, JwtUtils.LoginProof.now(true)).getToken();
+        var r1 = service.rotate(strong, 7L);
+        var r2 = service.rotate(r1.token(), 7L);
+        assertThat(jwt.getLoginProofFromJwtToken(r2.token())).isEqualTo(jwt.getLoginProofFromJwtToken(strong));
+        assertThat(jwt.getLoginProofFromJwtToken(r2.token()).strong()).isTrue();
+
+        assertThat(jwt.getLoginProofFromJwtToken(service.rotate(login(), 7L).token()).strong()).isFalse();
+    }
+
+    @Test
+    @DisplayName("🔴 끊긴 묶음 · 남의 토큰은 로그인 근거가 아니다")
+    void revokedOrForeignTokenIsNoProof() {
+        String strong = service.createRefreshToken(7L, JwtUtils.LoginProof.now(true)).getToken();
+        assertThat(service.loginProofOf(strong, "a@example.com")).isPresent();
+        assertThat(service.loginProofOf(strong, "b@example.com")).isEmpty();
+        service.revokeAll(7L);
+        assertThat(service.loginProofOf(strong, "a@example.com")).isEmpty();
+    }
+
+    @Test
     @DisplayName("🔴 절대 수명이 지난 로그인은 갱신하지 않고 묶음을 끊는다 — 정책을 줄인 뒤 남아 있던 토큰도")
     void pastAbsoluteLifetimeEndsTheSession() {
         String token = login();

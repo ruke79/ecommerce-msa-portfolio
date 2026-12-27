@@ -1,6 +1,8 @@
 package com.project.common.audit;
 
 import java.lang.reflect.Method;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,6 +19,7 @@ import org.springframework.expression.spel.support.SimpleEvaluationContext;
 import org.springframework.http.ResponseEntity;
 
 import com.project.common.audit.AdminAuditLog.Outcome;
+import com.project.common.security.AdminLogin;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -39,9 +42,12 @@ public class AdminAuditAspect {
     private final AdminAuditLog auditLog;
     private final AdminActor actor;
 
-    public AdminAuditAspect(AdminAuditLog auditLog, AdminActor actor) {
+    private final Duration recentLoginWindow;
+
+    public AdminAuditAspect(AdminAuditLog auditLog, AdminActor actor, Duration recentLoginWindow) {
         this.auditLog = auditLog;
         this.actor = actor;
+        this.recentLoginWindow = recentLoginWindow;
     }
 
     @Around("@annotation(audited)")
@@ -57,6 +63,13 @@ public class AdminAuditAspect {
         } catch (Exception e) {
             log.error("관리자 감사 '시도' 를 적지 못해 작업을 거절했다: action={}", entry.action(), e);
             throw new AdminAuditUnavailableException(e);
+        }
+        // 시도를 적은 뒤에 거절한다 — 훔친 세션으로 환불을 눌러 본 흔적이 남는다(docs/141).
+        // [JA] 試行を書いてから拒否する — 盗んだセッションで返金を押した跡が残る。
+        if (audited.recentLogin() && !AdminLogin.isRecent(actor.loginAt(), Instant.now().getEpochSecond(), recentLoginWindow)) {
+            var stale = new AdminReauthRequiredException(recentLoginWindow);
+            finish(entry, Outcome.REJECTED, stale.getStatusCode().value(), "AdminReauthRequired");
+            throw stale;
         }
         Object answer;
         try {

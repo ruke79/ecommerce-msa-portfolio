@@ -66,6 +66,12 @@ class AdminAuditAspectTest {
     static class Handler {
         private final String injected = "ok";
 
+        @AdminAudited(action = "PAY_OUT", recentLogin = true, target = "#id")
+        public String payOut(String id) {
+            TRACE.add("WORK");
+            return "ok";
+        }
+
         @AdminAudited(action = "DO_IT", target = "#request?.trackingId()", detail = "'n=' + #n")
         public ResponseEntity<String> handle(Body request, int n) {
             TRACE.add("WORK");
@@ -97,7 +103,7 @@ class AdminAuditAspectTest {
     static class Config {
         @Bean
         AdminAuditAspect aspect() {
-            return new AdminAuditAspect(new FakeLog(), AdminActor.fromGatewayHeaders());
+            return new AdminAuditAspect(new FakeLog(), AdminActor.fromGatewayHeaders(), java.time.Duration.ofMinutes(10));
         }
 
         @Bean
@@ -156,6 +162,45 @@ class AdminAuditAspectTest {
                 "RESULT 7 DO_IT T-1 REJECTED 409 null", "RESULT 7 DO_IT T-1 FAILED 503 null",
                 "RESULT 7 DO_IT T-1 FAILED null IllegalStateException");
         assertThat(String.join("\n", TRACE)).doesNotContain("홍길동");
+    }
+
+    private void loggedIn(String authTime) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("User-Id", "7");
+        request.addHeader("User-Role", "ROLE_ADMIN");
+        if (authTime != null) {
+            request.addHeader("User-Auth-Time", authTime);
+        }
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    @Test
+    @DisplayName("🔴 돈 · 권한 작업은 10분 안에 로그인한 관리자만 — 거절도 남고 업무는 돌지 않는다(docs/141)")
+    void recentLoginRequired() {
+        long now = java.time.Instant.now().getEpochSecond();
+        for (String stale : new String[] { null, "", "abc", "0", String.valueOf(now - 660), String.valueOf(now + 3600) }) {
+            TRACE.clear();
+            loggedIn(stale);
+            assertThatThrownBy(() -> handler.payOut("T-1")).as("시각 '%s'", stale)
+                    .isInstanceOfSatisfying(AdminReauthRequiredException.class, e -> {
+                        assertThat(e.getStatusCode().value()).isEqualTo(403);
+                        assertThat(e.getReason()).contains("10분");
+                    });
+            assertThat(TRACE).containsExactly("ATTEMPT 7 PAY_OUT T-1 null", "RESULT 7 PAY_OUT T-1 REJECTED 403 AdminReauthRequired");
+        }
+        TRACE.clear();
+        loggedIn(String.valueOf(now - 540));
+        assertThat(handler.payOut("T-1")).isEqualTo("ok");
+        assertThat(TRACE).containsExactly("ATTEMPT 7 PAY_OUT T-1 null", "WORK", "RESULT 7 PAY_OUT T-1 OK 200 null");
+    }
+
+    @Test
+    @DisplayName("최근 로그인은 표시한 작업에만 · 관리자에게만 — 손님의 환불과 다른 관리자 작업은 그대로다")
+    void recentLoginOnlyWhereAsked() {
+        as("42", "ROLE_USER");
+        assertThat(handler.payOut("T-1")).isEqualTo("ok");
+        loggedIn("0");
+        assertThat(handler.handle(new Body("T-1"), 200).getBody()).isEqualTo("ok");
     }
 
     @Test

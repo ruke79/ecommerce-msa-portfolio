@@ -203,6 +203,7 @@ public class JwtAuthorizationGatewayFilterFactory
                         h.remove("User-Role");
                         h.remove("User-Demo");
                         h.remove(SYNTHETIC_HEADER);
+                        h.remove(com.project.common.security.AdminLogin.HEADER);
                     })
                     .header("User-Id", String.valueOf(uid));
             if (email != null) {
@@ -220,6 +221,11 @@ public class JwtAuthorizationGatewayFilterFactory
             // [JA] 毎日の合成顧客ジャーニー — 合成決済 · 合成商品 · 模擬送り状の根拠なので検証済みクレームからだけ。外の値は上で消した。
             if (Boolean.TRUE.equals(claims.get(SYNTHETIC_CLAIM, Boolean.class))) {
                 mutated.header(SYNTHETIC_HEADER, "true");
+            }
+            // 로그인이 시작된 시각 — 돈 · 권한을 바꾸는 관리자 작업의 "최근 로그인" 근거(docs/141). 검증된 클레임에서만, 숫자일 때만.
+            // [JA] ログインが始まった時刻 — お金 · 権限を変える管理者操作の「最近のログイン」の根拠。検証済みクレームの数値だけ。
+            if (claims.get(com.project.common.security.AdminLogin.CLAIM) instanceof Number loginAt) {
+                mutated.header(com.project.common.security.AdminLogin.HEADER, String.valueOf(loginAt.longValue()));
             }
             ServerWebExchange forwarded = exchange.mutate().request(mutated.build()).build();
             return sessionStillValid(uid, claims).flatMap(valid -> {

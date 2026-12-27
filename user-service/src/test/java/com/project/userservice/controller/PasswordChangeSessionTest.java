@@ -64,7 +64,9 @@ class PasswordChangeSessionTest {
         when(request.getCurrent_password()).thenReturn("old");
         when(request.getNew_password()).thenReturn("new-Passw0rd!");
         response = new MockHttpServletResponse();
-        when(refreshTokenService.createRefreshToken(7L)).thenReturn(new RefreshToken("s", "a@example.com", "fresh.refresh"));
+        when(me.getEmail()).thenReturn("a@example.com");
+        when(refreshTokenService.loginProofOf(any(), any())).thenReturn(java.util.Optional.empty());
+        when(refreshTokenService.createRefreshToken(anyLong(), any())).thenReturn(new RefreshToken("s", "a@example.com", "fresh.refresh"));
         when(jwtUtils.refreshTokenLifetime()).thenReturn(Duration.ofDays(14));
         when(jwtUtils.createCookie(anyString(), any(), any(Duration.class))).thenAnswer(inv -> {
             Cookie c = new Cookie(inv.getArgument(0), inv.getArgument(1));
@@ -76,14 +78,39 @@ class PasswordChangeSessionTest {
     @Test
     @DisplayName("🔴 모든 로그인을 끊은 뒤 이 기기에 새 로그인을 쿠키로 준다")
     void currentDeviceContinues() {
-        var res = controller.updatePassword(request, me, response);
+        var res = controller.updatePassword(request, me, "old.refresh", response);
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
         var order = inOrder(userService, refreshTokenService);
         order.verify(userService).updatePassword(7L, "old", "new-Passw0rd!");
         order.verify(refreshTokenService).revokeAll(7L);
-        order.verify(refreshTokenService).createRefreshToken(7L);
+        order.verify(refreshTokenService).createRefreshToken(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> !p.strong()));
         assertThat(response.getCookie(TokenType.REFRESH.getType()).getValue()).isEqualTo("fresh.refresh");
+    }
+
+    @Test
+    @DisplayName("🔴 2단계 인증으로 로그인한 관리자 — 근거를 이어 받되 로그인 시각은 처음 그대로(비밀번호만으로 10분 창이 다시 열리지 않는다, docs/141)")
+    void strongLoginIsCarriedWithItsOriginalTime() {
+        var proof = new com.project.userservice.security.jwt.JwtUtils.LoginProof(1_000L, true);
+        when(refreshTokenService.loginProofOf("old.refresh", "a@example.com")).thenReturn(java.util.Optional.of(proof));
+
+        assertThat(controller.updatePassword(request, me, "old.refresh", response).getStatusCode().value()).isEqualTo(200);
+
+        var order = inOrder(refreshTokenService);
+        order.verify(refreshTokenService).loginProofOf("old.refresh", "a@example.com");
+        order.verify(refreshTokenService).revokeAll(7L);
+        order.verify(refreshTokenService).createRefreshToken(7L, proof);
+    }
+
+    @Test
+    @DisplayName("보통 로그인의 비밀번호 변경은 새 로그인으로 센다 — 옛 시각을 잇지 않는다")
+    void weakLoginStartsOver() {
+        when(refreshTokenService.loginProofOf(any(), any())).thenReturn(java.util.Optional.of(new com.project.userservice.security.jwt.JwtUtils.LoginProof(1_000L, false)));
+
+        controller.updatePassword(request, me, "old.refresh", response);
+
+        verify(refreshTokenService).createRefreshToken(org.mockito.ArgumentMatchers.eq(7L),
+                org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> !p.strong() && p.authTimeEpochSec() > 1_000L));
     }
 
     @Test
@@ -92,7 +119,7 @@ class PasswordChangeSessionTest {
         doThrow(new IllegalArgumentException("현재 비밀번호가 올바르지 않습니다.")).when(userService)
                 .updatePassword(anyLong(), anyString(), anyString());
 
-        var res = controller.updatePassword(request, me, response);
+        var res = controller.updatePassword(request, me, "old.refresh", response);
 
         assertThat(res.getStatusCode().value()).isEqualTo(400);
         verify(refreshTokenService, never()).revokeAll(anyLong());

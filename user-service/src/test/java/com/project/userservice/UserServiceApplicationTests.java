@@ -281,12 +281,12 @@ class UserServiceApplicationTests {
 		org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
 				new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
 		try {
-			org.assertj.core.api.Assertions.assertThatThrownBy(() -> admin.updateUserRole("999999", "ROLE_SUPPORT")).isInstanceOf(RuntimeException.class);
+			org.assertj.core.api.Assertions.assertThatThrownBy(() -> admin.updateUserRole("999999", "ROLE_SUPPORT")).isInstanceOf(com.project.common.audit.AdminReauthRequiredException.class);   // 토큰이 없는 호출 = 로그인 시각을 모른다 ／ [JA] トークンなしの呼び出し = ログイン時刻が不明
 		} finally {
 			org.springframework.security.core.context.SecurityContextHolder.clearContext();
 		}
 		var rows = new org.springframework.jdbc.core.JdbcTemplate(context.getBean(javax.sql.DataSource.class)).queryForList(
 				"SELECT concat_ws(' ', phase, actor_id, action, target, detail, outcome, http_status) FROM users.admin_audit ORDER BY id", String.class);
-		assertThat(rows).containsExactly("ATTEMPT 7 USER_ROLE 999999 ROLE_SUPPORT", "RESULT 7 USER_ROLE 999999 ROLE_SUPPORT FAILED");
+		assertThat(rows).containsExactly("ATTEMPT 7 USER_ROLE 999999 ROLE_SUPPORT", "RESULT 7 USER_ROLE 999999 ROLE_SUPPORT REJECTED 403");
 	}
 }

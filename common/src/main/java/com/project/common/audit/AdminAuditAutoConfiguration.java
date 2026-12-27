@@ -1,5 +1,7 @@
 package com.project.common.audit;
 
+import java.time.Duration;
+
 import javax.sql.DataSource;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +33,8 @@ public class AdminAuditAutoConfiguration {
     }
 
     @Bean
-    AdminAuditAspect adminAuditAspect(AdminAuditLog auditLog, AdminActor actor) {
-        return new AdminAuditAspect(auditLog, actor);
+    AdminAuditAspect adminAuditAspect(AdminAuditLog auditLog, AdminActor actor,
+            @Value("${admin-audit.recent-login-window:${ADMIN_RECENT_LOGIN_WINDOW:PT10M}}") Duration recentLoginWindow) {
+        return new AdminAuditAspect(auditLog, actor, recentLoginWindow);
     }
 }

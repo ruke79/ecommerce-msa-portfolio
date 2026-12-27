@@ -47,6 +47,9 @@ export function toUser(decodedToken, rawToken) {
     // 공개 데모 계정 — 게이트웨이가 계정 · 자격 · 리뷰 쓰기를 막는다(DemoAccessPolicy). 화면은 안내 띠만 띄운다.
     // [JA] 公開デモアカウント — ゲートウェイが書き込みを止める。画面は案内バーだけ出す。
     demo: decodedToken?.demo === true,
+    // 관리자인데 2단계 인증 · 패스키로 로그인하지 않아 일반 회원 역할만 받았다(docs/141). 화면은 까닭과 할 일을 알려 준다.
+    // [JA] 管理者だが 2 段階認証 · パスキーでログインしていないため一般会員の役割だけを受け取った。画面は理由とやることを知らせる。
+    adminNeedsTwoFactor: decodedToken?.adminBlocked === "two_factor",
   };
 }
 

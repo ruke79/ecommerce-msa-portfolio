@@ -221,7 +221,7 @@ SQL
 
 case "$ACTION" in
     status)   status ;;
-    promote)  promote;  warn "ログアウト → 再ログインすると新しい役割がトークンに載ります" ;;
+    promote)  promote;  warn "ログアウト → 再ログインで新しいロールがトークンに載ります。2 段階認証かパスキーでログインすると管理者になります(docs/141)" ;;
     password) set_password; ok "完了 — 新しいパスワードでログインしてください" ;;
     enable)   enable_account ;;
     *)        die "ACTION は status | promote | password | enable です (受け取った値: $ACTION)" ;;

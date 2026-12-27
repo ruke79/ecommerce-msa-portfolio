@@ -148,6 +148,20 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
         return new ResponseEntity<Object>(apiError, new HttpHeaders(), apiError.getStatus());
     }
 
+    /**
+     * 상태와 문구를 정해 던진 예외 — 기본 처리는 문구를 {@code detail} 에 담는데 화면은 {@code message} 를 읽어 까닭이 보이지 않는다.
+     * [JA] 状態と文言を決めて投げた例外 — 既定では文言が {@code detail} に入り、画面は {@code message} を読むので理由が見えない。
+     */
+    @Override
+    protected ResponseEntity<Object> handleErrorResponseException(final org.springframework.web.ErrorResponseException ex,
+            final HttpHeaders headers, final HttpStatusCode status, final WebRequest request) {
+        HttpStatus known = HttpStatus.resolve(status.value());
+        if (known == null || !(ex instanceof org.springframework.web.server.ResponseStatusException stated) || stated.getReason() == null) {
+            return super.handleErrorResponseException(ex, headers, status, request);
+        }
+        return new ResponseEntity<Object>(new ApiError(known, stated.getReason(), "error occurred"), headers, known);
+    }
+
     /** 사람에게 보이려고 만든 예외 — 코드가 정한 상태와 문구 그대로(아래 handleAll 의 500 으로 떨어지지 않게). */
     // [JA] 人に見せるために作った例外 — コードが決めたステータスと文言をそのまま返す(下の handleAll の 500 に落とさない)。
     @ExceptionHandler({ CustomException.class })

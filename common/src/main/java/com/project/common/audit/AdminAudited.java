@@ -28,4 +28,10 @@ public @interface AdminAudited {
 
     /** 바뀌는 값(SpEL) — 역할 이름 · 수량처럼 짧은 것만. [JA] 変わる値 — 短いものだけ */
     String detail() default "";
+
+    /**
+     * 돈 · 권한이 바뀌는 작업 — 최근에 로그인한 관리자만(기본 10분, docs/141). 아니면 403 이고 거절도 감사 표에 남는다.
+     * [JA] お金 · 権限が変わる操作 — 最近ログインした管理者だけ(既定 10 分)。違えば 403 で、拒否も監査テーブルに残る。
+     */
+    boolean recentLogin() default false;
 }

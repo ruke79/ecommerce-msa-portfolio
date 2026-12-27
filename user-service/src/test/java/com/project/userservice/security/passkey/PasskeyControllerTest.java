@@ -83,7 +83,7 @@ class PasskeyControllerTest {
             return c;
         });
         when(jwtUtils.refreshTokenLifetime()).thenReturn(Duration.ofDays(1));
-        when(refreshTokenService.createRefreshToken(7L)).thenReturn(new RefreshToken("s", "7", "refresh"));
+        when(refreshTokenService.createRefreshToken(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> p != null && p.strong()))).thenReturn(new RefreshToken("s", "7", "refresh"));
         when(deviceRecognitionService.recognize(eq(7L), any(), any(), any()))
                 .thenReturn(new Recognition(null, "device-token", true));
         org.springframework.test.util.ReflectionTestUtils.setField(controller, "reauthWindow", Duration.ofMinutes(10));
@@ -171,7 +171,7 @@ class PasskeyControllerTest {
         ResponseEntity<?> r = controller.login("{}", "pending-value", request, response);
         assertThat(r.getStatusCode().value()).isEqualTo(401);
         assertThat(response.getCookie(PasskeyService.COOKIE).getMaxAge()).isZero();
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -180,7 +180,7 @@ class PasskeyControllerTest {
         user.setEnabled(false);
         when(passkeyService.authenticate("pending-value", "{}")).thenReturn(Optional.of(7L));
         assertThat(controller.login("{}", "pending-value", request, response).getStatusCode().value()).isEqualTo(401);
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

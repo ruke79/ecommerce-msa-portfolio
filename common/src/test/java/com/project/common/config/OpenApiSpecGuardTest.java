@@ -119,7 +119,7 @@ class OpenApiSpecGuardTest {
         try (Stream<Path> files = Files.list(API)) {
             for (Path f : files.filter(p -> p.toString().endsWith(".json")).toList()) {
                 assertThat(Files.readString(f)).as(f.getFileName().toString())
-                        .doesNotContain("\"User-Id\"", "\"User-Role\"", "\"User-Email\"", "\"User-Demo\"");
+                        .doesNotContain("\"User-Id\"", "\"User-Role\"", "\"User-Email\"", "\"User-Demo\"", "\"User-Auth-Time\"");
             }
         }
     }

@@ -217,7 +217,7 @@ public class RefreshTokenController {
             response.setCharacterEncoding("utf-8");
 
 
-            String newAccess = jwtUtils.generateTokenFromUser(user);
+            String newAccess = jwtUtils.generateTokenFromUser(user, jwtUtils.getLoginProofFromJwtToken(rotation.token()));
 
             log.info("토큰 재발급 성공 ({})", rotation.kind());
 

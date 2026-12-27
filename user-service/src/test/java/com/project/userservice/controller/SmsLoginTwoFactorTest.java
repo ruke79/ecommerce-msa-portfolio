@@ -73,7 +73,7 @@ class SmsLoginTwoFactorTest {
         when(pendingTwoFactor.peekUserId("pending")).thenReturn(Optional.of(7L));
         when(pendingTwoFactor.reserveSmsSend("pending")).thenReturn(true);
         when(jwtUtils.createCookie(any(), any(), any())).thenAnswer(inv -> new Cookie(inv.getArgument(0), "x"));
-        when(refreshTokenService.createRefreshToken(7L)).thenReturn(new RefreshToken("s", "7", "refresh"));
+        when(refreshTokenService.createRefreshToken(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> p != null && p.strong()))).thenReturn(new RefreshToken("s", "7", "refresh"));
 
         request = new MockHttpServletRequest();
         request.setCookies(new Cookie(PendingTwoFactor.COOKIE, "pending"));
@@ -88,7 +88,7 @@ class SmsLoginTwoFactorTest {
         ResponseEntity<?> r = controller.verifyPendingTwoFactor("123456", "sms", request, response);
 
         assertThat(r.getStatusCode().value()).isEqualTo(200);
-        verify(refreshTokenService).createRefreshToken(7L);
+        verify(refreshTokenService).createRefreshToken(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.argThat((com.project.userservice.security.jwt.JwtUtils.LoginProof p) -> p != null && p.strong()));
         verify(pendingTwoFactor).consume("pending");
     }
 
@@ -100,7 +100,7 @@ class SmsLoginTwoFactorTest {
         ResponseEntity<?> r = controller.verifyPendingTwoFactor("123456", "totp", request, response);
 
         assertThat(r.getStatusCode().value()).isEqualTo(401);
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -125,7 +125,7 @@ class SmsLoginTwoFactorTest {
         ResponseEntity<?> r = controller.verifyPendingTwoFactor("123456", "sms", request, response);
 
         assertThat(r.getStatusCode().value()).isEqualTo(503);
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
         verify(pendingTwoFactor, never()).consume(anyString());
     }
 
@@ -138,7 +138,7 @@ class SmsLoginTwoFactorTest {
 
         assertThat(r.getStatusCode().value()).isEqualTo(409);
         assertThat(((Map<?, ?>) r.getBody()).get("code")).isEqualTo("phone_changed");
-        verify(refreshTokenService, never()).createRefreshToken(anyLong());
+        verify(refreshTokenService, never()).createRefreshToken(anyLong(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

@@ -13,6 +13,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
@@ -21,7 +23,9 @@ import org.springframework.util.ObjectUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.project.common.constants.TokenStatus;
+import com.project.common.security.InternalCallGuard;
 import com.project.common.security.InternalCallerFilter;
+import com.project.userservice.constants.AppRole;
 import com.project.userservice.constants.TokenType;
 import com.project.userservice.dto.CustomOAuth2User;
 import com.project.userservice.dto.UserProfileDto;
@@ -98,7 +102,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 String email = jwtUtils.getIdFromJwtToken(accessToken);
                 UserDetails userDetails = userDetailsService.loadUserByUsername(email);
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                        userDetails, null, userDetails.getAuthorities());
+                        userDetails, null, authoritiesOf(userDetails, accessToken));
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (RuntimeException e) {
@@ -109,6 +113,18 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * 역할은 DB 가 정하지만, 관리자는 토큰도 관리자여야 한다 — 2단계 인증을 거치지 않은 관리자의 토큰에는 일반 회원 역할이 들어 있다(docs/141).
+     * [JA] 役割は DB が決めるが、管理者はトークンも管理者でなければならない — 2 段階認証を通らない管理者のトークンには一般会員の役割が入っている。
+     */
+    private java.util.Collection<? extends GrantedAuthority> authoritiesOf(UserDetails user, String accessToken) {
+        boolean adminInDb = user.getAuthorities().stream().anyMatch(a -> InternalCallGuard.isAdmin(a.getAuthority()));
+        if (adminInDb && !InternalCallGuard.isAdmin(jwtUtils.getRoleFromJwtToken(accessToken))) {
+            return java.util.List.of(new SimpleGrantedAuthority(AppRole.ROLE_USER.name()));
+        }
+        return user.getAuthorities();
     }
 
     private String parseJwt(HttpServletRequest request) {

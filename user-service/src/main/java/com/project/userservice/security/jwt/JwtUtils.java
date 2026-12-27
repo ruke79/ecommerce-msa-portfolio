@@ -208,7 +208,64 @@ public class JwtUtils {
   public static final String ACCESS = "access";
   public static final String REFRESH = "refresh";
 
+  /**
+   * 이 로그인이 강한 인증(2단계 인증 코드 · 복구 코드 · 패스키)을 거쳤다는 표시 — 리프레시 토큰에 싣고 회전해도 이어진다(docs/141).
+   * [JA] このログインが強い認証(2 段階認証 · リカバリーコード · パスキー)を通った印 — リフレッシュトークンに載せ、更新しても引き継ぐ。
+   */
+  public static final String STRONG_CLAIM = "mfa";
+
+  /** 관리자 역할을 주지 않은 까닭 — 화면이 "2단계 인증으로 다시 로그인" 을 안내한다. [JA] 管理者の役割を与えなかった理由 — 画面が案内に使う。 */
+  public static final String ADMIN_BLOCKED_CLAIM = "adminBlocked";
+  public static final String TWO_FACTOR_REQUIRED = "two_factor";
+
+  /** 로그인의 근거 — 언제 시작됐고(epoch 초, 모르면 0) 강한 인증을 거쳤나. [JA] ログインの根拠 — いつ始まり、強い認証を通ったか。 */
+  public record LoginProof(long authTimeEpochSec, boolean strong) {
+    public static LoginProof now(boolean strong) {
+      return new LoginProof(System.currentTimeMillis() / 1000, strong);
+    }
+  }
+
+  /**
+   * 관리자는 2단계 인증 · 패스키로 로그인했을 때만 관리자다(docs/141) — 끄는 곳은 부하 시험용 실습뿐, 운영 매니페스트에는 적지 않는다(가드 B-129).
+   * [JA] 管理者は 2 段階認証 · パスキーでログインしたときだけ管理者。切るのは負荷試験の実習だけで、本番マニフェストには書かない(ガード B-129)。
+   */
+  @Value("${auth.admin.require-two-factor:${ADMIN_TWO_FACTOR_REQUIRED:true}}")
+  private boolean adminTwoFactorRequired = true;
+
+  @jakarta.annotation.PostConstruct
+  void warnIfAdminTwoFactorOff() {
+    if (!adminTwoFactorRequired) {
+      logger.warn("관리자 2단계 인증 필수가 꺼져 있다(ADMIN_TWO_FACTOR_REQUIRED=false) — 비밀번호만으로 관리자가 된다");
+    }
+  }
+
+  /**
+   * 역할 클레임 — 강한 인증을 거치지 않은 관리자에게는 일반 회원 역할을 준다. 게이트웨이 · 채팅 · 이 서비스가 모두 이 클레임을 보므로
+   * 여기 한 곳이면 된다.
+   * [JA] 役割クレーム — 強い認証を通っていない管理者には一般会員の役割を与える。ゲートウェイ · チャット · このサービスが皆これを見るのでここ一か所でよい。
+   */
+  private void applyRole(io.jsonwebtoken.JwtBuilder builder, String role, boolean strong) {
+    if (adminTwoFactorRequired && !strong && com.project.common.security.InternalCallGuard.isAdmin(role)) {
+      builder.claim("role", com.project.userservice.constants.AppRole.ROLE_USER.name());
+      builder.claim(ADMIN_BLOCKED_CLAIM, TWO_FACTOR_REQUIRED);
+      return;
+    }
+    builder.claim("role", role);
+  }
+
+  /** 검증된 리프레시 토큰의 로그인 근거 — 표시가 없는 옛 토큰은 약한 로그인이다. [JA] 検証済みリフレッシュトークンのログイン根拠。 */
+  public LoginProof getLoginProofFromJwtToken(String refreshToken) {
+    boolean strong = Boolean.TRUE.equals(Jwts.parser().keyLocator(keyLocator()).build()
+        .parseSignedClaims(refreshToken).getPayload().get(STRONG_CLAIM, Boolean.class));
+    return new LoginProof(getAuthTimeFromJwtToken(refreshToken), strong);
+  }
+
+  /** 근거 없는 발급(데모 로그인) — 강한 인증도 최근 로그인도 아니다. [JA] 根拠のない発行(デモログイン)。 */
   public String generateTokenFromUser(User user) {
+    return generateTokenFromUser(user, new LoginProof(0, false));
+  }
+
+  public String generateTokenFromUser(User user, LoginProof proof) {
 
     String email = user.getEmail();
     String role = user.getRole().getRoleName().name();
@@ -219,10 +276,11 @@ public class JwtUtils {
     var builder = Jwts.builder()
         .subject(email)
         .claim(UID_CLAIM, user.getUserId())
-        .claim("role", role)
         .claim("is2faEnabled", user.isTwoFactorEnabled())
         .claim("sessionId", sessionId)
+        .claim(AUTH_TIME_CLAIM, proof.authTimeEpochSec())
         .claim(TOKEN_TYPE_CLAIM, ACCESS);
+    applyRole(builder, role, proof.strong());
     // 공개 데모 계정 — 게이트웨이가 이 표시로 계정 · 자격 · 리뷰 쓰기를 막는다(DemoAccessPolicy). 갱신(리프레시)도 이 메서드라 표시가 이어진다.
     // [JA] 公開デモアカウント — ゲートウェイがこの表示で書き込みを止める。更新(リフレッシュ)もこのメソッドなので表示が続く。
     if (user.isDemo()) {
@@ -254,7 +312,7 @@ public class JwtUtils {
    * 절대 수명(30일)을 이것으로 잰다(docs/68 §12).
    */
   // [JA] リフレッシュトークンの「最初のログイン時刻」(epoch 秒)。ローテーションしてもそのまま引き継ぐ。絶対寿命をこれで測る。
-  public static final String AUTH_TIME_CLAIM = "auth_time";
+  public static final String AUTH_TIME_CLAIM = com.project.common.security.AdminLogin.CLAIM;
 
   /** 새 로그인 — 새 묶음으로 발급한다. */
   // [JA] 新しいログイン — 新しいファミリーで発行する。
@@ -275,13 +333,17 @@ public class JwtUtils {
    */
   // [JA] 更新 — 同じファミリー、新しいセッション id、最初のログイン時刻を引き継いで発行。期限 = min(今 + 14 日, 最初のログイン + 30 日)。
   public String generateRefreshToken(User user, String familyId, long authTimeEpochSec) {
+    return generateRefreshToken(user, familyId, new LoginProof(authTimeEpochSec, false));
+  }
+
+  public String generateRefreshToken(User user, String familyId, LoginProof proof) {
 
     String email = user.getEmail();
     String role = user.getRole().getRoleName().name();
 
     String sessionId = generateSessionId();
     long now = System.currentTimeMillis();
-    long expiresAt = Math.min(now + jwtRefreshExpirationMs, authTimeEpochSec * 1000 + jwtRefreshAbsoluteMs);
+    long expiresAt = Math.min(now + jwtRefreshExpirationMs, proof.authTimeEpochSec() * 1000 + jwtRefreshAbsoluteMs);
 
     return Jwts.builder()
         .subject(email)
@@ -290,7 +352,8 @@ public class JwtUtils {
         .claim("is2faEnabled", user.isTwoFactorEnabled())
         .claim("sessionId", sessionId)
         .claim(FAMILY_CLAIM, familyId)
-        .claim(AUTH_TIME_CLAIM, authTimeEpochSec)
+        .claim(AUTH_TIME_CLAIM, proof.authTimeEpochSec())
+        .claim(STRONG_CLAIM, proof.strong())
         .claim(TOKEN_TYPE_CLAIM, REFRESH)
         .issuedAt(new Date(now))
         .expiration(new Date(expiresAt))
@@ -320,10 +383,11 @@ public class JwtUtils {
 
     var builder = Jwts.builder()
         .subject(email)
-        .claim("role", role)
         .claim("is2faEnabled", isTwoFactorEnabled)
         .claim("sessionId", sessionId)
+        .claim(AUTH_TIME_CLAIM, System.currentTimeMillis() / 1000)
         .claim(TOKEN_TYPE_CLAIM, ACCESS);
+    applyRole(builder, role, false);   // 2단계 인증을 거치지 않은 로그인만 이 길로 온다 ／ [JA] 2 段階認証を通らないログインだけがここを通る
 
     if (userId != null) {
       builder.claim(UID_CLAIM, userId);
@@ -351,10 +415,11 @@ public class JwtUtils {
 
     var builder = Jwts.builder()
         .subject(email)
-        .claim("role", role)
         .claim("is2faEnabled", isTwoFactorEnabled)
         .claim("sessionId", sessionId)
+        .claim(AUTH_TIME_CLAIM, System.currentTimeMillis() / 1000)
         .claim(TOKEN_TYPE_CLAIM, ACCESS);
+    applyRole(builder, role, false);   // 2단계 인증을 거치지 않은 로그인만 이 길로 온다 ／ [JA] 2 段階認証を通らないログインだけがここを通る
 
     if (userId != null) {
       builder.claim(UID_CLAIM, userId);
@@ -431,6 +496,17 @@ public class JwtUtils {
       return n.longValue();
     }
     return claims.getIssuedAt() != null ? claims.getIssuedAt().getTime() / 1000 : System.currentTimeMillis() / 1000;
+  }
+
+  /** 액세스 토큰의 로그인 시각 — 클레임이 없거나 읽지 못하면 빈 값(발급 시각으로 대신하지 않는다: 갱신한 토큰이 '방금 로그인' 이 된다). */
+  // [JA] アクセストークンのログイン時刻 — クレームがない · 読めないなら空(発行時刻で代えない: 更新したトークンが「今ログインした」になる)。
+  public java.util.OptionalLong getLoginAtFromAccessToken(String token) {
+    try {
+      return Jwts.parser().keyLocator(keyLocator()).build().parseSignedClaims(token).getPayload()
+          .get(AUTH_TIME_CLAIM) instanceof Number n ? java.util.OptionalLong.of(n.longValue()) : java.util.OptionalLong.empty();
+    } catch (RuntimeException e) {
+      return java.util.OptionalLong.empty();
+    }
   }
 
   /** 최초 로그인부터 절대 수명이 지났는가. */

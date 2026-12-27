@@ -3456,6 +3456,14 @@
       "put" : {
         "description" : "成功するとほかの機器のログインをすべて切り、この機器には新しい REFRESH Cookie を渡す。",
         "operationId" : "updatePassword",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "REFRESH",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {

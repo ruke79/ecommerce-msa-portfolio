@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
+import { I18nProvider } from "i18n/I18nProvider";
 import ProtectedRoute from "components/ProtectedRoute";
 import { STATUS } from "store/AuthContext";
 
@@ -119,6 +120,32 @@ describe("ProtectedRoute", () => {
       renderAt("/admin", <ProtectedRoute adminOnly>{SECRET}</ProtectedRoute>);
 
       expect(screen.getByText("SIGNIN PAGE")).toBeInTheDocument();
+    });
+
+    it.each(["adminOnly", "supportOnly"])("🔴 2단계 인증 없이 로그인한 관리자에게는 까닭과 보안 설정 링크를 보인다(%s, docs/141)", (gate) => {
+      useAuthContext.mockReturnValue({
+        status: STATUS.SUCCEEDED,
+        isAuthenticated: true,
+        user: { roles: ["ROLE_USER"], adminNeedsTwoFactor: true },
+      });
+
+      renderAt("/admin", <I18nProvider><ProtectedRoute {...{ [gate]: true }}>{SECRET}</ProtectedRoute></I18nProvider>);
+
+      expect(screen.queryByText("PROTECTED CONTENT")).not.toBeInTheDocument();
+      expect(screen.queryByText("HOME PAGE")).not.toBeInTheDocument();
+      expect(screen.getByRole("link")).toHaveAttribute("href", "/profile/security");
+    });
+
+    it("🔴 그 관리자도 일반 화면은 그대로 쓴다", () => {
+      useAuthContext.mockReturnValue({
+        status: STATUS.SUCCEEDED,
+        isAuthenticated: true,
+        user: { roles: ["ROLE_USER"], adminNeedsTwoFactor: true },
+      });
+
+      renderAt("/cart", <ProtectedRoute>{SECRET}</ProtectedRoute>);
+
+      expect(screen.getByText("PROTECTED CONTENT")).toBeInTheDocument();
     });
 
     it("does not crash when the user object has no roles", () => {

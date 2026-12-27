@@ -128,23 +128,29 @@ public class RefreshTokenService {
     /** 새 로그인 — 새 묶음. 끝난 묶음을 사용자 색인에서 치운다(로그인은 드물어 여기서 해도 싸다). */
     // [JA] 新規ログイン — 新しい系列。終わった系列をユーザー索引から片付ける(ログインは稀なのでここでやっても安い)。
     public RefreshToken createRefreshToken(Long userId) {
+        return createRefreshToken(userId, JwtUtils.LoginProof.now(false));
+    }
+
+    /**
+     * 새 로그인 — 어떤 인증을 거쳤는지 함께 적는다. 강한 인증(2단계 인증 · 패스키)이 아니면 관리자 역할을 받지 못한다(docs/141).
+     * [JA] 新しいログイン — どの認証を通ったかも書く。強い認証でなければ管理者の役割を得られない。
+     */
+    public RefreshToken createRefreshToken(Long userId, JwtUtils.LoginProof proof) {
         refreshTokenRepository.pruneUserFamilies(userId);
-        return createRefreshToken(userId, UUID.randomUUID().toString(), System.currentTimeMillis() / 1000);
+        return createRefreshToken(userId, UUID.randomUUID().toString(), proof);
     }
 
     /**
      * 같은 묶음으로 발급하고, 묶음의 지금 세션으로 적는다.
-     *
      * <p>[JA] 同じ系列で発行し、系列の現在のセッションとして書く。
      *
-     *
-     * @param authTimeEpochSec 최초 로그인 시각 — 회전할 때는 받은 토큰의 값을 이어받는다(절대 수명, docs/68 §12)
-     *     [JA] 最初のログイン時刻 — ローテーション時は受け取ったトークンの値を引き継ぐ(絶対寿命、docs/68 §12)
+     * @param proof 최초 로그인 시각과 강한 인증 여부 — 회전할 때는 받은 토큰의 값을 이어받는다(절대 수명, docs/68 §12 · docs/141)
+     *     [JA] 最初のログイン時刻と強い認証かどうか — ローテーション時は受け取ったトークンの値を引き継ぐ(絶対寿命、docs/68 §12 · docs/141)
      */
-    public RefreshToken createRefreshToken(Long userId, String familyId, long authTimeEpochSec) {
+    public RefreshToken createRefreshToken(Long userId, String familyId, JwtUtils.LoginProof proof) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException(StatusMessages.USER_NOT_FOUND));
-        String token = jwtUtils.generateRefreshToken(user, familyId, authTimeEpochSec);
+        String token = jwtUtils.generateRefreshToken(user, familyId, proof);
         String sessionId = jwtUtils.getSessionIdFromJwtToken(token);
 
         RefreshToken refreshToken = new RefreshToken(sessionId, user.getEmail(), token);
@@ -158,6 +164,7 @@ public class RefreshTokenService {
      * 갱신 — 받은 토큰을 회전한다. 서명 · 만료 · 종류 · 비밀번호 변경 확인은 호출자(컨트롤러)가 먼저 했다.
      *
      * <p>[JA] 更新 — 受け取ったトークンをローテーションする。署名 · 期限 · 種類 · パスワード変更の確認は呼び出し側(コントローラ)が先に済ませた。
+     *
      *
      *
      * @param presented 쿠키로 받은 리프레시 토큰(서명 확인됨)
@@ -180,15 +187,15 @@ public class RefreshTokenService {
         // 절대 수명 — 토큰의 만료가 이미 "최초 로그인 + 30일" 로 잘려 있어 보통은 서명 검사에서 먼저 걸린다. 여기는 그 앞에서
         // 발급된 토큰(클레임 없음 → 발급 시각 기준)과 경계의 방어선이다. 묶음도 끊어 둔다.
         // [JA] 絶対寿命 — 期限が既に「最初のログイン + 30 日」で切られているので通常は署名検査で先に弾かれる。ここは防御線。
-        long authTime = jwtUtils.getAuthTimeFromJwtToken(presented);
-        if (jwtUtils.isPastAbsoluteLifetime(authTime)) {
+        JwtUtils.LoginProof proof = jwtUtils.getLoginProofFromJwtToken(presented);
+        if (jwtUtils.isPastAbsoluteLifetime(proof.authTimeEpochSec())) {
             refreshTokenRepository.revokeFamily(familyId);
             return outcome(Kind.SESSION_ENDED, null, userId);
         }
 
         long r = refreshTokenRepository.rotate(sessionId, presented, graceMs);
         if (r == 1L) {
-            RefreshToken next = createRefreshToken(userId, familyId, authTime);
+            RefreshToken next = createRefreshToken(userId, familyId, proof);
             // 유예 키에는 새 토큰의 암호문을 둔다 — 해시는 되돌릴 수 없어 두 번째 탭에 줄 수 없고, 원문은 두지 않는다(§10).
             // [JA] 猶予キーには新トークンの暗号文を置く — ハッシュは元に戻せず二つ目のタブに渡せないし、原文は置かない(§10)。
             refreshTokenRepository.completeGrace(sessionId, graceCipher.seal(sessionId, next.getToken()), graceMs);
@@ -241,24 +248,30 @@ public class RefreshTokenService {
      */
     // [JA] このブラウザのログインがいつ始まったか(epoch 秒)。取り消せない操作の「最近のログイン」再認証に使う。
     public java.util.OptionalLong authTimeOf(String presented, User owner) {
-        if (presented == null || presented.isBlank() || owner == null || owner.getEmail() == null) {
-            return java.util.OptionalLong.empty();
+        return loginProofOf(presented, owner == null ? null : owner.getEmail()).map(p -> java.util.OptionalLong.of(p.authTimeEpochSec()))
+                .orElseGet(java.util.OptionalLong::empty);
+    }
+
+    /** {@link #authTimeOf} 와 같은 확인을 거친 로그인 근거 전체. [JA] 同じ確認を通したログインの根拠全体。 */
+    public Optional<JwtUtils.LoginProof> loginProofOf(String presented, String ownerEmail) {
+        if (presented == null || presented.isBlank() || ownerEmail == null) {
+            return Optional.empty();
         }
         try {
             if (jwtUtils.validateJwtToken(presented) != com.project.common.constants.TokenStatus.VALID
                     || !jwtUtils.isRefreshTokenType(presented)
-                    || !owner.getEmail().equals(jwtUtils.getIdFromJwtToken(presented))) {
-                return java.util.OptionalLong.empty();
+                    || !ownerEmail.equals(jwtUtils.getIdFromJwtToken(presented))) {
+                return Optional.empty();
             }
             String familyId = jwtUtils.getFamilyIdFromJwtToken(presented);
             if (familyId == null || familyId.isBlank() || refreshTokenRepository.isFamilyRevoked(familyId)) {
-                return java.util.OptionalLong.empty();
+                return Optional.empty();
             }
-            return java.util.OptionalLong.of(jwtUtils.getAuthTimeFromJwtToken(presented));
+            return Optional.of(jwtUtils.getLoginProofFromJwtToken(presented));
         } catch (RuntimeException e) {
             // 깨진 · 만료된 토큰 — 재인증 근거가 아니다.
             // [JA] 壊れた · 期限切れのトークン — 再認証の根拠ではない。
-            return java.util.OptionalLong.empty();
+            return Optional.empty();
         }
     }
 
