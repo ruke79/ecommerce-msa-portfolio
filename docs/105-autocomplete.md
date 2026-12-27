@@ -392,7 +392,7 @@ ESCI(us)の**同じ商品種類**(生成器の名詞 — 「Rain Jacket」)の�
 
 ### 15-4. 試験
 
-autocomplete-service の単体 16(PrefixTable 5 · 選択 3 · コントローラ 3 · ビルダー 5)+ コンテナ 6(実際の Redis 4 — 世代の切り替え · 古い世代の整理 · サイズ拒否 · ロック、実際の ES 8.15.5 2 — 別名の切り替え · 整理 · fuzzy)、
+autocomplete-service の単体 16(PrefixTable 5 · 選択 3 · コントローラ 3 · ビルダー 5)+ コンテナ 6(実際の Redis 4 — 世代の切り替え · 古い世代の整理 · サイズ拒否 · ロック、実際の ES 8.15.5(🕰️ 2026-12-27 からテストの既定イメージは 9.5.8 — `EsTestImage`) 2 — 別名の切り替え · 整理 · fuzzy)、
 catalog 3 + コンテナ 2(V26)、common 7(正規化 2 · ops/69 4 · ソースツリーの `build/` ガード 1)、フロント 6。変異: サイズ拒否 · 古い世代の整理 · 失敗の no-store · バックアップの窓 · ES 未デプロイ時に評価しない · 前の要求の中断 · IME · Python の `\s`。
 🐛 最初のコミットでパッケージ `…autocomplete_service.build` が `.gitignore` の `build/` にかかって抜けた(この PC は緑 · ビルド VM のきれいなチェックアウトで判明)→ `dictionary` + ガード `IgnoredSourceDirGuardTest`。
 

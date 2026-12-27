@@ -166,6 +166,8 @@ Config data resource 'class path resource [kafka-secrets.properties]' does not e
 
 `.github/workflows/build.yml` がプッシュ/PR ごとに3つのジョブを、週1回復元訓練を回す:
 
+> 2026-10 から push は既定・ゲームデイブランチだけ、イメージ発行・統合・受け入れは既定ブランチだけ — 他のブランチは手動実行（[docs/36 §2.1](36-deployment-pipeline.md)、ガード B-79）。
+
 | ジョブ | 内容 |
 |---|---|
 | `unit` | `./gradlew build` — Docker 不要、速いフィードバック |
@@ -198,7 +200,7 @@ export DOCKER_HOST=unix:///var/run/docker.sock
 > 最新の Docker Engine（29.x、最小 1.40 を要求）では `client version 1.32 is too old` で **コンテナをまったく起動できない。**
 > `testcontainers-bom:1.21.4` に上げて回避した。
 
-> 🕰️ 今: Spring Boot は 3.5.16、`testcontainers-bom:1.21.4` の固定はそのまま（ルートの `build.gradle`）。
+> 🕰️ 今（2026-12-27）: Spring Boot は 4.2.1（Spring Cloud 2026.0.1 — [docs/104](104-spring-boot-4-upgrade-plan.md)）、`testcontainers-bom:1.21.4` の固定はルートの `build.gradle` から外れた — Testcontainers は Boot が管理する版を使い、アーティファクト名も `testcontainers-junit-jupiter` · `testcontainers-postgresql` の形になった。（2026-12-25 までは Boot 3.5.16 + その固定だった。）
 
 ## 6. 依然として残る空白
 

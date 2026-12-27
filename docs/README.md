@@ -17,7 +17,7 @@
 | テーマ別 | 下の表から関心のある領域を選びます |
 | 運用者 | [33 デプロイ Runbook](33-deploy-runbook.md) → [36 デプロイパイプライン](36-deployment-pipeline.md) → [34 受け入れチェックリスト](34-acceptance-checklist.md) → [96 運用スクリプト — シナリオ別](96-ops-scripts-by-scenario.md) · [運用スクリプト一覧](../ops/README.md) |
 | 設計から | [D-01 ユースケース](design/01-use-cases.md) → [D-02 クラス図](design/02-class-diagrams.md) → [D-03 業務プロセス](design/03-business-processes.md) → [D-04 シーケンス · 状態](design/04-sequence-and-state.md) → [D-05 リレーションの決定](design/05-relationship-decisions.md) |
-| 障害対応 | [F-01 全障害一覧](failure/01-failure-catalog.md) → [F-02 テスト計画](failure/02-recovery-test-plan.md) → [F-03 OWASP 対応表](failure/03-owasp-mapping.md) → F-04 〜 F-13 のシナリオ |
+| 障害対応 | [F-01 全障害一覧](failure/01-failure-catalog.md) → [F-02 テスト計画](failure/02-recovery-test-plan.md) → [F-03 OWASP 対応表](failure/03-owasp-mapping.md) → F-04 〜 F-13 のシナリオ → [F-14 再現ランブック](failure/14-reproduction-runbook.md) |
 | 開発者 | [61 新サービス追加チェックリスト](61-adding-a-service.md) → [17 テスト戦略](17-testing.md) → [55 無停止マイグレーション](55-zero-downtime-migrations.md) |
 
 ---
@@ -53,6 +53,7 @@
 | F-11 | [A08 ソフトウェア・データの完全性の不備](failure/11-a08-integrity.md) | ポイズンメッセージ · 別のバイナリと自動ロールバック · イベントの重複 · 台帳の不一致 | ✅ |
 | F-12 | [A09 セキュリティログ・アラートの不備](failure/12-a09-logging-alerting.md) | 届かないアラート(本番) · 落ちたのに静か · 数えられなかった最初の失敗 · 観測のダウン | ✅ |
 | F-13 | [A10 例外処理の不備](failure/13-a10-exceptional-conditions.md) | プライマリ DB ノードの喪失 · Kafka の停止 · Redis マスターの停止と分断 · 下流サービスの不能 · ノードの喪失 · ポイントインタイムリカバリ | ✅ |
+| F-14 | [再現ランブック](failure/14-reproduction-runbook.md) | シナリオを自分の手でもう一度起こす方法 — PC(テスト · ミューテーション) · 実習クラスター(注入 → 見るもの → 期待値 → 戻し方) · 本番でやらないこと | ✅ |
 
 ## 1. 概要 · 総まとめ
 
@@ -158,7 +159,7 @@
 | 100 | [公開デモアカウント — 会員登録なしで試す](100-demo-accounts.md) | ログイン画面のボタン · アカウント群(Redis で順番)· ゲートウェイがデモトークンのアカウント · 資格 · レビュー · 認証 SMS の書き込みを 403、スキーマ変更なし(`sign_up_method = 'demo'`)、毎日の初期化 · 注文上限は次の段階 | 🟡 |
 | 101 | [サービス間 Feign 呼び出し — サーキットブレーカーの方針](101-feign-circuit-breakers.md) | Feign 34 個の方針表、同じスレッド · 元の例外そのままのブレーカー(Spring Cloud 方式を使わない理由三つ)、第 1 次 cart→catalog · order→catalog · order→coupon、調査で分かった 500 · NPE · 使われないメソッド | 🟡 |
 | 103 | [AI 検索の導入計画](103-ai-search-plan.md) | 測定（検索ログ · ゴールデンクエリ集 · 0 件率）から → LLM のクエリ理解（検索語 → フィルター、structured outputs · 許可リストの検証 · 1.5 秒 · サーキットブレーカー · 結果キャッシュ） → ハイブリッド（pgvector · RRF） → 再ランキング → 対話型; 段階ごとにフラグでオフにすれば今の検索のまま、決めること五つ | ✅ |
-| 104 | [Spring Boot 4 へのバージョンアップ計画](104-spring-boot-4-upgrade-plan.md) | 3.5 の無償サポート終了(原文の確認が必要)→ バージョンアップを GC チューニングの前に: 前提の確認表 · 壊れそうな所(Framework 7 · Jackson 3 76 ファイル · Spring Cloud · Hibernate · テストツール · Gradle 9)· 順序(ブランチ → コンテナ → 実習に丸ごと → 本番)· 戻し方(キャッシュ · メッセージの直列化)· 決めること四つ | 🟡 |
+| 104 | [Spring Boot 4 へのバージョンアップ計画](104-spring-boot-4-upgrade-plan.md) | 🕰️ 2026-12-27: コードは作業ブランチにマージ済み(Boot 4.2.1 · Cloud 2026.0.1 — 本番はまだ) · 3.5 の無償サポート終了(2026-12-25 原文を確認)→ バージョンアップを GC チューニングの前に: 前提の確認表 · 壊れそうな所(Framework 7 · Jackson 3 76 ファイル · Spring Cloud · Hibernate · テストツール · Gradle 9)· 順序(ブランチ → コンテナ → 実習に丸ごと → 本番)· 戻し方(キャッシュ · メッセージの直列化)· 決めること四つ | 🟡 |
 | 105 | [検索語のオートコンプリート — ecommerce-msa に載せる道筋](105-autocomplete.md) | AI 検索(103)より先に — 0 件率を構造的になくし検索ログを溜める; 新サービス一つ + 集計 CronJob、コールドスタート辞書 → `search-performed` ログ、⚠️ Redis の追い出し方針(セッションを押し出しうる) · 日本語の読み(IME) · 前段キャッシュが最大のレバー; **§13 ES ベース**(completion suggester · `kuromoji_readingform` · データノード 2 OCPU·12GB) — ES を基本エンジンにすれば Trie · Redis 世代は消える; **§14 二つのエンジンの比較**(同じ入力 · 同じ入口 · フラグ、Trie はデータノードの専用 Redis — 品質 · 障害 · 運用の手間で決め、負けた方を消す) | 🟡 |
 | 106 | [本番の毎日の自動トラフィック試験 — 計画](106-daily-prod-traffic-test.md) | 客が少なく指標が溜まらない — クラスタ内の k6 Job(`ops/53 PROD_READONLY` · `k6-job.sh`)で毎日 20:00 UTC に読み取りだけ毎秒 20 · 10 分(ホーム · 一覧 · フィルター · 検索 · 詳細 · 自動補完)、開始前の点検五つ(デプロイ · アラート · 客 · 連続停止 · バックアップの窓)· `abortOnFail` · 遅延アラートだけサイレンス、結果は textfile → `DailyLoadRegression` · `DailyLoadMissing`; Actions の予約 · クラスタの CronJob は使わない(本番の資格情報 · RBAC)。2026-11-29 段階 1 実装 — `ops/70-daily-load.sh` · `ops/53 daily` · アラートグループ `daily-load`(§8)、本番適用は段階 2 から | 🟡 |
 | 111 | [検索の測定 · 本番確認クエリ集](111-search-measurement-queries.md) | 検索が遅い · 503 のとき — キャッシュ三つの区別(前段 · Redis 検索 · バッファ)、本番デプロイ後の確認(マイグレーション · お客様と同じ要求 · 性別の正確さ · タイムアウトの形を PostgreSQL ログで)、名前検索 EXPLAIN 一括スクリプト、アプリと同じ計画スイッチで EXPLAIN、プランナー推定の落とし穴二つ | ✅ |

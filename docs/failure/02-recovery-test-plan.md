@@ -2,7 +2,7 @@
 
 > 作成日: 2026-12-25 · 状態: 📋 計画 — §2 はすでに終わったテストの記録、§4 ~ §6 はこれからやること · 根拠: ゲームデイ 1 回目(2026-10-22) · 実習記録 [docs/119](../119-redis-sentinel-design.md) §7-1 · §10 · [docs/125](../125-postgres-ha-cluster-plan.md) §10-1 · [docs/126](../126-kafka-three-broker-plan.md) §5 · [docs/131](../131-kafka-message-runbook.md) §7 · [docs/132](../132-node-maintenance-and-loss-runbook.md) §6 · [docs/15](../15-backup-and-dr.md) §0.1
 >
-> 関連: [01 全障害一覧](01-failure-catalog.md) · [03 OWASP 対応表](03-owasp-mapping.md) · [docs/137 OWASP セキュリティテスト計画](../137-owasp-security-test-plan.md)(セキュリティ側のテストはその文書が原本)
+> 関連: [01 全障害一覧](01-failure-catalog.md) · [03 OWASP 対応表](03-owasp-mapping.md) · [14 再現ランブック](14-reproduction-runbook.md)(コマンド単位の再現手順) · [docs/137 OWASP セキュリティテスト計画](../137-owasp-security-test-plan.md)(セキュリティ側のテストはその文書が原本)
 
 ## 0. 要約
 

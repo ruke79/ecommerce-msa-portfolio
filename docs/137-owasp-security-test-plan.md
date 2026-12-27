@@ -147,7 +147,7 @@ Dependency-Check 13.1.0、NVD キーあり(初回 29 分)。対象はサービ�
   - 該当なし: log4j-api · log4j-to-slf4j の CVE 3 件 — 配布 jar に log4j-core はない(ログは logback)。
   - 受容(2027-03-31 まで): httpcore5 5.3.6 の応答パーサの DoS 2 件 — 相手は内部の eureka · config サーバーだけで、httpclient5 5.5 に縛られている。
   - ルールは `filePath` で掛ける。Boot jar の内側の jar(`BOOT-INF/lib/…`)は packageUrl が空で、packageUrl のルールは一つも当たらなかった。
-- **公開版では直せないもの**: Spring Framework 6.2.19(→ 6.2.20) · Spring Cloud Config 4.3.4(→ 4.3.5) · Gateway 4.3.5(→ 4.3.6) · Commons 4.3.3(→ 4.3.4)。Maven Central の 3.5 / 2025.0 系列の最新公開版が今の版のまま(Boot 3.5.16 · Cloud 2025.0.3)。抑制せず報告に残し、Spring Boot 4 への移行([docs/104](104-spring-boot-4-upgrade-plan.md))で解消する。
+- **公開版では直せないもの**: Spring Framework 6.2.19(→ 6.2.20) · Spring Cloud Config 4.3.4(→ 4.3.5) · Gateway 4.3.5(→ 4.3.6) · Commons 4.3.3(→ 4.3.4)。Maven Central の 3.5 / 2025.0 系列の最新公開版が今の版のまま(Boot 3.5.16 · Cloud 2025.0.3)。抑制せず報告に残し、Spring Boot 4 への移行([docs/104](104-spring-boot-4-upgrade-plan.md))で解消する。(🕰️ 2026-12-27: 作業ブランチは Boot 4.2.1 · Cloud 2026.0.1 にマージ済み — この行の版番号はその前の値。マージ後に再スキャンした結果はこの文書にまだ無い。)
 - **記録だけして残したもの**:
   - react-router 6.30.6 — v6 の最新版で、直すには v7 へ上げる必要がある。該当するのは SSR(使っていない) · リダイレクト · ブラウザ側の CPU。
   - swagger-ui webjar 5.32.2 に同梱の DOMPurify — クラスターでは springdoc を切っている(k8s/10、docs/57 §12)。webjar 5.36.0 は Boot 4 のときに一緒に上げる。

@@ -80,7 +80,7 @@ Boot 4.2.1 · Spring Cloud 2026.0.1 · JDK 21。**単体テスト 3,774(失敗 2
 | `AsyncTaskExecutor` の Bean が一つだけなら STOMP チャネルに使う | **チャット全体が止まる** — その一つが 1 スレッドのファンアウト実行器 | `@Bean(autowireCandidate = false)` | ChatStompIntegrationTest |
 | Redisson(`redisson-spring-data-42`)の購読がスレッドを握る | チャットのメッセージが保存だけされて届かない | 購読の実行器を分ける(`setSubscriptionExecutor`) | ChatStompIntegrationTest |
 | Spring Data Redis 4 の `nonLockingRedisCacheWriter` は書き込み · 削除が非同期 | `@CacheEvict` 直後に古い値を読む(古い読み取り 213) | `RedisCacheWriter.create(… immediateWrites())` | ShardedCacheRedisTest · CacheStampedeRedisTest |
-| ES クライアントが 9.x(`compatible-with=9`)、サーバーは 8.15 | **検索 · 再インデックスがすべて 400** | `EsServerCompatibility`(`catalog.search.es-server-major`、既定 8) | EsCatalogSearchIntegrationTest |
+| ES クライアントが 9.x(`compatible-with=9`)、サーバーは 8.15 | **検索 · 再インデックスがすべて 400** | `EsServerCompatibility`(`catalog.search.es-server-major`、既定 8 — 🕰️ 2026-12-27 から既定 9: リポジトリのサーバー版を 9.5.8 に上げた) | EsCatalogSearchIntegrationTest |
 | Security 7 は機密クライアントにも PKCE が既定 | 動作の変化(ソーシャルログインの要求に `code_challenge`) — 実習でプロバイダごとに確認 | テストのみ | PkceAuthorizationRequestResolverTest |
 
 - **ES は橋である。** 9.x クライアント · 8.x サーバーは Elastic が保証する組み合わせではない。使う API(検索 · エイリアス · インデックス作成 · バルク)は 8.15 サーバーの結合テストが守る。ES 切り替え(docs/112)を有効にする前にサーバーを 9 に上げれば、この設定を消す。
@@ -94,7 +94,7 @@ Boot 4.2.1 · Spring Cloud 2026.0.1 · JDK 21。**単体テスト 3,774(失敗 2
   - 再インデックス · ES 検索(サーバー 8.15.5 · クライアント 9.x + §2-2 のヘッダーの橋): `ops/03` で全体の再インデックス — 商品 1,000 万(nested を含め 4,011 万ドキュメント · 12GB)64 分 · 失敗 0 · エイリアス `products-read` · `products-write` が新しい世代へ。その後、検索の応答ヘッダー `X-Search-Engine: es`(韓国語 · 英語の検索語、0 件の検索語を含む) · catalog のログに ES のエラー · フォールバックなし。
 - **PostgreSQL ↔ ES の検索比較**(2026-12-26、商品 1,000 万 · 同じ実習): 限界の組み合わせ 52 行で PostgreSQL は 20 行が 5 秒の上限、ES はすべて 140ms 以内 · フィルターの結果は同じ · nDCG@10 0.37 対 0.49。本番の規模(200 万)の PostgreSQL は基準内なので**切り替えは急がない** — 手順 · 数値は improve の docs/139。
 - **ES サーバー 9 の試験**(2026-12-26 — クライアント 9.5.7 · サーバー 9.5.8、**試験の時点では検証のみ — リポジトリの ES の版は 2026-12-27 に 9.5.8 へ上げた(ユーザーの決定: 検索に AI 機能を付けるので本番の検索を ES へ移す — 本番には動いている ES がないので新しく 9 で、docs/112 §13-3)**):
-  - コンテナテスト: `ES_TEST_IMAGE=elasticsearch:9.5.8 ./gradlew :catalog-service:test :autocomplete-service:test -PcontainersOnly --tests '*Es*'` — 13 件通過(catalog 8 · autocomplete 5、セキュリティを有効にしたアプリ用アカウント `search_app` の経路を含む)。テストのサーバーイメージは `EsTestImage` が選ぶ(既定 8.15.5) — catalog はイメージのメジャーバージョンを `catalog.search.es-server-major` に渡す。
+  - コンテナテスト: `ES_TEST_IMAGE=elasticsearch:9.5.8 ./gradlew :catalog-service:test :autocomplete-service:test -PcontainersOnly --tests '*Es*'` — 13 件通過(catalog 8 · autocomplete 5、セキュリティを有効にしたアプリ用アカウント `search_app` の経路を含む)。テストのサーバーイメージは `EsTestImage` が選ぶ(既定 8.15.5 — 🕰️ 2026-12-27 から既定 9.5.8) — catalog はイメージのメジャーバージョンを `catalog.search.es-server-major` に渡す。
   - 実習での更新(データを残したまま): **8.15 から 9 へ直接は行けない — 8.19 を経由する。** 8.15.5 → 8.19.26(91 秒 · `_migration/deprecations` 0 件) → 9.5.8(111 秒 · Lucene 10)。イメージ 2 つ(本体 · プラグインの初期コンテナ)を一緒に変えると、nori · kuromoji は初期コンテナが新しい版で入れ直す。8.15 で作ったインデックス 9 個はそのまま読める。**下げる道はない** — 戻すにはデータを空にして再インデックス。
   - 順序: **サーバーが先、アプリの設定は後** — サーバーが 9 でアプリがまだ `compatible-with=8` を送っても検索は 200 · `X-Search-Engine: es`(9 サーバーの 8 互換モード)。その後 `CATALOG_SEARCH_ES_SERVER_MAJOR=9`(または `EsServerCompatibility` を消す)。
   - 結果は同じか(8.15 の計測と比較): 限界の組み合わせ 52 行 — フィルター 39 行の 1 ページ目が同じ · 違い 0、名前の行の重なり 24/24、タイムアウト 0、p50 56ms · p95 127ms(8.15: 58 · 123)。ゴールデンセット 200 件 — 変わった検索語 0 · nDCG@10 0.49 · エラー 0。

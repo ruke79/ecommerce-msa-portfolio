@@ -122,7 +122,7 @@
 |---|---|
 | 🔴 DB パスワードがコネクター JSON 4 個に**平文でコミット** | ファイル config provider の参照に置き換え。**git 履歴には残っているので、唯一の実質的な解決はローテーション**（[ops/01](../ops/01-rotate-db-password.sh)）— 本番側の担当 |
 | 🟠 デプロイ先のホスト名がコード・コネクターにハードコード（偵察情報 + 登録メールのリンクが常に一つのホスト） | `app.public-url` プロパティ + connect-secrets の `db-host` で外部化 |
-| 🔴 ゲートウェイの `useInsecureTrustManager: true` — ダウンストリームの TLS 検証を全面的に無力化（MITM） | デフォルト `false`。本物のトラストストアができたことで可能になった |
+| 🔴 ゲートウェイの `useInsecureTrustManager: true` — ダウンストリームの TLS 検証を全面的に無力化（MITM） | デフォルト `false`。本物のトラストストアができたことで可能になった（🕰️ 2026-12-27: スイッチ自体を削除した — `GatewayTlsVerificationGuardTest`、[docs/18 §3](18-certificates.md)） |
 | 🔴 証明書の発行手順が不在 — 新しい環境では何も起動できない | [ops/07](../ops/07-issue-certificates.sh): ローカル CA/Let's Encrypt で発行→PKCS12/JKS 変換→env・k8s Secret に注入→自己検証 6 種。**eureka の実起動で証明** |
 | 🟠 シークレットの値がマニフェストに混入するリスク | `20-secret.example.yaml` テンプレート + 実ファイルは gitignore |
 

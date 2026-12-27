@@ -126,7 +126,7 @@ docs/27 が「他人のものに手が届くか」だけを問うたために見
 
 | 問題（前） | なぜ問題だったのか | 実務の基準 | 最終状態（後） | 根拠 |
 |---|---|---|---|---|
-| 🔴 ゲートウェイの `useInsecureTrustManager: true` | ダウンストリームの TLS 検証を全面的に無力化（MITM）。README の mTLS 信頼体系を自ら壊していた | 本物のトラストストアで検証 | ✅ デフォルト `false`（`GATEWAY_INSECURE_TRUST_MANAGER`） | [docs/18 §3](18-certificates.md) |
+| 🔴 ゲートウェイの `useInsecureTrustManager: true` | ダウンストリームの TLS 検証を全面的に無力化（MITM）。README の mTLS 信頼体系を自ら壊していた | 本物のトラストストアで検証 | ✅ デフォルト `false`（`GATEWAY_INSECURE_TRUST_MANAGER`） — 🕰️ 2026-12-27: そのスイッチ自体を削除した（無効化する設定が入ると `GatewayTlsVerificationGuardTest` が失敗する） | [docs/18 §3](18-certificates.md) |
 | 🔴 証明書の発行手順がなく、原作者の PC のパス、`.p12` を `"JKS"` と宣言したクラスが 19 個 | 新しい環境では何も起動できない。mTLS を有効にした瞬間、全サービスが起動不能（潜伏） | 発行・注入・検証の自動化 | ✅ `ops/07`（ローカル CA/Let's Encrypt → PKCS12/JKS → Secret、自己検証 6 種）、パス・形式の注入 + B-28/B-29 | [docs/18](18-certificates.md) |
 | 🔴 トラストストアに内部 CA を 1 つだけ入れて JVM 全体に指定 | デフォルトの cacerts 151 個を **置き換えて**しまい、S3・PayPal・SMTP・OAuth がすべて PKIX で失敗。資格情報の問題と誤解された | 信頼の範囲は必要な分だけ — 外部通信用は公的 CA の上に載せる | ✅ PKCS12 ＝ JDK cacerts + 内部 CA、Kafka 用の JKS は内部 CA のみ。エントリーが 1 個以下なら警告 | コミット `4dbd338` |
 | 🟠 トラストストアを Spring の SSL 設定にしか渡していなかった | Eureka 登録・Feign は JVM のデフォルトストアを使うので、ポッドは Running なのに登録 0 | JVM レベルでの信頼 | ✅ `JAVA_TOOL_OPTIONS` で JVM 全体に | コミット `466e790` |
