@@ -135,27 +135,43 @@ class FeignResponseBodyTest {
         HttpsURLConnection.setDefaultSSLSocketFactory(previousDefault);
     }
 
-    /** {@code jackson2} — 전환 전의 변환기(끝 청크 전에 닫는다)로 띄운다. 운영은 Jackson 3 이다(docs/104 §2-3-1). [JA] 移行前の変換器で起動する。本番は Jackson 3。 */
-    private ApplicationContextRunner runner(boolean withCapability, boolean jackson2) {
+    /**
+     * {@code stopsEarly} — 마지막 닫는 중괄호에서 읽기를 멈추고 닫는 디코더(Jackson 2 의 변환기가 그랬다). 운영의 Jackson 3 는 끝까지 읽는다(docs/104 §2-3-1).
+     * [JA] 最後の閉じ括弧で読むのをやめて閉じるデコーダー(Jackson 2 の変換器がそうだった)。本番の Jackson 3 は最後まで読む。
+     */
+    private ApplicationContextRunner runner(boolean withCapability, boolean stopsEarly) {
         List<Class<?>> auto = new java.util.ArrayList<>(List.of(JacksonAutoConfiguration.class,
                 HttpMessageConvertersAutoConfiguration.class, FeignAutoConfiguration.class));
-        if (jackson2) {
-            auto.add(org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration.class);
-        }
         if (withCapability) {
             auto.add(FeignResponseBodyAutoConfiguration.class);
         }
-        return new ApplicationContextRunner()
+        ApplicationContextRunner runner = new ApplicationContextRunner();
+        if (stopsEarly) {
+            runner = runner.withBean(feign.codec.Decoder.class, () -> FeignResponseBodyTest::readUntilClosingBrace);
+        }
+        return runner
                 .withConfiguration(AutoConfigurations.of(auto.toArray(Class<?>[]::new)))
                 .withUserConfiguration(Clients.class)
                 .withPropertyValues("test.chunked-url=https://localhost:" + server.getAddress().getPort(),
-                        "spring.cloud.loadbalancer.enabled=false",
-                        "spring.http.converters.preferred-json-mapper=" + (jackson2 ? "jackson2" : "jackson"));
+                        "spring.cloud.loadbalancer.enabled=false");
     }
 
-    private int connectionsFor(boolean withCapability, boolean jackson2) {
+    private static Object readUntilClosingBrace(feign.Response response, java.lang.reflect.Type type) throws java.io.IOException {
+        StringBuilder json = new StringBuilder();
+        try (java.io.InputStream in = response.body().asInputStream()) {
+            for (int c = in.read(); c >= 0; c = in.read()) {
+                json.append((char) c);
+                if (c == '}') {
+                    break;
+                }
+            }
+        }
+        return com.project.common.json.PlainJson.MAPPER.readValue(json.toString(), Map.class);
+    }
+
+    private int connectionsFor(boolean withCapability, boolean stopsEarly) {
         connections.clear();
-        runner(withCapability, jackson2).run(ctx -> {
+        runner(withCapability, stopsEarly).run(ctx -> {
             ChunkedClient client = ctx.getBean(ChunkedClient.class);
             for (int i = 0; i < CALLS; i++) {
                 assertThat(client.items()).containsEntry("ok", true);   // 응답은 그대로 해석된다 [JA] 応答はそのまま解釈される
@@ -165,12 +181,12 @@ class FeignResponseBodyTest {
     }
 
     @Test
-    @DisplayName("🔴 자동 설정이 있으면 chunked JSON 을 50번 불러도 연결 하나 — 없으면(Jackson 2 변환기) 호출마다 새 연결")
+    @DisplayName("🔴 자동 설정이 있으면 chunked JSON 을 50번 불러도 연결 하나 — 없으면(중괄호에서 멈추는 디코더) 호출마다 새 연결")
     void reusesConnectionForChunkedJson() {
         int without = connectionsFor(false, true);
         int with = connectionsFor(true, true);
         assertThat(with).as("끝까지 읽으면 JDK 가 연결을 다시 쓴다").isLessThanOrEqualTo(2);
-        assertThat(without).as("예전: Jackson 2 가 끝 청크 전에 닫아 연결을 버린다").isGreaterThan(CALLS / 2);
+        assertThat(without).as("끝 청크 전에 닫으면 연결을 버린다").isGreaterThan(CALLS / 2);
     }
 
     @Test

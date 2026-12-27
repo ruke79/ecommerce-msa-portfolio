@@ -67,7 +67,7 @@ class ProductCardResponsesTest {
     }
 
     private static JacksonJsonHttpMessageConverter converter() {
-        tools.jackson.databind.json.JsonMapper base = com.project.common.json.JacksonParity.serviceMapper();
+        tools.jackson.databind.json.JsonMapper base = com.project.common.json.ServiceJson.mapper();
         JacksonJsonHttpMessageConverter converter = new JacksonJsonHttpMessageConverter(base);
         ProductCardResponses.register(converter, ProductCardResponses.cardMapper(base));
         return converter;
@@ -152,7 +152,7 @@ class ProductCardResponsesTest {
     @Test
     @DisplayName("설정이 Jackson 변환기에만 건다 — 다른 변환기는 건드리지 않는다")
     void configurerRegistersOnJacksonConverters() throws Exception {
-        tools.jackson.databind.json.JsonMapper base = com.project.common.json.JacksonParity.serviceMapper();
+        tools.jackson.databind.json.JsonMapper base = com.project.common.json.ServiceJson.mapper();
         JacksonJsonHttpMessageConverter json = new JacksonJsonHttpMessageConverter(base);
         List<HttpMessageConverter<?>> converters = new ArrayList<>(List.of(new StringHttpMessageConverter(), json));
 

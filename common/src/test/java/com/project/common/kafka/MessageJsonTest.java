@@ -19,8 +19,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
 import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
-import org.springframework.kafka.support.serializer.JsonSerializer;
 
 import com.project.common.constants.OrderStatus;
 import com.project.common.constants.PaymentProvider;
@@ -102,23 +100,13 @@ class MessageJsonTest {
 
     @ParameterizedTest(name = "{1}")
     @MethodSource("messages")
-    @DisplayName("옛 파드 ↔ 새 파드 — 서로가 쓴 JSON 을 같은 값으로 읽는다(5단계에서 지운다)")
-    @SuppressWarnings({"unchecked", "removal", "deprecation"})
-    void readsAcrossVersions(Object message, String jackson2Json) {
-        Class<Object> type = (Class<Object>) message.getClass();
-        RecordHeaders oldHeaders = new RecordHeaders();
-        RecordHeaders newHeaders = new RecordHeaders();
-        try (JsonSerializer<Object> oldWriter = new JsonSerializer<>();
-             JacksonJsonSerializer<Object> newWriter = new MessageJsonSerializer<>();
-             JacksonJsonDeserializer<Object> newReader = MessageJson.deserializer(type);
-             JsonDeserializer<Object> oldReader = new JsonDeserializer<>(type, true)) {
-            oldReader.addTrustedPackages(KafkaTrustedPackages.MESSAGE_DTO);
-            byte[] fromOld = oldWriter.serialize("t", oldHeaders, message);
-            byte[] fromNew = newWriter.serialize("t", newHeaders, message);
-            assertThat(fromOld).as("고정한 글자가 실제 Jackson 2 의 것인가").isEqualTo(utf8(jackson2Json));
-
-            assertThat(newReader.deserialize("t", oldHeaders, fromOld)).usingRecursiveComparison().isEqualTo(message);
-            assertThat(oldReader.deserialize("t", newHeaders, fromNew)).usingRecursiveComparison().isEqualTo(message);
+    @DisplayName("🔴 옮기기 전(Jackson 2)에 쓴 레코드 — 토픽 · DLT 에 남은 것을 같은 값으로 읽는다")
+    @SuppressWarnings("unchecked")
+    void readsWhatJackson2Wrote(Object message, String jackson2Json) {
+        RecordHeaders headers = new RecordHeaders();
+        headers.add("__TypeId__", utf8(message.getClass().getName()));
+        try (JacksonJsonDeserializer<Object> reader = MessageJson.deserializer((Class<Object>) message.getClass())) {
+            assertThat(reader.deserialize("t", headers, utf8(jackson2Json))).usingRecursiveComparison().isEqualTo(message);
         }
     }
 

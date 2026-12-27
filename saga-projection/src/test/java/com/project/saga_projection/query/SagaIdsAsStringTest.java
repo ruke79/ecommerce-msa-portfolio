@@ -33,7 +33,7 @@ class SagaIdsAsStringTest {
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new SagaQueryController(service))
             // 서비스와 같은 변환기 — Jackson 3 + Jackson3Defaults(standaloneSetup 의 기본 매퍼는 설정이 다르다) ／ [JA] サービスと同じ変換器 — Jackson 3 + Jackson3Defaults
             .setMessageConverters(new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter(
-                    com.project.common.json.JacksonParity.serviceMapper())).build();
+                    com.project.common.json.ServiceJson.mapper())).build();
 
     @Test
     @DisplayName("🔴 orderId · customerId · paymentId 가 끝자리까지 그대로")

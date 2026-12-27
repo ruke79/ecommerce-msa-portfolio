@@ -10,10 +10,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
 
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.project.common.dto.CartDto;
 import com.project.common.dto.CartProductDto;
 
@@ -49,18 +47,6 @@ class CacheObjectMapperCompatibilityTest {
         return CartDto.builder().userId("7").cartTotal(new BigDecimal("12.50"))
                 .products(new ArrayList<>(List.of(CartProductDto.builder().id("10").productId("5").skuCode("FAS-5-M").qty(2).build())))
                 .build();
-    }
-
-    /** 전환 전의 파드가 쓰던 직렬화기 그대로 — Jackson 2 를 걷어낼 때(5단계) 이것을 쓰는 시험과 함께 지운다. [JA] 移行前の Pod のシリアライザそのまま — 第 5 段階で消す。 */
-    private static Jackson2JsonRedisSerializer<Object> jackson2Pod() {
-        com.fasterxml.jackson.databind.ObjectMapper old = new com.fasterxml.jackson.databind.ObjectMapper();
-        old.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
-        old.activateDefaultTyping(
-                com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator.builder()
-                        .allowIfSubType("com.project.").allowIfSubType(ArrayList.class).allowIfSubType(BigDecimal.class).build(),
-                com.fasterxml.jackson.databind.ObjectMapper.DefaultTyping.NON_FINAL, JsonTypeInfo.As.PROPERTY);
-        old.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        return new Jackson2JsonRedisSerializer<>(old, Object.class);
     }
 
     @Test
@@ -99,18 +85,6 @@ class CacheObjectMapperCompatibilityTest {
         });
         assertThat(new String(serializer.serialize(cart()), StandardCharsets.UTF_8)).isEqualTo(WRITTEN_BY_JACKSON2);
         assertThat(new String(serializer.serialize(back), StandardCharsets.UTF_8)).isEqualTo(WRITTEN_BY_JACKSON2);
-    }
-
-    @Test
-    @DisplayName("되돌림 — 새 파드가 쓴 장바구니를 옛 파드(Jackson 2 직렬화기)가 읽고, 옛 파드가 쓴 것도 같은 바이트다")
-    void jackson2PodReadsWhatWeWrite() {
-        Jackson2JsonRedisSerializer<Object> oldPod = jackson2Pod();
-
-        assertThat(new String(oldPod.serialize(cart()), StandardCharsets.UTF_8)).as("고정한 바이트가 옛 직렬화기의 것인가").isEqualTo(WRITTEN_BY_JACKSON2);
-        Object back = oldPod.deserialize(serializer.serialize(cart()));
-
-        assertThat(back).isInstanceOfSatisfying(CartDto.class,
-                read -> assertThat(read.getProducts()).singleElement().satisfies(p -> assertThat(p.getSkuCode()).isEqualTo("FAS-5-M")));
     }
 
     @Test

@@ -88,7 +88,8 @@ class CacheSerializerCompatibilityTest {
      * 失敗はエラーハンドラーが飲み込み、キャッシュが黙って効かなくなる。
      */
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"products-list.json", "product.json", "search-result.json", "banners.json", "facet-strings.json", "flag.json"})
+    @ValueSource(strings = {"products-list.json", "product.json", "search-result.json", "search-result-empty.json", "page-strings.json", "page-decimals.json",
+            "banners.json", "facet-strings.json", "flag.json"})
     @DisplayName("🔴 Jackson 2 파드가 쓴 바이트를 읽고, 다시 쓰면 같은 값이다(Page 밖은 바이트까지) — 배포 · 되돌림 중 캐시를 비울 필요가 없다")
     void readsAndRewritesWhatJackson2Wrote(String fixture) throws Exception {
         byte[] old = writtenByJackson2(fixture);
@@ -101,7 +102,7 @@ class CacheSerializerCompatibilityTest {
         // 두 판 모두 실행마다 달라질 수 있다(전체 실행에서 한 번 어긋났다). 읽기는 이름으로 하므로 순서는 값에 영향이 없다.
         // [JA] 内容で比べる(プロパティの順序は無視) — Page のゲッターだけのプロパティの順序は JVM のリフレクション順で、実行ごとに変わり得る。
         assertThat(PLAIN.readTree(now.serialize(value))).as("저장 모양").isEqualTo(PLAIN.readTree(old));
-        if (!fixture.startsWith("search-result")) {
+        if (!fixture.startsWith("search-result") && !fixture.startsWith("page-")) {
             assertThat(new String(now.serialize(value), StandardCharsets.UTF_8)).as("저장 바이트").isEqualTo(new String(old, StandardCharsets.UTF_8));
         }
     }
@@ -134,17 +135,5 @@ class CacheSerializerCompatibilityTest {
         });
 
         assertThat(RedisCacheConfig.permanentValueSerializer().deserialize(writtenByJackson2("flag.json"))).isEqualTo("true");
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"permanent", "cache"})
-    @DisplayName("되돌림 — 새 파드가 쓴 값을 옛 파드(Jackson 2 직렬화기)가 읽는다")
-    void jackson2PodReadsWhatWeWrite(String which) {
-        var oldPod = "permanent".equals(which) ? Jackson2EraCache.permanent() : Jackson2EraCache.cache();
-
-        Object back = oldPod.deserialize(serializer(which).serialize(new ArrayList<>(List.of(product()))));
-
-        assertThat((List<?>) back).singleElement().isInstanceOfSatisfying(ProductDto.class,
-                p -> assertThat(p.getSkus().get(0).getSizes().get(0).getSkuCode()).isEqualTo("FAS-5-M"));
     }
 }

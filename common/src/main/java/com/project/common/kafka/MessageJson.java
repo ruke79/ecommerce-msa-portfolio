@@ -13,7 +13,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 새 파드의 것을 읽는다. spring-kafka 의 Jackson 3 직렬화기를 매퍼 없이 만들면 Jackson 3 기본값이라 ① 원시값 자리의 {@code null} 과
  * 값 뒤에 글자가 더 붙은 레코드를 거절하고(예전에는 읽었다 → DLT 로 간다) ② 날짜를 배열이 아니라 글자로, 프로퍼티를 다른 순서로 쓴다.
  * 그래서 {@code new JacksonJsonSerializer<>()} · {@code new JacksonJsonDeserializer<>(…)} 를 직접 만들지 않고 여기를 거친다(가드
- * {@code JacksonParityTest}).
+ * {@code JacksonGuardTest}).
  *
  * <p>[JA] Kafka メッセージ JSON の一か所 — DLT へ送る JSON と、Avro でないレコード(CDC · 旧プロデューサー · 手動発行)を読む規則。
  * ⚠️ <b>Jackson 2 の頃の既定値から始める。</b>トピックと DLT(14 日保管)には古い Pod が書いた JSON が残る。マッパーなしで作ると Jackson 3 の

@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
@@ -198,7 +198,7 @@ class ChatStompIntegrationTest {
     private WebSocketStompClient stompClient() {
         List<Transport> transports = List.of(new WebSocketTransport(new StandardWebSocketClient()));
         WebSocketStompClient client = new WebSocketStompClient(new SockJsClient(transports));
-        client.setMessageConverter(new MappingJackson2MessageConverter());
+        client.setMessageConverter(new JacksonJsonMessageConverter());
         return client;
     }
 

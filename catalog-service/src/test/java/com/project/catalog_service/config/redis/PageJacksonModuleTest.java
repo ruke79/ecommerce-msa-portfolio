@@ -143,38 +143,4 @@ class PageJacksonModuleTest {
         assertThat(((SearchResultDto) restored).getProduct().getContent()).hasSize(20);
         assertThat(nodes.made).as("트리 노드를 만들지 않는다").hasValue(0);
     }
-
-    @Test
-    @DisplayName("읽은 값이 Jackson 2 판 역직렬화기와 같다 — 상품 · 쪽 번호 · 크기 · 총 개수(옛 파드가 쓴 캐시를 그대로 읽는다)")
-    void sameValuesAsJackson2Reader() throws Exception {
-        JsonMapper now = cacheMapper();
-        com.fasterxml.jackson.databind.ObjectMapper old = Jackson2EraCache.cacheMapper(new com.fasterxml.jackson.databind.ObjectMapper());
-
-        // 원소가 Long 인 Page 는 넣지 않는다 — 허용 목록이 java.lang.Long 을 거절한다(두 판 모두 · 캐시가 담는 값에는 없다)
-        // [JA] 要素が Long の Page は入れない — 許可リストが java.lang.Long を拒否する(両方の版 · キャッシュが持つ値には無い)
-        for (Object value : List.<Object>of(searchResult(20), searchResult(0),
-                new PageImpl<>(List.of("a", "b"), PageRequest.of(0, 5), 2), new PageImpl<>(new ArrayList<>(List.of(new BigDecimal("3.50"), new BigDecimal("4"))), PageRequest.of(3, 2), 99))) {
-            // 옛 파드가 쓴 바이트를 두 판이 읽는다 — Page 의 프로퍼티(pageable · sort …)까지 든 모양이다
-            // [JA] 古い Pod が書いたバイト列を二つの版が読む — Page のプロパティ(pageable · sort …)まで入った形
-            byte[] stored = old.writeValueAsBytes(value);
-            Object byOld = old.readValue(stored, Object.class);
-            Object byNow = now.readValue(stored, Object.class);
-            assertThat(byNow).hasSameClassAs(byOld);
-            assertThat(old.writeValueAsString(byNow)).as(value.getClass().getSimpleName()).isEqualTo(old.writeValueAsString(byOld));
-            // 새 파드가 쓴 Page 를 옛 파드가 읽는다(되돌림)
-            // [JA] 新しい Pod が書いた Page を古い Pod が読む(ロールバック)
-            Object back = old.readValue(now.writeValueAsBytes(value), Object.class);
-            assertThat(old.writeValueAsString(back)).as("되돌림 — %s", value.getClass().getSimpleName()).isEqualTo(old.writeValueAsString(byOld));
-        }
-    }
-
-    @Test
-    @DisplayName("쓰는 Page 의 내용은 Jackson 2 때와 같다 — 같은 프로퍼티 · 같은 값(순서는 JVM 의 리플렉션 순서라 견주지 않는다)")
-    void writesTheSamePageContent() throws Exception {
-        Object value = searchResult(2);
-        com.fasterxml.jackson.databind.ObjectMapper old = Jackson2EraCache.cacheMapper(new com.fasterxml.jackson.databind.ObjectMapper());
-        JsonMapper plain = JsonMapper.builder().build();
-
-        assertThat(plain.readTree(cacheMapper().writeValueAsString(value))).isEqualTo(plain.readTree(old.writeValueAsString(value)));
-    }
 }

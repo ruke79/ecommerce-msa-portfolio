@@ -108,7 +108,7 @@ class ChatScaleOutRedisTest {
         final ThreadPoolTaskExecutor executor;
 
         Pod() throws Exception {
-            tools.jackson.databind.json.JsonMapper mapper = com.project.common.json.JacksonParity.serviceMapper();
+            tools.jackson.databind.json.JsonMapper mapper = com.project.common.json.ServiceJson.mapper();
             JacksonJsonMessageConverter jackson = new JacksonJsonMessageConverter(mapper);
             CompositeMessageConverter converter = new CompositeMessageConverter(
                     List.of(new StringMessageConverter(), new ByteArrayMessageConverter(), jackson));

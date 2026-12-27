@@ -238,19 +238,6 @@ class RedisAuthorizationRequestSerializationTest {
         assertThat(restored.getAttributes()).containsEntry("code_verifier", "verifier-1").containsEntry("registration_id", "google");
     }
 
-    @Test
-    @DisplayName("옛 파드(Jackson 2)가 새 파드의 인가 요청을 읽는다 — 되돌림 · 롤링 중(5단계에서 지운다)")
-    @SuppressWarnings({"removal", "deprecation"})
-    void oldPodReadsWhatTheNewPodSaved() throws Exception {
-        var old = new com.fasterxml.jackson.databind.ObjectMapper();
-        old.registerModules(org.springframework.security.jackson2.SecurityJackson2Modules.getModules(getClass().getClassLoader()));
-        old.registerModule(new org.springframework.security.oauth2.client.jackson2.OAuth2ClientJackson2Module());
-
-        assertThat(old.writeValueAsString(frozenRequest())).as("고정한 글자가 실제 Jackson 2 의 것인가").isEqualTo(SAVED_BY_JACKSON2);
-        assertThat(old.readValue(saved(frozenRequest()), OAuth2AuthorizationRequest.class))
-                .usingRecursiveComparison().isEqualTo(frozenRequest());
-    }
-
     /** 만들기 쉬운 클래스 — 허용 목록이 아니라 다른 까닭으로 실패하면 시험이 거짓 초록이 된다. [JA] 作りやすいクラス — 別の理由で失敗すると偽の緑になる。 */
     public static class NotAllowed {
         static boolean created;

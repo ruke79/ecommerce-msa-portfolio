@@ -25,7 +25,7 @@ import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springdoc.core.customizers.GlobalOperationCustomizer;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
@@ -38,12 +38,13 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.method.HandlerMethod;
 
+// swagger-core 가 넘기는 형 — 이 라이브러리는 아직 Jackson 2 다 ／ [JA] swagger-core が渡す型 — このライブラリはまだ Jackson 2
 import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import io.swagger.v3.core.converter.AnnotatedType;
 import io.swagger.v3.core.converter.ModelConverter;
@@ -184,7 +185,7 @@ public final class OpenApiSpec {
         Map<Operation, HandlerMethod> handlers = new java.util.IdentityHashMap<>();
         Types types = new Types();
 
-        List<Class<?>> auto = new ArrayList<>(List.of(Jackson2AutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
+        List<Class<?>> auto = new ArrayList<>(List.of(JacksonAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
                 DispatcherServletAutoConfiguration.class, WebMvcAutoConfiguration.class));
         boolean springData = org.springframework.util.ClassUtils.isPresent("org.springframework.data.domain.Pageable", null);
         for (String name : SPRINGDOC) {
@@ -398,16 +399,14 @@ public final class OpenApiSpec {
     /** 쓰이지 않는 스키마(뺀 엔드포인트의 DTO)를 지우고 키를 정렬한다 — 관리자 DTO 의 모양도 남기지 않는다.
      *  [JA] 使われないスキーマ(除いたエンドポイントの DTO)を消し、キーを並べる — 管理者 DTO の形も残さない。 */
     private static String pretty(String json) throws IOException {
-        ObjectMapper mapper = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT)
-                .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+        JsonMapper mapper = JsonMapper.builderWithJackson2Defaults().enable(SerializationFeature.INDENT_OUTPUT)
+                .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
         JsonNode root = mapper.readTree(json);
         JsonNode schemas = root.path("components").path("schemas");
         Set<String> used = new HashSet<>();
         references(root.path("paths"), schemas, used);
-        for (Iterator<String> it = schemas.fieldNames(); it.hasNext();) {
-            if (!used.contains(it.next())) {
-                it.remove();
-            }
+        if (schemas instanceof ObjectNode all) {
+            all.retain(used);
         }
         return mapper.writeValueAsString(mapper.treeToValue(root, Object.class)) + "\n";
     }
@@ -476,9 +475,9 @@ public final class OpenApiSpec {
     }
 
     /**
-     * 타입 → 스키마를 우리 직렬화와 맞춘다. {@code ToStringSerializer} 가 붙은 id(TSID)는 문자열로 나가므로 명세도 문자열이어야 한다 —
+     * 타입 → 스키마를 우리 직렬화와 맞춘다. {@code @JsonFormat(shape = STRING)} 이 붙은 id(TSID)는 문자열로 나가므로 명세도 문자열이어야 한다 —
      * 숫자로 적으면 명세로 만든 JS 클라이언트가 끝자리를 잃는다(2^53). 이름이 겹치는 DTO 도 여기서 모은다.
-     * [JA] 型 → スキーマを私たちのシリアライズに合わせる。ToStringSerializer の付いた id(TSID)は文字列で出るので仕様も文字列 — 数値だと JS が末尾の桁を失う(2^53)。
+     * [JA] 型 → スキーマを私たちのシリアライズに合わせる。@JsonFormat(shape = STRING) の付いた id(TSID)は文字列で出るので仕様も文字列 — 数値だと JS が末尾の桁を失う(2^53)。
      */
     static final class Types implements ModelConverter {
 
@@ -489,11 +488,6 @@ public final class OpenApiSpec {
         public Schema resolve(AnnotatedType type, ModelConverterContext context, Iterator<ModelConverter> chain) {
             if (type.getCtxAnnotations() != null) {
                 for (var a : type.getCtxAnnotations()) {
-                    if (a instanceof JsonSerialize s && s.using() == ToStringSerializer.class) {
-                        return new StringSchema();
-                    }
-                    // Jackson 2 · 3 이 함께 읽는 표기(docs/104 §2-3) — @JsonFormat(shape = STRING) 도 문자열로 나간다
-                    // [JA] Jackson 2 · 3 が共に読む書き方 — @JsonFormat(shape = STRING) も文字列で出る
                     if (a instanceof com.fasterxml.jackson.annotation.JsonFormat f
                             && f.shape() == com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) {
                         return new StringSchema();

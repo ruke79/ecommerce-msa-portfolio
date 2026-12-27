@@ -47,7 +47,7 @@ class StompFanoutTest {
     CompositeMessageConverter converter = new CompositeMessageConverter(List.of(
             new StringMessageConverter(), new ByteArrayMessageConverter(), bootJackson()));
 
-    static final tools.jackson.databind.json.JsonMapper MAPPER = com.project.common.json.JacksonParity.serviceMapper();
+    static final tools.jackson.databind.json.JsonMapper MAPPER = com.project.common.json.ServiceJson.mapper();
 
     private static JacksonJsonMessageConverter bootJackson() {
         return new JacksonJsonMessageConverter(MAPPER);

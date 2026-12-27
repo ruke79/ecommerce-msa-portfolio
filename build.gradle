@@ -89,10 +89,9 @@ subprojects {
 		implementation 'org.springframework.boot:spring-boot-starter-validation'
 		
 		implementation 'org.springframework.boot:spring-boot-starter-aspectj'
-		// Boot 4 — Jackson 2 자동 설정(ObjectMapper 빈 · Jackson2ObjectMapperBuilder)은 이 모듈로 옮겨졌다. 서비스 코드가 Jackson 2 를
-		// 쓰는 동안 둔다(application-common.yml 의 preferred-json-mapper, docs/104 §3) ／ [JA] Boot 4 で Jackson 2 の自動設定はこのモジュールに。コードが Jackson 2 の間は置く
-		implementation 'org.springframework.boot:spring-boot-jackson2'
-
+		// Jackson 2 자동 설정(spring-boot-jackson2)은 직접 넣지 않는다 — 서비스 매퍼는 Jackson 3 의 JsonMapper 하나다. Eureka 클라이언트가
+		// 자기 전송용으로 끌고 오는 것은 남는다(docs/104 §2-3-5)
+		// [JA] Jackson 2 の自動設定は直接入れない — サービスのマッパーは Jackson 3 の JsonMapper 一つ。Eureka クライアントが連れてくる分は残る
 		
 		implementation group: 'io.hypersistence', name: 'hypersistence-utils-hibernate-73', version: '3.16.1'
         implementation group: 'com.google.guava', name: 'guava', version: '33.2.0-jre'

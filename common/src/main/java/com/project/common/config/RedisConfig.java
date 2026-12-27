@@ -1,17 +1,10 @@
 package com.project.common.config;
 
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import tools.jackson.databind.DefaultTyping;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,41 +16,14 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 
-@Configuration
-public class RedisConfig {
+/**
+ * 공용 Redis 캐시의 매퍼를 만드는 곳 — 빈은 두지 않는다. 서비스의 매퍼는 Boot 가 만드는 {@code JsonMapper} 하나다
+ * ({@link Jackson3Defaults} 가 기본값을 준다).
+ * [JA] 共用 Redis キャッシュのマッパーを作る所 — Bean は置かない。サービスのマッパーは Boot が作る {@code JsonMapper} 一つ。
+ */
+public final class RedisConfig {
 
-    /**
-     * 서비스의 기본 ObjectMapper — HTTP 응답 · STOMP · 아웃박스 페이로드 · 외부 API 응답 읽기가 쓴다.
-     *
-     * <p>이 빈이 있으면 Boot 의 자동 설정 매퍼가 만들어지지 않으므로(같은 타입이 있으면 물러난다) 맨 {@code new ObjectMapper()} 를
-     * 쓰면 이 클래스를 스캔하는 cart · order · chat 이 Boot 의 기본값을 하나도 받지 못한다.
-     * <ul>
-     *   <li>날짜가 배열 · 초 단위 숫자로 나간다 — 화면({@code util/datetime.js} 의 parseServerDate)은 ISO 문자열을 기대하고 숫자는
-     *       밀리초로 읽어 기한 · 시각이 깨진다.</li>
-     *   <li>모르는 필드에서 실패한다 — 요청 본문에 필드 하나가 더 오거나 외부 API(PortOne · Stripe · 환율) 응답에 필드가 늘면 오류다.</li>
-     *   <li>{@code spring.jackson.*} 설정이 먹지 않는다.</li>
-     * </ul>
-     * 그래서 Boot 의 빌더로 만든다 — 자동 설정과 같은 기본값(ISO 날짜, 모르는 필드 무시, 모듈 자동 등록)과 {@code spring.jackson.*}.
-     * 빌더가 없는 문맥(웹이 아닌 단독 사용)에서도 같은 두 기본값을 직접 건다. {@code @Primary} — 캐시 매퍼와 타입이 같아 이름으로만
-     * 고르던 주입을 분명히 한다(캐시 매퍼는 빈이 아니다 — {@link #cacheJsonMapper()}).
-     *
-     * <p>[JA] サービスの既定の ObjectMapper — HTTP 応答・STOMP・アウトボックスのペイロード・外部 API 応答の読み取りが使う。この Bean が
-     * あると Boot の自動設定のマッパーが作られない(同じ型があれば引く)ので、素の {@code new ObjectMapper()} では cart・order・chat が
-     * Boot の既定値を受けない — 日付が配列・秒の数値で出て画面が壊れ、未知のフィールドで失敗し、{@code spring.jackson.*} も効かない。
-     * そのため Boot のビルダーで作る。
-     */
-    @Bean
-    @Primary
-    public ObjectMapper objectMapper(ObjectProvider<Jackson2ObjectMapperBuilder> builder) {
-        Jackson2ObjectMapperBuilder b = builder.getIfAvailable();
-        if (b == null) {
-            // Boot 의 자동 설정이 거는 것과 같다(JacksonAutoConfiguration 의 기본 featureDefaults). 빌더의 json() 은 모르는 필드
-            // 무시 · java.time 모듈 등록까지만 한다. ／ [JA] Boot の自動設定と同じ既定値を直接掛ける。
-            b = Jackson2ObjectMapperBuilder.json()
-                    .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS,
-                            SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS);
-        }
-        return b.build();
+    private RedisConfig() {
     }
 
     /**

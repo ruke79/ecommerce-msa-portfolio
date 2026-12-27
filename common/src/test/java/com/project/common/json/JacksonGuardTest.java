@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Pattern;
-import java.util.Map;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -16,19 +15,11 @@ import org.junit.jupiter.api.Test;
 import com.project.common.config.RepoCopies;
 
 /**
- * Jackson 2 → 3 전환의 대조(docs/104 §2-3) — 이 모듈의 모든 형이 옮겨 갈 Jackson 3 설정에서 지금(Jackson 2)과 같은 JSON 을 내고 읽는다.
- * 새 DTO 가 달라지면 여기서 먼저 드러난다(긴 id 가 숫자로 · 이름이 사라짐 · 읽지 못함).
- * [JA] Jackson 2 → 3 移行の対照 — このモジュールの全型が移行先の Jackson 3 設定で今(Jackson 2)と同じ JSON を出し、読む。
+ * 서비스 코드는 Jackson 3 만 쓴다(docs/104 §2-3) — Jackson 2 의 어노테이션 · 변환기 · 직렬화기 · 의존성이 돌아오지 않게 소스로 막는다.
+ * 컴파일은 되고 JSON 모양만 달라지는 것들이다.
+ * [JA] サービスコードは Jackson 3 だけを使う — Jackson 2 のアノテーション · 変換器 · シリアライザー · 依存が戻らないようソースで止める。
  */
-class JacksonParityTest {
-
-    @Test
-    void everyTypeSerializesTheSameUnderJackson3() {
-        JacksonParity.assertSameAsJackson2("com.project.common", Map.ofEntries(
-            Map.entry("READ_3 com.project.common.dto.notification.AlarmResponse",
-                    "응답 전용 — 읽지 않는다(생성자는 LocalDateTime, 필드는 Integer[])")
-        ));
-    }
+class JacksonGuardTest {
 
     /**
      * Jackson 3 은 Jackson 2 databind 의 어노테이션({@code @JsonSerialize} · {@code @JsonDeserialize} …)을 읽지 않는다 — 컴파일은 되고
@@ -141,10 +132,35 @@ class JacksonParityTest {
                 .as("인가 요청 매퍼가 Jackson 3 기본값이다").isEmpty();
     }
 
-    /** 아직 Jackson 2 로 남은 곳 — 주입용 Jackson 2 매퍼 빈(5단계) · 로그 가림(logstash 인코더가 Jackson 2). [JA] まだ Jackson 2 に残る所。 */
+    /** Jackson 2 를 쓰는 유일한 곳 — logstash 인코더 7.4 의 마스킹 인터페이스가 Jackson 2 의 형을 넘긴다. [JA] Jackson 2 を使う唯一の所 — logstash エンコーダー。 */
     private static final List<String> STILL_JACKSON2 = List.of(
-            "common/src/main/java/com/project/common/config/RedisConfig.java",
             "common/src/main/java/com/project/common/logging/SensitiveValueMasker.java");
+
+    /**
+     * Jackson 2 를 직접 의존하지 않는다 — 라이브러리(Eureka · logstash · Avro …)가 끌고 오는 jar 만 남는다. 직접 의존이 돌아오면 그 라이브러리가
+     * 떼어도 남고, 서비스 코드가 다시 쓰기 쉬워진다.
+     * [JA] Jackson 2 に直接依存しない。ライブラリが連れてくる jar は残るが、{@code spring-boot-jackson2} が戻ると Jackson 2 の Bean と変換器が再びできる。
+     */
+    @Test
+    void buildFilesDoNotDependOnJackson2() throws IOException {
+        Pattern jackson2 = Pattern.compile("spring-boot-jackson2['\":]|com\\.fasterxml\\.jackson\\.(core|datatype|module|dataformat)\\b");
+        Path root = repoRoot();
+        List<Path> builds;
+        try (Stream<Path> walk = Files.walk(root)) {
+            builds = walk.filter(p -> p.getFileName().toString().equals("build.gradle")).filter(p -> !RepoCopies.isCopy(root, p)).toList();
+        }
+        assertThat(builds).as("가드가 보는 것이 있는가").hasSizeGreaterThan(12);
+        List<String> offenders = new java.util.ArrayList<>();
+        for (Path build : builds) {
+            for (String line : Files.readAllLines(build)) {
+                // 시험 클래스패스는 허용 — 운영에 남는 것(Eureka 가 끌고 온다)을 시험이 흉내 낸다 [JA] テストのクラスパスは許す
+                if (jackson2.matcher(line.replaceFirst("//.*", "")).find() && !line.strip().startsWith("testImplementation ")) {
+                    offenders.add(root.relativize(build) + ": " + line.strip());
+                }
+            }
+        }
+        assertThat(offenders).as("Jackson 2 의존성 — tools.jackson(spring-boot-jackson)으로").isEmpty();
+    }
 
     /**
      * 전환 3단계 — Redis 값 직렬화기는 Jackson 3 판만, 매퍼는 <b>Jackson 2 때의 기본값에서</b> 시작한다. 배포 · 되돌림 중 옛 파드(Jackson 2)와

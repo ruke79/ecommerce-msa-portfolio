@@ -34,7 +34,7 @@ class CartSaveFailureStatusTest {
         mvc = MockMvcBuilders.standaloneSetup(new CartController(svc))
             // 서비스와 같은 변환기 — Jackson 3 + Jackson3Defaults(standaloneSetup 의 기본 매퍼는 설정이 다르다) ／ [JA] サービスと同じ変換器 — Jackson 3 + Jackson3Defaults
             .setMessageConverters(new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter(
-                    com.project.common.json.JacksonParity.serviceMapper())).build();
+                    com.project.common.json.ServiceJson.mapper())).build();
     }
 
     private org.springframework.test.web.servlet.ResultActions save() throws Exception {

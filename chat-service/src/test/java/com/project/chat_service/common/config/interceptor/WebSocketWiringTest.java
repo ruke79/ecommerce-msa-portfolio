@@ -41,7 +41,7 @@ class WebSocketWiringTest {
                 .withConfiguration(org.springframework.boot.autoconfigure.AutoConfigurations.of(
                         org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration.class,
                         org.springframework.boot.websocket.autoconfigure.servlet.WebSocketMessagingAutoConfiguration.class))
-                .withPropertyValues(com.project.common.json.JacksonParity.TARGET)
+                .withPropertyValues(com.project.common.json.ServiceJson.PROPERTIES)
                 // 목은 완성된 싱글턴으로 넣는다 — withBean 으로 넣으면 목 클래스가 물려받은 @Autowired·@PersistenceContext 필드를
                 // 스프링이 채우려 든다.
                 // [JA] モックは完成したシングルトンとして入れる — withBean で入れるとモッククラスが継承した @Autowired・@PersistenceContext フィールドを

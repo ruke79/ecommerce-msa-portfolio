@@ -142,7 +142,7 @@ class EdgeCacheHeadersTest {
         // [JA] 2026-11-25 本番: Accept がないか '*/*' なら catalog が application/cbor で答えた(aws-sdk に付いてきた CBOR 変換器)
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new Fake())
                 .setMessageConverters(cbor(), new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter(
-                        com.project.common.json.JacksonParity.serviceMapper()))
+                        com.project.common.json.ServiceJson.mapper()))
                 .addInterceptors(on()).setControllerAdvice(on()).build();
 
         MvcResult cbor = mvc.perform(get("/api/content/home").accept("application/cbor")).andReturn();

@@ -72,8 +72,10 @@ dependencies {
 	//      テスト依存を受け取らない。そのためここで直接宣言する。
 	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
 	testImplementation 'org.assertj:assertj-core:3.26.3'
-	testImplementation 'com.fasterxml.jackson.core:jackson-databind'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	// 운영 클래스패스에는 Eureka 클라이언트가 Jackson 2 자동 설정을 끌고 온다 — 그것이 있어도 변환기가 Jackson 3 하나인지 보는 시험용(ServiceObjectMapperTest)
+	// [JA] 本番のクラスパスには Eureka クライアントが Jackson 2 の自動設定を連れてくる — それがあっても変換器が Jackson 3 一つかを見るテスト用
+	testImplementation 'org.springframework.boot:spring-boot-jackson2'
 
 	// KafkaSecuritySettings 는 설정 키를 문자열로 들고 있다 — common 을 의존하는 모듈 중에는
 	// Kafka 를 아예 쓰지 않는 것들(eureka-server, config-server)이 있어서, 상수 하나 때문에
@@ -133,8 +135,7 @@ dependencies {
 	testFixturesApi 'org.springdoc:springdoc-openapi-starter-webmvc-api:3.3.1'
 	testFixturesImplementation 'org.springframework.boot:spring-boot-starter-web'
 	testFixturesImplementation 'org.springframework.boot:spring-boot-starter-test'
-	testFixturesImplementation 'org.springframework.boot:spring-boot-jackson2'   // Boot 4 — 명세 뽑기도 서비스와 같은 Jackson 2 매퍼로 ／ [JA] 仕様の生成もサービスと同じ Jackson 2 で
-	// Jackson 2 → 3 대조(JacksonParity, docs/104 §4) — 두 매퍼를 함께 세운다 ／ [JA] Jackson 2 → 3 の対照 — 二つのマッパーを一緒に立てる
+	// 서비스가 쓰는 JsonMapper 를 시험에서 세운다(ServiceJson, docs/104 §2-3-5) ／ [JA] サービスが使う JsonMapper をテストで立てる
 	testFixturesImplementation 'org.springframework.boot:spring-boot-jackson'
 	testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
 	// 파티션 잡의 실제 PostgreSQL 검증(OutboxPartitionMaintainerPostgresTest — containers 태그, CI 통합 단계).
@@ -197,10 +198,6 @@ dependencies {
 	//      implementation でもランタイムには common を使うすべてのサービスへ伝播する — 共通 logback 設定がこれらのクラスを参照するので
 	//      **必ず**ランタイムに存在しなければならない。なければ logback 設定エラーで起動に失敗する。バージョンはルートの subprojects ブロックと同じにする。
 	implementation 'net.logstash.logback:logstash-logback-encoder:7.4'
-
-	// RedisTemplate의 GenericJackson2JsonRedisSerializer의 Java8 날짜 및 시간 지원을 위한 Jackson 모듈
-	// [JA] RedisTemplate の GenericJackson2JsonRedisSerializer で Java8 の日付・時刻をサポートするための Jackson モジュール
-	implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
 
 	// 기능 플래그(docs/74) — OpenFeature 표준 API. 공급자(provider)는 common 이 가진 파일 공급자다.
 	// api 로 두는 이유: 서비스 코드가 dev.openfeature.sdk.Client 를 직접 받는다.

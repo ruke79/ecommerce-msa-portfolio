@@ -9,7 +9,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 
 import com.project.common.dto.order.OrderDto;
@@ -56,32 +55,25 @@ class OrderCacheSerializerTest {
         assertThat(((OrderDto) back).getId()).isEqualTo("1");
     }
 
-    /** 전환 전의 파드가 쓰던 직렬화기 그대로 — Jackson 2 를 걷어낼 때(5단계) 이것을 쓰는 시험과 함께 지운다. [JA] 移行前の Pod のシリアライザそのまま — 第 5 段階で消す。 */
-    private static GenericJackson2JsonRedisSerializer jackson2Pod() {
-        return new GenericJackson2JsonRedisSerializer().configure(mapper -> {
-            mapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
-            mapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-            mapper.disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-        });
-    }
+    /** Jackson 2 파드가 실제로 쓴 주문(2026-12-27, 걷어내기 직전의 직렬화기로 만든 것) — 고치지 않는다. [JA] Jackson 2 の Pod が実際に書いた注文 — 直さない。 */
+    private static final String WRITTEN_BY_JACKSON2 = "{\"@class\":\"com.project.common.dto.order.OrderDto\",\"id\":\"891579158660068589\",\"trackingId\":null,\"products\":[\"java.util.ArrayList\",[]],\"shippingAddress\":null,\"paymentMethod\":null,"
+            + "\"paymentStatus\":null,\"total\":[\"java.math.BigDecimal\",37.38],\"shippingPrice\":null,\"totalBeforeDiscount\":null,\"couponApplied\":null,"
+            + "\"orderStatus\":\"NOT_PROCESSED\",\"paidCreatedAt\":null,\"deliveredCreatedAt\":null,\"completedAt\":null,\"autoCompleted\":false,"
+            + "\"currency\":null,\"chargedAmount\":null,\"depositDeadline\":null,\"stockHoldUntil\":\"2026-09-26T15:30:05\",\"depositorName\":null,"
+            + "\"refundedAmount\":null,\"awaitingReturn\":false,\"returnReceivedAt\":null,\"paid\":false}";
 
     @Test
-    @DisplayName("🔴 Jackson 2 파드와 같은 바이트를 쓰고, 서로의 값을 읽는다 — 배포 · 되돌림 중에도 같은 값(docs/104 §2-3-3)")
+    @DisplayName("🔴 Jackson 2 파드와 같은 바이트를 쓰고, 그 값을 읽는다 — 배포 · 되돌림 중에도 같은 값(docs/104 §2-3-3)")
     void sameShapeAsTheJackson2Pod() {
         LocalDateTime hold = LocalDateTime.of(2026, 9, 26, 15, 30, 5);
         OrderDto dto = OrderDto.builder().id("891579158660068589").orderStatus("NOT_PROCESSED")
                 .stockHoldUntil(hold).total(new BigDecimal("37.38")).products(new java.util.ArrayList<>()).build();
-        GenericJackson2JsonRedisSerializer oldPod = jackson2Pod();
         GenericJacksonJsonRedisSerializer now = RedisCacheConfig.cacheValueSerializer();
 
-        String byOld = new String(oldPod.serialize(dto), java.nio.charset.StandardCharsets.UTF_8);
-        assertThat(new String(now.serialize(dto), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(byOld);
-        assertThat(byOld).contains("\"stockHoldUntil\":\"2026-09-26T15:30:05\"");
+        assertThat(new String(now.serialize(dto), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(WRITTEN_BY_JACKSON2);
 
-        assertThat(now.deserialize(oldPod.serialize(dto))).isInstanceOfSatisfying(OrderDto.class,
-                read -> assertThat(read.getStockHoldUntil()).isEqualTo(hold));
-        assertThat(oldPod.deserialize(now.serialize(dto))).isInstanceOfSatisfying(OrderDto.class,
-                read -> assertThat(read.getTotal()).isEqualByComparingTo("37.38"));
+        assertThat(now.deserialize(WRITTEN_BY_JACKSON2.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .usingRecursiveComparison().isEqualTo(dto);
     }
 
     @Test

@@ -253,11 +253,27 @@ main 66 · test 108 ファイル。**コンパイルはそのまま通るのに�
 試験に使った `JEditorPane` が、許可されても別の理由で作れないクラスだった → 作りやすいクラスに替え、生成されたかを見る。実際の Kafka · Redis で 38 件(在庫サガ · DLT
 再処理 · トランザクションプロデューサー · アウトボックス · メール · 認可リクエストの保存)合格。
 
-**残りの段階**(それぞれ別のコミット · デプロイ):
+#### 2-3-5. 第 5 段階 — Jackson 2 を外す(2026-12-27)
 
-| 段階 | 作業 | 注意 |
-|---|---|---|
-| 5 | `spring-boot-jackson2` 依存の削除 · Jackson 2 の `objectMapper` Bean(`RedisConfig`)の削除 · 第 3 · 4 段階の「互いに読む」試験と `Jackson2EraCache` の削除 | jjwt-jackson · hypersistence · logstash エンコーダー(ログのマスク `SensitiveValueMasker`)が引き込むもの |
+| 何を | どのように |
+|---|---|
+| 直接の依存 | ルートの `spring-boot-jackson2` · common の `jackson-datatype-jsr310` · テストの `jackson-databind` を消した。ガード `buildFilesDoNotDependOnJackson2` — ビルドファイルに戻ると鳴る |
+| Jackson 2 の `objectMapper` Bean | `RedisConfig` から消した — このクラスは Bean を持たない補助(`cacheJsonMapper()`)になった。サービスのマッパーは Boot の `JsonMapper` 一つ |
+| 「互いに読む」試験 · `Jackson2EraCache` | 消した。その試験が比べていた Jackson 2 の出力は**固定した文字列として残した** — 注文キャッシュ 1 件 · `Page` の 3 つの形(`redis-jackson2/` に追加) · HTTP 応答の注文 1 件 · 旧プロデューサーの決済 JSON。消す直前に実際の Jackson 2 で取り出したもの |
+| モジュールごとの対照試験 `JacksonParityTest`(11) · `JacksonParity` | 消した — 比べる Jackson 2 が無い。サービスのマッパーをテストに渡す部分だけ `ServiceJson`(testFixtures)として残した。common のソースガードは `JacksonGuardTest` に改名 |
+| API 仕様の生成(`OpenApiSpec`) | サービスと同じ Jackson 3 の自動設定で — コミット済みの仕様 `docs/api/*.json` は一文字も変わらない |
+
+**残る Jackson 2** — 消せなかったものと理由:
+
+- **`spring-boot-jackson2` は本番のクラスパスに残る。** Eureka クライアント(Spring Cloud Netflix 5.1.1)が自分の転送に Jackson 2 の変換器を使い、このモジュールを連れてくる。
+  そのため Boot の Jackson 2 自動設定は今も動き、`jackson2ObjectMapper` の Bean が一つできる — 私たちのコードは注入せず(ガード: main ソースに Jackson 2 禁止)、
+  HTTP · Feign の変換器はそれがあっても Jackson 3 一つ(`ServiceObjectMapperTest` がその自動設定を一緒に起動して確かめる)。無理に外す(exclude)と Eureka への登録が
+  壊れ得るので、実際の Eureka で確かめるまではしない — Spring Cloud が外せば自然に消える。
+- jar としてだけ残るもの: logstash エンコーダー 7.4(ログのマスク `SensitiveValueMasker` がそのインターフェースの Jackson 2 の型を受ける — main で Jackson 2 を使う唯一のファイル) ·
+  jjwt-jackson · java-jwt · Avro · Eureka · AWS SDK · swagger-core(テスト)。
+
+**試験** — 消したもの 21(互いに読む 6 · モジュール対照 12 · 旧 Bean 3) · 足したもの 6(固定した文字列 3 · マッパー Bean は一つ · コンストラクターだけの型の読み取り · ビルドガード) — バックエンド 4,018 → 4,003(マージ後 4,010)。変異 7 つはすべて失敗
+(直接の依存 2 · `Jackson3Defaults` の値 3 · Feign を最後まで読む · 注文キャッシュのマッパー)。Feign の試験は Jackson 2 の変換器の代わりに「閉じ括弧で止まるデコーダー」で同じ不具合を作る。
 
 ## 3. 順序 — サービスごとに、戻せるように
 

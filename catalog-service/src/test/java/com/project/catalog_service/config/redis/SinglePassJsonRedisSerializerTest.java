@@ -27,15 +27,11 @@ import com.project.common.dto.ProductSkuDto;
  * 캐시 값을 한 번만 읽는다 — docs/83 §5(2026-10-23 CPU 프로파일: 캐시 풀기 13.6%, 그중 같은 JSON 을 다시 읽는 몫 5.2%).
  *
  * <p>둘을 지킨다. ① 한 번만 읽는다 — 파서를 몇 번 여는지 센다(Spring Data Redis 기본은 타입을 찾느라 두 번). ② 저장 모양 · 읽은 값이
- * 예전 직렬화기와 같다 — 옛 파드가 쓴 캐시를 새 파드가 그대로 읽고(그 반대도), 그래서 배포 뒤 캐시를 비우지 않아도 된다.
+ * Spring 의 직렬화기와 같다. Jackson 2 때의 저장 모양과 같은지는 {@code CacheSerializerCompatibilityTest} 의 고정 바이트가 본다.
  *
- * <p>[JA] キャッシュ値を一度だけ読む — docs/83 §5(2026-10-23 CPU プロファイル: キャッシュ復元 13.6%、そのうち同じ JSON を読み直す分 5.2%)。
- * 二つを守る。① 一度だけ読む — パーサを何回開くかを数える(Spring Data Redis の既定は型を探すために二回)。② 保存形式 · 読んだ値が
- * 以前のシリアライザと同じ — 旧 Pod が書いたキャッシュを新 Pod がそのまま読み(逆も)、そのためデプロイ後にキャッシュを空けなくてよい。
- *
- * <p>[JA] キャッシュ値を一度だけ読む。パーサを開く回数を数え、保存形式と読んだ値が以前のシリアライザと同じことを確かめる。
+ * <p>[JA] キャッシュ値を一度だけ読む。パーサを開く回数を数え、保存形式と読んだ値が Spring のシリアライザと同じことを確かめる。
  */
-@DisplayName("캐시 값 직렬화기 — 한 번만 읽고, 예전 직렬화기와 서로 읽는다")
+@DisplayName("캐시 값 직렬화기 — 한 번만 읽고, 값은 Spring 의 직렬화기와 같다")
 class SinglePassJsonRedisSerializerTest {
 
     /** 내용 비교용(프로퍼티 순서 무시) — Page 의 프로퍼티 순서는 JVM 의 리플렉션 순서를 따른다. [JA] 内容の比較用(プロパティの順序は無視) — Page のプロパティの順序は JVM のリフレクション順に従う。 */
@@ -88,37 +84,31 @@ class SinglePassJsonRedisSerializerTest {
     }
 
     @Test
-    @DisplayName("search_cache · products 둘 다 — 옛 파드(Jackson 2)가 쓴 값을 같은 값으로 읽고, 쓰는 내용도 같고, 옛 파드가 되읽는다")
-    void sameValuesAndShapeAsBefore() {
-        var oldCache = Jackson2EraCache.cache();
-        var oldPermanent = Jackson2EraCache.permanent();
+    @DisplayName("한 번만 읽는 직렬화기도 Spring 의 직렬화기와 같은 값 · 같은 모양이다 — search_cache · products 가 담는 것 모두")
+    void sameValuesAndShapeAsThePlainSerializer() {
         List<Object[]> pairs = List.of(
-                new Object[] {oldCache, RedisCacheConfig.cacheValueSerializer(), searchResult()},
-                new Object[] {oldCache, RedisCacheConfig.cacheValueSerializer(), new ArrayList<>(List.of("red", "blue"))},
-                new Object[] {oldCache, RedisCacheConfig.cacheValueSerializer(), product("4")},
-                new Object[] {oldPermanent, RedisCacheConfig.permanentValueSerializer(), new ArrayList<>(List.of(product("6"), product("7")))},
-                new Object[] {oldPermanent, RedisCacheConfig.permanentValueSerializer(), "true"});
+                new Object[] {RedisCacheConfig.cacheValueSerializer(), searchResult()},
+                new Object[] {RedisCacheConfig.cacheValueSerializer(), new ArrayList<>(List.of("red", "blue"))},
+                new Object[] {RedisCacheConfig.cacheValueSerializer(), product("4")},
+                new Object[] {RedisCacheConfig.permanentValueSerializer(), new ArrayList<>(List.of(product("6"), product("7")))},
+                new Object[] {RedisCacheConfig.permanentValueSerializer(), "true"});
+        GenericJacksonJsonRedisSerializer plain = new GenericJacksonJsonRedisSerializer(RedisCacheConfig.cacheValueMapper(JsonMapper.builder()));
 
         for (Object[] p : pairs) {
-            var old = (org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer) p[0];
-            GenericJacksonJsonRedisSerializer now = (GenericJacksonJsonRedisSerializer) p[1];
-            String what = p[2].getClass().getSimpleName();
-            String byOld = new String(old.serialize(p[2]), StandardCharsets.UTF_8);
-            String byNow = new String(now.serialize(p[2]), StandardCharsets.UTF_8);
-            assertThat(TREE.readTree(byNow)).as("저장 모양 — %s", what).isEqualTo(TREE.readTree(byOld));
+            GenericJacksonJsonRedisSerializer now = (GenericJacksonJsonRedisSerializer) p[0];
+            String what = p[1].getClass().getSimpleName();
+            byte[] stored = plain.serialize(p[1]);
+            assertThat(TREE.readTree(now.serialize(p[1]))).as("저장 모양 — %s", what).isEqualTo(TREE.readTree(stored));
 
-            Object readByNow = now.deserialize(byOld.getBytes(StandardCharsets.UTF_8));
-            Object readByOld = old.deserialize(byNow.getBytes(StandardCharsets.UTF_8));
-            assertThat(readByNow).as("읽은 타입 — %s", what).hasSameClassAs(readByOld);
-            // 읽은 값을 다시 써서 비교한다 — DTO 에 equals 가 없어도 모든 필드를 본다
-            // [JA] 読んだ値を書き戻して比べる — DTO に equals がなくても全フィールドを見る
-            assertThat(TREE.readTree(now.serialize(readByNow))).as("새 파드가 옛 값을 — %s", what).isEqualTo(TREE.readTree(byOld));
-            assertThat(TREE.readTree(old.serialize(readByOld))).as("옛 파드가 새 값을 — %s", what).isEqualTo(TREE.readTree(byOld));
+            Object read = now.deserialize(stored);
+            assertThat(read).as("읽은 타입 — %s", what).hasSameClassAs(plain.deserialize(stored));
+            // 읽은 값을 다시 써서 비교한다 — DTO 에 equals 가 없어도 모든 필드를 본다 [JA] 読んだ値を書き戻して比べる — DTO に equals がなくても全フィールドを見る
+            assertThat(TREE.readTree(now.serialize(read))).as("읽은 값 — %s", what).isEqualTo(TREE.readTree(stored));
         }
     }
 
     /**
-     * 🔒 캐시가 실제로 담지 않는 타입(@class)은 되살리지 않는다 — Jackson 기본 타이핑 가젯 방어(위 {@code sameValuesAndShapeAsBefore}
+     * 🔒 캐시가 실제로 담지 않는 타입(@class)은 되살리지 않는다 — Jackson 기본 타이핑 가젯 방어(위 {@code sameValuesAndShapeAsThePlainSerializer}
      * 가 담는 타입 — SearchResultDto · PageImpl · ProductDto · ArrayList · BigDecimal — 은 그대로 읽히는 것을 이미 지킨다).
      *
      * <p>검증기 없는 기본 타이핑은 @class 가 가리키는 어떤 non-final 타입이든 만든다. 좁힌 검증기({@link RedisCacheConfig#cacheValueMapper})는

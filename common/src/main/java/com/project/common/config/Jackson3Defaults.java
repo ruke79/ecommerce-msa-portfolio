@@ -15,7 +15,7 @@ import org.springframework.core.env.MapPropertySource;
  * <p>Boot 4 의 기본 JSON 은 Jackson 3 이고 기본값이 다르다(날짜 · 속성 순서 · null 원시값 · 생성자 찾기). Boot 의 'Jackson 2 때의 기본값'
  * 스위치만으로는 같아지지 않는다 — 그 스위치는 생성자 매개변수 이름 찾기를 끄고(Boot 3 의 Jackson 2 에는 ParameterNamesModule 이 있었다),
  * Lombok {@code @Builder} 만 있는 형의 패키지 전용 생성자를 쓰지 않으며, 생성자 인자를 앞에 정렬한다. 아래 넷으로 열두 모듈의 모든 형이
- * 같은 JSON 을 내고 읽는다(모듈마다 {@code JacksonParityTest}).
+ * 같은 JSON 을 내고 읽는다(전환 때 모듈마다 견줬다 — docs/104 §2-3).
  *
  * <p>yml 이 아니라 여기 두는 까닭: application-common.yml 은 프로필 파일에서만 import 돼 시험 슬라이스(@WebMvcTest)에는 실리지 않는다.
  * 가장 낮은 우선순위라 서비스 설정 · 환경 변수가 덮어쓸 수 있다.
@@ -26,7 +26,7 @@ import org.springframework.core.env.MapPropertySource;
  */
 public class Jackson3Defaults implements EnvironmentPostProcessor, Ordered {
 
-    /** 대조 시험(JacksonParity)도 이 값을 읽는다 — 한 곳. [JA] 対照テストもこの値を読む — 一か所。 */
+    /** 시험 도우미(ServiceJson)도 이 값을 읽는다 — 한 곳. [JA] テストの補助(ServiceJson)もこの値を読む — 一か所。 */
     public static final Map<String, Object> PROPERTIES = properties();
 
     private static Map<String, Object> properties() {

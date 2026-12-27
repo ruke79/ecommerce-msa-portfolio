@@ -17,7 +17,6 @@ import org.apache.avro.message.SchemaStore;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.kafka.support.serializer.JsonSerializer;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -91,17 +90,16 @@ class AvroWireTest {
     @Test
     @DisplayName("예전 프로듀서의 JSON(spring JsonSerializer 바이트, __TypeId__ 헤더 포함)도 같은 DTO 로 읽는다")
     void jsonFromOldProducer_isStillAccepted() {
-        try (JsonSerializer<PaymentRequest> oldProducer = new JsonSerializer<>()) {
-            RecordHeaders headers = new RecordHeaders();
-            byte[] json = oldProducer.serialize("order", headers, sampleRequest());
-            assertThat(AvroWire.isAvro(json)).isFalse();
-            assertThat(json[0]).isEqualTo((byte) '{');
+        // 그 프로듀서가 쓰던 글자 — 날짜는 배열이다. [JA] そのプロデューサーが書いていた文字列 — 日付は配列。
+        byte[] json = ("{\"orderId\":123,\"customerId\":7,\"trackingId\":\"trk-123\",\"paymentProvider\":null,\"providerPaymentId\":null,"
+                + "\"couponName\":null,\"amounts\":59.98,\"orderStatus\":\"NOT_PROCESSED\",\"paymentType\":\"PAYPAL\","
+                + "\"paymentStatus\":\"COMPLETED\",\"createdAt\":[2026,7,28,0,0]}").getBytes(StandardCharsets.UTF_8);
+        RecordHeaders headers = new RecordHeaders();
+        headers.add("__TypeId__", PaymentRequest.class.getName().getBytes(StandardCharsets.UTF_8));
+        assertThat(AvroWire.isAvro(json)).isFalse();
 
-            PaymentRequest back = new AvroDtoDeserializer<>(new PaymentRequestAvroMapping())
-                    .deserialize("order", headers, json);
-            assertThat(back.getOrderId()).isEqualTo(123L);
-            assertThat(back.getCreatedAt()).isEqualTo(LocalDateTime.of(2026, 7, 28, 0, 0));
-        }
+        PaymentRequest back = new AvroDtoDeserializer<>(new PaymentRequestAvroMapping()).deserialize("order", headers, json);
+        assertThat(back).usingRecursiveComparison().isEqualTo(sampleRequest());
     }
 
     @Test

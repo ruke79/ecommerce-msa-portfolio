@@ -28,7 +28,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.kafka.support.serializer.JsonSerializer;
 
 import com.project.common.avro.OrderSagaState;
 import com.project.common.avro.OrderStatusChanged;
@@ -187,14 +186,14 @@ class SagaTopologyTest {
     @Test
     @DisplayName("옛 JsonSerializer 바이트(헤더 없음)도 같은 상태로 접힌다 — 롤링 배포·CDC 릴레이의 JSON")
     void acceptsJsonInput() {
-        try (JsonSerializer<PaymentRequest> reqJson = new JsonSerializer<>();
-             JsonSerializer<PaymentResponse> resJson = new JsonSerializer<>()) {
-            byte[] req = reqJson.serialize("order", request(9));
-            byte[] res = resJson.serialize("payment", response(9, PaymentStatus.COMPLETED));
-            assertThat(AvroWire.isAvro(req)).isFalse();
-            orderRaw.pipeInput("9", req);
-            paymentRaw.pipeInput("9", res);
-        }
+        byte[] req = ("{\"orderId\":9,\"customerId\":7,\"trackingId\":null,\"paymentProvider\":null,\"providerPaymentId\":null,"
+                + "\"couponName\":\"WELCOME\",\"amounts\":59.98,\"orderStatus\":null,\"paymentType\":null,\"paymentStatus\":null,"
+                + "\"createdAt\":null}").getBytes(StandardCharsets.UTF_8);
+        byte[] res = ("{\"paymentId\":null,\"orderId\":9,\"customerId\":7,\"couponName\":null,\"amounts\":59.98,"
+                + "\"paymentStatus\":\"COMPLETED\"}").getBytes(StandardCharsets.UTF_8);
+        assertThat(AvroWire.isAvro(req)).isFalse();
+        orderRaw.pipeInput("9", req);
+        paymentRaw.pipeInput("9", res);
         OrderSagaState s = store().get("9");
         assertThat(s.getPhase()).isEqualTo(SagaPhase.COMPLETED);
         assertThat(s.getAmounts()).isEqualTo("59.98");

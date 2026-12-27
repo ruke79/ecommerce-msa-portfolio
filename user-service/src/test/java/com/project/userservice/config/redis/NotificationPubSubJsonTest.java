@@ -7,7 +7,6 @@ import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 
 import com.project.common.json.PlainJson;
@@ -33,22 +32,12 @@ class NotificationPubSubJsonTest {
         return n;
     }
 
-    /** 전환 전의 파드가 쓰던 직렬화기 그대로 — Jackson 2 를 걷어낼 때(5단계) 이것을 쓰는 시험과 함께 지운다. [JA] 移行前の Pod のシリアライザそのまま — 第 5 段階で消す。 */
-    private static GenericJackson2JsonRedisSerializer jackson2Pod() {
-        com.fasterxml.jackson.databind.ObjectMapper old = new com.fasterxml.jackson.databind.ObjectMapper();
-        old.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
-        old.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        return new GenericJackson2JsonRedisSerializer(old);
-    }
-
     @Test
     @DisplayName("🔴 보내는 바이트가 Jackson 2 파드의 것과 같다 — 시각은 배열 · 프로퍼티 순서 그대로")
     void sendsTheSameBytes() {
         GenericJacksonJsonRedisSerializer now = RedisSslConfig.pubSubValueSerializer();
 
         assertThat(new String(now.serialize(notification()), StandardCharsets.UTF_8)).isEqualTo(SENT_BY_JACKSON2);
-        assertThat(new String(jackson2Pod().serialize(notification()), StandardCharsets.UTF_8)).as("고정한 바이트가 옛 직렬화기의 것인가")
-                .isEqualTo(SENT_BY_JACKSON2);
     }
 
     @Test
@@ -68,6 +57,5 @@ class NotificationPubSubJsonTest {
     @DisplayName("문자열 하나(로그인 해제 알림의 사용자 id)는 따옴표 붙은 JSON 글자로 나간다 — 받는 쪽이 따옴표를 뗀다")
     void stringPayloadKeepsItsShape() {
         assertThat(new String(RedisSslConfig.pubSubValueSerializer().serialize("42"), StandardCharsets.UTF_8)).isEqualTo("\"42\"");
-        assertThat(new String(jackson2Pod().serialize("42"), StandardCharsets.UTF_8)).isEqualTo("\"42\"");
     }
 }
