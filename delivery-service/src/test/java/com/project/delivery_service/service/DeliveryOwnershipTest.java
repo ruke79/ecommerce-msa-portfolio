@@ -82,4 +82,19 @@ class DeliveryOwnershipTest {
         assertThat(delivery.overallStatus()).isEqualTo(before);
         verifyNoInteractions(publisher);
     }
+
+    @Test
+    @DisplayName("🔴 손님 배송 목록의 size 는 1 ~ 50 으로 자른다 — 0 · 음수는 PageRequest 의 예외(500)가 되지 않는다")
+    void customerListSizeIsClamped() {
+        // [JA] 客の配送一覧の size は 1 〜 50 に丸める — 0 · 負数で PageRequest の例外にしない
+        org.mockito.ArgumentCaptor<org.springframework.data.domain.Pageable> page =
+                org.mockito.ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        for (int size : new int[] {Integer.MIN_VALUE, -1, 0, 1, 20, 50, 51, Integer.MAX_VALUE}) {
+            service.findByCustomer(OWNER, size);
+        }
+        org.mockito.Mockito.verify(deliveryRepository, org.mockito.Mockito.times(8))
+                .findByCustomerIdOrderByCreatedAtDesc(org.mockito.ArgumentMatchers.eq(OWNER), page.capture());
+        assertThat(page.getAllValues()).extracting(org.springframework.data.domain.Pageable::getPageSize)
+                .containsExactly(1, 1, 1, 1, 20, 50, 50, 50);
+    }
 }

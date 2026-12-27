@@ -95,8 +95,10 @@ useInsecureTrustManager: ${GATEWAY_INSECURE_TRUST_MANAGER:false}   # 以前は t
 無視するので何の効果もなかった。
 
 デフォルトを検証する側に変えた。すべてのサービス証明書が同じ CA で署名されていて、SAN にサービス
-名が入っていればそのまま動作する — `ops/07` はまさにそういう証明書を作る。外部証明書へ
-移行する過渡期にだけ `GATEWAY_INSECURE_TRUST_MANAGER=true` で一時的に回避する。
+名が入っていればそのまま動作する — `ops/07` はまさにそういう証明書を作る。
+
+🕰️ 2026-12-27: 過渡期用に残していた `GATEWAY_INSECURE_TRUST_MANAGER` スイッチを削除した — 使う所がなく、有効になっても止める
+ものがなかった。検証を切る設定がリポジトリに入ると `GatewayTlsVerificationGuardTest` が失敗する。
 
 ## 4. 発行と注入 — `ops/07-issue-certificates.sh`
 

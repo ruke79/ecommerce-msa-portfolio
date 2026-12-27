@@ -94,18 +94,10 @@ spring:
             enabled: true
           httpclient:
             ssl:
-                # true 면 게이트웨이의 다운스트림 TLS 검증이 **전부 꺼진다** — 아무 인증서나 통과하므로 결제 트래픽 구간에서
-                # MITM 이 성립한다(아래 trust-store 도 무시된다).
-                #
-                # 그래서 기본값은 검증을 켜는 쪽이다. 서비스 인증서가 같은 CA 로 서명돼 있고
-                # SAN 에 서비스 이름이 들어 있으면 그대로 동작한다 — ops/07-issue-certificates.sh 가
-                # 정확히 그런 인증서를 만든다(docs/18).
-                # 외부 인증서를 쓰는 과도기에만 GATEWAY_INSECURE_TRUST_MANAGER=true 로 임시 우회한다.
-                # [JA] 以前は true に固定されていた。その一行がゲートウェイの下流 TLS 検証を**すべて無力化**する — どんな証明書でも通るので決済トラフィック区間で MITM が成立する。
-                #      (下の trust-store も一緒に書いてあったが、useInsecureTrustManager が true なら無視される。)
-                #      今はデフォルトが検証を有効にする側である。サービス証明書が同じ CA で署名され SAN にサービス名が入っていればそのまま動く — ops/07-issue-certificates.sh が
-                #      まさにそういう証明書を作る(docs/18)。外部証明書を使う過渡期にだけ GATEWAY_INSECURE_TRUST_MANAGER=true で一時的に回避する。
-                useInsecureTrustManager: ${GATEWAY_INSECURE_TRUST_MANAGER:false}
+                # 다운스트림 TLS 검증을 끄는 스위치(useInsecureTrustManager)는 두지 않는다 — 켜면 아무 인증서나 통과해 결제 트래픽
+                # 구간에서 MITM 이 성립하고 아래 trust-store 도 무시된다. 스프링의 기본값은 검증이다. 서비스 인증서가 같은 CA 로
+                # 서명돼 있고 SAN 에 서비스 이름이 있으면 그대로 동작한다(ops/07 · docs/18). 가드 GatewayTlsVerificationGuardTest.
+                # [JA] 下流の TLS 検証を切るスイッチは置かない — 切ると任意の証明書が通り MITM が成立し、下の trust-store も無視される。
                 # Truststore 설정을 추가하여 Eureka Server의 인증서를 신뢰하도록 함
                 # [JA] Truststore 設定を追加して Eureka Server の証明書を信頼するようにする
                 trust-store: file:${LOCAL_TRUST_STORE_PATH}
@@ -670,20 +662,9 @@ spring:
                       fallbackUri: forward:/fallback
                   - *retry-connect
 
-            - id: pay-service
-              uri: lb://pay-service
-              predicates:
-                  - Path=/pay-service/**
-              filters:
-                  - JwtAuthorization
-                  - RemoveRequestHeader=Cookie
-                  - RewritePath=/pay-service/(?<segment>.*), /$\{segment}
-                  - *rate-default
-                  - name: CircuitBreaker
-                    args:
-                      name: payServiceCircuitBreaker
-                      fallbackUri: forward:/fallback
-                  - *retry-connect
+            # pay-service 로 가는 라우트는 없다 — Kafka 로만 일하고 컨트롤러가 없다(결제 확인 · 웹훅은 order-service). 예전 /pay-service/** 가
+            # 닿는 곳은 API 문서 · 기본 경로뿐이었다. 컨트롤러 없는 서비스로 라우트를 내면 EdgeRoutingGuardTest 가 운다.
+            # [JA] pay-service へのルートは無い — Kafka だけで動きコントローラーが無い(決済確認 · Webhook は order-service)。
 
             # chat-service-ws: WebSocket 핸드셰이크(장수명 커넥션)이므로 서킷브레이커를 적용하지 않는다.
             # (요청 지속시간이 곧 연결 지속시간이 되어 slow-call 로 오탐된다.)

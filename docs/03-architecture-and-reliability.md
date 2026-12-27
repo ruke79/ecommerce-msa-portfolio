@@ -97,7 +97,7 @@ flowchart TB
 | catalog-service | `/catalog-service` | 8081 · gRPC 9095 | `productdb` · `product` · `content` · `meta` | Redis（検索 · 一覧 · ファセットのキャッシュ）、**Elasticsearch**（`product-alias`） | `product-update` | — |
 | cart-service | `/cart-service` | 8082 | `cartdb` · `cart` | — | `cart-empty` · `cart-rollback` · `coupon-use` | — |
 | order-service | `/order-service` | 8084 | `orderdb` · `orders` | — | `payment` · `delivery-status` · `stock-shortage` | `product-update` · `cart-empty` · `order-status` · `order-completed` · `order-refunded` |
-| pay-service | `/pay-service` | 8087 | `paydb` · `pay` | Redis | `order` | （アウトボックスのリレーが決済応答を送る） |
+| pay-service | —（ルートなし — Kafka のみ） | 8087 | `paydb` · `pay` | Redis | `order` | （アウトボックスのリレーが決済応答を送る） |
 | coupon-service | `/coupon-service` | 8183 | `coupondb` · `coupon` | — | `payment` · `coupon-rollback` · `user-created` | — |
 | chat-service | `/chat-service` | 8086 | `chatdb` · `chat` | **MongoDB Atlas**（会話）、Redis（ファンアウト · presence） | `user-created` · `user-updated` · `user-deleted` | `chat` · `support-reply` |
 | notification-service | `/notification-service` | 8188 | `notificationdb` · `notification` | SMTP · SMS プロバイダー | 十四（`order` · `payment` · `delivery-status` · `coupon-issued` · `outgoing-mail` · `security-alert` · `chat` · `support-reply` · `user-presence` · `notice-published` · `event-started` · `order-completed` · `order-refunded` · `product-stock`） | — |

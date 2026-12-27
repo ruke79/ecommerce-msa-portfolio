@@ -17,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.project.common.context.TokenContext;
 import com.project.common.message.dto.request.PaymentRequest;
 import com.project.common.message.dto.response.PaymentResponse;
 import com.project.common.outbox.OutboxStatus;
@@ -49,10 +48,12 @@ public class PaymentRequestKafkaPublisher {
      * <p>[JA] アウトボックスイベント一つを Kafka に発行する。
      *
      *
+     *
      * @return 이 이벤트의 상태가 <b>확정</b>되었으면 true(COMPLETED 또는 재시도 불가로 FAILED),
      *         일시적 실패라 다음 폴링에서 다시 시도해야 하면 false.
      *         [JA] このイベントの状態が<b>確定</b>したら true(COMPLETED または再試行不可で FAILED)、
      *              一時的な失敗で次のポーリングで再試行すべきなら false。
+     *
      *
      *
      * <p><b>동기 발행인 이유.</b> {@code whenComplete} 콜백에서 상태를 갱신하면 그

@@ -40,7 +40,7 @@ class SagaIdsAsStringTest {
         OrderSagaState s = OrderSagaState.newBuilder().setOrderId(ORDER).setPhase(SagaPhase.COMPLETED)
                 .setCustomerId(CUSTOMER).setPaymentId(PAYMENT).setUpdatedAt(Instant.parse("2026-12-20T00:00:00Z")).build();
         when(service.find(ORDER, CUSTOMER)).thenReturn(
-                new SagaQueryService.Result(SagaQueryService.Answer.FOUND, OrderSagaView.of(s, null, false), null));
+                new SagaQueryService.Result(SagaQueryService.Answer.FOUND, OrderSagaView.of(s, null, false)));
 
         mvc.perform(get("/api/saga/" + ORDER).header("User-Id", CUSTOMER)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.orderId").value(is(String.valueOf(ORDER))))
@@ -52,7 +52,7 @@ class SagaIdsAsStringTest {
     @EnumSource(value = SagaQueryService.Answer.class, names = "FOUND", mode = EnumSource.Mode.EXCLUDE)
     @DisplayName("오류 본문의 orderId 도 문자열")
     void errorBodiesToo(SagaQueryService.Answer answer) throws Exception {
-        when(service.find(ORDER, CUSTOMER)).thenReturn(new SagaQueryService.Result(answer, null, "other:8190"));
+        when(service.find(ORDER, CUSTOMER)).thenReturn(new SagaQueryService.Result(answer, null));
 
         mvc.perform(get("/api/saga/" + ORDER).header("User-Id", CUSTOMER))
                 .andExpect(jsonPath("$.orderId").value(is(String.valueOf(ORDER))));

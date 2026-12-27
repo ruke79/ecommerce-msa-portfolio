@@ -38,7 +38,7 @@ class SagaQueryServiceTest {
     void notReadyBeforeStreamsExists() {
         StreamsBuilderFactoryBean fb = mock(StreamsBuilderFactoryBean.class);
         when(fb.getKafkaStreams()).thenReturn(null);
-        assertThat(new SagaQueryService(fb, PROPS).find(1).answer()).isEqualTo(SagaQueryService.Answer.NOT_READY);
+        assertThat(new SagaQueryService(fb, PROPS).find(1, 7L).answer()).isEqualTo(SagaQueryService.Answer.NOT_READY);
     }
 
     @Test
@@ -94,7 +94,6 @@ class SagaQueryServiceTest {
         SagaQueryService.Result r = SagaQueryService.compose(saga(7L), timeline(7L, "PAID"), 8L, false);
         assertThat(r.answer()).isEqualTo(SagaQueryService.Answer.NOT_FOUND);
         assertThat(r.view()).isNull();
-        assertThat(r.activeHost()).isNull();
         assertThat(r).isEqualTo(SagaQueryService.compose(null, null, 8L, false));
     }
 
@@ -106,9 +105,12 @@ class SagaQueryServiceTest {
     }
 
     @Test
-    @DisplayName("요청자 없음(내부 진단)은 소유권을 보지 않는다")
-    void noRequesterSkipsOwnership() {
-        assertThat(SagaQueryService.compose(saga(7L), null, null, false).answer()).isEqualTo(SagaQueryService.Answer.FOUND);
+    @DisplayName("🔴 요청자 없이 묻는 길이 없다 — 답을 주는 메서드는 모두 원시형 requesterId 를 받는다(null 로 소유권을 건너뛸 수 없다)")
+    void ownershipCannotBeSkipped() {
+        // 예전: 소유권 검사 없는 public find(long) 이 있었다(보안 감사 A6). [JA] 以前は所有権を検査しない public find(long) があった。
+        assertThat(java.util.Arrays.stream(SagaQueryService.class.getDeclaredMethods())
+                .filter(m -> m.getName().equals("find")).map(m -> java.util.List.of(m.getParameterTypes())).toList())
+                .containsExactly(java.util.List.of(long.class, long.class));
     }
 
     // ---------------------------------------------------------------- 저장소마다의 배치 (SP-L1)
@@ -153,7 +155,17 @@ class SagaQueryServiceTest {
     void timelineElsewhereIsNotHere() {
         SagaQueryService.Result r = service(at(SELF), at(OTHER)).find(1, 7L);
         assertThat(r.answer()).isEqualTo(SagaQueryService.Answer.NOT_HERE);
-        assertThat(r.activeHost()).isEqualTo("other:8190");
+    }
+
+    @Test
+    @DisplayName("🔴 NOT_HERE 의 503 본문에 다른 파드의 주소가 없다 — 사설 IP · 포트는 로그에만(보안 감사 A2)")
+    void notHereDoesNotLeakPodAddress() {
+        // [JA] NOT_HERE の 503 本文に他の Pod のアドレスが無い — プライベート IP · ポートはログだけ
+        var res = new SagaQueryController(service(at(SELF), at(OTHER))).get(1, 7L);
+        assertThat(res.getStatusCode().value()).isEqualTo(503);
+        assertThat(res.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+        assertThat(String.valueOf(res.getBody())).contains("orderId=1")
+                .doesNotContain("activeHost", OTHER.host() + ":", String.valueOf(OTHER.port()), String.valueOf(SELF.port()));
     }
 
     @Test
@@ -174,6 +186,6 @@ class SagaQueryServiceTest {
         KafkaStreams ks = mock(KafkaStreams.class);
         when(ks.state()).thenReturn(KafkaStreams.State.ERROR);
         when(fb.getKafkaStreams()).thenReturn(ks);
-        assertThat(new SagaQueryService(fb, PROPS).find(1).answer()).isEqualTo(SagaQueryService.Answer.NOT_READY);
+        assertThat(new SagaQueryService(fb, PROPS).find(1, 7L).answer()).isEqualTo(SagaQueryService.Answer.NOT_READY);
     }
 }

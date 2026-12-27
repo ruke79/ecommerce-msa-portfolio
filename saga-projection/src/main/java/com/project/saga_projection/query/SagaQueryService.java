@@ -43,9 +43,13 @@ public class SagaQueryService {
 
     public enum Answer { FOUND, NOT_FOUND, NOT_READY, NOT_HERE }
 
-    public record Result(Answer answer, OrderSagaView view, String activeHost) {
+    /**
+     * 사본을 가진 파드의 주소(사설 IP · 포트)는 담지 않는다 — 예전에는 NOT_HERE 의 답에 실려 브라우저까지 갔다. 진단은 로그로 한다.
+     * [JA] 写しを持つ Pod のアドレスは載せない — 以前は NOT_HERE の応答に載ってブラウザまで届いていた。診断はログで行う。
+     */
+    public record Result(Answer answer, OrderSagaView view) {
         static Result of(Answer a) {
-            return new Result(a, null, null);
+            return new Result(a, null);
         }
     }
 
@@ -57,19 +61,14 @@ public class SagaQueryService {
         this.self = HostInfo.buildFromEndpoint(props.applicationServer());
     }
 
-    /** 소유권 검사 없음 — 내부 진단용. 게이트웨이를 거친 요청은 {@link #find(long, Long)} 로 온다. */
-    // [JA] 所有権チェックなし — 内部診断用。ゲートウェイを経たリクエストは {@link #find(long, Long)} に来る。
-    public Result find(long orderId) {
-        return find(orderId, null);
-    }
-
     /**
-     * @param requesterId 게이트웨이가 쓴 {@code User-Id}. null 이 아니면 주문의 customerId 와 같아야 한다 — 다르면
+     * @param requesterId 게이트웨이가 쓴 {@code User-Id}. 주문의 customerId 와 같아야 한다 — 다르면
      *                    <b>NOT_FOUND</b>(남의 자원은 403 이 아니라 404). customerId 를 모르는 레코드도
-     *                    남의 것으로 본다.
-     * [JA] requesterId が null でなければ注文の customerId と一致しなければならない — 違えば NOT_FOUND(他人の資源は 404)。
+     *                    남의 것으로 본다. 원시형이다 — 요청자 없이 묻는 길(소유권 검사를 건너뛰는 null)을 두지 않는다.
+     * [JA] requesterId は注文の customerId と一致しなければならない — 違えば NOT_FOUND(他人の資源は 404)。
+     *      プリミティブ型 — 依頼者なしで問う道(所有権の検査を飛ばす null)を置かない。
      */
-    public Result find(long orderId, Long requesterId) {
+    public Result find(long orderId, long requesterId) {
         KafkaStreams streams = factory.getKafkaStreams();
         if (streams == null || !isQueryable(streams.state())) {
             return Result.of(Answer.NOT_READY);
@@ -91,7 +90,7 @@ public class SagaQueryService {
             if (!self.equals(meta.activeHost()) && !meta.standbyHosts().contains(self)) {
                 log.warn("주문 {} 의 상태 사본이 이 인스턴스({})에 없다 — 활성 {}, 대기 {}. 레플리카 > standby+1 인가?",
                         orderId, self, meta.activeHost(), meta.standbyHosts());
-                return new Result(Answer.NOT_HERE, null, meta.activeHost().host() + ":" + meta.activeHost().port());
+                return Result.of(Answer.NOT_HERE);
             }
         }
         // 둘 중 하나라도 대기 사본에서 읽으면 늦을 수 있다
@@ -116,17 +115,17 @@ public class SagaQueryService {
 
     /** 저장소 둘 → 답. 순수 함수라 Streams 없이 검증한다. */
     // [JA] ストア二つ → 答え。純粋関数なので Streams なしで検証する。
-    static Result compose(OrderSagaState saga, OrderTimeline timeline, Long requesterId, boolean stale) {
+    static Result compose(OrderSagaState saga, OrderTimeline timeline, long requesterId, boolean stale) {
         if (saga == null && timeline == null) {
             return Result.of(Answer.NOT_FOUND);
         }
         OrderSagaView view = OrderSagaView.of(saga, timeline, stale);
-        if (requesterId != null && !requesterId.equals(view.customerId())) {
+        if (!Long.valueOf(requesterId).equals(view.customerId())) {
             // 남의 주문 — 있는지조차 알리지 않는다(진짜 없음과 같은 답).
             // [JA] 他人の注文 — あるかどうかさえ知らせない(本当にない場合と同じ答え)。
             return Result.of(Answer.NOT_FOUND);
         }
-        return new Result(Answer.FOUND, view, null);
+        return new Result(Answer.FOUND, view);
     }
 
     private static boolean unavailable(KeyQueryMetadata meta) {

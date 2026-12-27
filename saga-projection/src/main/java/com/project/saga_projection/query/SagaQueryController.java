@@ -63,7 +63,7 @@ public class SagaQueryController {
                     .body(Map.of("orderId", String.valueOf(orderId), "message", "프로젝션이 아직 준비되지 않았다(기동·리밸런스·복구 중)"));
             case NOT_HERE -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .header("Retry-After", "2")
-                    .body(Map.of("orderId", String.valueOf(orderId), "activeHost", r.activeHost(),
+                    .body(Map.of("orderId", String.valueOf(orderId),
                             "message", "이 인스턴스에 상태 사본이 없다 — 레플리카 수가 standby+1 을 넘는다"));
         };
     }

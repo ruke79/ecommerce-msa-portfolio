@@ -392,7 +392,7 @@ public class DeliveryService {
     @Transactional(readOnly = true)
     public List<Delivery> findByCustomer(Long customerId, int size) {
         return deliveryRepository.findByCustomerIdOrderByCreatedAtDesc(
-                customerId, PageRequest.of(0, Math.min(size, 50)));
+                customerId, PageRequest.of(0, Math.min(Math.max(size, 1), 50)));
     }
 
     @Transactional(readOnly = true)

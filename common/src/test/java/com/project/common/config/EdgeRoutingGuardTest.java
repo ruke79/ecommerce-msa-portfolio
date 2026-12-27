@@ -37,6 +37,10 @@ import org.junit.jupiter.api.Test;
  * <p>[JA] 外(Cloudflare トンネル)がゲートウェイへ送るパス = ゲートウェイがルーティングするパス。トンネルを忘れるとエラーではなく
  * HTML 200 が返り、サーバーログにも残らない。saga-projection が実際に抜けていた。
  *
+ *
+ * <p>[JA] 外(Cloudflare トンネル)がゲートウェイへ送るパス = ゲートウェイがルーティングするパス。トンネルを忘れるとエラーではなく
+ * HTML 200 が返り、サーバーログにも残らない。saga-projection が実際に抜けていた。
+ *
  * <p>B-85: 바깥으로 들어오는 길은 터널 하나뿐 — 매니페스트(k8s/ · k8s-overlays/)에 노드 포트를 여는 것(Service
  * {@code type: LoadBalancer · NodePort}, {@code nodePort} · {@code hostPort} · {@code hostNetwork: true})이 없다.
  * 🐛 게이트웨이 Service 가 LoadBalancer 였다 — 운영은 {@code --disable servicelb} 라 외부 IP 는 없었지만 LoadBalancer 는
@@ -97,6 +101,53 @@ public class EdgeRoutingGuardTest {
                 .filter(p -> toGateway.stream().noneMatch(r -> r.matcher(p + "/x").find()))
                 .toList();
         assertThat(missing).as("터널이 게이트웨이로 보내지 않는 게이트웨이 접두사 — cloudflared.yaml 의 path 정규식에 더한다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("🔴 게이트웨이 라우트가 가리키는 서비스에는 모두 컨트롤러가 있다 — 없으면 API 문서 · 기본 경로만 바깥에 연다")
+    void everyRoutedServiceHasAController() throws IOException {
+        // 예전: /pay-service/** 가 있었는데 pay 는 Kafka 로만 일한다(보안 감사 A8).
+        // [JA] 以前は /pay-service/** があったが pay は Kafka だけで動く — コントローラーの無いサービスへのルートを置かない。
+        String yml = Files.readString(root().resolve("gateway-server/src/main/resources/application-local.yml"));
+        TreeSet<String> services = new TreeSet<>();
+        Matcher uri = Pattern.compile("^\\s*uri:\\s*lb:(?:ws:|wss:)?//([a-z0-9-]+)\\s*$", Pattern.MULTILINE).matcher(yml);
+        while (uri.find()) {
+            services.add(uri.group(1));
+        }
+        assertThat(services).as("라우트 uri 를 읽었다").contains("user-service", "saga-projection");
+        List<String> without = new ArrayList<>();
+        for (String service : services) {
+            try (Stream<Path> walk = Files.walk(root().resolve(service).resolve("src/main/java"))) {
+                boolean found = false;
+                for (Path f : walk.filter(x -> x.toString().endsWith(".java")).toList()) {
+                    found |= Pattern.compile("^@(?:Rest)?Controller\\b", Pattern.MULTILINE).matcher(Files.readString(f)).find();
+                }
+                if (!found) {
+                    without.add(service);
+                }
+            }
+        }
+        assertThat(without).as("컨트롤러가 없는데 라우트가 있는 서비스 — 라우트를 지운다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("터널이 게이트웨이로 보내는 서비스는 모두 게이트웨이에 라우트가 있다 — 지운 라우트의 접두사가 터널에 남지 않는다")
+    void tunnelHasNoStalePrefix() throws IOException {
+        List<Pattern> toGateway = tunnelToGateway(Files.readString(root().resolve("k8s-overlays/prod/cloudflared.yaml")));
+        TreeSet<String> prefixes = gatewayPrefixes();
+        List<String> stale = new ArrayList<>();
+        int modules = 0;
+        try (Stream<Path> dirs = Files.list(root())) {
+            for (Path d : dirs.filter(x -> Files.isDirectory(x.resolve("src/main/java"))).sorted().toList()) {
+                modules++;
+                String prefix = "/" + d.getFileName();
+                if (toGateway.stream().anyMatch(r -> r.matcher(prefix + "/x").find()) && !prefixes.contains(prefix)) {
+                    stale.add(prefix);
+                }
+            }
+        }
+        assertThat(modules).as("모듈을 읽었다").isGreaterThan(10);
+        assertThat(stale).as("라우트 없는 접두사 — cloudflared.yaml 의 path 정규식에서 뺀다").isEmpty();
     }
 
     @Test
