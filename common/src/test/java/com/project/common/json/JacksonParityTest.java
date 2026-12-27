@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -119,11 +120,31 @@ class JacksonParityTest {
         assertThat(offenders).as("본문을 Jackson 2 트리 형으로 받는다 — tools.jackson.databind.JsonNode 로").isEmpty();
     }
 
-    /** 아직 Jackson 2 로 남은 곳 — 주입용 Jackson 2 매퍼 빈(5단계) · OAuth2 인가 요청(4단계) · 로그 가림(logstash 인코더가 Jackson 2). [JA] まだ Jackson 2 に残る所。 */
+    /**
+     * 전환 4단계 — Kafka JSON 은 {@code MessageJson} · {@code MessageJsonSerializer} 로만(docs/104 §2-3-4). Spring 의 것을 매퍼 없이 만들면
+     * Jackson 3 기본값이라 토픽 · DLT 에 남은 레코드(원시값 자리의 null)를 거절하고 날짜 · 순서를 다르게 쓴다. 인가 요청 저장소도 같다.
+     * [JA] 移行の第 4 段階 — Kafka の JSON は {@code MessageJson} · {@code MessageJsonSerializer} だけで。Spring のものをマッパーなしで作ると
+     * Jackson 3 の既定値になり、トピック · DLT に残るレコードを拒否する。
+     */
+    @Test
+    void kafkaJsonGoesThroughMessageJson() throws IOException {
+        Pattern jackson2 = Pattern.compile("(?<![A-Za-z])Json(Des|S)erializer(<|\\.class)|support\\.serializer\\.Json(Des|S)erializer|\\.security\\.jackson2\\.|\\.client\\.jackson2\\.");
+        assertThat(mainSources(text -> jackson2.matcher(text).find()))
+                .as("Jackson 2 판 Kafka 직렬화기 · Security 모듈 — MessageJson · SecurityJacksonModules 로").isEmpty();
+        Pattern direct = Pattern.compile("new JacksonJson(Des|S)erializer<|JacksonJson(Des|S)erializer\\.class|extends JacksonJson(Des|S)erializer");
+        assertThat(mainSources(text -> direct.matcher(text).find())).as("Spring 의 직렬화기를 직접 쓰는 곳 — 매퍼가 Jackson 3 기본값이 된다")
+                .containsExactly("common/src/main/java/com/project/common/kafka/MessageJson.java",
+                        "common/src/main/java/com/project/common/kafka/MessageJsonSerializer.java");
+        assertThat(mainSources(text -> text.contains("MessageJsonSerializer.class"))).as("DLT · 프로듀서 설정(가드가 보는 것이 있는가)")
+                .hasSizeGreaterThanOrEqualTo(9);
+        assertThat(mainSources(text -> text.contains("SecurityJacksonModules.getModules") && !text.contains("builderWithJackson2Defaults")))
+                .as("인가 요청 매퍼가 Jackson 3 기본값이다").isEmpty();
+    }
+
+    /** 아직 Jackson 2 로 남은 곳 — 주입용 Jackson 2 매퍼 빈(5단계) · 로그 가림(logstash 인코더가 Jackson 2). [JA] まだ Jackson 2 に残る所。 */
     private static final List<String> STILL_JACKSON2 = List.of(
             "common/src/main/java/com/project/common/config/RedisConfig.java",
-            "common/src/main/java/com/project/common/logging/SensitiveValueMasker.java",
-            "user-service/src/main/java/com/project/userservice/security/oauth2/repository/RedisOAuth2AuthorizationRequestRepository.java");
+            "common/src/main/java/com/project/common/logging/SensitiveValueMasker.java");
 
     /**
      * 전환 3단계 — Redis 값 직렬화기는 Jackson 3 판만, 매퍼는 <b>Jackson 2 때의 기본값에서</b> 시작한다. 배포 · 되돌림 중 옛 파드(Jackson 2)와

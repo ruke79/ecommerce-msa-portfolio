@@ -189,4 +189,90 @@ class RedisAuthorizationRequestSerializationTest {
         assertThat(repository.loadAuthorizationRequest(callback)).isNull();
         verify(redis).delete("oauth2:authreq:test-state-abc123");
     }
+
+    /**
+     * 옮기기 전 Jackson 2 판이 저장한 글자 그대로 — 로그인 도중에 배포되면 새 파드가 이것을 읽는다(그 반대도).
+     * [JA] 移行前の Jackson 2 版が保存した文字列そのまま — ログインの途中でデプロイされると新しい Pod がこれを読む(逆も)。
+     */
+    private static final String SAVED_BY_JACKSON2 = "{\"@class\":\"org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest\","
+            + "\"authorizationUri\":\"https://idp.example.com/auth\",\"authorizationGrantType\":{\"value\":\"authorization_code\"},"
+            + "\"responseType\":{\"value\":\"code\"},\"clientId\":\"cid\",\"redirectUri\":\"https://shop.example.com/cb\","
+            + "\"scopes\":[\"java.util.Collections$UnmodifiableSet\",[\"openid\",\"email\"]],\"state\":\"st-1\","
+            + "\"additionalParameters\":{\"@class\":\"java.util.Collections$UnmodifiableMap\",\"nonce\":\"n1\"},"
+            + "\"authorizationRequestUri\":\"https://idp.example.com/auth?response_type=code&client_id=cid&scope=openid%20email&state=st-1"
+            + "&redirect_uri=https://shop.example.com/cb&nonce=n1\",\"attributes\":{\"@class\":\"java.util.Collections$UnmodifiableMap\","
+            + "\"code_verifier\":\"verifier-1\",\"registration_id\":\"google\"}}";
+
+    private static OAuth2AuthorizationRequest frozenRequest() {
+        return OAuth2AuthorizationRequest.authorizationCode().authorizationUri("https://idp.example.com/auth").clientId("cid")
+                .redirectUri("https://shop.example.com/cb")
+                .scopes(new java.util.LinkedHashSet<>(java.util.List.of("openid", "email"))).state("st-1")
+                .additionalParameters(p -> p.put("nonce", "n1"))
+                .attributes(a -> {
+                    a.put("code_verifier", "verifier-1");
+                    a.put("registration_id", "google");
+                }).build();
+    }
+
+    private String saved(OAuth2AuthorizationRequest request) {
+        repository.saveAuthorizationRequest(request, new MockHttpServletRequest(), new MockHttpServletResponse());
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(valueOps).set(eq("oauth2:authreq:" + request.getState()), json.capture(), any(Duration.class));
+        return json.getValue();
+    }
+
+    private OAuth2AuthorizationRequest load(String json) {
+        when(valueOps.get(anyString())).thenReturn(json);
+        MockHttpServletRequest callback = new MockHttpServletRequest();
+        callback.setParameter("state", "st-1");
+        return repository.loadAuthorizationRequest(callback);
+    }
+
+    @Test
+    @DisplayName("🔴 배포 중의 로그인 — 옛 파드(Jackson 2)가 저장한 인가 요청을 읽고, 저장하는 글자도 그때와 같다")
+    void sameStoredFormAsJackson2() {
+        assertThat(saved(frozenRequest())).isEqualTo(SAVED_BY_JACKSON2);
+
+        OAuth2AuthorizationRequest restored = load(SAVED_BY_JACKSON2);
+        assertThat(restored).usingRecursiveComparison().isEqualTo(frozenRequest());
+        assertThat(restored.getAttributes()).containsEntry("code_verifier", "verifier-1").containsEntry("registration_id", "google");
+    }
+
+    @Test
+    @DisplayName("옛 파드(Jackson 2)가 새 파드의 인가 요청을 읽는다 — 되돌림 · 롤링 중(5단계에서 지운다)")
+    @SuppressWarnings({"removal", "deprecation"})
+    void oldPodReadsWhatTheNewPodSaved() throws Exception {
+        var old = new com.fasterxml.jackson.databind.ObjectMapper();
+        old.registerModules(org.springframework.security.jackson2.SecurityJackson2Modules.getModules(getClass().getClassLoader()));
+        old.registerModule(new org.springframework.security.oauth2.client.jackson2.OAuth2ClientJackson2Module());
+
+        assertThat(old.writeValueAsString(frozenRequest())).as("고정한 글자가 실제 Jackson 2 의 것인가").isEqualTo(SAVED_BY_JACKSON2);
+        assertThat(old.readValue(saved(frozenRequest()), OAuth2AuthorizationRequest.class))
+                .usingRecursiveComparison().isEqualTo(frozenRequest());
+    }
+
+    /** 만들기 쉬운 클래스 — 허용 목록이 아니라 다른 까닭으로 실패하면 시험이 거짓 초록이 된다. [JA] 作りやすいクラス — 別の理由で失敗すると偽の緑になる。 */
+    public static class NotAllowed {
+        static boolean created;
+
+        public NotAllowed() {
+            created = true;
+        }
+    }
+
+    /**
+     * 저장된 글자의 {@code @class} 는 아무 클래스나 만들게 하지 않는다 — Redis 에 쓸 수 있는 쪽이 앱에서 코드를 부르는 길이 된다.
+     * [JA] 保存された文字列の {@code @class} で任意のクラスを作らせない — Redis へ書ける側がアプリのコードを呼ぶ道になる。
+     */
+    @Test
+    @DisplayName("🔴 허용 목록 밖의 @class 는 만들지 않는다 — 읽지 못한 값으로 다룬다")
+    void classOutsideAllowList_isRejected() {
+        String bad = SAVED_BY_JACKSON2.replace("\"registration_id\":\"google\"",
+                "\"registration_id\":{\"@class\":\"" + NotAllowed.class.getName() + "\"}");
+        assertThat(bad).isNotEqualTo(SAVED_BY_JACKSON2);
+        NotAllowed.created = false;
+        assertThat(load(bad)).isNull();
+        assertThat(NotAllowed.created).as("허용 목록 밖의 클래스를 만들었다").isFalse();
+        verify(redis).delete("oauth2:authreq:st-1");
+    }
 }

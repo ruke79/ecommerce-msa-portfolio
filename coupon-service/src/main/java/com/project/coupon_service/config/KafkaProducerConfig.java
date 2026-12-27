@@ -15,7 +15,7 @@ import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
-import org.springframework.kafka.support.serializer.JsonSerializer;
+import com.project.common.kafka.MessageJsonSerializer;
 
 import com.google.common.collect.ImmutableMap;
 
@@ -47,7 +47,7 @@ public class KafkaProducerConfig {
                 .put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
                 .put(ProducerConfig.PARTITIONER_CLASS_CONFIG, AggregateKeyPartitioner.class)
-                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class)
+                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, MessageJsonSerializer.class)
                 // 트랜잭션 없음, 멱등만 — coupon-use 는 레코드 하나다(docs/38 §1.17)
                 // [JA] トランザクションなし、冪等のみ — coupon-use はレコード一つだ(docs/38 §1.17)
                 .put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true)
@@ -95,12 +95,12 @@ public class KafkaProducerConfig {
      * <p>이름을 {@code couponEventKafkaTemplate} 으로 둔 이유는 catalog-service 의
      * {@code contentEventKafkaTemplate} 과 같다 — 주입받는 쪽이 어느 것을 쓰는지 이름으로
      * 드러나야 한다. 값 직렬화는 {@code StringSerializer} 다. 맵의
-     * {@code VALUE_SERIALIZER_CLASS_CONFIG}(JsonSerializer)는 인스턴스를 직접 넘기므로 무시된다 —
+     * {@code VALUE_SERIALIZER_CLASS_CONFIG}(MessageJsonSerializer)는 인스턴스를 직접 넘기므로 무시된다 —
      * 그것을 그대로 쓰면 이미 JSON 인 문자열이 <b>한 번 더 따옴표로 감싸져</b> 나간다.
      *
      * <p>[JA] 🐛 <b>この Bean がなかったため coupon-service が起動に失敗した。</b>{@code CouponIssuedProducer} は JSON 文字列を発行するので {@code KafkaTemplate<String, String>} を注入されるが、この設定には上の {@code KafkaTemplate<String, CouponUseRequest>}(Avro)一つしかなかった。Spring はジェネリクスまで見て候補を絞るので<b>合う Bean が一つもない</b>と判断した。
      * <p>Boot の自動設定が代わりに作ってくれることもない — {@code KafkaAutoConfiguration} はユーザー定義の {@code KafkaTemplate} が一つでもあれば丸ごと退く({@code @ConditionalOnMissingBean})。つまり<b>Avro テンプレートを定義した瞬間に文字列テンプレートが消えた。</b>
-     * <p>名前を {@code couponEventKafkaTemplate} にした理由は catalog-service の {@code contentEventKafkaTemplate} と同じ — 注入側がどれを使うか名前で分かるべきだ。値のシリアライザーは {@code StringSerializer}。マップの {@code VALUE_SERIALIZER_CLASS_CONFIG}(JsonSerializer)はインスタンスを直接渡すので無視される — それをそのまま使うと既に JSON の文字列が<b>もう一度引用符で包まれて</b>出ていく。
+     * <p>名前を {@code couponEventKafkaTemplate} にした理由は catalog-service の {@code contentEventKafkaTemplate} と同じ — 注入側がどれを使うか名前で分かるべきだ。値のシリアライザーは {@code StringSerializer}。マップの {@code VALUE_SERIALIZER_CLASS_CONFIG}(MessageJsonSerializer)はインスタンスを直接渡すので無視される — それをそのまま使うと既に JSON の文字列が<b>もう一度引用符で包まれて</b>出ていく。
      */
     @Bean
     public ProducerFactory<String, String> couponEventProducerFactory() {

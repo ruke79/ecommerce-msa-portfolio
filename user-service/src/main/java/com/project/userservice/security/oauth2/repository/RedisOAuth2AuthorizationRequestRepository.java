@@ -4,15 +4,14 @@ import java.time.Duration;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.security.jackson2.SecurityJackson2Modules;
-import org.springframework.security.oauth2.client.jackson2.OAuth2ClientJackson2Module;
+import org.springframework.security.jackson.SecurityJacksonModules;
 import org.springframework.security.oauth2.client.web.AuthorizationRequestRepository;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -83,7 +82,7 @@ public class RedisOAuth2AuthorizationRequestRepository
     private static final String KEY_PREFIX = "oauth2:authreq:";
 
     private final StringRedisTemplate redis;
-    private final ObjectMapper mapper;
+    private final JsonMapper mapper;
     private final Duration ttl;
 
     public RedisOAuth2AuthorizationRequestRepository(
@@ -92,20 +91,24 @@ public class RedisOAuth2AuthorizationRequestRepository
         this.redis = redis;
         this.ttl = Duration.ofSeconds(ttlSeconds);
 
-        // ⚠️ 애플리케이션의 공용 ObjectMapper 를 쓰지 않는다.
+        // ⚠️ 애플리케이션의 공용 JsonMapper 를 쓰지 않는다.
         //
         // Security 의 믹스인들은 **다형 타입 정보(@class)** 를 켠 상태를 전제로 한다.
         // 공용 매퍼에 그걸 켜면 모든 REST 응답에 @class 가 섞여 나가 API 계약이 깨진다.
         // 그래서 이 용도만의 매퍼를 따로 만든다.
-        // [JA] ⚠️ アプリケーション共用の ObjectMapper を使わない。
+        // [JA] ⚠️ アプリケーション共用の JsonMapper を使わない。
         //      Security の Mixin は**多態型情報(@class)**を有効にした状態を前提とする。
         //      共用マッパーでそれを有効にするとすべての REST 応答に @class が混ざって出て API 契約が壊れる。
         //      そこでこの用途専用のマッパーを別に作る。
-        ObjectMapper om = new ObjectMapper();
-        ClassLoader loader = getClass().getClassLoader();
-        om.registerModules(SecurityJackson2Modules.getModules(loader));
-        om.registerModule(new OAuth2ClientJackson2Module());
-        this.mapper = om;
+        //
+        // Jackson 2 때의 기본값에서 시작한다 — 로그인 도중에 배포되면 옛 파드(Jackson 2)가 저장한 인가 요청을 새 파드가 콜백에서 꺼낸다
+        // (그 반대도). 저장 모양이 같다는 것은 RedisAuthorizationRequestSerializationTest 의 고정된 글자가 지킨다(docs/104 §2-3-4).
+        // OAuth2 클라이언트 모듈은 getModules 가 클래스패스에서 찾아 넣는다.
+        // [JA] Jackson 2 の頃の既定値から始める — ログインの途中でデプロイされると、古い Pod が保存した認可リクエストを新しい Pod が
+        //      コールバックで取り出す(逆も)。OAuth2 クライアントのモジュールは getModules がクラスパスから見つけて入れる。
+        this.mapper = JsonMapper.builderWithJackson2Defaults()
+                .addModules(SecurityJacksonModules.getModules(getClass().getClassLoader()))
+                .build();
     }
 
     @Override

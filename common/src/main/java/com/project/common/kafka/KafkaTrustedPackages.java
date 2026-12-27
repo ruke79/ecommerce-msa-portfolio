@@ -1,6 +1,6 @@
 package com.project.common.kafka;
 
-import org.springframework.kafka.support.serializer.JsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
 
 /**
  * Kafka JSON 역직렬화가 믿는 패키지 — 메시지 DTO 가 있는 곳만(B-115, docs/57 §22).
@@ -23,7 +23,7 @@ public final class KafkaTrustedPackages {
     }
 
     /** 이 역직렬화기가 메시지 DTO 패키지만 믿게 하고 그대로 돌려준다. [JA] DTO パッケージだけを信頼させる。 */
-    public static <T> JsonDeserializer<T> trustMessageDtos(JsonDeserializer<T> deserializer) {
+    public static <T> JacksonJsonDeserializer<T> trustMessageDtos(JacksonJsonDeserializer<T> deserializer) {
         deserializer.addTrustedPackages(MESSAGE_DTO);
         return deserializer;
     }

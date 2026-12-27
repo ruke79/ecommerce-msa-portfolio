@@ -8,7 +8,7 @@ import org.apache.avro.specific.SpecificRecord;
 import org.apache.kafka.common.errors.SerializationException;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.serialization.Deserializer;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
 
 /**
  * Avro 단일 객체 인코딩이면 Avro 로, 아니면 JSON 으로 읽어 <b>같은 DTO</b> 를 돌려준다.
@@ -20,17 +20,17 @@ import org.springframework.kafka.support.serializer.JsonDeserializer;
  *   <li>Debezium CDC 릴레이 — Connect 는 Avro 컨버터(Confluent) 없이는 문자열(JSON)만 낸다.</li>
  *   <li>e2e 테스트와 수동 발행 — JSON 을 손으로 쓰는 것이 훨씬 쉽다.</li>
  * </ul>
- * JSON 쪽은 spring-kafka 의 {@link JsonDeserializer} 에 그대로 맡긴다 — 날짜 형식·헤더 처리가
+ * JSON 쪽은 spring-kafka 의 {@link JacksonJsonDeserializer} 에 그대로 맡긴다 — 날짜 형식·헤더 처리가
  * 다른 JSON 컨슈머와 같다.
  * [JA] Avro 単一オブジェクトエンコーディングなら Avro で、そうでなければ JSON で読み<b>同じ DTO</b> を返す。両形式を受ける理由(docs/38 §1.16):
  *      ローリング配備 — プロデューサとコンシューマのどちらが先に変わっても、その間トピックには二形式が混ざる。両方読めればどの順で配備しても安全。
  *      Debezium CDC リレー — Connect は Avro コンバータ(Confluent)なしでは文字列(JSON)しか出さない。e2e テストと手動発行 — JSON を手で書くほうがずっと楽。
- *      JSON 側は spring-kafka の {@link JsonDeserializer} にそのまま任せる — 日付形式・ヘッダ処理が他の JSON コンシューマと同じ。
+ *      JSON 側は spring-kafka の {@link JacksonJsonDeserializer} にそのまま任せる — 日付形式・ヘッダ処理が他の JSON コンシューマと同じ。
  */
 public class AvroDtoDeserializer<D> implements Deserializer<D> {
 
     private final AvroMapping<D, ? extends SpecificRecord> mapping;
-    private final JsonDeserializer<D> json;
+    private final JacksonJsonDeserializer<D> json;
 
     private final org.apache.avro.message.BinaryMessageDecoder<? extends SpecificRecord> decoder;
 
@@ -45,8 +45,9 @@ public class AvroDtoDeserializer<D> implements Deserializer<D> {
         this.decoder = mapping.decoder();
         // 헤더(__TypeId__)가 있으면 쓰고 없으면 dtoType — 컨슈머 설정들과 같은 규칙(docs/38 §5 A3).
         // [JA] ヘッダー(__TypeId__)があれば使い、なければ dtoType — コンシューマー設定と同じ規則(docs/38 §5 A3)。
-        this.json = new JsonDeserializer<>(mapping.dtoType(), true);
-        com.project.common.kafka.KafkaTrustedPackages.trustMessageDtos(this.json);  // B-115: "*" 금지 — 메시지 DTO 패키지만 [JA] B-115: "*" 禁止 — メッセージ DTO パッケージのみ
+        // 매퍼와 신뢰 패키지(B-115 — 메시지 DTO 패키지만)는 MessageJson 한 곳에서.
+        // [JA] マッパーと信頼パッケージ(B-115)は MessageJson の一か所で。
+        this.json = com.project.common.kafka.MessageJson.deserializer(mapping.dtoType());
     }
 
     @Override

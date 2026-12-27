@@ -117,7 +117,7 @@ public class KafkaConsumerConfig {
 
         return new DefaultKafkaConsumerFactory<>(consumerConfigurations, new StringDeserializer(),
                 new org.springframework.kafka.support.serializer.ErrorHandlingDeserializer<>(
-                        // user-service 는 user-created 를 Avro 로 쓴다 — JsonDeserializer 로는 모든 가입 이벤트가 역직렬화에서
+                        // user-service 는 user-created 를 Avro 로 쓴다 — JSON 역직렬화기로는 모든 가입 이벤트가 역직렬화에서
                         //    실패해 DLT 로 간다. Avro 또는 JSON 을 같은 DTO 로 읽는다 — coupon 과 같다(docs/38 §1.16, docs/48 §6-⑤).
                         // [JA] user-service は user-created を Avro で書く — JsonDeserializer ではすべての加入イベントが逆シリアル化で失敗して DLT に行く。
                         //      Avro でも JSON でも同じ DTO で読む — coupon と同じ(docs/38 §1.16, docs/48 §6-⑤)。

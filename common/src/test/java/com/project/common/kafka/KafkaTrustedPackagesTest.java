@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
 
 import com.project.common.message.dto.request.CartRollbackRequest;
 
@@ -31,8 +31,7 @@ class KafkaTrustedPackagesTest {
     @Test
     @DisplayName("B-115: 헤더가 DTO 패키지 밖의 클래스를 가리키면 역직렬화하지 않는다")
     void rejectsTypeHeaderOutsideMessageDtos() {
-        JsonDeserializer<CartRollbackRequest> d = KafkaTrustedPackages.trustMessageDtos(
-                new JsonDeserializer<>(CartRollbackRequest.class, true));
+        JacksonJsonDeserializer<CartRollbackRequest> d = MessageJson.deserializer(CartRollbackRequest.class);
         assertThatThrownBy(() -> d.deserialize("cart-rollback",
                 typeHeader("com.project.common.kafkatest.NotAMessage"), json("{\"value\":\"x\"}")))
                 .hasMessageContaining("not in the trusted packages");
@@ -41,8 +40,7 @@ class KafkaTrustedPackagesTest {
     @Test
     @DisplayName("B-115: DTO 패키지 안의 헤더 · 헤더 없음은 그대로 읽는다")
     void readsMessageDtos() {
-        JsonDeserializer<CartRollbackRequest> d = KafkaTrustedPackages.trustMessageDtos(
-                new JsonDeserializer<>(CartRollbackRequest.class, true));
+        JacksonJsonDeserializer<CartRollbackRequest> d = MessageJson.deserializer(CartRollbackRequest.class);
         assertThat(d.deserialize("cart-rollback", typeHeader(CartRollbackRequest.class.getName()), json("{}")))
                 .isInstanceOf(CartRollbackRequest.class);
         assertThat(d.deserialize("cart-rollback", new RecordHeaders(), json("{}")))

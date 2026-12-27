@@ -20,7 +20,7 @@ import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
-import org.springframework.kafka.support.serializer.JsonSerializer;
+import com.project.common.kafka.MessageJsonSerializer;
 import org.springframework.orm.jpa.JpaTransactionManager;
 
 import com.google.common.collect.ImmutableMap;
@@ -57,7 +57,7 @@ public class KafkaProducerConfig {
                 .put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
                 .put(ProducerConfig.PARTITIONER_CLASS_CONFIG, AggregateKeyPartitioner.class)
-                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class)                
+                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, MessageJsonSerializer.class)                
                 // 트랜잭션 없음, 멱등만 — 아웃박스 릴레이는 레코드 하나를 보내고 ack 뒤에 COMPLETED 를 찍는다. 트랜잭션은 DB 커밋 뒤에 커밋되므로 오히려 유실 창을 만든다(docs/38 §1.17)
                 // [JA] トランザクションなし、冪等のみ — アウトボックスリレーはレコードを一つ送り ack の後に COMPLETED を付ける。トランザクションは DB コミット後にコミットされるのでかえって欠落の窓を作る(docs/38 §1.17)。
                 .put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true)
@@ -105,7 +105,7 @@ public class KafkaProducerConfig {
                 .put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
                 .put(ProducerConfig.PARTITIONER_CLASS_CONFIG, AggregateKeyPartitioner.class)
-                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class)                
+                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, MessageJsonSerializer.class)                
                 // 안정적인 id — 파드 재시작 시 이전 화신을 펜싱한다. 두 토픽을 한 트랜잭션으로 보내는 사가 보상용(docs/38 §1.17)
                 // [JA] 安定した id — Pod 再起動時に以前のインスタンスをフェンシングする。2 つのトピックを 1 トランザクションで送るサーガ補償用(docs/38 §1.17)
                 .put(ProducerConfig.TRANSACTIONAL_ID_CONFIG, KafkaTransactionalIds.stable("order-saga-coupon-rollback"))
@@ -135,7 +135,7 @@ public class KafkaProducerConfig {
                 .put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
                 .put(ProducerConfig.PARTITIONER_CLASS_CONFIG, AggregateKeyPartitioner.class)
-                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class)                
+                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, MessageJsonSerializer.class)                
                 // 안정적인 id — 파드 재시작 시 이전 화신을 펜싱한다. 두 토픽을 한 트랜잭션으로 보내는 사가 보상용(docs/38 §1.17)
                 // [JA] 安定した id — Pod 再起動時に以前のインスタンスをフェンシングする。2 つのトピックを 1 トランザクションで送るサーガ補償用(docs/38 §1.17)
                 .put(ProducerConfig.TRANSACTIONAL_ID_CONFIG, KafkaTransactionalIds.stable("order-saga-cart-rollback"))
@@ -164,7 +164,7 @@ public class KafkaProducerConfig {
                 .put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
                 .put(ProducerConfig.PARTITIONER_CLASS_CONFIG, AggregateKeyPartitioner.class)
-                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class)                
+                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, MessageJsonSerializer.class)                
                 // 안정적인 id — 파드 재시작 시 이전 화신을 펜싱한다. 두 토픽을 한 트랜잭션으로 보내는 사가 보상용(docs/38 §1.17)
                 // [JA] 安定した id — Pod 再起動時に以前のインスタンスをフェンシングする。2 つのトピックを 1 トランザクションで送るサーガ補償用(docs/38 §1.17)
                 .put(ProducerConfig.TRANSACTIONAL_ID_CONFIG, KafkaTransactionalIds.stable("order-saga-product-update"))
@@ -194,7 +194,7 @@ public class KafkaProducerConfig {
                 .put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaServerUrl)
                 .put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
                 .put(ProducerConfig.PARTITIONER_CLASS_CONFIG, AggregateKeyPartitioner.class)
-                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class)                
+                .put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, MessageJsonSerializer.class)                
                 // 안정적인 id — 파드 재시작 시 이전 화신을 펜싱한다. 두 토픽을 한 트랜잭션으로 보내는 사가 보상용(docs/38 §1.17)
                 // [JA] 安定した id — Pod 再起動時に以前のインスタンスをフェンシングする。2 つのトピックを 1 トランザクションで送るサーガ補償用(docs/38 §1.17)
                 .put(ProducerConfig.TRANSACTIONAL_ID_CONFIG, KafkaTransactionalIds.stable("order-saga-cart-empty"))

@@ -5055,7 +5055,7 @@ class ConfigurationGuardrailTest {
     @Test
     @DisplayName("B-115: Kafka JSON 역직렬화의 신뢰 패키지에 \"*\" 금지 — 메시지 DTO 패키지만(KafkaTrustedPackages)")
     void kafkaJsonTrustsOnlyMessageDtoPackages() throws IOException {
-        Pattern wildcard = Pattern.compile("addTrustedPackages\\(\\s*\"\\*\"\\s*\\)|trusted[.-]packages\\s*[:=]\\s*[\"']?\\*");
+        Pattern wildcard = Pattern.compile("(?:addT|\\.t)rustedPackages\\(\\s*\"\\*\"\\s*\\)|trusted[.-]packages\\s*[:=]\\s*[\"']?\\*");
         List<String> offenders = new ArrayList<>();
         int trusted = 0;
         try (Stream<Path> modules = Files.list(repoRoot())) {
@@ -5083,7 +5083,9 @@ class ConfigurationGuardrailTest {
         // [JA] 2026-12-16: 使われていなかった設定 Map の JsonDeserializer 九つを外し、実際の経路一つ(全コンシューマが使う AvroDtoDeserializer 内の JSON デシリアライザ)が残った。
         assertThat(trusted).as("메시지 DTO 패키지만 믿는 역직렬화기가 있다").isGreaterThanOrEqualTo(1);
         assertThat(stripComments(Files.readString(repoRoot().resolve("common/src/main/java/com/project/common/kafka/avro/AvroDtoDeserializer.java"))))
-                .as("실제 JSON 경로(AvroDtoDeserializer)가 신뢰 패키지를 좁힌다").contains("KafkaTrustedPackages.trustMessageDtos(");
+                .as("실제 JSON 경로(AvroDtoDeserializer)는 MessageJson 의 역직렬화기를 쓴다").contains("MessageJson.deserializer(");
+        assertThat(stripComments(Files.readString(repoRoot().resolve("common/src/main/java/com/project/common/kafka/MessageJson.java"))))
+                .as("그 역직렬화기(MessageJson)가 신뢰 패키지를 좁힌다").contains("KafkaTrustedPackages.trustMessageDtos(");
     }
 
     private static int count(String text, String needle) {

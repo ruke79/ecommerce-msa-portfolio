@@ -227,12 +227,37 @@ main 66 · test 108 ファイル。**コンパイルはそのまま通るのに�
 - 変異 10(一つずつ · コンパイル確認 · 復元確認): Jackson 3 の既定値へ(catalog · common · order · user) · `Page` モジュールを外す · 二度読み · 許可リストを開く
   (catalog · common) · 日付を配列に · カートに素のマッパー — すべて失敗。
 
+#### 2-3-4. 第 4 段階 — Kafka の JSON · OAuth2 認可リクエスト(2026-12-27)
+
+トピックと DLT(14 日保管)には旧 Pod が書いた JSON が残り、ログインの途中でデプロイされると Redis の認可リクエストを別の版が取り出す。メッセージ DTO 9 つと
+認可リクエストで、まず二つの版を比べた(探針試験)。
+
+| 見たもの | Jackson 3 の既定値(Spring のシリアライザーをマッパーなしで) | Jackson 2 の頃の既定値から始める |
+|---|---|---|
+| 型ヘッダー `__TypeId__` | 同じ | 同じ |
+| 書くバイト列 | 4 つが違う — `CartEmptyRequest` · `ProductUpdateRequest` · `CouponRollbackRequest` は順序、`PaymentRequest` は日付(配列 → 文字列) | 9 つとも同じ |
+| `{"qty":null}`(プリミティブの位置の null) | ❌ 拒否 → 再試行の末に DLT | 読む(0) |
+| 値の後ろに文字が続くレコード | ❌ 拒否 | 読む |
+| 認可リクエスト(PKCE `code_verifier` を含む) | 互いに読めるが保存順が違う | 保存文字列まで同じ |
+| 許可リスト外の `@class` | 拒否 | 拒否 |
+
+**直したこと**
+
+- Kafka の JSON は一か所だけで作る — 読み取り `MessageJson.deserializer(型)`(信頼パッケージ B-115 もここで)、書き込み `MessageJsonSerializer`(プロデューサー設定が
+  シリアライザーをクラスで受けるのでクラスにする)。マッパーは Jackson 2 の頃の既定値から始める。9 モジュールの DLT テンプレートとプロデューサー設定、
+  `AvroDtoDeserializer` の JSON 側が使う。
+- 認可リクエストの保存は `SecurityJacksonModules` + `builderWithJackson2Defaults` で — OAuth2 クライアントのモジュールは `getModules` がクラスパスから見つける。
+
+**試験**(+24) — 固定した文字列(DTO 9 つ · 認可リクエスト — 残る) · Jackson 2 と互いに読む(第 5 段階で消す) · 以前読めた形を読み続ける · 許可リスト外の `@class` は
+作らない · ガード `kafkaJsonGoesThroughMessageJson`(Spring のシリアライザーを直接使うと鳴る)。変異 10 はすべて失敗 — 最初は許可リストを全開にした変異が通った:
+試験に使った `JEditorPane` が、許可されても別の理由で作れないクラスだった → 作りやすいクラスに替え、生成されたかを見る。実際の Kafka · Redis で 38 件(在庫サガ · DLT
+再処理 · トランザクションプロデューサー · アウトボックス · メール · 認可リクエストの保存)合格。
+
 **残りの段階**(それぞれ別のコミット · デプロイ):
 
 | 段階 | 作業 | 注意 |
 |---|---|---|
-| 4 | Kafka の JSON(`JsonSerializer` · `JsonDeserializer` — DLT · 一部のトピック)、OAuth2 認可リクエストの Security Jackson モジュール | トピックに残る旧メッセージ · ヘッダー `__TypeId__` · ログインの途中でデプロイされると Redis の認可リクエストを別の版が読む |
-| 5 | `spring-boot-jackson2` 依存の削除 · Jackson 2 の `objectMapper` Bean(`RedisConfig`)の削除 · 第 3 段階の「互いに読む」試験と `Jackson2EraCache` の削除 | jjwt-jackson · hypersistence · logstash エンコーダー(ログのマスク `SensitiveValueMasker`)が引き込むもの |
+| 5 | `spring-boot-jackson2` 依存の削除 · Jackson 2 の `objectMapper` Bean(`RedisConfig`)の削除 · 第 3 · 4 段階の「互いに読む」試験と `Jackson2EraCache` の削除 | jjwt-jackson · hypersistence · logstash エンコーダー(ログのマスク `SensitiveValueMasker`)が引き込むもの |
 
 ## 3. 順序 — サービスごとに、戻せるように
 

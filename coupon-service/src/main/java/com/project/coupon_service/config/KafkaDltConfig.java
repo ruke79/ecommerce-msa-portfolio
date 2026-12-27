@@ -22,7 +22,7 @@ import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
 import org.springframework.kafka.support.serializer.DeserializationException;
-import org.springframework.kafka.support.serializer.JsonSerializer;
+import com.project.common.kafka.MessageJsonSerializer;
 import org.springframework.messaging.converter.MessageConversionException;
 
 import com.google.common.collect.ImmutableMap;
@@ -73,7 +73,7 @@ public class KafkaDltConfig {
     // [JA] 正常にデシリアライズされたペイロードを DLT に送るときに使う(JSON 再シリアライズ)。
     @Bean
     public KafkaTemplate<String, Object> dltJsonKafkaTemplate() {
-        return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(dltProducerProps(JsonSerializer.class)));
+        return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(dltProducerProps(MessageJsonSerializer.class)));
     }
 
     /** 역직렬화 실패 레코드의 원본 바이트를 DLT 로 보낼 때 사용. */
