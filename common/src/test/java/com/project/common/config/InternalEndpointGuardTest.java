@@ -226,7 +226,8 @@ class InternalEndpointGuardTest {
             assertThat(src).as(file).contains("\"" + prefix + "\"", "InternalCallGuard.allowed(");
         }));
         assertThat(read(root().resolve("catalog-service/src/main/java/com/project/catalog_service/config/WebMvcConfig.java")))
-                .contains("AdminWriteInterceptor", ".addPathPatterns(\"/api/**\")");
+                // 글자만 찾으면 등록을 지워도 필드 · 다른 인터셉터의 경로가 맞는다. [JA] 文字だけ探すと登録を消しても一致する
+                .containsPattern("addInterceptor\\(adminWriteInterceptor\\)\\s*\\.addPathPatterns\\(\"/api/\\*\\*\"\\)");
     }
 
     @Test

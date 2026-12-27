@@ -35,8 +35,9 @@ class CouponCreateValidationTest {
 
     private final CouponRepository coupons = mock(CouponRepository.class);
     private final CouponIssuedProducer issued = mock(CouponIssuedProducer.class);
+    private final UserServiceClient users = mock(UserServiceClient.class);
     private final CouponService service = new CouponService(coupons, mock(CouponTargetRepository.class),
-            mock(UserServiceClient.class), mock(CartServiceClient.class), mock(CatalogServiceClient.class),
+            users, mock(CartServiceClient.class), mock(CatalogServiceClient.class),
             mock(CouponUseProducer.class), issued);
 
     @Test
@@ -58,5 +59,17 @@ class CouponCreateValidationTest {
         assertThatThrownBy(() -> service.create(new CouponRequest("LATE", now.plusDays(2), now, 10, "7")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("시작일");
         verify(coupons, never()).save(any(Coupon.class));
+    }
+
+    @Test
+    @DisplayName("🔴 최상위 도메인이 긴 이메일도 이메일로 보고 사용자를 찾는다 — 예전에는 숫자로 읽다가 실패했다(보안 감사 B5)")
+    void longTopLevelDomainIsAnEmail() {
+        // [JA] トップレベルドメインが長いアドレスもメールとして利用者を探す — 以前は数字として読んで失敗していた
+        LocalDateTime now = LocalDateTime.now();
+        org.mockito.Mockito.when(users.findUserByEmail("user@example.technology"))
+                .thenReturn(org.springframework.http.ResponseEntity.ok(null));
+        assertThatThrownBy(() -> service.create(new CouponRequest("TLD", now, now.plusDays(1), 10, "user@example.technology")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("사용자를 찾지 못했습니다");
+        verify(users).findUserByEmail("user@example.technology");
     }
 }

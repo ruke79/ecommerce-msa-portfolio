@@ -160,6 +160,31 @@ class PaymentRequestListenerAdapterTraceTest {
         }
     }
 
+    @Test
+    @DisplayName("🔴 토큰이 없는 결제 요청도 처리한다 — 환불 · 무통장 입금 확인에는 사용자 토큰이 없다(보안 감사 B2)")
+    @SuppressWarnings("unchecked")
+    void processesRequestsWithoutToken() {
+        // [JA] トークンの無い決済要求も処理する — 返金 · 銀行振込の確認には利用者のトークンが無い
+        try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
+            ctx.getEnvironment().getPropertySources().addFirst(
+                    new MapPropertySource("test", Map.of("kafka.url", "localhost:1")));
+            ctx.register(Wiring.class);
+            ctx.refresh();
+            BatchMessageListener<String, PaymentRequest> adapter = (BatchMessageListener<String, PaymentRequest>)
+                    ctx.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("payment-request")
+                            .getContainerProperties().getMessageListener();
+            PaymentRequest pay = PaymentRequest.builder().orderId(1L).paymentStatus(PaymentStatus.COMPLETED).build();
+            PaymentRequest refund = PaymentRequest.builder().orderId(2L).paymentStatus(PaymentStatus.CANCELED).build();
+
+            adapter.onMessage(List.of(new ConsumerRecord<>("order", 0, 0L, "1", pay),
+                    new ConsumerRecord<>("order", 0, 1L, "2", refund)), null, null);
+
+            PaymentRequestMessageListener messages = ctx.getBean(PaymentRequestMessageListener.class);
+            org.mockito.Mockito.verify(messages).completePayment(pay);
+            org.mockito.Mockito.verify(messages).cancelPayment(refund);
+        }
+    }
+
     /**
      * 🔴 처리 실패는 삼키지 않는다 — 실패한 레코드의 위치를 실은 BatchListenerFailedException 이 에러 핸들러(재시도 · DLT · 경보)까지 간다.
      *

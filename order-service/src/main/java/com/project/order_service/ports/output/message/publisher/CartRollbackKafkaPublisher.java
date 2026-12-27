@@ -27,8 +27,7 @@ public class CartRollbackKafkaPublisher {
     public void publish(CartRollbackRequest message) {
 
          try {
-            // Kafka 메시지 헤더에 Authorization 토큰을 추가합니다.
-            // [JA] Kafka メッセージヘッダに Authorization トークンを追加する。
+            // 🔒 헤더는 토픽과 키뿐 — 사용자 토큰은 싣지 않는다. [JA] ヘッダーはトピックとキーだけ — 利用者のトークンは載せない
             Message<CartRollbackRequest> kafkaMessage = MessageBuilder.withPayload(message)
                     .setHeader(KafkaHeaders.TOPIC, "cart-rollback")
                     // 키 = 사용자 id — 같은 장바구니의 비우기/롤백은 같은 파티션으로(docs/38 §1.15).
@@ -40,7 +39,7 @@ public class CartRollbackKafkaPublisher {
 
             future.whenComplete((result, ex) -> {
                 if (ex == null) {
-                    log.info("Successfully sent CartRollbackRequest to Kafka with Authorization header. Offset: {}", 
+                    log.info("Successfully sent CartRollbackRequest to Kafka. Offset: {}", 
                              result.getRecordMetadata().offset());
                 } else {
                     log.error("Failed to send CartRollbackRequest to Kafka. Error: {}", ex.getMessage());

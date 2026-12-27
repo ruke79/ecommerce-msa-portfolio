@@ -187,11 +187,14 @@ class GrpcCouponQuotePortTest {
                 }).build().start();
         channel = InProcessChannelBuilder.forName(name).build();
 
-        assertThatThrownBy(() -> new GrpcCouponQuotePort(channel, 100).quote(7L, "WELCOME10", cart()))
+        // 기한은 서버 메서드가 시작될 만큼 준다 — 시작 전에 끝나면 리스너가 등록되지 않아 아무리 기다려도 통지가 없다
+        // (100ms 는 병렬 실행 부하에서 거듭 실패했고, 1ms 로 줄이면 단독으로도 재현된다).
+        // [JA] 期限はサーバーメソッドが始まるだけの長さにする — 始まる前に切れるとリスナーが登録されず、いくら待っても通知は来ない。
+        assertThatThrownBy(() -> new GrpcCouponQuotePort(channel, 3000).quote(7L, "WELCOME10", cart()))
                 .isInstanceOfSatisfying(StatusRuntimeException.class,
                         e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.DEADLINE_EXCEEDED));
         // 취소 통지는 서버 스레드에서 온다 — 전체 실행 부하에서는 몇 초 늦는다(order 의 재고 예약 쪽 같은 시험이
-        // 2초 대기라 간헐 실패했다(재고 예약 쪽의 '알려진 불안정' 과 같다). 기다리는 시간을 늘려도 검사는 약해지지 않는다.
+        // 2초 대기라 간헐 실패했다 '알려진 불안정'). 기다리는 시간을 늘려도 검사는 약해지지 않는다.
         // [JA] キャンセル通知はサーバースレッドから来る — 全体実行の負荷では数秒遅れる。待ち時間を延ばしても検査は弱くならない。
         assertThat(cancelled.await(15, TimeUnit.SECONDS)).as("coupon 쪽 Context 가 기한으로 취소된다").isTrue();
     }
