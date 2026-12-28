@@ -16,8 +16,7 @@ import com.project.order_service.payment.PaymentVerificationException;
 /**
  * 포트원 V2 웹훅 서명 — <a href="https://www.standardwebhooks.com/">Standard Webhooks</a>.
  *
- * <p>V1 에는 없던 것이다. 그래서 V1 은 "본문을 단서로만 쓴다" 로 버텼는데(docs/49 §5),
- * V2 는 발신자를 <b>증명</b>할 수 있다. 서명이 틀리면 본문을 읽지도 않는다.
+ * <p>웹훅은 인증 없이 열린 경로라, 이 서명이 발신자를 <b>증명</b>하는 유일한 근거다(docs/49 §5). 서명이 틀리면 본문을 읽지도 않는다.
  *
  * <p>Stripe 와 규격이 다르다 — 헤더가 셋이고 서명이 base64 다:
  * <pre>
@@ -33,8 +32,7 @@ import com.project.order_service.payment.PaymentVerificationException;
  *
  * <p>[JA] PortOne V2 の Webhook 署名 — <a href="https://www.standardwebhooks.com/">Standard Webhooks</a>。
  *
- * <p>V1 にはなかったものである。そのため V1 は「本文を手がかりとしてのみ使う」ことで凌いでいたが(docs/49 §5)、
- * V2 は送信元を<b>証明</b>できる。署名が誤っていれば本文を読むことすらしない。
+ * <p>Webhook は認証なしで開いた経路なので、この署名が送信元を<b>証明</b>する唯一の根拠である(docs/49 §5)。署名が誤っていれば本文を読むことすらしない。
  *
  * <p>Stripe とは仕様が異なる — ヘッダが 3 つで、署名は base64 である:
  * <pre>
@@ -108,7 +106,7 @@ public class PortOneV2WebhookVerifier {
         for (String part : signatureHeader.trim().split("\\s+")) {
             int comma = part.indexOf(',');
             if (comma < 0 || !"v1".equals(part.substring(0, comma))) {
-                continue;   // 다른 버전의 서명은 후보에서 뺀다 [JA] 別バージョンの署名は候補から外す
+                continue;   // 다른 버전의 서명은 후보에서 뺀다 ／ [JA] 別バージョンの署名は候補から外す
             }
             try {
                 candidates.add(Base64.getDecoder().decode(part.substring(comma + 1)));

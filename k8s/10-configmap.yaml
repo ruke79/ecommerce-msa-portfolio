@@ -306,20 +306,16 @@ data:
   #         Secret の PAYPAL_CLIENT_ID/SECRET も同じ環境でなければならない。ずれても起動は
   #         成功し、症状は決済画面まで進んで初めて出る(order-service 起動ログの
   STRIPE_ENABLED: "false"
-  # 포트원(구 아임포트). 켜면 PORTONE_API_KEY/SECRET 이 둘 다 필요하다(없으면 기동 실패).
-  # ⚠️ 프론트의 REACT_APP_PORTONE_IMP_CODE(가맹점 식별코드)도 같은 상점이어야 한다 —
+  # 포트원(V2). 켜면 PORTONE_V2_API_SECRET · PORTONE_V2_WEBHOOK_SECRET 이 둘 다 필요하다(없으면 기동 실패).
+  # ⚠️ 프론트의 REACT_APP_PORTONE_STORE_ID · REACT_APP_PORTONE_CHANNEL_KEY 도 같은 상점이어야 한다 —
   #    그 값은 빌드 시점에 박힌다(B-51).
-  # [JA] PortOne(旧 I'mport)。有効にすると PORTONE_API_KEY/SECRET が両方必要である(なければ起動失敗)。
-  #      ⚠️ フロントの REACT_APP_PORTONE_IMP_CODE(加盟店識別コード)も同じストアでなければならない —
+  # [JA] PortOne(V2)。有効にすると PORTONE_V2_API_SECRET · PORTONE_V2_WEBHOOK_SECRET が両方必要である(なければ起動失敗)。
+  #      ⚠️ フロントの REACT_APP_PORTONE_STORE_ID · REACT_APP_PORTONE_CHANNEL_KEY も同じストアでなければならない —
   #         その値はビルド時に埋め込まれる(B-51)。
   PORTONE_ENABLED: "false"
-  # v1(아임포트, imp… 식별코드) 또는 v2(store-… Store ID). 계정이 정한다 — 신규 계정은 v2 뿐이다.
-  # v2 면 PORTONE_V2_API_SECRET · PORTONE_V2_WEBHOOK_SECRET 이 필요하고, 프론트는
-  # REACT_APP_PORTONE_STORE_ID · REACT_APP_PORTONE_CHANNEL_KEY 로 빌드한다.
-  # [JA] v1(I'mport、imp… 識別コード)か v2(store-… Store ID)。アカウントが決める — 新規アカウントは v2 のみである。
-  #      v2 なら PORTONE_V2_API_SECRET · PORTONE_V2_WEBHOOK_SECRET が必要で、フロントは
-  #      REACT_APP_PORTONE_STORE_ID · REACT_APP_PORTONE_CHANNEL_KEY でビルドする。
-  PORTONE_VERSION: "v1"
+  # v2 만 된다 — V1(아임포트)은 지웠다(보안 감사 D9). 줄을 남긴 것은 되돌린 옛 이미지가 기본값 v1 로 뜨지 않게.
+  # [JA] v2 のみ — V1 は削除した。行を残すのは、ロールバックした旧イメージが既定の v1 で起動しないように。
+  PORTONE_VERSION: "v2"
   # ── 무통장입금 (docs/49 §11) ── 결제 API 가 없다. 계좌는 손님에게 보여 주는 값(비밀 아님).
   # 비어 있으면 "입금 안내 받기" 가 설정 오류로 거절된다. 기한이 지나면 주문이 자동으로 접힌다.
   # [JA] ── 銀行振込(docs/49 §11) ── 決済 API がない。口座は客に見せる値(秘密ではない)。

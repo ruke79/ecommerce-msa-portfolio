@@ -154,35 +154,25 @@ frontend:
 #
 # 🔑 test/live 스위치는 없다. Stripe 비밀키가 sk_test_ / sk_live_ 로 스스로 말하므로
 #    따로 두면 키와 어긋난 스위치가 거짓말이 된다. 기동 로그가 어느 쪽인지 찍는다.
-# ── 포트원(구 아임포트) ────────────────────────────────────────────────────
+# ── 포트원(V2) ──────────────────────────────────────────────────────────
 #
-# Stripe 와 같은 규칙: 기본 꺼짐, 켠 뒤 키가 없으면 기동 실패.
+# Stripe 와 같은 규칙: 기본 꺼짐, 켠 뒤 비밀(API Secret · 웹훅 시크릿)이 없으면 기동 실패.
 #
 # ⚠️ Stripe 는 키가 sk_test_/sk_live_ 로 테스트 여부를 말하지만 **포트원은 그렇지 않다** —
-#    테스트/실결제는 상점에 연결된 PG 설정이 정한다. 기동 로그에 키 앞 4자리를 찍으니
-#    프론트의 REACT_APP_PORTONE_IMP_CODE(가맹점 식별코드)와 짝이 맞는지 확인할 것.
+#    테스트/실결제는 상점에 연결된 채널 설정이 정한다.
 # [JA] ── Stripe ── 既定が無効なのは PayPal と逆である。PayPal
 #      検証は既に使っている手段なので「設定を忘れると検証なしで通過」になってはならず、既定が有効である。Stripe は新しく加わる手段なので、
 #      設定していない環境で起動が失敗すると既存デプロイがすべて止まる。代わりに**有効にした後で資格情報がなければ起動を止める** —
 #      半分だけ有効な状態が最悪である。🔑 test/live スイッチはない。Stripe の秘密鍵が sk_test_ / sk_live_
 #      で自ら語るので、別に置くと鍵と食い違ったスイッチが嘘になる。起動ログがどちらかを出力する。
-#      ── PortOne(旧 I'mport)── Stripe と同じルール: 既定は無効、有効にした後で鍵がなければ起動失敗。⚠️
-#      Stripe は鍵が sk_test_/sk_live_ でテストかどうかを語るが、**PortOne はそうではない** —
-#      テスト/本決済はストアに連携した PG 設定が決める。起動ログに鍵の先頭 4 文字を出すので、フロントの
-#      REACT_APP_PORTONE_IMP_CODE(加盟店識別コード)と対応が合っているか確認すること。
+#      ── PortOne(V2) ── Stripe と同じルール: 既定は無効、有効にした後で秘密(API Secret · Webhook シークレット)がなければ起動失敗。
+#      ⚠️ Stripe は鍵が sk_test_/sk_live_ でテストかどうかを語るが、**PortOne はそうではない** —
+#      テスト/本決済はストアに連携したチャネル設定が決める。
 portone:
   enabled: ${PORTONE_ENABLED:false}
-  # v1 = 아임포트(imp_key · 가맹점 식별코드 imp…), v2 = api.portone.io(API Secret · Store ID).
-  # 계정이 정한다 — 콘솔에 imp… 가 없고 store-… 만 보이면 v2 다. 프론트 빌드 인자도 같이 바뀐다.
-  # [JA] v1 = I'mport(imp_key・加盟店識別コード imp…)、v2 = api.portone.io(API
-  #      Secret・Store ID)。アカウントが決める — コンソールに imp… がなく store-… だけが見えるなら v2 である。
-  #      フロントのビルド引数も一緒に変わる。
-  version: ${PORTONE_VERSION:v1}
-  api-base-url: ${PORTONE_API_BASE_URL:https://api.iamport.kr}
-  # 🔒 Secret 에서만 온다. 절대 커밋하지 않는다.
-  # [JA] 🔒 Secret からのみ来る。絶対にコミットしない。
-  api-key: ${PORTONE_API_KEY:}
-  api-secret: ${PORTONE_API_SECRET:}
+  # v2 만 된다. V1(아임포트)은 지웠다 — 옛 값 v1 이 남아 있으면 기동을 멈추려고만 읽는다(PortOneConfig).
+  # [JA] v2 のみ。V1 は削除した — 古い値 v1 が残っていれば起動を止めるためだけに読む(PortOneConfig)。
+  version: ${PORTONE_VERSION:v2}
   connect-timeout-ms: ${PORTONE_CONNECT_TIMEOUT_MS:3000}
   read-timeout-ms: ${PORTONE_READ_TIMEOUT_MS:5000}
   v2:

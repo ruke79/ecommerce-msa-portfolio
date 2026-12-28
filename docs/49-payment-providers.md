@@ -47,7 +47,7 @@ public interface PaymentGateway {
 | | 決済画面を誰が開くか | ポート |
 |---|---|---|
 | PayPal | ブラウザ SDK | `PaymentGateway` |
-| PortOne | ブラウザ SDK（`IMP.request_pay`） | `PaymentGateway` |
+| PortOne | ブラウザ SDK（`PortOne.requestPayment`） | `PaymentGateway` |
 | Stripe Checkout | **サーバーがセッションを作り**、ブラウザが遷移 | `HostedCheckoutGateway` |
 
 開始段階のないプロバイダーに空のメソッドを強要しないために分けた。**確認ルールは変わらず
@@ -176,31 +176,38 @@ SDK なしで実装した代償として、境界条件をすべて固定した 
 **ゲートウェイのルートを order-service のルートより上に置いた。** 順序が入れ替わると Webhook も
 `JwtAuthorization` を通って 401 になり、Stripe はリトライした末に諦める。
 
-## 5. PortOne（旧 I'mport）— 韓国国内の決済
+## 5. PortOne — 韓国国内の決済
 
-ブラウザが決済画面を開く（`IMP.request_pay`）。サーバーは `imp_uid` を **PortOne に改めて問い合わせて**
-確認する。
+ブラウザが決済画面を開く（`PortOne.requestPayment`）。サーバーは決済 id（`paymentId` — こちらが決めた値）を
+**PortOne に改めて問い合わせて** 確認する。
 
-### 🔒 PortOne V1 の Webhook には署名がない — それでも安全な理由
+### 🔒 Webhook — 署名を確認したうえで、本文は手がかりとしてだけ使う
 
-Stripe と違い、送信者を証明する署名がない。誰でも呼び出せる。それでも決済を
-改ざんできないのは、**本文を手がかりとしてしか使わない** からだ:
+Webhook は認証なしで開いた経路である。送信者は Standard Webhooks の **署名** が証明し（`PortOneV2WebhookVerifier`）、
+署名が違えば本文を読まない。それでも署名は「PortOne が送った」と言うだけなので、決済は改めて確認する:
 
-1. 本文から取るのは `imp_uid` **1つだけ** — 金額・状態・注文参照は **すべて捨てる**
-2. その `imp_uid` を **PortOne の API に再照会** — 状態・金額・`merchant_uid` はそのレスポンスからだけ
-3. `merchant_uid` は **こちらが作った trackingId** — 他人の決済を送っても、こちらの注文を指していなければそれで終わり
+1. 本文から取るのは `paymentId` **1つだけ** — 金額・状態・注文参照は **すべて捨てる**
+2. その値を **PortOne の API に再照会** — 状態・金額・`customData` はそのレスポンスからだけ
+3. `customData` の注文参照は **こちらが作った trackingId** — 他人の決済ならこちらの注文を指さず、そこで終わる
 4. 金額を DB の注文総額と照合
 5. 同じ決済を2つの注文に付けることはユニーク制約が防ぐ
 
-つまり攻撃者にできる最大限は **すでに存在する正常な決済をもう一度確認させること** であり、
-反映が冪等なので何も起きない。**本文をそのまま信じた瞬間、この論理は
-すべて崩れる** — だから1番が核心である。
+🕰️ **V1（I'mport）は 2026-12-28 に削除した**（セキュリティ監査 D9）。V1 の Webhook には署名がなく誰でも呼び出せたため、上の
+5つのルールだけで凌いでいた。新しいアカウントは V2 だけで、本番も V2 なので V1 で受けた決済は
+ない。あわせて変えたこと:
 
-署名が必要なら PortOne V2 に上げなければならない（V2 は Standard Webhooks の署名を使う）。
+- 署名の検証器は **必須**。以前は「あれば検査」で、`PORTONE_VERSION` を書き忘れると既定が V1 のため検証なしで起動した。今は PortOne を
+  有効にして Webhook の秘密がなければ起動しない。
+- `PORTONE_VERSION=v1` が残った環境は起動時に止まる — 黙って V2 で起動すると、キーが合わず決済のときに初めて分かる。
+- 画面の CSP `script-src` から `cdn.iamport.kr` を外した。`connect-src` · `frame-src` の `*.iamport.kr` は V2 の決済画面が使うか
+  確認できず残した — PortOne を再び開くときにブラウザのコンソールを見て決める。
+
+ガード: `PortOneConfigTest` · `OptionalPaymentServicesWiringTest` · `PortOnePaymentServiceTest`（署名が違えば何も呼ばない）·
+画面 `nginxHeaders.test.js` · `portone.test.js`。
 
 ### ブラウザが金額を決めてもよい理由
 
-`IMP.request_pay` には金額が入る。つまり **ブラウザが決済金額を決める。** それでもよい
+`PortOne.requestPayment` には金額が入る。つまり **ブラウザが決済金額を決める。** それでもよい
 のは、確認段階で **PortOne が知らせてきた実際の決済額を DB の注文総額と照合** する
 からだ。1ウォンに変えて決済すると、決済は成功するが **注文には反映されない。**
 
@@ -212,8 +219,8 @@ Stripe と違い、送信者を証明する署名がない。誰でも呼び出�
 | | Stripe | PortOne |
 |---|---|---|
 | 有効化 | `STRIPE_ENABLED` | `PORTONE_ENABLED` |
-| サーバーの資格情報 | `STRIPE_SECRET_KEY` · `STRIPE_WEBHOOK_SECRET` | V1 `PORTONE_API_KEY/SECRET` · V2 `PORTONE_V2_API_SECRET`+`_WEBHOOK_SECRET` |
-| フロントのビルド引数 | **なし** | V1 `REACT_APP_PORTONE_IMP_CODE` · V2 `REACT_APP_PORTONE_STORE_ID`+`_CHANNEL_KEY` |
+| サーバーの資格情報 | `STRIPE_SECRET_KEY` · `STRIPE_WEBHOOK_SECRET` | `PORTONE_V2_API_SECRET`+`_WEBHOOK_SECRET` |
+| フロントのビルド引数 | **なし** | `REACT_APP_PORTONE_STORE_ID`+`_CHANNEL_KEY` |
 | test/live の区別 | **キーが教えてくれる**（`sk_test_`/`sk_live_`） | **キーではわからない** — ストアの設定が決める |
 
 ### Stripe を接続する手順（テストモード）
@@ -271,19 +278,9 @@ stripe trigger checkout.session.completed
 ```
 CLI が出す `whsec_` はダッシュボードのものと **異なる** — ローカルは CLI の値、クラスターはダッシュボードの値である。
 
-### 🔴 まず — 自分の PortOne アカウントは V1 か V2 か
+### PortOne のアカウントは V2 であること
 
-コンソール → 決済連携の画面を見る。
-
-| 見えるもの | アカウント | サーバー | フロントのビルド引数 |
-|---|---|---|---|
-| **加盟店識別コード `imp…`** | V1（I'mport） | `PORTONE_VERSION=v1` · `PORTONE_API_KEY/SECRET` | `REACT_APP_PORTONE_IMP_CODE` · `_PG` |
-| **Store ID `store-…`** のみ | V2 | `PORTONE_VERSION=v2` · `PORTONE_V2_API_SECRET` · `PORTONE_V2_WEBHOOK_SECRET` | `REACT_APP_PORTONE_STORE_ID` · `_CHANNEL_KEY` |
-
-**2024年以降に新しく作ったアカウントは V2 だけである。** `imp…` がなければ下の「V1」の節は飛ばして
-「V2」の節へ進む。2つのバージョンは API・認証・Webhook がすべて違い、アダプターもそれぞれある
-（`PortOnePaymentGateway` · `PortOneV2PaymentGateway`）。同じプロバイダーにビーンが2つあると起動を
-止めるので、1つだけが有効になる。
+コンソール → 決済連携の画面に **Store ID `store-…`** が見えれば V2 である。加盟店識別コード `imp…` しかない古いアカウント（V1）には対応しない（§5）。
 
 ### 🔴 通貨 — 決済手段ごとに異なる
 
@@ -405,7 +402,7 @@ V7 が `total · total_before_discount · shipping_price · tax_price` の4つ�
 |---|---|---|
 | `PORTONE_V2_API_SECRET` | コンソール → 決済連携 → **API Keys** → V2 API Secret の発行（一度だけ表示される） | `k8s/20-secret.yaml` |
 | `PORTONE_V2_WEBHOOK_SECRET` (`whsec_…`) | コンソール → 決済連携 → **Webhook** → エンドポイント追加時 | `k8s/20-secret.yaml` |
-| `PORTONE_ENABLED` · `PORTONE_VERSION` | — | 既存の行の **値を変える**（`"true"` · `"v2"`）— 行を追加しないこと。ローカルの値は `k8s-overlays/local/patch-local-endpoints.yaml` に置くほうがよい（下記 ⚠️） |
+| `PORTONE_ENABLED` | — | 既存の行の **値を変える**（`"true"`）— 行を追加しないこと。ローカルの値は `k8s-overlays/local/patch-local-endpoints.yaml` に置くほうがよい（下記 ⚠️） |
 | `REACT_APP_PORTONE_STORE_ID` (`store-…`) | 決済連携画面の一番上 — 公開値 | `ops/19` のビルド引数 |
 | `REACT_APP_PORTONE_CHANNEL_KEY` (`channel-key-…`) | **決済チャネル** → チャネル詳細 → チャネルキー — 公開値 | `ops/19` のビルド引数 |
 
@@ -422,7 +419,7 @@ V7 が `total · total_before_discount · shipping_price · tax_price` の4つ�
    # 20-secret.yaml: PORTONE_V2_API_SECRET, PORTONE_V2_WEBHOOK_SECRET
    # k8s-overlays/local/patch-local-endpoints.yaml の data に2行を入れる（ベースの値を上書きする）:
    #   PORTONE_ENABLED: "true"
-   #   PORTONE_VERSION: "v2"          (PORTONE_CURRENCY はデフォルト KRW)
+   #   (PORTONE_CURRENCY はデフォルト KRW)
    kubectl apply -f k8s/20-secret.yaml
    # 🕰️ 2026-12-23: 今は上の行の代わりに ops/62 apply — docs/134 §1
    ./ops/28-deploy.sh local --config-only --restart order-service   # apply -k を直接打つと古いタグに戻ってしまう
@@ -435,7 +432,7 @@ V7 が `total · total_before_discount · shipping_price · tax_price` の4つ�
    REACT_APP_PORTONE_STORE_ID=store-… REACT_APP_PORTONE_CHANNEL_KEY=channel-key-… \
    REACT_APP_API_URL=… REACT_APP_PAYPAL_CLIENT_ID=… ops/19-build-images.sh …
    ```
-   Store ID があれば、画面は V2 で動作する（V1 の識別コードが一緒にあっても V2 が優先）。
+   空なら、画面で PortOne を押したときに「設定されていない」という案内が出る。
 6. 決済手段で **PortOne** → 決済画面。V2 は決済 id（`payment-<uuid>`）を **こちらが** 作り、
    注文参照は `customData` に載せて送る — サーバーが PortOne に照会してそこから読む。
    確認: ブラウザが `/payment/portone/confirm` の後に「決済完了」、コンソール → 決済履歴に `PAID`、
@@ -462,54 +459,11 @@ V7 が `total · total_before_discount · shipping_price · tax_price` の4つ�
    `Amasu` · `0810700000001`（数字のみ）· 00:00 〜 23:59）、メールはビルド変数 `REACT_APP_PORTONE_STORE_EMAIL`（公開値 — リポジトリ
    Variables · `ops/frontend.env`）。JPY 請求のときだけ載せる。決済手段の文言は日本決済基準（「クレジットカード（KG イニシス · PortOne）」）。
 
-> V1 と違い、Webhook に **署名がある**（`PortOneV2WebhookVerifier`、Standard Webhooks —
+> Webhook には **署名がある**（`PortOneV2WebhookVerifier`、Standard Webhooks —
 > `webhook-id` · `webhook-timestamp` · `webhook-signature`、キーは `whsec_` の後ろの base64 を
 > **デコードしたバイト列**）。署名が間違っていれば本文を読みもしない。それでも §5 の「本文は手がかりとしてだけ」
 > というルールは変わらない — 署名は「PortOne が送った」ことを示すだけで、どの注文のいくらの決済なのかは
 > 依然として再照会する。
-
-### PortOne V1 を接続する手順（imp… 識別コードがあるアカウント）
-
-Stripe と違って値が **4つ** あり、そのうち2つは **フロントのビルドに埋め込まれる**（B-51）。サーバーだけ変えて
-フロントを再ビルドしないと決済画面が出ない。
-
-| 値 | どこで出てくるか | どこに入れるか |
-|---|---|---|
-| `PORTONE_API_KEY` · `PORTONE_API_SECRET` | 管理者コンソール → 決済連携 → **識別コード・API Keys**（REST API キー / シークレット） | `k8s/20-secret.yaml` |
-| `PORTONE_ENABLED` | — | 既存の行の値を `"true"` に **変える**（行を追加しないこと）、またはオーバーレイのパッチに置く |
-| `REACT_APP_PORTONE_IMP_CODE` (`imp…`) | 同じ画面の **加盟店識別コード** — 公開値である | `ops/19` のビルド引数 |
-| `REACT_APP_PORTONE_PG` | 下の2番で選んだ PG のコード | `ops/19` のビルド引数（デフォルト `html5_inicis`） |
-
-1. **管理者コンソール → 決済連携 → 識別コード・API Keys** で3つを受け取る。⚠️ **API Secret は
-   発行時に一度だけ表示される。** その場でコピーする。
-2. **決済連携 → 決済チャネル管理 → チャネル追加** で **テスト決済** として PG を1つ選ぶ。
-   初めてなら **KG Inicis** が無難だ（登録なしでテストチャネルが開く）。このとき選んだ PG の
-   コードが `REACT_APP_PORTONE_PG` である — Inicis `html5_inicis`、Toss Payments `tosspayments`、
-   NICE `nice`、KCP `kcp`。**チャネルの PG とこの値が違うと、決済画面が "등록되지 않은 PG"
-   と表示される。** ブラウザの `IMP.request_pay({pg})` がその値をそのまま使う。
-3. **決済連携 → Webhook 管理** に URL を入れる:
-   `https://<サイト>/order-service/api/order/payment/portone/webhook`。署名はない —
-   本文から `imp_uid` だけを取って API で再照会することが安全装置である（§5）。
-4. サーバー:
-   ```bash
-   # k8s/20-secret.yaml に PORTONE_API_KEY / PORTONE_API_SECRET、configmap に PORTONE_ENABLED: "true"
-   kubectl apply -f k8s/20-secret.yaml
-   # 🕰️ 2026-12-23: 今は上の行の代わりに ops/62 apply — docs/134 §1
-   ./ops/28-deploy.sh local --config-only --restart order-service   # apply -k を直接打つと古いタグに戻ってしまう
-   kubectl -n ecommerce logs deploy/order-service | grep -i 포트원
-   #   "포트원 결제 활성화 (endpoint=https://api.iamport.kr apiKey=1234…)"
-   ```
-5. フロント — **再ビルドが必要である。** 識別コードがバンドルに埋め込まれるからだ:
-   ```bash
-   REACT_APP_PORTONE_IMP_CODE=imp12345678 REACT_APP_PORTONE_PG=html5_inicis \
-   REACT_APP_API_URL=… REACT_APP_PAYPAL_CLIENT_ID=… ops/19-build-images.sh …
-   ```
-   `ops/19` が識別コードの先頭5文字と PG をログに出力する（値全体は出力しない）。空なら、
-   決済手段で PortOne を押したときに「設定されていない」という案内が出て、残りはそのままだ。
-6. 決済画面で **PortOne** を選ぶと決済画面が開く。テストチャネルは実際のカード番号を入れても
-   **承認直後に自動キャンセル** される（PG がテスト取引を夜間に一括キャンセルする）。確認は2か所:
-   ブラウザが `/payment/portone/confirm` の後に「決済完了」を描画するか、コンソール → 決済履歴に
-   その取引が `paid` としてあるか。
 
 > ⚠️ PortOne は **キーだけではテスト/実決済を区別できない** — チャネルの設定が決める。起動
 > ログがそのことを警告として残す。実決済のチャネルに切り替えるときは、事業者登録・通信販売業の届出と
@@ -543,7 +497,7 @@ Stripe と違って値が **4つ** あり、そのうち2つは **フロント�
 できず、テスト用の資格情報もない。ドキュメントの仕様どおりに書き、レスポンスのフィールドマッピングを1か所に集めておいた:
 
 - Stripe — `StripeCheckoutGateway.verify`（`payment_status` · `amount_total` · `currency`）
-- PortOne — `PortOnePaymentGateway.toVerified`（`status` · `amount` · `currency`）
+- PortOne — `PortOneV2PaymentGateway.toVerified`（`status` · `amount.total` · `currency`）
 
 実際のレスポンスと違えば **そこだけ** 直せばよい。検証失敗のログが何を受け取ったかを残す。
 
@@ -637,7 +591,7 @@ public interface RefundingGateway extends PaymentGateway {
 |---|---|---|
 | PayPal | 注文ではなく **キャプチャ** — 注文を照会してキャプチャ id をたどる | `POST /v2/payments/captures/{id}/refund` |
 | Stripe | セッションではなく **PaymentIntent** — セッションを照会してたどる | `POST /v1/refunds` |
-| PortOne | `imp_uid` をそのまま | `POST /payments/cancel` |
+| PortOne | `paymentId` をそのまま | `POST /payments/{paymentId}/cancel` |
 
 3か所とも **金額を明示する。** 空で送ると「残りの全額」になるが、そうすると返金額をプロバイダーが
 決めることになる。返金額は DB の注文総額であり、レスポンスの金額をそれと再度照合する。
@@ -903,8 +857,7 @@ NOT_PROCESSED ──(振込案内を受け取る: 顧客)──▶ UNPAID ──
 どの通知かは **本文ではなく PortOne への照会** が教える（`PortOnePaymentService`）。発行 Webhook と
 完了 Webhook は決済参照だけを取り出し、`verify` が完了と言えば決済を付け、そうでなければ
 `virtualAccountOf` が発行された口座を返せばそれを付け、どちらでもなければ（キャンセル・失敗）無視する。
-本文が「発行された」と言っても PortOne が違うと言えば何も付かない — V1 の Webhook に署名が
-なくても安全な理由と同じだ（§5）。
+本文が「発行された」と言っても PortOne が違うと言えば何も付かない（§5）。
 
 ブラウザの復帰（`/payment/portone/confirm`）も同じ分岐をたどる。以前は決済が完了していない
 ものをすべて拒否していたが、バーチャル口座は発行そのものが正常な結果である — レスポンスの `orderStatus` が `UNPAID`
@@ -917,14 +870,14 @@ NOT_PROCESSED ──(振込案内を受け取る: 顧客)──▶ UNPAID ──
 Saga が状態を変えられず、「お金は届いたのに注文はキャンセル」がどこにも見えない。手動返金が必要な
 状況であり、だからバーチャル口座のキャンセルは PG の口座を先に閉じる。
 
-フロント: PortOne を選ぶと「カード・簡単決済 / バーチャル口座」を選ぶ。V1 は `pay_method: "vbank"`、
-V2 は `payMethod: "VIRTUAL_ACCOUNT"` + `virtualAccount.accountExpiry.validHours`。発行された後、
+フロント: PortOne を選ぶと「カード・簡単決済 / バーチャル口座」を選ぶ —
+`payMethod: "VIRTUAL_ACCOUNT"` + `virtualAccount.accountExpiry.validHours`。発行された後、
 カートは空にしない — 入金前に空にすると、期限が過ぎて取り下げられた注文のカートがなくなる。
 
-レスポンスの形（V2 `method.type=PaymentMethodVirtualAccount` の `bank`・`accountNumber`・
-`remitteeName`・`expiredAt`、V1 `vbank_num`・`vbank_name`・`vbank_holder`・`vbank_date`）は実際の API
+レスポンスの形（`method.type=PaymentMethodVirtualAccount` の `bank`・`accountNumber`・
+`remitteeName`・`expiredAt`）は実際の API
 で検証できなかった（§8）。違えば `virtualAccountOf` と `PortOneV2PaymentGatewayTest` の本文を
-一緒に直す。V2 の `bank` は銀行の **コード** なので、画面にコードがそのまま表示される — 名前の表を付けるのは
+一緒に直す。`bank` は銀行の **コード** なので、画面にコードがそのまま表示される — 名前の表を付けるのは
 残作業である。
 
 ガード: `PortOnePaymentServiceTest`（発行 Webhook → 口座 · 完了 Webhook → 決済 · 本文は手がかり · 復帰の

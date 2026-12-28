@@ -27,10 +27,10 @@ public record VerifiedPayment(
         String currency,
         /**
          * 제공자가 그 결제에 붙여 둔 <b>우리 주문 참조</b>(trackingId) — 결제를 만들 때 실은 값(Stripe {@code client_reference_id} ·
-         * 포트원 {@code merchant_uid} · V2 {@code customData}). 제공자가 모르면 null(PayPal — 결제창이 주문 참조를 싣지 않는다).
+         * 포트원 {@code customData}). 제공자가 모르면 null(PayPal — 결제창이 주문 참조를 싣지 않는다).
          * recordPayment 가 이것이 그 주문인지 대조한다.
          * [JA] 提供者がその決済に付けておいた<b>当方の注文参照</b>(trackingId) — 決済を作るときに載せた値(Stripe {@code client_reference_id} ·
-         * PortOne {@code merchant_uid} · V2 {@code customData})。提供者が知らなければ null(PayPal — 決済画面が注文参照を載せない)。
+         * PortOne {@code customData})。提供者が知らなければ null(PayPal — 決済画面が注文参照を載せない)。
          * recordPayment がこれがその注文かを照合する。
          * [JA] 提供者がその決済に付けた当方の注文参照。recordPayment がその注文か照合する。
          */

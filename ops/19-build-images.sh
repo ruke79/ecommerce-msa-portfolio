@@ -99,12 +99,8 @@ if [ -f "$FRONTEND_ENV" ]; then
 fi
 REACT_APP_API_URL="${REACT_APP_API_URL:-}"
 REACT_APP_PAYPAL_CLIENT_ID="${REACT_APP_PAYPAL_CLIENT_ID:-}"
-# ポートワン(任意)。加盟店識別コードは公開値だ(imp で始まる)。PG コードはコンソールの決済チャネルと
-# 同じでなければならない — 違うと決済画面が「登録されていない PG」で開く。
-REACT_APP_PORTONE_IMP_CODE="${REACT_APP_PORTONE_IMP_CODE:-}"
-REACT_APP_PORTONE_PG="${REACT_APP_PORTONE_PG:-html5_inicis}"
-# ポートワン V2(新規アカウント)。Store ID(store-…)とチャネルキー(channel-key-…)は公開値だ。両方あれば
-# 画面は V2 で動作し上の V1 の値は無視される。請求通貨(KRW など)は注文が持ってくる。
+# ポートワン(任意)。Store ID(store-…)とチャネルキー(channel-key-…)は公開値だ。空なら画面で
+# ポートワン決済が無効になる。請求通貨(KRW など)は注文が持ってくる。
 REACT_APP_PORTONE_STORE_ID="${REACT_APP_PORTONE_STORE_ID:-}"
 REACT_APP_PORTONE_CHANNEL_KEY="${REACT_APP_PORTONE_CHANNEL_KEY:-}"
 # イニシス日本決済(CBT JPPG)は決済画面に店舗情報が必須だ — 店舗名・連絡先は画面のコード(util/portone.js)、メールだけここ(公開値)。
@@ -552,16 +548,9 @@ if [ "$BUILD_FRONTEND" = "1" ]; then
         esac
         [ -n "$REACT_APP_PORTONE_CHANNEL_KEY" ] \
             || warn "REACT_APP_PORTONE_STORE_ID はあるのに REACT_APP_PORTONE_CHANNEL_KEY がありません — 決済画面が開きません"
-        info "PortOne V2: store=${REACT_APP_PORTONE_STORE_ID:0:12}… channel=${REACT_APP_PORTONE_CHANNEL_KEY:0:16}… store-currency=$REACT_APP_STORE_CURRENCY"
-        [ -z "$REACT_APP_PORTONE_IMP_CODE" ] || info "  (V1 の識別コードもありますが V2 が優先します)"
-    elif [ -z "$REACT_APP_PORTONE_IMP_CODE" ]; then
-        info "REACT_APP_PORTONE_IMP_CODE / STORE_ID なし — PortOne 決済は画面で無効"
+        info "PortOne: store=${REACT_APP_PORTONE_STORE_ID:0:12}… channel=${REACT_APP_PORTONE_CHANNEL_KEY:0:16}… store-currency=$REACT_APP_STORE_CURRENCY"
     else
-        case "$REACT_APP_PORTONE_IMP_CODE" in
-            imp*) ;;
-            *) warn "REACT_APP_PORTONE_IMP_CODE が imp で始まっていません — 加盟店識別コードで合っているか確認してください" ;;
-        esac
-        info "PortOne 識別コード: ${REACT_APP_PORTONE_IMP_CODE:0:5}… (${#REACT_APP_PORTONE_IMP_CODE}文字), PG=$REACT_APP_PORTONE_PG"
+        info "REACT_APP_PORTONE_STORE_ID なし — PortOne 決済は画面で無効"
     fi
 
     npm0=$(now)
@@ -572,8 +561,6 @@ if [ "$BUILD_FRONTEND" = "1" ]; then
         run_build "フロントエンドバンドルのビルド" env \
             REACT_APP_API_URL="$REACT_APP_API_URL" \
             REACT_APP_PAYPAL_CLIENT_ID="$REACT_APP_PAYPAL_CLIENT_ID" \
-            REACT_APP_PORTONE_IMP_CODE="$REACT_APP_PORTONE_IMP_CODE" \
-            REACT_APP_PORTONE_PG="$REACT_APP_PORTONE_PG" \
             REACT_APP_PORTONE_STORE_ID="$REACT_APP_PORTONE_STORE_ID" \
             REACT_APP_PORTONE_CHANNEL_KEY="$REACT_APP_PORTONE_CHANNEL_KEY" \
             REACT_APP_PORTONE_STORE_EMAIL="$REACT_APP_PORTONE_STORE_EMAIL" \

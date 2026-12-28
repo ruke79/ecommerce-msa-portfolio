@@ -108,7 +108,7 @@ flowchart LR
 
 | 宛先 | アドレス |
 |---|---|
-| 決済 | `api.stripe.com` · `api-m.paypal.com` · `api.iamport.kr` · `api.portone.io` |
+| 決済 | `api.stripe.com` · `api-m.paypal.com` · `api.portone.io` |
 | メール · SMS | SMTP 587、SMS 業者(未選定) |
 | ソーシャルログイン | Google · GitHub · Facebook · Kakao · LINE |
 | その他 | `apis.data.go.kr`(韓国郵便)· `api.pwnedpasswords.com` · `ghcr.io` · Cloudflare(7844) |

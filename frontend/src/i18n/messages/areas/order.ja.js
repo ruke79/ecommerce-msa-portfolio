@@ -111,7 +111,7 @@ const order = {
     "payment.error.cancel_failed": "お支払いのキャンセルを処理できませんでした。",
     "payment.error.no_checkout_url": "決済ページのURLを取得できませんでした。",
     "payment.error.start_failed": "お支払いを開始できませんでした。しばらくしてからもう一度お試しください。",
-    "payment.error.portone_not_configured": "PortOneが設定されていません（REACT_APP_PORTONE_STORE_ID または IMP_CODE）。",
+    "payment.error.portone_not_configured": "PortOneが設定されていません（REACT_APP_PORTONE_STORE_ID）。",
     "payment.error.channel_key_missing": "PortOneのチャネルキー（REACT_APP_PORTONE_CHANNEL_KEY）が設定されていません。",
     "payment.error.not_completed": "お支払いが完了しませんでした。",
     "payment.portone.error.canceled": "お支払いをキャンセルしました。もう一度お支払いする場合はボタンを押してください。",

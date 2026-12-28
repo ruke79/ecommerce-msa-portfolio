@@ -1,34 +1,17 @@
-import { newPortOnePaymentId, portOneCustomer, portOneRedirectUrl, portOneReturnOf, portOneStoreDetails, portOneSupportsVirtualAccount, portOneVersion } from "util/portone";
+import { newPortOnePaymentId, portOneCustomer, portOneRedirectUrl, portOneReturnOf, portOneStoreDetails, portOneSupportsVirtualAccount, portOneConfigured } from "util/portone";
 
 /**
- * 포트원 버전 선택.
- *
- * <p>V1(imp… 식별코드)과 V2(store-… Store ID)는 SDK·전역·파라미터가 전부 다르다.
- * 어느 쪽으로 빌드됐는지는 <b>빌드 인자가 말한다</b> — Store ID 가 있으면 V2, 아니면
- * 식별코드가 있을 때 V1. 둘 다 있으면 V2 다(신규 계정은 V2 뿐이고, V1 값은 남은 것이다).
- *
- * <p>[JA] PortOne バージョンの選択。V1(imp… 識別コード)と V2(store-… Store ID)は SDK · グローバル · パラメータがすべて異なる。
- * どちらでビルドされたかは<b>ビルド引数が決める</b> — Store ID があれば V2、なければ識別コードがあるとき V1。
- * 両方あれば V2 である(新規アカウントは V2 のみで、V1 の値は残っているだけだ)。
+ * 포트원이 설정된 채로 빌드됐나 — Store ID 가 있을 때만(V1 은 지웠다, 보안 감사 D9).
+ * [JA] PortOne を設定してビルドしたか — Store ID があるときだけ(V1 は削除した)。
  */
-describe("portOneVersion", () => {
-    it("Store ID 가 있으면 V2", () => {
-        expect(portOneVersion({ REACT_APP_PORTONE_STORE_ID: "store-1" })).toBe("v2");
+describe("portOneConfigured", () => {
+    it("Store ID 가 있으면 켜진다", () => {
+        expect(portOneConfigured({ REACT_APP_PORTONE_STORE_ID: "store-1" })).toBe(true);
     });
 
-    it("식별코드만 있으면 V1", () => {
-        expect(portOneVersion({ REACT_APP_PORTONE_IMP_CODE: "imp12345678" })).toBe("v1");
-    });
-
-    it("둘 다 있으면 V2 가 우선한다", () => {
-        expect(portOneVersion({
-            REACT_APP_PORTONE_STORE_ID: "store-1",
-            REACT_APP_PORTONE_IMP_CODE: "imp12345678",
-        })).toBe("v2");
-    });
-
-    it("둘 다 없으면 설정되지 않은 것이다", () => {
-        expect(portOneVersion({})).toBeNull();
+    it("🔴 없으면 설정되지 않은 것이다 — 옛 V1 식별코드(imp…)만으로는 켜지지 않는다", () => {
+        expect(portOneConfigured({})).toBe(false);
+        expect(portOneConfigured({ REACT_APP_PORTONE_IMP_CODE: "imp12345678" })).toBe(false);
     });
 });
 

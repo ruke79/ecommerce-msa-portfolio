@@ -907,26 +907,18 @@ public class OrderController {
     /**
      * 포트원 웹훅 — <b>인증 없이 열린 경로</b>.
      *
-     * <h3>⚠️ 포트원 V1 웹훅에는 서명이 없다</h3>
-     *
-     * <p>Stripe 와 달리 발신자를 증명할 서명이 없다. 그래서 <b>본문을 단서로만 쓴다</b> —
-     * {@code imp_uid} 하나만 취하고 금액·상태·주문 참조는 전부 버린 뒤 포트원 API 에 다시
-     * 물어본다. 자세한 근거는 {@code PortOnePaymentService} 주석에 있다.
+     * <p>발신자는 Standard Webhooks 헤더 셋의 서명이 증명한다 — 헤더가 없거나 틀리면 400 이고 본문을 읽지 않는다(헤더를
+     * {@code required = false} 로 받는 것은 그 판단을 서비스 한 곳에서 하기 위해서다). 서명이 맞아도 <b>본문은 단서로만
+     * 쓴다</b> — 결제 참조 하나만 취하고 금액·상태·주문은 포트원 API 에 다시 물어본다({@code PortOnePaymentService} 주석).
      *
      * <p>가상계좌처럼 <b>결제가 며칠 뒤에 완료되는</b> 수단에서는 이 경로가 유일하다 —
      * 복귀 콜백이 아예 없기 때문이다.
      *
      * <p>[JA] PortOne の Webhook — <b>認証なしで開いた経路</b>。
-     * ⚠️ PortOne V1 の Webhook には署名がない: Stripe と違い送信者を証明する署名がない。そこで <b>本文を手がかりとしてだけ使う</b> —
-     * {@code imp_uid} 1 つだけを取り、金額・状態・注文参照はすべて捨てた後 PortOne API に問い直す。詳しい根拠は {@code PortOnePaymentService} のコメントにある。
+     * 送信者は Standard Webhooks ヘッダー 3 つの署名が証明する — ヘッダーがないか違えば 400 で、本文を読まない({@code required = false} で
+     * 受けるのは、その判断をサービス一か所で行うため)。署名が合っても <b>本文は手がかりとしてだけ使う</b> — 決済参照 1 つだけを取り、
+     * 金額・状態・注文は PortOne API に問い直す({@code PortOnePaymentService} のコメント)。
      * 仮想口座のように <b>決済が数日後に完了する</b> 手段ではこの経路が唯一だ — 戻りのコールバックがまったくないからだ。
-     */
-    /**
-     * 포트원 웹훅. V2 는 Standard Webhooks 헤더 셋으로 서명을 보낸다 — V1 은 없다.
-     * 헤더가 없어도 받아들이고, 서명 검증 여부는 서비스가 버전에 따라 정한다.
-     *
-     * <p>[JA] PortOne の Webhook。V2 は Standard Webhooks のヘッダー 3 つで署名を送る — V1 にはない。
-     * ヘッダーがなくても受け入れ、署名検証の有無はサービスがバージョンに応じて決める。
      */
     @Operation(summary = "PortOne のウェブフック",
             description = "決済会社が呼ぶ。本文は手がかりとしてだけ使い、状態と金額は PortOne に照会する。")

@@ -1,8 +1,8 @@
 /**
  * 포트원 결제창의 실패 → 화면 언어의 안내 (docs/60 §12).
  *
- * <p>결제창이 실패하면 포트원은 <b>PG 가 쓴 문구</b>를 그대로 넘긴다 — V1 은 {@code error_msg}
- * ("[결제포기] 사용자가 결제를 취소하셨습니다"), V2 는 {@code message} 와 {@code code}. 국내 PG 라 대개 한국어이고,
+ * <p>결제창이 실패하면 포트원은 <b>PG 가 쓴 문구</b>를 그대로 넘긴다 — {@code message}
+ * ("[결제포기] 사용자가 결제를 취소하셨습니다")와 {@code code}. 국내 PG 라 대개 한국어이고,
  * 우리가 고를 수 없다. 예전에는 그 글자를 그대로 띄워서 일본어 화면에도 한국어가 나왔다.
  *
  * <p>그래서 <b>무슨 일인지를 알아보고</b> 사전 문구로 다시 말한다 — 취소, 잔액·한도, 카드 정보, 인증, 시간 초과. 알아보지
@@ -17,7 +17,7 @@
  * PG 는 "결제를 취소" 를 여러 모양으로 쓰고, 그것이 가장 흔한 실패다.
  *
  * <p>[JA] PortOne 決済画面の失敗 → 画面言語の案内(docs/60 §12)。決済画面が失敗すると PortOne は <b>PG が書いた文言</b>をそのまま渡す —
- * V1 は {@code error_msg}、V2 は {@code message} と {@code code}。国内 PG なので大抵韓国語で、こちらでは選べない。以前はその文字をそのまま表示し、日本語画面にも韓国語が出た。
+ * {@code message} と {@code code}。国内 PG なので大抵韓国語で、こちらでは選べない。以前はその文字をそのまま表示し、日本語画面にも韓国語が出た。
  * そこで<b>何が起きたかを判別して</b>辞書の文言で言い直す — キャンセル、残高 · 限度額、カード情報、認証、タイムアウト。判別できない文言は、
  * 韓国語画面なら PG の文言をそのまま見せる(原因を最もよく語るのがその文言だ)。他の言語なら一般案内に<b>エラーコードだけ</b>を付ける(あれば) —
  * カスタマーセンターが探せる手がかりは残し、読めない韓国語は見せない。原文はコンソールに残す。
@@ -40,11 +40,11 @@ const RULES = [
         [/본인\s*인증/, /인증.*(실패|오류)/, /3-?D\s*Secure/i, /authenticat/i]],
 ];
 
-/** 포트원 응답(V1·V2)에서 PG 문구와 코드를 꺼낸다. */
-// [JA] PortOne の応答(V1 · V2)から PG の文言とコードを取り出す。
+/** 포트원 응답에서 PG 문구와 코드를 꺼낸다. */
+// [JA] PortOne のレスポンスから PG の文言とコードを取り出す。
 export function portOneFailure(response) {
-    const message = response?.error_msg ?? response?.message ?? response?.pgMessage ?? "";
-    const code = response?.error_code ?? response?.code ?? response?.pgCode ?? "";
+    const message = response?.message ?? response?.pgMessage ?? "";
+    const code = response?.code ?? response?.pgCode ?? "";
     return { message: String(message), code: String(code) };
 }
 
@@ -62,9 +62,9 @@ export function classifyPortOneFailure(response) {
  *
  * @param t    사전
  * @param lang 화면 언어
- * @param response 포트원 결제창의 응답(V1 콜백 인자 · V2 requestPayment 결과)
+ * @param response 포트원 결제창의 응답(requestPayment 결과)
  *
- * <p>[JA] 画面に表示する文言。t は辞書、lang は画面言語、response は PortOne 決済画面の応答(V1 コールバック引数 · V2 requestPayment の結果)。
+ * <p>[JA] 画面に出す文言。t = 辞書、lang = 画面言語、response = PortOne 決済画面の応答(requestPayment の結果)。
  */
 export function portOneFailureText(t, lang, response) {
     const known = classifyPortOneFailure(response);

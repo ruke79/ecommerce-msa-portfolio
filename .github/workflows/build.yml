@@ -197,8 +197,6 @@ jobs:
           #    frontend image lacked the PortOne and currency settings — an image not usable in production as is.
           REACT_APP_API_URL: ${{ vars.REACT_APP_API_URL }}
           REACT_APP_PAYPAL_CLIENT_ID: ${{ vars.REACT_APP_PAYPAL_CLIENT_ID }}
-          REACT_APP_PORTONE_IMP_CODE: ${{ vars.REACT_APP_PORTONE_IMP_CODE }}
-          REACT_APP_PORTONE_PG: ${{ vars.REACT_APP_PORTONE_PG }}
           REACT_APP_PORTONE_STORE_ID: ${{ vars.REACT_APP_PORTONE_STORE_ID }}
           REACT_APP_PORTONE_CHANNEL_KEY: ${{ vars.REACT_APP_PORTONE_CHANNEL_KEY }}
           REACT_APP_STORE_CURRENCY: ${{ vars.REACT_APP_STORE_CURRENCY }}

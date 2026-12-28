@@ -5,7 +5,7 @@
 import { useReducer, useEffect, useState } from "react";
 import { cancelCart, emptyCart } from "../../redux/CartSlice";
 import { postRequest } from "util/api";
-import { loadPortOne, loadPortOneV2, newPortOnePaymentId, portOneCustomer, portOneRedirectUrl, portOneStoreDetails, portOneSupportsVirtualAccount, portOneVersion } from "util/portone";
+import { loadPortOne, newPortOnePaymentId, portOneConfigured, portOneCustomer, portOneRedirectUrl, portOneStoreDetails, portOneSupportsVirtualAccount } from "util/portone";
 import { portOneFailureText } from "util/portoneError";
 import { STORE_CURRENCY, amountString, chargeOf, portOneCurrencyCode } from "util/money";
 import { useMoney } from "hook/useMoney";
@@ -366,8 +366,11 @@ const Payment = ({ order, setLoading, setOrder }) => {
    * <b>포트원이 알려 준 실제 결제액을 DB 의 주문 총액과 대조</b>하기 때문이다. 사용자가
    * 1원으로 바꿔 결제하면 결제는 되지만 <b>주문에는 반영되지 않는다</b>(docs/35).
    *
-   * <p>{@code merchant_uid} 는 우리 {@code trackingId} 다. 웹훅이 어느 주문인지 아는
-   * 근거가 되므로 <b>반드시</b> 넣어야 한다.
+   * <p>결제 id 는 <b>우리가</b> 정하고({@code paymentId}, 시도마다 새 값), 주문과의 연결은 {@code customData} 의
+   * trackingId 다 — 서버가 포트원에 조회해 거기서 읽는다. 채널은 <b>채널 키</b>로 고른다(콘솔 → 결제 채널 → 채널 키).
+   *
+   * <p>⚠️ 통화. 국내 PG 는 KRW 로 결제한다. 이 상점의 주문 총액이 USD 면 서버의 통화
+   * 대조에서 거절된다 — 상점 통화(PAYPAL_CURRENCY)와 여기 통화가 같아야 한다(docs/49 §6).
    *
    * <p>[JA] ポートワン決済開始。
    * Stripe とは <b>形が違う</b>。Stripe はサーバーがセッションを作りブラウザが移動するが、
@@ -376,120 +379,19 @@ const Payment = ({ order, setLoading, setOrder }) => {
    * 🔒 {@code amount} はブラウザが決める — それでよい理由はサーバーが確認段階で
    * <b>ポートワンが知らせた実際の決済額を DB の注文総額と照合</b>するからだ。ユーザーが
    * 1 ウォンに変えて決済すると決済はされるが <b>注文には反映されない</b>(docs/35)。
-   * {@code merchant_uid} はこちらの {@code trackingId} だ。ウェブフックがどの注文か分かる
-   * 根拠になるので <b>必ず</b> 入れなければならない。
+   * 決済 id は <b>こちらが</b> 決め({@code paymentId}、試行ごとに新しい値)、注文との紐付けは {@code customData} の
+   * trackingId — サーバーがポートワンに照会しそこから読む。チャネルは <b>チャネルキー</b>で選ぶ(コンソール → 決済チャネル → チャネルキー)。
+   * ⚠️ 通貨。国内 PG は KRW で決済する。この店の注文総額が USD ならサーバーの通貨照合で拒否される —
+   * 店の通貨(PAYPAL_CURRENCY)とここの通貨が同じでなければならない(docs/49 §6)。
    */
   async function onPortOneHandler() {
-    const version = portOneVersion();
-    if (!version) {
+    if (!portOneConfigured()) {
       dispatch({
         type: "PAY_FAIL",
         payload: t("payment.error.portone_not_configured"),
       });
       return;
     }
-    if (version === "v2") {
-      return onPortOneV2Handler();
-    }
-
-    const impCode = process.env.REACT_APP_PORTONE_IMP_CODE;
-    dispatch({ type: "PAY_REQUEST" });
-    if (!(await renewStockHold())) return;
-    try {
-      const IMP = await loadPortOne();
-      IMP.init(impCode);
-
-      IMP.request_pay(
-        {
-          // 포트원 콘솔의 결제 채널에서 고른 PG 와 **같아야** 한다. 채널이 KG이니시스면
-          // html5_inicis, 토스페이먼츠면 tosspayments, 나이스면 nice — 다르면 결제창이
-          // "등록되지 않은 PG" 로 뜬다. 빌드 인자로 받고 기본은 테스트 상점의 이니시스다.
-          // [JA] ポートワンコンソールの決済チャネルで選んだ PG と **同じでなければならない**。チャネルが KG イニシスなら
-          //      html5_inicis、トスペイメンツなら tosspayments、ナイスなら nice — 違うと決済ウィンドウが
-          //      「登録されていない PG」と表示される。ビルド引数で受け、デフォルトはテスト店舗のイニシスだ。
-          pg: process.env.REACT_APP_PORTONE_PG || "html5_inicis",
-          // 가상계좌는 pay_method: "vbank". 발급되면 콜백의 status 가 "ready" 로 오고
-          // 서버가 포트원에 조회해 계좌를 주문에 붙인다 — 입금 대기(UNPAID).
-          // [JA] 仮想口座は pay_method: "vbank"。発行されるとコールバックの status が "ready" で来て
-          //      サーバーがポートワンに照会し口座を注文に付ける — 入金待ち(UNPAID)。
-          pay_method: portOnePayMethod === "vbank" ? "vbank" : "card",
-          merchant_uid: order.trackingId,
-          name: t("payment.portone.order_name", { id: order.id }),
-          // 청구 금액(KRW). 상점 통화의 total 이 아니다 — 서버가 이 값과 대조한다.
-          // [JA] 請求金額(KRW)。ストア通貨の total ではない — サーバーがこの値と照合する。
-          amount: charge.amount,
-          currency: charge.currency,
-          buyer_email: user.email,
-        },
-        async (response) => {
-          // success 가 false 면 사용자가 취소했거나 PG 가 거절한 것이다.
-          // [JA] success が false ならユーザーがキャンセルしたか PG が拒否したのだ。
-          if (!response.success) {
-            dispatch({
-              type: "PAY_FAIL",
-              // PG 가 쓴 문구(대개 한국어)를 그대로 띄우지 않는다 — 알아보고 화면 언어로(util/portoneError).
-              // [JA] PG が書いた文言(たいてい韓国語)をそのまま出さない — 判別して画面の言語で(util/portoneError)。
-              payload: portOneFailureText(t, lang, response),
-            });
-            return;
-          }
-
-          try {
-            // 🔒 보내는 것은 imp_uid 하나다. 금액도 상태도 보내지 않는다 —
-            //    서버가 포트원에 다시 조회해 확인한다.
-            // [JA] 🔒 送るのは imp_uid ひとつだ。金額も状態も送らない —
-            //      サーバーがポートワンに再照会して確認する。
-            const res = await postRequest("/order-service/api/order/payment/portone/confirm", {
-              trackingId: order.trackingId,
-              providerPaymentId: response.imp_uid,
-            });
-            afterPortOneConfirm(res);
-          } catch (error) {
-            console.error("PortOne confirm error: ", error);
-            // 결제는 됐는데 반영이 실패한 상태다. 웹훅이 뒤늦게 반영할 수 있으므로
-            // "실패"가 아니라 "확인 중"이라고 말한다.
-            // [JA] 決済はされたが反映が失敗した状態だ。ウェブフックが遅れて反映しうるので
-            //      「失敗」ではなく「確認中」と言う。
-            dispatch({
-              type: "PAY_FAIL",
-              payload: t("payment.confirm_delayed"),
-            });
-          }
-        }
-      );
-    } catch (error) {
-      console.error("PortOne load error: ", error);
-      dispatch({ type: "PAY_FAIL", payload: error.message });
-    }
-  }
-
-  /**
-   * 포트원 <b>V2</b> — 계정에 {@code imp…} 가 없고 {@code store-…} 만 있을 때.
-   *
-   * <p>V1 과 다른 것 셋:
-   * <ul>
-   *   <li>결제 id 를 <b>우리가</b> 정한다({@code paymentId}). 시도마다 새 값이다.</li>
-   *   <li>주문과의 연결은 {@code merchant_uid} 가 아니라 {@code customData} 다 — 서버가
-   *       포트원에 조회해 거기서 trackingId 를 읽는다.</li>
-   *   <li>PG 코드가 아니라 <b>채널 키</b>로 채널을 고른다(콘솔 → 결제 채널 → 채널 키).</li>
-   * </ul>
-   *
-   * <p>금액을 브라우저가 정해도 되는 이유는 V1 과 같다 — 서버가 포트원이 알려 준 실제
-   * 결제액을 DB 의 주문 총액과 대조한다(docs/35).
-   *
-   * <p>⚠️ 통화. 국내 PG 는 KRW 로 결제한다. 이 상점의 주문 총액이 USD 면 서버의 통화
-   * 대조에서 거절된다 — 상점 통화(PAYPAL_CURRENCY)와 여기 통화가 같아야 한다(docs/49 §6).
-   *
-   * <p>[JA] ポートワン <b>V2</b> — アカウントに {@code imp…} がなく {@code store-…} だけあるとき。
-   * V1 と違う点は三つ: 決済 id を <b>こちらが</b> 決める({@code paymentId}、試行ごとに新しい値)。
-   * 注文との紐付けは {@code merchant_uid} ではなく {@code customData} — サーバーがポートワンに照会しそこから trackingId を読む。
-   * PG コードではなく <b>チャネルキー</b>でチャネルを選ぶ(コンソール → 決済チャネル → チャネルキー)。
-   * 金額をブラウザが決めてよい理由は V1 と同じ — サーバーがポートワンの知らせた実際の
-   * 決済額を DB の注文総額と照合する(docs/35)。
-   * ⚠️ 通貨。国内 PG は KRW で決済する。このストアの注文総額が USD ならサーバーの通貨
-   * 照合で拒否される — ストア通貨(PAYPAL_CURRENCY)とここの通貨が同じでなければならない(docs/49 §6)。
-   */
-  async function onPortOneV2Handler() {
     const storeId = process.env.REACT_APP_PORTONE_STORE_ID;
     const channelKey = process.env.REACT_APP_PORTONE_CHANNEL_KEY;
     if (!channelKey) {
@@ -503,7 +405,7 @@ const Payment = ({ order, setLoading, setOrder }) => {
     dispatch({ type: "PAY_REQUEST" });
     if (!(await renewStockHold())) return;
     try {
-      const PortOne = await loadPortOneV2();
+      const PortOne = await loadPortOne();
       const paymentId = newPortOnePaymentId();
       const storeDetails = portOneStoreDetails(charge.currency, process.env.REACT_APP_PORTONE_STORE_EMAIL);
 
@@ -541,8 +443,8 @@ const Payment = ({ order, setLoading, setOrder }) => {
         customData: { trackingId: order.trackingId },
       });
 
-      // V2 는 실패를 예외가 아니라 code 가 있는 응답으로 준다(사용자 취소 포함).
-      // [JA] V2 は失敗を例外ではなく code のある応答で返す(ユーザーキャンセルを含む)。
+      // 포트원은 실패를 예외가 아니라 code 가 있는 응답으로 준다(사용자 취소 포함).
+      // [JA] ポートワンは失敗を例外ではなく code のある応答で返す(ユーザーのキャンセルを含む)。
       if (!response || response.code !== undefined) {
         dispatch({
           type: "PAY_FAIL",
@@ -560,14 +462,14 @@ const Payment = ({ order, setLoading, setOrder }) => {
         });
         afterPortOneConfirm(res);
       } catch (error) {
-        console.error("PortOne V2 confirm error: ", error);
+        console.error("PortOne confirm error: ", error);
         dispatch({
           type: "PAY_FAIL",
           payload: t("payment.confirm_delayed"),
         });
       }
     } catch (error) {
-      console.error("PortOne V2 load error: ", error);
+      console.error("PortOne load error: ", error);
       dispatch({ type: "PAY_FAIL", payload: error.message });
     }
   }

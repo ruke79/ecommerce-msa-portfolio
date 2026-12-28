@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import tools.jackson.databind.json.JsonMapper;
 import com.project.order_service.payment.portone.PortOneGateway;
+import com.project.order_service.payment.portone.PortOneV2WebhookVerifier;
 import com.project.order_service.payment.stripe.StripeCheckoutGateway;
 import com.project.order_service.payment.stripe.StripeWebhookVerifier;
 import com.project.order_service.service.BankTransferService;
@@ -90,15 +91,26 @@ class OptionalPaymentServicesWiringTest {
     }
 
     @Test
-    @DisplayName("portone.enabled=true 면 포트원 서비스만 생긴다 — V1 은 웹훅 검증기 없이")
+    @DisplayName("portone.enabled=true 면 포트원 서비스만 생긴다")
     void portOneOn() {
         runner.withPropertyValues("portone.enabled=true")
                 .withBean(PortOneGateway.class, () -> mock(PortOneGateway.class))
+                .withBean(PortOneV2WebhookVerifier.class, () -> mock(PortOneV2WebhookVerifier.class))
                 .run(ctx -> {
                     assertThat(ctx).hasNotFailed();
                     assertThat(ctx).hasSingleBean(PortOnePaymentService.class);
                     assertThat(ctx).doesNotHaveBean(StripePaymentService.class);
                 });
+    }
+
+    /** 🔒 서명 검증기가 없으면 뜨지 않는다 — 검증 없는 웹훅이 조용히 열리지 않게(보안 감사 D9). */
+    // [JA] 🔒 署名の検証器がなければ起動しない — 検証なしの Webhook が黙って開かないように。
+    @Test
+    @DisplayName("🔒 포트원을 켰는데 웹훅 검증기가 없으면 기동이 막힌다")
+    void portOneWithoutVerifierFails() {
+        runner.withPropertyValues("portone.enabled=true")
+                .withBean(PortOneGateway.class, () -> mock(PortOneGateway.class))
+                .run(ctx -> assertThat(ctx).hasFailed());
     }
 
     /** 켰는데 게이트웨이가 없으면 — 그건 설정 오류이고 기동이 막혀야 한다(반쯤 켜진 상태 금지). */

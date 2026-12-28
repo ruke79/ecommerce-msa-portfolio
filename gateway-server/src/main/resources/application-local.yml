@@ -525,8 +525,8 @@ spring:
             #    반영이 안 된다" 로 나타난다.
             #
             # RemoveRequestHeader=Cookie 는 그대로 둔다. 서명 대상은 본문이라 영향이 없다.
-            # 포트원 웹훅 — 같은 이유로 공개다. ⚠️ 포트원 V1 은 서명이 없으므로 이 경로는
-            # **본문을 단서로만** 쓴다(imp_uid 하나만 취하고 포트원 API 에 다시 조회한다).
+            # 포트원 웹훅 — 같은 이유로 공개다. 발신자는 order-service 가 서명으로 확인하고,
+            # 그래도 **본문은 단서로만** 쓴다(결제 참조 하나만 취하고 포트원 API 에 다시 조회한다).
             # 근거는 PortOnePaymentService 주석에 있다.
             # [JA] ── Stripe Webhook — 認証のない公開パス ── 🔒 Stripe はこちらのトークンを持てないので JwtAuthorization をかけられない。
             #      「本当に Stripe が送ったか」は**Stripe-Signature ヘッダーの HMAC 署名**が答え、order-service の StripeWebhookVerifier がそれを検証する。検証を飛ばすと
@@ -534,7 +534,7 @@ spring:
             #      ⚠️ **order-service ルートより上になければならない。** 下のルートが /order-service/** をすべて捕まえるので、順序が変わるとこのパスも JwtAuthorization を通って 401 になる。
             #      Stripe は 401 を受けると再試行してから諦め、その結果は「決済はされたのに注文に反映されない」として現れる。
             #      RemoveRequestHeader=Cookie はそのままにする。署名対象は本文なので影響がない。
-            #      PortOne Webhook — 同じ理由で公開である。⚠️ PortOne V1 は署名がないので、このパスは**本文を手がかりとしてだけ**使う(imp_uid 一つだけを取り PortOne API に再照会する)。
+            #      PortOne Webhook — 同じ理由で公開である。送信者は order-service が署名で確認し、それでも**本文は手がかりとしてだけ**使う(決済参照一つだけを取り PortOne API に再照会する)。
             #      根拠は PortOnePaymentService のコメントにある。
             - id: order-service-portone-webhook
               uri: lb://order-service

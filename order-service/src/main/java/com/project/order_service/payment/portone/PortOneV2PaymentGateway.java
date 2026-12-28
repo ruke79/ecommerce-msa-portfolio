@@ -19,35 +19,34 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 포트원 <b>V2</b> 어댑터 — {@code api.portone.io}.
  *
- * <h3>V1 과 다른 점</h3>
+ * <h3>규격</h3>
  *
  * <ul>
- *   <li><b>인증</b>: 토큰 교환이 없다. 매 요청에 {@code Authorization: PortOne {API_SECRET}}</li>
- *   <li><b>결제 참조</b>: 포트원이 발급하는 {@code imp_uid} 가 아니라 <b>우리가 정하는
+ *   <li><b>인증</b>: 매 요청에 {@code Authorization: PortOne {API_SECRET}}</li>
+ *   <li><b>결제 참조</b>: 포트원이 발급하는 값이 아니라 <b>우리가 정하는
  *       {@code paymentId}</b> 다. 브라우저가 결제창을 열 때 정하고, 조회·취소·웹훅이 전부
  *       그 값으로 온다</li>
- *   <li><b>주문 참조</b>: {@code merchant_uid} 가 없다. 대신 결제 요청에 실은
+ *   <li><b>주문 참조</b>: 결제 요청에 실은
  *       {@code customData}(문자열)를 포트원이 보관하고 조회 응답에 돌려준다 — 거기에
  *       {@code trackingId} 를 넣는다</li>
- *   <li><b>실패 응답</b>: V1 은 HTTP 200 에 {@code code != 0} 이었지만 V2 는 <b>HTTP 4xx</b>
+ *   <li><b>실패 응답</b>: <b>HTTP 4xx</b>
  *       + {@code {type, message}} 다. RestClient 가 예외로 바꿔 주므로 catch 에서 잡는다</li>
  *   <li><b>웹훅</b>: Standard Webhooks 서명이 있다({@link PortOneV2WebhookVerifier})</li>
  * </ul>
  *
- * <p><b>실제 응답과 어긋나면 {@link #toVerified} 하나만 고치면 된다</b> — V1 과 같은 이유로
+ * <p><b>실제 응답과 어긋나면 {@link #toVerified} 하나만 고치면 된다</b> — 그래서
  * 매핑을 한 곳에 모았다. docs/49 §8 의 "실제 API 로 검증하지 못했다" 는 여기도 해당한다.
  *
  * <p>[JA] PortOne <b>V2</b> アダプタ — {@code api.portone.io}。
- * <b>V1 との違い</b>:
- * <b>認証</b>: トークン交換がない。毎リクエストに {@code Authorization: PortOne {API_SECRET}}。
- * <b>決済参照</b>: PortOne が発行する {@code imp_uid} ではなく<b>当方が決める {@code paymentId}</b> である。
+ * <b>認証</b>: 毎リクエストに {@code Authorization: PortOne {API_SECRET}}。
+ * <b>決済参照</b>: PortOne が発行する値ではなく<b>当方が決める {@code paymentId}</b> である。
  * ブラウザが決済画面を開く時に決め、照会・取消・Webhook がすべてその値で来る。
- * <b>注文参照</b>: {@code merchant_uid} がない。代わりに決済リクエストに載せた {@code customData}(文字列)を
+ * <b>注文参照</b>: 決済リクエストに載せた {@code customData}(文字列)を
  * PortOne が保管して照会応答で返す — そこに {@code trackingId} を入れる。
- * <b>失敗応答</b>: V1 は HTTP 200 に {@code code != 0} だったが、V2 は<b>HTTP 4xx</b> + {@code {type, message}} である。
+ * <b>失敗応答</b>: <b>HTTP 4xx</b> + {@code {type, message}} である。
  * RestClient が例外に変えるので catch で捕まえる。
  * <b>Webhook</b>: Standard Webhooks の署名がある({@link PortOneV2WebhookVerifier})。
- * <b>実際の応答とずれたら {@link #toVerified} 一つだけ直せばよい</b> — V1 と同じ理由で
+ * <b>実際の応答とずれたら {@link #toVerified} 一つだけ直せばよい</b> — そのために
  * マッピングを一か所に集めた。docs/49 §8 の「実際の API で検証できていない」はここにも当てはまる。
  */
 @Slf4j

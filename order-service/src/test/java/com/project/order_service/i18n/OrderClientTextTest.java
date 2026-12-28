@@ -59,21 +59,18 @@ class OrderClientTextTest {
                 .isEqualTo("決済処理に失敗しました：決済が完了していません：provider=STRIPE, status=unpaid");
     }
 
-    /** 🔒 포트원(PG)이 쓴 문구는 일본어 응답에 싣지 않는다 — 읽을 수 없는 한국어다. 코드만 남기고 원문은 로그에 있다(docs/60 §12). */
-    // [JA] 🔒 PortOne(PG)が書いた文言は日本語応答に載せない — 読めない韓国語である。コードだけ残し、原文はログにある(docs/60
-    //      §12)。
+    /** 🔒 포트원(PG)이 쓴 문구는 일본어 응답에 싣지 않는다 — 읽을 수 없는 한국어다. 원문은 로그에 있다(docs/60 §12). */
+    // [JA] 🔒 PortOne(PG)が書いた文言は日本語応答に載せない — 読めない韓国語である。原文はログにある(docs/60 §12)。
     @Test
-    @DisplayName("포트원 거절 — 일본어에서는 PG 원문을 빼고 코드만")
+    @DisplayName("포트원 거절 — 일본어에서는 PG 원문을 뺀다")
     void portOneProviderTextIsDropped() {
-        assertThat(ja("결제를 처리하지 못했습니다: 포트원이 조회를 거부했습니다: code=-1, message=존재하지 않는 결제정보입니다"))
-                .isEqualTo("決済処理に失敗しました：PortOne が照会を拒否しました（エラーコード：-1）");
-        assertThat(ja("포트원이 환불을 거부했습니다: code=1, message=이미 전액취소된 주문입니다"))
-                .isEqualTo("PortOne が返金を拒否しました（エラーコード：1）");
         assertThat(ja("포트원 결제 조회 실패: payment-1 — 400 Bad Request: {\"type\":\"PAYMENT_NOT_FOUND\",\"message\":\"결제 건이 존재하지 않습니다.\"}"))
                 .isEqualTo("PortOne 決済の照会に失敗しました：payment-1");
         // 한국어 요청은 그대로 — 원문이 원인을 가장 잘 말해 준다
         // [JA] 韓国語リクエストはそのまま — 原文が原因を最もよく語る
-        assertThat(ClientText.localize("포트원이 환불을 거부했습니다: code=1, message=이미 전액취소된 주문입니다", Locale.KOREAN))
-                .isEqualTo("포트원이 환불을 거부했습니다: code=1, message=이미 전액취소된 주문입니다");
+        assertThat(ClientText.localize("포트원 환불 요청 실패: payment-1 — 이미 전액취소된 주문입니다", Locale.KOREAN))
+                .isEqualTo("포트원 환불 요청 실패: payment-1 — 이미 전액취소된 주문입니다");
+        assertThat(ja("포트원 환불 요청 실패: payment-1 — 이미 전액취소된 주문입니다"))
+                .isEqualTo("PortOne への返金リクエストに失敗しました：payment-1");
     }
 }

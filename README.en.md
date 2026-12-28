@@ -133,9 +133,9 @@ I write up what I measured, and where I had been measuring it wrong — [Zenn](h
 | Operations | 6-node k3s — OCI Ampere (arm64 · server · apps · Kafka · Redis primary · two Sentinels) · a DB node (PostgreSQL primary — since 2026-12-08) · a data node in the same VCN (PostgreSQL standby) · a state node (joined 2026-12-13 — Redis replica · one Sentinel since 2026-12-17, room for a cache shard · Kafka) · an app node (HPA trials only) · a remote node at home (frontend only, k3s built-in WireGuard) · **zero inbound ports** (Cloudflare Tunnel) · service-to-service **mTLS** (per-service certificates, auto-renewed by cert-manager) |
 | Security | Service-to-service mTLS · identity headers enforced · **immediate access-token revocation** (401 right after logout or password change) · two-factor authentication (TOTP · SMS) with recovery codes · actuator **on a separate management port** · egress NetworkPolicy · production Secrets stored in the repo as **SOPS ciphertext** · the admin role is granted **only to two-factor or passkey logins**, and refunds, role changes and the like only within 10 minutes of login · an append-only **audit log** of admin actions — these two are code as of 2026-12-27, in production from the next deployment ([docs/140](docs/140-admin-audit-log.md) · [141](docs/141-admin-two-factor-and-recent-login.md)) |
 | Observability | **5 SLOs** (availability · latency) with 14-day error-budget alerts · monitoring from outside the site · RED dashboard built from traces · GC and consumer-lag metrics · runbooks for the 27 critical alerts ([docs/124](docs/124-alert-runbook.md)) |
-| Tests | Backend **3,849 tests** · Frontend **1,173 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-129** (regression guards, each confirmed to fail when the fix is reverted) |
+| Tests | Backend **3,852 tests** · Frontend **1,172 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-129** (regression guards, each confirmed to fail when the fix is reverted) |
 | Deployment | GitHub Actions — images tagged with the commit SHA are built **once** (amd64 · arm64) → integration and acceptance tests → **approval** → a runner on the production node deploys. **Automatic rollback** on smoke-test failure |
-| Payments | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts, partial refunds |
+| Payments | PayPal · Stripe · PortOne · bank transfer · virtual accounts, partial refunds |
 | i18n | Korean · Japanese (1,091 UI strings, about 290 server response messages) |
 | Documentation | design and incident write-ups **126** ([docs/](docs/README.md)) · design specifications **5** (use cases · classes · business processes · sequence/state · DB relationship decisions — [docs/design/](docs/design/01-use-cases.md)) · failure-response set **14** (failure inventory · recovery test plan · OWASP Top 10 mapping · 35 scenarios in ranking order · reproduction runbook — [docs/failure/](docs/failure/01-failure-catalog.md)) · operations scripts **69** ([ops/](ops/README.md)) |
 
@@ -218,7 +218,7 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 - **Cause:** The server trusted the browser's "I paid" as-is.
 - **Fix:** The server re-queries the payment provider's API and checks it against the **amount stored in the DB** and the currency. A unique constraint on the payment id prevents reuse. If configuration is empty, payment is refused (fail closed).
-- **Extension:** Payment methods were factored out behind a single port, carrying PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual accounts. Partial refunds reconcile against the provider-side balance (`checksum` / `currentCancellableAmount`) so that **the same refund is never issued twice**.
+- **Extension:** Payment methods were factored out behind a single port, carrying PayPal · Stripe · PortOne · bank transfer · virtual accounts. Partial refunds reconcile against the provider-side balance (`currentCancellableAmount`) so that **the same refund is never issued twice**.
 - **Verification:** Stripe was verified in production through payment and refund.
 - → [docs/35](docs/35-payment-verification.md) · [docs/49](docs/49-payment-providers.md)
 
@@ -310,7 +310,7 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 | **Find** | Category · subcategory hierarchy · filters (price range · color · size · brand · style) · name search with morphological analysis (nori) · promotions · restock alerts · reviews and ratings · wishlist |
 | **Cart** | Server-side, so the same contents on every device. At checkout **prices and stock are re-read**, so you never pay the price from when the item was added |
 | **Order** | Saga orchestration coordinates stock reservation · coupons · payment · delivery and compensates on failure. **Idempotency keys** prevent duplicate orders, **one payment window per order** (reopening it in another tab does not double-charge) · a coupon is held exclusively by the order that started payment |
-| **Payment** | PayPal · Stripe · PortOne V1/V2 · bank transfer · virtual account. Partial refunds · returns · purchase confirmation. Double payments are rejected and raise an **alert** (a person checks and returns the money) |
+| **Payment** | PayPal · Stripe · PortOne · bank transfer · virtual account. Partial refunds · returns · purchase confirmation. Double payments are rejected and raise an **alert** (a person checks and returns the money) |
 | **Delivery** | Split shipments (status per box) · international shipping (customs) · carrier tracking (17TRACK — status-based polling + signature-verified webhook) · **partial cancellation for sold-out items** (ship what is there, refund the rest) |
 | **Members** | Email verification · social login · two-factor auth (TOTP · SMS) · recovery codes · passkeys (WebAuthn) · multi-login detection · advice to change leaked passwords · **access tokens return 401 from the moment you log out** |
 | **Support** | Friend chat and 1:1 customer support (STOMP). Delivered through Redis so everyone receives it even when pods are scaled out |
@@ -334,8 +334,8 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 ## Testing and quality mechanisms
 
-- **Backend 3,849 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
-- **Frontend 1,173 tests** — besides UI behavior tests, there are guards that inspect code structure.
+- **Backend 3,852 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
+- **Frontend 1,172 tests** — besides UI behavior tests, there are guards that inspect code structure.
   - No hard-coded strings in the UI (searched via the syntax tree)
   - Import paths resolve the same way in webpack and jest
 - **Configuration guardrails (B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-129)** — read configuration files and code to catch "defects you only discover at startup" at build time. Examples:

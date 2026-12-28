@@ -16,27 +16,27 @@ const tFor = (dict) => (key, vars = {}) =>
  */
 describe("util/portoneError", () => {
   it.each([
-    [{ error_msg: "[결제포기] 사용자가 결제를 취소하셨습니다" }, "canceled"],
+    [{ message: "[결제포기] 사용자가 결제를 취소하셨습니다" }, "canceled"],
     [{ code: "FAILURE_TYPE_PG", message: "[PAY_PROCESS_CANCELED] 사용자가 결제를 취소하였습니다." }, "canceled"],
-    [{ error_msg: "결제 가능 시간이 초과되었습니다" }, "timeout"],
-    [{ error_msg: "잔액이 부족합니다" }, "insufficient"],
-    [{ error_msg: "[카드사] 한도초과" }, "insufficient"],
-    [{ error_msg: "유효기간 오류" }, "card"],
-    [{ error_msg: "카드 비밀번호 오류 횟수 초과" }, "card"],
-    [{ error_msg: "본인인증에 실패했습니다" }, "auth"],
+    [{ message: "결제 가능 시간이 초과되었습니다" }, "timeout"],
+    [{ message: "잔액이 부족합니다" }, "insufficient"],
+    [{ message: "[카드사] 한도초과" }, "insufficient"],
+    [{ message: "유효기간 오류" }, "card"],
+    [{ message: "카드 비밀번호 오류 횟수 초과" }, "card"],
+    [{ message: "본인인증에 실패했습니다" }, "auth"],
   ])("%j → %s", (response, kind) => {
     expect(classifyPortOneFailure(response)?.kind).toBe(kind);
   });
 
   it("🔴 일본어 화면에는 PG 의 한국어가 나오지 않는다 — 알아본 것은 사전 문구로", () => {
-    const text = portOneFailureText(tFor(ja), "ja", { error_msg: "[결제포기] 사용자가 결제를 취소하셨습니다" });
+    const text = portOneFailureText(tFor(ja), "ja", { message: "[결제포기] 사용자가 결제를 취소하셨습니다" });
     expect(text).toBe(ja["payment.portone.error.canceled"]);
     expect(text).not.toMatch(/[가-힣]/);
   });
 
   it("🔴 알아보지 못한 문구 — 일본어면 일반 안내 + 오류 코드, 원문은 빼고", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-    const text = portOneFailureText(tFor(ja), "ja", { error_code: "F400", error_msg: "가맹점 설정 오류입니다" });
+    const text = portOneFailureText(tFor(ja), "ja", { code: "F400", message: "가맹점 설정 오류입니다" });
     expect(text).toContain("F400");
     expect(text).not.toMatch(/[가-힣]/);
     expect(warn).toHaveBeenCalled();
@@ -44,7 +44,7 @@ describe("util/portoneError", () => {
   });
 
   it("알아보지 못한 문구 — 한국어 화면이면 PG 원문 그대로(원인을 가장 잘 말한다)", () => {
-    expect(portOneFailureText(tFor(ko), "ko", { error_msg: "가맹점 설정 오류입니다" })).toBe("가맹점 설정 오류입니다");
+    expect(portOneFailureText(tFor(ko), "ko", { message: "가맹점 설정 오류입니다" })).toBe("가맹점 설정 오류입니다");
   });
 
   it("문구도 코드도 없으면 '결제가 완료되지 않았습니다'", () => {

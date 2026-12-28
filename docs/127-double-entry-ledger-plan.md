@@ -16,7 +16,7 @@
 | pay-service `pay.payment` | 決済一件 = 一行（`amounts` · `payment_status` COMPLETED / CANCELED / FAILED · 通貨列なし） | 返金ならその行を CANCELED で**上書き**する（`Payment.markCanceled`）。いつ いくら出たかの履歴がない。**部分返金は来ない** — order が CANCELED を送るのは残り数量が 0 になるときだけ（`OrderDataService.refundOrder` · `recordExternalRefund`） |
 | order-service `orders.orders` | `total`（店舗通貨） · `total_before_discount` · `shipping_price` · `refunded_amount` · `refunded_charged_amount` · 請求通貨 `currency` · `charged_amount` · `fx_rate`（V6 · V9） | 累計値だけ — 時点ごとの残高を作り直せない。クーポン割引は `total_before_discount − total` を計算して初めて見える |
 | order-service `orders.order_refund`（V9） | 返金一件 = 一行 — 店舗通貨 `amount` · 請求通貨 `charged_amount` · `currency` · 品目 JSON · 返金参照 | 決済側の相手勘定がない（何から抜けたお金か） |
-| 提供者の呼び出し | order-service `payment/` — PayPal · Stripe · PortOne V1 · V2（仮想口座を含む） · 銀行振込（状態機械、`BankTransferService`） | PG 手数料を読む所がない（PayPal `seller_receivable_breakdown` · Stripe balance transaction を使っていない）。精算入金の記録なし |
+| 提供者の呼び出し | order-service `payment/` — PayPal · Stripe · PortOne（仮想口座を含む） · 銀行振込（状態機械、`BankTransferService`） | PG 手数料を読む所がない（PayPal `seller_receivable_breakdown` · Stripe balance transaction を使っていない）。精算入金の記録なし |
 | 紛争 · チャージバック | `PaypalWebhookService` — 紛争はログ · 指標（`order.payment.dispute`）だけ、お金が実際に抜けたチャージバックは `recordExternalRefund` | チャージバック手数料なし |
 
 **だから今は答えられない質問**: ある日の時点で PG から受け取るお金（未収金）はいくらか · 売上 − 返金 − 割引 = 純売上はいくらか · 配送前でまだ売上ではないお金（前受金）はいくらか · PG の精算明細と自分たちの記録は合っているか。

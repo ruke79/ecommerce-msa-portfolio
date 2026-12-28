@@ -388,16 +388,13 @@ Stripe 환불 응답에 금액이 없습니다: {} (status={})
 Stripe 세션에 주문 참조가 없습니다: {}
 = Stripe セッションに注文参照がありません：{}
 
-# ── 포트원(PortOne V1·V2) ─────────────────────────────────────────────
-# message={}·"— {}" 는 포트원(PG)이 쓴 문구다(대개 한국어). 일본어에서는 빼고 코드만 남긴다 — 원문은 로그에 있다(docs/60 §12).
+# ── 포트원(PortOne V2) ─────────────────────────────────────────────
+# "— {}" 는 포트원(PG)이 쓴 문구다(대개 한국어). 일본어에서는 뺀다 — 원문은 로그에 있다(docs/60 §12).
 포트원 가상계좌 응답에 계좌번호가 없습니다: {}
 = PortOne の仮想口座応答に口座番号がありません：{}
 
 포트원 결제에 주문 참조가 없습니다: {}
 = PortOne の決済に注文参照がありません：{}
-
-포트원 환불 요청 실패: {}
-= PortOne への返金リクエストに失敗しました：{}
 
 포트원 환불 요청 실패: {} — {}
 = PortOne への返金リクエストに失敗しました：{0}
@@ -405,14 +402,8 @@ Stripe 세션에 주문 참조가 없습니다: {}
 포트원 환불 응답이 비어 있습니다: {}
 = PortOne の返金応答が空です：{}
 
-포트원이 환불을 거부했습니다: code={}, message={}
-= PortOne が返金を拒否しました（エラーコード：{0}）
-
 포트원 환불 응답에 취소액이 없습니다: {} (status={})
 = PortOne の返金応答に取消額がありません：{} (status={})
-
-포트원 결제 조회 실패: {}
-= PortOne 決済の照会に失敗しました：{}
 
 포트원 결제 조회 실패: {} — {}
 = PortOne 決済の照会に失敗しました：{0}
@@ -420,20 +411,8 @@ Stripe 세션에 주문 참조가 없습니다: {}
 포트원 응답이 비어 있습니다: {}
 = PortOne からの応答が空です：{}
 
-포트원이 조회를 거부했습니다: code={}, message={}
-= PortOne が照会を拒否しました（エラーコード：{0}）
-
 포트원 응답에 금액이 없습니다: {} (status={})
 = PortOne の応答に金額がありません：{} (status={})
-
-포트원 인증에 실패했습니다.
-= PortOne の認証に失敗しました。
-
-포트원 인증에 실패했습니다 — 키를 확인하세요.
-= PortOne の認証に失敗しました。キーを確認してください。
-
-포트원 토큰 응답이 비어 있습니다.
-= PortOne のトークン応答が空です。
 
 환불 요청 본문을 만들지 못했습니다.
 = 返金リクエストの本文を作成できませんでした。
@@ -504,16 +483,13 @@ paypal.verification.mode 는 http 또는 disabled 여야 합니다: {}
 PayPal 결제 검증에 자격증명이 필요합니다. PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET 를 채우거나, 검증 없이 돌리려면 PAYPAL_VERIFICATION_MODE=disabled 를 명시하세요.
 = -
 
-portone.version=v2 인데 PORTONE_V2_API_SECRET 이 비어 있습니다. 콘솔 → 결제연동 → API Keys 의 V2 API Secret 을 채우거나 PORTONE_ENABLED=false 로 끄세요.
+portone.enabled=true 인데 PORTONE_V2_API_SECRET 이 비어 있습니다. 콘솔 → 결제연동 → API Keys 의 V2 API Secret 을 채우거나 PORTONE_ENABLED=false 로 끄세요.
 = -
 
-portone.version 은 v1 또는 v2 여야 합니다: {}
+portone.version 은 v2 만 지원합니다: {}
 = -
 
-portone.enabled=true 인데 PORTONE_API_KEY / PORTONE_API_SECRET 이 비어 있습니다. 채우거나 PORTONE_ENABLED=false 로 끄세요. (콘솔에 imp… 식별코드가 없고 store-… 만 보이면 V2 계정입니다 — PORTONE_VERSION=v2)
-= -
-
-portone.version=v2 인데 PORTONE_V2_WEBHOOK_SECRET 이 비어 있습니다. 콘솔 → 결제연동 → 웹훅에서 엔드포인트를 만들면 나오는 whsec_… 을 채우세요.
+portone.enabled=true 인데 PORTONE_V2_WEBHOOK_SECRET 이 비어 있습니다. 콘솔 → 결제연동 → 웹훅에서 엔드포인트를 만들면 나오는 whsec_… 을 채우세요.
 = -
 
 stripe.enabled=true 인데 STRIPE_SECRET_KEY 가 비어 있습니다. 키를 채우거나 STRIPE_ENABLED=false 로 끄세요.

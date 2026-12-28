@@ -15,8 +15,8 @@ import java.time.LocalDateTime;
  * 入金すると PortOne が決済完了 Webhook を送り、それがそのまま入金確認になる — 管理者が通帳を
  * 見る必要がない。
  *
- * @param bank          은행 이름·코드(V1 은 이름, V2 는 코드). 화면에 그대로 보여 준다
- *                      [JA] 銀行名・コード(V1 は名前、V2 はコード)。画面にそのまま表示する
+ * @param bank          은행 이름·코드(포트원은 코드로 준다). 화면에 그대로 보여 준다
+ *                      [JA] 銀行名・コード(PortOne はコードで返す)。画面にそのまま表示する
  * @param accountNumber 가상계좌 번호
  *                      [JA] 仮想口座番号
  * @param holder        예금주(상점 쪽 표시 이름)

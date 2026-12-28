@@ -12,6 +12,8 @@ const path = require("path");
  * 🔒 以前は一つもなく、決済 · アカウント · 管理者画面を他人のサイトが iframe に入れられた(クリックジャッキング、2026-10-22 点検)。
  * ⚠️ nginx は location 内に add_header が一つでもあると server の add_header を<b>継承しない</b> — キャッシュヘッダーを付けた
  * /index.html · /static/ でセキュリティヘッダーが黙って消えるのがこの設定で最もよくあるミスなので、その location も見る。
+ *
+ * <p>[JA] nginx のセキュリティヘッダー。location に add_header が一つでもあると server の分を継承しない — そこも確かめる。
  */
 const CONF = fs.readFileSync(path.join(__dirname, "..", "nginx.conf"), "utf8")
     .split("\n").map((line) => line.replace(/#.*$/, "")).join("\n");
@@ -76,9 +78,7 @@ describe("frontend nginx — 보안 헤더", () => {
     /**
      * 🔒 2026-10-25 강제로 바꿨다 — 사흘 동안 Report-Only 로 위반을 모으고, 운영에서 카드 · PayPal · 무통장을 돌려 콘솔 위반 0.
      * 전체 정책이 강제 헤더에 있어야 한다: Report-Only 로 되돌리면(또는 강제 헤더가 frame-ancestors 만 남으면) 스크립트 출처
-     * 제한이 다시 '보고만' 이 된다. [JA] 2026-10-25 に強制へ変えた — 3 日間 Report-Only で違反を集め、
-     *      本番でカード · PayPal · 銀行振込を回してコンソール違反 0。ポリシー全体が強制ヘッダーになければならない: Report-Only に
-     *      戻すと(または強制ヘッダーが frame-ancestors だけになると)スクリプトの出所制限がまた「報告だけ」になる。
+     * 제한이 다시 '보고만' 이 된다. [JA] 2026-10-25 に強制へ。Report-Only へ戻ると script-src の制限がまた報告だけになる。
      */
     it("🔒 CSP 전체가 강제 — default-src · script-src 가 강제 헤더에 있고 Report-Only 는 어디에도 없다", () => {
         const policy = server["content-security-policy"];
@@ -86,6 +86,13 @@ describe("frontend nginx — 보안 헤더", () => {
         expect(policy).toMatch(/script-src 'self' /);
         expect(policy).toContain("frame-ancestors 'none'");
         expect(CONF).not.toMatch(/Content-Security-Policy-Report-Only/i);
+    });
+
+    /** 지운 포트원 V1 의 스크립트 출처가 돌아오지 않는다(보안 감사 D9). [JA] 削除した V1 の配信元が戻らない。 */
+    it("🔒 script-src 에 cdn.iamport.kr 이 없다 — server 와 location 어디에도", () => {
+        const policies = [server, ...locations.map((l) => l.headers)].map((h) => h["content-security-policy"]).filter(Boolean);
+        expect(policies.length).toBeGreaterThan(1);
+        policies.forEach((p) => expect(p).not.toContain("cdn.iamport.kr"));
     });
 
     it("🔒 add_header 를 쓰는 location 은 모두 같은 보안 헤더를 다시 둔다 — nginx 는 물려주지 않는다", () => {

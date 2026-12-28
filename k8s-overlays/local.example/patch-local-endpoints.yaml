@@ -40,8 +40,7 @@ data:
   #    **덮어쓴다** — 켤 것만 여기 적는다. 비밀(키·시크릿)은 k8s/20-secret.yaml.
   #
   # STRIPE_ENABLED: "true"            # STRIPE_SECRET_KEY · STRIPE_WEBHOOK_SECRET 필요
-  # PORTONE_ENABLED: "true"           # v1: PORTONE_API_KEY/SECRET · v2: PORTONE_V2_* 필요
-  # PORTONE_VERSION: "v1"             # 콘솔에 imp… 가 없고 store-… 만 보이면 "v2"
+  # PORTONE_ENABLED: "true"           # PORTONE_V2_API_SECRET · PORTONE_V2_WEBHOOK_SECRET 필요
   # BANK_TRANSFER_BANK: "국민은행"      # 손님에게 보여 줄 상점 계좌 — 비밀이 아니다
   # BANK_TRANSFER_ACCOUNT: "000-00-0000"
   # BANK_TRANSFER_HOLDER: "예시상점"

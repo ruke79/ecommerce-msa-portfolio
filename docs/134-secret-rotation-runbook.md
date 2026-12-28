@@ -51,7 +51,7 @@ kubectl -n ecommerce rollout restart deploy/order-service && kubectl -n ecommerc
 | `AMAZON_ACCESS_KEY` · `AMAZON_SECRET_KEY` | catalog · user(画像アップロード) | IAM ユーザーに**二つ目のアクセスキー**を作って §1 → 確認後に旧キーを無効化 → 数日後に削除 | なし(IAM ユーザーはキーを二つまで持てる) |
 | `STRIPE_SECRET_KEY` | order | ダッシュボードで新しいキー(旧キーをすぐ消さない) → §1 | なし |
 | `STRIPE_WEBHOOK_SECRET` | order | ダッシュボードでエンドポイントの秘密を交換(roll)し、**旧秘密の期限を遅らせる** → §1 | なし — 交換中 Stripe は v1 署名を複数送り、検証器は一つ合えば通す(`StripeWebhookVerifier`) |
-| `PORTONE_API_KEY` · `PORTONE_API_SECRET` · `PORTONE_V2_API_SECRET` | order | コンソールで新しいキー → §1 → 旧キーの失効 | ⚠️ 実習で未検証 |
+| `PORTONE_V2_API_SECRET` · `PORTONE_V2_WEBHOOK_SECRET` | order | コンソールで新しいキー → §1 → 旧キーの失効 | ⚠️ 実習で未検証 |
 | `PORTONE_V2_WEBHOOK_SECRET` | order | コンソールで新しい秘密 → §1 | ⚠️ 検証器は秘密を一つしか受けない — 替えた瞬間から order の再起動が終わるまで届く Webhook は署名失敗(プロバイダーが再送すればそのとき通る)。決済の少ない時間に |
 | `PAYPAL_CLIENT_SECRET` | order | アプリ設定で新しい秘密 → §1 | ⚠️ 実習で未検証 |
 | `OAUTH2_*_CLIENT_SECRET` | user(ソーシャルログイン) | 各プロバイダーのコンソールで新しい秘密 → §1 | そのプロバイダーでログインする人だけ、再起動の間 |

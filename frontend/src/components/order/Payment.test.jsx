@@ -18,8 +18,8 @@ jest.mock("react-redux", () => ({ useDispatch: () => jest.fn() }));
 jest.mock("store/AuthContext", () => ({ useAuthContext: () => ({ user: { email: "u@example.com" } }) }));
 jest.mock("util/api", () => ({ postRequest: jest.fn() }));
 jest.mock("util/portone", () => ({
-    loadPortOne: jest.fn(), loadPortOneV2: jest.fn(), newPortOnePaymentId: () => "payment-1",
-    portOneVersion: jest.fn(() => "v1"),
+    loadPortOne: jest.fn(), newPortOnePaymentId: () => "payment-1",
+    portOneConfigured: () => true,
     portOneRedirectUrl: () => "https://shop.example/order/7",
     portOneCustomer: jest.requireActual("util/portone").portOneCustomer,
     portOneSupportsVirtualAccount: jest.requireActual("util/portone").portOneSupportsVirtualAccount,
@@ -113,8 +113,8 @@ describe("주문 결제 화면 — Stripe · 포트원 버튼", () => {
 
     it("🔴 포트원도 — 모자라면 결제창 스크립트를 불러오지 않는다", async () => {
         const { loadPortOne } = require("util/portone");
-        const prev = process.env.REACT_APP_PORTONE_IMP_CODE;
-        process.env.REACT_APP_PORTONE_IMP_CODE = "imp00000000";
+        const prev = process.env.REACT_APP_PORTONE_CHANNEL_KEY;
+        process.env.REACT_APP_PORTONE_CHANNEL_KEY = "channel-key-test";
         postRequest.mockRejectedValue({ response: { status: 400, data: { message: "재고가 부족해 결제를 시작하지 못했습니다: 바지(L) 품절. 장바구니에서 수량을 조정해 주세요." } } });
         render(<Payment order={order("portone")} setOrder={jest.fn()} setLoading={jest.fn()} />);
 
@@ -122,7 +122,7 @@ describe("주문 결제 화면 — Stripe · 포트원 버튼", () => {
 
         expect(await screen.findByRole("alert")).toHaveTextContent("바지(L) 품절");
         expect(loadPortOne).not.toHaveBeenCalled();
-        process.env.REACT_APP_PORTONE_IMP_CODE = prev;
+        process.env.REACT_APP_PORTONE_CHANNEL_KEY = prev;
     });
 
     it("포트원 버튼도 처음부터 눌 수 있다", () => {
@@ -140,11 +140,10 @@ describe("주문 결제 화면 — Stripe · 포트원 버튼", () => {
 describe("주문 결제 화면 — 포트원 V2 결제창 요청", () => {
     it("🔴 돌아올 주소(이 주문 화면)와 배송지의 구매자 이름 · 전화번호를 함께 보낸다", async () => {
         const portone = require("util/portone");
-        portone.portOneVersion.mockReturnValue("v2");
         const prev = process.env.REACT_APP_PORTONE_CHANNEL_KEY;
         process.env.REACT_APP_PORTONE_CHANNEL_KEY = "channel-key-test";
         const requestPayment = jest.fn().mockResolvedValue({ code: "FAILURE_TYPE_PG", message: "사용자가 결제를 취소하셨습니다" });
-        portone.loadPortOneV2.mockResolvedValue({ requestPayment });
+        portone.loadPortOne.mockResolvedValue({ requestPayment });
         postRequest.mockResolvedValue({ data: {} });
         try {
             render(<Payment order={{ ...order("portone"),
@@ -165,7 +164,6 @@ describe("주문 결제 화면 — 포트원 V2 결제창 요청", () => {
             // [JA] 🐛 名前が常に空だった — ログインユーザーのオブジェクトには名前がない(JWT)。配送先の姓・名を載せる。
             expect(req.customer).toEqual({ email: "u@example.com", fullName: "山田 太郎", phoneNumber: "01012345678" });
         } finally {
-            portone.portOneVersion.mockReturnValue("v1");
             process.env.REACT_APP_PORTONE_CHANNEL_KEY = prev;
         }
     });
@@ -182,13 +180,12 @@ describe("주문 결제 화면 — 포트원 결제 수단은 청구 통화를 �
 
     it("🔴 JPY(이니시스 일본결제) — 가상계좌를 고를 수 없고 카드로 열며, 상점 정보를 싣는다", async () => {
         const portone = require("util/portone");
-        portone.portOneVersion.mockReturnValue("v2");
         const prev = process.env.REACT_APP_PORTONE_CHANNEL_KEY;
         const prevEmail = process.env.REACT_APP_PORTONE_STORE_EMAIL;
         process.env.REACT_APP_PORTONE_CHANNEL_KEY = "channel-key-test";
         process.env.REACT_APP_PORTONE_STORE_EMAIL = "store@example.com";
         const requestPayment = jest.fn().mockResolvedValue({ code: "FAILURE_TYPE_PG", message: "x" });
-        portone.loadPortOneV2.mockResolvedValue({ requestPayment });
+        portone.loadPortOne.mockResolvedValue({ requestPayment });
         postRequest.mockResolvedValue({ data: {} });
         try {
             render(<Payment order={jpy} setOrder={jest.fn()} setLoading={jest.fn()} />);
@@ -205,7 +202,6 @@ describe("주문 결제 화면 — 포트원 결제 수단은 청구 통화를 �
                 storeName: "アマス", storeNameKana: "アマス", storeNameEn: "Amasu", phoneNumber: "0810700000001",
                 email: "store@example.com", openingHours: { open: "00:00", close: "23:59" } }));
         } finally {
-            portone.portOneVersion.mockReturnValue("v1");
             process.env.REACT_APP_PORTONE_CHANNEL_KEY = prev;
             process.env.REACT_APP_PORTONE_STORE_EMAIL = prevEmail;
         }

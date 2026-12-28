@@ -111,7 +111,7 @@ const order = {
     "payment.error.cancel_failed": "결제 취소를 처리하지 못했습니다.",
     "payment.error.no_checkout_url": "결제 페이지 주소를 받지 못했습니다.",
     "payment.error.start_failed": "결제를 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.",
-    "payment.error.portone_not_configured": "포트원이 설정되지 않았습니다 (REACT_APP_PORTONE_STORE_ID 또는 IMP_CODE).",
+    "payment.error.portone_not_configured": "포트원이 설정되지 않았습니다 (REACT_APP_PORTONE_STORE_ID).",
     "payment.error.channel_key_missing": "포트원 채널 키(REACT_APP_PORTONE_CHANNEL_KEY)가 설정되지 않았습니다.",
     "payment.error.not_completed": "결제가 완료되지 않았습니다.",
     // 포트원 결제창의 실패 — PG 문구를 알아보고 다시 말한다(util/portoneError · docs/60 §12)

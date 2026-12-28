@@ -25,6 +25,7 @@ import com.project.order_service.model.Order;
 import com.project.order_service.payment.PaymentVerificationException;
 import com.project.order_service.payment.VerifiedPayment;
 import com.project.order_service.payment.portone.PortOneGateway;
+import com.project.order_service.payment.portone.PortOneV2WebhookVerifier;
 import com.project.order_service.payment.portone.VirtualAccount;
 
 /**
@@ -45,6 +46,7 @@ class PortOnePaymentServiceTest {
     private OrderDataService data;
     private PortOneGateway gateway;
     private BankTransferService bankTransfer;
+    private PortOneV2WebhookVerifier verifier;
     private PortOnePaymentService service;
 
     private static final VirtualAccount VA = new VirtualAccount("KOOKMIN", "123-45-6789", "예시상점",
@@ -56,7 +58,8 @@ class PortOnePaymentServiceTest {
         data = mock(OrderDataService.class);
         gateway = mock(PortOneGateway.class);
         bankTransfer = mock(BankTransferService.class);
-        service = new PortOnePaymentService(cached, data, gateway, Optional.empty(), com.project.common.json.PlainJson.MAPPER, bankTransfer);
+        verifier = mock(PortOneV2WebhookVerifier.class);
+        service = new PortOnePaymentService(cached, data, gateway, verifier, com.project.common.json.PlainJson.MAPPER, bankTransfer);
 
         Order order = Order.builder().orderId(1L).trackingId("track-1").customerId(7L)
                 .orderStatus(OrderStatus.NOT_PROCESSED).paymentMethod("portone").build();
@@ -126,6 +129,21 @@ class PortOnePaymentServiceTest {
         service.handleWebhook("{\"type\":\"Transaction.Cancelled\",\"data\":{\"paymentId\":\"pay-1\"}}", null, null, null);
 
         verify(gateway, never()).verify(any());
+    }
+
+    /** 🔒 웹훅은 인증 없이 열린 경로다 — 서명이 틀리면 포트원에 묻지도, 주문을 찾지도 않는다(보안 감사 D9). */
+    // [JA] 🔒 Webhook は認証なしで開いた経路である — 署名が違えば PortOne に問い合わせも注文の検索もしない。
+    @Test
+    @DisplayName("🔒 서명이 틀리면 본문을 읽지 않고 끝난다")
+    void badSignatureStopsBeforeTheBody() {
+        String body = "{\"type\":\"Transaction.Paid\",\"data\":{\"paymentId\":\"pay-1\"}}";
+        org.mockito.Mockito.doThrow(new PaymentVerificationException("서명 불일치"))
+                .when(verifier).verify(body, "id", "1", "v1,x");
+
+        assertThatThrownBy(() -> service.handleWebhook(body, "id", "1", "v1,x"))
+                .isInstanceOf(PaymentVerificationException.class);
+
+        org.mockito.Mockito.verifyNoInteractions(gateway, cached, data, bankTransfer);
     }
 
     // ---------------------------------------------------------------- 브라우저 복귀

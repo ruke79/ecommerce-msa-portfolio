@@ -30,11 +30,12 @@ public interface RefundingGateway extends PaymentGateway {
      *
      * <p>[JA] 返金を要求する — 全額でも一部でも<b>金額を明示</b>する。
      *
+     *
      * @param providerPaymentId 결제 확인 때 저장한 참조(PayPal 주문 id · Stripe 세션 id ·
-     *                          포트원 imp_uid). 어댑터가 제공자별로 필요한 것(캡처 id ·
+     *                          포트원 paymentId). 어댑터가 제공자별로 필요한 것(캡처 id ·
      *                          payment_intent)을 여기서 다시 찾아간다
      *                          [JA] 決済確認時に保存した参照(PayPal 注文 id · Stripe セッション id ·
-     *                               PortOne imp_uid)。アダプタがプロバイダごとに必要なもの(キャプチャ id ·
+     *                               PortOne paymentId)。アダプタがプロバイダごとに必要なもの(キャプチャ id ·
      *                               payment_intent)をここから探し直す
      * @param amount            환불액 — <b>서버가 정한 값</b>({@code RefundPricing}). 요청
      *                          본문에서 오지 않는다
@@ -59,14 +60,15 @@ public interface RefundingGateway extends PaymentGateway {
     /**
      * {@link #refund(String, BigDecimal, String, String, String)} 에 <b>취소 직전의 환불 가능 잔액</b>(청구 통화)을 더한다.
      *
-     * <p>멱등 헤더가 없는 제공자(포트원 V1·V2)는 이 값을 함께 보내 <b>같은 환불이 두 번 나가는 것</b>을 막는다 — 제공자가
-     * 자기 잔액과 다르면 취소를 거절한다(V1 {@code checksum}, V2 {@code currentCancellableAmount}). 앞선 시도가 제공자에서는
+     * <p>멱등 헤더가 없는 제공자(포트원)는 이 값을 함께 보내 <b>같은 환불이 두 번 나가는 것</b>을 막는다 — 제공자가
+     * 자기 잔액과 다르면 취소를 거절한다({@code currentCancellableAmount}). 앞선 시도가 제공자에서는
      * 성공했는데 우리 쪽이 실패로 끝나 다시 보내면, 잔액이 이미 줄어 있어 거절된다. 멱등 헤더가 있는 제공자는 무시한다.
      *
      * <p>[JA] {@link #refund(String, BigDecimal, String, String, String)} に<b>取消直前の返金可能残高</b>(請求通貨)を加える。
-     * 冪等ヘッダのないプロバイダ(PortOne V1・V2)はこの値を一緒に送り、<b>同じ返金が二度出ること</b>を防ぐ — プロバイダが
-     * 自分の残高と異なれば取消を拒絶する(V1 {@code checksum}、V2 {@code currentCancellableAmount})。先の試行がプロバイダでは
+     * 冪等ヘッダのないプロバイダ(PortOne)はこの値を一緒に送り、<b>同じ返金が二度出ること</b>を防ぐ — プロバイダが
+     * 自分の残高と異なれば取消を拒絶する({@code currentCancellableAmount})。先の試行がプロバイダでは
      * 成功したのに当方が失敗で終わって再送すると、残高が既に減っているので拒絶される。冪等ヘッダのあるプロバイダは無視する。
+     *
      *
      * @param refundableBefore 이 환불 전 청구 통화 잔액(우리 기록). {@code null} 이면 검증 없이
      *                         [JA] この返金前の請求通貨の残高(当方の記録)。{@code null} なら検証なし

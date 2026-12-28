@@ -6,31 +6,23 @@ import tools.jackson.databind.JsonNode;
 import com.project.order_service.payment.RefundingGateway;
 
 /**
- * 포트원 — V1(아임포트)과 V2 가 공유하는 계약.
+ * 포트원 게이트웨이의 계약 — 구현은 V2 하나다({@link PortOneV2PaymentGateway}, V1 은 2026-12-28 에 지웠다).
  *
- * <p>두 버전은 <b>다른 API</b> 다: 인증(토큰 교환 vs API Secret 헤더), 결제 참조
- * ({@code imp_uid} vs 우리가 정한 {@code paymentId}), 웹훅(서명 없음 vs Standard Webhooks).
- * 그런데 {@code PortOnePaymentService} 가 하는 일은 같다 — "참조 하나를 받아 포트원에 다시
- * 물어보고 주문에 반영한다". 그래서 서비스는 이 인터페이스만 보고, 버전은
- * {@code PortOneConfig} 가 고른다. 같은 제공자({@code PORTONE})에 빈이 둘이면 레지스트리가
- * 기동을 막는다.
+ * <p>{@code PortOnePaymentService} 가 하는 일은 "참조 하나를 받아 포트원에 다시 물어보고 주문에 반영한다" 이고, 서비스는
+ * 이 인터페이스만 본다. 같은 제공자({@code PORTONE})에 빈이 둘이면 레지스트리가 기동을 막는다.
  *
- * <p>[JA] PortOne — V1(アイムポート)と V2 が共有する契約。
- * 二つのバージョンは<b>別の API</b> である: 認証(トークン交換 vs API Secret ヘッダ)、決済参照
- * ({@code imp_uid} vs 当方が決めた {@code paymentId})、Webhook(署名なし vs Standard Webhooks)。
- * しかし {@code PortOnePaymentService} がすることは同じである — 「参照を一つ受け取り、PortOne に再び
- * 問い合わせて注文に反映する」。そのためサービスはこのインタフェースだけを見て、バージョンは
- * {@code PortOneConfig} が選ぶ。同じプロバイダ({@code PORTONE})に Bean が二つあればレジストリが
- * 起動を止める。
+ * <p>[JA] PortOne ゲートウェイの契約 — 実装は V2 一つだけである(V1 は 2026-12-28 に削除した)。
+ * {@code PortOnePaymentService} がすることは「参照を一つ受け取り、PortOne に再び問い合わせて注文に反映する」であり、
+ * サービスはこのインタフェースだけを見る。同じプロバイダ({@code PORTONE})に Bean が二つあればレジストリが起動を止める。
  */
 public interface PortOneGateway extends RefundingGateway {
 
     /**
      * 결제에 붙은 우리 주문 참조(trackingId). <b>포트원에 조회해서</b> 알아낸다 — 웹훅
-     * 본문의 값을 믿지 않기 위해서다. V1 은 {@code merchant_uid}, V2 는 {@code customData}.
+     * 본문의 값을 믿지 않기 위해서다. {@code customData} 에 있다.
      *
      * <p>[JA] 決済に付いた当方の注文参照(trackingId)。<b>PortOne に照会して</b>知る — Webhook
-     * 本文の値を信じないためである。V1 は {@code merchant_uid}、V2 は {@code customData}。
+     * 本文の値を信じないためである。{@code customData} にある。
      */
     String trackingIdOf(String paymentRef);
 
@@ -51,11 +43,9 @@ public interface PortOneGateway extends RefundingGateway {
     /**
      * 가상계좌 <b>발급</b> 알림에서 결제 참조를 꺼낸다 — 무통장입금 상태 기계의 "입금 안내"
      * 가 PG 쪽에서 만들어졌다는 신호다(docs/49 §11). 발급 알림이 아니면 비어 있다.
-     * V1 은 상태를 본문으로 알 수 없어 {@link #paidPaymentRefOf} 와 같은 값이다.
      *
      * <p>[JA] 仮想口座<b>発行</b>通知から決済参照を取り出す — 銀行振込の状態機械の「入金案内」
      * が PG 側で作られたという合図である(docs/49 §11)。発行通知でなければ空である。
-     * V1 は状態を本文から知れないので {@link #paidPaymentRefOf} と同じ値である。
      */
     Optional<String> issuedPaymentRefOf(JsonNode webhookBody);
 
