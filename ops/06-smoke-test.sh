@@ -139,10 +139,12 @@ echo "════ 3. レートリミッターの実動作 (429 発生確認) �
 #    制限コマンドは通過(fail-open)だが、最初のコマンド群が接続 · スクリプト読み込みを負担した(ゲートウェイは今は readiness 前に温める —
 #    RateLimiterWarmup)。それでも全サービスが一斉に起動した単一ノードは遅い — 429 がなければ3秒休んで**一度だけ**撃ち直す。
 #    制限が抜けたゲートウェイは何度撃っても 429 がないので、このリトライがその欠陥を隠すことはない。結果ごとにコード別の数を残す。
+# 外部アドレスではこのパスをエッジ(Cloudflare)が 30 秒キャッシュする — ゲートウェイに届かず 429 が出ない(2026-12-27 本番)。probe クエリは
+# catalog が no-store で答え(EdgeCacheHeaders)、キャッシュキーも違うので必ずゲートウェイまで届く。
 rl_burst() {
-    local out; out=$(mktemp)
-    for _ in $(seq 1 70); do
-        "${CURL[@]}" -o /dev/null -w "%{http_code}\n" "$GATEWAY/catalog-service/api/category/categories" 2>/dev/null >> "$out" &
+    local out i; out=$(mktemp)
+    for i in $(seq 1 70); do
+        "${CURL[@]}" -o /dev/null -w "%{http_code}\n" "$GATEWAY/catalog-service/api/category/categories?probe=smoke-$$-$RANDOM-$i" 2>/dev/null >> "$out" &
     done
     wait
     cat "$out"; rm -f "$out"
@@ -215,7 +217,7 @@ echo "════ 7. 主要経路: 商品照会 (読み取り) ════"
 #    他のコード(5xx など)は本当の失敗なので即座に報告する。
 code=""
 for attempt in 1 2 3 4 5; do
-    code=$("${CURL[@]}" -o /dev/null -w "%{http_code}" "$GATEWAY/catalog-service/api/category/categories" 2>/dev/null)
+    code=$("${CURL[@]}" -o /dev/null -w "%{http_code}" "$GATEWAY/catalog-service/api/category/categories?probe=smoke-$$-$RANDOM" 2>/dev/null)
     [ "$code" = "429" ] || break
     [ "$attempt" = "1" ] && printf '  … レートリミッターがまだ回復中(3 番が空にしたバケット) — 待ちます'
     printf '.'

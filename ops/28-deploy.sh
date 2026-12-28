@@ -41,6 +41,7 @@
 #   続けてデプロイ前バックアップ(~/backups/pre-*)を整理する(ops/63 — 最新 2 個 · 7 日経っていないものは残す)。無効化 PREDEPLOY_PRUNE=0
 #   他の ops/28 の実行(Ctrl+Z で止まったものを含む)が生きていればクラスターに触れる前に止まる — PID · 開始時刻 · 片付けのコマンドを知らせる
 #   (ops/tools/deploy-running.sh、--dry-run · --report は見ない)。一緒に回すには ALLOW_PARALLEL_DEPLOY=1
+#   本番でこのチェックアウトの k8s マニフェストが <バージョン> と違えば止まる(2026-12-27)。意図的に混ぜるなら ALLOW_CHECKOUT_MISMATCH=1
 #
 # ⚠️ **戻しはスキーマを戻さない。**--rollback はイメージだけを変える。マイグレーションは
 #    アプリの起動時に適用され、前にしか進まない。そのため、あるデプロイがカラムを消したり名前を変えたりしていれば
@@ -1097,6 +1098,38 @@ check_ratelimit_redis() {
     info "流入制限専用 Redis $svc.$ns 準備済み"
 }
 
+# ---------------------------------------------------------------- マニフェスト(このチェックアウト)とイメージ(バージョン)が同じ版か
+# イメージは引数のバージョンから、マニフェストはこのチェックアウトから来る。2026-12-27 本番: git switch されていない古いチェックアウト(256015e98)から新しい版
+# (74e7e20fd875)をデプロイし、新しいイメージに古い設定が付いたが、スモークは通過した。k8s · k8s-overlays が違えば本番は止まり、ほかは知らせる。
+# 文書だけ違うコミットは通す。意図的に混ぜるなら ALLOW_CHECKOUT_MISMATCH=1。--rollback(イメージだけ戻す) · --config-only は見ない。
+check_checkout_matches() {
+    [ "${DO_ROLLBACK:-0}" = "0" ] && [ "${CONFIG_ONLY:-0}" = "0" ] || return 0
+    local head
+    head="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || true)"
+    if ! git -C "$ROOT" rev-parse -q --verify "$VERSION^{commit}" >/dev/null 2>&1; then
+        warn "このチェックアウト(${head:-?})に $VERSION のコミットがなく、マニフェストが同じ版か確認できませんでした — git fetch origin"
+        return 0
+    fi
+    if git -C "$ROOT" diff --quiet HEAD "$VERSION" -- k8s k8s-overlays 2>/dev/null; then
+        info "マニフェスト = $VERSION (チェックアウト ${head:-?})"
+        return 0
+    fi
+    if [ "${ALLOW_CHECKOUT_MISMATCH:-0}" != "1" ] && is_prod_cluster; then
+        die "このチェックアウト(${head:-?})の k8s マニフェストが $VERSION と違います — 新しいイメージに別の版の設定が付きます:
+  git fetch origin && git switch --detach $VERSION && $0 $ENVIRONMENT $VERSION
+  意図的に混ぜるなら: ALLOW_CHECKOUT_MISMATCH=1"
+    fi
+    warn "このチェックアウト(${head:-?})の k8s マニフェストが $VERSION と違います — そのまま進めます"
+}
+
+is_prod_cluster() {
+    local url
+    url="$(kubectl -n "$NS" get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null || true)"
+    case "$url" in *ysyproject.com*) return 0 ;; esac
+    return 1
+}
+
+check_checkout_matches
 check_identity_secrets
 check_secret_drift
 check_tunnel_paths
@@ -1190,13 +1223,6 @@ warn_metrics_agent() {
 # ── デプロイタグ(4 段階 ②): 本番で成功すると prod/<UTC>-<SHA12> を作って push する ──────────
 # 「今の本番は何か · いつ何が出たか」を git が覚える — GHCR の整理がこのタグのイメージを残す。
 # 失敗してもデプロイは成功である(警告だけ)。タグの push は CI を起こさない(build.yml の push はブランチだけ)。
-is_prod_cluster() {
-    local url
-    url="$(kubectl -n "$NS" get configmap ecommerce-config -o jsonpath='{.data.APP_PUBLIC_URL}' 2>/dev/null || true)"
-    case "$url" in *ysyproject.com*) return 0 ;; esac
-    return 1
-}
-
 tag_deploy() {   # tag_deploy <version>
     case "${DEPLOY_TAG:-auto}" in
         0) return 0 ;;

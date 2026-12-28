@@ -112,8 +112,9 @@ if want postgres; then
     else
         ENVJSON="[$(secret_env PGPASSWORD LOCAL_DB_PASSWORD),$(config_env PGHOST POSTGRES_HOST),$(config_env PGPORT POSTGRES_PORT),{\"name\":\"PGUSER\",\"value\":\"${PGUSER:-product}\"},{\"name\":\"PGDATABASE\",\"value\":\"$PROBE_DB\"},{\"name\":\"PGSSLMODE\",\"value\":\"require\"},{\"name\":\"PGCONNECT_TIMEOUT\",\"value\":\"10\"}]"
         # ⚠️ エラー出力にパスワードが混ざる余地がないよう、psql の stderr だけを残す。
+        # 起動直後の点検 Pod は NetworkPolicy に載る前で最初の接続が拒否されうる(2 番の Redis と同じ) — 拒否だけ 3 秒おきに 5 回まで。
         OUT=$(run_probe pgdrift-check postgres:16-alpine \
-            'psql -X -q -t -A -c "select 1" >/dev/null 2>/tmp/e && echo PROBE_OK || { echo PROBE_FAIL; cat /tmp/e; }' \
+            'for i in 1 2 3 4 5; do if psql -X -q -t -A -c "select 1" >/dev/null 2>/tmp/e; then echo PROBE_OK; exit 0; fi; grep -q refused /tmp/e || break; sleep 3; done; echo PROBE_FAIL; cat /tmp/e' \
             "$ENVJSON")
 
         case "$OUT" in
@@ -129,7 +130,7 @@ if want postgres; then
             *"does not exist"*)
                 bad "ロールまたはデータベースがありません — パスワード以前の段階です"
                 printf '%s\n' "$OUT" | grep -i "does not exist" | head -2 | sed 's/^/      /' ;;
-            *"could not translate host name"*|*"could not connect"*|*"timeout expired"*)
+            *"could not translate host name"*|*"could not connect"*|*"timeout expired"*|*"Connection refused"*)
                 bad "ホストに届きませんでした — POSTGRES_HOST を確認してください"
                 note "⚠️ Neon はワイルドカード DNS なので、タイプミスがあっても名前は解決されます。"
                 printf '%s\n' "$OUT" | grep -iv "^PROBE" | head -2 | sed 's/^/      /' ;;
