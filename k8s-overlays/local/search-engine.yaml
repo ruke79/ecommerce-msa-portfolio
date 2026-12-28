@@ -1,0 +1,16 @@
+# 운영만 검색 엔진 있음(ES 9.5.8, 데이터 노드 — ops/71 로 2026-12-28 설치, docs/112 §13-3).
+#
+# 이 값은 "이 배포에 ES 가 있다" 만 정한다 — 색인 쓰기(대기열 · 릴레이)와 재색인이 켜지고, 손님의 검색은 플래그
+# catalog.search-engine(k8s/15)이 0% 라 PostgreSQL 그대로다. 베이스(k8s/10)는 "postgres" 그대로 — ES 가 없는 배포(OCI · 새 환경)의 기본.
+# 순서: 이 줄 적용(--config-only --restart catalog-service) → 재색인 ops/03 → 비율 10 → 50 → 100.
+# 되돌리기: 먼저 비율 0 → kustomization 의 이 줄을 빼고 ./ops/28-deploy.sh local --config-only --restart catalog-service.
+#   뺀 동안의 상품 변경은 ES 에 남지 않으므로 다시 켜면 재색인부터.
+# [JA] 本番だけ検索エンジンあり(ES)。この値は「ES がある」だけを決め、検索はフラグが 0% なので PostgreSQL のまま。
+#      適用 → 再索引 ops/03 → 比率 10 → 50 → 100。戻すときは先に比率 0。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ecommerce-config
+  namespace: ecommerce
+data:
+  SEARCH_ENGINE: "es"

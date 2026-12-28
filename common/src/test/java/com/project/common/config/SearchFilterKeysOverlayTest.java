@@ -103,4 +103,16 @@ class SearchFilterKeysOverlayTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("🔴 검색 엔진 스위치 — 운영 오버레이만 es, 베이스 k8s/10 은 postgres(ES 가 없는 배포의 기본)")
+    void searchEngineOnlyWhereElasticsearchExists() throws Exception {
+        Path local = root().resolve("k8s-overlays/local");
+        assertThat(Files.readString(local.resolve("search-engine.yaml"))).contains("kind: ConfigMap")
+                .containsPattern("(?m)^  name: ecommerce-config$").containsPattern("(?m)^  SEARCH_ENGINE: \"es\"$");
+        assertThat(Files.readString(local.resolve("kustomization.yaml")))
+                .containsPattern("(?m)^\\s*- path: search-engine\\.yaml(\\s|$)");
+        assertThat(Files.readString(root().resolve("k8s/10-configmap.yaml")))
+                .containsPattern("(?m)^  SEARCH_ENGINE: \"postgres\"$");
+    }
 }

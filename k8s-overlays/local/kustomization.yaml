@@ -205,6 +205,10 @@ patches:
   # [JA] 価格範囲の列の検索。2026-12-12 ~12:14 UTC に本番適用(v2c 成功 — 82 行すべて最初のリクエストが 1 秒未満)。戻すにはこの行をコメントにして --config-only。
   - path: search-price-range.yaml
 
+  # 검색 엔진 있음(운영만 — ES 는 데이터 노드, 그 파일 머리말의 순서). 손님의 검색은 플래그 catalog.search-engine 의 비율이 정한다.
+  # [JA] 検索エンジンあり(本番のみ)。客の検索はフラグ catalog.search-engine の比率が決める。
+  - path: search-engine.yaml
+
   # 캐시층 샤드(운영만 — docs/120 C1, 그 파일 머리말의 순서): catalog · cart 캐시를 cache-redis-0 으로. 2026-12-13 켬.
   # 되돌리기: 이 줄을 주석으로 → ops/28 local --config-only --restart catalog-service --restart cart-service.
   # [JA] キャッシュ層シャード(本番だけ)。戻すにはこの行をコメントにして --config-only。
