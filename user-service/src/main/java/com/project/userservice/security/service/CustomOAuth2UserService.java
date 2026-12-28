@@ -107,6 +107,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
      * ({@link CustomOidcUserService}, Google・LINE)が同じ規則を使うための一か所である。
      *
      *
+     *
      * @param attributes OAuth2 는 userinfo 응답, OIDC 는 ID 토큰과 userinfo 를 합친 클레임
      *     [JA] OAuth2 は userinfo の応答、OIDC は ID トークンと userinfo を合わせたクレーム
      */
@@ -151,7 +152,10 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
                     "프로바이더가 이메일을 주지 않았습니다. 계정의 이메일 공개 설정을 확인하세요.");
         }
 
-        User user = userRepository.findByEmail(email).orElse(null);
+        // 역할을 함께 읽는다 — 여기는 보안 필터 안이라 열린 DB 세션이 없어, 지연 로딩인 역할을 아래에서 읽으면
+        // LazyInitializationException 으로 콜백이 500 이 된다(이미 있는 계정만, SocialLoginExistingAccountTest).
+        // [JA] 役割も一緒に読む — セキュリティフィルターの中で DB セッションがなく、遅延ロードだとコールバックが 500 になる。
+        User user = userRepository.findByEmailWithRoles(email).orElse(null);
         if (user == null) {
             user = createSocialUser(response, email, registrationId);
         } else {

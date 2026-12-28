@@ -816,6 +816,9 @@ kubectl -n ecommerce rollout restart deploy/user-service
   `CustomOAuth2UserService.resolve` で行う。LINE の ID トークンは **ES256** なので、アルゴリズムを登録ごとに選ぶ
   （`SecurityConfig#idTokenAlgorithm`）。🐛 この連携がなかった頃は、Google ログインは有効にした瞬間から失敗していた（ID トークン検証
   ライブラリ `spring-security-oauth2-jose` も抜けていた）
+- 🐛 **既存アカウントのソーシャルログインが 500(Whitelabel)だった** — 2026-12-28 に本番で発見: コールバックはセキュリティ
+  フィルターの中で DB セッションがないのに、遅延ロードの役割を読んでいた(`LazyInitializationException`)。初回登録は通り、2 回目の
+  ログインから壊れる。役割を一緒に読むよう直した(`SocialLoginExistingAccountTest`、実 PostgreSQL)。確認は**同じアカウントで 2 回**入る
 - 失敗は理由コードを持ってログイン画面に戻ってくる（`?error=email_required|unverified_email|access_denied`、
   `OAuth2FailureHandler`）。それ以外の失敗は `oauth_failed` 1 つ — プロバイダーのエラー説明は URL に載せない
 - Kakao は `is_email_valid`・`is_email_verified` が両方 true のときだけ既存アカウントに連携する（再利用・未認証のアドレスで

@@ -99,7 +99,7 @@ class CustomOAuth2UserServiceTest {
     @DisplayName("처음 온 구글 사용자는 ROLE_USER 로 생성된다 — 역할은 DB 에서 찾는다(새 행을 만들지 않는다)")
     void createsNewGoogleUser() {
         givenRoleExists();
-        when(userRepository.findByEmail("new@gmail.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailWithRoles("new@gmail.com")).thenReturn(Optional.empty());
         stubProviderUser(Map.of("sub", "g-1", "email", "new@gmail.com",
                 "email_verified", "true", "name", "새 사용자"), "sub");
 
@@ -116,7 +116,7 @@ class CustomOAuth2UserServiceTest {
     void linksExistingAccountByEmail() {
         User existing = new User("kim", "kim@example.com", "$2a$pw");
         existing.setRole(new Role(AppRole.ROLE_ADMIN));
-        when(userRepository.findByEmail("kim@example.com")).thenReturn(Optional.of(existing));
+        when(userRepository.findByEmailWithRoles("kim@example.com")).thenReturn(Optional.of(existing));
         stubProviderUser(Map.of("sub", "g-2", "email", "kim@example.com",
                 "email_verified", "true", "name", "Kim"), "sub");
 
@@ -146,7 +146,7 @@ class CustomOAuth2UserServiceTest {
     @DisplayName("깃허브 이메일이 비공개면 /user/emails 폴백으로 찾는다")
     void githubEmailFallback() {
         givenRoleExists();
-        when(userRepository.findByEmail("dev@example.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailWithRoles("dev@example.com")).thenReturn(Optional.empty());
         // GithubResponse: email null → 폴백 호출
         // [JA] GithubResponse: email null → フォールバック呼び出し
         stubProviderUser(Map.of("id", 777, "login", "devkim"), "id");
@@ -173,7 +173,7 @@ class CustomOAuth2UserServiceTest {
     @DisplayName("페이스북 사용자도 생성된다")
     void createsFacebookUser() {
         givenRoleExists();
-        when(userRepository.findByEmail("fb@example.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailWithRoles("fb@example.com")).thenReturn(Optional.empty());
         stubProviderUser(Map.of("id", "fb-9", "email", "fb@example.com", "name", "FB User"), "id");
 
         CustomOAuth2User principal = (CustomOAuth2User) service.loadUser(request("facebook"));
@@ -190,7 +190,7 @@ class CustomOAuth2UserServiceTest {
     @DisplayName("카카오 — 이메일은 kakao_account 아래에 있다. 처음 온 사용자는 kakao_<id> 로 생성된다")
     void createsKakaoUser() {
         givenRoleExists();
-        when(userRepository.findByEmail("kim@kakao.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailWithRoles("kim@kakao.com")).thenReturn(Optional.empty());
         stubProviderUser(kakao(4242L, Map.of("email", "kim@kakao.com", "is_email_valid", true,
                 "is_email_verified", true, "profile", Map.of("nickname", "김카카오"))), "id");
 
@@ -216,7 +216,7 @@ class CustomOAuth2UserServiceTest {
                 "is_email_verified", true)), "id");
         assertThrows(OAuth2AuthenticationException.class, () -> service.loadUser(request("kakao")));
 
-        verify(userRepository, never()).findByEmail(any());
+        verify(userRepository, never()).findByEmailWithRoles(any());
         verify(userRepository, never()).save(any());
     }
 
@@ -234,7 +234,7 @@ class CustomOAuth2UserServiceTest {
     @DisplayName("LINE — 클레임의 sub·email·name 으로 만든다(line_<sub>)")
     void createsLineUserFromClaims() {
         givenRoleExists();
-        when(userRepository.findByEmail("taro@example.jp")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailWithRoles("taro@example.jp")).thenReturn(Optional.empty());
 
         CustomOAuth2User principal = service.resolve("line",
                 Map.of("sub", "U4af49806", "email", "taro@example.jp", "name", "山田太郎"), "tok");
