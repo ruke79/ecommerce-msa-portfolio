@@ -503,6 +503,11 @@ class DailyJourneyScriptTest {
         assertThat(run(Map.of("NOW_EPOCH", "1796331600", "ALERTMANAGER", "http://am",
                 "FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"LedgerUnbalanced\",\"severity\":\"critical\"}}]")).out())
                 .contains("スキップ — alerts: 鳴っている警報 — LedgerUnbalanced");
+        // 꺼 둔 ops/70 의 DailyLoadMissing 은 막지 않는다 — 막으면 여정이 영영 돌지 않는다(2026-12-29 운영 첫 실행)
+        // [JA] 止めてある ops/70 の DailyLoadMissing では止まらない — 止めると旅が永久に動かない
+        Run missing = run(Map.of("NOW_EPOCH", "1796418000", "ALERTMANAGER", "http://am",
+                "FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"DailyLoadMissing\",\"severity\":\"warning\"}}]"));
+        assertThat(missing.out()).contains("点検通過").doesNotContain("スキップ");
     }
 
     @Test

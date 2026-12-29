@@ -67,7 +67,10 @@ out = sorted({a.get("labels", {}).get("alertname", "?") for a in alerts
               # 消費率アラートが捕まえる; これで止めるとその間毎日の試験が丸ごと抜けた(2026-11-29 最初の実行)。Exhausted はそのまま止める。
               # DailyLoad*: この試験自身のアラート — 中断した翌日に DailyLoadAborted が鳴ってその場で飛ばしていて、ack の後の手動実行も
               # 止められた(2026-12-01 A 回)。中断の連続は ④(直前 2 回 · ack)が受け持つ。
-              if a.get("labels", {}).get("alertname") not in ("Watchdog", "InfoInhibitor", "SloErrorBudgetHalfSpent")
+              # …Missing の二つ: その試験が一日以上成功していないというだけで、顧客の異常の信号ではない。片方のタイマーを切っておくと(ops/70 がそう)
+              # 他方が永久にスキップされ(2026-12-29 の本番での最初の旅)、二つが互いを止め合うと自然には解けない。
+              if a.get("labels", {}).get("alertname") not in ("Watchdog", "InfoInhibitor", "SloErrorBudgetHalfSpent",
+                                                             "DailyLoadMissing", "SyntheticJourneyMissing")
               and not a.get("labels", {}).get("alertname", "").startswith(sys.argv[1])
               and a.get("labels", {}).get("severity") != "info"})
 print(" ".join(out))' "$PREFLIGHT_OWN_ALERTS")"

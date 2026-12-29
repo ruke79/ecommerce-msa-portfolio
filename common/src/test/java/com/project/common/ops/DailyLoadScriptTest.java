@@ -275,6 +275,12 @@ class DailyLoadScriptTest {
                 + "{\"labels\":{\"alertname\":\"HighP99Latency\",\"severity\":\"warning\"}}]"));
         assertThat(other.out()).contains("鳴っている警報 — HighP99Latency").doesNotContain("DailyLoadAborted");
         assertThat(tmp.resolve("ops53.calls")).doesNotExist();
+        // 여정이 돌지 않았다는 경보도 막지 않는다 — 두 시험이 서로를 막아 풀리지 않는 것을 피한다
+        // [JA] 旅が動いていないというアラートでも止まらない — 二つの試験が互いを止め合うのを避ける
+        Run journey = run(prod("NOW_EPOCH", "1796068800",
+                "FAKE_ALERTS", "[{\"labels\":{\"alertname\":\"SyntheticJourneyMissing\",\"severity\":\"warning\"}}]"));
+        assertThat(journey.out()).contains("点検五つ合格");
+        assertThat(tmp.resolve("ops53.calls")).exists();
     }
 
     @Test
