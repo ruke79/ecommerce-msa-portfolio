@@ -87,4 +87,18 @@
     <cve>CVE-2026-49844</cve>
   </suppress>
 
+  <suppress>
+    <notes>誤検知(2026-12-29): Boot 4 の自動設定モジュール(spring-boot-netty · spring-boot-reactor-netty)の版(4.2.1)を Netty 4.2.1 と読んだ。実際の Netty(4.2.22)は netty-*.jar として別に検査される。
+    </notes>
+    <filePath regex="true">.*/spring-boot-(netty|reactor-netty)-[^/]*\.jar$</filePath>
+    <cpe>cpe:/a:netty:netty</cpe>
+  </suppress>
+
+  <suppress>
+    <notes>誤検知(2026-12-29): Boot 4 の自動設定モジュール(spring-boot-mongodb · spring-boot-data-mongodb)の版(4.2.1)を MongoDB サーバー 4.2.1 と読んだ。この jar にサーバーはない。
+    </notes>
+    <filePath regex="true">.*/spring-boot-(data-)?mongodb(-reactive)?-[^/]*\.jar$</filePath>
+    <cpe>cpe:/a:mongodb:mongodb</cpe>
+  </suppress>
+
 </suppressions>

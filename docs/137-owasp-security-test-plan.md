@@ -268,14 +268,15 @@ nettacker -i localhost -g 8000 -t 2 -w 0.2 \
 | 決定 | 何をしたか | 状態 |
 |---|---|---|
 | 1. NVD API キー | 発行(2026-12-24) — `~/.ecommerce-msa/odc.properties`(0600) | ✅ |
-| 2. P1 を CI に | `.github/workflows/security-scan.yml` — 毎週月曜 05:30 UTC · 依存関係を触る PR · 手動。ゲート `ops/dependency-check/gate.py`: **基準一覧(`baseline.txt`)にない CVSS 7 以上**なら失敗、基準の**期限切れ**でも失敗、もう出ない基準は通知だけ | ✅ 作成 · ⏳ `NVD_API_KEY` をリポジトリのシークレットに(ユーザー) |
+| 2. P1 を CI に | `.github/workflows/security-scan.yml` — 毎週月曜 05:30 UTC · 依存関係を触る PR · 手動。ゲート `ops/dependency-check/gate.py`: **基準一覧(`baseline.txt`)にない CVSS 7 以上**なら失敗、基準の**期限切れ**でも失敗、もう出ない基準は通知だけ | ✅ 作成 · ✅ `NVD_API_KEY` をリポジトリのシークレットに(2026-12-29) |
 | 3. DefectDojo | `ops/81-defectdojo.sh`(up · status · token · import · down · purge) — このホストだけ、Web は 127.0.0.1、秘密の値は生成して 0600 のファイルに | ✅ 起動 · 依存関係チェック 334 件 · npm audit 37 件を投入 |
 | 4. WAF | 実習: OWASP CRS プロキシ(検知だけ) — §5-1。本番: 前にある Cloudflare の WAF を使う — §5-2 | 🧪 実習 · ⏳ 本番(ユーザー、Cloudflare ダッシュボード) |
 | 5. amass | `ops/tools/amass-passive.sh <ドメイン>` — パッシブ列挙だけ(能動 · 総当たりの引数を受けない)、許可一覧に書いたドメインだけ、結果はリポジトリの外 | ✅ 作成 · ⏳ 最初の実行(ユーザー — ドメインが外部の情報源に渡る) |
 
-- **ゲートの基準一覧(40 行、2026-12-24 の点検)**: Spring 系 — 公開版がない、Boot 4 へのバージョンアップ(docs/104)で直す(期限 2027-03-31) · npm の開発ツール — 本番バンドルにない(期限 2027-06-30)。誤検知 · 該当なしはここではなく `suppression.xml`。
+- **ゲートの基準一覧(17 行、2026-12-29 に減らした)**: Spring 系の 23 行は Boot 4 で解消したので消した(Framework 7.1.1 · Cloud 5.1.1 — 報告書で 0 件)。残りは npm の開発ツール — 本番バンドルにない(期限 2027-06-30)。誤検知 · 該当なしはここではなく `suppression.xml`。
 - **キーの名前の規則**: Boot jar の内側の jar は packageUrl が空なので **内側の jar の名前**(版番号を外す)で数える — 外側のサービス名で数えると同じ Netty の CVE がサービスの数だけ別の行になる。
-- **CI のシークレット(ユーザー)**: `gh secret set NVD_API_KEY < キーだけを入れたファイル` — コマンドライン · シェル履歴に値を残さない。ワークフローはキーをランナーの一時ディレクトリのファイルだけで渡す。
+- **最初の CI 実行 2 回が失敗した理由(2026-12-28 · 12-29)**: ① キーがなく NVD が 429 を返した → キーを登録。② Maven Central の照会が時間切れになり終了コード 14 → `--disableCentral`(jar 内の情報で識別する)。③ その報告書をゲートにかけると新規 97 件 — すべて誤検知: Boot 4 のモジュール `spring-boot-netty` · `spring-boot-reactor-netty` · `spring-boot-mongodb`(· `spring-boot-data-mongodb`) の版 4.2.1 を Netty · MongoDB サーバーの版と読んだ(実際の Netty 4.2.22 は 0 件) → `suppression.xml`。NVD のデータはゲートより先に保存する — ゲートが赤くても次の実行が最初から取り直さない。
+- **CI のシークレット**(2026-12-29 登録、キーを替えるとき): `gh secret set NVD_API_KEY < キーだけを入れたファイル` — コマンドライン · シェル履歴に値を残さない。ワークフローはキーをランナーの一時ディレクトリのファイルだけで渡す。
 - **DefectDojo の最初の一回(ユーザー)**: `docker compose -p defectdojo logs initializer | grep 'Admin password'` で admin のパスワードを見てログインし、変える。上げ直し: `./ops/81-defectdojo.sh import odc build/odc-reports/dependency-check-report.xml 2026-12`(同じエンゲージメント · 同じ種類なら再インポート — 消えたものは閉じられる)。
 - **amass の最初の実行(ユーザー)**: `./ops/tools/amass-passive.sh <本番のルートドメイン>` → 最初の一回は許可一覧に yes。結果は `~/.ecommerce-msa/amass/<ドメイン>/<時刻>/names.txt` — 知らない名前(消したつもりのデモ · 古いサーバー)を docs/27 の表に書く。次からは同じコマンドが前回との差を数える。
 
