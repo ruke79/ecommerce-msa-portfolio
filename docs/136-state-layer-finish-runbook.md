@@ -28,7 +28,7 @@
 |---|---|---|---|
 | ① ES を置く | `ALLOW_PROD=1 ./ops/71-es-data-node.sh check` → `secret` → `apply`(バックアップ窓 03:00 ~ 05:00 UTC の外) → `SEARCH_ENGINE=es` + `ops/28 <環境> --config-only --restart catalog-service` | ES ポッド Ready · 応答ヘッダー `X-Search-Engine: postgres`(まだ比率 0) | ES が起動しなければ `SEARCH_ENGINE=postgres` に戻して同じ `ops/28` |
 | ② 再索引 | `./ops/03-enable-es-search.sh` | 読み取りエイリアスが新しい世代 · 文書数 ≥ 元 × 0.99(ツールが確認) · 警報 `CatalogSearchIndexFailing` · `…Stalled` が静か | 失敗ならその世代を捨てる(ツールが) — お客様への影響なし |
-| ③ 比率 10 | `k8s/15-feature-flags.yaml` の `catalog.search-engine` → `ops/28 --config-only`(再起動なし · 1 分前後) | 一日: `CatalogSearchEsFallback` が静か · `catalog_search_es_seconds` p95 · 毎日のトラフィック試験(`ops/70`)に回帰なし | **比率 0**(最速) |
+| ③ 比率 10 | `k8s-overlays/local/feature-flags.yaml`(本番 — ベースの k8s/15 は 0% のまま) の `catalog.search-engine` → `ops/28 --config-only`(再起動なし · 1 分前後) | 一日: `CatalogSearchEsFallback` が静か · `catalog_search_es_seconds` p95 · 毎日のトラフィック試験(`ops/70`)に回帰なし | **比率 0**(最速) |
 | ④ 50 → 100 | 同じコマンド | 同じ条件を一日ずつ | 比率 0 |
 | ⑤ 比較の記録 | docs/93 §0-4 — その後レビューのシード(§4) | — | — |
 

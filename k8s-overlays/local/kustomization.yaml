@@ -209,6 +209,10 @@ patches:
   # [JA] 検索エンジンあり(本番のみ)。客の検索はフラグ catalog.search-engine の比率が決める。
   - path: search-engine.yaml
 
+  # 검색을 ES 로 보내는 비율(운영만 — 베이스 k8s/15 는 0%). 10 → 50 → 100, 되돌리기는 그 파일의 비율 0 → ops/28 local --config-only.
+  # [JA] 検索を ES へ送る比率(本番だけ、ベースは 0%)。戻すときはそのファイルの比率を 0 に。
+  - path: feature-flags.yaml
+
   # 캐시층 샤드(운영만 — docs/120 C1, 그 파일 머리말의 순서): catalog · cart 캐시를 cache-redis-0 으로. 2026-12-13 켬.
   # 되돌리기: 이 줄을 주석으로 → ops/28 local --config-only --restart catalog-service --restart cart-service.
   # [JA] キャッシュ層シャード(本番だけ)。戻すにはこの行をコメントにして --config-only。
