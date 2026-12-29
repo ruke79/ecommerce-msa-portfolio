@@ -401,14 +401,21 @@ public class JwtUtils {
         .compact();
   }
 
-  /** @deprecated {@code uid} 클레임이 없다. {@link #generateToken(Long, String, String, boolean)} 을 쓴다. */
-  // [JA] @deprecated {@code uid} クレームが無い。{@link #generateToken(Long, String, String, boolean)} を使う。
+  /** @deprecated {@code uid} 클레임이 없다. {@link #generateToken(Long, String, String, boolean, boolean, boolean)} 을 쓴다. */
+  // [JA] @deprecated {@code uid} クレームが無い。{@link #generateToken(Long, String, String, boolean, boolean, boolean)} を使う。
   @Deprecated
   public String generateToken(String id, String role, boolean isTwoFactorEnabled) {
-    return generateToken(null, id, role, isTwoFactorEnabled);
+    return generateToken(null, id, role, isTwoFactorEnabled, false, false);
   }
 
-  public String generateToken(Long userId, String email, String role, boolean isTwoFactorEnabled) {
+  /**
+   * 비밀번호 로그인의 액세스 토큰 — 표시({@code demo} · {@code synthetic})는 {@link #generateTokenFromUser} 와 같아야 한다.
+   * 🐛 2026-12-29 실습: 이 길만 표시를 빠뜨려, 합성 손님이 로그인하면 보통 손님이 되고 합성 상품을 담지 못했다(갱신한 토큰에는 있었다).
+   * [JA] パスワードログインのアクセストークン — 印は generateTokenFromUser と同じでなければならない。以前はこの経路だけ印が抜け、
+   *      合成顧客がログインすると普通の顧客になり、合成商品をカートに入れられなかった。
+   */
+  public String generateToken(Long userId, String email, String role, boolean isTwoFactorEnabled,
+                              boolean demo, boolean synthetic) {
 
     String sessionId = generateSessionId();
     redisSessionMgr.addSession(email, sessionId);
@@ -423,6 +430,12 @@ public class JwtUtils {
 
     if (userId != null) {
       builder.claim(UID_CLAIM, userId);
+    }
+    if (demo) {
+      builder.claim(DEMO_CLAIM, true);
+    }
+    if (synthetic) {
+      builder.claim(SYNTHETIC_CLAIM, true);
     }
 
     return builder

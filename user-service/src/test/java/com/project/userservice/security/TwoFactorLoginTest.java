@@ -177,7 +177,7 @@ class TwoFactorLoginTest {
         assertThat(pending.reserveAttempt(response.getCookie(PendingTwoFactor.COOKIE).getValue())).get()
                 .extracting(PendingTwoFactor.Attempt::userId).isEqualTo(42L);
         assertThat(response.getContentAsString()).contains(AuthLoginFilter.TWO_FACTOR_REQUIRED_CODE);
-        verify(jwtUtils, never()).generateToken(anyLong(), anyString(), anyString(), anyBoolean());
+        verify(jwtUtils, never()).generateToken(anyLong(), anyString(), anyString(), anyBoolean(), anyBoolean(), anyBoolean());
         verify(refresh, never()).createRefreshToken(anyLong());
         // 비밀번호만으로 남의 기존 세션을 끊지 못한다
         // [JA] パスワードだけで他人の既存セッションを切ることはできない
@@ -188,7 +188,7 @@ class TwoFactorLoginTest {
     @DisplayName("2FA 가 없는 계정은 예전처럼 토큰을 받는다")
     void passwordLoginWithoutTwoFactorIsUnchanged() throws Exception {
         JwtUtils jwtUtils = mock(JwtUtils.class);
-        when(jwtUtils.generateToken(anyLong(), anyString(), anyString(), anyBoolean())).thenReturn("access-token");
+        when(jwtUtils.generateToken(anyLong(), anyString(), anyString(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn("access-token");
         when(jwtUtils.createCookie(anyString(), anyString(), any(java.time.Duration.class)))
                 .thenAnswer(inv -> new Cookie(inv.getArgument(0), inv.getArgument(1)));
         RefreshTokenService refresh = mock(RefreshTokenService.class);
@@ -211,7 +211,7 @@ class TwoFactorLoginTest {
     @DisplayName("🔴 다중 로그인으로 이전 세션을 끊는 알림에는 userId 만 — 이메일이 아니다")
     void multiLoginNotificationCarriesUserIdNotEmail() throws Exception {
         JwtUtils jwtUtils = mock(JwtUtils.class);
-        when(jwtUtils.generateToken(anyLong(), anyString(), anyString(), anyBoolean())).thenReturn("access-token");
+        when(jwtUtils.generateToken(anyLong(), anyString(), anyString(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn("access-token");
         when(jwtUtils.createCookie(anyString(), anyString(), any(java.time.Duration.class)))
                 .thenAnswer(inv -> new Cookie(inv.getArgument(0), inv.getArgument(1)));
         RefreshTokenService refresh = mock(RefreshTokenService.class);

@@ -154,6 +154,13 @@ for _ in $(seq 1 120); do
     sleep 2
 done
 [ -n "$pod" ] || die "Job の Pod が立ち上がらなかった — kubectl -n $APP_NS describe job $job"
+# 🐛 2026-12-29 の実習: 全ノードがアプリの役割で Pod が配置されなかったのに、「要約を受け取れなかった」だけが残り理由が分からなかった。
+case "${phase:-}" in
+    Running|Succeeded|Failed) ;;
+    *)
+        why="$(kubectl -n "$APP_NS" get pod "$pod" -o jsonpath='{range .status.conditions[?(@.status=="False")]}{.reason}: {.message}{"\n"}{end}{range .status.containerStatuses[*]}{.state.waiting.reason}{"\n"}{end}' 2>/dev/null | grep . | head -2 | cut -c1-300 || true)"
+        die "k6 Pod が 4 分以内に始まらなかった(${phase:-?}) — ${why:-理由なし}。アプリノードしかなければ K6_AVOID_ROLES= (負荷試験でないときだけ)" ;;
+esac
 
 log="$(mktemp)"
 kubectl -n "$APP_NS" logs -f "$pod" 2>&1 | tee "$log" | sed "/$BEGIN_MARK/,/$END_MARK/d" || true

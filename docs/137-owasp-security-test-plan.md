@@ -299,7 +299,7 @@ nettacker -i localhost -g 8000 -t 2 -w 0.2 \
 
 1. ダッシュボード → ドメイン → **Security → WAF → Managed rules**: 無料プランでは `Cloudflare Free Managed Ruleset` が既定で有効 — 有効かを見る。
 2. **Custom rules**(無料 5 個) — 実習で誤検知なしに引っかかったものだけ移す: 管理者パス(`/order-service/api/order/admin`)を国 · IP で絞る、スキャナーの User-Agent(`sqlmap` · `nikto` など)を止める。
-3. **Rate limiting rules**(無料 1 個): ログイン(`/user-service/api/auth/login`) — ゲートウェイの流入制限(docs/41)と重なるが、前で先に減らす。
+3. **Rate limiting rules**(無料 1 個): ログイン(`/user-service/api/auth/public/signin` · `…/public/passkey/login`) — ゲートウェイの流入制限(docs/41)と重なるが、前で先に減らす。
 4. 最初は動作を **Log**(有料)または **Managed Challenge** に — すぐ Block にしない。一週間 **Security → Events** で引っかかった正常なリクエストを見る(決済コールバック · 検索語の引用符 · レビューの HTML — 実習の誤検知候補と同じ)。
 5. 決済代行のコールバック(Stripe の Webhook)はカスタムルールで **Skip** にして外す — 止まると決済の確定が遅れる。
 

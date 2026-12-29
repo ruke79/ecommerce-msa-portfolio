@@ -63,8 +63,33 @@ class TokenTypeTest {
         String access = j.generateTokenFromUser(user());
         assertThat(j.isAccessToken(access)).isTrue();
         assertThat(j.isRefreshTokenType(access)).isFalse();
-        String viaLogin = j.generateToken(7L, "a@example.com", "ROLE_USER", false);
+        String viaLogin = j.generateToken(7L, "a@example.com", "ROLE_USER", false, false, false);
         assertThat(j.isAccessToken(viaLogin)).isTrue();
+    }
+
+    @Test
+    @DisplayName("🔴 비밀번호 로그인 토큰에도 합성 · 데모 표시가 실린다 — 갱신한 토큰과 같게, 보통 계정에는 없다")
+    void loginTokenCarriesTheMarks() {
+        JwtUtils j = jwt();
+        for (String method : new String[] {User.SYNTHETIC_SIGN_UP_METHOD, User.DEMO_SIGN_UP_METHOD, "email"}) {
+            User u = new User("a", "a@example.com", "pw");
+            u.setUserId(7L);
+            u.setSignUpMethod(method);
+            u.setRole(new Role(AppRole.ROLE_USER));
+            var d = com.project.userservice.security.service.UserDetailsImpl.build(u);
+            var login = claims(j.generateToken(d.getId(), d.getEmail(), "ROLE_USER", false, d.isDemo(), d.isSynthetic()));
+            var refreshed = claims(j.generateTokenFromUser(u));
+            for (String mark : new String[] {JwtUtils.SYNTHETIC_CLAIM, JwtUtils.DEMO_CLAIM}) {
+                assertThat(login.get(mark)).as(method + " · " + mark).isEqualTo(refreshed.get(mark));
+            }
+            assertThat(login.get(JwtUtils.SYNTHETIC_CLAIM))
+                    .isEqualTo(User.SYNTHETIC_SIGN_UP_METHOD.equals(method) ? Boolean.TRUE : null);
+        }
+    }
+
+    private static io.jsonwebtoken.Claims claims(String token) {
+        return Jwts.parser().verifyWith(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256")).build()
+                .parseSignedClaims(token).getPayload();
     }
 
     @Test

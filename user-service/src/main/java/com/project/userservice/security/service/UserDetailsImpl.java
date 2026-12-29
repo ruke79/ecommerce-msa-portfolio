@@ -45,6 +45,15 @@ public class UserDetailsImpl implements UserDetails {
 
     private Collection<? extends GrantedAuthority> authorities;
 
+    /**
+     * 공개 데모 · 합성 여정 계정인가 — 로그인 토큰의 표시({@code JwtUtils.DEMO_CLAIM} · {@code SYNTHETIC_CLAIM})가 된다. 게이트웨이가 그 표시로 판정한다.
+     * [JA] 公開デモ · 合成の旅のアカウントか — ログイントークンの印になり、ゲートウェイがそれで判定する。
+     */
+    @JsonIgnore
+    private boolean demo;
+    @JsonIgnore
+    private boolean synthetic;
+
     public UserDetailsImpl(Long id, String username, String email, String password,
                            boolean is2faEnabled, boolean enabled,
                            Collection<? extends GrantedAuthority> authorities) {
@@ -74,6 +83,8 @@ public class UserDetailsImpl implements UserDetails {
         details.accountNonLocked = user.isAccountNonLocked();
         details.accountNonExpired = user.isAccountNonExpired();
         details.credentialsNonExpired = user.isCredentialsNonExpired();
+        details.demo = user.isDemo();
+        details.synthetic = user.isSynthetic();
         return details;
     }
 

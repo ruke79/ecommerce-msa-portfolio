@@ -96,7 +96,7 @@ class AdminTwoFactorRoleTest {
     @Test
     @DisplayName("🔴 비밀번호 로그인(AuthLoginFilter)의 첫 액세스 토큰도 같다 — 2단계 인증을 거치지 않은 길이다")
     void passwordLoginTokenIsWeak() {
-        for (String token : List.of(jwt.generateToken(7L, "a@example.com", "ROLE_ADMIN", false),
+        for (String token : List.of(jwt.generateToken(7L, "a@example.com", "ROLE_ADMIN", false, false, false),
                 jwt.generateToken(7L, "a@example.com", "ROLE_ADMIN", false, 60_000))) {
             Claims c = claims(token);
             assertThat(c.get("role")).isEqualTo("ROLE_USER");

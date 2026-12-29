@@ -97,6 +97,8 @@ class RedisSentinelScriptTest {
                   "INFO replication") info "$(v a_role master)" "$(v a_host '')" "$(v a_link up)" "$(v a_off 100)" ;;
                   "EXISTS redis-ha:cutover") v a_mark 0 ;;
                   DBSIZE) echo 10 ;;
+                  LASTSAVE) echo 1798531811 ;;
+                  "REPLICAOF $SH 6379") put a_role slave; put a_host "$SH"; o a-replica-of-s ;;
                   "REPLICAOF $OLDH 6379") put a_role slave; put a_host "$OLDH"; put a_off "${FAKE_A_OFF:-$(v old_off 100)}"; o a-replica-of-old ;;
                   "REPLICAOF NO ONE") put a_role master; put a_host ''; o a-master ;;
                   "SET redis-ha:cutover "*) put a_mark 1; put s_mark 1; o a-mark ;;
@@ -110,10 +112,13 @@ class RedisSentinelScriptTest {
                     info "$(v s_role master)" "$(v s_host '')" up 100 ;;
                   "EXISTS redis-ha:cutover") if split_tick; then echo 1; else v s_mark 0; fi ;;
                   DBSIZE) echo 10 ;;
+                  LASTSAVE) echo 1798531825 ;;
                   "REPLICAOF $AH 6379") put s_role slave; put s_host "$AH"; o s-replica-of-a ;;
                   *) echo "unexpected s: $cmd" >&2; exit 1 ;;
                 esac ;;
+              *"logs redis-ha-"*) echo "* Connection with replica redis-ha-s-0.redis-ha lost." ;;
               *"-c sentinel -- "*)
+                [ -e "$FAKE/sent_down" ] && { echo "container not found" >&2; exit 1; }
                 case "$cmd" in
                   # 둘째 줄(포트)을 늦게 — 첫 줄만 읽고 닫는 파이프(head -1)면 SIGPIPE 로 스크립트가 141 로 죽는다(2026-12-16 전체 실행에서 한 번)
                   # [JA] 二行目(ポート)を遅らせる — 一行目だけ読んで閉じるパイプ(head -1)なら SIGPIPE でスクリプトが 141 で死ぬ
@@ -289,6 +294,37 @@ class RedisSentinelScriptTest {
         Files.delete(fake.resolve("order.log"));
         Run back = run("rollback");
         assertThat(back.code()).as(back.out()).isZero();
+    }
+
+    @Test
+    @DisplayName("🔴 두 노드가 함께 재시작돼 갈라지면 — KEEP 없이는 비교만, KEEP 이면 다른 쪽을 그 복제로. Sentinel 이 고른 주가 있으면 그쪽만, 갈라짐이 아니면 거절")
+    void resolveSplitKeepsWhatThePersonChose() throws Exception {
+        state("a_role", "master", "a_mark", "1", "s_role", "master", "s_mark", "1", "sent_down", "1");
+        Run look = run("resolve-split");
+        assertThat(look.code()).as(look.out()).isZero();
+        assertThat(look.out()).contains("何も変えていない");
+        assertThat(run("resolve-split", "KEEP", "redis-ha-x-0").code()).isNotZero();
+        assertThat(file("order.log")).isEmpty();
+
+        Run keepS = run("resolve-split", "KEEP", "redis-ha-s-0");
+        assertThat(keepS.code()).as(keepS.out()).isZero();
+        assertThat(file("order.log")).isEqualTo("a-replica-of-s\n");
+        assertThat(run("resolve-split", "KEEP", "redis-ha-s-0").code()).as("이미 하나").isNotZero();
+
+        state("a_role", "master");
+        assertThat(run("resolve-split", "KEEP", "redis-ha-a-0").code()).isZero();
+        assertThat(file("order.log")).endsWith("s-replica-of-a\n");
+
+        // Sentinel 이 이미 하나를 골랐으면(다른 하나는 모르는 주로 남음) 앱이 쓰는 쪽만 살릴 수 있다 ／ [JA] Sentinel が既に選んでいればアプリが使う側だけ残せる
+        Files.delete(fake.resolve("sent_down"));
+        Files.delete(fake.resolve("order.log"));
+        state("s_role", "master");
+        Run other = run("resolve-split", "KEEP", "redis-ha-s-0");
+        assertThat(other.code()).isNotZero();
+        assertThat(other.out()).contains("アプリが今使う redis-ha-a-0");
+        assertThat(file("order.log")).isEmpty();
+        assertThat(run("resolve-split", "KEEP", "redis-ha-a-0").code()).isZero();
+        assertThat(file("order.log")).isEqualTo("s-replica-of-a\n");
     }
 
     @Test

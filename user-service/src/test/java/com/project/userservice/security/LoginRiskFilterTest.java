@@ -54,7 +54,7 @@ class LoginRiskFilterTest {
     @BeforeEach
     void setUp() {
         jwtUtils = mock(JwtUtils.class);
-        when(jwtUtils.generateToken(anyLong(), anyString(), anyString(), anyBoolean())).thenReturn("access-token");
+        when(jwtUtils.generateToken(anyLong(), anyString(), anyString(), anyBoolean(), anyBoolean(), anyBoolean())).thenReturn("access-token");
         when(jwtUtils.createCookie(anyString(), any(), any(java.time.Duration.class)))
                 .thenAnswer(inv -> new Cookie(inv.getArgument(0), inv.getArgument(1)));
         refresh = mock(RefreshTokenService.class);

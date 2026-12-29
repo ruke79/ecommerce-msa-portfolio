@@ -166,7 +166,8 @@ class OAuth2SuccessHandlerTest {
         // [JA] 🔴 待機クッキーの値がアクセストークン(同じ鍵の普通の JWT)なら、ゲートウェイに Bearer で送って 2FA を飛ばせる。
         assertEquals("pending-token", response.getCookie("PENDING_2FA").getValue());
         verify(jwtUtils, never()).generateToken(anyLong(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean(), anyLong());
-        verify(jwtUtils, never()).generateToken(anyLong(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean());
+        verify(jwtUtils, never()).generateToken(anyLong(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
     @Test

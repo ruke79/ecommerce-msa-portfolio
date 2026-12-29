@@ -295,7 +295,8 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
         // [JA] uid クレームも一緒に入れる — ゲートウェイがこの値を User-Id ヘッダーで渡してはじめて下位の
         //      サービスが所有権を判定できる(JwtUtils.UID_CLAIM のコメント参照)。
         String accessToken = jwtUtils.generateToken(
-                userDetails.getId(), userDetails.getEmail(), role, userDetails.is2faEnabled());
+                userDetails.getId(), userDetails.getEmail(), role, userDetails.is2faEnabled(),
+                userDetails.isDemo(), userDetails.isSynthetic());
 
         log.debug("로그인 세션 등록: userId={}", userDetails.getId());
         
@@ -543,6 +544,7 @@ public class AuthLoginFilter extends UsernamePasswordAuthenticationFilter {
      * <p>[JA] ログインの成功にもコードを付ける。
      * サーバーはユーザーの表示言語を知らない — 言語はブラウザが選び localStorage にある(docs/45)。だから文言はフロントの
      * 辞書が選び、サーバーは何が起きたかだけを知らせる。失敗経路がすでに使っている方式と同じである。
+     *
      *
      *
      *

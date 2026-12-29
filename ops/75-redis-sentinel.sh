@@ -11,6 +11,7 @@
 #   ./ops/75-redis-sentinel.sh cutover         # 窓でだけ: 旧 redis の書き込み停止 → a-0 が追いつく → a-0 主 · 印 → 旧 redis を a-0 の複製に
 #   ./ops/75-redis-sentinel.sh rollback        # cutover 後の戻し: Sentinel 0 → 旧 redis を主に · 印を消す → 二つの Redis を旧の複製に
 #   ./ops/75-redis-sentinel.sh failback        # 主が状態ノード(s-0)のとき Ampere(a-0)へ戻す — SENTINEL FAILOVER(静かな時間、§3-3)
+#   KEEP=redis-ha-a-0 ./ops/75-redis-sentinel.sh resolve-split   # 分裂(両ノードが同時に落ちて上がり両方が主) — 残す側を人が決める。KEEP なしは比較だけ
 #   ./ops/75-redis-sentinel.sh reattach-old    # 切り替え後に単独の主として立ち直った旧 redis を今の主の複製に(候補外し) — その古いデータは捨てる
 #
 # 段階(status が知らせる): なし(apply 前) → 新規(二つの Redis が空の主) → seed 済み(a-0 が旧 redis を追う) → 切り替え済み(印のある主が一つ)
@@ -136,7 +137,7 @@ cmd_status() {
         seeded)  echo "  a-0 が旧 redis を追っている — キー数 · オフセットが揃ったら窓で cutover" ;;
         cutover) echo "  切り替え済み — 主: $(current_master)。アプリの接続がすべて Sentinel 経由になれば旧 redis の接続 0" ;;
         old-master) warn "切り替え後なのに旧 redis が単独の主 — 再起動で複製設定を失った(古いデータ · 昇格候補外しも解けた)。Sentinel は知らず警報もない。旧アドレスで書くツール · rollback がその古いデータを使う → ./ops/75-redis-sentinel.sh reattach-old で今の主の複製につなぐか、引退中なら kubectl -n $NS scale $OLD --replicas=0 (docs/136 §3)" ;;
-        split)   warn "印のある主が二つ — 切り替え直後の数秒なら Sentinel がすぐ旧主を下げる(もう一度 status)。${SETTLE}秒過ぎても二つなら分断 — どちらの書き込みを生かすか人が決める(変更系は止まる)" ;;
+        split)   warn "印付きの主が二つある — 切り替え直後の数秒なら Sentinel が旧主をすぐ下げる(もう一度 status)。${SETTLE} 秒過ぎても二つなら分裂 — どちらの書き込みを残すかは人が決める → ./ops/75-redis-sentinel.sh resolve-split(他の変更系コマンドは止まる)" ;;
     esac
     r="$(repl_old)"
     if [ -n "$r" ]; then
@@ -352,6 +353,50 @@ cmd_reattach_old() {
     ok "旧 redis → $m の複製(候補外し) — 段階 $(stage)"
 }
 
+# 分裂の解消 — クラスターが丸ごと落ちて上がると(名前解決 · Sentinel がまだない)二つの Redis が互いを見つけられず、両方が印付きの主で起動しうる。
+# 2026-12-29 の実習で二つの形を見た: ① Sentinel 三つが Init で止まる — アプリが起動しない ② Sentinel が先に起動した一方だけを見て主にする — アプリは動くが
+# もう一方は Sentinel の知らない主として残り、複製が 0 になる(自然には一つに戻らない)。①は残す側を人が決め、②はアプリが使う側だけを残せる。
+# 残さない側のデータは捨てる。
+cmd_resolve_split() {
+    local p lose i was m known=""
+    [ "$(settled_stage)" = split ] || die "分裂ではない(段階 $(stage)) — することはない"
+    for p in $SENTINELS; do
+        m="$(rc_sen "$p" SENTINEL get-master-addr-by-name "$MASTER_NAME" 2>/dev/null | tr -d '\r' | sed -n 1p || true)"
+        m="${m%%.*}"
+        [ -n "$m" ] || continue
+        [ -z "$known" ] || [ "$known" = "$m" ] || die "Sentinel ごとに知っている主が違う($known · $m) — status で見守る"
+        known="$m"
+    done
+    say "比較 — 再起動の直前に複製を従えていた側が本当の主"
+    for p in "$A" "$S"; do
+        was="$(kc logs "$p" -c redis --previous --tail=400 2>/dev/null | grep -Ec 'replica redis-ha-|Synchronization with replica' || true)"
+        printf '  %-14s キー %-8s 最後の保存 %-12s 再起動前のログの複製記録 %s 行\n' "$p" "$(rc_ha "$p" DBSIZE 2>/dev/null | tr -d '\r')" \
+            "$(rc_ha "$p" LASTSAVE 2>/dev/null | tr -d '\r')" "${was:-0}"
+    done
+    if [ -n "$known" ]; then
+        echo "  Sentinel とアプリは既に $known を使っている — 残せるのは $known だけ"
+        [ -z "${KEEP:-}" ] || [ "$KEEP" = "$known" ] || die "KEEP=$KEEP だと、アプリが今使う $known のデータを捨てることになる — KEEP=$known"
+    fi
+    case "${KEEP:-}" in
+        "$A") lose="$S" ;;
+        "$S") lose="$A" ;;
+        "") echo "  何も変えていない — 残す側を決めて: KEEP=${known:-$A または $S} ./ops/75-redis-sentinel.sh resolve-split"; return 0 ;;
+        *) die "KEEP は $A または $S" ;;
+    esac
+    warn "$lose のデータを捨てて $KEEP に従わせる"
+    confirm "$KEEP を主に"
+    lock
+    rc_ha "$lose" REPLICAOF "$KEEP.redis-ha.$DOMAIN" 6379 >/dev/null
+    i=0
+    until [ "$(field master_link_status <<< "$(repl_ha "$lose")")" = up ]; do
+        i=$((i + 1)); [ "$i" -le "$SYNC_WAIT" ] || die "${SYNC_WAIT} 秒以内に $lose が $KEEP につながらなかった — status"
+        sleep 1
+    done
+    kc rollout status sts/redis-sentinel-a --timeout=120s >/dev/null || die "Sentinel(a) が立たなかった — kubectl -n $NS logs redis-sentinel-a-0 -c find-master"
+    kc rollout status sts/redis-sentinel-s --timeout=120s >/dev/null || die "Sentinel(s) が立たなかった — kubectl -n $NS logs redis-sentinel-s-0 -c find-master"
+    ok "主 $KEEP · $lose はその複製 · Sentinel 三つ — アプリは自分でつなぎ直す(実習で約 1 分 40 秒)。旧 redis があれば status で reattach-old を見る"
+}
+
 case "$ACTION" in
     status)          cmd_status ;;
     render)          cmd_render ;;
@@ -362,6 +407,7 @@ case "$ACTION" in
     rollback)        cmd_rollback ;;
     failback)        cmd_failback ;;
     reattach-old)    cmd_reattach_old ;;
+    resolve-split)   cmd_resolve_split ;;
     help|-h|--help)  sed -n '2,30p' "$0" ;;
-    *) die "不明な動作: $ACTION (status · render · diff · apply-manifest · seed · cutover · rollback · failback · reattach-old)" ;;
+    *) die "不明な動作: $ACTION (status · render · diff · apply-manifest · seed · cutover · rollback · failback · reattach-old · resolve-split)" ;;
 esac
