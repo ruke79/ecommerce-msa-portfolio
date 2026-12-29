@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
  * 문구를 뽑아 카탈로그와 맞춘다:
  *
  * <ul>
- *   <li>{@code new …Exception(…)}, {@code new MessageResponse/ApiError/ApiResponse/ErrorMessage/GenericResponse(…)}</li>
+ *   <li>{@code new …Exception(…)}(패키지까지 적은 {@code new a.b.…Exception(…)} 도), {@code new MessageResponse/ApiError/ApiResponse/ErrorMessage/GenericResponse(…)}</li>
  *   <li>{@code ClientMessage.of(…, "…")} 의 대체 문구, {@code .body(…)}, {@code Map.of("message"|"error", …)}, {@code .put("message"|"error", …)}</li>
  *   <li>검증 어노테이션의 {@code message = "…"}</li>
  * </ul>
@@ -57,7 +57,7 @@ class ClientTextCoverageTest {
 
     static final Pattern HANGUL = Pattern.compile("[\\uac00-\\ud7a3]");
     static final Pattern SITE = Pattern.compile(
-            "new\\s+(\\w*Exception|MessageResponse|ApiError|ApiResponse|ErrorMessage|GenericResponse)\\s*\\("
+            "new\\s+(?:\\w+\\s*\\.\\s*)*(\\w*Exception|MessageResponse|ApiError|ApiResponse|ErrorMessage|GenericResponse)\\s*\\("
             + "|ClientMessage\\.of\\s*\\("
             + "|\\.body\\s*\\("
             + "|Map\\.of\\s*\\(\\s*\"(?:message|error)\"\\s*,"
@@ -363,5 +363,28 @@ class ClientTextCoverageTest {
                 """, "A.java", out);
         assertThat(out.keySet()).containsExactlyInAnyOrder(
                 "주문 {}을 찾을 수 없습니다.", "쿠폰 {} 은 {}원 이상", "잘못된 요청입니다.", "처리했습니다.", "이름을 입력해 주세요.");
+    }
+
+    /**
+     * import 하지 않고 패키지까지 적은 예외도 뽑는다 — {@code new} 바로 뒤의 이름만 보던 정규식은 {@code com} 에서 멈춰 그 문구를 통째로 놓쳤다.
+     * [JA] import せず完全な名前で書いた例外も拾う — {@code new} の直後の名前だけを見る正規表現は、その文言を丸ごと見逃していた。
+     */
+    @Test
+    @DisplayName("🔴 전체 이름으로 만든 예외의 문구도 뽑는다 — 줄을 바꿔 적어도, 없으면 그 문구만 번역 검사를 피한다")
+    void extractorSeesFullyQualifiedNames() {
+        Map<String, String> out = new LinkedHashMap<>();
+        extract("""
+                class A {
+                  void f() { throw new com.project.common.domain.exception.DomainException("한 줄 문구"); }
+                  void g() {
+                    throw new com.project.common.domain.exception
+                        .StateConflictException(
+                            "줄 바꾼 문구 " + id);
+                  }
+                  void h() { return new com.project.common.dto.MessageResponse("응답 문구"); }
+                  void i() { new com.project.common.log.Note("응답이 아닌 문구"); }
+                }
+                """, "A.java", out);
+        assertThat(out.keySet()).containsExactlyInAnyOrder("한 줄 문구", "줄 바꾼 문구 {}", "응답 문구");
     }
 }

@@ -533,6 +533,9 @@ stock-shortage 처리 실패
 payment 응답 처리 실패
 = -
 
+payment 응답 처리 충돌
+= -
+
 # ── coupon-service 의 거절 사유 — 쿠폰 견적이 거절되면 order-service 가 그 사유를 그대로 던진다(OrderPricing).
 #    order-service 에는 coupon-service 의 카탈로그가 없으므로 여기 한 벌 더 둔다. 바꿀 때는 둘 다.
 쿠폰을 발급할 권한이 없습니다.

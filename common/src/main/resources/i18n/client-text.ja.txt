@@ -339,3 +339,7 @@ outbox.partitions.retention-months 는 0(끔) 또는 {} 이상: {}
 # common/src/main/java/com/project/common/grpc/CouponQuoteMapping.java (docs/66 §11) — gRPC 의 INVALID_ARGUMENT 설명(내부 호출자인 order 만 본다, 손님에게 나가지 않는다)
 금액이 숫자가 아니다
 = -
+
+# pay-service PaymentRequestKafkaListener — Kafka 리스너 처리 실패(운영자용, DLT 로 가는 레코드)
+order(payment-request) 처리 실패
+= -
