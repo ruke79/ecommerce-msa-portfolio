@@ -163,10 +163,13 @@ public class GrpcClientChannelsTest {
                 List.of(new InetSocketAddress("127.0.0.1", sa.getPort())));
         NameResolverRegistry.getDefaultRegistry().register(provider);
         ManagedChannel channel = GrpcClientChannels.balanced(scheme + ":///one").usePlaintext().build();
-        AutoCloseable ticker = GrpcClientChannels.rediscover(channel, 50, "시험");
+        AutoCloseable ticker = () -> { };
         try {
             call(channel);
             assertThat(channel.getState(false)).isEqualTo(ConnectivityState.READY);
+            // 티커는 READY 를 본 뒤에 켠다 — 먼저 켜면 바쁜 러너에서 확인 전에 이미 idle 이 된다(2026-12-29 CI).
+            // [JA] ティッカーは READY を確かめてから動かす — 先に動かすと混んだランナーで確認前に idle になる。
+            ticker = GrpcClientChannels.rediscover(channel, 50, "시험");
 
             long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (channel.getState(false) != ConnectivityState.IDLE && System.nanoTime() < until) {

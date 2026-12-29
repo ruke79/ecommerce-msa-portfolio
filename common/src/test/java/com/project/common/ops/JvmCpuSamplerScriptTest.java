@@ -86,10 +86,11 @@ class JvmCpuSamplerScriptTest {
         Path n = bin.resolve("nodeexec");
         Files.writeString(n, "#!/usr/bin/env bash\necho \"node $*\" >> \"$CALLS\"\nprintf 'T 100.0\\ncpu  1 0 1 10 0 0 0 0 0 0\\n'\n");
         Files.setPosixFilePermissions(n, PosixFilePermissions.fromString("rwxr-xr-x"));
+        // DURATION 1 이면 바쁜 러너에서 표본 프로세스가 뜨기 전에 끝난다(2026-12-29 CI). [JA] 1 秒だと混んだランナーで標本プロセスの起動前に終わる。
         return exec(List.of("bash", repoRoot().resolve("ops/tools/jvm-cpu-sampler.sh").toString(), out.toString(),
                         "cart-service", "order-service"),
                 Map.of("PATH", bin + ":" + System.getenv("PATH"), "CALLS", tmp.resolve("calls.log").toString(),
-                        "FAKE_URL", url, "DURATION", "1", "SCAN", "1", "NODES", "node-a", "NODE_EXEC", "nodeexec"));
+                        "FAKE_URL", url, "DURATION", "4", "SCAN", "1", "NODES", "node-a", "NODE_EXEC", "nodeexec"));
     }
 
     @Test
@@ -98,7 +99,7 @@ class JvmCpuSamplerScriptTest {
         assumeTrue(posix(), "bash · POSIX 권한이 없다");
         Run r = sampler("https://www.ysyproject.com", tmp.resolve("out"));
         assertThat(r.code()).isNotZero();
-        assertThat(r.out()).contains("本番クラスター");
+        assertThat(r.out()).contains("本番クラスタ");
         assertThat(Files.readString(tmp.resolve("calls.log"))).doesNotContain("exec").doesNotContain("get pods");
         assertThat(tmp.resolve("out")).doesNotExist();
     }
