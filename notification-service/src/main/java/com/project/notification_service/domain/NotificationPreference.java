@@ -36,6 +36,9 @@ import lombok.NoArgsConstructor;
 @Table(name = "notification_preference", schema = "notification")
 public class NotificationPreference {
 
+    /** 알림 문자를 보내는 나라(한국) — 그 밖은 인증번호만. [JA] 通知 SMS を送る国(韓国)。ほかは認証番号だけ。 */
+    private static final String DOMESTIC_PREFIX = "+82";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "preference_id")
@@ -129,6 +132,7 @@ public class NotificationPreference {
      *
      *
      *
+     *
      * @return 실제로 바뀌었는지
      *   [JA] 実際に変わったか
      */
@@ -173,12 +177,14 @@ public class NotificationPreference {
      * <p>보안 알림은 사용자 설정을 무시한다. 계정이 털리는 중이라는 신호를 설정으로 끌 수 있게
      * 두면, 공격자가 먼저 알림을 끄고 작업할 수 있다.
      *
-     * <p>[JA] この種類の通知を SMS で送るか。
-     * セキュリティ通知はユーザー設定を無視する。アカウントが乗っ取られつつあるという信号を設定で切れるようにすると、
-     * 攻撃者が先に通知を切って作業できる。
+     * <p>해외 번호(+81)에는 어떤 알림도 보내지 않는다 — 인증번호만 간다({@code VerificationService} 는 이 판정을 거치지 않는다).
+     * 솔라피의 해외 발송 권한을 인증 목적으로 신청했고, 해외 통신사도 인증 밖의 문자를 막는 일이 많다(docs/24 §9-1).
+     * 보안 알림은 앱 안 알림 · 메일로 받는다.
+     * [JA] 海外番号(+81)には通知を一切送らない — 送るのは認証番号だけ(VerificationService はこの判定を通らない)。
+     *      海外送信の権限を認証目的で申請したため。セキュリティ通知はアプリ内通知とメールで届く。
      */
     public boolean shouldSendSms(NotificationType type) {
-        if (!phoneVerified || phoneE164 == null) {
+        if (!phoneVerified || phoneE164 == null || !phoneE164.startsWith(DOMESTIC_PREFIX)) {
             return false;
         }
         if (type == NotificationType.SECURITY_ALERT) {

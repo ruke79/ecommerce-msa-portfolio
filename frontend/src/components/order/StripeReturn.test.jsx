@@ -66,7 +66,7 @@ describe("StripeReturn — 복귀 확인", () => {
         expect(await screen.findByText("결제가 확인됐습니다.")).toBeInTheDocument();
         expect(postRequest).toHaveBeenCalledWith("/order-service/api/order/payment/stripe/confirm",
             { trackingId: "track-1", providerPaymentId: "cs_test_1" });
-        expect(onPaid).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(onPaid).toHaveBeenCalledTimes(1));   // 주소에서 세션 id 가 사라진 뒤에 알린다 [JA] URL から消えてから知らせる
     });
 
     it("🔴 onPaid 로 화면이 다시 떠도 확인 요청은 한 번뿐이다 — 쿼리를 onPaid 보다 먼저 지운다", async () => {
@@ -85,8 +85,8 @@ describe("StripeReturn — 복귀 확인", () => {
         renderAt("/order/7?stripe=success&session_id=cs_test_1");
 
         expect(await screen.findByRole("alert")).toHaveTextContent("세션을 찾을 수 없습니다.");
-        expect(screen.getByTestId("search")).toHaveTextContent("");
-        expect(screen.getByTestId("gen")).toHaveTextContent("0");                        // 실패에는 onPaid 없음 ／ [JA] 失敗には onPaid なし
+        await waitFor(() => expect(screen.getByTestId("search")).toHaveTextContent(/^$/));
+        expect(screen.getByTestId("gen")).toHaveTextContent("0");                        // 실패에는 onPaid 없음
     });
 
     /** 확정·환불된 뒤에는 띠를 내린다 — 새로고침 없이 주문만 다시 읽으므로 로컬 상태가 남아 있다. */

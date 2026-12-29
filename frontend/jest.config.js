@@ -41,6 +41,9 @@ module.exports = {
     //      "Cannot use import statement outside a module" で落ちる。同じバージョンが一緒に
     //      配布する CJS ビルドを指す — 動作は同じで変換が不要である。
     "^axios$": "axios/dist/node/axios.cjs",
+    // react-router-dom 7 은 `react-router/dom` 을 부르는데, 그 하위 경로도 `exports` 로만 있다(아래 swiper 와 같은 까닭).
+    // [JA] react-router-dom 7 が呼ぶ `react-router/dom` も `exports` だけで公開される(下の swiper と同じ理由)。
+    "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js",
     // swiper 11 은 하위 경로를 package.json 의 `exports` 로만 노출한다. jest 27 의
     // resolver 는 `exports` 를 읽지 않아 `swiper/react` · `swiper/modules` 를 찾지 못하고,
     // 그러면 ProductCard 를 거치는 테스트가 전부 "Cannot find module" 로 죽는다.

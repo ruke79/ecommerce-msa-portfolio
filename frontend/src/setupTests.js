@@ -1,6 +1,12 @@
 // toBeInTheDocument, toBeDisabled 같은 DOM 전용 매처를 등록한다.
 // [JA] toBeInTheDocument、toBeDisabled のような DOM 専用マッチャーを登録する。
 import "@testing-library/jest-dom";
+import { TextDecoder, TextEncoder } from "util";
+
+// react-router 7 이 불러올 때 TextEncoder 를 쓴다 — 브라우저에는 있고 jsdom 16 에는 없다.
+// [JA] react-router 7 は読み込み時に TextEncoder を使う — ブラウザーにはあり、jsdom 16 にはない。
+global.TextEncoder ??= TextEncoder;
+global.TextDecoder ??= TextDecoder;
 
 // 테스트가 조용히 통과하지 않도록, 처리되지 않은 프라미스 거부를 드러낸다.
 // [JA] テストが黙って通らないよう、処理されないプロミスの拒否を表に出す。
@@ -32,11 +38,6 @@ const SILENCED = [
   // RTL 13.4 + React 18.3 조합에서 렌더마다 나온다. 우리 코드와 무관하다.
   // [JA] RTL 13.4 + React 18.3 の組み合わせでレンダーごとに出る。我々のコードとは無関係。
   "ReactDOMTestUtils.act` is deprecated",
-  // react-router v6 이 v7 변경 예고로 띄우는 안내. 라우팅 동작과 무관하고 렌더마다 반복된다.
-  // [JA] react-router v6 が v7 の変更予告として出す案内。ルーティングの動作とは無関係で、レンダーごとに繰り返される。
-  "React Router Future Flag Warning",
-  "v7_startTransition",
-  "v7_relativeSplatPath",
 ];
 
 const isSilenced = (args) =>

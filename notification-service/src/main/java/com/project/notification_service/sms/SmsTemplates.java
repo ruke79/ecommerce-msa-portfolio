@@ -31,8 +31,12 @@ import com.project.notification_service.sms.PhoneNumbers.Region;
  */
 public final class SmsTemplates {
 
-    private static final String BRAND_KO = "[쇼핑몰]";
-    private static final String BRAND_JA = "[ショップ]";
+    /**
+     * 받는 사람이 누가 보냈는지 아는 이름 — 사이트 제목과 같다. 솔라피의 해외 발송 심사에 낸 문구이기도 하다: 바꾸면 다시 알린다
+     * (docs/24 §9-1). 예전에는 일반 명사("쇼핑몰")라 어느 서비스의 문자인지 알 수 없었다.
+     * [JA] 受け取る人に送り主が分かる名前(サイト名)。海外送信の審査に出した文面でもある — 変えたら届け直す。
+     */
+    private static final String BRAND = "[ysyproject]";
 
     private SmsTemplates() {
     }
@@ -41,9 +45,9 @@ public final class SmsTemplates {
     // [JA] 認証番号の文言。両国とも「コードは誰にも教えるな」を入れる — ボイスフィッシング対策。
     public static String verificationCode(Region region, String code) {
         return switch (region) {
-            case JP -> BRAND_JA + " 認証番号 " + code + "（" + PhoneVerificationTtl.MINUTES
+            case JP -> BRAND + " 認証番号 " + code + "（" + PhoneVerificationTtl.MINUTES
                     + "分間有効）他人に教えないでください。";
-            case KR -> BRAND_KO + " 인증번호 " + code + " (" + PhoneVerificationTtl.MINUTES
+            case KR -> BRAND + " 인증번호 " + code + " (" + PhoneVerificationTtl.MINUTES
                     + "분 유효) 타인에게 알려주지 마세요.";
         };
     }
@@ -54,13 +58,14 @@ public final class SmsTemplates {
      * <p>[JA] 通知種類別の文言。
      *
      *
+     *
      * @param params 종류마다 필요한 값. 없으면 그 자리는 비워 둔다 — 문구가 깨질지언정
      *               NullPointerException 으로 알림 처리 전체가 멈추면 안 된다.
      *               [JA] 種類ごとに必要な値。なければその箇所は空けておく — 文言が崩れても
      *                    NullPointerException で通知処理全体が止まってはならない。
      */
     public static String forNotification(Region region, NotificationType type, Map<String, String> params) {
-        String brand = region == Region.JP ? BRAND_JA : BRAND_KO;
+        String brand = BRAND;
         String v = params == null ? "" : params.getOrDefault("subject", "");
         if (region == Region.JP) {
             // "주문 123" 처럼 서버가 한국어로 만든 제목 — 일본 번호로 가는 문자에는 바꿔 넣는다(docs/60 §9). 상품·쿠폰 이름은 그대로.

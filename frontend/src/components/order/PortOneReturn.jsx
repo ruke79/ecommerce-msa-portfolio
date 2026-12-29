@@ -27,6 +27,7 @@ const PortOneReturn = ({ order, onConfirmed }) => {
     const [searchParams, setSearchParams] = useSearchParams();
     const [state, setState] = useState("idle");   // idle | confirming | done | failed | declined
     const [message, setMessage] = useState("");
+    const [confirmed, setConfirmed] = useState(null);   // 알릴 결과 [JA] 知らせる結果 — { orderStatus }
     const started = useRef(false);
 
     const returned = portOneReturnOf(searchParams);
@@ -38,8 +39,9 @@ const PortOneReturn = ({ order, onConfirmed }) => {
         started.current = true;
 
         const clearQuery = () => {
-            PORTONE_RETURN_KEYS.forEach((k) => searchParams.delete(k));
-            setSearchParams(searchParams, { replace: true });
+            const next = new URLSearchParams(searchParams);   // 라우터가 준 객체는 고치지 않는다 [JA] ルーターのオブジェクトは変えない(StripeReturn)
+            PORTONE_RETURN_KEYS.forEach((k) => next.delete(k));
+            setSearchParams(next, { replace: true });
         };
 
         // 실패(사용자 취소 포함) — 확인할 것이 없다. PG 문구는 화면 언어로(util/portoneError).
@@ -62,7 +64,7 @@ const PortOneReturn = ({ order, onConfirmed }) => {
                 // [JA] 仮想口座は発行されただけだ — UNPAID(入金待ち)。入金案内は注文を読み直すと決済欄が見せる。
                 const status = res?.data?.orderStatus === "UNPAID" ? "UNPAID" : "PAID";
                 setState(status === "PAID" ? "done" : "idle");
-                onConfirmed?.({ orderStatus: status });
+                setConfirmed({ orderStatus: status });
             })
             .catch((error) => {
                 // 실패해도 결제가 사라진 것은 아니다 — 웹훅이 뒤늦게 반영할 수 있다.
@@ -74,6 +76,16 @@ const PortOneReturn = ({ order, onConfirmed }) => {
             });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [returned?.paymentId, order?.trackingId]);
+
+    // 쿼리가 주소에서 사라진 것을 본 뒤에 한 번 알린다(StripeReturn 과 같은 이유).
+    // [JA] クエリが URL から消えたのを確かめてから一度だけ知らせる(StripeReturn と同じ理由)。
+    const cleared = !returned;
+    useEffect(() => {
+        if (confirmed && cleared) {
+            setConfirmed(null);
+            onConfirmed?.(confirmed);
+        }
+    }, [confirmed, cleared, onConfirmed]);
 
     if (isPaid(order?.orderStatus) || isCanceled(order?.orderStatus) || isRefunded(order?.orderStatus)) {
         return null;

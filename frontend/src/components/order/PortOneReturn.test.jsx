@@ -46,7 +46,7 @@ describe("PortOneReturn — 리디렉션 복귀", () => {
         expect(await screen.findByText("결제가 확인됐습니다.")).toBeInTheDocument();
         expect(postRequest).toHaveBeenCalledWith("/order-service/api/order/payment/portone/confirm",
             { trackingId: "track-1", providerPaymentId: "payment-abc" });
-        expect(onConfirmed).toHaveBeenCalledWith({ orderStatus: "PAID" });
+        await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith({ orderStatus: "PAID" }));   // 쿼리가 사라진 뒤에 알린다 [JA] クエリが消えてから知らせる
         await waitFor(() => expect(screen.getByTestId("search")).toHaveTextContent(/^$/));
     });
 

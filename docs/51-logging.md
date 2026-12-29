@@ -27,7 +27,7 @@ Tracing + Zipkin）と**メトリクス通知**（Prometheus + Alertmanager）�
 `body={}` で INFO に出力していた。認証 SMS の本文には認証番号がある。
 
 ```
-[SMS:dry-run] to=+8210****5678 bytes=24 single=true body=[쇼핑몰] 인증번호 482913 ...
+[SMS:dry-run] to=+8210****5678 bytes=24 single=true body=[ysyproject] 인증번호 482913 ...
 ```
 
 ログを読める人なら、他人の番号で認証を完了できる。`VerificationService` は

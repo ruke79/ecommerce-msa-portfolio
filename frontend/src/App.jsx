@@ -118,6 +118,9 @@ const router = createBrowserRouter([
     {
       element: <ErrorBoundaryLayout />,
       errorElement: <ErrorPage />,
+      // 첫 loader 가 끝날 때까지는 전처럼 비워 둔다 — 정하지 않으면 react-router 7 이 운영에서도 콘솔에 경고를 남긴다.
+      // [JA] 最初の loader が終わるまでは従来どおり空のまま — 指定しないと react-router 7 が本番でもコンソールに警告を出す。
+      hydrateFallbackElement: <></>,
       children: [
         {
           path: '/',
@@ -283,7 +286,14 @@ const router = createBrowserRouter([
     }
 ]);
 
-const AppRouter = () => <RouterProvider router={router} />;
+/**
+ * `useTransitions={false}` — react-router 7 은 주소 변경을 `startTransition` 으로 감싼다. 그러면 지연 로딩 화면끼리 옮길 때
+ * (공지 목록 → 공지 상세, 관리자 메뉴) 코드를 다 받을 때까지 <b>이전 화면이 아무 표시 없이 남는다</b> — 눌렀는지 알 수 없다.
+ * 끄면 6 처럼 곧바로 `RouteFallback` 이 뜬다(2026-12-30 Chrome 에서 6 과 나란히 비교, docs/137 P1).
+ * [JA] react-router 7 は URL の変更を startTransition で包む。遅延ロードの画面どうしを移るとき、コードを受け取るまで
+ *      <b>前の画面が何の表示もなく残る</b>。切ると 6 と同じくすぐ RouteFallback が出る。
+ */
+const AppRouter = () => <RouterProvider router={router} useTransitions={false} />;
 
 function App() {
   // 언어는 인증보다, 그리고 오류 화면보다 바깥이다 — 로그인하지 않은 사람도 일본어로 볼 수 있어야 하고,
