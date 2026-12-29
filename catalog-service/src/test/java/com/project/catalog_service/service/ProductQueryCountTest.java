@@ -173,6 +173,44 @@ class ProductQueryCountTest {
         assertThat(stats().getQueries()).as("목록 쿼리 자체는 돌았다").isNotEmpty();
     }
 
+    /**
+     * 관리자 상품 목록은 큰 표를 세지 않는다 — 상품 200만 개 운영에서 COUNT 두 번이 게이트웨이 10초를 넘겨 504 였다.
+     * [JA] 管理者の商品一覧は大きい表を数えない — 200 万件の本番で COUNT 2 回が 10 秒を超え 504 になった。
+     */
+    @Test
+    @DisplayName("🔴 관리자 상품 목록은 큰 표에서 COUNT 를 내지 않고 추정값을 준다 — 작은 표는 정확히 센다")
+    void adminListingDoesNotCountLargeTable() {
+        jdbc.update("insert into product.category (category_id, category_name, slug) values (9700000, 'qa-admin', 'qa-admin')");
+        for (int i = 1; i <= 10; i++) {
+            jdbc.update("insert into product.product (product_id, category_id, name, slug, status, rating) values (?, 9700000, ?, ?, 'ACTIVE', 0)",
+                    9700000 + i, "qa" + i, "qa-" + i);
+        }
+        try {
+            jdbc.update("update pg_class set reltuples = 2000000 where oid = 'product.product'::regclass");
+            stats().clear();
+            var first = productService.getProductsPage(-1L, 4);
+            var second = productService.getProductsPage(first.getNextCursor(), 4);
+            assertThat(java.util.Arrays.stream(stats().getQueries())
+                    .filter(q -> q.toLowerCase(java.util.Locale.ROOT).contains("count(")).toList())
+                    .as("관리자 목록이 낸 COUNT").isEmpty();
+            assertThat(first.getContents()).extracting("id").containsExactly("9700010", "9700009", "9700008", "9700007");
+            assertThat(second.getContents()).extracting("id").containsExactly("9700006", "9700005", "9700004", "9700003");
+            assertThat(first.getTotalElements()).isEqualTo(2_000_000L);
+            assertThat(first.isTotalEstimated()).isTrue();
+            assertThat(second.getTotalElements()).isEqualTo(-1L);
+
+            jdbc.update("update pg_class set reltuples = -1 where oid = 'product.product'::regclass");
+            var small = productService.getProductsPage(-1L, 4);
+            assertThat(small.getTotalElements()).isEqualTo(jdbc.queryForObject(
+                    "select count(*) from product.product where synthetic = false and status <> 'DELETED'", Long.class));
+            assertThat(small.isTotalEstimated()).isFalse();
+        } finally {
+            jdbc.update("delete from product.product where product_id between 9700001 and 9700010");
+            jdbc.update("delete from product.category where category_id = 9700000");
+            jdbc.execute("analyze product.product");
+        }
+    }
+
     @Test
     @DisplayName("상품 20건 조회가 상품당 별도 쿼리를 내지 않는다")
     void listingDoesNotIssueOneQueryPerProduct() {

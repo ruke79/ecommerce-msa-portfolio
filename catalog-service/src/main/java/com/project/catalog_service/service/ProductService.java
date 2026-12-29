@@ -23,7 +23,6 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
-import org.springframework.data.domain.Page;
 
 import org.springframework.data.domain.PageRequest;
 
@@ -191,25 +190,36 @@ public class ProductService  {
         // [JA] +1 多く読んで「次があるか」を判定する(CursorPagination)。
         PageRequest pageRequest = PageRequest.of(0, safeSize + 1);
 
-        Page<Product> page = (cursor == null || cursor < 0)
+        boolean firstPage = cursor == null || cursor < 0;
+        List<Product> page = firstPage
                 ? productRepository.findAllByOrderByProductIdDesc(pageRequest)
                 : productRepository.findAllByProductIdLessThanOrderByProductIdDesc(cursor, pageRequest);
 
-        CursorPagination<Product> cursorPage = CursorPagination.of(page.getContent(), safeSize);
+        CursorPagination<Product> cursorPage = CursorPagination.of(page, safeSize);
 
         // 전체 건수는 목록에 "총 N개" 를 보여주기 위한 것이다. 커서 페이징은 총계를 몰라도
         // 동작하므로, 한 번만(첫 페이지에서만) 센다 — 페이지마다 count(*) 를 돌릴 이유가 없다.
-        // [JA] 総件数は一覧に「全 N 件」を表示するためのもの。カーソルページングは総数を知らなくても動くので、一度だけ(最初のページでだけ)数える
-        //      — ページごとに count(*) を回す理由はない。
-        long total = (cursor == null || cursor < 0) ? productRepository.count() : -1;
+        // 큰 표는 세지 않고 통계의 추정값을 쓴다 — 세려면 상품 표 전체를 읽는다(ProductRepository 주석).
+        // [JA] 大きい表は数えず統計の推定値を使う — 数えると商品表全体を読む。
+        long total = -1;
+        boolean estimated = false;
+        if (firstPage) {
+            long estimate = productRepository.estimateRowCount();
+            estimated = estimate >= EXACT_COUNT_LIMIT;
+            total = estimated ? estimate : productRepository.count();
+        }
 
         ProductResponse response = ProductResponse.of(cursorPage, total);
+        response.setTotalEstimated(estimated);
         // 관리자 목록도 고객이 보는 것과 같은 할인을 보여야 한다. 여기만 정가면 관리자는
         // 기획전이 걸린 줄 모르고 상품을 수정한다.
         // [JA] 管理者一覧も顧客が見るのと同じ割引を見せなければならない。ここだけ定価だと、管理者は企画展がかかっていると知らずに商品を修正する。
         eventPricing.apply(response.getContents());
         return response;
     }
+
+    /** 추정 행 수가 이보다 적을 때만 정확히 센다. [JA] 推定行数がこれより少ないときだけ正確に数える。 */
+    static final long EXACT_COUNT_LIMIT = 10_000;
 
     /** 관리자 목록 한 페이지의 상한. */
     // [JA] 管理者一覧 1 ページの上限。
@@ -825,6 +835,7 @@ public class ProductService  {
     /**
      * 합성 상품의 재고를 채운다 — 진짜 상품은 건드리지 않는다(질의가 synthetic 인 상품만 고른다).
      * [JA] 合成商品の在庫を補充する — 本物の商品には触れない(クエリは synthetic の商品だけを選ぶ)。
+     *
      *
      *
      *

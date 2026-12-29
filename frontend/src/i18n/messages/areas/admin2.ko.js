@@ -177,6 +177,7 @@ const admin2 = {
     "admin.products.field.description": "설명",
     "admin.products.loading": "불러오는 중…",
     "admin.products.total": "전체 {{count}}개",
+    "admin.products.total_estimated": "전체 약 {{count}}개",
     "admin.products.loading_more": "더 불러오는 중…",
     "admin.products.load_more_failed": "상품을 더 불러오지 못했습니다.",
     "admin.products.retry": "다시 시도",

@@ -172,6 +172,7 @@ const admin2 = {
     "admin.products.field.description": "説明",
     "admin.products.loading": "読み込み中…",
     "admin.products.total": "全{{count}}件",
+    "admin.products.total_estimated": "全約{{count}}件",
     "admin.products.loading_more": "さらに読み込み中…",
     "admin.products.load_more_failed": "商品を追加で読み込めませんでした。",
     "admin.products.retry": "再試行",

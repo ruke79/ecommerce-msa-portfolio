@@ -29,10 +29,12 @@ class ProductListingNoCountTest {
     static final List<String> LISTING_METHODS = List.of(
             "findAllByCategory_CategoryNameOrderByProductIdDesc",
             "findAllByCategory_CategoryNameAndProductIdLessThanOrderByProductIdDesc",
-            "findAllByCategory_CategoryNameAndSubcategories_Subcategory_SubcategoryName");
+            "findAllByCategory_CategoryNameAndSubcategories_Subcategory_SubcategoryName",
+            "findAllByOrderByProductIdDesc",
+            "findAllByProductIdLessThanOrderByProductIdDesc");
 
     @Test
-    @DisplayName("🔴 세 메서드는 List 를 돌려준다 — Page 로 되돌리면 홈 섹션마다 카테고리 전체 COUNT")
+    @DisplayName("🔴 목록 메서드는 List 를 돌려준다 — Page 로 되돌리면 홈 섹션 · 관리자 목록마다 전체 COUNT")
     void listingMethodsReturnListNotPage() {
         for (String name : LISTING_METHODS) {
             List<Method> found = Arrays.stream(ProductRepository.class.getMethods())

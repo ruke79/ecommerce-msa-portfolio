@@ -102,7 +102,7 @@ const Products = () => {
     return (
         <>
             {total != null && total >= 0 && (
-                <p className="px-4 pt-4 text-sm text-slate-500">{t("admin.products.total", { count: total })}</p>
+                <p className="px-4 pt-4 text-sm text-slate-500">{t(pages[0]?.totalEstimated ? "admin.products.total_estimated" : "admin.products.total", { count: total })}</p>
             )}
 
             <AllProduct products={products} />

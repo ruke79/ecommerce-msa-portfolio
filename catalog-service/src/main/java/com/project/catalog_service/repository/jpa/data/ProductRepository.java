@@ -49,14 +49,21 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Queryds
          *
          * <p>정렬 기준이 id 내림차순인 이유: TSID 는 시간 순으로 증가하므로 최신 등록이
          * 먼저 온다. 관리자가 방금 올린 상품을 찾는 것이 가장 흔한 용도다.
-         * <p>[JA] カテゴリの区別なく全体を id の降順で — 管理者一覧のカーソルページング用。
-         * 既存のカーソルメソッドはどちらもカテゴリが必須で「全商品」を走査できなかった。そのため管理画面は warmUpProductCaches を経由して
-         * カタログ全体を一つの配列で受け取っていた(そしてその結果が Redis のキー一つに丸ごと入っていた)。
-         * 並び順が id の降順である理由: TSID は時間順に増えるので最新の登録が先に来る。管理者が今上げた商品を探すのが最もよくある用途だ。
+         *
+         * <p>List 다 — Page 면 COUNT 가 붙고, 엔티티의 {@code synthetic · status} 조건 때문에 인덱스만으로 세지 못해 상품 표
+         * 전체를 읽는다. 상품 200만 개 운영에서 게이트웨이 10초를 넘겨 관리자 목록이 504 였다.
+         * [JA] List — Page だと COUNT が付き、エンティティの条件のため商品表全体を読む(200 万件の本番で 504 になった)。
          */
-        public Page<Product> findAllByOrderByProductIdDesc(Pageable page);
+        public List<Product> findAllByOrderByProductIdDesc(Pageable page);
 
-        public Page<Product> findAllByProductIdLessThanOrderByProductIdDesc(Long id, Pageable page);
+        public List<Product> findAllByProductIdLessThanOrderByProductIdDesc(Long id, Pageable page);
+
+        /**
+         * 상품 표의 행 수 추정(PostgreSQL 통계) — 표를 읽지 않는다. 통계가 아직 없으면 -1. 삭제 · 시험 상품도 들어 있다.
+         * [JA] 商品表の行数の推定(PostgreSQL の統計)— 表を読まない。統計がまだなければ -1。削除 · 試験用の商品も含む。
+         */
+        @Query(value = "select cast(reltuples as bigint) from pg_class where oid = cast('product.product' as regclass)", nativeQuery = true)
+        long estimateRowCount();
 
         @Modifying
         @Query("Update Product p Set p.rating = :rating WHERE p.productId = :productId")

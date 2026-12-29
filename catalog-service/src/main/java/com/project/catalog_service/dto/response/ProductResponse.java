@@ -23,6 +23,9 @@ public class ProductResponse {
     private List<ProductDto> contents = new ArrayList<>();
     private long totalElements;
     private long nextCursor;
+    /** totalElements 가 추정값인가 — 화면이 "약" 을 붙인다. [JA] totalElements が推定値か — 画面が「約」を付ける。 */
+    @lombok.Setter
+    private boolean totalEstimated;
 
     private ProductResponse(List<ProductDto> contents, long totalElements, long nextCursor) {
         this.contents = contents;
