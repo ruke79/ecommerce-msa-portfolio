@@ -151,8 +151,18 @@ Dependency-Check 13.1.0、NVD キーあり(初回 29 分)。対象はサービ�
 - **記録だけして残したもの**:
   - react-router 6.30.6 — v6 の最新版で、直すには v7 へ上げる必要がある。該当するのは SSR(使っていない) · リダイレクト · ブラウザ側の CPU。
   - swagger-ui webjar 5.32.2 に同梱の DOMPurify — クラスターでは springdoc を切っている(k8s/10、docs/57 §12)。webjar 5.36.0 は Boot 4 のときに一緒に上げる。
-- **npm の開発ツール側**(cross-spawn · websocket-driver · webpack-dev-server · ws · body-parser · http-proxy-middleware · html-minifier-terser · uuid · domutils): webpack の開発サーバー · ビルドだけで使い、本番のバンドルには入らない。優先度を下げてそのままにする。
+- **npm の開発ツール側**(cross-spawn · websocket-driver · webpack-dev-server · ws · body-parser · http-proxy-middleware · html-minifier-terser · uuid · domutils): webpack の開発サーバー · ビルドだけで使い、本番のバンドルには入らない。優先度を下げてそのままにする。(🕰️ 2026-12-29: 大半は直した — 下の節。)
 - **直したあとに再実行した結果**: パッケージ 63 → 41 個、組み合わせ 434 → 106 件(CVSS 9 以上 10 · 7 以上 46)、抑制 209 件。残る CVSS 7 以上は Spring 系 · npm の開発ツール · 上の 2 件だけ。バックエンドのテスト 3,744 件 · frontend のテスト 1,167 件が通り、frontend のビルドも通った。
+
+#### Dependabot アラート 46 件の確認 (2026-12-29)
+
+46 件(重大 3 · 高 18 · 中 21 · 低 4)はすべて `frontend/package-lock.json`。本番イメージは nginx と静的ファイルだけなので、Node でしか使わないパッケージは本番で実行されない。ブラウザのバンドルに入るのは `react-router` の 4 件だけ。
+
+- **修正 31 件**: バージョン範囲の中で更新した(`cross-spawn` · `ws` · `semver` · `qs` · `terser` · `postcss-selector-parser` · `fast-uri` · `body-parser` · `http-proxy-middleware` · `serialize-javascript`)。`websocket-driver` は `sockjs` が `^0.7.4` を要求するため、`package.json` の `overrides` で 0.8.3 を使う。`sockjs` が 0.8 を受け入れたら消す。公開から 7 日たった版だけを選んだ(`npm update --before`)。`ops/dependency-check/baseline.txt` からも直した 12 行を消した。
+- **残す — `react-router` 4 件**(直すには 7.18.3 以上): サーバーレンダリングは使っていない。ログイン後の移動先はバックスラッシュと制御文字を拒む。CPU の過剰使用は、細工された URL を開いたブラウザの中だけで起きる。
+  - 7.18.8 に上げてみると、`StripeReturn` が決済確認のリクエストを 2 回送った(テスト 1,172 成功 · 1 失敗)。URL からセッション id が消える前に画面が作り直される。7 は URL の更新を `startTransition` で包むので、それが原因と見られる(推定)。直して、ブラウザで決済からの復帰を確かめてから上げる。
+  - Jest 27 は `exports` を読まないため、`react-router/dom` のパス対応と `TextEncoder` のグローバルが必要だった。
+- **残す — ビルド · テストの道具 11 件**: `domutils` 6 · `css-what` 3 · `uuid` · `@tootallnate/once`。上位の道具が古い版を要求していて、入力はこのリポジトリのファイルだけ。
 
 ### P2 SBOM 監視 (CycloneDX + Dependency-Track)
 
