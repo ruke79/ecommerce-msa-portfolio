@@ -1,0 +1,15 @@
+# 운영만 매일 합성 고객 여정을 켠다(docs/133 P4 — 순서 · 되돌리기는 §7-6). 베이스(k8s/10)는 "false" 그대로.
+#
+# 열쇠(Secret ecommerce-secrets 의 SYNTHETIC_JOURNEY_KEY, 32자 이상)가 먼저다 — 없으면 켜도 합성 가입을 받지 않는다.
+# 읽는 서비스는 다섯: ./ops/28-deploy.sh local --config-only --restart user-service --restart notification-service
+#   --restart catalog-service --restart order-service --restart delivery-service
+# 되돌리기: 타이머부터 끈다(ops/80 timer-off) → kustomization 의 이 줄을 주석으로 → 위와 같은 명령.
+# [JA] 本番だけ毎日の合成顧客の旅を有効にする(docs/133 §7-6)。鍵(Secret)が先 — 無ければ有効にしても合成登録を受けない。
+#      戻すときは先にタイマーを止め、kustomization のこの行をコメントにして五つのサービスを再起動する。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ecommerce-config
+  namespace: ecommerce
+data:
+  SYNTHETIC_JOURNEY_ENABLED: "true"

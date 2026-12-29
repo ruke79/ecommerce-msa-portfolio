@@ -213,6 +213,10 @@ patches:
   # [JA] 検索を ES へ送る比率(本番だけ、ベースは 0%)。戻すときはそのファイルの比率を 0 に。
   - path: feature-flags.yaml
 
+  # 매일 합성 고객 여정(운영만 — docs/133 §7-6). 열쇠(Secret)가 먼저. 되돌리기: 타이머를 끄고 이 줄을 주석으로 → 그 파일 머리말의 명령.
+  # [JA] 毎日の合成顧客の旅(本番だけ)。鍵(Secret)が先。戻すにはタイマーを止め、この行をコメントにする。
+  - path: synthetic-journey.yaml
+
   # 캐시층 샤드(운영만 — docs/120 C1, 그 파일 머리말의 순서): catalog · cart 캐시를 cache-redis-0 으로. 2026-12-13 켬.
   # 되돌리기: 이 줄을 주석으로 → ops/28 local --config-only --restart catalog-service --restart cart-service.
   # [JA] キャッシュ層シャード(本番だけ)。戻すにはこの行をコメントにして --config-only。

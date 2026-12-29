@@ -350,6 +350,40 @@ K6_AVOID_ROLES= TEXTFILE_DIR=- ONLY="signups=1,purchases=1,searches=3,reviews=0,
 
 **このリハーサルが見ていないもの**: 実際の暦の 3 日(一日を数分に縮めた) · `PICKED_UP` 状態での取消拒否(歩みが速く既に `DELIVERED` だった — 拒否はすべて合格) · タイマー · 指標ファイル · アラート(`TEXTFILE_DIR=-`) — P4 で見る。
 
+### 7-6. P4 — 本番で有効にする順序
+
+ユーザーが本番サーバーの `~/ecommerce-msa` で行う。本物の顧客のデータには触れないが、**本番 DB に合成の会員 · 注文が残る**(注文は消さない — §5-6)。02:00 ~ 06:00 UTC は実行器が自分でスキップする。
+
+**① 鍵** — 値は画面 · コマンドラインに残らない。すでにあれば変えない(変えると以前の合成アカウントでログインできなくなる)。
+
+```bash
+n=$(kubectl -n ecommerce get secret ecommerce-secrets -o jsonpath='{.data.SYNTHETIC_JOURNEY_KEY}' | base64 -d | wc -c)
+if [ "$n" -eq 0 ]; then
+  python3 -c 'import json, secrets; print(json.dumps({"stringData": {"SYNTHETIC_JOURNEY_KEY": secrets.token_hex(32)}}))' \
+    | kubectl -n ecommerce patch secret ecommerce-secrets --type merge --patch-file /dev/stdin
+fi
+kubectl -n ecommerce get secret ecommerce-secrets -o jsonpath='{.data.SYNTHETIC_JOURNEY_KEY}' | base64 -d | wc -c   # 64
+```
+
+暗号文(`k8s/20-secret.enc.yaml`)にはこのキーがまだ無い — `ops/62 apply` は引き続き禁止(クラスターだけにあるキーなので拒否もされる)。暗号文を `from-cluster` で作り直すときに一緒に入る。
+
+**② スイッチ** — `k8s-overlays/local/synthetic-journey.yaml`。五つのサービスが再起動する。
+
+```bash
+./ops/28-deploy.sh local --config-only --restart user-service --restart notification-service \
+  --restart catalog-service --restart order-service --restart delivery-service
+```
+
+**③ 合成商品三つ** — 一度も売れておらず、レビューが無く、在庫のある商品に管理者(パスキーでログイン)が印を付ける。印を付けた商品は一覧 · 検索から消える。戻すには `value=false`(在庫数は毎日 100 に揃えられ、元の数には戻らない)。
+
+**④ 最初の実行は登録 1 · 購入 1 · 検索 3** → `report` で確認 → 三日間、一日一回同じ数で → 範囲全体 → `timer-on`(毎日 21:00 UTC)。
+
+```bash
+ONLY="signups=1,purchases=1,searches=3,reviews=0,withdrawals=0" ./ops/80-daily-journey.sh run
+```
+
+**止める** — `./ops/80-daily-journey.sh timer-off` が先。スイッチも切るなら、オーバーレイの行をコメントにして ② のコマンドをもう一度実行する。切れば合成の登録 · 決済 · 模擬の送り状がすべて止まる。
+
 ## 8. 試験(ガード)
 
 - **B-127 `SyntheticJourneyGuardTest`**(common — 実装済み 2026-12-25、§7-3 P1-5): 合成の特権(合成決済 · メールボックス · 模擬送り状 · 在庫補充)はすべて `User-Synthetic`(ゲートウェイが検証済みクレームからだけ書く)または内部呼び出しからのみ · ゲートウェイは外からの `User-Synthetic` を消す · 登録の `synthetic` 表示はキー確認の後だけ · `SYNTHETIC` プロバイダーは合成の客だけ · 合成商品は合成の客だけ · マニフェストの `SYNTHETIC_JOURNEY_ENABLED` は既定 `false`。
