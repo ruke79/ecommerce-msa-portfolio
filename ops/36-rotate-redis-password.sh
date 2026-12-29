@@ -28,7 +28,7 @@
 #        Secret の新値が Redis に通るか確認 → 指定した Deployment だけ再起動 → ecommerce がすべて準備できていれば④(Redis 再起動)。
 #        新しいパスワードは作り直さない(最初から回し直すと全部をもう一度再起動する)。
 #
-# 環境変数: SKIP_DEPLOYS · SENTINEL_MASTER(ecommerce) · SYNC_WAIT(複製がつながるのを待つ秒、60) · FAILOVER_WAIT(90)
+# 環境変数: SKIP_DEPLOYS · SENTINEL_MASTER(ecommerce) · SYNC_WAIT(複製がつながるのを待つ秒、60) · FAILOVER_WAIT(90) · QUORUM_WAIT(Sentinel が互いに見えるのを待つ秒、30)
 # 終わったら ./ops/27-check-secret-drift.sh --only redis で確認する(今は SPRING_DATA_REDIS_PASSWORD で試験する)。
 set -euo pipefail
 
@@ -98,6 +98,29 @@ sentinel_cli() {
 }
 sentinel_ping_with() {
     kubectl -n redis exec -i "$1" -c sentinel -- sh -c 'REDISCLI_AUTH="$(cat)" redis-cli -p 26379 ping' 2>&1
+}
+# Sentinel が Redis(auth-pass) · 他の Sentinel(sentinel-pass)へつなぐ値を替え、三つが再び互いを見るまで待つ。標準入力のパスワードで。
+# 🐛 2026-12-29 の実習: Sentinel を一つずつ「新しい値を受ける」と「新しい値でつなぐ」を同時に替えたところ、先に替わった側がまだ新しい値を知らない側に拒まれ、
+# その接続は 23 分たっても張り直されなかった(NOQUORUM · Redisson を使う cart · chat · order が起動できない)。だから**全員が新しい値を受けるようになった後にだけ**呼ぶ。
+sentinel_adopt() {
+    local pw e out i n want
+    pw="$(cat)"; want=$(printf '%s\n' $SENTS | grep -c .)
+    for e in $SENTS; do
+        out=$(printf 'SENTINEL SET %s auth-pass %s\nSENTINEL CONFIG SET sentinel-pass %s\n' "$SENTINEL_MASTER" "$pw" "$pw" | sentinel_cli "$e" 2>&1 | tr -d '\r' | tr '\n' ' ')
+        [ "$out" = "OK OK " ] || { echo "$e: Sentinel の auth-pass · sentinel-pass を替えられなかった: $(echo "$out" | cut -c1-80)"; return 1; }
+    done
+    for e in $SENTS; do
+        i=0
+        while :; do
+            out=$(printf 'SENTINEL CKQUORUM %s\n' "$SENTINEL_MASTER" | sentinel_cli "$e" 2>&1 | tr -d '\r' | sed -n 1p)
+            n=$(printf '%s' "$out" | sed -n 's/^OK \([0-9][0-9]*\) usable.*/\1/p')
+            [ "${n:-0}" -ge "$want" ] && break
+            i=$((i + 1))
+            [ "$i" -lt "${QUORUM_WAIT:-30}" ] || { echo "$e: 他の Sentinel が見えない($(echo "$out" | cut -c1-60))"; return 1; }
+            sleep 1
+        done
+        echo "  ✅ Sentinel $e — auth-pass · sentinel-pass は新しい値 · 互いに見える($n)"
+    done
 }
 # Sentinel が知っている今の主のポッド名(redis-ha-?-0) — 知らなければ空
 sentinel_master() {
@@ -233,6 +256,11 @@ if [ "$FINISH" = 1 ]; then
         [ "$pong" = "PONG" ] || die "Secret の新しい値が Sentinel $e に通らない — 最初から回し直す(オプションなし)。"
         echo "  ✅ PING $e(Sentinel)"
     done
+    # 互いを見失った Sentinel もここでつなぎ直す — そのままだと Redisson を使うサービスが起動できない
+    if [ -n "$SENTS" ]; then
+        kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.data.SPRING_DATA_REDIS_PASSWORD}' | base64 -d | sentinel_adopt \
+            || die "Sentinel が万全でない(上の行) — 再起動しない。./ops/75-redis-sentinel.sh status"
+    fi
     for d in $FINISH_DEPLOYS; do
         step "再起動 — $d"
         kubectl -n "$NS" rollout restart "deploy/$d" >/dev/null || die "deploy/$d がない"
@@ -277,6 +305,7 @@ NEW="$(openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-40)"
 [ "${#NEW}" -ge 32 ] || die "パスワード生成失敗"
 B64="$(printf '%s' "$NEW" | base64 | tr -d '\n')"
 
+MASTER_AT_START="$(sentinel_master)"
 step "① Redis に新しいパスワードを足す(古い値も引き続き通用する)"
 # 一つでも失敗したら Secret を変える前に止まる — すでに足した先は旧 · 新の両方を受けるだけ(次の再起動で新しい値は消える)。
 for e in $EXECS; do
@@ -294,10 +323,9 @@ for e in $SENTS; do
     [ "$out" = "OK" ] || die "$e: Sentinel の ACL SETUSER 失敗: $(echo "$out" | head -1) — Secret はそのままです。"
     pong=$(printf '%s' "$NEW" | sentinel_ping_with "$e")
     [ "$pong" = "PONG" ] || die "$e: Sentinel が新しいパスワードで認証されません — Secret はそのままです。"
-    out=$(printf 'SENTINEL SET %s auth-pass %s\nSENTINEL CONFIG SET sentinel-pass %s\n' "$SENTINEL_MASTER" "$NEW" "$NEW" | sentinel_cli "$e" 2>&1 | tr -d '\r' | tr '\n' ' ')
-    [ "$out" = "OK OK " ] || die "$e: Sentinel の auth-pass · sentinel-pass を変えられなかった: $(echo "$out" | cut -c1-80) — Secret はそのままです(Redis は二つの値を受ける)。"
-    echo "  ✅ Sentinel $e — 新しい値で PING · auth-pass · sentinel-pass"
+    echo "  ✅ 新しいパスワードで PING $e(Sentinel)"
 done
+[ -z "$SENTS" ] || printf '%s' "$NEW" | sentinel_adopt || die "Sentinel が万全でない(上の行) — Secret はそのままです(Redis · Sentinel は二つの値を受ける)。"
 
 step "② Secret 交換 — $NS/$SECRET(SPRING_DATA_REDIS_PASSWORD), redis/redis-auth(password)"
 printf '{"data":{"SPRING_DATA_REDIS_PASSWORD":"%s"}}' "$B64" \
@@ -317,6 +345,12 @@ for d in $DEPLOYS; do
         echo "  🔴 $d — ロールアウトが終わらなかった"; failed+=" $d"
     fi
 done
+# 2026-12-25 本番: ① 〜 ③ の間に予定外の主の切り替えが一度あり、理由は分からない(docs/134 §3-5) — 再び起きたら Sentinel の記録をその場で残す。
+master_now="$(sentinel_master)"
+if [ -n "$MASTER_AT_START" ] && [ -n "$master_now" ] && [ "$master_now" != "$MASTER_AT_START" ]; then
+    echo "  ⚠️  途中で主が移った($MASTER_AT_START → $master_now) — 予定外の切り替え。Sentinel の記録(保管しておく):"
+    for e in $SENTS; do kubectl -n redis logs "$e" -c sentinel --since=30m 2>/dev/null | grep -E 'down|switch-master|try-failover|tilt' | tail -8 | sed "s/^/      $e: /" || true; done
+fi
 if [ -n "$failed" ]; then
     echo
     echo "🔴 ロールアウト失敗:$failed"

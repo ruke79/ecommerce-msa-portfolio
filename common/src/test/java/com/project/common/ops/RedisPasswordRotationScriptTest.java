@@ -102,7 +102,14 @@ class RedisPasswordRotationScriptTest {
             "        if os.path.exists(mf): print(open(mf).read().strip() + '\\r\\n6379\\r')",
             "        sys.exit(0)",
             "    if inp.startswith('SENTINEL SET'):",
-            "        log('sentinel-pass.log', pod); print('OK\\nOK'); sys.exit(0)",
+            "        log('sentinel-pass.log', pod)",
+            // 다른 Sentinel 이 아직 모르는 값으로 붙으면 그 연결은 다시 맺어지지 않는다(2026-12-29 실습) ／ [JA] 相手がまだ知らない値でつなぐと、その接続は戻らない
+            "        v = inp.split('sentinel-pass ')[1].strip(); iso = load('isolated.json') if os.path.exists(os.path.join(st, 'isolated.json')) else []",
+            "        bad = [p for p in redis if p.startswith('redis-sentinel') and v not in redis[p]]",
+            "        save('isolated.json', [p for p in iso if p != pod] + ([pod] if bad else [])); print('OK\\nOK'); sys.exit(0)",
+            "    if inp.startswith('SENTINEL CKQUORUM'):",
+            "        iso = load('isolated.json') if os.path.exists(os.path.join(st, 'isolated.json')) else []",
+            "        print('NOQUORUM 1 usable Sentinels. Not enough' if pod in iso else 'OK 3 usable Sentinels. Quorum'); sys.exit(0)",
             "    if inp.startswith('SENTINEL FAILOVER'):",
             // FAKE_NOGOOD 번은 막 재시작한 복제를 받지 않는다(실습 2026-12-25) ／ [JA] 再起動直後の複製を受けない回数
             "        nf = os.path.join(st, 'nogood.txt'); n = int(open(nf).read()) if os.path.exists(nf) else int(os.environ.get('FAKE_NOGOOD', '0'))",
@@ -124,7 +131,10 @@ class RedisPasswordRotationScriptTest {
             "        new = base64.b64decode(secrets['redis/redis-auth']['password']).decode()",
             "        for pod in load('pods.json').get(a[2], []): redis[pod] = [new]",
             "        save('redis.json', redis)",
+            "elif a[:1] == ['logs']:",
+            "    print('# +sdown master ecommerce redis-ha-a-0')",
             "elif a[:2] == ['rollout', 'status']:",
+            "    if ns == 'ecommerce' and os.environ.get('FAKE_SURPRISE'): open(os.path.join(st, 'master.txt'), 'w').write(os.environ['FAKE_SURPRISE'])",
             "    pass",
             "else:",
             "    sys.exit('fake kubectl: ' + ' '.join(a))",
@@ -323,6 +333,40 @@ class RedisPasswordRotationScriptTest {
                 "statefulset/redis-ha-a", "statefulset/redis-sentinel");
         assertThat(r.out()).contains("主 → redis-ha-s-0").contains("ops/75-redis-sentinel.sh failback")
                 .contains("Sentinel が複製を受けるまで 2 秒").contains("旧 redis(deployment/redis)は再起動しなかった");
+    }
+
+    @Test
+    @DisplayName("🔴 Sentinel 은 모두가 새 값을 받게 된 뒤에만 서로 새 값으로 붙는다 — 하나씩 함께 바꾸면 서로를 놓치고 돌아오지 않는다")
+    void sentinelsNeverLoseEachOther() throws Exception {
+        Run r = run(Map.of("QUORUM_WAIT", "2"));
+
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).contains("互いに見える(3)");
+        assertThat(Files.readString(state.resolve("isolated.json"))).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("도중에 주가 저절로 넘어가면 Sentinel 의 기록을 보인다 — 넘어가지 않으면 말하지 않는다")
+    void surpriseFailoverLeavesEvidence() throws Exception {
+        Files.writeString(state.resolve("master.txt"), "redis-ha-a-0.redis-ha.redis.svc.cluster.local");
+        assertThat(run(Map.of(), "--keep-old").out()).doesNotContain("予定外の切り替え");
+
+        Run r = run(Map.of("FAKE_SURPRISE", "redis-ha-s-0.redis-ha.redis.svc.cluster.local"), "--keep-old");
+
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(r.out()).contains("redis-ha-a-0 → redis-ha-s-0").contains("redis-sentinel-0: # +sdown master");
+    }
+
+    @Test
+    @DisplayName("--finish 는 서로를 놓친 Sentinel 을 다시 붙인 뒤에 재시작한다")
+    void finishReconnectsSentinels() throws Exception {
+        Files.writeString(state.resolve("isolated.json"), "[\"redis-sentinel-0\"]");
+
+        Run r = run(Map.of("QUORUM_WAIT", "2"), "--finish", "cart-service");
+
+        assertThat(r.code()).as(r.out()).isZero();
+        assertThat(Files.readString(state.resolve("isolated.json"))).isEqualTo("[]");
+        assertThat(restarted()).contains("ecommerce deploy/cart-service");
     }
 
     @Test
