@@ -439,6 +439,7 @@ The full list and the evidence for closed items are in [docs/54 §10](docs/54-im
 | **HPA (horizontal autoscaling) trial** — the production node has no spare CPU, so an app node is added only during the trial | Three trials — the third held 60 minutes at 5xx 0.000% and p99 28 ms. Always-on waits for an always-on app node (docs/89 stage 2) ([docs/107](docs/107-hpa-trial-app-node.md)) |
 | **Failure drills on AWS** — bring up the same node layout as production on AWS (EC2 + k3s) only when needed to practise failure and recovery, and compare managed RDS Multi-AZ failover with the self-built high availability using the same probe | Terraform files and validation only (2026-12-30) — nothing has been brought up or measured yet. Production is not moving to AWS ([docs/143](docs/143-aws-prod-terraform.md) · [144](docs/144-rds-failover-comparison.md)) |
 | **Prepaid points** — pay for orders with points bought in advance by card; the money received is booked in the ledger as a liability, not revenue | Plan only (2026-12-30) — no code yet. The recommendation is to do it after the AI search features ([docs/142](docs/142-prepaid-points-plan.md)) |
+| **Convenience-store payment (Japan)** — add konbini payment to the existing Stripe integration instead of adding another provider | Plan only (2026-12-31) — no code yet. The hard part is that, unlike a card, the money arrives days later or never ([docs/146](docs/146-konbini-payment-plan.md)) |
 
 ---
 
