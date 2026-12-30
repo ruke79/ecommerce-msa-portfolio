@@ -92,6 +92,18 @@ class GatewayRouteMetricsTest {
                 .retrieve().bodyToMono(String.class).block(Duration.ofSeconds(15));
     }
 
+    /**
+     * 게이트웨이는 응답을 보낸 <b>뒤에</b> 타이머를 멈춘다 — 바쁜 러너에서는 손님이 응답을 받고도 아직 세지 않았다(2026-12-30 CI).
+     * 기대한 수가 될 때까지 최대 5초 기다린다. 넘게 세면 뒤의 isEqualTo 가 잡는다.
+     * [JA] ゲートウェイは応答を返した<b>後に</b>タイマーを止める — 混んだランナーでは応答を受けてもまだ数えていない。最大 5 秒待つ。
+     */
+    private static void awaitAtLeast(java.util.function.LongSupplier count, long expected) {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (count.getAsLong() < expected && System.nanoTime() < until) {
+            java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
+    }
+
     private long countOf(String status, String traffic) {
         Timer t = routeTimer("catalog-service", status, traffic);
         return t == null ? 0 : t.count();
@@ -106,6 +118,8 @@ class GatewayRouteMetricsTest {
         assertThat(getBody("/catalog-service/api/echo-synthetic", "site-probe")).isEqualTo("site-probe");
         assertThat(getBody("/catalog-service/api/echo-synthetic", null)).isEqualTo("null");
         assertThat(getBody("/catalog-service/api/echo-synthetic", "my-own-tool")).isEqualTo("my-own-tool");
+        awaitAtLeast(() -> countOf("200", "synthetic"), syn + 2);
+        awaitAtLeast(() -> countOf("200", "customer"), cus + 2);
         assertThat(countOf("200", "synthetic") - syn).as("k6 · site-probe").isEqualTo(2);
         assertThat(countOf("200", "customer") - cus).as("머리 없음 · 모르는 값").isEqualTo(2);
     }
@@ -117,6 +131,8 @@ class GatewayRouteMetricsTest {
         long busyBefore = count("catalog-service", "503");
         assertThat(get("/catalog-service/api/content/home")).isEqualTo(200);
         assertThat(get("/catalog-service/api/busy")).isEqualTo(503);
+        awaitAtLeast(() -> count("catalog-service", "200"), okBefore + 1);
+        awaitAtLeast(() -> count("catalog-service", "503"), busyBefore + 1);
 
         assertThat(routeTimer("catalog-service", "200"))
                 .as("spring.cloud.gateway.requests{routeId=catalog-service,httpStatusCode=200} — 꺼져 있으면 없다").isNotNull();
@@ -138,7 +154,9 @@ class GatewayRouteMetricsTest {
     @Test
     @DisplayName("🔴 라우트 타이머에 2초 경계 버킷이 있다(application-common.yml 의 slo) — 규칙의 le=\"2.0\"")
     void routeTimerHasTheSloBoundaryBucket() {
+        long before = count("catalog-service", "200");
         assertThat(get("/catalog-service/api/content/home")).isEqualTo(200);
+        awaitAtLeast(() -> count("catalog-service", "200"), before + 1);
         Timer ok = routeTimer("catalog-service", "200");
         assertThat(ok).isNotNull();
         double[] boundariesSeconds = Arrays.stream(ok.takeSnapshot().histogramCounts())
