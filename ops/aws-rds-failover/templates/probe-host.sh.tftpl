@@ -1,0 +1,45 @@
+#!/bin/bash
+# プローブ EC2 の起動スクリプト — ops/aws-rds-failover(docs/144)。cloud-init が初回起動で一度回す。
+# シークレットの値は扱わない — アドレスとシークレットの ARN だけを /etc/pg-probe.env に置く(プローブが書く直前に読む)。
+# Terraform の値はドル + 波括弧、シェル変数はドルだけ(波括弧のシェル変数はドル 2 つ — templatefile が先に置き換える)。
+set -euo pipefail
+exec >>/var/log/pg-probe-init.log 2>&1
+echo "pg-probe: start $(date -u +%FT%TZ)"
+
+# 忘れたときの安全網 — 起動から MAX_HOURS 時間で電源を切る(stop — インスタンス料金が止まる)。先頭に置く。
+MAX_HOURS="${max_hours}"
+cat > /etc/systemd/system/pg-probe-max-runtime.service <<'UNIT'
+[Unit]
+Description=power off after the runtime limit (docs/144)
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl poweroff
+UNIT
+cat > /etc/systemd/system/pg-probe-max-runtime.timer <<UNIT
+[Unit]
+Description=power off $MAX_HOURS hours after boot (docs/144)
+[Timer]
+OnBootSec=$${MAX_HOURS}h
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now pg-probe-max-runtime.timer
+
+# psql — AL2023 のリポジトリのクライアント(16 がなければ 15)
+for i in $(seq 1 30); do
+  dnf install -y -q postgresql16 >/dev/null 2>&1 && break
+  dnf install -y -q postgresql15 >/dev/null 2>&1 && break
+  [ "$i" = 30 ] && { echo "pg-probe: FAIL — psql のインストール失敗"; exit 1; }
+  sleep 10
+done
+
+echo '${probe_b64}' | base64 -d > /usr/local/bin/pg-write-probe-host
+chmod 0755 /usr/local/bin/pg-write-probe-host
+cat > /etc/pg-probe.env <<ENV
+PGHOST=${db_host}
+PROBE_SECRET_ARN=${secret_arn}
+AWS_REGION=${region}
+ENV
+chmod 0644 /etc/pg-probe.env
+echo "pg-probe: done $(date -u +%FT%TZ) — psql $(psql --version | awk '{print $3}')"

@@ -1,0 +1,14 @@
+# コピーして terraform.tfvars に — コミットしない(.gitignore、予算通知のアドレスが入る)。使い方: docs/144 §3
+region = "ap-northeast-2"
+name   = "rds-failover"
+
+db_instance_class   = "db.t4g.micro"
+db_engine_version   = "16"
+probe_instance_type = "t4g.nano"
+
+# 作成からこの時間が過ぎたら RDS を止め、プローブ EC2 の電源を切る(忘れたときの安全網)
+max_runtime_hours = 8
+
+# 月の予算アラート — アドレスを書けば作る(aws-prod の検証モードに既にあれば 0)
+budget_monthly_usd = 0
+budget_email       = ""

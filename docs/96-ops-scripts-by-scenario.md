@@ -288,6 +288,7 @@ JVM の設定は `kubectl set env` で触らず、この 2 つのコマンドだ
 | やりたいこと | スクリプト | 文書 |
 |---|---|---|
 | AWS 本番(本番 OCI と同じノード 4 台 + アプリノード — apply していない) | `ops/aws-prod/`(Terraform) | [docs/143](143-aws-prod-terraform.md) |
+| RDS Multi-AZ のフェイルオーバー比較(自作の高可用性と同じプローブ — apply していない) | `ops/aws-rds-failover/`(Terraform) · `ops/tools/pg-write-probe-host.sh` | [docs/144](144-rds-failover-comparison.md) |
 
 ## 11. ローカルでデプロイをリハーサルする
 
