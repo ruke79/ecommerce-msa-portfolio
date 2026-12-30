@@ -41,12 +41,12 @@ variable "db_engine_version" {
 }
 
 variable "probe_instance_type" {
-  description = "プローブ EC2 — psql を回すだけ"
+  description = "プローブ EC2 — psql を動かすだけ。大きさは導入(dnf)が決める: 550 ~ 650MB が要るので nano は OOM で落ち、micro は余裕がない(docs/144 §4-1)"
   type        = string
-  default     = "t4g.nano"
+  default     = "t4g.small"
   validation {
-    condition     = can(regex("^[a-z][0-9]+g[a-z]*\\.", var.probe_instance_type))
-    error_message = "Graviton だけ。"
+    condition     = can(regex("^[a-z][0-9]+g[a-z]*\\.", var.probe_instance_type)) && !can(regex("\\.(nano|micro)$", var.probe_instance_type))
+    error_message = "Graviton のみ · small 以上(nano · micro は psql の導入中にメモリが足りない)."
   }
 }
 

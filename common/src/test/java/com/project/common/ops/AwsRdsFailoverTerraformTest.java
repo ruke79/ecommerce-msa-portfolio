@@ -134,6 +134,12 @@ class AwsRdsFailoverTerraformTest {
         var used = Pattern.compile("(?<!\\$)\\$\\{([a-z0-9_]+)}").matcher(t).results().map(m -> m.group(1)).collect(Collectors.toSet());
         assertThat(used).containsExactlyInAnyOrder("max_hours", "region", "db_host", "secret_arn", "probe_b64");
         assertThat(probe).contains("/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64");
+        // dnf 로 psql 을 까는 데 550 ~ 650MB — nano(512MB)는 OOM 으로 죽어 탐침이 뜨지 않는다(docs/144 §4-1)
+        // [JA] dnf で psql を入れるのに 550 ~ 650MB — nano(512MB)は OOM で落ち、プローブが起動しない(docs/144 §4-1)
+        String vars = read("variables.tf");
+        assertThat(has(vars, "variable \"probe_instance_type\"[^}]*default\\s+= \"t4g\\.small\"")).as("설치가 되는 크기").isTrue();
+        assertThat(vars).as("nano · micro 는 plan 에서 거절").contains("!can(regex(\"\\\\.(nano|micro)$\", var.probe_instance_type))");
+        assertThat(has(read("terraform.tfvars.example"), "^probe_instance_type = \"t4g\\.small\"$")).isTrue();
     }
 
     @Test

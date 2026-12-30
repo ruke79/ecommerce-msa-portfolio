@@ -4,7 +4,7 @@ name   = "rds-failover"
 
 db_instance_class   = "db.t4g.micro"
 db_engine_version   = "16"
-probe_instance_type = "t4g.nano"
+probe_instance_type = "t4g.small"
 
 # 作成からこの時間が過ぎたら RDS を止め、プローブ EC2 の電源を切る(忘れたときの安全網)
 max_runtime_hours = 8
