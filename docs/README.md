@@ -18,7 +18,7 @@
 | テーマ別 | 下の表から関心のある領域を選びます |
 | 運用者 | [33 デプロイ Runbook](33-deploy-runbook.md) → [36 デプロイパイプライン](36-deployment-pipeline.md) → [34 受け入れチェックリスト](34-acceptance-checklist.md) → [96 運用スクリプト — シナリオ別](96-ops-scripts-by-scenario.md) · [運用スクリプト一覧](../ops/README.md) |
 | 設計から | [D-01 ユースケース](design/01-use-cases.md) → [D-02 クラス図](design/02-class-diagrams.md) → [D-03 業務プロセス](design/03-business-processes.md) → [D-04 シーケンス · 状態](design/04-sequence-and-state.md) → [D-05 リレーションの決定](design/05-relationship-decisions.md) |
-| 障害対応 | [F-01 全障害一覧](failure/01-failure-catalog.md) → [F-02 テスト計画](failure/02-recovery-test-plan.md) → [F-03 OWASP 対応表](failure/03-owasp-mapping.md) → F-04 〜 F-13 のシナリオ → [F-14 再現ランブック](failure/14-reproduction-runbook.md) |
+| 障害対応 | [F-01 全障害一覧](failure/01-failure-catalog.md) → [F-02 テスト計画](failure/02-recovery-test-plan.md) → [F-03 OWASP 対応表](failure/03-owasp-mapping.md) → F-04 〜 F-13 のシナリオ → [F-14 再現ランブック](failure/14-reproduction-runbook.md) → [F-16 AWS 検証での再現](failure/16-aws-verify-reproduction.md) |
 | 開発者 | [61 新サービス追加チェックリスト](61-adding-a-service.md) → [17 テスト戦略](17-testing.md) → [55 無停止マイグレーション](55-zero-downtime-migrations.md) |
 
 ---
@@ -61,6 +61,7 @@
 | F-12 | [A09 セキュリティログ・アラートの不備](failure/12-a09-logging-alerting.md) | 届かないアラート(本番) · 落ちたのに静か · 数えられなかった最初の失敗 · 観測のダウン | ✅ |
 | F-13 | [A10 例外処理の不備](failure/13-a10-exceptional-conditions.md) | プライマリ DB ノードの喪失 · Kafka の停止 · Redis マスターの停止と分断 · 下流サービスの不能 · ノードの喪失 · ポイントインタイムリカバリ | ✅ |
 | F-14 | [再現ランブック](failure/14-reproduction-runbook.md) | シナリオを自分の手でもう一度起こす方法 — PC(テスト · ミューテーション) · 実習クラスター(注入 → 見るもの → 期待値 → 戻し方) · 本番でやらないこと | ✅ |
+| F-16 | [AWS 検証クラスターの再現ランブック](failure/16-aws-verify-reproduction.md) | 本番と同じノード 4 台を AWS 検証モードに立て、F-14 §4 の障害を別の機材で起こす — ノード強制停止 · ネットワーク孤立 · EBS 喪失 → スナップショット復元 · 移行のリハーサル、時間 · 費用(未実施)| 📘 |
 
 ## 1. 概要 · 総まとめ
 
