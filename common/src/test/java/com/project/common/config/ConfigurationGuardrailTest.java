@@ -2021,7 +2021,9 @@ class ConfigurationGuardrailTest {
                 repoRoot().resolve("docker-compose-observability.yml"), StandardCharsets.UTF_8)).get("services")).get("prometheus");
         Map<String, Object> oci = (Map<String, Object>) ((Map<String, Object>) yaml.<Map<String, Object>>load(Files.readString(
                 repoRoot().resolve("docker-compose-observability.oci.yml"), StandardCharsets.UTF_8)).get("services")).get("prometheus");
-        assertThat((List<String>) oci.get("command")).containsAll((List<String>) base.get("command"))
+        // 보관 기간만 운영이 더 길다(docs/145) — 값은 B-106 이 본다. [JA] 保存期間だけ本番が長い
+        List<String> shared = ((List<String>) base.get("command")).stream().filter(a -> !a.startsWith("--storage.tsdb.retention.time=")).toList();
+        assertThat((List<String>) oci.get("command")).containsAll(shared)
                 .contains("--web.enable-remote-write-receiver");
         assertThat((List<String>) oci.get("volumes")).contains("./observability/prometheus.oci.yml:/etc/prometheus/prometheus.yml:ro");
         assertThat(((String) agent.get("image")).replaceFirst("^mirror\\.gcr\\.io/", "")).as("노드의 Prometheus 와 같은 판")
@@ -2084,6 +2086,20 @@ class ConfigurationGuardrailTest {
         assertThat(limit.matches()).as("mem_limit 형식(예: 2g)").isTrue();
         long mib = Long.parseLong(limit.group(1)) * ("g".equals(limit.group(2)) ? 1024 : 1);
         assertThat(mib).as("7일치 badger 색인을 올리려면 1g 이상 — 512m 는 기동 중 OOM 이었다").isGreaterThanOrEqualTo(1024);
+
+        // 지표와 로그는 운영이 끝날 때까지 50일 이상 남긴다(docs/145). Loki 가 받아들이는 나이는 보관과 같다
+        // [JA] 指標とログは本番が終わるまで 50 日以上残す。Loki が受け入れる古さは保存期間と同じ
+        String prometheusArgs = String.join(" ", (List<String>) ((Map<String, Object>) services.get("prometheus")).get("command"));
+        Matcher metricDays = Pattern.compile("--storage\\.tsdb\\.retention\\.time=(\\d+)d").matcher(prometheusArgs);
+        assertThat(metricDays.find()).as("보관 기간을 빠뜨리면 기본 15일로 돌아간다").isTrue();
+        assertThat(Integer.parseInt(metricDays.group(1))).isGreaterThanOrEqualTo(50);
+        assertThat((Map<String, Object>) services.get("loki")).as("덧씌우기에 loki 인자가 있다").isNotNull();
+        List<String> lokiArgs = (List<String>) ((Map<String, Object>) services.get("loki")).get("command");
+        assertThat(lokiArgs).contains("-config.file=/etc/loki/config.yml");
+        Matcher logHours = Pattern.compile("-store\\.retention=(\\d+)h").matcher(String.join(" ", lokiArgs));
+        assertThat(logHours.find()).isTrue();
+        assertThat(Integer.parseInt(logHours.group(1))).isGreaterThanOrEqualTo(50 * 24);
+        assertThat(lokiArgs).contains("-validation.reject-old-samples.max-age=" + logHours.group(1) + "h");
 
         Map<String, Object> exporter = (Map<String, Object>) services.get("node-exporter");
         assertThat(exporter).as("백업 성공 시각을 읽는 node-exporter").isNotNull();

@@ -91,6 +91,7 @@ OCI Ampere(arm64)1 台に k3s を載せ、外にはポートを開けず Cloudfl
 ```
 
 - デプロイ前のバックアップは tmux の中で `./ops/72-predeploy-backup.sh take latest`([docs/72 §3](72-model-refactor-deploy-runbook.md) の手作業を一度に — バックアップ時間帯 · tmux の外は拒否、全部通って初めて `pre-*` の名前)。
+- 本番を止める前 · 1 月中旬の記録保管は `./ops/82-prod-archive.sh check` → `take`([docs/145](145-production-shutdown.md)) — 指標 · ログ · デプロイ履歴 · 測定結果、読み取りだけ。
 - イメージは CI(`build.yml` → `ops/19-build-images.sh --skip-gradle`)が GHCR に上げます。デプロイする SHA の CI が緑かを先に見ます。
 
 ### 3-2. デプロイ · デプロイ直後

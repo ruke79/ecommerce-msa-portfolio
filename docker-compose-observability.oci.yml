@@ -12,18 +12,29 @@
 #     그래서 닿는 것은 이 노드와 클러스터 안의 파드뿐이다. 보안 목록에 9090 을 열지 않는다.
 #   · 설정은 observability/prometheus.oci.yml(개발 PC 타깃만 뺐다 — B-95 가 나머지가 같은지 본다).
 #   · command 는 목록 전체가 바뀐다 — 기본 파일의 인자를 모두 다시 적는다(빠뜨리면 보존 기간 · exemplar 가 조용히 바뀐다).
+#   · 보관 기간 50일(기본 파일은 지표 15일 · 로그 7일) — 운영을 1월 말에 내리므로 12월 중순부터 끝까지의 원본을 남긴다(docs/145 · B-106).
+#     [JA] 保存期間 50 日(既定は指標 15 日 · ログ 7 日)— 本番は 1 月末に止めるので、12 月中旬から最後までの原本を残す。
 #   · jaeger 메모리 한도 2g(B-106) · node-exporter(textfile 만 — 백업 성공 시각을 Prometheus 로, B-106).
 services:
   prometheus:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.time=50d
       - --enable-feature=exemplar-storage
       - --web.enable-remote-write-receiver
     volumes:
       # 같은 컨테이너 경로의 항목만 바뀐다 — 경보 규칙 · 데이터 볼륨은 기본 파일 그대로
       # [JA] 同じコンテナパスの項目だけが変わる — 警報ルール・データボリュームは基本ファイルのまま
       - ./observability/prometheus.oci.yml:/etc/prometheus/prometheus.yml:ro
+
+  # 명령줄 인자가 설정 파일(loki-config.yml 의 168h)을 이긴다. 두 값은 늘 같게 — 받아들이는 나이가 보관보다 짧으면 늦게 온 줄이 버려진다.
+  # 쌓이는 양은 7일에 약 20MB(2026-12-30 실측)라 50일도 작다. 추적(Jaeger)은 7일 그대로 — 7일에 약 665MB 이고 색인이 메모리를 쓴다.
+  # [JA] コマンドライン引数が設定ファイル(168h)に勝つ。二つの値は常に同じに。ログは 7 日で約 20MB。トレースは 7 日のまま(索引がメモリを使う)。
+  loki:
+    command:
+      - -config.file=/etc/loki/config.yml
+      - -store.retention=1200h
+      - -validation.reject-old-samples.max-age=1200h
 
   # 🐛 2026-10-22 10시(UTC)부터 약 30시간, 운영 Jaeger 가 512m 한도로 뜨자마자 죽기를 1,760번 되풀이했다(TraceExportToJaegerFailing).
   #    폭주가 아니었다 — 하루 42만 ~ 62만 스팬을 7일 보관하니 badger 가 1.4G(파일 1,846개)로 자랐고, 기동 때 그 색인을 올리는 데만
