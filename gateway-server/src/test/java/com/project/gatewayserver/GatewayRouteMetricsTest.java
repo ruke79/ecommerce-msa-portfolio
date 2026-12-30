@@ -141,7 +141,9 @@ class GatewayRouteMetricsTest {
         assertThat(count("catalog-service", "503") - busyBefore).isEqualTo(1);
 
         // 게이트웨이의 http.server.requests 는 라우트를 모른다 — 라우트 요청의 uri 는 모두 UNKNOWN(그래서 라우트 타이머가 필요하다)
-        // [JA] ゲートウェイの http.server.requests はルートを知らない — ルートリクエストの uri はすべて UNKNOWN(だからルートタイマーが必要だ)
+        // 이 지표는 라우트 타이머보다 더 늦게(요청 처리가 다 끝난 뒤) 기록된다 — 따로 기다린다(2026-12-31 CI)
+        // [JA] この指標はルートタイマーよりさらに後(リクエスト処理がすべて終わった後)に記録される — 別に待つ
+        awaitAtLeast(() -> meters.find("http.server.requests").tag("status", "503").timers().size(), 1);
         assertThat(meters.find("http.server.requests").tag("status", "503").timers())
                 .isNotEmpty().allMatch(t -> "UNKNOWN".equals(t.getId().getTag("uri")));
     }
