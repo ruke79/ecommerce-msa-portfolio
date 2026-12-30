@@ -12,6 +12,7 @@
 
 | 時間 | 順序 |
 |---|---|
+| 何ができるか | [機能のまとめ](features/README.md) — 79 の機能を領域ごとに、今有効かどうかまで |
 | 5 分 | [62 技術事例集](62-engineering-casebook.md) — 重要な事例 23 個を、問題 · 対処 · 限界と参考書で |
 | 15 分 | 上に加えて [00 Before/After 総合索引](00-before-after.md) → [54 改善の総まとめと実務基準](54-improvements-vs-practice.md) |
 | テーマ別 | 下の表から関心のある領域を選びます |
@@ -21,6 +22,12 @@
 | 開発者 | [61 新サービス追加チェックリスト](61-adding-a-service.md) → [17 テスト戦略](17-testing.md) → [55 無停止マイグレーション](55-zero-downtime-migrations.md) |
 
 ---
+
+## 機能のまとめ
+
+ショップの機能を領域ごとに分け、画面 · API · 有効かどうか · 詳しい文書を書いています。番号ではなく名前で探せます。
+
+[全体とまだ終わっていないもの](features/README.md) · [商品を探す](features/shopping.md) · [カート · 注文 · 決済](features/order-payment.md) · [配送 · 返品 · 返金](features/delivery-return.md) · [会員 · ログイン · セキュリティ](features/account-security.md) · [通知 · メール · 相談](features/communication.md) · [管理者](features/admin.md) · [自動で動く処理](features/automation.md)
 
 ## 0. 設計仕様
 

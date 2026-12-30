@@ -305,6 +305,8 @@ from trace spans** — OpenTelemetry Collector spanmetrics → Prometheus ([docs
 
 ## Features — what the store can do
 
+The [feature catalog](docs/features/README.md) (Japanese) lists the screen, API and current on/off state of each feature.
+
 | Area | What it does |
 |---|---|
 | **Find** | Category · subcategory hierarchy · filters (price range · color · size · brand · style) · name search with morphological analysis (nori) · promotions · restock alerts · reviews and ratings · wishlist |
