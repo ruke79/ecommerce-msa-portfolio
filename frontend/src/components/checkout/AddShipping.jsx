@@ -7,21 +7,18 @@ import ShippingInput from "./ShippingInput";
 import SingularSelect from "./SingularSelect";
 import { saveShippingAddress, updateShippingAddress } from "util/api";
 import { useTranslation } from "i18n/I18nProvider";
-import { countryOptions, toCountryCode } from "util/country";
+import { countryOptions, isDeliverable, toCountryCode } from "util/country";
 
 /**
  * 저장된 배송지를 폼 값으로. id·active 같은 폼에 없는 키는 싣지 않는다.
  *
  * <p>나라는 코드로 바꾼다 — 옛 주소는 영어 이름("Korea, Republic of")으로 저장돼 있어, 그대로 두면 선택지(코드)와
  * 맞지 않아 칸이 비어 보인다. 고쳐 저장하면 코드로 바뀐다. 목록에 없는 값은 그대로 둔다.
- *
- * <p>[JA] 保存済みの配送先をフォーム値へ。id · active のようにフォームにないキーは載せない。
- * 国はコードに変える — 古い住所は英語名("Korea, Republic of")で保存されており、そのままだと選択肢(コード)と
- * 合わず欄が空に見える。直して保存するとコードに変わる。一覧にない値はそのままにする。
+ * 배송하지 않는 나라면 비운다 — 다시 골라야 저장된다. [JA] 配送しない国なら空にする — 選び直さないと保存できない。
  */
 const toFormValues = (address, blank) => {
     const values = Object.fromEntries(Object.keys(blank).map((k) => [k, address?.[k] ?? ""]));
-    if ("country" in values) values.country = toCountryCode(values.country) ?? values.country;
+    if ("country" in values) values.country = isDeliverable(values.country) ? (toCountryCode(values.country) ?? values.country) : "";
     return values;
 };
 

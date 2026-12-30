@@ -202,6 +202,8 @@ const order = {
     "refund.reason_label": "환불 사유",
     "refund.confirm": "환불 확정",
     "refund.success": "환불이 처리되었습니다.",
+    "refund.reauth.reason": "관리자 계정이라 환불 전에 다시 로그인해야 합니다. 로그인한 뒤 10분 안에 처리해 주세요.",
+    "refund.reauth.action": "로그아웃하고 다시 로그인",
     "refund.error.no_qty": "환불할 수량을 골라 주세요.",
     "refund.error.failed": "환불을 처리하지 못했습니다.",
     "refund.qty_remaining": "(남은 {{count}})",

@@ -72,6 +72,15 @@ describe("useLogout — 서버 로그아웃이 실패하면", () => {
     expect(mockToast.error).toHaveBeenCalled();
   });
 
+  it("돌아올 곳을 주면 로그인 화면에 넘긴다 — 관리자의 환불 재로그인(docs/141)", async () => {
+    mockPost.mockResolvedValue({ status: 200 });
+    const { result } = renderHook(() => useLogout(false, "/order/track-1"), { wrapper });
+
+    act(() => result.current.logout());
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/signin", { state: { from: "/order/track-1" } }));
+  });
+
   it("성공하면 표시를 지운다", async () => {
     window.localStorage.setItem("ecommerce-pending-logout", "1");
     mockPost.mockResolvedValue({ status: 200 });

@@ -71,8 +71,11 @@ class CustomRestExceptionHandlerTest {
         ResponseEntity<Object> response = handler.handleException(stale, request);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(body(response).getMessage()).isEqualTo("보안을 위해 로그아웃했다가 다시 로그인한 뒤 10분 안에 처리해 주세요.");
-        assertThat(com.project.common.i18n.ClientText.localize(stale.getReason(), java.util.Locale.JAPANESE)).contains("再度ログイン", "10 分");
+        assertThat(body(response).getMessage()).startsWith("관리자 계정으로").endsWith("다시 로그인한 뒤 10분 안에 처리해 주세요.");
+        // 화면(RefundButton)이 이 표식으로 다시 로그인 버튼을 띄운다
+        // [JA] 画面(RefundButton)はこの印で再ログインのボタンを出す
+        assertThat(body(response).getErrors()).containsExactly("admin_reauth_required");
+        assertThat(com.project.common.i18n.ClientText.localize(stale.getReason(), java.util.Locale.JAPANESE)).contains("管理者アカウント", "再度ログイン", "10 分");
         // 문구가 없으면 기본 처리 그대로
         // [JA] 文言がなければ既定の処理のまま
         assertThat(handler.handleException(new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND), request)

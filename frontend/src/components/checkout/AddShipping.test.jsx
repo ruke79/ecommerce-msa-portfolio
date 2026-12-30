@@ -132,13 +132,23 @@ describe("AddShipping", () => {
    */
   it("🔴 옛 주소(영어 이름)를 고치면 나라 칸에 지금 언어 이름이 보이고, 코드로 저장된다", async () => {
     updateShippingAddress.mockResolvedValue({});
-    render(<Harness editing={saved} />);
+    render(<Harness editing={{ ...saved, country: "Korea, Republic of" }} />);
 
-    expect(screen.getByRole("combobox")).toHaveTextContent("북한");
+    expect(screen.getByRole("combobox")).toHaveTextContent("대한민국");
     await userEvent.click(screen.getByRole("button", { name: "배송지 수정" }));
 
     await waitFor(() => expect(updateShippingAddress).toHaveBeenCalledTimes(1));
-    expect(updateShippingAddress.mock.calls[0][1]).toEqual(expect.objectContaining({ country: "KP" }));
+    expect(updateShippingAddress.mock.calls[0][1]).toEqual(expect.objectContaining({ country: "KR" }));
+  });
+
+  it("🔴 북한으로 저장된 주소는 나라 칸이 비고, 다시 고르지 않으면 저장되지 않는다", async () => {
+    render(<Harness editing={saved} />);
+
+    expect(screen.getByRole("combobox")).not.toHaveTextContent("북한");
+    await userEvent.click(screen.getByRole("button", { name: "배송지 수정" }));
+
+    expect(await screen.findByText("국가를 입력해 주세요.")).toBeInTheDocument();
+    expect(updateShippingAddress).not.toHaveBeenCalled();
   });
 
   it("일본어 화면이면 나라 목록이 일본어다 — 값은 같은 코드", async () => {

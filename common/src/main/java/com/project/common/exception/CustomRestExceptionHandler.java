@@ -159,7 +159,9 @@ public class CustomRestExceptionHandler extends ResponseEntityExceptionHandler {
         if (known == null || !(ex instanceof org.springframework.web.server.ResponseStatusException stated) || stated.getReason() == null) {
             return super.handleErrorResponseException(ex, headers, status, request);
         }
-        return new ResponseEntity<Object>(new ApiError(known, stated.getReason(), "error occurred"), headers, known);
+        String code = ex instanceof com.project.common.audit.AdminReauthRequiredException
+                ? com.project.common.audit.AdminReauthRequiredException.CODE : "error occurred";
+        return new ResponseEntity<Object>(new ApiError(known, stated.getReason(), code), headers, known);
     }
 
     /** 사람에게 보이려고 만든 예외 — 코드가 정한 상태와 문구 그대로(아래 handleAll 의 500 으로 떨어지지 않게). */

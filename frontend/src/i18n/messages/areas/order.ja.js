@@ -200,6 +200,8 @@ const order = {
     "refund.reason_label": "返金理由",
     "refund.confirm": "返金を確定する",
     "refund.success": "返金を処理しました。",
+    "refund.reauth.reason": "管理者アカウントのため、返金の前に再度ログインが必要です。ログイン後 10 分以内に処理してください。",
+    "refund.reauth.action": "ログアウトして再度ログイン",
     "refund.error.no_qty": "返金する数量を選択してください。",
     "refund.error.failed": "返金を処理できませんでした。",
     "refund.qty_remaining": "（残り {{count}}）",

@@ -6,6 +6,7 @@ import { postRequest } from "util/api";
 import { canRequestRefund, isDelivered, isPaid, isRefunded } from "util/orderStatus";
 import { chargeOf } from "util/money";
 import ItemQtyPicker, { anySelected, toItems } from "components/order/ItemQtyPicker";
+import AdminReauthNotice, { isAdminReauth } from "components/order/AdminReauthNotice";
 import { useTranslation } from "i18n/I18nProvider";
 
 /**
@@ -35,6 +36,7 @@ export default function RefundButton({ order, onRefunded }) {
     const [submitting, setSubmitting] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [picked, setPicked] = useState({});
+    const [reauth, setReauth] = useState(false);
 
     const status = order?.orderStatus;
     // 부분 환불(docs/49 §10) — 줄마다 아직 환불되지 않은 수량이 남아 있으면 고를 수 있다.
@@ -105,6 +107,12 @@ export default function RefundButton({ order, onRefunded }) {
             setConfirming(false);
             onRefunded?.(res?.data);
         } catch (error) {
+            // 관리자 계정의 오래된 로그인 — 사라지는 알림 대신 까닭과 버튼을 남긴다(docs/141).
+            // [JA] 管理者アカウントの古いログイン — 消える通知ではなく、理由とボタンを残す。
+            if (isAdminReauth(error)) {
+                setReauth(true);
+                return;
+            }
             // 400 은 규칙에 걸린 거절(서버가 이유를 준다), 그 밖은 처리 실패다.
             // [JA] 400 は規則に引っかかった拒否(サーバーが理由を返す)、それ以外は処理失敗だ。
             toast.error(error?.response?.data?.message ?? t("refund.error.failed"));
@@ -152,6 +160,7 @@ export default function RefundButton({ order, onRefunded }) {
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
             />
+            {reauth && <AdminReauthNotice />}
             <div className="mt-2 flex gap-2">
                 <button
                     type="button"

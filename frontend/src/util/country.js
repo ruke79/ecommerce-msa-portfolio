@@ -33,6 +33,17 @@ const BY_NAME = new Map(countries.map((c) => [norm(c.name), c.code]));
 // [JA] 発送国 — 住所フォームの既定値。
 export const DEFAULT_COUNTRY = "KR";
 
+/**
+ * 배송하지 않는 나라 — 선택지에서만 뺀다. 이미 저장된 주소 · 주문은 이름을 그대로 보여야 하므로 읽기(toCountryCode ·
+ * countryName)는 그대로다. 북한: 우편 · 택배를 보낼 길이 없고, 영어 목록에서 "Korea, Republic of" 바로 위라 잘못 고르기
+ * 쉬웠다.
+ * [JA] 配送しない国 — 選択肢からだけ外す。保存済みの住所 · 注文は名前をそのまま見せるため、読み取りは変えない。
+ */
+const UNDELIVERABLE = new Set(["KP"]);
+
+/** 배송할 수 있는 나라인가 — 저장값(코드 · 옛 영어 이름) 어느 쪽이든. [JA] 配送できる国か — コードでも旧英語名でも。 */
+export const isDeliverable = (value) => !UNDELIVERABLE.has(toCountryCode(value));
+
 /** 저장값(코드 또는 옛 영어 이름) → 코드. 모르면 null. */
 // [JA] 保存値(コードまたは古い英語名) → コード。わからなければ null。
 export function toCountryCode(value) {
@@ -86,6 +97,7 @@ export function countryOptions(lang) {
     if (!optionCache.has(lang)) {
         const collator = new Intl.Collator(lang);
         optionCache.set(lang, countries
+            .filter((c) => !UNDELIVERABLE.has(c.code))
             .map((c) => ({ code: c.code, name: countryName(c.code, lang) }))
             .sort((a, b) => collator.compare(a.name, b.name)));
     }

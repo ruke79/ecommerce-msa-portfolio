@@ -1,5 +1,7 @@
 import { fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
 
+import { MemoryRouter } from "react-router-dom";
+
 import RefundButton from "components/order/RefundButton";
 import { withI18n } from "i18n/testing";
 
@@ -13,6 +15,10 @@ jest.mock("react-hot-toast", () => ({
     default: { success: jest.fn(), error: jest.fn() },
 }));
 
+const mockLogout = jest.fn();
+const mockUseLogout = jest.fn(() => ({ logout: mockLogout, isPending: false }));
+jest.mock("hook/hooks", () => ({ useLogout: (...args) => mockUseLogout(...args) }));
+
 const { postRequest } = require("util/api");
 const toast = require("react-hot-toast").default;
 
@@ -24,7 +30,10 @@ const order = (orderStatus, over = {}) => ({
     ...over,
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseLogout.mockImplementation(() => ({ logout: mockLogout, isPending: false }));
+});
 
 describe("RefundButton — 상태별 모습", () => {
     it("발송 전이면 버튼이 있다", () => {
@@ -161,6 +170,29 @@ describe("RefundButton — 요청", () => {
 
         expect(postRequest).not.toHaveBeenCalled();
         expect(toast.error).toHaveBeenCalled();
+    });
+
+    it("🔴 관리자의 오래된 로그인이면 까닭과 다시 로그인 버튼 — 로그인 뒤 이 주문으로 돌아온다(docs/141)", async () => {
+        postRequest.mockRejectedValue({ response: { status: 403, data: { message: "x", errors: ["admin_reauth_required"] } } });
+        render(<MemoryRouter initialEntries={["/order/track-1?tab=2"]}><RefundButton order={order("PAID")} /></MemoryRouter>);
+        fireEvent.click(screen.getByRole("button", { name: /환불 요청/ }));
+        fireEvent.click(screen.getByRole("button", { name: "환불 확정" }));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent("관리자 계정이라");
+        expect(toast.error).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "로그아웃하고 다시 로그인" }));
+        expect(mockUseLogout).toHaveBeenCalledWith(false, "/order/track-1?tab=2");
+        expect(mockLogout).toHaveBeenCalledTimes(1);
+    });
+
+    it("다른 거절은 그대로 알림 — 다시 로그인 안내를 띄우지 않는다", async () => {
+        postRequest.mockRejectedValue({ response: { status: 403, data: { message: "안 됩니다", errors: ["error occurred"] } } });
+        render(<RefundButton order={order("PAID")} />);
+        fireEvent.click(screen.getByRole("button", { name: /환불 요청/ }));
+        fireEvent.click(screen.getByRole("button", { name: "환불 확정" }));
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith("안 됩니다"));
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
     it("돌아가기를 누르면 아무것도 보내지 않는다", () => {

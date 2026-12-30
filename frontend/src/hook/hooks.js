@@ -63,9 +63,14 @@ export function useInfiniteScroll({ hasNextPage, fetchNextPage }) {
 
 }
 
-export const useLogout = (isMultipleLogin = false) => {
+/**
+ * returnTo 를 주면 다시 로그인한 뒤 그 경로로 돌아온다 — 로그인 화면이 내부 경로인지 확인한다(SignInPage redirectTo).
+ * [JA] returnTo を渡すと、再ログイン後にその経路へ戻る — 内部の経路かどうかはログイン画面が確かめる。
+ */
+export const useLogout = (isMultipleLogin = false, returnTo = undefined) => {
   const navigate = useNavigate();
   const { logout } = useAuthContext();
+  const toSignIn = () => (returnTo ? navigate('/signin', { state: { from: returnTo } }) : navigate('/signin'));
 
   const { mutate: logoutOp, isPending } = useMutation({
     mutationFn: () =>
@@ -82,7 +87,7 @@ export const useLogout = (isMultipleLogin = false) => {
       clearPendingLogout();
       tokenUtil.remove();
       logout();
-      navigate('/signin');
+      toSignIn();
       toast.success(translate("logout.done"));
     },
     // 🐛 예전에는 실패하면 안내만 띄우고 화면은 로그인 상태로 남았다 — 공용 PC 의 사용자는 로그아웃된 줄 알고 자리를 뜬다.
@@ -96,7 +101,7 @@ export const useLogout = (isMultipleLogin = false) => {
       else markPendingLogout();
       tokenUtil.remove();
       logout();
-      navigate('/signin');
+      toSignIn();
       if (alreadyEnded) {
         toast.success(translate("logout.done"));
         return;

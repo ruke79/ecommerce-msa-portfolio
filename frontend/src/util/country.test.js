@@ -1,5 +1,5 @@
 import { countries } from "components/checkout/countries";
-import { countryName, countryOptions, toCountryCode, DEFAULT_COUNTRY } from "util/country";
+import { countryName, countryOptions, isDeliverable, toCountryCode, DEFAULT_COUNTRY } from "util/country";
 
 /**
  * 나라 — 저장은 코드, 화면은 언어별 이름 (docs/60 §11).
@@ -35,9 +35,18 @@ describe("util/country", () => {
 
   it("🔴 일본어 목록에 영어 이름이 남지 않는다 — 모든 나라가 일본어 이름을 가진다", () => {
     const options = countryOptions("ja");
-    expect(options).toHaveLength(countries.length);
+    expect(options).toHaveLength(countries.length - 1);   // 북한을 뺀다 [JA] 北朝鮮を除く
     const english = options.filter((o) => /^[A-Za-z]/.test(o.name));
     expect(english).toEqual([]);
+  });
+
+  it("🔴 북한은 고를 수 없지만, 이미 저장된 주소의 이름은 그대로 읽힌다", () => {
+    ["ko", "ja"].forEach((lang) => expect(countryOptions(lang).map((o) => o.code)).not.toContain("KP"));
+    expect(countryName("KP", "ja")).toBe("北朝鮮");
+    expect(isDeliverable("KP")).toBe(false);
+    expect(isDeliverable("Korea, Democratic People'S Republic of")).toBe(false);
+    expect(isDeliverable("KR")).toBe(true);
+    expect(isDeliverable("Atlantis")).toBe(true);
   });
 
   it("선택지는 그 언어의 이름 순서 — 값은 언어와 무관하게 같은 코드", () => {

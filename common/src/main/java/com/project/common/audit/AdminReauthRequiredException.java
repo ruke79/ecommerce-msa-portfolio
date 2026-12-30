@@ -14,7 +14,11 @@ public class AdminReauthRequiredException extends ResponseStatusException {
 
     private static final long serialVersionUID = 1L;
 
+    /** 화면이 까닭을 가리는 표식 — 문구는 언어마다 달라 견줄 수 없다. [JA] 画面が理由を見分ける印 — 文言は言語ごとに違い比べられない。 */
+    public static final String CODE = "admin_reauth_required";
+
     public AdminReauthRequiredException(Duration window) {
-        super(HttpStatus.FORBIDDEN, "보안을 위해 로그아웃했다가 다시 로그인한 뒤 " + window.toMinutes() + "분 안에 처리해 주세요.");
+        super(HttpStatus.FORBIDDEN, "관리자 계정으로 돈이나 권한을 다룰 때는 다시 로그인해야 합니다. 로그아웃했다가 다시 로그인한 뒤 "
+                + window.toMinutes() + "분 안에 처리해 주세요.");
     }
 }
