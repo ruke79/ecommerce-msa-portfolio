@@ -183,6 +183,7 @@ ops/aws-prod/*.tfstate
 ops/aws-prod/*.tfstate.*
 ops/aws-prod/terraform.tfvars
 ops/aws-prod/verify.tfvars
+ops/aws-prod/lowcost.tfvars
 ops/aws-prod/terraform.tfstate.d/
 ops/aws-prod/*.tfplan
 # Terraform(ops/aws-rds-failover, docs/144) — RDS 비교 실습의 상태 · 예산 알림 주소

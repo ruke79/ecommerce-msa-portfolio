@@ -1,0 +1,32 @@
+# 低価格の実験(docs/143 §7)— ノード 4 台の形(役割 · ラベル · テイント)はそのまま、バースト型 t4g + すべて Spot で QoS を下げる。
+# 常時運用しない — 数日立てて Spot の回収を本物の障害として受け、記録してから消す(本番の移行ではない)。
+# lowcost.tfvars にコピー — コミットしない(.gitignore)。使い方は docs/143 §7(verify.sh を VARS · ワークスペースを変えて使う)。
+region      = "ap-northeast-2"
+name        = "ecommerce-lowcost"
+k3s_version = "v1.30.4+k3s1"
+
+# メモリはオーバーレイの要求が入る分だけ: db は主 DB の要求 6Gi · data はスタンバイだけ(ES は立てない — 検索は PostgreSQL)
+nodes = {
+  server = { instance_type = "t4g.xlarge", data_gb = 30 } # 4 vCPU · 16 GiB — アプリ · Kafka · Redis の主 · 観測(本番の 2/3)
+  db     = { instance_type = "t4g.large", data_gb = 40 }  # 2 vCPU · 8 GiB
+  data   = { instance_type = "t4g.medium", data_gb = 30 } # 2 vCPU · 4 GiB
+  state  = { instance_type = "t4g.medium", data_gb = 20 } # 2 vCPU · 4 GiB — Redis の複製 · Sentinel · キャッシュシャード · Kafka 1 つ
+}
+app_nodes      = 0
+root_volume_gb = 25
+
+# 4 台すべて Spot — 回収がそのまま実験。クレジットは standard(超過した CPU を別に払わない)
+spot_roles        = ["server", "db", "data", "state"]
+burstable_credits = "standard"
+
+# 数日分 — スナップショットは F-16 A5 用に毎日、消すときは残さない
+daily_snapshots      = true
+snapshot_retain_days = 3
+final_snapshot       = false
+
+# 忘れても起動 72 時間後にノードが自分で電源を切る(延ばすにはノードの中でタイマーを止める)
+max_runtime_hours = 72
+
+# 上限 — 月 $130(実績 80% · 予測 100% でメール)
+budget_monthly_usd = 130
+budget_email       = ""

@@ -168,3 +168,44 @@ kubeconfig(`/etc/rancher/k3s/k3s.yaml`、0600)は SSM セッションの中で�
 - 立て直すたびにサーバー id が変わり、トークンパラメータ名も変わる — 前の回のトークンをエージェントが読まない。
 - 回ごとにクラスターが新しくできる — その上のデプロイ(docs/33 §6 ~ §10)も回ごと。残すもの(測定結果)は消す前に外へ。
 - この検証クラスターで回す障害の再現(ノード強制停止 · ネットワーク孤立 · EBS 喪失 · 移行のリハーサル)は [F-16](failure/16-aws-verify-reproduction.md)。
+
+## 7. 低価格の実験 — ノード 4 台の形はそのまま、QoS だけ下げて Spot の回収を障害として受ける(2026-12-30 ユーザー)
+
+> **目的は障害対応の訓練 — 本番の移行ではない。** 本番は OCI ですでに動き、検証済み。AWS はその形を別の機材に立て、障害をわざと(または Spot の回収でひとりでに)起こす場所。常時は起動しない — 数日立てて記録し、消す。
+
+| | 検証モード(§6)| 低価格の実験(この節)|
+|---|---|---|
+| インスタンス | r7g · m7g オンデマンド(本番と同じ大きさの目安)| `t4g.xlarge` · `t4g.large` · `t4g.medium` × 2、**すべて Spot** |
+| 障害の起こし方 | 人が注入(F-16)| 人が注入 + **AWS が Spot を回収**(いつ来るか分からない — 本物の事故と同じ条件)|
+| 1 時間あたりの目安 | 約 $0.70 | 約 $0.15 ~ 0.18(Spot の価格は上下する — 使う前にコンソールの Spot 価格履歴で再確認)|
+| 一か月起動し続けた場合(上限の計算用)| 約 $530 ~ 580 | 約 $115 ~ 135 — 予算アラート $130 |
+
+**下げた QoS**(わざと受けるもの):
+- バースト型 CPU — クレジットは `standard`(`burstable_credits`)。長く忙しいと vCPU ごとのベースライン性能に縛られる — 料金は増えない。`unlimited` を選ぶと超過分を別に払い、上限が崩れる。
+- メモリ — サーバー 16GB(本番 OCI は 24GB)。サービスのメモリ上限 · 複製数を減らさないと起動しない。data ノードは 4GB なので ES は立てない(検索は PostgreSQL)。
+- 負荷試験の数値は本番 OCI と比べない — クレジット次第で同じ負荷でも結果が変わる。このプロファイルで測るのは**復旧**(停止時間 · 失った書き込み · 警報の到着)。
+
+**Spot の回収 = そのノードの障害**: 永続リクエスト + 回収時は**停止**(`instance_interruption_behavior = "stop"`)— ルート · データ EBS と私設 IP が残り、空きが出れば同じインスタンスが再び起動する。だから回収は F-16 のノード喪失(A1 ~ A3)と同じ形 — data · state の回収は設計が耐え、db の回収は人が昇格するまで書き込みが止まり、server の回収は全体が止まる。回収 2 分前の予告は EC2 メタデータ · EventBridge で来る — それを警報として受けるかが、この実験で決めること。
+
+```bash
+cp ops/aws-prod/lowcost.tfvars.example ops/aws-prod/lowcost.tfvars
+```
+
+```bash
+VARS=lowcost.tfvars TF_VERIFY_WORKSPACE=lowcost HOURLY_USD=0.18 HOURS_LIMIT=720 ./ops/aws-prod/verify.sh up
+```
+
+```bash
+VARS=lowcost.tfvars TF_VERIFY_WORKSPACE=lowcost HOURLY_USD=0.18 HOURS_LIMIT=720 ./ops/aws-prod/verify.sh down
+```
+
+消した後、永続 Spot リクエストが残っていないかを見る(残ると新しいインスタンスをまた起動する):
+
+```bash
+aws ec2 describe-spot-instance-requests --region ap-northeast-2 --filters Name=state,Values=open,active --query 'SpotInstanceRequests[].SpotInstanceRequestId'
+```
+
+空の一覧であること。残ったものは `aws ec2 cancel-spot-instance-requests --spot-instance-request-ids <id>` で消す。
+
+- 確かめたこと(2026-12-30): `terraform validate` · `fmt` 通過、テスト `AwsProdLowCostTest` 2(ミューテーション 13 すべて検出)。**apply はしていない** — 永続 Spot リクエストを destroy が一緒に消すか、`max_runtime_hours` タイマーの電源断が永続 Spot で「停止」として残るかは最初の apply で見る。
+- ノードの大きさはオーバーレイの要求が入る分で決めた(主 DB の要求 6Gi → db 8GB)。サーバー 16GB にアプリ · Kafka · Redis · 観測がすべて載るかは実測前。

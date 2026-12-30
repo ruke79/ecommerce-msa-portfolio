@@ -79,6 +79,23 @@ resource "aws_instance" "server" {
   private_ip             = local.server_ip
   vpc_security_group_ids = [aws_security_group.cluster.id]
   iam_instance_profile   = aws_iam_instance_profile.node["server"].name
+  # 低価格の実験(docs/143 §7)— Spot は永続リクエスト + 回収時は停止(EBS · 私設 IP が残る)、t 系はクレジット方式を書く
+  dynamic "instance_market_options" {
+    for_each = contains(var.spot_roles, "server") ? [1] : []
+    content {
+      market_type = "spot"
+      spot_options {
+        spot_instance_type             = "persistent"
+        instance_interruption_behavior = "stop"
+      }
+    }
+  }
+  dynamic "credit_specification" {
+    for_each = startswith(var.nodes.server.instance_type, "t") ? [1] : []
+    content {
+      cpu_credits = var.burstable_credits
+    }
+  }
   root_block_device {
     volume_type = "gp3"
     volume_size = var.root_volume_gb
@@ -117,6 +134,23 @@ resource "aws_instance" "agent" {
   private_ip             = each.value.private_ip
   vpc_security_group_ids = [aws_security_group.cluster.id]
   iam_instance_profile   = aws_iam_instance_profile.node["agent"].name
+  # 低価格の実験(docs/143 §7)— Spot は永続リクエスト + 回収時は停止(EBS · 私設 IP が残る)、t 系はクレジット方式を書く
+  dynamic "instance_market_options" {
+    for_each = contains(var.spot_roles, each.value.role) ? [1] : []
+    content {
+      market_type = "spot"
+      spot_options {
+        spot_instance_type             = "persistent"
+        instance_interruption_behavior = "stop"
+      }
+    }
+  }
+  dynamic "credit_specification" {
+    for_each = startswith(each.value.instance_type, "t") ? [1] : []
+    content {
+      cpu_credits = var.burstable_credits
+    }
+  }
   root_block_device {
     volume_type = "gp3"
     volume_size = var.root_volume_gb

@@ -133,6 +133,34 @@ variable "max_runtime_hours" {
   }
 }
 
+# ── 低価格の実験(docs/143 §7)— ノード 4 台の形はそのまま、バースト型 t4g · Spot で QoS を下げる。常時運用の用途ではない ──────────
+variable "spot_roles" {
+  description = <<-EOT
+    Spot で立てる役割(server · db · data · state · app)。空ならすべてオンデマンド(既定)。
+    永続リクエスト + 回収時は「停止」(stop)— ルート · データ EBS と私設 IP が残り、空きが出れば同じインスタンスが再び起動する。
+    回収 = そのノードの障害(F-16 の A1 ~ A3 と同じ形)— わざと受けてみる実験にだけ使う。
+  EOT
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for r in var.spot_roles : contains(["server", "db", "data", "state", "app"], r)])
+    error_message = "spot_roles は server · db · data · state · app の中からだけ。"
+  }
+}
+
+variable "burstable_credits" {
+  description = <<-EOT
+    t 系(t4g)の CPU クレジット — standard(既定): クレジットが尽きるとベースライン性能に縛られる(料金は増えない — 下げた QoS)。
+    unlimited はベースラインを超えた分を別に払う(vCPU 時間あたりの料金)— 低価格の実験の上限を崩すので選ばない。
+  EOT
+  type        = string
+  default     = "standard"
+  validation {
+    condition     = contains(["standard", "unlimited"], var.burstable_credits)
+    error_message = "burstable_credits は standard か unlimited。"
+  }
+}
+
 variable "budget_monthly_usd" {
   description = "AWS Budgets の月の上限(USD) — 0 なら作らない。実績 80% · 予測 100% で budget_email に知らせる(アカウント全体の費用が基準)"
   type        = number
