@@ -1,0 +1,191 @@
+#!/bin/bash
+# k3s ノードの起動スクリプト — ops/aws-prod(docs/143 §2)。cloud-init が初回起動に 1 回動かす。サーバー · エージェントが同じファイル。
+# 順序: データ EBS を local-path の場所に載せる → k3s 設定ファイル → (サーバー) インストール · トークンを SSM へ / (エージェント) SSM からトークン → インストール。
+# ログは /var/log/k3s-node-init.log — 参加トークン · kubeconfig は出さない(長さだけ)。set -x は使わない(トークンが出る)。
+# Terraform の値はドル-中かっこ、シェル変数はドルだけ(中かっこのシェル変数は templatefile が先に置き換えてしまう)。
+set -euo pipefail
+umask 077
+exec >>/var/log/k3s-node-init.log 2>&1
+echo "k3s-node: start $(date -u +%FT%TZ) name=${node_name} mode=${k3s_mode}"
+
+NODE_NAME="${node_name}"
+MODE="${k3s_mode}"
+SERVER_IP="${server_ip}"
+REGION="${region}"
+TOKEN_PREFIX="${token_prefix}"
+SERVER_ID="${server_id}"
+DATA_VOLUME="${data_volume_id}"
+STORAGE=/var/lib/rancher/k3s/storage
+
+IMDS=$(curl -sS -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 120' http://169.254.169.254/latest/api/token)
+PRIVATE_IP=$(curl -sS -H "X-aws-ec2-metadata-token: $IMDS" http://169.254.169.254/latest/meta-data/local-ipv4)
+if [ "$MODE" = "server" ]; then
+  SERVER_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $IMDS" http://169.254.169.254/latest/meta-data/instance-id)
+fi
+unset IMDS
+case "$SERVER_ID" in
+  i-*) ;;
+  *) echo "k3s-node: FAIL — サーバーのインスタンス id が分からない($SERVER_ID)"; exit 1 ;;
+esac
+# トークンのパラメータ名 = 接頭辞/<今回のサーバー id>/token — 回ごとに違う(security.tf の理由)
+TOKEN_PARAM="$TOKEN_PREFIX/$SERVER_ID/token"
+case "$PRIVATE_IP" in
+  10.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|192.168.*) ;;
+  *) echo "k3s-node: FAIL — プライベート IP を読めなかった($PRIVATE_IP)"; exit 1 ;;
+esac
+echo "k3s-node: private=$PRIVATE_IP server=$SERVER_IP"
+
+# ── 0. 検証モードの安全網 — 起動から MAX_HOURS 時間たつと電源を切る(stop — インスタンス料金が止まる、docs/143 §6) ──────
+# 先頭に置く — 下の段が失敗してスクリプトが止まっても、ノードは時間どおりに切れる。再び起動(start)するとその起動から数え直す。
+MAX_HOURS="${max_hours}"
+if [ "$MAX_HOURS" -gt 0 ] 2>/dev/null; then
+  cat > /etc/systemd/system/k3s-max-runtime.service <<'EOF'
+[Unit]
+Description=power off after the verify-mode runtime limit (docs/143 §6)
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl poweroff
+EOF
+  cat > /etc/systemd/system/k3s-max-runtime.timer <<EOF
+[Unit]
+Description=power off $MAX_HOURS hours after boot (docs/143 §6)
+[Timer]
+OnBootSec=$${MAX_HOURS}h
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now k3s-max-runtime.timer
+  echo "k3s-node: 起動から $MAX_HOURS 時間で電源を切る(延ばすなら systemctl stop k3s-max-runtime.timer)"
+fi
+
+# ── 1. データ EBS → /var/lib/rancher/k3s/storage(local-path — PVC が住む場所) ─────────────
+# ボリュームのアタッチはインスタンスができた後に付く — ボリューム id(シリアル)でデバイスが見つかるまで待つ(最大 10 分)。
+# ファイルシステムが既にあれば作らない(作り直したインスタンスに古いボリュームを付けた場合 — データを消さない)。
+# k3s より先に載せる — 後で載せるとその間にできた PVC がルートディスクに残って隠れる。
+if [ -n "$DATA_VOLUME" ]; then
+  SERIAL=$(echo "$DATA_VOLUME" | tr -d '-')
+  DEV=""
+  for i in $(seq 1 120); do
+    DEV=$(ls /dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_"$SERIAL" 2>/dev/null || true)
+    [ -n "$DEV" ] && break
+    [ "$i" = 120 ] && { echo "k3s-node: FAIL — データボリューム $DATA_VOLUME が 10 分間アタッチされなかった"; exit 1; }
+    sleep 5
+  done
+  DEV=$(readlink -f "$DEV")
+  if ! blkid "$DEV" >/dev/null 2>&1; then
+    mkfs.ext4 -q -L k3s-storage "$DEV"
+    echo "k3s-node: $DEV 新しいファイルシステム"
+  else
+    echo "k3s-node: $DEV のファイルシステムをそのまま使う"
+  fi
+  UUID=$(blkid -s UUID -o value "$DEV")
+  install -d -m 0755 "$STORAGE"
+  grep -q "UUID=$UUID" /etc/fstab || echo "UUID=$UUID $STORAGE ext4 defaults,nofail,noatime 0 2" >> /etc/fstab
+  mountpoint -q "$STORAGE" || mount "$STORAGE"
+  echo "k3s-node: $STORAGE をマウント($(df -h --output=size "$STORAGE" | tail -1 | tr -d ' '))"
+fi
+
+# ── 1b. カーネルパラメータ — ops/23(本番 OCI のブートストラップ) 3/6 と同じ値 ───────────────────
+# vm.max_map_count は Elasticsearch のブートストラップチェック(データノード) · ポート範囲はゲートウェイ · Kafka · inotify はコンテナ数。
+cat > /etc/sysctl.d/99-k3s-ecommerce.conf <<'EOF'
+vm.max_map_count = 262144
+net.ipv4.ip_local_port_range = 10240 65535
+fs.inotify.max_user_watches = 524288
+fs.inotify.max_user_instances = 512
+EOF
+sysctl -p /etc/sysctl.d/99-k3s-ecommerce.conf >/dev/null
+
+# ── 2. aws CLI(トークンを SSM に書いて読む) ────────────────────────────────────────
+# Ubuntu 24.04 には apt の awscli がない — snap(クラウドイメージに snapd がある)。
+for i in $(seq 1 60); do
+  snap install aws-cli --classic >/dev/null 2>&1 && break
+  [ "$i" = 60 ] && { echo "k3s-node: FAIL — aws-cli のインストール失敗(インターネット · snapd を確認)"; exit 1; }
+  sleep 5
+done
+AWS=/snap/bin/aws
+
+# ── 3. k3s 設定ファイル — 本番 OCI(ops/23) と同じ選択 ─────────────────────────────
+# servicelb オフ(トンネルで入る — LoadBalancer なし、B-85) · traefik · metrics-server はオンのまま(60-ingress · HPA) · イメージ GC のしきい値は ops/23 と同じ。
+# 同じ VPC なので flannel は既定の vxlan(8472/udp — セキュリティグループの中だけ)。ノードのアドレスはプライベート IP だけ(node-external-ip なし)。
+install -d -m 0755 /etc/rancher/k3s
+CONFIG=/etc/rancher/k3s/config.yaml
+cat > "$CONFIG" <<EOF
+node-name: "$NODE_NAME"
+node-ip: "$PRIVATE_IP"
+kubelet-arg:
+  - "image-gc-high-threshold=70"
+  - "image-gc-low-threshold=50"
+EOF
+if [ "$MODE" = "server" ]; then
+  cat >> "$CONFIG" <<EOF
+advertise-address: "$PRIVATE_IP"
+tls-san:
+  - "$PRIVATE_IP"
+write-kubeconfig-mode: "0600"
+disable:
+  - servicelb
+EOF
+else
+  cat >> "$CONFIG" <<EOF
+server: "https://$SERVER_IP:6443"
+node-label:
+%{ for l in node_labels ~}
+  - "${l}"
+%{ endfor ~}
+%{ if length(node_taints) > 0 ~}
+node-taint:
+%{ for t in node_taints ~}
+  - "${t}"
+%{ endfor ~}
+%{ endif ~}
+EOF
+fi
+chmod 0600 "$CONFIG"
+
+# ── 4. インターネットに届くまで(パブリック IP が付く前は外へ出られない) ─────────────────────
+for i in $(seq 1 120); do
+  curl -sfI -m 5 https://get.k3s.io >/dev/null 2>&1 && break
+  [ "$i" = 120 ] && { echo "k3s-node: FAIL — 10 分間インターネットに届かなかった(ルーティング · パブリック IP を確認)"; exit 1; }
+  sleep 5
+done
+
+if [ "$MODE" = "server" ]; then
+  # ── 5s. サーバーのインストール → トークンを SSM SecureString へ(値はファイルから — コマンドライン · ログに残らない) ─────────
+  curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server
+  for i in $(seq 1 60); do
+    k3s kubectl get nodes 2>/dev/null | grep -q ' Ready' && break
+    [ "$i" = 60 ] && { echo "k3s-node: FAIL — サーバーが 5 分間 Ready にならない"; exit 1; }
+    sleep 5
+  done
+  TOKEN_FILE=/var/lib/rancher/k3s/server/token
+  # 書き込み権限(ポリシー)はサーバー id が分からないと作れず、インスタンスができた後に付く — 付くまで再試行(最大 10 分)
+  for i in $(seq 1 120); do
+    "$AWS" ssm put-parameter --region "$REGION" --name "$TOKEN_PARAM" --type SecureString \
+      --value "file://$TOKEN_FILE" --overwrite >/dev/null 2>&1 && break
+    [ "$i" = 120 ] && { echo "k3s-node: FAIL — 10 分間 $TOKEN_PARAM に書けなかった(IAM ポリシーを確認)"; exit 1; }
+    sleep 5
+  done
+  echo "k3s-node: 参加トークンを $TOKEN_PARAM に書いた(長さ $(wc -c < "$TOKEN_FILE"))"
+else
+  # ── 5a. エージェント — サーバーがトークンを書くまで待つ(最大 20 分) → 設定ファイルに入れてインストール ─────────────
+  TOKEN=""
+  for i in $(seq 1 240); do
+    TOKEN=$("$AWS" ssm get-parameter --region "$REGION" --name "$TOKEN_PARAM" --with-decryption \
+      --query Parameter.Value --output text 2>/dev/null || true)
+    [ -n "$TOKEN" ] && [ "$TOKEN" != "None" ] && break
+    [ "$i" = 240 ] && { echo "k3s-node: FAIL — 20 分間 $TOKEN_PARAM を読めなかった(サーバーのログを確認)"; exit 1; }
+    sleep 5
+  done
+  echo "k3s-node: 参加トークンを読んだ(長さ $${#TOKEN})"
+  printf 'token: "%s"\n' "$TOKEN" >> "$CONFIG"
+  unset TOKEN
+  for i in $(seq 1 120); do
+    curl -sk -m 5 "https://$SERVER_IP:6443/ping" >/dev/null 2>&1 && break
+    [ "$i" = 120 ] && { echo "k3s-node: FAIL — サーバー $SERVER_IP:6443 に届かない(セキュリティグループを確認)"; exit 1; }
+    sleep 5
+  done
+  curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - agent
+fi
+
+echo "k3s-node: done $(date -u +%FT%TZ)"

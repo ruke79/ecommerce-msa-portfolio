@@ -1,0 +1,25 @@
+# 検証モード(docs/143 §6) — 本番と同じノード 4 台を月に決めた時間(既定 100 時間)だけ立てて消す。
+# コピーして verify.tfvars に — コミットしない(.gitignore、予算アラートのアドレスが入る)。使い方: ops/aws-prod/verify.sh up · down · status
+region      = "ap-northeast-2"
+name        = "ecommerce-verify"
+k3s_version = "v1.30.4+k3s1"
+
+# 形は本番と同じ(役割 · ラベル · テイント · インスタンス系列) — ディスクだけ小さく(数時間だけ立てるデータ)
+nodes = {
+  server = { instance_type = "r7g.xlarge", data_gb = 40 }
+  db     = { instance_type = "r7g.large", data_gb = 40 }
+  data   = { instance_type = "r7g.large", data_gb = 40 }
+  state  = { instance_type = "m7g.large", data_gb = 20 }
+}
+app_nodes = 0
+
+# 削除を止めず · スナップショット料金を残さない
+final_snapshot  = false
+daily_snapshots = false
+
+# destroy を忘れても起動 10 時間後にノードが自分で切れる(インスタンス料金が止まる)
+max_runtime_hours = 10
+
+# 月の予算アラート(実績 80% · 予測 100%) — アドレスを書くと作る
+budget_monthly_usd = 80
+budget_email       = ""

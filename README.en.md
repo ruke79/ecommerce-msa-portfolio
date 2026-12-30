@@ -133,11 +133,11 @@ I write up what I measured, and where I had been measuring it wrong — [Zenn](h
 | Operations | 6-node k3s — OCI Ampere (arm64 · server · apps · Kafka · Redis primary · two Sentinels) · a DB node (PostgreSQL primary — since 2026-12-08) · a data node in the same VCN (PostgreSQL standby · Elasticsearch — since 2026-12-28) · a state node (joined 2026-12-13 — Redis replica · one Sentinel since 2026-12-17, room for a cache shard · Kafka) · an app node (HPA trials only) · a remote node at home (frontend only, k3s built-in WireGuard) · **zero inbound ports** (Cloudflare Tunnel) · service-to-service **mTLS** (per-service certificates, auto-renewed by cert-manager) |
 | Security | Service-to-service mTLS · identity headers enforced · **immediate access-token revocation** (401 right after logout or password change) · two-factor authentication (TOTP · SMS) with recovery codes · actuator **on a separate management port** · egress NetworkPolicy · production Secrets stored in the repo as **SOPS ciphertext** · the admin role is granted **only to two-factor or passkey logins**, and refunds, role changes and the like only within 10 minutes of login · an append-only **audit log** of admin actions — these two went to production on 2026-12-28 ([docs/140](docs/140-admin-audit-log.md) · [141](docs/141-admin-two-factor-and-recent-login.md)) |
 | Observability | **5 SLOs** (availability · latency) with 14-day error-budget alerts · monitoring from outside the site · RED dashboard built from traces · GC and consumer-lag metrics · runbooks for the 27 critical alerts ([docs/124](docs/124-alert-runbook.md)) |
-| Tests | Backend **3,871 tests** · Frontend **1,173 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-129** (regression guards, each confirmed to fail when the fix is reverted) |
+| Tests | Backend **3,879 tests** · Frontend **1,173 tests** · configuration guardrails **B-1 ~ B-73 · B-75 · B-76 · B-77 · B-78 · B-80 ~ B-108 · B-110 ~ B-129** (regression guards, each confirmed to fail when the fix is reverted) |
 | Deployment | GitHub Actions — images tagged with the commit SHA are built **once** (amd64 · arm64) → integration and acceptance tests → **approval** → a runner on the production node deploys. **Automatic rollback** on smoke-test failure |
 | Payments | PayPal · Stripe · PortOne · bank transfer · virtual accounts, partial refunds |
 | i18n | Korean · Japanese (1,091 UI strings, about 290 server response messages) |
-| Documentation | design and incident write-ups **127** ([docs/](docs/README.md)) · design specifications **5** (use cases · classes · business processes · sequence/state · DB relationship decisions — [docs/design/](docs/design/01-use-cases.md)) · failure-response set **14** (failure inventory · recovery test plan · OWASP Top 10 mapping · 35 scenarios in ranking order · reproduction runbook — [docs/failure/](docs/failure/01-failure-catalog.md)) · operations scripts **69** ([ops/](ops/README.md)) |
+| Documentation | design and incident write-ups **128** ([docs/](docs/README.md)) · design specifications **5** (use cases · classes · business processes · sequence/state · DB relationship decisions — [docs/design/](docs/design/01-use-cases.md)) · failure-response set **14** (failure inventory · recovery test plan · OWASP Top 10 mapping · 35 scenarios in ranking order · reproduction runbook — [docs/failure/](docs/failure/01-failure-catalog.md)) · operations scripts **69** ([ops/](ops/README.md)) |
 
 ---
 
@@ -336,7 +336,7 @@ The [feature catalog](docs/features/README.md) (Japanese) lists the screen, API 
 
 ## Testing and quality mechanisms
 
-- **Backend 3,871 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
+- **Backend 3,879 tests** — unit tests and real JPA tests (H2). The CI integration stage additionally runs Testcontainers (PostgreSQL · Kafka · Redis, etc.) and the Saga E2E.
 - **Frontend 1,173 tests** — besides UI behavior tests, there are guards that inspect code structure.
   - No hard-coded strings in the UI (searched via the syntax tree)
   - Import paths resolve the same way in webpack and jest

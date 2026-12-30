@@ -1,0 +1,19 @@
+# コピーして terraform.tfvars に — terraform.tfvars はコミットしない(.gitignore)。秘密の値はここに入れない(docs/143 §2-3)。
+region = "ap-northeast-2"
+name   = "ecommerce-prod"
+
+# 本番 OCI と同じバージョン
+k3s_version = "v1.30.4+k3s1"
+
+# 役割ごとのサイズ — docs/143 §1 の表(価格は apply の前にもう一度見る)
+nodes = {
+  server = { instance_type = "r7g.xlarge", data_gb = 100 }
+  db     = { instance_type = "r7g.large", data_gb = 150 }
+  data   = { instance_type = "r7g.large", data_gb = 150 }
+  state  = { instance_type = "m7g.large", data_gb = 50 }
+}
+
+# HPA を常時オンにするときだけ(減らす前に ops/68 down)
+app_nodes = 0
+
+snapshot_retain_days = 7
