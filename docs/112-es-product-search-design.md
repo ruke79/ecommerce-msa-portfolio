@@ -1,5 +1,7 @@
 # 112. Elasticsearch 商品検索の設計 — フィルター · ファセット件数 · 並べ替え · フォールバック
 
+> 状態(2026-12-31): **本番 100%** — 10%(12-29) → 50%(12-30) → 100%(12-31)、フォールバック 0 · 索引失敗 0(docs/85 §0)。
+>
 > 状態(2026-12-04): **P1 実装 — いつでも切り替え可能**(§13)。ES 経路(条件 · 順序 · ページを ES で、カードは主キー) · キュー(V33) · リレー · 世代再索引 · 要求ごとのフォールバック · アラートがコードにある。本番は ES がなく(`SEARCH_ENGINE=postgres`)フラグ 0% — 動作の変化なし。残り: メニュー件数(P2) · 並べ替え · カーソル(P3) · カードを ES から · 突き合わせ · 実習負荷(P4)。本番の置き場所はデータノードに決めた(§8 — `ops/71`)。
 > 根拠: PostgreSQL 経路の残る限界とその測定は [docs/106 §9](106-daily-prod-traffic-test.md)、測定クエリは [docs/111](111-search-measurement-queries.md)、以前の ES 作業は [docs/13 §3](13-secrets-dbha-es-search.md) · [docs/07](07-catalog-search-improvements.md) · [docs/50 §7](50-browse-analysis.md)。
 
