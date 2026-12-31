@@ -1,7 +1,7 @@
 # 운영의 기능 플래그 — 검색을 ES 로 보내는 비율(catalog.search-engine)만 베이스와 다르다(docs/112 §13-3).
 #
 # 베이스(k8s/15)는 0% 로 둔다 — ES 가 없는 배포(OCI · 새 환경)의 기본이고, ES 를 띄운다고 저절로 넘어가지 않게(DemoOverlayTest).
-# 올리는 순서: 재색인(ops/03 — 2026-12-29 끝, 2,000,250개) → 10(2026-12-29) → 50(2026-12-30) → 100. 한 단계마다 응답 머리 X-Search-Engine ·
+# 올리는 순서: 재색인(ops/03 — 2026-12-29 끝, 2,000,250개) → 10(2026-12-29) → 50(2026-12-30) → 100(2026-12-31 준비). 한 단계마다 응답 머리 X-Search-Engine ·
 # 지표 catalog_search_es_fallback_total · 경보 CatalogSearchEsFallback 을 본다. 적용은 `ops/28 local --config-only`(재기동 없이 1분 안팎).
 # 되돌리기: 이 비율을 0 으로 → 같은 명령. 플래그를 더하거나 지우면 베이스와 이 파일 둘 다 고친다(flags.json 을 통째로 덮는다).
 # [JA] 本番の機能フラグ — 検索を ES へ送る比率だけがベースと違う。ベースは 0% のまま(ES のない環境の既定)。
@@ -20,7 +20,7 @@ data:
           "state": "ENABLED",
           "variants": { "es": "es", "postgres": "postgres" },
           "defaultVariant": "postgres",
-          "targeting": { "fractional": [ ["es", 50], ["postgres", 50] ] },
+          "targeting": { "fractional": [ ["es", 100], ["postgres", 0] ] },
           "metadata": {
             "owner": "catalog",
             "expires": "2027-03-31",
