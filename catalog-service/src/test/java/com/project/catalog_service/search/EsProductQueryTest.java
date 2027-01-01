@@ -45,6 +45,12 @@ class EsProductQueryTest {
     @Test
     @DisplayName("🔴 색상만 · 사이즈만은 키(nested 없이), 둘이면 같은 사이즈 줄(nested) — 필터 키 c: · s: · cs: 와 같다, 값은 소문자")
     void colorSizeKeys() {
+        Params family = new Params();
+        family.setColor("^Red");
+        family.setColorFamily("Blue");
+        family.expandColorFamily(java.util.List.of("#1d4ed8"));
+        assertThat(json(family)).contains("\"colorKeys\":[\"red\",\"#1d4ed8\"]");
+
         Params color = new Params();
         color.setColor("^Red|^Navy Blue");
         assertThat(json(color)).contains("\"colorKeys\":[\"red\",\"navy blue\"]").doesNotContain("nested");

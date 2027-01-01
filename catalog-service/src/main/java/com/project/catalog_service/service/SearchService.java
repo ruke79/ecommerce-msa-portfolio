@@ -127,7 +127,7 @@ public class SearchService {
         java.math.BigDecimal low = params.getLowPrice();
         java.math.BigDecimal high = params.getHighPrice();
         List<String> sizes = filterValues(params.getSize());
-        List<String> colors = filterValues(params.getColor());
+        List<String> colors = colorValues(params);
         boolean priced = low != null || high != null;
 
         QProduct product = QProduct.product;
@@ -142,7 +142,14 @@ public class SearchService {
         }
         if (!colors.isEmpty()) {
             sub.join(sku.color, color);
-            where.and(startsWithAny(color.color, colors));
+            // 펼친 계열은 정확한 값 수십 ~ 백여 개 — LIKE 를 그만큼 늘어놓지 않고 IN 하나로.
+            // [JA] 広げた系統は正確な値が数十〜百余り — LIKE を並べず IN 一つで。
+            BooleanBuilder anyColor = new BooleanBuilder(startsWithAny(color.color, filterValues(params.getColor())));
+            List<String> family = familyColors(params);
+            if (!family.isEmpty()) {
+                anyColor.or(color.color.lower().in(family));
+            }
+            where.and(anyColor);
         }
         if (priced) {
             com.querydsl.core.types.dsl.NumberExpression<java.math.BigDecimal> shown =
@@ -274,7 +281,7 @@ public class SearchService {
         if (!sizes.isEmpty() && noneMatchIgnoreCase(sub ? facets.knownSubcategorySizes(id) : facets.knownCategorySizes(id), sizes, filterKeys)) {
             return true;
         }
-        List<String> colors = filterValues(params.getColor());
+        List<String> colors = colorValues(params);
         if (!colors.isEmpty() && noneMatchIgnoreCase(sub ? facets.knownSubcategoryColors(id) : facets.knownCategoryColors(id), colors, filterKeys)) {
             return true;
         }
@@ -365,11 +372,46 @@ public class SearchService {
         return high != null && (high.signum() < 0 || (low != null && low.compareTo(high) > 0));
     }
 
+    /** 아무 상품의 색도 아닌 값 — 계열을 골랐는데 그 계열의 색이 하나도 없을 때. 빈 목록이면 '조건 없음' 으로 뒤집혀 모든 상품이 나온다. [JA] どの商品の色でもない値 — 系統を選んだのにその系統の色が一つもないとき。空のリストだと「条件なし」に裏返り全商品が出る。 */
+    private static final List<String> NO_SUCH_COLOR = List.of("(none)");
+
+    /** 고른 색 — 직접 고른 값 + 펼친 계열({@link ColorFamilies}). 둘 다 없으면 빈 목록. [JA] 選んだ色 — 直接の値 + 広げた系統。 */
+    public static List<String> colorValues(SearchParamsRequest params) {
+        List<String> chosen = filterValues(params.getColor());
+        List<String> family = familyColors(params);
+        if (family.isEmpty()) {
+            return chosen;
+        }
+        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>(chosen);
+        all.addAll(family);
+        return List.copyOf(all);
+    }
+
+    private static List<String> familyColors(SearchParamsRequest params) {
+        if (filterValues(params.getColorFamily()).isEmpty()) {
+            return List.of();
+        }
+        if (params.familyColors() == null) {
+            throw new IllegalStateException("colorFamily 를 펼치지 않고 검색했다(ColorFamilies.expand)");
+        }
+        return params.familyColors().isEmpty() ? NO_SUCH_COLOR : params.familyColors();
+    }
+
+    /** 색 계열 펼치기 — 단위 시험은 package-private 로 넣는다. [JA] 色の系統を広げる。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    ColorFamilies colorFamilies;
+
+    private void expandColorFamily(SearchParamsRequest params) {
+        if (colorFamilies != null) {
+            colorFamilies.expand(params);
+        }
+    }
+
     private static boolean hasSkuFilter(SearchParamsRequest params) {
         return params.getLowPrice() != null
                 || params.getHighPrice() != null
                 || !filterValues(params.getSize()).isEmpty()
-                || !filterValues(params.getColor()).isEmpty();
+                || !colorValues(params).isEmpty();
     }
 
     /** 다중 선택 필터 하나에 받는 값의 상한 · 값 하나의 길이 상한. */
@@ -519,7 +561,7 @@ public class SearchService {
      * [JA] 選んだ色 · サイズのフィルターキー — 両方なら同じ SKU の組(すべての組)、片方ならそのキー。
      */
     static List<String> filterKeysOf(SearchParamsRequest params) {
-        List<String> colors = filterValues(params.getColor()).stream().map(v -> v.toLowerCase(java.util.Locale.ROOT)).toList();
+        List<String> colors = colorValues(params).stream().map(v -> v.toLowerCase(java.util.Locale.ROOT)).toList();
         List<String> sizes = filterValues(params.getSize()).stream().map(v -> v.toLowerCase(java.util.Locale.ROOT)).toList();
         if (!colors.isEmpty() && !sizes.isEmpty()) {
             List<String> pairs = new java.util.ArrayList<>();
@@ -678,6 +720,7 @@ public class SearchService {
         if (esCatalogSearch == null) {
             return null;
         }
+        expandColorFamily(params);
         int safePage = Math.max(1, params.getPage()) - 1;
         int safeSize = params.getPageSize() <= 0 ? DEFAULT_PAGE_SIZE : Math.min(params.getPageSize(), MAX_PAGE_SIZE);
         Pageable pageRequest = createPageRequest(safePage, safeSize);
@@ -799,6 +842,7 @@ public class SearchService {
     /** 두 진입점(캐시 · 캐시 없음)의 같은 몸통 — 트랜잭션 주석 없는 private(자기 호출로 프록시를 지나지 않는다, B-108). */
     // [JA] 2 つの入口(キャッシュ · キャッシュなし)の同じ本体 — トランザクション注釈のない private(自己呼び出しでプロキシを通らない、B-108)。
     private SearchResultDto postgresPath(SearchParamsRequest params) {
+        expandColorFamily(params);
         // 2글자 조각(V29)을 켜면 두 글자 말은 인덱스로 찾는다 — 짧은 상한은 한 글자짜리만.
         // [JA] 2 文字断片を有効にすると 2 文字の語は索引で引ける — 短い上限は 1 文字の語だけ。
         boolean shortTerm = hasSearchTerm(params) && shortNameTerm(params.getSearch())

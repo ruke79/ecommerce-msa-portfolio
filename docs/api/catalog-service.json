@@ -636,6 +636,9 @@
           "color" : {
             "type" : "string"
           },
+          "colorFamily" : {
+            "type" : "string"
+          },
           "gender" : {
             "type" : "string"
           },

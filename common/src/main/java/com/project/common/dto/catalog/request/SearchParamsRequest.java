@@ -52,6 +52,28 @@ public class SearchParamsRequest implements Serializable{
 
     private String color;
 
+    /**
+     * 색 계열 이름({@code Red|Blue} — Red · Orange · Yellow · Green · Blue · Purple · Pink · Brown · Black · White · Gray). 상품의 색은 hex 라
+     * 이름으로는 찾을 수 없어, 서버가 그 계열의 hex 들로 펼친다. {@code color} 와 함께면 둘 중 하나에 맞는 상품.
+     * [JA] 色の系統の名前。商品の色は hex なので、サーバーがその系統の hex に広げる。color と一緒ならどちらかに合う商品。
+     */
+    private String colorFamily;
+
+    /** 펼친 색 값(소문자) — 요청으로 받지 않는다(이름이 set · get 이 아니다). 캐시 키(toString)에도 넣지 않는다. [JA] 広げた色の値(小文字) — リクエストでは受け取らない。キャッシュのキー(toString)にも入れない。 */
+    @lombok.Getter(AccessLevel.NONE)
+    @lombok.Setter(AccessLevel.NONE)
+    @ToString.Exclude
+    private java.util.List<String> familyColors;
+
+    public void expandColorFamily(java.util.List<String> colors) {
+        this.familyColors = java.util.List.copyOf(colors);
+    }
+
+    /** 아직 펼치지 않았으면 null. [JA] まだ広げていなければ null。 */
+    public java.util.List<String> familyColors() {
+        return familyColors;
+    }
+
     private String brand;
 
     private String material;

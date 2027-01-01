@@ -128,7 +128,9 @@ class EsCatalogSearchIntegrationTest {
 
     static final long FIRST = 8_800_000L;
     static final int N = 400;
-    static final String[] COLORS = { "Red", "Navy", "Olive", "Ivory" };
+    static final String[] COLORS = { "Red", "#940800", "#1D4ED8", "Ivory" };
+    /** 마지막 둘은 이 자료에 없는 계열 — 조건이 사라지지 않고 0건이어야 한다. [JA] 最後の二つはこの資料にない系統 — 条件が消えず 0 件であること。 */
+    static final String[] FAMILIES = { "Red", "blue", "Red|Blue", "Purple", "Mauve" };
     static final String[] SIZES = { "S", "M", "L", "XL" };
     static final String[] BRANDS = { "Acme", "Bolt", "Cove", "Dune", "Echo" };
     static final String[] GENDERS = { "Men", "Women", "Unisex" };
@@ -258,6 +260,9 @@ class EsCatalogSearchIntegrationTest {
         if (r.nextInt(3) == 0) {
             p.setColor(pick(r, COLORS, 1 + r.nextInt(2)));
         }
+        if (r.nextInt(6) == 0) {
+            p.setColorFamily(FAMILIES[r.nextInt(FAMILIES.length)]);
+        }
         if (r.nextInt(3) == 0) {
             p.setSize(pick(r, SIZES, 1 + r.nextInt(2)));
         }
@@ -294,10 +299,34 @@ class EsCatalogSearchIntegrationTest {
     }
 
     private static String describe(Params p) {
-        return Map.of("c", String.valueOf(p.getCategory()), "sc", String.valueOf(p.getSubCategory()), "co", String.valueOf(p.getColor()),
+        return Map.of("c", String.valueOf(p.getCategory()), "sc", String.valueOf(p.getSubCategory()), "co", p.getColor() + "/" + p.getColorFamily(),
                 "sz", String.valueOf(p.getSize()), "lp", String.valueOf(p.getLowPrice()), "hp", String.valueOf(p.getHighPrice()),
                 "b", String.valueOf(p.getBrand()), "g", String.valueOf(p.getGender()) + "/" + p.getStyle(),
                 "r", p.getRating() + "/" + p.getShipping()).toString();
+    }
+
+    @Test
+    @Order(3)
+    @DisplayName("🔴 색 계열 — hex 로 저장된 색을 이름으로 찾는다(두 경로 같음), 없는 계열은 전체가 아니라 0건")
+    void colorFamily() {
+        Params red = new Params();
+        red.setColorFamily("Red");
+        List<Long> expected = jdbc.queryForList("select distinct p.product_id from product.product_sku s join product.product p using (product_id)"
+                + " where s.color_id in (8830, 8831) order by 1", Long.class);
+        assertThat(expected).hasSizeBetween(1, N - 1);
+        // 손님이 지나는 입구로 — 펼치기가 이 안에서 일어난다(esPage 는 질의만 부른다)
+        // [JA] 客が通る入口で — 広げる処理はこの中で起きる(esPage はクエリだけを呼ぶ)。
+        assertThat(searchService.searchViaEs(red).getProduct().getContent()).hasSize(Math.min(100, expected.size()))
+                .allSatisfy(d -> assertThat(expected).contains(Long.valueOf(d.getId())));
+        assertThat(pgIds(red)).containsExactlyInAnyOrderElementsOf(expected);
+        assertThat(esPage(red)).containsExactlyInAnyOrderElementsOf(expected);
+
+        for (String none : new String[] { "Purple", "Mauve" }) {
+            Params p = new Params();
+            p.setColorFamily(none);
+            assertThat(searchService.searchViaEs(p).getProduct().getContent()).as(none).isEmpty();
+            assertThat(pgIds(p)).as(none).isEmpty();
+        }
     }
 
     @Test

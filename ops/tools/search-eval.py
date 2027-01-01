@@ -9,14 +9,14 @@ expect_zero クエリ(カタログにないもの)は 0件が正解 — 何か�
 
   validate  [GOLDEN]                 クエリファイル検査(形 · 重複 id · noun · adj が catalog-i18n.tsv にあるか) — ネットワークなし
   run       [GOLDEN]                 BASE の公開検索 API をクエリごとに一回(ページサイズ 50) → OUT(jsonl、クエリごとに一行)
-                                     STRUCTURED=1 なら検索語の代わりに条件をフィルターで(検索語 = noun の最初の単語 · size · 価格 — 色は hex なので採点でのみ) —
+                                     STRUCTURED=1 なら検索語の代わりに条件をフィルターで(検索語 = noun の最初の単語 · size · 価格 · 色の系統 colorFamily) —
                                      'クエリ理解が完璧なら' の天井(docs/103 段階 1 の上限)
   report    RUN.jsonl                 指標 — 全体 · 種類(kind)ごと · 言語ごと
   compare   A.jsonl B.jsonl           二回分 — 同じクエリ同士、理想等級(≥ 2)の束を二回分から集めて recall@50 · 理想 DCG を共通に
   selftest                            等級 · nDCG 計算を固定例で確認(試験が呼ぶ)
 
 環境変数: BASE(https://www.ysyproject.com) · OUT(~/loadtest/search-eval/run-<UTC>.jsonl) · GAP_MS(300) · TIMEOUT_S(15) ·
-           CA(私設 CA ファイル — 実習) · STRUCTURED(1)
+           CA(私設 CA ファイル — 実習) · STRUCTURED(1) · COLOR_FILTER(0 = STRUCTURED で色を送らない)
 全リクエストに probe=search-eval(前段キャッシュを素通りする — no-store) · Accept: application/json。証明書検証は切らない。
 02:45 ~ 05:15 UTC(バックアップ · 整理)には run を拒否する。外部パッケージなし。
      run は公開検索 API を質問ごとに一回、compare は二回分の正解をまとめて recall@50 を出す。
@@ -224,7 +224,9 @@ def request_url(base, r, structured):
     must = r.get("must") or {}
     if structured and not r.get("expect_zero"):
         p = {"search": must["noun"][0]}
-        # 色はフィルターで送らない — 検索 API の color は hex 接頭辞なので系統を表せない(採点でのみ見る)
+        # 色は系統の名前で(colorFamily — サーバーが hex に広げる)。その条件がない版を測るときは COLOR_FILTER=0。
+        if must.get("color") and ENV.get("COLOR_FILTER", "1") != "0":
+            p["colorFamily"] = "|".join(must["color"])
         if must.get("size"):
             p["size"] = must["size"][0]
         if "price_min" in must:

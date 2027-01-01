@@ -239,3 +239,7 @@ enqueued_at 형식: {}
 
 quantity 는 1 ~ {} 이어야 합니다: {}
 = -
+
+# 색 계열을 펼치지 않은 채 질의한 코드 오류 — 손님에게 가지 않는다
+colorFamily 를 펼치지 않고 검색했다(ColorFamilies.expand)
+= -

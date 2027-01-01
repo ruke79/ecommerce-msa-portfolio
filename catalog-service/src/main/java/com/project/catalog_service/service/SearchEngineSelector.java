@@ -85,7 +85,7 @@ public class SearchEngineSelector {
      */
     static boolean isPlainListing(SearchParamsRequest p) {
         return normalize(p.getSearch()) == null
-                && blank(p.getBrand()) && blank(p.getColor()) && blank(p.getSize()) && blank(p.getStyle())
+                && blank(p.getBrand()) && blank(p.getColor()) && blank(p.getColorFamily()) && blank(p.getSize()) && blank(p.getStyle())
                 && blank(p.getMaterial()) && blank(p.getGender())
                 && p.getLowPrice() == null && p.getHighPrice() == null && p.getShipping() == null && p.getRating() == 0.0f;
     }
@@ -106,6 +106,7 @@ public class SearchEngineSelector {
         append(k, "sc", p.getSubCategory());
         append(k, "b", p.getBrand());
         append(k, "co", p.getColor());
+        append(k, "cf", p.getColorFamily());
         append(k, "sz", p.getSize());
         append(k, "st", p.getStyle());
         append(k, "m", p.getMaterial());

@@ -126,7 +126,7 @@ public final class EsProductQuery {
         BigDecimal low = params.getLowPrice();
         BigDecimal high = params.getHighPrice();
         List<FieldValue> sizes = SearchService.filterValues(params.getSize()).stream().map(v -> FieldValue.of(lower(v))).toList();
-        List<FieldValue> colors = SearchService.filterValues(params.getColor()).stream().map(v -> FieldValue.of(lower(v))).toList();
+        List<FieldValue> colors = SearchService.colorValues(params).stream().map(v -> FieldValue.of(lower(v))).toList();
         boolean priced = low != null || high != null;
         if (!priced && sizes.isEmpty() && colors.isEmpty()) {
             return null;

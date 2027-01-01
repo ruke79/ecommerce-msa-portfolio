@@ -167,7 +167,7 @@ class SearchEvalScriptTest {
     }
 
     @Test
-    @DisplayName("STRUCTURED=1 — 검색어 대신 조건(noun · highPrice)을 필터로, 색은 hex 라 보내지 않는다")
+    @DisplayName("STRUCTURED=1 — 검색어 대신 조건(noun · highPrice)을 필터로, 색은 계열 이름으로(COLOR_FILTER=0 이면 보내지 않는다)")
     void structuredSendsFilters() throws Exception {
         assumeTrue(python(), "python3 이 없다");
         Path golden = tmp.resolve("golden.jsonl");
@@ -177,11 +177,16 @@ class SearchEvalScriptTest {
         try {
             Run r = py(Map.of("BASE", "http://127.0.0.1:" + s.getAddress().getPort(), "STRUCTURED", "1"), "run", golden.toString());
             assertThat(r.code()).as(r.out()).isZero();
-            assertThat(seen.get(0)).contains("search=Running Shoes").contains("highPrice=40").doesNotContain("color=")
+            assertThat(seen.get(0)).contains("search=Running Shoes").contains("highPrice=40").contains("colorFamily=Red").doesNotContain("color=")
                     .doesNotContain("under");
             assertThat(seen.get(1)).contains("search=nothing here");   // 0건 질의는 검색어 그대로
             // [JA] 0件クエリは検索語そのまま
             assertThat(Files.readString(tmp.resolve("run.jsonl"))).contains("\"mode\": \"structured\"");
+
+            seen.clear();
+            r = py(Map.of("BASE", "http://127.0.0.1:" + s.getAddress().getPort(), "STRUCTURED", "1", "COLOR_FILTER", "0"), "run", golden.toString());
+            assertThat(r.code()).as(r.out()).isZero();
+            assertThat(seen.get(0)).contains("highPrice=40").doesNotContain("colorFamily");
         } finally {
             s.stop(0);
         }
