@@ -690,9 +690,16 @@ peer 複製は Eureka サーバーだけが送る — 単独サーバーなの�
 >
 > 🕰️ 2026-11-21 訂正（docs/99 §4）: **その修正は k8s では効いていなかった。** eureka-server の Pod も ConfigMap の `EUREKA_CLIENT_SERVICEURL_DEFAULTZONE`（自分の Service アドレス）を受け取ってピア一覧が自分になり、`my-url` は yml の localhost のままで除外されなかった — 自分への複製が enforce 後 403 で 5 分ごとに ~100 行（本番 ERROR の 9 割）。`[eureka write]` は同じ行を Pod ごとに一度しか残さず、「1 日 0 件」がこれを隠した。また config-server は yml に `defaultZone` キーがなく env が効かずに平文 localhost へつながり、**一度も Eureka に届いていなかった** — そのサービスの「0 件」は証明書が正しいからではなかった。修正: k8s/30 の `EUREKA_SERVER_MYURL`（= ConfigMap の defaultZone + `/`、試験 `PeerSelfReplicationTest` — マニフェスト + ConfigMap + yml を束ねる）· config-server の yml の `service-url.defaultZone`（試験 `EurekaServiceUrlBindingTest`）。次のデプロイ後、二つの ERROR 行が 0 · config-server が登録簿に見える。
 
+**登録本文の `vipAddress` も見る（2026-12-30）。** 上の判定はパスのアプリ名だけを見ていた。しかし `lb://`（ゲートウェイ · Feign）はアプリ名ではなく登録本文の
+`vipAddress` · `secureVipAddress` でインスタンスを探す — サービスが一つ破られると、自分の証明書で自分のアプリとして登録しながらそこに `order-service` と書き、
+注文のリクエストを受け取れた（変異で確認 — 検査を外すとその登録が 204 で通る）。今は二つの値がそのアプリの名前と同じでなければならない（カンマで複数書いたものも
+拒否）。同じ `RegistryWriteGuard` が Jersey の中で本文を読んだ直後に見て、モードも `[eureka write]` ログも同じ。⚠️ サービスの設定に
+`eureka.instance.virtual-host-name` · `secure-virtual-host-name` を置くと登録されない（今は置いている所はない）。本番はすでに enforce なので observe の段階なしに
+すぐ拒否する — デプロイ後に `[eureka write]` 0 と登録簿のサービス数を見る。外れたら `EUREKA_WRITE_AUTH_MODE=observe` に戻す。
+
 テスト: `RegistryWriteGuardTlsTest`（実際の TLS で起動した Eureka に **実際の Eureka クライアント** が共通設定のまま登録 — 身元は通過 · TLS を切った
 クライアントは JVM キーストアがあっても証明書を出さず拒否 · 他サービスの証明書で他のアプリの登録を拒否 · 証明書なしの OUT_OF_SERVICE は 403 ·
-読み取りは 200 · エンコードしたアプリ名も同じ判定）、`RegistryWriteGuardTest`（モード · メソッド · パス）、B-86 `EurekaClientIdentityGuardTest`（身元マウント ↔
+読み取りは 200 · エンコードしたアプリ名も同じ判定 · 他サービスの `vipAddress` での登録を拒否（JSON · XML）· `../` で他のアプリに届かない）、`RegistryWriteGuardTest`（モード · メソッド · パス）、B-86 `EurekaClientIdentityGuardTest`（身元マウント ↔
 `EUREKA_CLIENT_TLS_ENABLED` · 発行リスト 3 つ · Reloader · want · モード）。
 
 ### 残っているもの — 正直に

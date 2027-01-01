@@ -10,6 +10,11 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.util.UrlPathHelper;
 
+import com.netflix.appinfo.InstanceInfo;
+
+import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.ext.ReaderInterceptorContext;
+
 /**
  * {@link RegistryWriteGuard} 의 판정 — 모드 · 메서드 · 경로(인증서가 걸린 실제 TLS 는 {@link RegistryWriteGuardTlsTest}).
  *
@@ -70,6 +75,20 @@ class RegistryWriteGuardTest {
         assertThat(RegistryWriteGuard.violation("cart-service", "ORDER-SERVICE")).isNotNull();
         assertThat(RegistryWriteGuard.violation(null, "ORDER-SERVICE")).isNotNull();
         assertThat(RegistryWriteGuard.violation("order-service", null)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("🔴 등록 본문의 vipAddress 판정도 모드를 따른다 — enforce 만 거절 · observe · off 는 통과")
+    void virtualHostFollowsMode() throws Exception {
+        var context = org.mockito.Mockito.mock(ReaderInterceptorContext.class);
+        InstanceInfo forged = InstanceInfo.Builder.newBuilder().setAppName("USER-SERVICE").setVIPAddress("order-service").build();
+        org.mockito.Mockito.when(context.proceed()).thenReturn(forged);
+
+        var enforce = new RegistryWriteGuard(RegistryWriteGuard.Mode.ENFORCE, null);
+        assertThatThrownBy(() -> enforce.aroundReadFrom(context)).isInstanceOf(ForbiddenException.class);
+        assertThat(enforce.rejected()).isEqualTo(1);
+        assertThat(new RegistryWriteGuard(RegistryWriteGuard.Mode.OBSERVE, null).aroundReadFrom(context)).isSameAs(forged);
+        assertThat(new RegistryWriteGuard(RegistryWriteGuard.Mode.OFF, null).aroundReadFrom(context)).isSameAs(forged);
     }
 
     @Test

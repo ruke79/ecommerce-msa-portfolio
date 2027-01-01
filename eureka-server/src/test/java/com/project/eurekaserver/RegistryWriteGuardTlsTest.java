@@ -42,6 +42,7 @@ import com.netflix.eureka.registry.PeerAwareInstanceRegistry;
  *   <li>🐛 JVM 키스토어만 있고 {@code eureka.client.tls} 가 꺼진 클라이언트는 인증서를 <b>내지 않는다</b> — 같은 JVM 키스토어로 JDK
  *       기본 연결(Feign 과 같은 길)은 인증서를 낸다. 그래서 공통 설정에 클라이언트 TLS 를 따로 둔다</li>
  *   <li>다른 서비스의 인증서(CN=cart-service)로 user-service 를 등록하지 못한다</li>
+ *   <li>자기 인증서로 자기 앱에 등록해도 {@code vipAddress}({@code lb://} 가 찾는 이름)에 남의 이름은 적지 못한다</li>
  *   <li>인증서 없이 OUT_OF_SERVICE 를 지정하지 못한다 · 읽기는 그대로 된다</li>
  * </ul>
  *
@@ -279,6 +280,62 @@ class RegistryWriteGuardTlsTest {
                 .as("자기 앱을 인코딩해 적어도 자기 앱 — 판정을 지나 Eureka 가 없는 인스턴스라 답한다").isNotEqualTo(403);
         assertThat(put("/eureka/apps/ORDER%2DSERVICE/nobody/status?value=OUT_OF_SERVICE"))
                 .as("남의 앱을 인코딩해도 남의 앱").isEqualTo(403);
+    }
+
+    /** JVM 키스토어(CN=user-service)로 등록 본문을 직접 보낸다 — 실제 클라이언트가 만들지 않을 본문까지 시험하려고. */
+    // [JA] JVM キーストア(CN=user-service)で登録本文を直接送る — 実際のクライアントが作らない本文まで試すため。
+    private static int register(String path, String app, String vip, String secureVip, boolean xml) throws Exception {
+        String body = xml
+                ? """
+                  <instance><instanceId>forged</instanceId><hostName>localhost</hostName><app>%s</app><ipAddr>127.0.0.1</ipAddr>
+                  <vipAddress>%s</vipAddress><secureVipAddress>%s</secureVipAddress><status>UP</status><port>8080</port>
+                  <securePort>8443</securePort><dataCenterInfo class="com.netflix.appinfo.InstanceInfo$DefaultDataCenterInfo">
+                  <name>MyOwn</name></dataCenterInfo></instance>""".formatted(app, vip, secureVip)
+                : """
+                  {"instance":{"instanceId":"forged","hostName":"localhost","app":"%s","ipAddr":"127.0.0.1","vipAddress":"%s",
+                  "secureVipAddress":"%s","status":"UP","port":{"$":8080,"@enabled":"true"},"securePort":{"$":8443,"@enabled":"true"},
+                  "dataCenterInfo":{"@class":"com.netflix.appinfo.InstanceInfo$DefaultDataCenterInfo","name":"MyOwn"}}}"""
+                        .formatted(app, vip, secureVip);
+        var conn = (HttpsURLConnection) URI.create("https://localhost:" + port + path).toURL().openConnection();
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", xml ? "application/xml" : "application/json");
+        conn.getOutputStream().write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        try {
+            return conn.getResponseCode();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    @Test
+    @DisplayName("🔴 자기 앱으로 등록하면서 vipAddress 에 남의 이름을 적지 못한다(403) — lb:// 는 그 이름으로 찾는다")
+    void cannotRegisterUnderAnotherVirtualHost() throws Exception {
+        String own = "/eureka/apps/USER-SERVICE";
+        for (boolean xml : new boolean[] {false, true}) {
+            assertThat(register(own, "USER-SERVICE", "order-service", "user-service", xml)).as("vipAddress").isEqualTo(403);
+            assertThat(register(own, "USER-SERVICE", "user-service", "order-service", xml)).as("secureVipAddress").isEqualTo(403);
+            assertThat(register(own, "USER-SERVICE", "user-service,order-service", "user-service", xml))
+                    .as("쉼표로 여럿").isEqualTo(403);
+            assertThat(registered("user-service")).as("거절된 등록은 남지 않는다").isFalse();
+
+            // 대조군 — 같은 본문에 자기 이름만 적으면 등록된다(본문 모양이 틀려서 거절된 것이 아니다).
+            // [JA] 対照群 — 同じ本文に自分の名前だけを書けば登録される(本文の形が誤っていて拒否されたのではない)。
+            assertThat(register(own, "USER-SERVICE", "user-service", "user-service", xml)).isEqualTo(204);
+            assertThat(registered("user-service")).isTrue();
+            server.getBean(PeerAwareInstanceRegistry.class).cancel("USER-SERVICE", "forged", false);
+        }
+    }
+
+    @Test
+    @DisplayName("🔒 본문의 앱 이름이 경로와 다르거나 경로에 ../ 를 끼워도 남의 앱으로 등록되지 않는다")
+    void bodyAppAndDotSegmentsCannotReachAnotherApp() throws Exception {
+        for (String path : List.of("/eureka/apps/USER-SERVICE", "/eureka/apps/USER-SERVICE/../ORDER-SERVICE",
+                "/eureka/apps/USER-SERVICE/%2e%2e/ORDER-SERVICE", "/eureka/apps/USER-SERVICE/..;x=1/ORDER-SERVICE")) {
+            assertThat(register(path, "ORDER-SERVICE", "order-service", "order-service", false)).as(path)
+                    .isGreaterThanOrEqualTo(400);
+            assertThat(registered("order-service")).as(path).isFalse();
+        }
     }
 
     private static int put(String pathAndQuery) throws Exception {

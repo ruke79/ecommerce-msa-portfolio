@@ -2,7 +2,10 @@ package com.project.eurekaserver;
 
 import java.util.Locale;
 
+import org.glassfish.jersey.server.ResourceConfig;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,6 +31,25 @@ public class RegistryWriteGuardConfig {
             @Value("${eureka-guard.write-mode:${EUREKA_WRITE_AUTH_MODE:off}}") String mode,
             @Value("${eureka-guard.ca-cert:${LOCAL_CACERT_PATH:}}") String caPath) {
         return build(mode, caPath);
+    }
+
+    /**
+     * 같은 판정을 Jersey 안에도 건다 — 등록 본문({@code vipAddress})은 Jersey 가 읽은 뒤에야 보인다. Jersey 는 웹 서버가 뜰 때 설정을
+     * 굳히므로 그 전에 끼우려고 후처리기로 건다.
+     *
+     * <p>[JA] 同じ判定を Jersey の中にも掛ける — 登録本文は Jersey が読んだ後でしか見えない。設定が固まる前に後処理器で差し込む。
+     */
+    @Bean
+    static BeanPostProcessor registryWriteGuardInJersey(ObjectProvider<FilterRegistrationBean<RegistryWriteGuard>> guard) {
+        return new BeanPostProcessor() {
+            @Override
+            public Object postProcessAfterInitialization(Object bean, String beanName) {
+                if (bean instanceof ResourceConfig jersey) {
+                    jersey.register(guard.getObject().getFilter());
+                }
+                return bean;
+            }
+        };
     }
 
     /**
