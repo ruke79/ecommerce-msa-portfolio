@@ -70,7 +70,7 @@ docs/106 §9 の評価で、PostgreSQL 経路では高くつくかできない�
 |---|---|---|
 | シャード · レプリカ | 1 · 0 | 単一ノード · 本番 200 万ドキュメント(nested を含め約 700 万 — 1,000 万で 3,700 万、docs/13 §3) — シャード一つで十分、作り直せるのでレプリカなし |
 | `refresh_interval` | 普段 1s · 全体再索引中 -1 → 終わったら 1s + `_refresh` | 索引遅延の目標(§6) |
-| アナライザー | `korean_analyzer`(nori mixed) · `japanese_analyzer`(kuromoji) · standard — 今の `es-settings.json` のまま | |
+| アナライザー | `korean_analyzer`(nori mixed) · `japanese_analyzer`(kuromoji) · standard — `es-settings.json`、どちらも `cjk_width` · `lowercase`(2027-01-01 — なかったため言語を混ぜた検索が 0 件だった、docs/103 §3) | |
 | ノーマライザー | `lc` = lowercase + NFKC(`icu_normalizer` がなければ lowercase だけ — アプリが先に NFKC をかける、docs/60 §14) | メニューの値 · フィルターキーと同じ小文字の完全一致 |
 | `dynamic` | `strict` | 知らないフィールドは索引失敗として表に出す(今は動的マッピングが黙って作る — CAT-9) |
 | `_meta` | マッピングの版 · 作成時刻 · 元の件数 | 突き合わせ · エイリアス切り替え前の点検 |

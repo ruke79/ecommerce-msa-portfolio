@@ -17,11 +17,13 @@
     "analyzer": {
       "korean_analyzer": {
         "type": "custom",
-        "tokenizer": "custom_nori_tokenizer"
+        "tokenizer": "custom_nori_tokenizer",
+        "filter": ["cjk_width", "lowercase"]
       },
       "japanese_analyzer": {
         "type": "custom",
-        "tokenizer": "custom_kuromoji_tokenizer"
+        "tokenizer": "custom_kuromoji_tokenizer",
+        "filter": ["cjk_width", "lowercase"]
       }
     }
   }

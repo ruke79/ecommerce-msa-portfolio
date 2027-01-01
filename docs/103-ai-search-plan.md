@@ -95,10 +95,10 @@
 
 ### 段階 1-0 — AI なしで先に直す二つ（再索引は一度に）
 
-1. **小文字** — `es-settings.json` の `korean_analyzer` · `japanese_analyzer` にトークンフィルターがない。索引には `Wireless`、客の言葉は `wireless` なので**言語を混ぜた検索が 0 件**になる（「wireless 이어폰」·「wireless イヤホン」。英語だけなら `*.english` の standard が小文字にするので表に出なかった）。同じ版（9.5.8 · nori · kuromoji）で再現した: フィルターなし 0 件 → `cjk_width` + `lowercase` を足すと見つかる。試験の設定（`es-settings-test.json`）は standard なので捕まえられなかった — 直すときに実際の分析器で回る試験を付ける。
-2. **色の系統** — 文書に `colorFamilies`（赤 · 青 …。`search-eval.py` の `color_family` と同じ規則）を足し、`variants` の同じ行でも掛けられるようにする。検索 API に色の名前の条件を開く。
+1. **小文字** — `es-settings.json` の `korean_analyzer` · `japanese_analyzer` にトークンフィルターがない。索引には `Wireless`、客の言葉は `wireless` なので**言語を混ぜた検索が 0 件**になる（「wireless 이어폰」·「running シューズ」。英語だけなら `*.english` の standard が小文字にするので表に出なかった）。同じ版（9.5.8 · nori · kuromoji）で再現した: フィルターなし 0 件 → `cjk_width` + `lowercase` を足すと見つかる。試験の設定（`es-settings-test.json`）は standard なので捕まえられなかった。**✅ コードは完了（2027-01-01）** — 実際の nori · kuromoji で回る `EsAnalyzerSearchTest`（コンテナ）。再索引して初めて効く（マッピングの版 1 → 2）。
+2. **色の系統** — 検索 API に色の名前の条件を開き、クエリのときにその系統の hex（`search-eval.py` の `color_family` と同じ規則、多くて 138 個）に広げる。文書にフィールドは足さない — マッピングが `dynamic: strict` なので、新しいイメージが上がって再索引が終わるまで旧世代が新しいフィールドを拒み、その間の索引が失敗する。広げる方式は再索引が要らず、PostgreSQL のフォールバックにも同じ条件を使える。
 
-どちらも**再索引が必要**（`ops/03` — 前回の本番 200 万は毎秒約 1,470 個）。一つのイメージにまとめて一度だけ行う。残るもの: 「gaming マウス」は直しても 0 件 — `ゲーミングマウス` が一語で索引される（クエリ理解の分）。
+再索引が必要なのは 1 だけ（`ops/03` — 前回の本番 200 万は毎秒約 1,470 個）。残るもの: 「wireless イヤホン」·「gaming マウス」は直しても 0 件 — 日本語の名前は形容詞と名詞をつなげて書くので `ワイヤレスイヤホン` · `ゲーミングマウス` が一語で索引される（クエリ理解の分）。
 
 ### 段階 1 — クエリ理解（LLM で検索語 → 構造化されたフィルター）
 

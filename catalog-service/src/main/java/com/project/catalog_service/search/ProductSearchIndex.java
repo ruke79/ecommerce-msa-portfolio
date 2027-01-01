@@ -61,9 +61,13 @@ public class ProductSearchIndex {
     /** 세대 인덱스 이름의 앞부분 — 옛 배치의 {@code products-<시각>-products} · {@code product-alias} 와 겹치지 않게 {@code -g}. */
     // [JA] 世代インデックス名の前半 — 旧バッチの {@code products-<時刻>-products} · {@code product-alias} と重ならないよう {@code -g}。
     public static final String PREFIX = "products-g";
-    /** 매핑 판 — 매핑을 바꾸면 올린다(_meta · 재색인 안내). */
-    // [JA] マッピング版 — マッピングを変えたら上げる(_meta · 再索引の案内)。
-    public static final int MAPPING_VERSION = 1;
+    /**
+     * 매핑 판 — 매핑이나 분석기를 바꾸면 올린다(_meta · 재색인 안내). 2 = 한국어 · 일본어 분석기가 소문자 · 폭을 접는다(2027-01-01).
+     * 분석기는 인덱스를 만들 때 정해지므로 전체 재색인({@code ops/03}) 뒤의 새 세대부터 듣는다.
+     *
+     * <p>[JA] マッピングの版 — マッピングか分析器を変えたら上げる。分析器は索引の作成時に決まるので、全体の再索引の後の世代から効く。
+     */
+    public static final int MAPPING_VERSION = 2;
 
     private static final DateTimeFormatter GENERATION = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
@@ -108,6 +112,7 @@ public class ProductSearchIndex {
      * 새 세대를 만들고 쓰기 별칭에 더한다 — 이때부터 릴레이가 옛 · 새 둘 다에 쓴다. 새로 고침은 끈다(재색인 끝에 켠다).
      * [JA] 新しい世代を作り書きエイリアスに加える — この時からリレーが旧 · 新の両方に書く。リフレッシュは切る(再索引の終わりに入れる)。
      * sourceCount: PostgreSQL の生きた商品数(_meta — エイリアス切り替え前の点検)。
+     *
      *
      *
      *
@@ -208,6 +213,7 @@ public class ProductSearchIndex {
      * 문서 쓰기 · 지우기를 인덱스마다 한 번의 bulk 로 — 버전은 외부 버전(읽기 직전 DB 시각, 마이크로초).
      * [JA] 文書の書き込み · 削除をインデックスごとに一回の bulk で — バージョンは外部バージョン(読む直前の DB 時刻、マイクロ秒)。
      * 戻り値: 失敗した商品番号 → 理由(バージョン衝突 409 は「既により新しい文書」なので失敗ではない)。
+     *
      *
      *
      *

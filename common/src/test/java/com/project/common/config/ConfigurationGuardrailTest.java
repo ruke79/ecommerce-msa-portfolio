@@ -141,7 +141,7 @@ class ConfigurationGuardrailTest {
     }
 
     @Test
-    @DisplayName("es-settings.json 이 선언한 애널라이저는 문서가 참조하는 이름과 일치해야 한다")
+    @DisplayName("es-settings.json 이 선언한 애널라이저는 문서가 참조하는 이름과 일치하고, 대소문자 · 전각을 접어야 한다")
     void declaredAnalyzersMustCoverReferencedOnes() throws IOException {
         Path settings = repoRoot().resolve("common/src/main/resources/es/es-settings.json");
         JsonNode analyzers = com.project.common.json.PlainJson.MAPPER
@@ -152,6 +152,15 @@ class ConfigurationGuardrailTest {
         // [JA] ProductDocument などが @Field(analyzer = ...) で参照する名前。
         assertThat(analyzers.has("korean_analyzer")).isTrue();
         assertThat(analyzers.has("japanese_analyzer")).isTrue();
+
+        // 🐛 2027-01-01: 필터가 없어 색인에는 'Wireless', 손님의 말은 'wireless' — 언어를 섞은 검색('wireless 이어폰')이 0건이었다
+        //    (영어만이면 standard 하위 필드가 소문자로 바꿔 드러나지 않았다 — docs/103 §3 단계 1-0).
+        // [JA] フィルターがなく、索引は 'Wireless'、客の言葉は 'wireless' — 言語を混ぜた検索が 0 件だった。
+        analyzers.forEach(analyzer -> {
+            List<String> filters = new ArrayList<>();
+            analyzer.path("filter").forEach(f -> filters.add(f.asString("")));
+            assertThat(filters).as("분석기마다 cjk_width · lowercase").contains("cjk_width", "lowercase");
+        });
 
         // 플러그인이 주는 토크나이저(nori · kuromoji)는 기본 ES 이미지에 없다 — 클러스터의 ES 가 설치해야 한다.
         // 없으면 재색인이 색인 생성 단계에서 "Unknown tokenizer type" 으로 실패하는데, 단위 테스트는 모두 초록이다(docs/19 §5.2).
