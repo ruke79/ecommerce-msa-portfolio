@@ -82,4 +82,26 @@ class SearchEngineFallbackControllerTest {
         assertThat(r.getHeaders().getFirst("X-Search-Engine")).isEqualTo("postgres");
         verify(search, never()).searchViaEs(any());
     }
+
+    @Test
+    @DisplayName("🔴 ES 가 답한 것만 0건 재시도로 넘긴다 — 다시 찾았으면 X-Search-Engine: es-understood, 아니면 es")
+    void zeroHitRescueOnlyAfterEs() {
+        com.project.catalog_service.understanding.ZeroHitRescue rescue = mock(com.project.catalog_service.understanding.ZeroHitRescue.class);
+        SearchController c = controller();
+        c.zeroHitRescue = rescue;
+        SearchResultDto zero = result();
+        SearchResultDto rescued = result();
+        when(selector.select(any())).thenReturn(SearchEngine.ES);
+        when(search.searchViaEs(any())).thenReturn(zero);
+        when(rescue.rescue(any(), any())).thenReturn(rescued);
+        assertThat(c.searchProducts(mock(SearchParamsRequest.class)).getHeaders().getFirst("X-Search-Engine")).isEqualTo("es-understood");
+        when(rescue.rescue(any(), any())).thenReturn(zero);
+        assertThat(c.searchProducts(mock(SearchParamsRequest.class)).getHeaders().getFirst("X-Search-Engine")).isEqualTo("es");
+
+        org.mockito.Mockito.clearInvocations(rescue);
+        when(search.searchViaEs(any())).thenReturn(null);
+        when(search.searchProducts(any(), eq(SearchEngine.POSTGRES))).thenReturn(result());
+        c.searchProducts(mock(SearchParamsRequest.class));
+        verify(rescue, never()).rescue(any(), any());
+    }
 }

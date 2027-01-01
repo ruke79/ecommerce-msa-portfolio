@@ -27,6 +27,17 @@ data:
             "description": "ES 로 보낼 검색(조건)의 비율 — 못 맡으면 PostgreSQL 폴백 (docs/74 · docs/112)"
           }
         },
+        "catalog.query-understanding": {
+          "state": "ENABLED",
+          "variants": { "on": "on", "off": "off" },
+          "defaultVariant": "off",
+          "targeting": { "fractional": [ ["on", 0], ["off", 100] ] },
+          "metadata": {
+            "owner": "catalog",
+            "expires": "2027-06-30",
+            "description": "ES 0건 검색을 Gemini 로 해석해 다시 찾을 비율 — GEMINI_API_KEY 가 없으면 평가하지 않는다 (docs/103 단계 1)"
+          }
+        },
         "autocomplete.engine": {
           "state": "ENABLED",
           "variants": { "trie": "trie", "es": "es" },

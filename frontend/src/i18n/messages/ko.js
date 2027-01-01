@@ -153,6 +153,23 @@ const ko = {
     "browse.price_range.under": "{{max}}$ 이하 상품 보기",
     "browse.price_range.between": "{{min}}$ ~ {{max}}$ 상품 보기",
     "browse.price_range.over": "{{min}}$ 이상 상품 보기",
+    "browse.understood.title": "다음 조건으로 찾았어요",
+    "browse.understood.exact": "검색어 그대로 찾기",
+    "browse.understood.more": "외 {{count}}종",
+    "browse.understood.price_under": "{{max}}$ 이하",
+    "browse.understood.price_over": "{{min}}$ 이상",
+    "browse.understood.price_between": "{{min}}$ ~ {{max}}$",
+    "browse.understood.color.red": "빨강",
+    "browse.understood.color.blue": "파랑",
+    "browse.understood.color.green": "초록",
+    "browse.understood.color.yellow": "노랑",
+    "browse.understood.color.orange": "주황",
+    "browse.understood.color.purple": "보라",
+    "browse.understood.color.pink": "분홍",
+    "browse.understood.color.brown": "갈색",
+    "browse.understood.color.black": "검정",
+    "browse.understood.color.white": "흰색",
+    "browse.understood.color.gray": "회색",
 
     // 정렬 옵션. value 는 서버로 가는 값이라 번역하지 않는다 — 이름만 번역한다.
     // [JA] 並べ替えオプション。value はサーバーへ行く値なので翻訳しない — 名前だけ翻訳する。

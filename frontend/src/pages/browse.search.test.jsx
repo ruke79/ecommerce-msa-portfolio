@@ -308,3 +308,43 @@ describe("검색 기록", () => {
         expect(recordSearch.mock.calls.filter((c) => c[0] === "푸드")).toHaveLength(1);
     });
 });
+
+/**
+ * 0건 검색을 서버가 해석해 다시 찾은 결과 — 조건을 보이고, '검색어 그대로' 는 그 검색어에만 걸린다(docs/103 단계 1).
+ * [JA] 0 件の検索をサーバーが解釈して探し直した結果 — 条件を見せ、「そのまま検索」はその検索語だけに効く。
+ */
+describe.each([["mobile"], ["desktop"]])("해석한 검색 — %s 검색창", (where) => {
+    beforeEach(() => {
+        const plain = getRequest.getMockImplementation();
+        getRequest.mockImplementation(async (url, options) => {
+            const r = await plain(url, options);
+            const p = options?.params;
+            if (p?.search === "매운거" && !p.exact) {
+                r.data.product.content = [{ id: "u1", name: "푸드-라면", skus: [] }];
+                r.data.totalProducts = 1;
+                r.data.understood = { productTypes: ["Instant Noodles"], colorFamilies: [], sizes: [], priceMin: null, priceMax: null };
+            }
+            return r;
+        });
+    });
+
+    it("🔴 조건을 보이고, 끄면 exact 로 다시 찾고, 검색어를 바꾸면 exact 가 풀린다", async () => {
+        const router = renderAt("/browse?search=매운거");
+        await waitFor(() => expect(cards()).toEqual(["푸드-라면"]));
+        expect(screen.getByTestId("browse-understood").textContent).toContain("Instant Noodles");
+        expect(lastParams().exact).toBeUndefined();
+
+        fireEvent.click(screen.getByRole("button", { name: "검색어 그대로 찾기" }));
+        await settle();
+        expect(lastParams().exact).toBe(true);
+        expect(cards()).toEqual([]);
+        expect(screen.queryByTestId("browse-understood")).toBeNull();
+
+        type(where, "소설");
+        submit(where);
+        await settle();
+        expect(router.state.location.search).not.toContain("exact");
+        expect(lastParams().exact).toBeUndefined();
+        expect(cards()).toEqual(["책-소설"]);
+    });
+});

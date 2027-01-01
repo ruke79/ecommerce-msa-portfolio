@@ -56,6 +56,13 @@ public class SearchResultDto {
      */
     private String timeoutReason;
 
+    /**
+     * 0건이라 검색어를 해석해 다시 찾았다(docs/103 단계 1) — 그 조건. 해석하지 않았으면 응답에 없다.
+     * [JA] 0 件だったので検索語を解釈して探し直した — その条件。解釈していなければ応答に含まれない。
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private com.project.catalog_service.understanding.QueryUnderstanding understood;
+
 
     
 

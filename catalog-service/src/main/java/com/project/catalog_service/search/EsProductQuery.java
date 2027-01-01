@@ -61,7 +61,20 @@ public final class EsProductQuery {
         BoolQuery.Builder bool = new BoolQuery.Builder();
 
         String term = params.getSearch() == null || params.getSearch().isBlank() ? null : params.getSearch().strip();
-        if (term != null) {
+        List<String> types = params.understoodTypes();
+        if (!types.isEmpty()) {
+            // 해석한 검색 — 상품 종류(이름의 구)로 거르고, 원래 검색어는 점수에만 쓴다(맞는 낱말이 있으면 앞으로). 영어 이름은 모든 상품에 있다.
+            // [JA] 解釈した検索 — 商品種類(名前の句)で絞り、元の検索語は点数にだけ使う。英語名はすべての商品にある。
+            BoolQuery.Builder any = new BoolQuery.Builder().minimumShouldMatch("1");
+            for (String type : types) {
+                any.should(s -> s.matchPhrase(p -> p.field("name.english").query(type)));
+            }
+            BoolQuery anyType = any.build();
+            bool.filter(f -> f.bool(anyType));
+            if (term != null) {
+                bool.should(m -> m.multiMatch(mm -> mm.query(term).type(TextQueryType.CrossFields).operator(Operator.Or).fields(TEXT_FIELDS)));
+            }
+        } else if (term != null) {
             bool.must(m -> m.multiMatch(mm -> mm.query(term).type(TextQueryType.CrossFields).operator(Operator.And).fields(TEXT_FIELDS)));
         }
 

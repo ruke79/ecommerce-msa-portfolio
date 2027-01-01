@@ -625,6 +625,35 @@
         },
         "type" : "object"
       },
+      "QueryUnderstanding" : {
+        "properties" : {
+          "colorFamilies" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "priceMax" : {
+            "type" : "number"
+          },
+          "priceMin" : {
+            "type" : "number"
+          },
+          "productTypes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "sizes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "SearchParamsRequest" : {
         "properties" : {
           "brand" : {
@@ -638,6 +667,9 @@
           },
           "colorFamily" : {
             "type" : "string"
+          },
+          "exact" : {
+            "type" : "boolean"
           },
           "gender" : {
             "type" : "string"
@@ -734,6 +766,9 @@
           "totalProducts" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "understood" : {
+            "$ref" : "#/components/schemas/QueryUnderstanding"
           }
         },
         "type" : "object"

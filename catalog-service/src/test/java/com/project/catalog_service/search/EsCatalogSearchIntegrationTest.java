@@ -330,6 +330,22 @@ class EsCatalogSearchIntegrationTest {
     }
 
     @Test
+    @Order(3)
+    @DisplayName("🔴 해석한 검색 — 이름의 구로 거르고(item 7 은 item 70 이 아니다) 다른 조건과 함께, 원래 검색어가 맞는 것이 앞으로")
+    void understoodSearch() {
+        Params p = new Params();
+        p.setSearch("없는말 8");
+        assertThat(searchService.searchViaEs(p).getProduct().getContent()).isEmpty();
+
+        List<Long> found = searchService.searchViaEs(p.understoodAs(List.of("item 7", "item 8", "item 9"), null, null, null, null))
+                .getProduct().getContent().stream().map(d -> Long.valueOf(d.getId())).toList();
+        assertThat(found).containsExactly(FIRST + 8, FIRST + 9, FIRST + 7);
+
+        assertThat(searchService.searchViaEs(p.understoodAs(List.of("item 7"), "Purple", null, null, null)).getProduct().getContent())
+                .as("해석한 색이 카탈로그에 없으면 0건").isEmpty();
+    }
+
+    @Test
     @Order(4)
     @DisplayName("🔴 Men 은 Women · 'made for men' 에 맞지 않는다 · 뜻 없는 검색어는 0건 · 이름 검색어는 모든 낱말(AND)")
     void exactDetailsAndTerms() {

@@ -171,6 +171,7 @@ const Search = ({ searchHandler }) => {
         } else {
             next.delete("search");
         }
+        next.delete("exact");
         next.delete("page");
         setSearchParams(next);
     };

@@ -105,4 +105,54 @@ public class SearchParamsRequest implements Serializable{
      *      無限スクロールの 2・3・4 ページは false を送ってそれを受け取らない。既定値は {@code true} — このフィールドを知らない呼び出し側もフィルタを受け取る。不要な側だけ false を送る。
      */
     private boolean includeFilters = true;
+
+    /**
+     * 검색어를 해석하지 말고 그대로 찾는다 — 손님이 '다음 조건으로 찾았어요' 를 껐다(docs/103 단계 1). 0건 재시도만 읽는다(결과 캐시와 무관).
+     * [JA] 検索語を解釈せずそのまま探す — 客が「次の条件で探しました」を切った。0 件の再試行だけが読む。
+     */
+    @ToString.Exclude
+    private boolean exact;
+
+    /**
+     * 검색어를 해석한 상품 종류(docs/103 단계 1) — 요청으로 받지 않는다. ES 경로만 읽고 그 경로는 캐시하지 않으므로 캐시 키에도 없다.
+     * [JA] 検索語を解釈した商品種類(docs/103 段階 1) — リクエストでは受け取らない。ES 経路だけが読み、その経路はキャッシュしないのでキャッシュキーにもない。
+     */
+    @lombok.Getter(AccessLevel.NONE)
+    @lombok.Setter(AccessLevel.NONE)
+    @ToString.Exclude
+    private java.util.List<String> understoodTypes = java.util.List.of();
+
+    /** 해석한 상품 종류 — 해석하지 않은 검색이면 빈 목록. [JA] 解釈した商品種類 — 解釈していなければ空。 */
+    public java.util.List<String> understoodTypes() {
+        return understoodTypes;
+    }
+
+    /**
+     * 검색어의 해석을 얹은 복사본 — 이 요청은 바꾸지 않는다(필터 메뉴 · 응답이 원래 조건을 읽는다). 나머지 칸은 모두 그대로 옮긴다.
+     * [JA] 検索語の解釈を載せたコピー — この要求は変えない。残りの欄はすべてそのまま移す。
+     */
+    public SearchParamsRequest understoodAs(java.util.List<String> types, String colorFamily, String size, BigDecimal lowPrice,
+            BigDecimal highPrice) {
+        SearchParamsRequest c = new SearchParamsRequest();
+        c.search = search;
+        c.category = category;
+        c.subCategory = subCategory;
+        c.style = style;
+        c.size = size;
+        c.color = color;
+        c.colorFamily = colorFamily;
+        c.brand = brand;
+        c.material = material;
+        c.gender = gender;
+        c.lowPrice = lowPrice;
+        c.highPrice = highPrice;
+        c.shipping = shipping;
+        c.rating = rating;
+        c.page = page;
+        c.pageSize = pageSize;
+        c.includeFilters = includeFilters;
+        c.exact = exact;
+        c.understoodTypes = java.util.List.copyOf(types);
+        return c;
+    }
 }

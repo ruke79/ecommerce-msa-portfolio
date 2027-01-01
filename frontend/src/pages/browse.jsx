@@ -1,3 +1,4 @@
+import UnderstoodNotice from "components/browse/UnderstoodNotice";
 import { filterArray, selectableValues } from "util/array_utils";
 import Header from "pages/header/Header";
 import { useTranslation } from "i18n/I18nProvider";
@@ -58,7 +59,7 @@ export function nextPageParam(lastPage, allPages) {
 // [JA] URL のフィルタパラメータ。`page` はここにない — 無限スクロールでは URL に置かない。
 const FILTER_PARAMS = [
     "search", "category", "subCategory", "brand", "style", "size", "color",
-    "material", "gender", "price", "shipping", "rating", "sort",
+    "material", "gender", "price", "shipping", "rating", "sort", "exact",
 ];
 
 /**
@@ -150,6 +151,11 @@ export function applyFilter(searchParams, changes = {}) {
         } else {
             searchParams.set(name, String(value));
         }
+    }
+
+    // '검색어 그대로'(exact)는 그 검색어에만 — 검색어가 바뀌면 지운다. [JA] 「そのまま検索」はその検索語だけ — 語が変わったら外す。
+    if (changes.search !== undefined) {
+        searchParams.delete("exact");
     }
 
     const after = searchParams.get("category");
@@ -276,6 +282,7 @@ const Browse = ({ }) => {
     // 아래 useMemo 의 의존성이 매번 바뀐다.
     // [JA] `data?.pages ?? []` をそのまま使うと data がないときレンダーごとに新しい配列ができ、
     //      下の useMemo の依存が毎回変わる。
+    //
     //
     // 검색이 끝내 실패했으면(loadFailed) 직전에 성공한 목록을 그대로 보여 준다 — '조건에 맞는 상품이 없습니다' 는 거짓이다
     // (2026-12-04: 붐빈 503 이 '0건' 으로 보였다). 위에 '붐빔' 안내와 다시 시도 버튼.
@@ -665,6 +672,7 @@ const Browse = ({ }) => {
                           */}
                         {/* [JA] フィルタを変えている間(= ルーターが loader を待つ間)今の一覧を**薄く**しておく(docs/43 D5)。🔴 このアプリのフィルタは URL を変え、するとルーターの loader が再実行される。データルーターはローダーが終わってから画面を変えるので、その間の一覧は**変わる前の結果**である。何の表示もなければユーザーはフィルタが効かなかったと思って再度押す。一覧を消したりスケルトンに替えたりはしない — すでに読んでいた結果が消えレイアウトが跳ねる。薄くしてクリックだけ防げば「これはもうすぐ変わる値」という意味が伝わり、読んでいたものはそのまま残る。 */}
                         {/*
+                        {/*
                           * 흐리게만 하면 "필터가 안 먹었다" 로 보여 손님이 다시 누른다 — 그 겹친 요청이 검색 자리를 채워 503 이었다
                           * (2026-12-04 운영). 목록 위에 '불러오는 중' 을 띄운다. 메뉴 · 검색창은 막지 않는다(마지막 선택이 이긴다 —
                           * 앞 요청은 fetchBrowsePage 가 끊는다). 첫 진입(목록이 빔)은 아래 스켈레톤이 맡는다.
@@ -687,6 +695,9 @@ const Browse = ({ }) => {
                                 <DotLoader loading={true} color="#febd69" size={16} />
                                 {t("browse.list.updating")}
                             </div>
+                        )}
+                        {!isFiltering && products.length > 0 && (
+                            <UnderstoodNotice understood={firstPage.understood} onExact={() => filter({ exact: "1" }, 0)} />
                         )}
                         <div
                             className={`mt-6 flex flex-wrap items-start gap-4 transition-opacity duration-200 ${
@@ -796,6 +807,7 @@ export default Browse;
  * <p>[JA] 検索リクエスト / 並べ替え。以前はこのすべてが下の `loader` の中にあった。無限スクロールは 2 ページ目以降を**コンポーネントから**呼ばなければならないので、
  * loader と useInfiniteQuery が同じ関数を使うようにモジュールスコープへ引き上げた。パラメータを作る規則が二か所に分かれると、1 ページ目と
  * 2 ページ目が別の条件で検索される、目では気づきにくいバグになる。
+ * ────────────────────────────────────────────────────────────────────────── */
  * ────────────────────────────────────────────────────────────────────────── */
 
 /**
@@ -984,6 +996,8 @@ export function buildSearchRequest(searchParams, page) {
          * 残っていたので、星評価フィルタは依然として動かなかった。
          */
         rating: rating.rating,
+        // 손님이 해석을 껐다 — 아니면 보내지 않는다. [JA] 客が解釈を切った — そうでなければ送らない。
+        exact: searchParams.get("exact") === "1" ? true : undefined,
         page: safePage,
         pageSize: PAGE_SIZE,
 

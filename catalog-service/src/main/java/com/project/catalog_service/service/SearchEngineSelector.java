@@ -98,7 +98,7 @@ public class SearchEngineSelector {
      * 나누는 열쇠 — 쪽 번호 · 쪽 크기 · 메뉴 여부를 뺀 검색 조건. 검색어는 대소문자 · 공백을 맞춘다("Nike" 와 " nike " 는 같은 검색).
      * [JA] 分ける鍵 — ページ番号 · サイズ · メニュー有無を除いた検索条件。
      */
-    static String targetingKey(SearchParamsRequest p) {
+    public static String targetingKey(SearchParamsRequest p) {
         StringBuilder k = new StringBuilder();
         String term = normalize(p.getSearch());
         k.append("q=").append(term == null ? "" : term);

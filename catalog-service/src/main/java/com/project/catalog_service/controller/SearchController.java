@@ -51,6 +51,10 @@ public class SearchController {
     // [JA] この検索を ES で行うか — 機能フラグ(docs/74)。キャッシュの外で決めてキャッシュキーに入れる。
     private final com.project.catalog_service.service.SearchEngineSelector searchEngineSelector;
 
+    /** 0건 검색의 재시도 — 단위 시험은 package-private 로 넣는다. [JA] 0 件検索の再試行。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.project.catalog_service.understanding.ZeroHitRescue zeroHitRescue;
+
     /**
      * 재색인 중복 실행 방지 — <b>클러스터 전체</b>(Redis, {@link com.project.catalog_service.service.ReindexLock}).
      *
@@ -95,6 +99,13 @@ public class SearchController {
             if (searchEngineSelector.select(params) == com.project.catalog_service.service.SearchEngine.ES) {
                 dto = searchService.searchViaEs(params);
                 served = dto != null ? "es" : "postgres-fallback";
+                if (dto != null && zeroHitRescue != null) {
+                    // 0건이면 검색어를 해석해 한 번 더(플래그 catalog.query-understanding, docs/103 단계 1). 결과가 있던 검색은 그대로 지나간다.
+                    // [JA] 0 件なら検索語を解釈してもう一度。結果のあった検索はそのまま通る。
+                    SearchResultDto rescued = zeroHitRescue.rescue(dto, params);
+                    served = rescued != dto ? "es-understood" : served;
+                    dto = rescued;
+                }
             }
             if (dto == null) {
                 dto = searchService.searchProducts(params, com.project.catalog_service.service.SearchEngine.POSTGRES);

@@ -66,6 +66,19 @@ class EsProductQueryTest {
     }
 
     @Test
+    @DisplayName("🔴 해석한 검색 — 상품 종류(이름의 구) 중 하나로 거르고, 원래 검색어는 점수에만(모든 낱말을 요구하지 않는다)")
+    void understoodTypes() {
+        Params p = new Params();
+        p.setSearch("빨간 wireless 러닝화");
+        String plain = json(p);
+        assertThat(plain).contains("\"must\"").contains("\"operator\":\"and\"").doesNotContain("match_phrase");
+
+        String understood = json(p.understoodAs(List.of("Running Shoes", "Trail Shoes"), null, null, null, null));
+        assertThat(understood).contains("\"match_phrase\":{\"name.english\":{\"query\":\"Running Shoes\"}}", "Trail Shoes",
+                "\"minimum_should_match\":\"1\"", "\"operator\":\"or\"").doesNotContain("\"must\"");
+    }
+
+    @Test
     @DisplayName("🔴 가격은 같은 사이즈 줄의 화면 가격 — 색상과 함께면 같은 줄에서")
     void priceOnSameVariant() {
         Params p = new Params();
