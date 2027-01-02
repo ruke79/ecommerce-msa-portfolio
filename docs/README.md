@@ -150,6 +150,7 @@
 | 144 | [RDS Multi-AZ のフェイルオーバー — 自作の高可用性と同じプローブで比べる(Terraform)](144-rds-failover-comparison.md) | `ops/aws-rds-failover/`(2026-12-30 ファイル · 検証まで — apply していない · 未測定): VPC(AZ 2 つ)· RDS PostgreSQL 16 Multi-AZ · プローブ EC2(SSM — 外からの受信 0)、安全網(作成から N 時間で RDS の停止予約 · プローブの電源オフ)、docs/125 と同じ数え方のホスト版プローブ `ops/tools/pg-write-probe-host.sh` — 比較表(手動昇格 306 秒 · CNPG 62.5 秒 · 計画切り替え 11.2 秒 対 RDS ⬜)、費用 約 $0.07/時 · 検証表(validate · モック test 4 · 変異 24)。テスト `AwsRdsFailoverTerraformTest` · `AwsRdsFailoverScriptTest` | 🟡 |
 | 145 | [OCI 本番の終了 — 止める前に残すもの](145-production-shutdown.md) | 常時の本番は 2027 年 1 月末まで · 記録の点検(デプロイ 35 回のうち 22 回が docs/85 にない · 指標 15 日 · ログ 7 日の保存 → 50 日へ)· 保管ツール `ops/82` · 1 月にやること | 🟡 |
 | 146 | [コンビニ決済 — 計画](146-konbini-payment-plan.md) | 新しい決済代行なしで Stripe Checkout に足す(日本のアカウントを確認)· いまのコードで引っ掛かる九か所(返金の `requires_action` が拒否と読まれるなど)· 決めること六つ · P0 〜 P4 · Stripe のテスト値 | 📝 |
+| 147 | [HTTP ステータスコードが出る状況 — サービス · 共通モジュール別](147-http-status-codes.md) | ゲートウェイ → 共通例外ハンドラー → サービスの順にコードごとの状況表 · 共通ハンドラーが動くサービスは五つ(catalog · delivery · notification などはコントローラーが直接)· 他人のリソースは 404 · 503 と 500 を分ける基準 | ✅ |
 | 96 | [運用スクリプト — シナリオ別の使い方](96-ops-scripts-by-scenario.md) | `ops/` のスクリプトを番号ではなく作業(初回構築 · デプロイ · マイグレーション · バックアップ · 秘密の交換 · 漏えい · セキュリティ境界 · 障害 · 負荷 · 実習)でまとめ、順序とコマンドを · 実習チェックリスト(まだ実クラスタで動かしていないスクリプト) · 番号 → シナリオの付録 | ✅ |
 | 61 | [新サービス追加チェックリスト](61-adding-a-service.md) | 登録が必要な箇所すべてと、漏れると静かにおかしくなるもの | ✅ |
 | 31 | [環境分離 · OCI Ampere · Cloudflare Tunnel](31-kustomize-oci-tunnel.md) | kustomize オーバーレイ、arm64、インバウンドポート 0、§7 ボット対策の検討事項（未適用） | 🟡 |
