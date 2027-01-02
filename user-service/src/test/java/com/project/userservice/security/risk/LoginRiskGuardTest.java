@@ -82,6 +82,20 @@ class LoginRiskGuardTest {
     }
 
     @Test
+    @DisplayName("🔴 IPv6 한 회선(/64)은 주소를 바꿔도 IP 하나 — 팬아웃은 잡히고, 한 손님의 임시 주소는 표적 신호가 아니다")
+    void ipv6LineIsOneSource() {
+        guard.recordFailure("a@example.com", "2001:db8:1:2::1");
+        guard.recordFailure("b@example.com", "2001:db8:1:2::2");
+        guard.recordFailure("c@example.com", "2001:db8:1:2::3");
+        assertThat(guard.signals("victim@example.com", "2001:db8:1:2::4")).contains(Signal.IP_FANOUT);
+        assertThat(guard.signals("victim@example.com", "2001:db8:1:3::4")).as("이웃 회선은 상관없다").doesNotContain(Signal.IP_FANOUT);
+
+        guard.recordFailure("kim@example.com", "2001:db8:9:9::1");
+        guard.recordFailure("kim@example.com", "2001:db8:9:9::2");
+        assertThat(guard.signals("kim@example.com", "203.0.113.7")).doesNotContain(Signal.TARGETED_ACCOUNT);
+    }
+
+    @Test
     @DisplayName("전체 급증 — 최근 실패 수가 문턱을 넘으면 모든 로그인에 신호")
     void globalSurge() {
         for (int i = 0; i < 4; i++) {

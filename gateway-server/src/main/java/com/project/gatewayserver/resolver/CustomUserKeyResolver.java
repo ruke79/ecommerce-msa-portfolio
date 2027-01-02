@@ -1,5 +1,6 @@
 package com.project.gatewayserver.resolver;
 
+import com.project.common.security.ClientNetwork;
 import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -35,6 +36,11 @@ import reactor.core.publisher.Mono;
  *       후자보다 전자가 낫다.</li>
  * </ol>
  *
+ * <p>IPv6 주소는 <b>앞 64비트</b>로 접는다({@link ClientNetwork}) — 회선 하나가 {@code /64} 를 통째로 받아 그 안의 주소를 마음대로
+ * 고르므로, 주소 전체를 키로 쓰면 엣지가 정한 값이어도 요청마다 새 버킷을 얻는다.
+ *
+ * <p>[JA] IPv6 は先頭 64 ビットに畳む — 一回線が {@code /64} の中を自由に選べるため、全体をキーにすると要求ごとに新しいバケットになる。
+ *
  * <p>키는 절대 null/empty 가 되지 않는다(null 이면 NPE 로 필터 파이프라인이 죽는다).
  * [JA] RequestRateLimiter のバケットキー。<b>原則一つ: クライアントが選べる値はキーにならない。</b>キーを選べればリクエストごとに新しいバケットを得て制限がないのと同じ
  *      (www-security デモのシナリオ 1 "Rate Limit 回避 — X-Forwarded-For 偽装")。だから {@code X-User-Id} ヘッダ(ゲートウェイが入れる名前は {@code User-Id} で、{@code X-User-Id} は常にクライアントが送ったもの)と
@@ -61,12 +67,13 @@ public class CustomUserKeyResolver {
 
             String edgeIp = exchange.getRequest().getHeaders().getFirst(CF_CONNECTING_IP);
             if (StringUtils.hasText(edgeIp)) {
-                return Mono.just("ip:" + edgeIp.trim());
+                return Mono.just("ip:" + ClientNetwork.of(edgeIp));
             }
 
             if (exchange.getRequest().getRemoteAddress() != null
                     && exchange.getRequest().getRemoteAddress().getAddress() != null) {
-                return Mono.just("ip:" + exchange.getRequest().getRemoteAddress().getAddress().getHostAddress());
+                return Mono.just("ip:" + ClientNetwork.of(
+                        exchange.getRequest().getRemoteAddress().getAddress().getHostAddress()));
             }
 
             return Mono.just(ANONYMOUS);

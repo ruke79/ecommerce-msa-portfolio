@@ -20,6 +20,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
+import com.project.common.security.ClientNetwork;
+
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 
@@ -148,7 +150,7 @@ public class LoginRiskGuard {
     public void recordFailure(String email, String ip) {
         try {
             String acct = hmac(normalize(email));
-            String src = hmac(ip == null ? "" : ip);
+            String src = source(ip);
             redis.execute(RECORD,
                     List.of(IP_KEY + src, ACCOUNT_KEY + acct, GLOBAL_KEY + minute(0)),
                     acct, src,
@@ -165,7 +167,7 @@ public class LoginRiskGuard {
     public List<Signal> signals(String email, String ip) {
         List<Signal> out = new ArrayList<>();
         try {
-            Long fanout = redis.opsForSet().size(IP_KEY + hmac(ip == null ? "" : ip));
+            Long fanout = redis.opsForSet().size(IP_KEY + source(ip));
             if (fanout != null && fanout >= ipFanoutThreshold) {
                 out.add(Signal.IP_FANOUT);
             }
@@ -316,6 +318,15 @@ public class LoginRiskGuard {
 
     private static String normalize(String email) {
         return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 출처 하나 — IPv6 는 앞 64비트로 접는다({@link ClientNetwork}). 주소 전체로 세면 한 회선이 시도마다 주소를 바꿔 IP 팬아웃 신호를
+     * 피하고, 반대로 임시 주소가 바뀐 손님 한 명의 오타가 '서로 다른 IP 여러 곳' 으로 보인다.
+     */
+    // [JA] 出所一つ — IPv6 は先頭 64 ビットに畳む。全体で数えると一回線が IP の広がりの信号を避けられ、逆に一時アドレスの変わった客一人が複数 IP に見える。
+    private String source(String ip) {
+        return hmac(ip == null ? "" : ClientNetwork.of(ip));
     }
 
     private String hmac(String value) {

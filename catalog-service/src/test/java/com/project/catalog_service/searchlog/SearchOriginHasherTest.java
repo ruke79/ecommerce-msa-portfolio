@@ -58,6 +58,15 @@ class SearchOriginHasherTest {
     }
 
     @Test
+    @DisplayName("🔴 IPv6 한 회선(/64)은 주소를 바꿔도 출처 하나 — 이웃 회선은 다르다")
+    void ipv6LineIsOneOrigin() {
+        SearchOriginHasher hasher = new SearchOriginHasher(redis(new HashMap<>()), at("2026-11-25T10:00:00Z"));
+        String line = hasher.hash("2001:db8:1:2::1");
+        assertThat(hasher.hash("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).isEqualTo(line);
+        assertThat(hasher.hash("2001:db8:1:3::1")).isNotEqualTo(line);
+    }
+
+    @Test
     @DisplayName("주가 바뀌면 같은 IP 도 다른 해시 — 주를 넘어 한 사람을 잇지 않는다")
     void nextWeekDifferentHash() {
         Map<String, String> store = new HashMap<>();

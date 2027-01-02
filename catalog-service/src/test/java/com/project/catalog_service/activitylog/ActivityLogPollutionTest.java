@@ -231,14 +231,15 @@ class ActivityLogPollutionTest {
     }
 
     @Test
-    @DisplayName("🔴 ②-가 IPv6 한 회선(/64)은 주소를 마음대로 바꾼다 — 주소 셋이면 출처 셋이라 문턱 3 을 혼자 넘는다")
-    void oneIpv6LineIsManyOrigins() {
+    @DisplayName("②-가 IPv6 한 회선(/64)은 주소를 바꿔도 출처 하나 — 문턱 3 을 혼자 넘지 못한다(접기 전에는 주소 셋이 출처 셋이었다)")
+    void oneIpv6LineIsOneOrigin() {
         honestVisitors();
         for (int i = 0; i < 60; i++) {
             visit(session(1000 + i), origin("2001:db8:1:2::" + (i % 3 + 1), T0), T0, SHOWN, PLANTED);
         }
-        assertThat(ActivityLogPrototype.pairsOf(jdbc, ActivityLogPrototype.pairsSql(TABLE, 3, 20, WITHIN_A_WEEK), SHOWN))
-                .containsExactly(new Pair(SHOWN, PLANTED, 60, 3), new Pair(SHOWN, HONEST, 40, 40));
+        assertThat(ActivityLogPrototype.pairsOf(jdbc, ActivityLogPrototype.pairsSql(TABLE, 1, 20, WITHIN_A_WEEK), SHOWN))
+                .containsExactly(new Pair(SHOWN, PLANTED, 60, 1), new Pair(SHOWN, HONEST, 40, 40));
+        assertThat(othersOf(ActivityLogPrototype.pairsSql(TABLE, 3, 20, WITHIN_A_WEEK))).containsExactly(HONEST);
     }
 
     @Test

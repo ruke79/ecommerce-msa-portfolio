@@ -1,5 +1,6 @@
 package com.project.catalog_service.searchlog;
 
+import com.project.common.security.ClientNetwork;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -35,6 +36,9 @@ import org.springframework.util.StringUtils;
  *
  * <p>IP: Cloudflare 가 엣지에서 덮어쓰는 {@code CF-Connecting-IP}(운영 — 손님이 보낸 값은 남지 않는다), 없으면
  * {@code X-Forwarded-For} 첫 항목(실습 · 개발 — 위조할 수 있다), 그것도 없으면 연결 주소. 게이트웨이 유입 제한의 키와 같은 순서다.
+ *
+ * <p>IPv6 는 앞 64비트만 해시한다({@link ClientNetwork}) — 회선 하나가 그 안의 주소를 마음대로 골라 '서로 다른 출처 N 개' 를 혼자
+ * 채울 수 있다(docs/138 §7-1 ②-가). [JA] IPv6 は先頭 64 ビットだけをハッシュする — 一回線が出所 N 件を一人で満たせないように。
  *
  * <p>Redis 에 닿지 못하면 null — 그 검색은 세지 않는다(분석용이라 잃어도 되고, 파드마다 다른 소금으로 세면 출처 수가 부푼다).
  *
@@ -101,7 +105,7 @@ public class SearchOriginHasher {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(salt, "HmacSHA256"));
-            byte[] digest = mac.doFinal(clientIp.getBytes(StandardCharsets.UTF_8));
+            byte[] digest = mac.doFinal(ClientNetwork.of(clientIp).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest, 0, 16);
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("HmacSHA256", e);

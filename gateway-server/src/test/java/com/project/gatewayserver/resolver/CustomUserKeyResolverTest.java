@@ -84,6 +84,19 @@ class CustomUserKeyResolverTest {
     }
 
     @Test
+    @DisplayName("🔴 IPv6 한 회선(/64)은 주소를 바꿔도 버킷 하나 — 엣지가 정한 값이어도 그 안의 주소는 손님이 고른다")
+    void ipv6LineIsOneBucket() {
+        for (String address : new String[] {"2001:db8:1:2::1", "2001:db8:1:2:aaaa:bbbb:cccc:dddd"}) {
+            assertThat(resolver.resolve(MockServerWebExchange.from(
+                    MockServerHttpRequest.get("/api/x").header("CF-Connecting-IP", address))).block())
+                    .isEqualTo("ip:2001:db8:1:2::/64");
+            assertThat(resolver.resolve(MockServerWebExchange.from(
+                    MockServerHttpRequest.get("/api/x").remoteAddress(new InetSocketAddress(address, 12345)))).block())
+                    .as("소켓 주소도").isEqualTo("ip:2001:db8:1:2::/64");
+        }
+    }
+
+    @Test
     @DisplayName("헤더가 없으면 소켓 원격 주소")
     void anonymous_fallsBackToRemoteAddress() {
         MockServerWebExchange exchange = MockServerWebExchange.from(
